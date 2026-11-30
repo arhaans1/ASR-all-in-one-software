@@ -6,15 +6,19 @@
   "exports": {
     ".": "./src/index.ts",
     "./field-types": "./src/field-types.ts",
-    "./merge-fields": "./src/merge-fields.ts"
+    "./merge-fields": "./src/merge-fields.ts",
+    "./page-schema": "./src/page-schema.ts",
+    "./ai-providers": "./src/ai-providers.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.12.0",
     "@asr/db": "workspace:*",
     "drizzle-orm": "0.45.4",
+    "openai": "7.62.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {

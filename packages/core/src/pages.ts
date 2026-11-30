@@ -1,0 +1,154 @@
+import { pages, type UserTx } from "@asr/db";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { blankSection, parsePageContent, type PageContent, type Section, type StoredSection } from "./page-schema";
+import { slugify } from "./tenancy";
+
+export const withIds = (sections: Section[]): StoredSection[] => sections.map((s) => ({ ...s, id: randomUUID().slice(0, 8) }));
+
+export function emptyPage(primaryColor = "#4f46e5"): PageContent {
+  return {
+    theme: { primaryColor, style: "light", font: "sans" },
+    seo: { title: "", description: "" },
+    sections: withIds([blankSection("hero"), blankSection("features"), blankSection("cta")]),
+  };
+}
+
+const slugInput = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$/, "Use lowercase letters, numbers and dashes");
+const titleInput = z.string().trim().min(1, "Give the page a name").max(120);
+
+export async function listPages(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({
+      id: pages.id,
+      title: pages.title,
+      slug: pages.slug,
+      updatedAt: pages.updatedAt,
+      publishedAt: pages.publishedAt,
+      hasUnpublishedChanges: sql<boolean>`${pages.publishedContent} is distinct from ${pages.content}`,
+    })
+    .from(pages)
+    .where(eq(pages.subAccountId, subAccountId))
+    .orderBy(desc(pages.updatedAt));
+}
+
+export async function getPage(tx: UserTx, subAccountId: string, pageId: string) {
+  const [row] = await tx
+    .select()
+    .from(pages)
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+  if (!row) return null;
+  return { ...row, content: parsePageContent(row.content) };
+}
+
+function rethrow(error: unknown): never {
+  if (isUniqueViolation(error)) throw new UserFacingError("Another page already uses that web address.");
+  if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to pages here.");
+  throw error;
+}
+
+/** Creates a page; picks a free web address from the title unless one is given. */
+export async function createPage(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string; userId: string },
+  input: { title: string; slug?: string; content: PageContent },
+): Promise<{ id: string; slug: string }> {
+  const title = titleInput.parse(input.title);
+  const content = parsePageContent(input.content);
+  let slug = input.slug ? slugInput.parse(input.slug) : slugify(title).slice(0, 60) || "page";
+  if (!input.slug) {
+    const taken = await tx
+      .select({ slug: pages.slug })
+      .from(pages)
+      .where(and(eq(pages.subAccountId, scope.subAccountId), sql`${pages.slug} like ${`${slug}%`}`));
+    const used = new Set(taken.map((t) => t.slug));
+    for (let n = 2; used.has(slug); n++) slug = `${slugify(title).slice(0, 56) || "page"}-${n}`;
+  }
+  try {
+    const [row] = await tx
+      .insert(pages)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, title, slug, content, createdBy: scope.userId })
+      .returning({ id: pages.id, slug: pages.slug });
+    return row!;
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+export async function savePageContent(tx: UserTx, subAccountId: string, pageId: string, content: unknown) {
+  const parsed = parsePageContent(content);
+  const rows = await tx
+    .update(pages)
+    .set({ content: parsed })
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
+    .returning({ id: pages.id });
+  if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
+}
+
+export async function updatePageDetails(tx: UserTx, subAccountId: string, pageId: string, input: { title: string; slug: string }) {
+  try {
+    await tx
+      .update(pages)
+      .set({ title: titleInput.parse(input.title), slug: slugInput.parse(input.slug) })
+      .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/** Makes the current draft live. */
+export async function publishPage(tx: UserTx, subAccountId: string, pageId: string) {
+  await tx
+    .update(pages)
+    .set({ publishedContent: sql`${pages.content}`, publishedAt: new Date() })
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+}
+
+export async function unpublishPage(tx: UserTx, subAccountId: string, pageId: string) {
+  await tx
+    .update(pages)
+    .set({ publishedContent: null, publishedAt: null })
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+}
+
+export async function deletePage(tx: UserTx, subAccountId: string, pageId: string) {
+  await tx.delete(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
+}
+
+export type PublishedPage = {
+  id: string;
+  title: string;
+  content: PageContent;
+  publishedAt: Date;
+  businessName: string;
+  branding: { logoUrl?: string; primaryColor?: string };
+};
+
+/** For visitors: run with withAnon(). Returns null unless the page is published. */
+export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: string): Promise<PublishedPage | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(subAccountId) || !slugInput.safeParse(slug).success) return null;
+  const rows = await tx.execute<{
+    id: string;
+    title: string;
+    content: unknown;
+    published_at: string;
+    sub_account_name: string;
+    branding: PublishedPage["branding"];
+  }>(sql`select * from app.get_published_page(${subAccountId}, ${slug})`);
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    id: r.id,
+    title: r.title,
+    content: parsePageContent(r.content),
+    publishedAt: new Date(r.published_at),
+    businessName: r.sub_account_name,
+    branding: r.branding ?? {},
+  };
+}

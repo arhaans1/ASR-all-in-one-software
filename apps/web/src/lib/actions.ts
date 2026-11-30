@@ -32,3 +32,14 @@ export async function requestOrigin(): Promise<string> {
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   return `${proto}://${host}`;
 }
+
+export type DataResult<T> = { ok: true; data: T } | { ok?: false; error: string };
+
+/** Like runAction, for actions called from client code that need a value back. */
+export async function runDataAction<T>(fn: () => Promise<T>): Promise<DataResult<T>> {
+  let result: T | undefined;
+  const state = await runAction(async () => {
+    result = await fn();
+  });
+  return state?.error ? { error: state.error } : { ok: true, data: result as T };
+}

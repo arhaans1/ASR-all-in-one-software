@@ -3,6 +3,7 @@ import {
   Gauge,
   History,
   Building2,
+  FileText,
   Contact,
   KanbanSquare,
   LayoutGrid,
@@ -26,6 +27,7 @@ export const NAV_ICONS = {
   values: Braces,
   activity: History,
   usage: Gauge,
+  pages: FileText,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;

@@ -1,0 +1,283 @@
+"use client";
+
+import { safeHref, safeImageUrl, type PageContent, type StoredSection } from "@asr/core/page-schema";
+import {
+  Award, Calendar, Check, Clock, Heart, ImageIcon, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap,
+  type LucideIcon,
+} from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
+import { cn } from "../ui/cn";
+import { SectionIdContext, T, useEditing } from "./editable";
+
+const ICON: Record<string, LucideIcon> = {
+  check: Check, star: Star, zap: Zap, shield: Shield, heart: Heart, clock: Clock, phone: Phone, "map-pin": MapPin,
+  users: Users, sparkles: Sparkles, trophy: Trophy, calendar: Calendar, smile: Smile, award: Award, leaf: Leaf, rocket: Rocket,
+};
+
+/** Readable text colour (black/white) on top of a hex background. */
+function onColor(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.4 ? "#0b0b0f" : "#ffffff";
+}
+
+function Button({ label, href, path, labelKey, variant = "primary" }: { label: string | null; href: string | null; path: (string | number)[]; labelKey: string; variant?: "primary" | "ghost" }) {
+  const editing = useEditing();
+  if (!label && !editing) return null;
+  const cls = cn(
+    "inline-flex items-center justify-center rounded-full px-6 py-3 text-sm font-semibold transition-transform hover:-translate-y-0.5",
+    variant === "primary" ? "bg-[var(--p)] text-[var(--on-p)] shadow-lg shadow-[var(--p)]/25" : "ring-1 ring-current/20 hover:ring-current/40",
+  );
+  const text = <T value={label} path={[...path, labelKey]} optional={variant === "ghost"} placeholder="Button text" />;
+  const safe = safeHref(href);
+  if (editing || !safe) return <span className={cls}>{text}</span>;
+  return (
+    <a className={cls} href={safe} {...(safe.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+      {text}
+    </a>
+  );
+}
+
+function Img({ src, alt, className }: { src: string | null; alt: string; className?: string }) {
+  const safe = safeImageUrl(src);
+  const editing = useEditing();
+  if (!safe) {
+    return editing ? (
+      <div className={cn("flex items-center justify-center rounded-2xl border-2 border-dashed border-current/20 bg-current/5 text-sm opacity-60", className)}>
+        <ImageIcon className="mr-2 size-4" /> Add an image link in section settings
+      </div>
+    ) : null;
+  }
+  // eslint-disable-next-line @next/next/no-img-element -- user-provided remote images
+  return <img src={safe} alt={alt} loading="lazy" className={cn("rounded-2xl object-cover", className)} />;
+}
+
+const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
+const h2 = "text-3xl font-bold tracking-tight sm:text-4xl";
+
+function SectionBody({ s }: { s: StoredSection }) {
+  const editing = useEditing();
+  switch (s.type) {
+    case "hero": {
+      const center = s.align === "center";
+      const image = safeImageUrl(s.imageUrl) || (editing && s.imageUrl !== null);
+      return (
+        <section className="relative overflow-hidden py-20 sm:py-28">
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 -top-40 h-80 bg-[radial-gradient(ellipse_at_center,var(--p)_0%,transparent_65%)] opacity-15" />
+          <div className={cn(wrap, "relative grid items-center gap-12", image && !center && "lg:grid-cols-2")}>
+            <div className={cn(center && "mx-auto max-w-3xl text-center")}>
+              <T as="p" value={s.eyebrow} path={["eyebrow"]} optional className="mb-4 inline-block rounded-full bg-[var(--p)]/10 px-3 py-1 text-xs font-semibold tracking-wide text-[var(--p-text)] uppercase" />
+              <T as="h1" value={s.heading} path={["heading"]} className="text-4xl leading-[1.05] font-extrabold tracking-tight text-balance sm:text-6xl" />
+              <T as="p" value={s.subheading} path={["subheading"]} multiline className="mt-6 text-lg text-pretty opacity-75 sm:text-xl" />
+              <div className={cn("mt-9 flex flex-wrap gap-3", center && "justify-center")}>
+                <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+                <Button label={s.secondaryCtaLabel} href={s.secondaryCtaHref} path={[]} labelKey="secondaryCtaLabel" variant="ghost" />
+              </div>
+            </div>
+            {image ? <Img src={s.imageUrl} alt={s.heading} className={cn("aspect-[4/3] w-full", center && "mx-auto max-w-4xl")} /> : null}
+          </div>
+        </section>
+      );
+    }
+    case "features":
+      return (
+        <section className="py-20">
+          <div className={wrap}>
+            <div className="mx-auto mb-12 max-w-2xl text-center">
+              <T as="h2" value={s.heading} path={["heading"]} className={h2} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-4 text-lg opacity-70" />
+            </div>
+            <div className={cn("grid gap-6 sm:grid-cols-2", s.items.length % 3 === 0 && "lg:grid-cols-3")}>
+              {s.items.map((it, i) => {
+                const Icon = ICON[it.icon] ?? Check;
+                return (
+                  <div key={i} className="rounded-2xl bg-current/[0.03] p-6 ring-1 ring-current/10">
+                    <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-[var(--p)]/12 text-[var(--p-text)]">
+                      <Icon className="size-5" />
+                    </div>
+                    <T as="h3" value={it.title} path={["items", i, "title"]} className="text-lg font-semibold" />
+                    <T as="p" value={it.description} path={["items", i, "description"]} multiline className="mt-2 opacity-70" />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      );
+    case "stats":
+      return (
+        <section className="py-16">
+          <div className={wrap}>
+            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-10 text-center")} />
+            <div className="grid grid-cols-2 gap-6 rounded-3xl bg-[var(--p)] p-8 text-[var(--on-p)] sm:p-12 lg:grid-cols-4">
+              {s.items.map((it, i) => (
+                <div key={i} className="text-center">
+                  <T as="p" value={it.value} path={["items", i, "value"]} className="text-4xl font-extrabold tracking-tight" />
+                  <T as="p" value={it.label} path={["items", i, "label"]} className="mt-1 text-sm opacity-85" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      );
+    case "testimonials":
+      return (
+        <section className="py-20">
+          <div className={wrap}>
+            <T as="h2" value={s.heading} path={["heading"]} className={cn(h2, "mb-12 text-center")} />
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {s.items.map((it, i) => (
+                <figure key={i} className="flex flex-col rounded-2xl bg-current/[0.03] p-7 ring-1 ring-current/10">
+                  <div className="mb-4 flex gap-0.5 text-amber-400">
+                    {Array.from({ length: 5 }, (_, k) => <Star key={k} className="size-4 fill-current" />)}
+                  </div>
+                  <blockquote className="flex-1 text-lg leading-relaxed">
+                    “<T value={it.quote} path={["items", i, "quote"]} multiline />”
+                  </blockquote>
+                  <figcaption className="mt-6">
+                    <T as="p" value={it.name} path={["items", i, "name"]} className="font-semibold" />
+                    <T as="p" value={it.role} path={["items", i, "role"]} optional className="text-sm opacity-60" />
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </div>
+        </section>
+      );
+    case "pricing":
+      return (
+        <section className="py-20">
+          <div className={wrap}>
+            <div className="mx-auto mb-12 max-w-2xl text-center">
+              <T as="h2" value={s.heading} path={["heading"]} className={h2} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-4 text-lg opacity-70" />
+            </div>
+            <div className={cn("mx-auto grid max-w-5xl gap-6", s.plans.length === 2 && "md:grid-cols-2 max-w-3xl", s.plans.length >= 3 && "md:grid-cols-3")}>
+              {s.plans.map((p, i) => (
+                <div key={i} className={cn("flex flex-col rounded-3xl p-8 ring-1", p.highlighted ? "bg-[var(--p)] text-[var(--on-p)] ring-transparent shadow-xl shadow-[var(--p)]/25" : "ring-current/15")}>
+                  <T as="h3" value={p.name} path={["plans", i, "name"]} className="text-lg font-semibold" />
+                  <p className="mt-4 flex items-baseline gap-2">
+                    <T value={p.price} path={["plans", i, "price"]} className="text-4xl font-extrabold tracking-tight" />
+                    <T value={p.period} path={["plans", i, "period"]} optional className="text-sm opacity-75" />
+                  </p>
+                  <ul className="mt-6 flex-1 space-y-3 text-sm">
+                    {p.features.map((f, k) => (
+                      <li key={k} className="flex gap-2">
+                        <Check className="mt-0.5 size-4 shrink-0" />
+                        <T value={f} path={["plans", i, "features", k]} />
+                      </li>
+                    ))}
+                  </ul>
+                  <div className={cn("mt-8 [&>*]:w-full", p.highlighted && "[&>*]:bg-[var(--on-p)] [&>*]:text-[var(--p)]")}>
+                    <Button label={p.ctaLabel} href={p.ctaHref} path={["plans", i]} labelKey="ctaLabel" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      );
+    case "faq":
+      return (
+        <section className="py-20">
+          <div className={cn(wrap, "max-w-3xl")}>
+            <T as="h2" value={s.heading} path={["heading"]} className={cn(h2, "mb-10 text-center")} />
+            <div className="divide-y divide-current/10 rounded-2xl ring-1 ring-current/10">
+              {s.items.map((it, i) => (
+                <details key={i} className="group p-6" open={editing || undefined}>
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold">
+                    <T value={it.question} path={["items", i, "question"]} />
+                    <span className="text-xl opacity-50 transition-transform group-open:rotate-45">+</span>
+                  </summary>
+                  <T as="p" value={it.answer} path={["items", i, "answer"]} multiline className="mt-3 opacity-75" />
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+      );
+    case "text":
+      return (
+        <section className="py-16">
+          <div className={cn(wrap, "max-w-3xl")}>
+            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-6")} />
+            <T as="div" value={s.body} path={["body"]} multiline className="space-y-4 text-lg leading-relaxed opacity-80" />
+          </div>
+        </section>
+      );
+    case "image":
+      return (
+        <section className="py-12">
+          <figure className={wrap}>
+            <Img src={s.imageUrl} alt={s.alt} className="aspect-[16/9] w-full" />
+            <T as="figcaption" value={s.caption} path={["caption"]} optional className="mt-3 text-center text-sm opacity-60" />
+          </figure>
+        </section>
+      );
+    case "cta":
+      return (
+        <section className="py-20">
+          <div className={wrap}>
+            <div className="rounded-3xl bg-[var(--p)] px-6 py-16 text-center text-[var(--on-p)] sm:px-16">
+              <T as="h2" value={s.heading} path={["heading"]} className={cn(h2, "text-balance")} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="mx-auto mt-4 max-w-xl text-lg opacity-85" />
+              <div className="mt-8 [&>*]:bg-[var(--on-p)] [&>*]:text-[var(--p)]">
+                <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+  }
+}
+
+/** Renders a page. Inside <EditContext> the text becomes editable; `frame` wraps each section (editor toolbars). */
+export function PageRenderer({
+  content,
+  businessName,
+  frame,
+}: {
+  content: PageContent;
+  businessName: string;
+  frame?: (section: StoredSection, index: number, children: ReactNode) => ReactNode;
+}) {
+  const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
+  const dark = content.theme.style === "dark";
+  const style = {
+    "--p": p,
+    "--on-p": onColor(p),
+    // On dark pages a dark brand colour is hard to read as text; use white there.
+    "--p-text": dark && onColor(p) === "#ffffff" ? "#ffffff" : p,
+  } as CSSProperties;
+  return (
+    <div
+      style={style}
+      className={cn(
+        "min-h-full antialiased",
+        dark ? "bg-[#0b0b10] text-white" : "bg-white text-[#0b0b10]",
+        content.theme.font === "serif" && "font-serif",
+      )}
+    >
+      {content.sections.map((s, i) => {
+        // Anchors for in-page links: "#pricing", "#faq"… go to the first section of that type,
+        // and "#contact" goes to the last section (the usual call to action).
+        const firstOfType = content.sections.findIndex((x) => x.type === s.type) === i;
+        const body = (
+          <SectionIdContext.Provider value={s.id}>
+            {i === content.sections.length - 1 ? <span id="contact" className="block scroll-mt-4" /> : null}
+            <div id={firstOfType ? s.type : undefined} className="scroll-mt-4">
+              <SectionBody s={s} />
+            </div>
+          </SectionIdContext.Provider>
+        );
+        return <div key={s.id}>{frame ? frame(s, i, body) : body}</div>;
+      })}
+      <footer className="border-t border-current/10 py-10 text-center text-sm opacity-60">
+        © {new Date().getFullYear()} {businessName}
+      </footer>
+    </div>
+  );
+}
