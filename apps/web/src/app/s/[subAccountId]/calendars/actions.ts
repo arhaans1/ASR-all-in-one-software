@@ -1,6 +1,17 @@
 "use server";
 
-import { createCalendar, deleteCalendar, setAppointmentStatus, setCalendarStatus, updateCalendar, type AppointmentStatus, type CalendarInput } from "@asr/core";
+import {
+  createCalendar,
+  deleteCalendar,
+  disconnectCalendar,
+  pushAppointment,
+  setAppointmentStatus,
+  setCalendarStatus,
+  updateCalendar,
+  type AppointmentStatus,
+  type CalendarInput,
+} from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -50,7 +61,18 @@ export async function setAppointmentStatusAction(subAccountId: string, appointme
   return runDataAction(async () => {
     await requireModule(subAccountId, "calendars");
     await asUser((tx) => setAppointmentStatus(tx, subAccountId, appointmentId, status));
+    // Keep the connected Google / Outlook calendar in step (adds or removes the event).
+    await withService(getDatabase(), (tx) => pushAppointment(tx, appointmentId));
     revalidatePath(base(subAccountId));
     return null;
+  });
+}
+
+export async function disconnectCalendarSyncAction(subAccountId: string, calendarId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "calendars");
+    await asUser((tx) => disconnectCalendar(tx, subAccountId, calendarId));
+    revalidatePath(`${base(subAccountId)}/${calendarId}`);
+    return { message: "Calendar disconnected." };
   });
 }

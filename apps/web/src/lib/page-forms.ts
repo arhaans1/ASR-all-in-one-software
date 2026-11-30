@@ -1,6 +1,6 @@
 import "server-only";
-import { getBusyTimes, getPublicCalendar, getPublicForm, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
-import { getDatabase, withAnon } from "@asr/db";
+import { externalBusy, getBusyTimes, getPublicCalendar, getPublicForm, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
+import { getDatabase, withAnon, withService } from "@asr/db";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
 
@@ -22,12 +22,16 @@ export function toClientForm(f: PublicForm): PublicFormData {
 
 /** A calendar with its busy times, ready for the booking widget (no visitor details included). */
 export async function loadBookingCalendar(calendarId: string): Promise<(BookingCalendarData & { subAccountId: string; businessName: string; branding: PublicCalendar["branding"] }) | null> {
-  return withAnon(getDatabase(), async (tx) => {
+  const until = (days: number) => new Date(Date.now() + (days + 2) * 86_400_000);
+  const loaded = await withAnon(getDatabase(), async (tx) => {
     const cal = await getPublicCalendar(tx, calendarId);
     if (!cal) return null;
-    const busy = await getBusyTimes(tx, cal.id, new Date(), new Date(Date.now() + (cal.maxDaysAhead + 2) * 86_400_000));
-    return { ...cal, busy: busy.map((b) => [b.start.toISOString(), b.end.toISOString()] as [string, string]) };
+    return { cal, busy: await getBusyTimes(tx, cal.id, new Date(), until(cal.maxDaysAhead)) };
   });
+  if (!loaded) return null;
+  // Busy times in a connected Google / Outlook calendar (empty when not connected or on error).
+  const external = await withService(getDatabase(), (tx) => externalBusy(tx, calendarId, new Date(), until(loaded.cal.maxDaysAhead)));
+  return { ...loaded.cal, busy: [...loaded.busy, ...external].map((b) => [b.start.toISOString(), b.end.toISOString()] as [string, string]) };
 }
 
 /** Calendars a page shows (only the page's own client's). */

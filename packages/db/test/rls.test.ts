@@ -561,3 +561,20 @@ describe("agency billing", () => {
     await t.admin.update(agencies).set({ plan: "unlimited" }).where(eq(agencies.id, ids.agencyA));
   });
 });
+
+describe("calendar connections", () => {
+  it("managers connect; tokens are never readable through the API; only the server reads them", async () => {
+    const { calendars, calendarConnections } = await import("../src/schema");
+    const [cal] = await t.admin.select().from(calendars).limit(1);
+    const values = { agencyId: cal!.agencyId, subAccountId: cal!.subAccountId, calendarId: cal!.id, provider: "google", accountEmail: "dr@example.com", encryptedRefreshToken: "v1.sealed" };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(calendarConnections).values(values)))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.insert(calendarConnections).values(values));
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ email: calendarConnections.accountEmail }).from(calendarConnections))).toEqual([{ email: "dr@example.com" }]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.select().from(calendarConnections)))).toBe("42501"); // token columns
+    expect(await as(ids.ownerB, (tx) => tx.select({ id: calendarConnections.id }).from(calendarConnections))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.get_calendar_connection(${cal!.id})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.get_calendar_connection(${cal!.id})`)))).toBe("42501");
+    const [row] = await withService(t.admin, (tx) => tx.execute<{ encrypted_refresh_token: string }>(sql`select * from app.get_calendar_connection(${cal!.id})`));
+    expect(row!.encrypted_refresh_token).toBe("v1.sealed");
+  });
+});
