@@ -369,7 +369,10 @@ describe("pages and AI keys", () => {
         select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
-    expect(callable.map((r) => r.name)).toEqual(["book_appointment", "calendar_busy", "get_public_calendar", "get_public_form", "get_published_page", "resolve_api_token", "resolve_domain", "submit_form"]);
+    expect(callable.map((r) => r.name)).toEqual([
+      "book_appointment", "calendar_busy", "create_order", "get_checkout", "get_order", "get_public_calendar", "get_public_form",
+      "get_published_page", "get_webhook_secret", "mark_order_paid", "resolve_api_token", "resolve_domain", "submit_form",
+    ]);
   });
 
   it("AI keys: managers write them, nobody reads the encrypted key, page builders fetch it via the function", async () => {
@@ -495,5 +498,33 @@ describe("calendars", () => {
     expect((await as(ids.clientAdmin, (tx) => tx.select().from(appointments))).length).toBe(2);
     // The database itself blocks overlapping bookings made by the team, too.
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(appointments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, calendarId: cal!.id, startsAt: tomorrow10, endsAt: new Date(tomorrow10.getTime() + 600_000) })))).toBe("23P01");
+  });
+});
+
+describe("payments", () => {
+  it("orders are created and confirmed only through the functions; paid is idempotent and tags the customer", async () => {
+    const { paymentAccounts, products, orders } = await import("../src/schema");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(products).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "X", amount: 1000 })))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.insert(paymentAccounts).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, provider: "razorpay", publicKey: "rzp_test_x", encryptedSecret: "sealed", encryptedWebhookSecret: "wh", keyHint: "abcd" }));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.select().from(paymentAccounts)))).toBe("42501");
+    const [product] = await as(ids.clientAdmin, (tx) => tx.insert(products).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Whitening", amount: 499900, tags: ["whitening"] }).returning());
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const co = await anon((tx) => tx.execute<{ encrypted_secret: string; amount: number }>(sql`select * from app.get_checkout(${product!.id})`));
+    expect(co[0]).toMatchObject({ encrypted_secret: "sealed", amount: 499900 });
+
+    const orderId = "6f1d1b8e-1111-4c4c-9a9a-000000000001";
+    await anon((tx) => tx.execute(sql`select app.create_order(${orderId}, ${product!.id}, 'plink_1', ${JSON.stringify({ name: "Kiran Rao", email: "KIRAN@example.com" })}::jsonb)`));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(orders).set({ status: "paid" })))).toBe("42501");
+    const mark = () => anon((tx) => tx.execute<{ id: string }>(sql`select app.mark_order_paid(${ids.subA1}, 'razorpay', 'plink_1', 'pay_1') as id`));
+    expect((await mark())[0]!.id).toBe(orderId);
+    expect((await mark())[0]!.id).toBe(orderId); // webhook retries are harmless
+    const [order] = await as(ids.clientAdmin, (tx) => tx.select().from(orders));
+    expect(order).toMatchObject({ status: "paid", providerPaymentId: "pay_1", amount: 499900 });
+    const [kiran] = await t.admin.select().from(contacts).where(eq(contacts.id, order!.contactId!));
+    expect(kiran).toMatchObject({ firstName: "Kiran", lastName: "Rao", email: "kiran@example.com" });
+    expect(kiran!.tags.sort()).toEqual(["customer", "whitening"]);
+    // Another tenant's reference doesn't match.
+    expect((await anon((tx) => tx.execute<{ id: string | null }>(sql`select app.mark_order_paid(${ids.subB1}, 'razorpay', 'plink_1', 'pay_1') as id`)))[0]!.id).toBeNull();
+    expect(await as(ids.ownerB, (tx) => tx.select().from(orders))).toEqual([]);
   });
 });

@@ -1,0 +1,40 @@
+import { formatMoney, getPublicProduct, PAYMENT_PROVIDERS } from "@asr/core";
+import { getDatabase, withAnon } from "@asr/db";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { cache } from "react";
+import { CheckoutForm } from "@/components/checkout-form";
+
+export const dynamic = "force-dynamic";
+const load = cache((id: string) => withAnon(getDatabase(), (tx) => getPublicProduct(tx, id)));
+
+export async function generateMetadata({ params }: { params: Promise<{ productId: string }> }): Promise<Metadata> {
+  const p = await load((await params).productId);
+  return p ? { title: { absolute: `${p.name} · ${p.businessName}` }, robots: { index: false } } : {};
+}
+
+/** Public checkout: buyer details, then the client's Razorpay / Stripe payment page. */
+export default async function CheckoutPage({ params }: { params: Promise<{ productId: string }> }) {
+  const p = await load((await params).productId);
+  if (!p) notFound();
+  const color = p.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(p.branding.primaryColor) ? p.branding.primaryColor : "#4f46e5";
+  const price = formatMoney(p.amount, p.currency);
+  return (
+    <main className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10] sm:py-16">
+      <div className="mx-auto w-full max-w-md rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8">
+        <p className="text-sm text-black/50">{p.businessName}</p>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight">{p.name}</h1>
+        {p.description ? <p className="mt-2 text-[15px] whitespace-pre-line text-black/70">{p.description}</p> : null}
+        <p className="mt-4 text-3xl font-bold">{price}</p>
+        <div className="mt-6">
+          {p.ready ? (
+            <CheckoutForm productId={p.id} priceLabel={price} color={color} />
+          ) : (
+            <p className="rounded-xl bg-black/5 p-5 text-center text-sm text-black/60">This product isn't available for purchase right now.</p>
+          )}
+        </div>
+        <p className="mt-5 text-center text-xs text-black/40">Secure payment by {PAYMENT_PROVIDERS[p.provider]}</p>
+      </div>
+    </main>
+  );
+}

@@ -65,7 +65,7 @@ describe("tenancy", () => {
   it("works out each user's level and menu", async () => {
     const o = await as(owner, (tx) => getSubAccountAccess(tx, owner, subAccountId));
     expect(o?.level).toBe("agency_owner");
-    expect(visibleModules(o!.level, o!.modules).map((m) => m.key)).toEqual(["contacts", "opportunities", "calendars", "funnels"]);
+    expect(visibleModules(o!.level, o!.modules).map((m) => m.key)).toEqual(["contacts", "opportunities", "calendars", "funnels", "payments"]);
 
     const c = await as(clientUser, (tx) => getSubAccountAccess(tx, clientUser, subAccountId));
     expect(c?.level).toBe("user");

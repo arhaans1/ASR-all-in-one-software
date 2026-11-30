@@ -1,0 +1,32 @@
+import { confirmOrder, formatMoney } from "@asr/core";
+import { getDatabase, withAnon } from "@asr/db";
+import { CheckCircle2, Clock } from "lucide-react";
+import { notFound, redirect } from "next/navigation";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Payment", robots: { index: false } };
+
+/** Where buyers land after the provider's payment page. Confirms with the provider first. */
+export default async function PaymentReturn({ searchParams }: { searchParams: Promise<{ order?: string }> }) {
+  const { order } = await searchParams;
+  const result = order ? await withAnon(getDatabase(), (tx) => confirmOrder(tx, order)) : null;
+  if (!result) notFound();
+  if (result.redirectUrl) redirect(result.redirectUrl);
+  const paid = result.status === "paid";
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-[#f6f6f8] px-4 text-[#0b0b10]">
+      <div className="w-full max-w-md rounded-3xl bg-white p-8 text-center shadow-sm ring-1 ring-black/5">
+        {paid ? <CheckCircle2 className="mx-auto size-12 text-emerald-500" /> : <Clock className="mx-auto size-12 text-amber-500" />}
+        <h1 className="mt-4 text-2xl font-bold">{paid ? "Payment received" : "Payment not confirmed yet"}</h1>
+        <p className="mt-2 text-black/60">
+          {result.productName} · {formatMoney(result.amount, result.currency)}
+        </p>
+        <p className="mt-4 text-[15px] whitespace-pre-line">
+          {paid
+            ? (result.successMessage ?? `Thank you! ${result.businessName} will be in touch.`)
+            : "If you completed the payment, it can take a minute to confirm. Refresh this page shortly. If you cancelled, you haven't been charged."}
+        </p>
+      </div>
+    </main>
+  );
+}
