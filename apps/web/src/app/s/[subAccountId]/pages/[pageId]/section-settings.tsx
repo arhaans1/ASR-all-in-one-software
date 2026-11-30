@@ -92,9 +92,36 @@ function fieldsOf(obj: Obj, onChange: (key: string, v: unknown) => void) {
 }
 
 /** Links, images, layout and list items for one section. Text itself is edited on the page. */
-export function SectionSettings({ section, onChange }: { section: StoredSection; onChange: (s: StoredSection) => void }) {
+export function SectionSettings({
+  section,
+  onChange,
+  formOptions,
+}: {
+  section: StoredSection;
+  onChange: (s: StoredSection) => void;
+  formOptions: { id: string; name: string }[];
+}) {
   const s = section as unknown as Obj;
   const set = (key: string, value: unknown) => onChange({ ...s, [key]: value } as unknown as StoredSection);
+  if (section.type === "form") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label>Form</Label>
+          <Select value={section.formId ?? ""} onChange={(e) => set("formId", e.target.value || null)}>
+            <option value="">Choose a form…</option>
+            {formOptions.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </Select>
+          <p className="mt-1 text-xs text-muted">Create and edit forms under Forms. Changes to a form show on every page that uses it.</p>
+        </div>
+        {fieldsOf(s, set)}
+      </div>
+    );
+  }
   const lists = Object.entries(s).filter(([, v]) => Array.isArray(v)) as [string, Obj[]][];
 
   return (

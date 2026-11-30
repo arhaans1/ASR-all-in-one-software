@@ -37,3 +37,9 @@ GoHighLevel forms combine standard fields, any contact custom field, and quick-a
 (show/hide, redirect, custom message, disqualify, survey jump-to). Our forms will be generated
 by the AI page builder (no drag-and-drop) from the same custom field types, so every field type
 above will be usable in forms; conditional logic and file/signature fields come with that work.
+
+**Status (forms v1, done):** standard contact fields, any contact custom field, short/long answer,
+dropdown, single/multiple choice, date, number, consent checkbox, hidden fields from link
+parameters (UTM), text blocks; show-if conditions; tags; custom thank-you message or redirect;
+hosted link, iframe embed and page section. Still to do: file upload, signature, multi-step
+surveys with jump-to logic, disqualify, email notifications.

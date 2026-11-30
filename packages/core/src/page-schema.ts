@@ -96,6 +96,13 @@ export const ctaSection = z.object({
   ctaHref: href,
 });
 
+export const formSection = z.object({
+  type: z.literal("form"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  formId: z.string().nullable().describe("Id of one of the business's forms (from the list you're given), or null if none fits"),
+});
+
 export const SECTION_SCHEMAS = [
   heroSection,
   featuresSection,
@@ -106,6 +113,7 @@ export const SECTION_SCHEMAS = [
   textSection,
   imageSection,
   ctaSection,
+  formSection,
 ] as const;
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
@@ -123,6 +131,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   text: "Text",
   image: "Image",
   cta: "Call to action",
+  form: "Form",
 };
 
 export const themeSchema = z.object({
@@ -215,5 +224,7 @@ export function blankSection(type: SectionType): Section {
       return { type, imageUrl: null, alt: "", caption: null };
     case "cta":
       return { type, heading: "Ready to start?", subheading: null, ctaLabel: "Contact us", ctaHref: "#contact" };
+    case "form":
+      return { type, heading: "Get in touch", subheading: "Leave your details and we'll call you back.", formId: null };
   }
 }

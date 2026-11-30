@@ -1,0 +1,69 @@
+import { getForm, listSubmissions } from "@asr/core";
+import { ArrowLeft, Inbox } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { EmptyState, PageHeader, table } from "@/components/ui";
+import { asUser, requireModule } from "@/lib/session";
+
+export const metadata = { title: "Submissions" };
+const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
+
+export default async function SubmissionsPage({ params }: { params: Promise<{ subAccountId: string; formId: string }> }) {
+  const { subAccountId, formId } = await params;
+  await requireModule(subAccountId, "funnels");
+  if (!/^[0-9a-f-]{36}$/i.test(formId)) notFound();
+  const data = await asUser(async (tx) => {
+    const form = await getForm(tx, subAccountId, formId);
+    return form ? { form, rows: await listSubmissions(tx, subAccountId, formId, 200) } : null;
+  });
+  if (!data) notFound();
+  const { form, rows } = data;
+  const labels = [...new Set(rows.flatMap((r) => r.answers.map((a) => a.label)))].slice(0, 6);
+
+  return (
+    <>
+      <Link href={`/s/${subAccountId}/forms/${formId}`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+        <ArrowLeft className="size-4" /> {form.name}
+      </Link>
+      <PageHeader title="Submissions" description={`Latest ${rows.length} responses to “${form.name}”. Each one is also saved on the contact.`} />
+      {rows.length === 0 ? (
+        <EmptyState icon={Inbox} title="No submissions yet">Share the form or add it to a page to start collecting leads.</EmptyState>
+      ) : (
+        <div className={`${table.wrap} overflow-x-auto`}>
+          <table className={table.table}>
+            <thead className={table.head}>
+              <tr>
+                <th className={table.th}>When</th>
+                {labels.map((l) => (
+                  <th key={l} className={table.th}>{l}</th>
+                ))}
+                <th className={table.th}>Source</th>
+                <th className={table.th}><span className="sr-only">Contact</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className={table.row}>
+                  <td className={`${table.td} whitespace-nowrap text-muted`}>{TIME.format(r.createdAt)}</td>
+                  {labels.map((l) => (
+                    <td key={l} className={`${table.td} max-w-56 truncate`} title={r.answers.find((a) => a.label === l)?.value}>
+                      {r.answers.find((a) => a.label === l)?.value ?? ""}
+                    </td>
+                  ))}
+                  <td className={`${table.td} text-xs text-muted`}>{r.meta.utm_source ?? (r.meta.page ? new URL(r.meta.page).pathname : "")}</td>
+                  <td className={`${table.td} text-right`}>
+                    {r.contactId ? (
+                      <Link href={`/s/${subAccountId}/contacts/${r.contactId}`} className="text-sm font-medium text-brand hover:underline">
+                        Contact
+                      </Link>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,32 @@
+import { getForm, listCustomFields } from "@asr/core";
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requestOrigin } from "@/lib/actions";
+import { asUser, requireModule } from "@/lib/session";
+import { FormBuilder } from "./form-builder";
+
+export const metadata = { title: "Edit form" };
+
+export default async function FormBuilderPage({ params }: { params: Promise<{ subAccountId: string; formId: string }> }) {
+  const { subAccountId, formId } = await params;
+  const ctx = await requireModule(subAccountId, "funnels");
+  if (!/^[0-9a-f-]{36}$/i.test(formId)) notFound();
+  const { form, defs } = await asUser(async (tx) => ({ form: await getForm(tx, subAccountId, formId), defs: await listCustomFields(tx, subAccountId, "contact").catch(() => []) }));
+  if (!form) notFound();
+  return (
+    <>
+      <Link href={`/s/${subAccountId}/forms`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+        <ArrowLeft className="size-4" /> Forms
+      </Link>
+      <FormBuilder
+        key={form.updatedAt.toISOString()}
+        subAccountId={subAccountId}
+        form={form}
+        customDefs={defs.map((d) => ({ key: d.key, label: d.label, type: d.type, options: d.options, placeholder: d.placeholder }))}
+        shareUrl={`${await requestOrigin()}/f/${form.id}`}
+        brandColor={(ctx.agency.branding.primaryColor as string | undefined) ?? "#4f46e5"}
+      />
+    </>
+  );
+}

@@ -28,7 +28,8 @@ async function lookupDomain(host: string) {
 export async function proxy(request: NextRequest) {
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  if (!isAppHost(host)) {
+  const isPublicApi = request.nextUrl.pathname.startsWith("/api/forms/") || request.nextUrl.pathname.startsWith("/f/");
+  if (!isAppHost(host) && !isPublicApi) {
     const site = await lookupDomain(host);
     if (site) {
       const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
@@ -38,8 +39,9 @@ export async function proxy(request: NextRequest) {
       return NextResponse.rewrite(url);
     }
   }
-  // Published pages are public; the MCP endpoint authenticates with its own access keys.
-  if (request.nextUrl.pathname.startsWith("/p/") || request.nextUrl.pathname.startsWith("/api/mcp")) return NextResponse.next();
+  // Published pages and forms are public; the MCP endpoint authenticates with its own access keys.
+  const p = request.nextUrl.pathname;
+  if (p.startsWith("/p/") || p.startsWith("/f/") || p.startsWith("/api/mcp") || p.startsWith("/api/forms/")) return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

@@ -7,6 +7,7 @@ import {
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { EditContext, type FieldPath } from "@/components/page/editable";
+import type { PublicFormData } from "@/components/forms/public-form";
 import { PageRenderer } from "@/components/page/page-renderer";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -37,6 +38,8 @@ export function PageEditor({
   liveUrl,
   title,
   slug,
+  forms,
+  formOptions,
 }: {
   subAccountId: string;
   pageId: string;
@@ -46,6 +49,8 @@ export function PageEditor({
   liveUrl: string;
   title: string;
   slug: string;
+  forms: Record<string, PublicFormData>;
+  formOptions: { id: string; name: string }[];
 }) {
   const [content, setContent] = useState(initial);
   const [save, setSave] = useState<SaveState>("saved");
@@ -200,12 +205,12 @@ export function PageEditor({
 
       <div className="overflow-hidden rounded-2xl border border-line shadow-sm">
         <EditContext.Provider value={editApi}>
-          <PageRenderer content={content} businessName={businessName} frame={frame} />
+          <PageRenderer content={content} businessName={businessName} frame={frame} forms={forms} />
         </EditContext.Provider>
       </div>
 
       <Sheet open={settingsSection !== undefined} onOpenChange={(o) => !o && setSettingsFor(null)} title={settingsSection ? `${SECTION_LABELS[settingsSection.type]} settings` : ""} description="Links, images, layout and list items.">
-        {settingsSection ? <SectionSettings section={settingsSection} onChange={(s) => replace(settingsSection.id, s)} /> : null}
+        {settingsSection ? <SectionSettings section={settingsSection} formOptions={formOptions} onChange={(s) => replace(settingsSection.id, s)} /> : null}
       </Sheet>
 
       <Dialog open={rewriteSection !== undefined} onOpenChange={(o) => !o && !aiBusy && setRewriteFor(null)} title="Rewrite with AI" description="Say what to change. Your AI key is used.">
