@@ -1,4 +1,4 @@
-import { withAnon, withUser, type UserTx } from "@asr/db";
+import { withService, withUser, type UserTx } from "@asr/db";
 import { createHmac, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -26,7 +26,7 @@ let agencyId: string;
 let subAccountId: string;
 let productId: string;
 const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
-const visitor = <T>(fn: (tx: UserTx) => Promise<T>) => withAnon(t.admin, fn);
+const visitor = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn); // the server, on a visitor's behalf
 
 /** A fake Razorpay that records calls; payment link "paid" once `paid` is set. */
 function fakeRazorpay() {

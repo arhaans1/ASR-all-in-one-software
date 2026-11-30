@@ -1,0 +1,196 @@
+import { agencySubscriptions, type UserTx } from "@asr/db";
+import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { ProviderError, verifyRazorpaySignature, verifyStripeSignature, type ProviderKey } from "./payment-providers";
+
+/**
+ * Agencies paying ASR for their plan, through ASR's own Razorpay or Stripe account. Switched off
+ * until these are set (no keys, no billing UI beyond "contact us"):
+ *   Razorpay: PLATFORM_RAZORPAY_KEY_ID, PLATFORM_RAZORPAY_KEY_SECRET, PLATFORM_RAZORPAY_WEBHOOK_SECRET,
+ *             PLATFORM_RAZORPAY_PLAN_STARTER, PLATFORM_RAZORPAY_PLAN_PRO (plan ids from the dashboard)
+ *   Stripe:   PLATFORM_STRIPE_SECRET_KEY, PLATFORM_STRIPE_WEBHOOK_SECRET,
+ *             PLATFORM_STRIPE_PRICE_STARTER, PLATFORM_STRIPE_PRICE_PRO (recurring price ids)
+ *   Optional: PLATFORM_PLAN_PRICES='{"starter":"₹2,999 / month","pro":"₹9,999 / month"}' (display only)
+ */
+export const PAID_PLANS = ["starter", "pro"] as const;
+export type PaidPlan = (typeof PAID_PLANS)[number];
+
+type BillingConfig =
+  | { provider: "razorpay"; keyId: string; secret: string; webhookSecret: string; plans: Record<PaidPlan, string> }
+  | { provider: "stripe"; secret: string; webhookSecret: string; plans: Record<PaidPlan, string> };
+
+export function billingConfig(env: Record<string, string | undefined> = process.env): BillingConfig | null {
+  const r = {
+    keyId: env.PLATFORM_RAZORPAY_KEY_ID,
+    secret: env.PLATFORM_RAZORPAY_KEY_SECRET,
+    webhookSecret: env.PLATFORM_RAZORPAY_WEBHOOK_SECRET,
+    starter: env.PLATFORM_RAZORPAY_PLAN_STARTER,
+    pro: env.PLATFORM_RAZORPAY_PLAN_PRO,
+  };
+  if (r.keyId && r.secret && r.webhookSecret && r.starter && r.pro) {
+    return { provider: "razorpay", keyId: r.keyId, secret: r.secret, webhookSecret: r.webhookSecret, plans: { starter: r.starter, pro: r.pro } };
+  }
+  const s = { secret: env.PLATFORM_STRIPE_SECRET_KEY, webhookSecret: env.PLATFORM_STRIPE_WEBHOOK_SECRET, starter: env.PLATFORM_STRIPE_PRICE_STARTER, pro: env.PLATFORM_STRIPE_PRICE_PRO };
+  if (s.secret && s.webhookSecret && s.starter && s.pro) {
+    return { provider: "stripe", secret: s.secret, webhookSecret: s.webhookSecret, plans: { starter: s.starter, pro: s.pro } };
+  }
+  return null;
+}
+
+export function planPriceLabels(env: Record<string, string | undefined> = process.env): Partial<Record<PaidPlan, string>> {
+  try {
+    return z.partialRecord(z.enum(PAID_PLANS), z.string().max(60)).parse(JSON.parse(env.PLATFORM_PLAN_PRICES ?? "{}"));
+  } catch {
+    return {};
+  }
+}
+
+export async function getAgencySubscription(tx: UserTx, agencyId: string) {
+  const [row] = await tx.select().from(agencySubscriptions).where(eq(agencySubscriptions.agencyId, agencyId));
+  return row ?? null;
+}
+
+async function call(cfg: BillingConfig, path: string, body: Record<string, unknown> | URLSearchParams | null, f: typeof fetch) {
+  const isRzp = cfg.provider === "razorpay";
+  const auth = isRzp ? `Basic ${Buffer.from(`${cfg.keyId}:${cfg.secret}`).toString("base64")}` : `Bearer ${cfg.secret}`;
+  let res: Response;
+  try {
+    res = await f(`${isRzp ? "https://api.razorpay.com/v1" : "https://api.stripe.com/v1"}${path}`, {
+      method: "POST",
+      headers: { Authorization: auth, "Content-Type": isRzp ? "application/json" : "application/x-www-form-urlencoded" },
+      body: body === null ? undefined : isRzp ? JSON.stringify(body) : String(body),
+    });
+  } catch {
+    throw new UserFacingError("Couldn't reach the billing provider. Please try again in a minute.");
+  }
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    const err = json.error as { description?: string; message?: string } | undefined;
+    throw new UserFacingError(`Billing error: ${err?.description ?? err?.message ?? res.status}`);
+  }
+  return json;
+}
+
+/** Owner starts a paid plan: returns the provider's hosted page to complete payment. */
+export async function startAgencySubscription(tx: UserTx, agencyId: string, plan: PaidPlan, origin: string, f: typeof fetch = fetch, cfg = billingConfig()) {
+  if (!cfg) throw new UserFacingError("Online billing isn't switched on yet. Contact ASR to change your plan.");
+  z.enum(PAID_PLANS).parse(plan);
+  const current = await getAgencySubscription(tx, agencyId);
+  if (current && (current.status === "active" || current.status === "past_due")) {
+    throw new UserFacingError("You already have a subscription. Cancel it first to switch plans.");
+  }
+  const back = `${origin}/agency/${agencyId}/usage`;
+  let ref: string;
+  let url: string;
+  if (cfg.provider === "razorpay") {
+    const body = await call(cfg, "/subscriptions", { plan_id: cfg.plans[plan], total_count: 120, quantity: 1, customer_notify: 1, notes: { agency_id: agencyId, plan } }, f);
+    ref = String(body.id);
+    url = String(body.short_url);
+  } else {
+    const p = new URLSearchParams({
+      mode: "subscription",
+      success_url: `${back}?billing=success`,
+      cancel_url: back,
+      client_reference_id: agencyId,
+      "line_items[0][price]": cfg.plans[plan],
+      "line_items[0][quantity]": "1",
+      "metadata[agency_id]": agencyId,
+      "metadata[plan]": plan,
+      "subscription_data[metadata][agency_id]": agencyId,
+      "subscription_data[metadata][plan]": plan,
+    });
+    const body = await call(cfg, "/checkout/sessions", p, f);
+    ref = String(body.id);
+    url = String(body.url);
+  }
+  try {
+    await tx.execute(sql`select app.begin_agency_subscription(${agencyId}, ${cfg.provider}, ${plan}, ${ref})`);
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only agency owners can change the plan.");
+    if (isUniqueViolation(error)) throw new UserFacingError("You already have a subscription. Cancel it first to switch plans.");
+    throw error;
+  }
+  return url;
+}
+
+/** Owner cancels: the plan stays until the end of the paid period, then drops to Free (by webhook). */
+export async function cancelAgencySubscription(tx: UserTx, agencyId: string, f: typeof fetch = fetch, cfg = billingConfig()) {
+  if (!cfg) throw new UserFacingError("Online billing isn't switched on.");
+  const sub = await getAgencySubscription(tx, agencyId);
+  if (!sub || sub.status === "cancelled" || sub.status === "pending") throw new UserFacingError("There's no active subscription to cancel.");
+  if (sub.provider !== cfg.provider) throw new UserFacingError("This subscription is with a different provider. Contact ASR to cancel it.");
+  if (!/^[\w-]{4,200}$/.test(sub.providerSubscriptionId)) throw new UserFacingError("Contact ASR to cancel this subscription.");
+  if (cfg.provider === "razorpay") await call(cfg, `/subscriptions/${sub.providerSubscriptionId}/cancel`, { cancel_at_cycle_end: 1 }, f);
+  else await call(cfg, `/subscriptions/${sub.providerSubscriptionId}`, new URLSearchParams({ cancel_at_period_end: "true" }), f);
+}
+
+export type BillingEvent = { subscriptionId: string; status: "active" | "past_due" | "cancelled"; periodEnd: Date | null; agencyId: string | null; plan: PaidPlan | null };
+
+const uuidOrNull = (v: unknown) => (typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
+const planOrNull = (v: unknown) => ((PAID_PLANS as readonly string[]).includes(v as string) ? (v as PaidPlan) : null);
+const unix = (v: unknown) => (typeof v === "number" && v > 0 ? new Date(v * 1000) : null);
+
+/** Verifies a platform billing webhook and turns it into a status change (or null to ignore). */
+export function parseBillingWebhook(provider: ProviderKey, secret: string, rawBody: string, headers: Headers, now = Date.now()): BillingEvent | null {
+  if (provider === "razorpay") {
+    verifyRazorpaySignature(secret, rawBody, headers);
+    const body = JSON.parse(rawBody) as { event?: string; payload?: { subscription?: { entity?: Record<string, unknown> } } };
+    const sub = body.payload?.subscription?.entity;
+    if (!sub?.id) return null;
+    const map: Record<string, BillingEvent["status"]> = {
+      "subscription.activated": "active",
+      "subscription.charged": "active",
+      "subscription.resumed": "active",
+      "subscription.pending": "past_due",
+      "subscription.halted": "cancelled",
+      "subscription.cancelled": "cancelled",
+      "subscription.completed": "cancelled",
+    };
+    const status = map[body.event ?? ""];
+    if (!status) return null;
+    const notes = (sub.notes ?? {}) as Record<string, unknown>;
+    return { subscriptionId: String(sub.id), status, periodEnd: unix(sub.current_end), agencyId: uuidOrNull(notes.agency_id), plan: planOrNull(notes.plan) };
+  }
+  verifyStripeSignature(secret, rawBody, headers, now);
+  const body = JSON.parse(rawBody) as { type?: string; data?: { object?: Record<string, unknown> } };
+  const o = body.data?.object ?? {};
+  const meta = (o.metadata ?? {}) as Record<string, unknown>;
+  if (body.type === "checkout.session.completed") {
+    if (o.mode !== "subscription" || typeof o.subscription !== "string") return null;
+    return { subscriptionId: o.subscription, status: "active", periodEnd: null, agencyId: uuidOrNull(meta.agency_id ?? o.client_reference_id), plan: planOrNull(meta.plan) };
+  }
+  if (body.type === "customer.subscription.updated" || body.type === "customer.subscription.deleted") {
+    const st = String(o.status ?? "");
+    const status: BillingEvent["status"] | null =
+      body.type === "customer.subscription.deleted" || st === "canceled" || st === "incomplete_expired"
+        ? "cancelled"
+        : st === "active" || st === "trialing"
+          ? "active"
+          : st === "past_due" || st === "unpaid"
+            ? "past_due"
+            : null;
+    if (!status || typeof o.id !== "string") return null;
+    const item = ((o.items as { data?: { current_period_end?: number }[] } | undefined)?.data ?? [])[0];
+    return { subscriptionId: o.id, status, periodEnd: unix(o.current_period_end ?? item?.current_period_end), agencyId: uuidOrNull(meta.agency_id), plan: planOrNull(meta.plan) };
+  }
+  return null;
+}
+
+/** Webhook from ASR's billing account (run withService). False when the signature is wrong. */
+export async function handleBillingWebhook(tx: UserTx, provider: ProviderKey, rawBody: string, headers: Headers, cfg = billingConfig()) {
+  if (!cfg || cfg.provider !== provider) return false;
+  let event: BillingEvent | null;
+  try {
+    event = parseBillingWebhook(provider, cfg.webhookSecret, rawBody, headers);
+  } catch (error) {
+    if (error instanceof ProviderError || error instanceof SyntaxError) return false;
+    throw error;
+  }
+  if (event) {
+    await tx.execute(
+      sql`select app.apply_billing_event(${provider}, ${event.subscriptionId}, ${event.status}, ${event.periodEnd?.toISOString() ?? null}::timestamptz, ${event.agencyId}::uuid, ${event.plan})`,
+    );
+  }
+  return true;
+}

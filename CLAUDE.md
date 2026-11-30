@@ -16,8 +16,11 @@ designs where usage (AI, sending) is billed to the client.
   the MCP endpoint only, from an access key resolved by `app.resolve_api_token()` (`resolveApiToken`).
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `resolve_api_token`, `resolve_domain`, `get_public_form`,
-  `submit_form`, `get_public_calendar`, `calendar_busy`, `book_appointment`, `get_checkout`, `create_order`,
-  `get_order`, `get_webhook_secret`, `mark_order_paid`); never grant `anon` table rows.
+  `submit_form`, `get_public_calendar`, `calendar_busy`, `book_appointment`); never grant `anon` table rows.
+- Trusted server steps (reading clients' encrypted payment keys, recording checkouts, applying
+  payment/billing events after a verified webhook or provider check) use `withService` (role
+  `app_service`, which only the app's own database login can assume): `get_checkout`,
+  `create_order`, `get_order`, `get_webhook_secret`, `mark_order_paid`, `apply_billing_event`.
 
 ## Conventions
 - pnpm workspaces; internal packages ship TypeScript source (no build step).

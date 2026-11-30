@@ -1,12 +1,12 @@
 import { formatMoney, getPublicProduct, PAYMENT_PROVIDERS } from "@asr/core";
-import { getDatabase, withAnon } from "@asr/db";
+import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { CheckoutForm } from "@/components/checkout-form";
 
 export const dynamic = "force-dynamic";
-const load = cache((id: string) => withAnon(getDatabase(), (tx) => getPublicProduct(tx, id)));
+const load = cache((id: string) => withService(getDatabase(), (tx) => getPublicProduct(tx, id)));
 
 export async function generateMetadata({ params }: { params: Promise<{ productId: string }> }): Promise<Metadata> {
   const p = await load((await params).productId);
