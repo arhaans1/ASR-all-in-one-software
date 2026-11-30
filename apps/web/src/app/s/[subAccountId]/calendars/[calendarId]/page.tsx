@@ -47,6 +47,7 @@ export default async function CalendarPage({ params }: { params: Promise<{ subAc
           location: cal.location,
           confirmationMessage: cal.confirmationMessage,
           tags: cal.tags,
+          blockedTags: cal.blockedTags,
         }}
       />
       <Card className="mt-6">

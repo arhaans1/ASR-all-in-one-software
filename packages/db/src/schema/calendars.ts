@@ -35,6 +35,8 @@ export const calendars = pgTable(
     location: text("location"),
     confirmationMessage: text("confirmation_message"),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    /** Contacts with any of these tags (e.g. "disqualified") can't book online. */
+    blockedTags: text("blocked_tags").array().notNull().default(sql`'{}'::text[]`),
     status: text("status").notNull().default("active"),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,

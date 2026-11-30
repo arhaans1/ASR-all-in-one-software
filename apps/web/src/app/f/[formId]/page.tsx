@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { PublicForm } from "@/components/forms/public-form";
 import { cn } from "@/components/ui/cn";
+import { toClientForm } from "@/lib/page-forms";
 
 const load = cache((formId: string) => withAnon(getDatabase(), (tx) => getPublicForm(tx, formId)));
 
@@ -27,7 +28,7 @@ export default async function HostedForm({ params, searchParams }: { params: Pro
             <h1 className="mt-1 text-2xl font-bold tracking-tight">{form.name}</h1>
           </div>
         ) : null}
-        <PublicForm form={form} color={form.branding.primaryColor} />
+        <PublicForm form={toClientForm(form)} color={form.branding.primaryColor} />
       </div>
     </main>
   );

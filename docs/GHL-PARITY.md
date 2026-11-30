@@ -42,4 +42,5 @@ above will be usable in forms; conditional logic and file/signature fields come 
 dropdown, single/multiple choice, date, number, consent checkbox, hidden fields from link
 parameters (UTM), text blocks; show-if conditions; tags; custom thank-you message or redirect;
 hosted link, iframe embed and page section. Still to do: file upload, signature, multi-step
-surveys with jump-to logic, disqualify, email notifications.
+surveys with jump-to logic, email notifications. (Disqualify rules are done: tag, alternate
+message/redirect, optional booking block.)

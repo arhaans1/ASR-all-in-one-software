@@ -20,6 +20,12 @@ import {
   setFormStatus,
   submitForm,
   visibleFields,
+  availableSlots,
+  bookAppointment,
+  createCalendar,
+  getCalendar,
+  getPublicCalendar,
+  updateCalendar,
 } from "../src";
 
 let t: TestDb;
@@ -87,9 +93,41 @@ describe("forms", () => {
     expect((await as(owner, (tx) => listForms(tx, subAccountId)))[0]).toMatchObject({ submissions: 1 });
   });
 
+  it("disqualifies on a matching answer (only if the visitor saw that field): tags, message, and booking blocked", async () => {
+    const form = (await as(owner, (tx) => getForm(tx, subAccountId, formId)))!;
+    await expect(
+      as(owner, (tx) => saveForm(tx, subAccountId, formId, { name: form.name, fields: form.fields, settings: { ...form.settings, disqualify: { ...form.settings.disqualify, rules: [{ fieldId: "gone", equals: "x" }] } } })),
+    ).rejects.toThrow("no longer exists");
+    await as(owner, (tx) =>
+      saveForm(tx, subAccountId, formId, {
+        name: form.name,
+        fields: form.fields,
+        settings: { ...form.settings, disqualify: { rules: [{ fieldId: "insured", equals: "No" }, { fieldId: "insurer", equals: "Acme" }], tags: ["not-a-fit"], message: "Sorry, we only see insured patients.", redirectUrl: null } },
+      }),
+    );
+    const out = await visitor((tx) => submitForm(tx, formId, { name: "Dev", email: "dev@example.com", insured: "No", insurer: "Acme", ok: "yes" }, {}));
+    expect(out).toMatchObject({ disqualified: true, successMessage: "Sorry, we only see insured patients." });
+    const { rows } = await as(owner, (tx) => listContacts(tx, subAccountId, { q: "dev" }));
+    expect(rows[0]!.tags.sort()).toEqual(["consult", "not-a-fit"]);
+    const ok = await visitor((tx) => submitForm(tx, formId, { name: "Ana", email: "ana@example.com", insured: "Yes", insurer: "Star", ok: "yes" }, {}));
+    expect(ok).toMatchObject({ disqualified: false });
+    const subs = await as(owner, (tx) => listSubmissions(tx, subAccountId, formId));
+    expect(subs.filter((x) => x.disqualified)).toHaveLength(1);
+
+    // A calendar that blocks "not-a-fit" refuses Dev but takes Ana.
+    const calId = await as(owner, (tx) => createCalendar(tx, { agencyId, subAccountId, userId: owner }, "Consult"));
+    const cal = (await as(owner, (tx) => getCalendar(tx, subAccountId, calId)))!;
+    const allDay = { start: "00:00", end: "23:30" };
+    await as(owner, (tx) => updateCalendar(tx, subAccountId, calId, { ...cal, minNoticeMinutes: 0, blockedTags: ["not-a-fit"], weeklyHours: { mon: [allDay], tue: [allDay], wed: [allDay], thu: [allDay], fri: [allDay], sat: [allDay], sun: [allDay] } }));
+    const pub = (await visitor((tx) => getPublicCalendar(tx, calId)))!;
+    const [s1, s2] = [...availableSlots(pub, []).values()].flat().slice(2);
+    await expect(visitor((tx) => bookAppointment(tx, calId, { startsAt: s1!.toISOString(), name: "Dev", email: "DEV@example.com", phone: "", notes: "" }))).rejects.toThrow("contact us directly");
+    await visitor((tx) => bookAppointment(tx, calId, { startsAt: s2!.toISOString(), name: "Ana", email: "ana@example.com", phone: "", notes: "" }));
+  });
+
   it("updates an existing contact instead of duplicating, and stops when paused", async () => {
     await as(owner, (tx) => createContact(tx, { agencyId, subAccountId, userId: owner }, { firstName: "Asha", email: "asha@example.com", tags: ["vip"] }));
-    await visitor((tx) => submitForm(tx, formId, { name: "Asha K", email: "ASHA@example.com", insured: "No", ok: "yes" }, {}));
+    await visitor((tx) => submitForm(tx, formId, { name: "Asha K", email: "ASHA@example.com", insured: "Yes", insurer: "Star", ok: "yes" }, {}));
     const { rows } = await as(owner, (tx) => listContacts(tx, subAccountId, { q: "asha" }));
     expect(rows).toHaveLength(1);
     expect(rows[0]!.tags.sort()).toEqual(["consult", "vip"]);

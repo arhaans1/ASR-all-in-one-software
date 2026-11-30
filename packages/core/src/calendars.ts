@@ -40,6 +40,7 @@ export const calendarInput = z.object({
   location: z.string().trim().max(500).nullable(),
   confirmationMessage: z.string().trim().max(1000).nullable(),
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
+  blockedTags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
 });
 export type CalendarInput = z.infer<typeof calendarInput>;
 
@@ -225,6 +226,7 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     const code = (error as { cause?: { code?: string } }).cause?.code;
     if (code === "23P01") throw new UserFacingError("Someone just booked that time. Please pick another.");
     if (code === "22023") throw new UserFacingError("That time can't be booked. Please pick another.");
+    if (code === "P0003") throw new UserFacingError("We can't take this booking online. Please contact us directly.");
     throw error;
   }
   return { calendar: cal, start };

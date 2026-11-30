@@ -9,6 +9,7 @@ import {
   DEFAULT_FORM_SETTINGS,
   formFieldSchema,
   formSettingsSchema,
+  isDisqualified,
   visibleFields,
   type FormField,
   type FormSettings,
@@ -79,6 +80,13 @@ export const saveFormInput = z
       if (f.showIf && !ids.has(f.showIf.fieldId)) ctx.addIssue({ code: "custom", message: `"${f.label}" can only depend on a field above it`, path: ["fields", i] });
       ids.add(f.id);
     });
+    v.settings.disqualify.rules.forEach((r, i) => {
+      if (!ids.has(r.fieldId)) ctx.addIssue({ code: "custom", message: "A disqualify rule uses a field that no longer exists", path: ["settings", "disqualify", "rules", i] });
+      else if (!r.equals) ctx.addIssue({ code: "custom", message: "Choose the answer that disqualifies", path: ["settings", "disqualify", "rules", i] });
+    });
+    if (v.settings.disqualify.redirectUrl && !safeHref(v.settings.disqualify.redirectUrl)?.startsWith("http")) {
+      ctx.addIssue({ code: "custom", message: "The disqualified redirect must be a full https:// link", path: ["settings", "disqualify", "redirectUrl"] });
+    }
     if (v.settings.redirectUrl && !safeHref(v.settings.redirectUrl)?.startsWith("http")) {
       ctx.addIssue({ code: "custom", message: "The redirect must be a full https:// link", path: ["settings", "redirectUrl"] });
     }
@@ -223,19 +231,23 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
     if (def) errors[customFieldIds[def.key]!] = message.slice(def.label.length + 1).trim();
   }
   if (Object.keys(errors).length) throw new FormValidationError(errors);
-  return { contact, custom: parsed.set, answers };
+  return { contact, custom: parsed.set, answers, disqualified: isDisqualified(form.fields, form.settings.disqualify, raw) };
 }
 
 /** Records a visitor's submission (withAnon). Returns what to show next. */
 export async function submitForm(tx: UserTx, formId: string, raw: FormValues, meta: Record<string, string>) {
   const form = await getPublicForm(tx, formId);
   if (!form || form.status !== "active") throw new UserFacingError("This form isn't accepting responses right now.");
-  const { contact, custom, answers } = validateSubmission(form, raw);
+  const { contact, custom, answers, disqualified } = validateSubmission(form, raw);
   const cleanMeta = Object.fromEntries(Object.entries(meta).filter(([k, v]) => /^[a-z_]{1,40}$/.test(k) && typeof v === "string").map(([k, v]) => [k, v.slice(0, 300)]).slice(0, 15));
   await tx.execute(
-    sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb)`,
+    sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified})`,
   );
-  return { successMessage: form.settings.successMessage, redirectUrl: form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null };
+  if (disqualified) {
+    const d = form.settings.disqualify;
+    return { disqualified, successMessage: d.message, redirectUrl: d.redirectUrl ? safeHref(d.redirectUrl) : null };
+  }
+  return { disqualified, successMessage: form.settings.successMessage, redirectUrl: form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null };
 }
 
 export const newFieldId = () => randomUUID().slice(0, 8);

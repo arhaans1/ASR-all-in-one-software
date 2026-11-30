@@ -26,6 +26,7 @@ type Settings = {
   location: string | null;
   confirmationMessage: string | null;
   tags: string[];
+  blockedTags: string[];
 };
 
 export function CalendarSettings({ subAccountId, calendarId, initial, status: initialStatus, bookingUrl }: { subAccountId: string; calendarId: string; initial: Settings; status: string; bookingUrl: string }) {
@@ -174,6 +175,11 @@ export function CalendarSettings({ subAccountId, calendarId, initial, status: in
               <div>
                 <Label htmlFor="tags" hint="comma-separated">Tag contacts who book</Label>
                 <Input id="tags" defaultValue={s.tags.join(", ")} onBlur={(e) => set("tags", [...new Set(e.target.value.split(",").map((t) => t.trim()).filter(Boolean))])} />
+              </div>
+              <div>
+                <Label htmlFor="blocked" hint="comma-separated, optional">Don't allow online booking for contacts tagged</Label>
+                <Input id="blocked" defaultValue={s.blockedTags.join(", ")} placeholder="disqualified" onBlur={(e) => set("blockedTags", [...new Set(e.target.value.split(",").map((t) => t.trim()).filter(Boolean))])} />
+                <p className="mt-1 text-xs text-muted">Use the tag your forms add to disqualified leads.</p>
               </div>
             </CardBody>
           </Card>

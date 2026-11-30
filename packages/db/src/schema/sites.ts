@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -170,6 +170,8 @@ export const formSubmissions = pgTable(
     formId: uuid("form_id").notNull(),
     contactId: uuid("contact_id"),
     answers: jsonb("answers").$type<{ label: string; value: string }[]>().notNull().default([]),
+    /** An answer matched one of the form's disqualify rules. */
+    disqualified: boolean("disqualified").notNull().default(false),
     /** Page, referrer and UTM parameters. */
     meta: jsonb("meta").$type<Record<string, string>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

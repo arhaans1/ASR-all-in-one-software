@@ -22,6 +22,17 @@ import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } 
 import { deleteFormAction, saveFormAction, setFormStatusAction } from "../actions";
 
 type Def = PublicFormData["customDefs"][number];
+
+/** Answers a choice-type field can have (for show-if and disqualify rules). */
+function choicesFor(f: FormField, defs: Def[]): string[] | null {
+  if (f.kind === "consent") return ["yes"];
+  if (["select", "radio", "checkboxes"].includes(f.kind)) return f.options;
+  if (f.kind === "custom") {
+    const def = defs.find((d) => d.key === f.customFieldKey);
+    return def && ["select", "radio", "multi_select"].includes(def.type) ? def.options : null;
+  }
+  return null;
+}
 const newId = () => Math.random().toString(16).slice(2, 10);
 
 export function FormBuilder({
@@ -162,6 +173,13 @@ export function FormBuilder({
               {fields.length === 0 ? <li className="px-5 py-6 text-sm text-muted">No fields yet. Add one above.</li> : null}
             </ul>
           </Card>
+
+          <DisqualifyCard
+            fields={fields}
+            defs={customDefs}
+            value={settings.disqualify}
+            onChange={(disqualify) => setS({ ...settings, disqualify })}
+          />
 
           <Card>
             <CardHeader title="After submitting" />
@@ -337,3 +355,65 @@ function FieldEditor({ field: f, earlier, defs, onChange }: { field: FormField; 
   );
 }
 
+
+function DisqualifyCard({ fields, defs, value, onChange }: { fields: FormField[]; defs: Def[]; value: FormSettings["disqualify"]; onChange: (v: FormSettings["disqualify"]) => void }) {
+  const choiceFields = fields.filter((f) => choicesFor(f, defs)?.length);
+  const set = (patch: Partial<FormSettings["disqualify"]>) => onChange({ ...value, ...patch });
+  return (
+    <Card>
+      <CardHeader title="Disqualify leads" description="If an answer means someone isn't a fit, tag them and show a different message or page. Calendars can refuse bookings from tagged contacts." />
+      <CardBody className="space-y-4">
+        {value.rules.length === 0 ? <p className="text-sm text-muted">No rules. Everyone who submits is treated as a lead.</p> : null}
+        {value.rules.map((r, i) => {
+          const field = fields.find((f) => f.id === r.fieldId);
+          const options = field ? (choicesFor(field, defs) ?? []) : [];
+          const update = (patch: Partial<typeof r>) => set({ rules: value.rules.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+          return (
+            <div key={i} className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted">Disqualify if</span>
+              <Select className="w-auto" aria-label="Question" value={r.fieldId} onChange={(e) => update({ fieldId: e.target.value, equals: "" })}>
+                <option value="">Choose a question…</option>
+                {choiceFields.map((f) => (
+                  <option key={f.id} value={f.id}>{f.label || FIELD_KIND_LABELS[f.kind]}</option>
+                ))}
+              </Select>
+              <span className="text-muted">is</span>
+              <Select className="w-auto" aria-label="Answer" value={r.equals} onChange={(e) => update({ equals: e.target.value })}>
+                <option value="">Choose…</option>
+                {options.map((o) => (
+                  <option key={o} value={o}>{o === "yes" && field?.kind === "consent" ? "ticked" : o}</option>
+                ))}
+              </Select>
+              <button type="button" aria-label="Remove rule" onClick={() => set({ rules: value.rules.filter((_, j) => j !== i) })} className="rounded p-1 text-muted hover:text-danger">
+                <Trash2 className="size-4" />
+              </button>
+            </div>
+          );
+        })}
+        {choiceFields.length ? (
+          <Button type="button" size="sm" variant="secondary" onClick={() => set({ rules: [...value.rules, { fieldId: choiceFields[0]!.id, equals: "" }] })}>
+            <Plus /> Add rule
+          </Button>
+        ) : (
+          <p className="text-xs text-muted">Add a dropdown, choice or consent question to create rules.</p>
+        )}
+        {value.rules.length ? (
+          <div className="grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="dq-tags" hint="comma-separated">Tag disqualified contacts</Label>
+              <Input id="dq-tags" defaultValue={value.tags.join(", ")} onBlur={(e) => set({ tags: [...new Set(e.target.value.split(",").map((t) => t.trim()).filter(Boolean))] })} />
+            </div>
+            <div>
+              <Label htmlFor="dq-redirect" hint="optional">Send them to a page</Label>
+              <Input id="dq-redirect" value={value.redirectUrl ?? ""} placeholder="https://…" onChange={(e) => set({ redirectUrl: e.target.value.trim() || null })} />
+            </div>
+            <div className="sm:col-span-2">
+              <Label htmlFor="dq-message">Message for disqualified leads</Label>
+              <Textarea id="dq-message" rows={2} value={value.message} onChange={(e) => set({ message: e.target.value })} />
+            </div>
+          </div>
+        ) : null}
+      </CardBody>
+    </Card>
+  );
+}
