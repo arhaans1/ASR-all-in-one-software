@@ -1,0 +1,148 @@
+"use client";
+
+import { Check, Loader2, Send, Trash2, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { Button, Card, CardBody, CardHeader, Input, Label, Textarea } from "@/components/ui";
+import { Dialog } from "@/components/ui/overlay";
+import { deleteBroadcastAction, saveBroadcastAction, startBroadcastAction } from "../actions";
+
+type B = { id: string; name: string; subject: string; body: string; audience: { tags: string[]; excludeTags: string[] } };
+
+function TagPicker({ label, value, onChange, all }: { label: string; value: string[]; onChange: (v: string[]) => void; all: string[] }) {
+  const [draft, setDraft] = useState("");
+  const add = (t: string) => {
+    const tag = t.trim();
+    if (tag && !value.some((v) => v.toLowerCase() === tag.toLowerCase())) onChange([...value, tag]);
+    setDraft("");
+  };
+  return (
+    <div>
+      <Label>{label}</Label>
+      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-line bg-surface p-1.5">
+        {value.map((t) => (
+          <span key={t} className="inline-flex items-center gap-1 rounded-full bg-brand/10 px-2 py-0.5 text-xs text-brand">
+            {t}
+            <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(value.filter((x) => x !== t))}><X className="size-3" /></button>
+          </span>
+        ))}
+        <input
+          list={`${label}-tags`}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === ",") {
+              e.preventDefault();
+              add(draft);
+            }
+          }}
+          onBlur={() => draft && add(draft)}
+          placeholder={value.length ? "" : "Type a tag…"}
+          aria-label={label}
+          className="min-w-24 flex-1 bg-transparent px-1 text-sm outline-none"
+        />
+        <datalist id={`${label}-tags`}>{all.map((t) => <option key={t} value={t} />)}</datalist>
+      </div>
+    </div>
+  );
+}
+
+export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize }: { subAccountId: string; broadcast: B; tags: string[]; initialSize: number }) {
+  const router = useRouter();
+  const [b, setB] = useState(broadcast);
+  const [size, setSize] = useState(initialSize);
+  const [dirty, setDirty] = useState(false);
+  const [when, setWhen] = useState("");
+  const [confirmSend, setConfirmSend] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pending, start] = useTransition();
+  const set = (patch: Partial<B>) => {
+    setB((x) => ({ ...x, ...patch }));
+    setDirty(true);
+  };
+  const setAudience = (patch: Partial<B["audience"]>) => {
+    const next = { ...b, audience: { ...b.audience, ...patch } };
+    setB(next);
+    setDirty(true);
+    start(async () => {
+      const res = await saveBroadcastAction(subAccountId, b.id, next);
+      if (res.ok) {
+        setSize(res.data);
+        setDirty(false);
+      }
+    });
+  };
+  const save = () =>
+    start(async () => {
+      const res = await saveBroadcastAction(subAccountId, b.id, b);
+      if (!res.ok) return void toast.error(res.error);
+      setSize(res.data);
+      setDirty(false);
+      toast.success("Saved.");
+    });
+  const send = () =>
+    start(async () => {
+      const res = await startBroadcastAction(subAccountId, b.id, b, when ? new Date(when).toISOString() : null);
+      setConfirmSend(false);
+      if (!res.ok) return void toast.error(res.error);
+      toast.success(when ? `Scheduled for ${res.data} contacts.` : `Sending to ${res.data} contacts.`);
+      router.refresh();
+    });
+
+  return (
+    <div>
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <Input value={b.name} onChange={(e) => set({ name: e.target.value })} aria-label="Broadcast name" className="h-10 max-w-sm text-base font-semibold" />
+        <div className="ml-auto flex gap-2">
+          <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
+          <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save draft" : "Saved"}</Button>
+          <Button size="sm" onClick={() => setConfirmSend(true)} disabled={pending || !b.subject.trim() || !b.body.trim()}><Send /> Send…</Button>
+        </div>
+      </div>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
+        <Card>
+          <CardHeader title="Email" description="Plain text. An unsubscribe link is added at the bottom automatically." />
+          <CardBody className="space-y-4">
+            <div><Label htmlFor="subj">Subject</Label><Input id="subj" value={b.subject} onChange={(e) => set({ subject: e.target.value })} placeholder="20% off whitening this Diwali, {{contact.first_name | friend}}" /></div>
+            <div><Label htmlFor="body">Message</Label><Textarea id="body" rows={14} value={b.body} onChange={(e) => set({ body: e.target.value })} /></div>
+            <p className="text-xs text-muted">Merge tags: {"{{contact.first_name | there}}"}, {"{{contact.name}}"}, {"{{location.name}}"}, {"{{custom_values.…}}"}</p>
+          </CardBody>
+        </Card>
+        <Card className="h-fit">
+          <CardHeader title="Who gets it" />
+          <CardBody className="space-y-4">
+            <TagPicker label="Contacts with any of these tags" value={b.audience.tags} onChange={(v) => setAudience({ tags: v })} all={tags} />
+            <TagPicker label="Except contacts tagged" value={b.audience.excludeTags} onChange={(v) => setAudience({ excludeTags: v })} all={tags} />
+            <p className="rounded-lg bg-surface-muted px-3 py-2 text-sm text-ink">
+              <span className="text-lg font-semibold">{size}</span> {size === 1 ? "contact" : "contacts"}
+              <span className="block text-xs text-muted">{b.audience.tags.length ? "" : "No tags chosen: everyone with an email. "}Contacts without an email or who unsubscribed are left out.</span>
+            </p>
+          </CardBody>
+        </Card>
+      </div>
+
+      <Dialog open={confirmSend} onOpenChange={setConfirmSend} title={`Send to ${size} ${size === 1 ? "contact" : "contacts"}?`} description="Emails go out from your connected email account in batches every minute. You can cancel the rest while it's sending.">
+        <div className="space-y-4">
+          <div>
+            <Label htmlFor="when" hint="optional">Schedule for later</Label>
+            <Input id="when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setConfirmSend(false)}>Cancel</Button>
+            <Button type="button" onClick={send} disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <Send />} {when ? "Schedule" : "Send now"}</Button>
+          </div>
+        </div>
+      </Dialog>
+      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title="Delete this draft?">
+        <ActionForm action={deleteBroadcastAction.bind(null, subAccountId, b.id)}>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+            <SubmitButton variant="danger">Delete</SubmitButton>
+          </div>
+        </ActionForm>
+      </Dialog>
+    </div>
+  );
+}

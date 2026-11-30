@@ -31,3 +31,4 @@ export * from "./conversations";
 export * from "./messaging-providers";
 export * from "./automations";
 export * from "./workflow-schema";
+export * from "./broadcasts";

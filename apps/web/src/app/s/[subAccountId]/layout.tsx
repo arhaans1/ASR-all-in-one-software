@@ -34,6 +34,8 @@ export default async function SubAccountLayout({
         },
         // Forms live under the same "Pages & websites" permission.
         ...(m.key === "funnels" ? [{ href: `${base}/forms`, label: "Forms", icon: "forms" as NavIcon }] : []),
+        // Email broadcasts live under the Conversations permission.
+        ...(m.key === "conversations" ? [{ href: `${base}/broadcasts`, label: "Broadcasts", icon: "broadcasts" as NavIcon }] : []),
       ]),
     },
   ];

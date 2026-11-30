@@ -1,4 +1,4 @@
-import { runDueWorkflows } from "@asr/core";
+import { runBroadcasts, runDueWorkflows } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 
@@ -12,7 +12,7 @@ function authorized(request: Request) {
 }
 
 /**
- * Runs due automation steps. Called every minute by the database scheduler (pg_cron + pg_net)
+ * Runs due automation steps and the next batch of broadcast emails. Called every minute by the database scheduler (pg_cron + pg_net)
  * with `Authorization: Bearer $CRON_SECRET`. Works through batches for up to ~40 seconds.
  */
 async function tick(request: Request) {
@@ -20,7 +20,7 @@ async function tick(request: Request) {
   const db = getDatabase();
   const run = <T,>(fn: (tx: UserTx) => Promise<T>) => withService(db, fn);
   const started = Date.now();
-  const total = { claimed: 0, completed: 0, waiting: 0, failed: 0, batches: 0 };
+  const total = { claimed: 0, completed: 0, waiting: 0, failed: 0, batches: 0, emails: 0 };
   while (Date.now() - started < 40_000) {
     const r = await runDueWorkflows(run);
     total.batches += 1;
@@ -30,6 +30,9 @@ async function tick(request: Request) {
     total.failed += r.failed;
     if (r.claimed === 0) break;
   }
+  // Broadcast emails: one batch per minute keeps sending gentle on clients' mail servers.
+  const b = await runBroadcasts(run);
+  total.emails = b.sent;
   return Response.json(total);
 }
 

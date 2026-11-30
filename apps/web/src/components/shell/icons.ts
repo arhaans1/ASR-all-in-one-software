@@ -16,6 +16,7 @@ import {
   Users,
   Workflow,
   Zap,
+  Megaphone,
   type LucideIcon,
 } from "lucide-react";
 
@@ -38,6 +39,7 @@ export const NAV_ICONS = {
   payments: CreditCard,
   conversations: MessagesSquare,
   automations: Zap,
+  broadcasts: Megaphone,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;

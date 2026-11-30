@@ -1,0 +1,59 @@
+"use server";
+
+import { audienceSize, cancelBroadcast, createBroadcast, deleteBroadcast, saveBroadcast, startBroadcast, type BroadcastInput } from "@asr/core";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { asUser, requireModule } from "@/lib/session";
+
+const base = (sub: string) => `/s/${sub}/broadcasts`;
+
+export async function createBroadcastAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    id = await asUser((tx) => createBroadcast(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name")));
+  });
+  if (state?.error) return state;
+  redirect(`${base(subAccountId)}/${id}`);
+}
+
+export async function saveBroadcastAction(subAccountId: string, id: string, data: BroadcastInput): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    return asUser(async (tx) => {
+      await saveBroadcast(tx, subAccountId, id, data);
+      return audienceSize(tx, subAccountId, data.audience);
+    });
+  });
+}
+
+export async function startBroadcastAction(subAccountId: string, id: string, data: BroadcastInput, scheduledAt: string | null): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    const origin = await requestOrigin();
+    const n = await asUser(async (tx) => {
+      await saveBroadcast(tx, subAccountId, id, data);
+      return startBroadcast(tx, subAccountId, id, origin, scheduledAt ? new Date(scheduledAt) : null);
+    });
+    revalidatePath(base(subAccountId));
+    return n;
+  });
+}
+
+export async function cancelBroadcastAction(subAccountId: string, id: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    await asUser((tx) => cancelBroadcast(tx, id));
+    revalidatePath(`${base(subAccountId)}/${id}`);
+  });
+}
+
+export async function deleteBroadcastAction(subAccountId: string, id: string, _: ActionState): Promise<ActionState> {
+  const state = await runAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    await asUser((tx) => deleteBroadcast(tx, subAccountId, id));
+  });
+  if (state?.error) return state;
+  redirect(base(subAccountId));
+}
