@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { formText, runAction, type ActionState } from "@/lib/actions";
+import { safeNext } from "@/lib/safe-next";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const credentials = z.object({
@@ -12,10 +13,6 @@ const credentials = z.object({
   password: z.string().min(8, "Password must be at least 8 characters"),
 });
 
-/** Only allow redirects back into this app (no open redirects). */
-function safeNext(next: string): string {
-  return next.startsWith("/") && !next.startsWith("//") ? next : "/";
-}
 
 export async function signIn(_: ActionState, form: FormData): Promise<ActionState> {
   const result = await runAction(async () => {
@@ -40,12 +37,15 @@ export async function signUp(_: ActionState, form: FormData): Promise<ActionStat
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { full_name: fullName }, emailRedirectTo: `${origin}/auth/confirm` },
+      options: {
+        data: { full_name: fullName },
+        emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent(safeNext(formText(form, "next")))}`,
+      },
     });
     if (error) throw new UserFacingError(error.message);
     // With email confirmation on (Supabase default) there is no session until they click the link.
     signedIn = Boolean(data.session);
   });
-  if (result?.ok && signedIn) redirect("/");
+  if (result?.ok && signedIn) redirect(safeNext(formText(form, "next")));
   return result;
 }

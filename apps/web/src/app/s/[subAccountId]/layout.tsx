@@ -1,9 +1,15 @@
-import { visibleModules } from "@asr/core";
+import { canManage, visibleModules } from "@asr/core";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { requireSubAccount } from "@/lib/session";
 
-const LEVEL_LABEL = { agency_owner: "Agency owner", agency_staff: "Agency staff", admin: "Admin", user: "Team member" };
+const LEVEL_LABEL = {
+  platform_admin: "Super admin",
+  agency_owner: "Agency owner",
+  agency_staff: "Agency staff",
+  admin: "Admin",
+  user: "Team member",
+};
 
 /** White-label shell for one client sub-account: agency colour, and a menu built from permissions. */
 export default async function SubAccountLayout({
@@ -39,6 +45,14 @@ export default async function SubAccountLayout({
               {m.label}
             </Link>
           ))}
+          {canManage(ctx.level) ? (
+            <Link
+              href={`/s/${subAccountId}/team`}
+              className="whitespace-nowrap rounded-md px-3 py-2 text-sm text-muted hover:bg-canvas md:mt-4 md:border-t md:border-line md:pt-4"
+            >
+              Team
+            </Link>
+          ) : null}
         </nav>
       </aside>
       <main className="min-w-0 flex-1 px-4 py-6 md:px-8">{children}</main>

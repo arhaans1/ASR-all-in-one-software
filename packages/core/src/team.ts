@@ -1,0 +1,288 @@
+import { agencyMembers, invitations, profiles, subAccountMembers, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { z } from "zod";
+import { isPermissionDenied, UserFacingError } from "./errors";
+import { MODULE_KEYS } from "./modules";
+
+export const INVITE_VALID_DAYS = 7;
+
+const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+const newToken = () => randomBytes(32).toString("base64url");
+const expiry = () => new Date(Date.now() + INVITE_VALID_DAYS * 86_400_000);
+
+const email = z.string().trim().toLowerCase().pipe(z.email("Enter a valid email"));
+const modules = z.array(z.enum(MODULE_KEYS)).max(MODULE_KEYS.length).default([]);
+
+export const agencyInviteInput = z.object({
+  email,
+  role: z.enum(["owner", "staff"]),
+});
+
+export const subAccountInviteInput = z.object({
+  email,
+  role: z.enum(["admin", "user"]),
+  modules,
+});
+
+export type CreatedInvite = { id: string; token: string };
+
+function rethrowInviteError(error: unknown): never {
+  if (isPermissionDenied(error)) throw new UserFacingError("You don't have permission to invite people here.");
+  throw error;
+}
+
+/** Invite someone to the agency team. Returns the secret token for the invite link (shown once). */
+export async function inviteToAgency(
+  tx: UserTx,
+  scope: { agencyId: string; userId: string },
+  input: z.input<typeof agencyInviteInput>,
+): Promise<CreatedInvite> {
+  const data = agencyInviteInput.parse(input);
+  const token = newToken();
+  try {
+    const [row] = await tx
+      .insert(invitations)
+      .values({
+        agencyId: scope.agencyId,
+        email: data.email,
+        agencyRole: data.role,
+        tokenHash: hashToken(token),
+        invitedBy: scope.userId,
+        expiresAt: expiry(),
+      })
+      .returning({ id: invitations.id });
+    return { id: row!.id, token };
+  } catch (error) {
+    rethrowInviteError(error);
+  }
+}
+
+/** Invite someone to a client sub-account's team, with the modules they may open. */
+export async function inviteToSubAccount(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string; userId: string },
+  input: z.input<typeof subAccountInviteInput>,
+): Promise<CreatedInvite> {
+  const data = subAccountInviteInput.parse(input);
+  const token = newToken();
+  try {
+    const [row] = await tx
+      .insert(invitations)
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        email: data.email,
+        subAccountRole: data.role,
+        modules: data.role === "admin" ? [] : data.modules,
+        tokenHash: hashToken(token),
+        invitedBy: scope.userId,
+        expiresAt: expiry(),
+      })
+      .returning({ id: invitations.id });
+    return { id: row!.id, token };
+  } catch (error) {
+    rethrowInviteError(error);
+  }
+}
+
+/** Issue a fresh link for a pending invitation (the old link stops working). */
+export async function renewInvitation(tx: UserTx, invitationId: string): Promise<string> {
+  const token = newToken();
+  const rows = await tx
+    .update(invitations)
+    .set({ tokenHash: hashToken(token), expiresAt: expiry() })
+    .where(and(eq(invitations.id, invitationId), isNull(invitations.acceptedAt), isNull(invitations.revokedAt)))
+    .returning({ id: invitations.id });
+  if (rows.length === 0) throw new UserFacingError("That invitation can't be renewed.");
+  return token;
+}
+
+export async function revokeInvitation(tx: UserTx, invitationId: string): Promise<void> {
+  await tx
+    .update(invitations)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(invitations.id, invitationId), isNull(invitations.acceptedAt)));
+}
+
+/** Pending (not accepted, not revoked) invitations for the agency team or one sub-account. */
+export async function listPendingInvitations(tx: UserTx, scope: { agencyId: string; subAccountId?: string }) {
+  const rows = await tx
+    .select({
+      id: invitations.id,
+      email: invitations.email,
+      agencyRole: invitations.agencyRole,
+      subAccountRole: invitations.subAccountRole,
+      modules: invitations.modules,
+      expiresAt: invitations.expiresAt,
+      createdAt: invitations.createdAt,
+    })
+    .from(invitations)
+    .where(
+      and(
+        eq(invitations.agencyId, scope.agencyId),
+        scope.subAccountId ? eq(invitations.subAccountId, scope.subAccountId) : isNull(invitations.subAccountId),
+        isNull(invitations.acceptedAt),
+        isNull(invitations.revokedAt),
+      ),
+    )
+    .orderBy(desc(invitations.createdAt));
+  const now = Date.now();
+  return rows.map((r) => ({ ...r, expired: r.expiresAt.getTime() < now }));
+}
+
+export type InvitationDetails = {
+  id: string;
+  agencyId: string;
+  agencyName: string;
+  subAccountId: string | null;
+  subAccountName: string | null;
+  email: string;
+  role: string;
+  modules: string[];
+  invitedByName: string | null;
+  status: "pending" | "accepted" | "revoked" | "expired";
+};
+
+export async function getInvitation(tx: UserTx, token: string): Promise<InvitationDetails | null> {
+  const rows = await tx.execute<{
+    id: string;
+    agency_id: string;
+    agency_name: string;
+    sub_account_id: string | null;
+    sub_account_name: string | null;
+    email: string;
+    agency_role: string | null;
+    sub_account_role: string | null;
+    modules: string[];
+    invited_by_name: string | null;
+    status: InvitationDetails["status"];
+  }>(sql`select * from app.get_invitation(${token})`);
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    id: r.id,
+    agencyId: r.agency_id,
+    agencyName: r.agency_name,
+    subAccountId: r.sub_account_id,
+    subAccountName: r.sub_account_name,
+    email: r.email,
+    role: (r.agency_role ?? r.sub_account_role)!,
+    modules: r.modules,
+    invitedByName: r.invited_by_name,
+    status: r.status,
+  };
+}
+
+/** Accept an invitation as the signed-in user. Returns where to send them next. */
+export async function acceptInvitation(
+  tx: UserTx,
+  token: string,
+): Promise<{ agencyId: string; subAccountId: string | null }> {
+  try {
+    const rows = await tx.execute<{ r: { agency_id: string; sub_account_id: string | null } }>(
+      sql`select app.accept_invitation(${token}) as r`,
+    );
+    const r = rows[0]!.r;
+    return { agencyId: r.agency_id, subAccountId: r.sub_account_id };
+  } catch (error) {
+    const message = (error as { cause?: { message?: string } }).cause?.message ?? "";
+    if (/different email/.test(message)) {
+      throw new UserFacingError("This invitation was sent to a different email address.");
+    }
+    if (/already used|revoked|expired|not found/.test(message)) {
+      throw new UserFacingError("This invitation link is no longer valid. Ask for a new one.");
+    }
+    throw error;
+  }
+}
+
+// ── Team members ────────────────────────────────────────────────────────────────────
+
+export async function listAgencyTeam(tx: UserTx, agencyId: string) {
+  return tx
+    .select({
+      userId: agencyMembers.userId,
+      role: agencyMembers.role,
+      name: profiles.fullName,
+      email: profiles.email,
+      joinedAt: agencyMembers.createdAt,
+    })
+    .from(agencyMembers)
+    .innerJoin(profiles, eq(profiles.id, agencyMembers.userId))
+    .where(eq(agencyMembers.agencyId, agencyId))
+    .orderBy(asc(agencyMembers.createdAt));
+}
+
+function rethrowOwnerError(error: unknown): never {
+  const code = (error as { cause?: { code?: string } }).cause?.code;
+  if (code === "23514") throw new UserFacingError("An agency must keep at least one owner.");
+  if (isPermissionDenied(error)) throw new UserFacingError("Only agency owners can change the team.");
+  throw error;
+}
+
+export async function setAgencyMemberRole(tx: UserTx, agencyId: string, userId: string, role: "owner" | "staff") {
+  try {
+    const rows = await tx
+      .update(agencyMembers)
+      .set({ role: z.enum(["owner", "staff"]).parse(role) })
+      .where(and(eq(agencyMembers.agencyId, agencyId), eq(agencyMembers.userId, userId)))
+      .returning({ userId: agencyMembers.userId });
+    if (rows.length === 0) throw new UserFacingError("Only agency owners can change the team.");
+  } catch (error) {
+    rethrowOwnerError(error);
+  }
+}
+
+export async function removeAgencyMember(tx: UserTx, agencyId: string, userId: string) {
+  try {
+    const rows = await tx
+      .delete(agencyMembers)
+      .where(and(eq(agencyMembers.agencyId, agencyId), eq(agencyMembers.userId, userId)))
+      .returning({ userId: agencyMembers.userId });
+    if (rows.length === 0) throw new UserFacingError("Only agency owners can change the team.");
+  } catch (error) {
+    rethrowOwnerError(error);
+  }
+}
+
+export async function listSubAccountTeam(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({
+      userId: subAccountMembers.userId,
+      role: subAccountMembers.role,
+      modules: subAccountMembers.modules,
+      name: profiles.fullName,
+      email: profiles.email,
+      joinedAt: subAccountMembers.createdAt,
+    })
+    .from(subAccountMembers)
+    .innerJoin(profiles, eq(profiles.id, subAccountMembers.userId))
+    .where(eq(subAccountMembers.subAccountId, subAccountId))
+    .orderBy(asc(subAccountMembers.createdAt));
+}
+
+export const subAccountMemberInput = z.object({ role: z.enum(["admin", "user"]), modules });
+
+export async function updateSubAccountMember(
+  tx: UserTx,
+  subAccountId: string,
+  userId: string,
+  input: z.input<typeof subAccountMemberInput>,
+) {
+  const data = subAccountMemberInput.parse(input);
+  const rows = await tx
+    .update(subAccountMembers)
+    .set({ role: data.role, modules: data.role === "admin" ? [] : data.modules })
+    .where(and(eq(subAccountMembers.subAccountId, subAccountId), eq(subAccountMembers.userId, userId)))
+    .returning({ userId: subAccountMembers.userId });
+  if (rows.length === 0) throw new UserFacingError("You can't change this person's access.");
+}
+
+export async function removeSubAccountMember(tx: UserTx, subAccountId: string, userId: string) {
+  const rows = await tx
+    .delete(subAccountMembers)
+    .where(and(eq(subAccountMembers.subAccountId, subAccountId), eq(subAccountMembers.userId, userId)))
+    .returning({ userId: subAccountMembers.userId });
+  if (rows.length === 0) throw new UserFacingError("You can't remove this person.");
+}

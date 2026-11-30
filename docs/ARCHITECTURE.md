@@ -8,6 +8,25 @@ the choices it left open and the changes agreed since.
 **Guiding rule: spend as little as possible until paying users justify it.** Prefer free tiers,
 open-source tools we can self-host later, and designs where usage costs land on the client.
 
+## Who's who
+
+```
+Super admin (platform)       sees and manages every agency; creates agencies at /admin
+└── Agency
+    ├── Owner                manages the agency, its team and every client account
+    ├── Staff                works in every client account; can't manage the agency team
+    └── Client account (sub-account), one per client business
+        ├── Admin            everything in this client account; can invite its team
+        └── Team member      only the modules they're given (e.g. Contacts)
+```
+
+- Super admins are rows in `platform_admins` (added in the database, never from the app). In the
+  security rules a super admin counts as an owner of every agency.
+- People join by **invitation link**: the inviter gets a link to send (WhatsApp, email…). It
+  works once, expires after 7 days, and only for the email it was sent to. Only a hash of the
+  link is stored. Emailing invitations automatically comes later with Amazon SES.
+- Agency self-signup is off unless `ALLOW_AGENCY_SIGNUP=true`.
+
 ## Decisions
 
 ### 1. Logins: Supabase Auth + our own tenancy tables

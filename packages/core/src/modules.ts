@@ -28,7 +28,7 @@ export function isModuleKey(value: string): value is ModuleKey {
 }
 
 /** The level a user has inside one sub-account. */
-export type SubAccountRoleLevel = "agency_owner" | "agency_staff" | "admin" | "user";
+export type SubAccountRoleLevel = "platform_admin" | "agency_owner" | "agency_staff" | "admin" | "user";
 
 export function canManage(level: SubAccountRoleLevel): boolean {
   return level !== "user";

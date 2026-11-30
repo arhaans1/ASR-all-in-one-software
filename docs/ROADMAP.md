@@ -23,15 +23,19 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Menus built from permissions; hidden modules return 404
 - [x] Contacts: create, edit, delete, tags, search, duplicate-email check, notes timeline
 - [x] Opportunities: pipeline board, add deals, move between stages, mark won/lost
+- [x] Supabase + Vercel set up, migrations applied, first deploy (Singapore)
+- [x] Super admin: see every agency, create agencies with an owner invite
+- [x] Invitation links for the agency team and client teams; roles and module access; remove people
 
 ### Next
-- [ ] Create the Supabase project and Vercel project; run migrations; first deploy
-- [ ] Invite agency staff and client users by email; manage roles and module access
 - [ ] Agency settings: logo, colours, custom app domain (white-label)
-- [ ] Two-factor sign-in (Supabase MFA)
 - [ ] Contact import/export (CSV), custom fields, bulk tagging
 - [ ] Pipeline editor (multiple pipelines, add/rename/reorder stages), drag-and-drop board
-- [ ] Billing: Razorpay subscriptions for agencies, usage meters
 - [ ] Move over from the current ASR app: Meta Ads dashboards, client onboarding, project
       management (needs access to that app's repository)
 - [ ] Sentry error tracking
+
+### Later (agreed to postpone)
+- [ ] Two-factor sign-in (Supabase MFA)
+- [ ] Billing: Razorpay subscriptions for agencies, usage meters
+- [ ] Email delivery via Amazon SES (invitations, sign-up emails) once the product is ready

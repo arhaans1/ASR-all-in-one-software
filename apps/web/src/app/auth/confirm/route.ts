@@ -1,5 +1,6 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNext } from "@/lib/safe-next";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 /** Landing page for email confirmation / magic links (both the PKCE `code` and `token_hash` styles). */
@@ -17,5 +18,5 @@ export async function GET(request: NextRequest) {
     ok = !(await supabase.auth.verifyOtp({ type, token_hash: tokenHash })).error;
   }
 
-  return NextResponse.redirect(new URL(ok ? "/" : "/login?error=link", origin));
+  return NextResponse.redirect(new URL(ok ? safeNext(searchParams.get("next")) : "/login?error=link", origin));
 }

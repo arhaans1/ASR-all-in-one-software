@@ -2,6 +2,7 @@
 
 import { createContext, startTransition, useActionState, useContext, useEffect, useRef, type ReactNode } from "react";
 import type { ActionState } from "@/lib/actions";
+import { CopyLink } from "./copy-link";
 
 type Props = {
   action: (state: ActionState, form: FormData) => Promise<ActionState>;
@@ -44,22 +45,43 @@ export function ActionForm({ action, children, className, resetOnSuccess, succes
         <p role="alert" className="mt-2 text-sm text-red-600">
           {state.error}
         </p>
-      ) : state?.ok && successMessage ? (
+      ) : state?.ok && (state.message || successMessage) ? (
         <p role="status" className="mt-2 text-sm text-emerald-700">
-          {successMessage}
+          {state.message ?? successMessage}
         </p>
+      ) : null}
+      {state?.ok && state.link ? (
+        <CopyLink url={state.link} note="Send this link to them (e.g. on WhatsApp or email). It works once and expires in 7 days." />
       ) : null}
     </form>
   );
 }
 
-export function SubmitButton({ children, className }: { children: ReactNode; className?: string }) {
+const VARIANTS = {
+  primary: "bg-brand text-white hover:opacity-90",
+  secondary: "border border-line bg-surface text-ink hover:bg-canvas",
+  danger: "border border-line bg-surface text-red-600 hover:bg-red-50",
+};
+
+export function SubmitButton({
+  children,
+  className,
+  variant = "primary",
+  small = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  variant?: keyof typeof VARIANTS;
+  small?: boolean;
+}) {
   const pending = useContext(PendingContext);
   return (
     <button
       type="submit"
       disabled={pending}
-      className={`inline-flex items-center justify-center rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60 ${className ?? ""}`}
+      className={`inline-flex items-center justify-center rounded-md font-medium disabled:opacity-60 ${
+        small ? "px-2.5 py-1 text-xs" : "px-4 py-2 text-sm"
+      } ${VARIANTS[variant]} ${className ?? ""}`}
     >
       {pending ? "Working…" : children}
     </button>
