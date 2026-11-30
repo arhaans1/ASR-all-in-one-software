@@ -29,6 +29,10 @@ export async function createTestDb(): Promise<TestDb> {
   await setup.unsafe(await readFile(new URL("./supabase-stub.sql", import.meta.url), "utf8"));
   await setup.end();
   await runMigrations(dbUrl);
+  // Most tests aren't about plan limits: give test agencies no limits unless a test sets a plan.
+  const tweak = postgres(dbUrl, { max: 1, onnotice: () => {} });
+  await tweak.unsafe(`ALTER TABLE public.agencies ALTER COLUMN plan SET DEFAULT 'unlimited'`);
+  await tweak.end();
 
   const admin = createDatabase(dbUrl, { max: 3 });
   const raw = postgres(dbUrl, { max: 1, onnotice: () => {} });

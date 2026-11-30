@@ -39,6 +39,7 @@ export default async function SubAccountLayout({
       items: [
         { href: `${base}/team`, label: "Team", icon: "team" },
         { href: `${base}/custom-values`, label: "Custom values", icon: "values" },
+        { href: `${base}/activity`, label: "Activity", icon: "activity" },
       ],
     });
   }

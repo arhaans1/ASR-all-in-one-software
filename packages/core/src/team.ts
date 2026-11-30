@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { MODULE_KEYS } from "./modules";
+import { assertWithinLimit } from "./plans";
 
 export const INVITE_VALID_DAYS = 7;
 
@@ -39,6 +40,7 @@ export async function inviteToAgency(
   input: z.input<typeof agencyInviteInput>,
 ): Promise<CreatedInvite> {
   const data = agencyInviteInput.parse(input);
+  await assertWithinLimit(tx, scope.agencyId, "seats");
   const token = newToken();
   try {
     const [row] = await tx
@@ -65,6 +67,7 @@ export async function inviteToSubAccount(
   input: z.input<typeof subAccountInviteInput>,
 ): Promise<CreatedInvite> {
   const data = subAccountInviteInput.parse(input);
+  await assertWithinLimit(tx, scope.agencyId, "seats");
   const token = newToken();
   try {
     const [row] = await tx

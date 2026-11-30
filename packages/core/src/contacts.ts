@@ -2,6 +2,7 @@ import { contactNotes, contacts, profiles, type UserTx } from "@asr/db";
 import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isUniqueViolation, UserFacingError } from "./errors";
+import { assertWithinLimit } from "./plans";
 
 const optionalText = (max: number) =>
   z
@@ -108,6 +109,7 @@ export async function createContact(
   custom?: CustomFieldChanges,
 ) {
   const data = contactInput.parse(input);
+  await assertWithinLimit(tx, scope.agencyId, "contacts");
   try {
     const [row] = await tx
       .insert(contacts)
