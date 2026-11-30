@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  check,
   foreignKey,
   index,
   jsonb,
@@ -110,6 +111,55 @@ export const subAccountMembers = pgTable(
       foreignColumns: [subAccounts.id, subAccounts.agencyId],
     }).onDelete("cascade"),
     index("sub_account_members_user_idx").on(t.userId),
+  ],
+);
+
+/** Platform super admins: can see and manage every agency. Managed in the database only. */
+export const platformAdmins = pgTable("platform_admins", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * An invitation to join an agency team (sub_account_id null, agency_role set) or a client
+ * sub-account (sub_account_id + sub_account_role set). Only a hash of the link token is stored;
+ * invitations are accepted through app.accept_invitation(), which checks the invitee's email.
+ */
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    subAccountId: uuid("sub_account_id"),
+    email: text("email").notNull(),
+    agencyRole: agencyRole("agency_role"),
+    subAccountRole: subAccountRole("sub_account_role"),
+    modules: text("modules").array().notNull().default(sql`'{}'::text[]`),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: uuid("invited_by").references(() => profiles.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedBy: uuid("accepted_by").references(() => profiles.id, { onDelete: "set null" }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "invitations_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    check(
+      "invitations_kind_check",
+      sql`(${t.subAccountId} is null and ${t.agencyRole} is not null and ${t.subAccountRole} is null)
+        or (${t.subAccountId} is not null and ${t.subAccountRole} is not null and ${t.agencyRole} is null)`,
+    ),
+    index("invitations_agency_idx").on(t.agencyId),
+    index("invitations_sub_account_idx").on(t.subAccountId),
   ],
 );
 

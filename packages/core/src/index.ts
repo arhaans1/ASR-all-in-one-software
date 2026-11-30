@@ -3,3 +3,4 @@ export * from "./modules";
 export * from "./tenancy";
 export * from "./contacts";
 export * from "./opportunities";
+export * from "./team";

@@ -3,19 +3,28 @@ import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { TopBar } from "@/components/top-bar";
 import { Card, Field, PageHeader } from "@/components/ui";
-import { asUser, requireUser } from "@/lib/session";
+import { agencySignupAllowed, asUser, isSuperAdmin, requireUser } from "@/lib/session";
 import { createAgencyAction } from "./actions";
 
 /** Workspace chooser: the agencies and client sub-accounts this user can open. */
 export default async function HomePage() {
   const user = await requireUser();
   const ws = await asUser((tx) => getWorkspaces(tx, user.sub));
+  const superAdmin = await isSuperAdmin();
   const hasAnything = ws.agencies.length > 0 || ws.subAccounts.length > 0;
 
   return (
     <>
       <TopBar email={user.email} />
       <main className="mx-auto max-w-6xl px-4 py-8">
+        {superAdmin ? (
+          <Link href="/admin" className="mb-6 block">
+            <Card className="border-amber-300 hover:border-amber-500">
+              <p className="font-medium">Super admin</p>
+              <p className="text-sm text-muted">See every agency and create new ones →</p>
+            </Card>
+          </Link>
+        ) : null}
         {hasAnything ? (
           <>
             <PageHeader title="Your workspaces" />
@@ -52,6 +61,16 @@ export default async function HomePage() {
               )}
             </section>
           </>
+        ) : superAdmin ? null : !agencySignupAllowed() ? (
+          <div className="mx-auto max-w-md">
+            <PageHeader title="You're not in any workspace yet" />
+            <Card>
+              <p className="text-sm text-muted">
+                Ask your agency to invite <strong className="text-ink">{user.email}</strong>. Open the invitation link they send
+                you to get access.
+              </p>
+            </Card>
+          </div>
         ) : (
           <div className="mx-auto max-w-md">
             <PageHeader title="Set up your agency" subtitle="You'll add your client businesses as sub-accounts next." />

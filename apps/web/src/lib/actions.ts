@@ -3,13 +3,13 @@ import { UserFacingError } from "@asr/core";
 import { unstable_rethrow } from "next/navigation";
 import { ZodError } from "zod";
 
-export type ActionState = { error?: string; ok?: boolean; at?: number } | undefined;
+export type ActionState = { error?: string; ok?: boolean; at?: number; link?: string; message?: string } | undefined;
 
 /** Runs a server action body and turns expected errors into a message for the form. */
-export async function runAction(fn: () => Promise<void>): Promise<ActionState> {
+export async function runAction(fn: () => Promise<void | Partial<NonNullable<ActionState>>>): Promise<ActionState> {
   try {
-    await fn();
-    return { ok: true, at: Date.now() };
+    const extra = await fn();
+    return { ok: true, at: Date.now(), ...(extra ?? {}) };
   } catch (error) {
     unstable_rethrow(error); // let redirect()/notFound() through
     if (error instanceof UserFacingError) return { error: error.message };
@@ -22,4 +22,13 @@ export async function runAction(fn: () => Promise<void>): Promise<ActionState> {
 export function formText(form: FormData, key: string): string {
   const value = form.get(key);
   return typeof value === "string" ? value : "";
+}
+
+/** Absolute origin of the current request (for links we hand out, e.g. invitations). */
+export async function requestOrigin(): Promise<string> {
+  const { headers } = await import("next/headers");
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
 }

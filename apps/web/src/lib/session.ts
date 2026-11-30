@@ -1,5 +1,14 @@
 import "server-only";
-import { getSubAccountAccess, isModuleKey, visibleModules, type ModuleKey, type SubAccountAccess } from "@asr/core";
+import {
+  getAgencyAccess,
+  getSubAccountAccess,
+  isModuleKey,
+  isPlatformAdmin,
+  visibleModules,
+  type AgencyAccess,
+  type ModuleKey,
+  type SubAccountAccess,
+} from "@asr/core";
 import { getDatabase, withUser, type UserClaims, type UserTx } from "@asr/db";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
@@ -40,4 +49,24 @@ export async function requireModule(subAccountId: string, module: ModuleKey): Pr
   const allowed = visibleModules(ctx.level, ctx.modules).some((m) => m.key === module);
   if (!isModuleKey(module) || !allowed) notFound();
   return ctx;
+}
+
+/** Loads the agency and the user's role in it (owner, staff or platform admin); 404s otherwise. */
+export const requireAgency = cache(async (agencyId: string): Promise<AgencyAccess & { userId: string }> => {
+  if (!/^[0-9a-f-]{36}$/i.test(agencyId)) notFound();
+  const user = await requireUser();
+  const access = await asUser((tx) => getAgencyAccess(tx, user.sub, agencyId));
+  if (!access) notFound();
+  return { ...access, userId: user.sub };
+});
+
+export const isSuperAdmin = cache(async (): Promise<boolean> => asUser((tx) => isPlatformAdmin(tx)));
+
+export async function requireSuperAdmin(): Promise<void> {
+  if (!(await isSuperAdmin())) notFound();
+}
+
+/** Can people create their own agency at sign-up? Off by default: agencies are created by the super admin. */
+export function agencySignupAllowed(): boolean {
+  return process.env.ALLOW_AGENCY_SIGNUP === "true";
 }

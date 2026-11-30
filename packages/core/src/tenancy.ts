@@ -128,6 +128,8 @@ export async function getSubAccountAccess(
   let modules: string[] = [];
   if (agencyRole) {
     level = agencyRole.role === "owner" ? "agency_owner" : "agency_staff";
+  } else if (await isPlatformAdmin(tx)) {
+    level = "platform_admin";
   } else {
     const [member] = await tx
       .select({ role: subAccountMembers.role, modules: subAccountMembers.modules })
@@ -144,4 +146,66 @@ export async function getSubAccountAccess(
     level,
     modules,
   };
+}
+
+export async function isPlatformAdmin(tx: UserTx): Promise<boolean> {
+  const rows = await tx.execute<{ ok: boolean }>(sql`select app.is_platform_admin() as ok`);
+  return rows[0]?.ok === true;
+}
+
+export type AgencyAccess = {
+  agency: { id: string; name: string; slug: string; branding: Record<string, unknown> };
+  role: "owner" | "staff" | "platform_admin";
+};
+
+/** The user's role in an agency (platform admins count as owners), or null. */
+export async function getAgencyAccess(tx: UserTx, userId: string, agencyId: string): Promise<AgencyAccess | null> {
+  const [agency] = await tx
+    .select({ id: agencies.id, name: agencies.name, slug: agencies.slug, branding: agencies.branding })
+    .from(agencies)
+    .where(eq(agencies.id, agencyId));
+  if (!agency) return null;
+  const [member] = await tx
+    .select({ role: agencyMembers.role })
+    .from(agencyMembers)
+    .where(and(eq(agencyMembers.agencyId, agencyId), eq(agencyMembers.userId, userId)));
+  if (member) return { agency, role: member.role };
+  if (await isPlatformAdmin(tx)) return { agency, role: "platform_admin" };
+  return null; // e.g. a sub-account user can read the agency's branding but has no agency role
+}
+
+export async function listSubAccounts(tx: UserTx, agencyId: string) {
+  return tx
+    .select({ id: subAccounts.id, name: subAccounts.name, createdAt: subAccounts.createdAt })
+    .from(subAccounts)
+    .where(eq(subAccounts.agencyId, agencyId))
+    .orderBy(asc(subAccounts.name));
+}
+
+/** Platform admin: every agency with its size. RLS returns nothing for anyone else. */
+export async function listAllAgencies(tx: UserTx) {
+  return tx
+    .select({
+      id: agencies.id,
+      name: agencies.name,
+      slug: agencies.slug,
+      plan: agencies.plan,
+      createdAt: agencies.createdAt,
+      subAccounts: sql<number>`(select count(*)::int from ${subAccounts} s where s.agency_id = ${agencies.id})`,
+      members: sql<number>`(select count(*)::int from ${agencyMembers} m where m.agency_id = ${agencies.id})`,
+    })
+    .from(agencies)
+    .orderBy(asc(agencies.name));
+}
+
+/** Platform admin: create an agency without joining it (its owner is then invited). */
+export async function adminCreateAgency(tx: UserTx, input: z.input<typeof createAgencyInput>): Promise<string> {
+  const { name, slug } = createAgencyInput.parse(input);
+  try {
+    const rows = await tx.execute<{ id: string }>(sql`select app.admin_create_agency(${name}, ${slug}) as id`);
+    return rows[0]!.id;
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new UserFacingError("That agency URL name is taken. Try another.");
+    throw error;
+  }
 }
