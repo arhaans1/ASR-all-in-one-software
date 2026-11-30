@@ -201,6 +201,8 @@ export type QueuedMessage = {
   body: string;
   /** WhatsApp only: send this approved template instead of free text. */
   template?: { name: string; language: string; params: string[] };
+  /** Email only: extra headers (e.g. List-Unsubscribe). */
+  headers?: Record<string, string>;
 };
 
 const WHATSAPP_WINDOW_MS = 24 * 3_600_000;
@@ -260,7 +262,7 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
     if (m.channel === "email") {
       const s = ch.settings as unknown as SmtpSettings;
       const from = ch.display_name ? `"${ch.display_name.replace(/"/g, "")}" <${ch.address}>` : ch.address;
-      const info = await (deps.transport ?? smtpTransport)(s, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, subject: m.subject ?? "", text: m.body });
+      const info = await (deps.transport ?? smtpTransport)(s, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, subject: m.subject ?? "", text: m.body, headers: m.headers });
       return finish("sent", info.messageId ?? null, null);
     }
     const secret = JSON.parse(decryptSecret(ch.encrypted_secret)) as { accessToken: string };

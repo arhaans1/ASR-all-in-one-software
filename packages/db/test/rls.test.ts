@@ -653,3 +653,34 @@ describe("automations", () => {
     await t.admin.update(workflows).set({ status: "paused" }).where(eq(workflows.id, wf!.id));
   });
 });
+
+describe("broadcasts", () => {
+  it("managers start them; recipients snapshot the audience minus unsubscribes; only the server sends", async () => {
+    const { broadcasts, broadcastRecipients } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    await as(ids.ownerA, (tx) => tx.insert(contacts).values([
+      { ...base, firstName: "B1", email: "b1@example.com", tags: ["Newsletter"] },
+      { ...base, firstName: "B2", email: "b2@example.com", tags: ["newsletter", "vip-skip"] },
+      { ...base, firstName: "B3", email: "b3@example.com", tags: ["newsletter"], unsubscribedAt: new Date() },
+      { ...base, firstName: "B4", tags: ["newsletter"] },
+    ]));
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(broadcasts).values({ ...base, name: "x" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(broadcasts).values({ ...base, name: "x", status: "sent" })))).toBe("42501");
+    const [b] = await as(ids.clientAdmin, (tx) => tx.insert(broadcasts).values({ ...base, name: "Diwali offer", subject: "Hi {{contact.first_name}}", body: "Offer!", audience: { tags: ["newsletter"], excludeTags: ["vip-skip"] } }).returning());
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(broadcasts).set({ status: "sent" }).where(eq(broadcasts.id, b!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select app.start_broadcast(${b!.id}, 'https://app.test', null)`)))).toBe("42501");
+    const [started] = await as(ids.clientAdmin, (tx) => tx.execute<{ n: number }>(sql`select app.start_broadcast(${b!.id}, 'https://app.test', null) as n`));
+    expect(started!.n).toBe(1); // only B1: B2 excluded, B3 unsubscribed, B4 no email
+    expect(await as(ids.clientAdmin, (tx) => tx.update(broadcasts).set({ name: "late edit" }).where(eq(broadcasts.id, b!.id)).returning())).toEqual([]); // sending: locked
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.claim_broadcast_batch(10)`)))).toBe("42501");
+    const batch = await service((tx) => tx.execute<{ id: string; email: string; origin: string }>(sql`select * from app.claim_broadcast_batch(10)`));
+    expect(batch.map((r) => r.email)).toEqual(["b1@example.com"]);
+    await service((tx) => tx.execute(sql`select app.broadcast_queue_message(${batch[0]!.id}, 'Hi B1', 'Offer!', null)`));
+    await service((tx) => tx.execute(sql`select app.finish_broadcast_recipient(${batch[0]!.id}, 'sent', null)`));
+    const [done] = await as(ids.clientAdmin, (tx) => tx.select().from(broadcasts).where(eq(broadcasts.id, b!.id)));
+    expect(done).toMatchObject({ status: "sent", recipients: 1, sentCount: 1 });
+    expect(await as(ids.ownerB, (tx) => tx.select().from(broadcastRecipients))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.unsubscribe_contact(${batch[0]!.id})`)))).toBe("42501");
+  });
+});

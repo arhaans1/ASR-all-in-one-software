@@ -232,6 +232,20 @@
       "when": 1796074758011,
       "tag": "0032_automations_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796076027663,
+      "tag": "0033_broadcasts",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796076028526,
+      "tag": "0034_broadcasts_engine",
+      "breakpoints": true
     }
   ]
 }

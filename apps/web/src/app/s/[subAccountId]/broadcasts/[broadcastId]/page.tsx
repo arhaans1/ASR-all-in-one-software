@@ -1,0 +1,77 @@
+import { audienceSize, canManage, getBroadcast, listTags } from "@asr/core";
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
+import { asUser, requireModule } from "@/lib/session";
+import { cancelBroadcastAction } from "../actions";
+import { STATUS } from "../status";
+import { BroadcastEditor } from "./broadcast-editor";
+
+export const metadata = { title: "Broadcast" };
+
+export default async function BroadcastPage({ params }: { params: Promise<{ subAccountId: string; broadcastId: string }> }) {
+  const { subAccountId, broadcastId } = await params;
+  const ctx = await requireModule(subAccountId, "conversations");
+  if (!/^[0-9a-f-]{36}$/i.test(broadcastId)) notFound();
+  const data = await asUser(async (tx) => {
+    const b = await getBroadcast(tx, subAccountId, broadcastId);
+    if (!b) return null;
+    return { b, tags: await listTags(tx, subAccountId).catch(() => []), size: await audienceSize(tx, subAccountId, b.audience) };
+  });
+  if (!data) notFound();
+  const { b } = data;
+  const [tone, label] = STATUS[b.status as "draft"] ?? STATUS.draft;
+  const editable = canManage(ctx.level) && b.status === "draft";
+  const back = (
+    <Link href={`/s/${subAccountId}/broadcasts`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+      <ArrowLeft className="size-4" /> Broadcasts
+    </Link>
+  );
+  if (editable) {
+    return (
+      <>
+        {back}
+        <BroadcastEditor subAccountId={subAccountId} broadcast={{ id: b.id, name: b.name, subject: b.subject, body: b.body, audience: b.audience }} tags={data.tags.map((t) => t.tag)} initialSize={data.size} />
+      </>
+    );
+  }
+  const pct = b.recipients ? Math.round(((b.sentCount + b.failedCount) / b.recipients) * 100) : 0;
+  return (
+    <>
+      {back}
+      <PageHeader title={b.name} description={b.subject} actions={<Badge tone={tone}>{label}</Badge>} />
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
+        <Card>
+          <CardHeader title="Message" />
+          <CardBody><pre className="font-sans text-sm whitespace-pre-wrap text-ink">{b.body}</pre></CardBody>
+        </Card>
+        <div className="space-y-6">
+          <Card>
+            <CardHeader title="Delivery" description={b.status === "scheduled" && b.scheduledAt ? `Scheduled for ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(b.scheduledAt)}` : b.status === "sending" ? "Sending in batches every minute." : undefined} />
+            <CardBody className="space-y-3 text-sm">
+              <div className="h-2 overflow-hidden rounded-full bg-surface-muted"><div className="h-full bg-brand" style={{ width: `${pct}%` }} /></div>
+              <p className="text-ink">{b.sentCount} sent · {b.failedCount} failed · {b.recipients} recipients</p>
+              {canManage(ctx.level) && (b.status === "scheduled" || b.status === "sending") ? (
+                <ActionForm action={cancelBroadcastAction.bind(null, subAccountId, b.id)}>
+                  <SubmitButton variant="secondary" size="sm">Cancel the rest</SubmitButton>
+                </ActionForm>
+              ) : null}
+            </CardBody>
+          </Card>
+          {b.failed.length ? (
+            <Card>
+              <CardHeader title="Failed" />
+              <ul className="divide-y divide-line text-sm">
+                {b.failed.map((f) => (
+                  <li key={f.contactId} className="px-5 py-2"><Link href={`/s/${subAccountId}/contacts/${f.contactId}`} className="text-ink hover:underline">{f.email}</Link><p className="text-xs text-muted">{f.error}</p></li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
+        </div>
+      </div>
+    </>
+  );
+}

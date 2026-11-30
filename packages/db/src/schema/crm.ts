@@ -46,6 +46,8 @@ export const contacts = pgTable(
     customFields: jsonb("custom_fields").$type<Record<string, unknown>>().notNull().default({}),
     source: text("source"),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    /** Set when the contact unsubscribes from marketing email (broadcasts and automation emails skip them). */
+    unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
     /** Full-text search over name, email, phone and company (Postgres first; a search engine later if needed). */
     search: tsvector("search").generatedAlwaysAs(
       (): SQL =>

@@ -1,0 +1,190 @@
+import { broadcastRecipients, broadcasts, contacts, messagingChannels, type UserTx } from "@asr/db";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { textArray } from "./contacts";
+import { deliverMessage, type QueuedMessage } from "./conversations";
+import { isPermissionDenied, UserFacingError } from "./errors";
+import { renderTemplate, type MergeContext } from "./merge-fields";
+import type { TransportFactory } from "./messaging-providers";
+import { planOf } from "./plans";
+
+// ── Signed unsubscribe links ───────────────────────────────────────────────────────────
+
+function unsubscribeKey() {
+  const raw = process.env.APP_ENCRYPTION_KEY;
+  if (!raw) throw new Error("APP_ENCRYPTION_KEY is not set");
+  return createHmac("sha256", Buffer.from(raw, "base64")).update("unsubscribe").digest();
+}
+
+export function unsubscribeToken(contactId: string) {
+  return `${contactId}.${createHmac("sha256", unsubscribeKey()).update(contactId).digest("base64url").slice(0, 22)}`;
+}
+
+export function verifyUnsubscribeToken(token: string): string | null {
+  const [id, sig] = token.split(".");
+  if (!id || !sig || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const expected = unsubscribeToken(id).split(".")[1]!;
+  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? id : null;
+}
+
+/** Public unsubscribe (withService), after checking the signed link. Returns the business name. */
+export async function unsubscribe(tx: UserTx, token: string): Promise<string | null> {
+  const id = verifyUnsubscribeToken(token);
+  if (!id) return null;
+  const [row] = await tx.execute<{ name: string | null }>(sql`select app.unsubscribe_contact(${id}) as name`);
+  return row?.name ?? null;
+}
+
+// ── Managing broadcasts (RLS) ───────────────────────────────────────────────────────────
+
+const tagList = z.array(z.string().trim().min(1).max(50)).max(20);
+export const broadcastInput = z.object({
+  name: z.string().trim().min(1, "Name the broadcast").max(120),
+  subject: z.string().trim().max(200),
+  body: z.string().max(20_000),
+  audience: z.object({ tags: tagList, excludeTags: tagList }),
+});
+export type BroadcastInput = z.infer<typeof broadcastInput>;
+
+export async function listBroadcasts(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({ id: broadcasts.id, name: broadcasts.name, status: broadcasts.status, recipients: broadcasts.recipients, sentCount: broadcasts.sentCount, failedCount: broadcasts.failedCount, scheduledAt: broadcasts.scheduledAt, startedAt: broadcasts.startedAt, createdAt: broadcasts.createdAt })
+    .from(broadcasts)
+    .where(eq(broadcasts.subAccountId, subAccountId))
+    .orderBy(desc(broadcasts.createdAt));
+}
+
+export async function getBroadcast(tx: UserTx, subAccountId: string, id: string) {
+  const [b] = await tx.select().from(broadcasts).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id)));
+  if (!b) return null;
+  const failed = await tx
+    .select({ email: broadcastRecipients.email, error: broadcastRecipients.error, contactId: broadcastRecipients.contactId })
+    .from(broadcastRecipients)
+    .where(and(eq(broadcastRecipients.broadcastId, id), eq(broadcastRecipients.status, "failed")))
+    .limit(50);
+  return { ...b, failed };
+}
+
+export async function createBroadcast(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, name: string) {
+  try {
+    const [row] = await tx
+      .insert(broadcasts)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: broadcastInput.shape.name.parse(name), subject: "", body: "Hi {{contact.first_name | there}},\n\n", createdBy: scope.userId })
+      .returning({ id: broadcasts.id });
+    return row!.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can create broadcasts.");
+    throw error;
+  }
+}
+
+export async function saveBroadcast(tx: UserTx, subAccountId: string, id: string, input: z.input<typeof broadcastInput>) {
+  const d = broadcastInput.parse(input);
+  const rows = await tx.update(broadcasts).set(d).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id))).returning({ id: broadcasts.id });
+  if (rows.length === 0) throw new UserFacingError("This broadcast can't be edited any more.");
+}
+
+/** How many contacts would receive it right now (email, not unsubscribed, matching tags). */
+export async function audienceSize(tx: UserTx, subAccountId: string, audience: { tags: string[]; excludeTags: string[] }) {
+  const tags = audience.tags.map((t) => t.toLowerCase());
+  const exclude = audience.excludeTags.map((t) => t.toLowerCase());
+  const [row] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(contacts)
+    .where(
+      and(
+        eq(contacts.subAccountId, subAccountId),
+        sql`${contacts.email} is not null and ${contacts.unsubscribedAt} is null`,
+        tags.length ? sql`exists (select 1 from unnest(${contacts.tags}) t where lower(t) = any(${textArray(tags)}))` : undefined,
+        exclude.length ? sql`not exists (select 1 from unnest(${contacts.tags}) t where lower(t) = any(${textArray(exclude)}))` : undefined,
+      ),
+    );
+  return row?.n ?? 0;
+}
+
+export async function startBroadcast(tx: UserTx, subAccountId: string, id: string, origin: string, scheduledAt: Date | null) {
+  const [channel] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "email")));
+  if (!channel) throw new UserFacingError("Connect an email account under Conversations → Channels first.");
+  if (scheduledAt && scheduledAt.getTime() < Date.now() - 60_000) throw new UserFacingError("Pick a time in the future.");
+  try {
+    const [row] = await tx.execute<{ n: number }>(sql`select app.start_broadcast(${id}, ${origin}, ${scheduledAt?.toISOString() ?? null}::timestamptz) as n`);
+    if (!row?.n) throw new UserFacingError("No contacts match this audience (contacts need an email and mustn't have unsubscribed).");
+    return row.n;
+  } catch (error) {
+    if (error instanceof UserFacingError) throw error;
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    if (code === "42501") throw new UserFacingError("Only admins can send broadcasts.");
+    if (code === "22023") throw new UserFacingError("Add a subject and message first.");
+    throw error;
+  }
+}
+
+export async function cancelBroadcast(tx: UserTx, id: string) {
+  await tx.execute(sql`select app.cancel_broadcast(${id})`);
+}
+
+export async function deleteBroadcast(tx: UserTx, subAccountId: string, id: string) {
+  await tx.delete(broadcasts).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id)));
+}
+
+// ── Runner (app_service) ────────────────────────────────────────────────────────────────
+
+type Claimed = {
+  id: string;
+  broadcast_id: string;
+  sub_account_id: string;
+  contact_id: string;
+  email: string;
+  subject: string;
+  body: string;
+  origin: string | null;
+  plan: string;
+  contact: { first_name: string | null; last_name: string | null; email: string | null; phone: string | null; company_name: string | null; custom_fields: Record<string, unknown>; unsubscribed: boolean };
+  location_name: string;
+  custom_values: Record<string, string>;
+};
+type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+
+function ctxFor(r: Claimed): MergeContext {
+  const c = r.contact;
+  return {
+    contact: { first_name: c.first_name ?? "", last_name: c.last_name ?? "", name: [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || "", email: c.email ?? "", phone: c.phone ?? "", company_name: c.company_name ?? "", ...Object.fromEntries(Object.entries(c.custom_fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : String(v ?? "")])) },
+    custom_values: r.custom_values ?? {},
+    location: { name: r.location_name },
+  };
+}
+
+/** Sends the next batch of broadcast emails (called every minute by the jobs tick). */
+export async function runBroadcasts(run: Runner, deps: { transport?: TransportFactory } = {}, limit = 60) {
+  const batch = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_broadcast_batch(${limit})`));
+  const result = { claimed: batch.length, sent: 0, failed: 0, skipped: 0 };
+  const finish = (id: string, status: "sent" | "failed" | "skipped", error: string | null) =>
+    run((tx) => tx.execute(sql`select app.finish_broadcast_recipient(${id}, ${status}, ${error})`));
+  for (const r of batch) {
+    if (r.contact.unsubscribed) {
+      await finish(r.id, "skipped", "Unsubscribed");
+      result.skipped += 1;
+      continue;
+    }
+    try {
+      const ctx = ctxFor(r);
+      const link = r.origin ? `${r.origin}/u/${unsubscribeToken(r.contact_id)}` : null;
+      const subject = renderTemplate(r.subject, ctx);
+      const body = `${renderTemplate(r.body, ctx).trimEnd()}${link ? `\n\n—\nDon't want these emails? Unsubscribe: ${link}` : ""}`;
+      const messageId = await run(async (tx) => {
+        const [row] = await tx.execute<{ id: string }>(sql`select app.broadcast_queue_message(${r.id}, ${subject}, ${body}, ${planOf(r.plan).email}) as id`);
+        return row!.id;
+      });
+      const q: QueuedMessage = { messageId, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body, headers: link ? { "List-Unsubscribe": `<${link}>` } : undefined };
+      const status = await run((tx) => deliverMessage(tx, q, deps));
+      await finish(r.id, status === "sent" ? "sent" : "failed", status === "sent" ? null : "Couldn't send (see the conversation)");
+      result[status === "sent" ? "sent" : "failed"] += 1;
+    } catch (error) {
+      const code = (error as { cause?: { code?: string } }).cause?.code;
+      await finish(r.id, "failed", code === "P0004" ? "Monthly email limit reached on the current plan" : ((error as Error).message ?? "Failed").slice(0, 300));
+      result.failed += 1;
+    }
+  }
+  return result;
+}

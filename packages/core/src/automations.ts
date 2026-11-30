@@ -135,7 +135,7 @@ type Claimed = {
   current_step: number;
   steps: unknown;
   plan: string;
-  contact: { first_name: string | null; last_name: string | null; email: string | null; phone: string | null; company_name: string | null; tags: string[]; custom_fields: Record<string, unknown> };
+  contact: { first_name: string | null; last_name: string | null; email: string | null; phone: string | null; company_name: string | null; tags: string[]; custom_fields: Record<string, unknown>; unsubscribed?: boolean };
   location_name: string;
   custom_values: Record<string, string>;
 };
@@ -193,6 +193,11 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
         case "send_whatsapp_template": {
           const channel = step.type === "send_email" ? "email" : "whatsapp";
           const to = channel === "email" ? e.contact.email : e.contact.phone;
+          if (channel === "email" && e.contact.unsubscribed) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: contact unsubscribed from email`;
+            break;
+          }
           if (!to || (channel === "whatsapp" && to.replace(/\D/g, "").length < 8)) {
             kind = "skipped";
             detail = `${describeStep(step)}: contact has no ${channel === "email" ? "email" : "phone number"}`;

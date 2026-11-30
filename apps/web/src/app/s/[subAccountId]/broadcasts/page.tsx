@@ -1,0 +1,59 @@
+import { canManage, listBroadcasts } from "@asr/core";
+import { Megaphone } from "lucide-react";
+import Link from "next/link";
+import { FormDialog } from "@/components/form-dialog";
+import { Badge, EmptyState, Field, PageHeader, table } from "@/components/ui";
+import { asUser, requireModule } from "@/lib/session";
+import { createBroadcastAction } from "./actions";
+import { STATUS } from "./status";
+
+export const metadata = { title: "Broadcasts" };
+const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
+
+export default async function BroadcastsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+  const { subAccountId } = await params;
+  const ctx = await requireModule(subAccountId, "conversations");
+  const list = await asUser((tx) => listBroadcasts(tx, subAccountId));
+  const create = canManage(ctx.level) ? (
+    <FormDialog trigger="New broadcast" title="New broadcast" description="An email to all your contacts or to contacts with certain tags." action={createBroadcastAction.bind(null, subAccountId)} submitLabel="Create">
+      <Field label="Name (only you see this)" name="name" required autoFocus placeholder="e.g. Diwali offer" />
+    </FormDialog>
+  ) : null;
+  return (
+    <>
+      <PageHeader title="Broadcasts" description="Email campaigns sent from your own email account, with an unsubscribe link in every email." actions={create} />
+      {list.length === 0 ? (
+        <EmptyState icon={Megaphone} title="No broadcasts yet" action={create}>Send an offer, a newsletter or an announcement to your contacts.</EmptyState>
+      ) : (
+        <div className={table.wrap}>
+          <table className={table.table}>
+            <thead className={table.head}>
+              <tr>
+                <th className={table.th}>Broadcast</th>
+                <th className={table.th}>Status</th>
+                <th className={table.th}>Recipients</th>
+                <th className={table.th}>Sent</th>
+                <th className={table.th}>When</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((b) => {
+                const [tone, label] = STATUS[b.status as "draft"] ?? STATUS.draft;
+                const when = b.status === "scheduled" ? b.scheduledAt : (b.startedAt ?? b.createdAt);
+                return (
+                  <tr key={b.id} className={table.row}>
+                    <td className={table.td}><Link href={`/s/${subAccountId}/broadcasts/${b.id}`} className="font-medium text-ink hover:underline">{b.name}</Link></td>
+                    <td className={table.td}><Badge tone={tone}>{label}</Badge></td>
+                    <td className={table.td}>{b.recipients || "—"}</td>
+                    <td className={table.td}>{b.status === "draft" ? "—" : `${b.sentCount}${b.failedCount ? ` (${b.failedCount} failed)` : ""}`}</td>
+                    <td className={`${table.td} text-muted`}>{when ? TIME.format(when) : "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
