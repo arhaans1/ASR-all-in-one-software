@@ -2,7 +2,7 @@ import { contacts, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { contactInput, textArray } from "./contacts";
-import { listCustomFields, parseCustomValues } from "./custom-fields";
+import { listCustomFields, parseCustomValues, type StoredCustomValue } from "./custom-fields";
 
 /** One spreadsheet row after column mapping. `line` is the row number shown to the user. */
 export type ImportRow = {
@@ -69,7 +69,7 @@ export async function importContacts(
   type Prepared = {
     line: number;
     data: ReturnType<typeof contactInput.parse>;
-    custom: Record<string, string | number | boolean>;
+    custom: Record<string, StoredCustomValue>;
   };
   const prepared: Prepared[] = [];
   for (const row of rows) {

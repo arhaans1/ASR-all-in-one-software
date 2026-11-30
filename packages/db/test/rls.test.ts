@@ -285,3 +285,30 @@ describe("custom field definitions", () => {
     expect(await as(ids.ownerB, (tx) => tx.select().from(customFieldDefinitions))).toHaveLength(0);
   });
 });
+
+describe("custom values and opportunity fields", () => {
+  it("custom values: members read, managers write", async () => {
+    const { customValues } = await import("../src/schema");
+    await as(ids.clientAdmin, (tx) =>
+      tx.insert(customValues).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "support_email", name: "Support email", value: "help@clinic.in" }),
+    );
+    expect(await as(ids.clientUser, (tx) => tx.select().from(customValues))).toHaveLength(1);
+    expect(
+      await pgError(
+        as(ids.clientUser, (tx) =>
+          tx.insert(customValues).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "x", name: "X" }),
+        ),
+      ),
+    ).toBe("42501");
+  });
+
+  it("opportunity fields need the Opportunities module to read", async () => {
+    const { customFieldDefinitions, subAccountMembers: sam } = await import("../src/schema");
+    await as(ids.ownerA, (tx) =>
+      tx.insert(customFieldDefinitions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, object: "opportunity", key: "budget", label: "Budget" }),
+    );
+    await t.admin.update(sam).set({ modules: ["contacts"] }).where(eq(sam.userId, ids.clientUser));
+    const seen = await as(ids.clientUser, (tx) => tx.select({ o: customFieldDefinitions.object }).from(customFieldDefinitions));
+    expect(seen.every((r) => r.o === "contact")).toBe(true);
+  });
+});

@@ -1,6 +1,7 @@
 import { opportunities, pipelineStages, pipelines, type UserTx } from "@asr/db";
 import { and, asc, count, eq, max, sql } from "drizzle-orm";
 import { z } from "zod";
+import { textArray, type CustomFieldChanges } from "./contacts";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { DEFAULT_PIPELINE_STAGES } from "./tenancy";
 
@@ -193,6 +194,7 @@ export async function updateOpportunity(
   subAccountId: string,
   opportunityId: string,
   input: z.input<typeof opportunityUpdateInput>,
+  custom?: CustomFieldChanges,
 ) {
   const data = opportunityUpdateInput.parse(input);
   const rows = await tx
@@ -203,6 +205,9 @@ export async function updateOpportunity(
       contactId: data.contactId,
       status: data.status,
       lostReason: data.status === "lost" ? data.lostReason || null : null,
+      ...(custom
+        ? { customFields: sql`(${opportunities.customFields} - ${textArray(custom.clear)}) || ${JSON.stringify(custom.set)}::jsonb` }
+        : {}),
     })
     .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, opportunityId)))
     .returning({ id: opportunities.id });

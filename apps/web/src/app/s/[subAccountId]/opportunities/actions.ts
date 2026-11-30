@@ -8,7 +8,9 @@ import {
   deleteOpportunity,
   deletePipeline,
   deleteStage,
+  listCustomFields,
   moveOpportunity,
+  parseCustomValues,
   renamePipeline,
   renameStage,
   reorderStages,
@@ -16,10 +18,20 @@ import {
   UserFacingError,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
+import type { UserTx } from "@asr/db";
+import { rawCustomValues } from "@/components/custom-field-input";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
 const boardPath = (subAccountId: string) => `/s/${subAccountId}/opportunities`;
+
+/** Deal custom field values from the form, validated against the account's deal fields. */
+async function dealCustom(tx: UserTx, subAccountId: string, form: FormData) {
+  const defs = await listCustomFields(tx, subAccountId, "opportunity");
+  const parsed = parseCustomValues(defs, rawCustomValues(defs, form));
+  if (parsed.errors.length) throw new UserFacingError(parsed.errors[0]!);
+  return { set: parsed.set, clear: parsed.clear };
+}
 
 async function requirePipelineManager(subAccountId: string) {
   const ctx = await requireModule(subAccountId, "opportunities");
@@ -32,15 +44,20 @@ async function requirePipelineManager(subAccountId: string) {
 export async function createOpportunityAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireModule(subAccountId, "opportunities");
-    await asUser((tx) =>
-      createOpportunity(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, {
-        pipelineId: formText(form, "pipelineId"),
-        stageId: formText(form, "stageId"),
-        contactId: formText(form, "contactId"),
-        title: formText(form, "title"),
-        value: formText(form, "value") || 0,
-        currency: formText(form, "currency") || "INR",
-      }),
+    await asUser(async (tx) =>
+      createOpportunity(
+        tx,
+        { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId },
+        {
+          pipelineId: formText(form, "pipelineId"),
+          stageId: formText(form, "stageId"),
+          contactId: formText(form, "contactId"),
+          title: formText(form, "title"),
+          value: formText(form, "value") || 0,
+          currency: formText(form, "currency") || "INR",
+        },
+        await dealCustom(tx, subAccountId, form),
+      ),
     );
     revalidatePath(boardPath(subAccountId));
     return { message: "Deal added." };
@@ -68,13 +85,19 @@ export async function updateOpportunityAction(
     await asUser(async (tx) => {
       const stageId = formText(form, "stageId");
       if (stageId) await moveOpportunity(tx, subAccountId, opportunityId, stageId);
-      await updateOpportunity(tx, subAccountId, opportunityId, {
-        title: formText(form, "title"),
-        value: formText(form, "value") || 0,
-        contactId: formText(form, "contactId"),
-        status: formText(form, "status") as "open",
-        lostReason: formText(form, "lostReason"),
-      });
+      await updateOpportunity(
+        tx,
+        subAccountId,
+        opportunityId,
+        {
+          title: formText(form, "title"),
+          value: formText(form, "value") || 0,
+          contactId: formText(form, "contactId"),
+          status: formText(form, "status") as "open",
+          lostReason: formText(form, "lostReason"),
+        },
+        await dealCustom(tx, subAccountId, form),
+      );
     });
     revalidatePath(boardPath(subAccountId));
     return { message: "Deal saved." };

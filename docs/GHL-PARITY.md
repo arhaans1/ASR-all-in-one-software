@@ -1,0 +1,39 @@
+# GoHighLevel parity notes
+
+Sources: HighLevel help centre ("Creating and managing custom fields", "Custom fields for
+opportunities", "How to use Custom Values", "Merge fields & fallback values", "Conditional logic
+in forms/surveys", "Quick add custom fields in forms") and the HighLevel API reference, read
+30 Nov 2026.
+
+## Custom fields
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Text | Single line, multi-line, text-box list, rich text | Single line, multi-line |
+| Contact info | Email, phone, URL | Email, phone, URL |
+| Numbers | Number, monetary | Number, money (₹) |
+| Choices | Dropdown (single/multi), radio, checkbox group | Dropdown (one/many), radio, yes/no |
+| Dates | Date, time, date-time | Date |
+| Files | File upload, signature | Later (Phase 2, with forms and storage) |
+| Other | User picker | Later |
+| Records | Contacts, opportunities, companies, custom objects | Contacts, deals |
+| Organisation | Folders, placeholder, description, unique key | Folders, placeholder, stable key (merge tag) |
+| Bulk import | CSV with mapping | CSV with auto-mapping, duplicate handling, problem report |
+
+## Custom values and merge fields
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Account-wide reusable values | Yes, with folders | Yes, with folders |
+| Merge syntax | `{{custom_values.key}}`, `{{contact.first_name}}`, `{{location.name}}`… | Same syntax |
+| Fallbacks | Yes (email) | Yes, everywhere: `{{contact.first_name \| there}}` |
+| Where used | SMS, email, workflows, funnels, social | Message preview now; messages/automations in Phase 3; pages in Phase 2 |
+| Trigger links | Yes | Later (Phase 3) |
+
+## Forms (Phase 2)
+
+GoHighLevel forms combine standard fields, any contact custom field, and quick-add elements
+(captcha, T&C, HTML, image, payment, rating, file upload, signature) with conditional logic
+(show/hide, redirect, custom message, disqualify, survey jump-to). Our forms will be generated
+by the AI page builder (no drag-and-drop) from the same custom field types, so every field type
+above will be usable in forms; conditional logic and file/signature fields come with that work.

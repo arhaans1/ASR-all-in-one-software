@@ -25,6 +25,7 @@ import {
 import type { UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
+import { rawCustomValues } from "@/components/custom-field-input";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
@@ -45,14 +46,9 @@ function contactFromForm(form: FormData) {
   };
 }
 
-/** Custom field inputs are named `cf:<key>`; checkboxes also send a hidden empty value. */
+/** Custom field inputs are named `cf:<key>`; see components/custom-field-input. */
 function customFromForm(defs: CustomFieldDef[], form: FormData) {
-  const raw: Record<string, string> = {};
-  for (const def of defs) {
-    const values = form.getAll(`cf:${def.key}`).map(String);
-    if (values.length) raw[def.key] = values.at(-1) ?? "";
-  }
-  const parsed = parseCustomValues(defs, raw);
+  const parsed = parseCustomValues(defs, rawCustomValues(defs, form));
   if (parsed.errors.length) throw new UserFacingError(parsed.errors[0]!);
   return { set: parsed.set, clear: parsed.clear };
 }
@@ -171,9 +167,12 @@ export async function createCustomFieldAction(subAccountId: string, _: ActionSta
     const ctx = await requireFieldManager(subAccountId);
     await asUser((tx) =>
       createCustomField(tx, { agencyId: ctx.agency.id, subAccountId }, {
+        object: formText(form, "object") === "opportunity" ? "opportunity" : "contact",
         label: formText(form, "label"),
         type: formText(form, "type") as "text",
         options: optionsFrom(form),
+        folder: formText(form, "folder"),
+        placeholder: formText(form, "placeholder"),
       }),
     );
     revalidatePath(fieldsPath(subAccountId));
@@ -184,7 +183,14 @@ export async function createCustomFieldAction(subAccountId: string, _: ActionSta
 export async function updateCustomFieldAction(subAccountId: string, fieldId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await requireFieldManager(subAccountId);
-    await asUser((tx) => updateCustomField(tx, subAccountId, fieldId, { label: formText(form, "label"), options: optionsFrom(form) }));
+    await asUser((tx) =>
+      updateCustomField(tx, subAccountId, fieldId, {
+        label: formText(form, "label"),
+        options: optionsFrom(form),
+        folder: formText(form, "folder"),
+        placeholder: formText(form, "placeholder"),
+      }),
+    );
     revalidatePath(fieldsPath(subAccountId));
     return { message: "Field saved." };
   });

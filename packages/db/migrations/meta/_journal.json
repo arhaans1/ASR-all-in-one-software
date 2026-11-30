@@ -50,6 +50,20 @@
       "when": 1796047321754,
       "tag": "0006_custom_fields_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796053647811,
+      "tag": "0007_fields_parity",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796053648503,
+      "tag": "0008_fields_parity_rls",
+      "breakpoints": true
     }
   ]
 }

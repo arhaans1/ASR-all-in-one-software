@@ -12,11 +12,12 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import type { BoardDeal, BoardStage, DealStatus } from "@asr/core";
+import type { BoardDeal, BoardStage, CustomFieldDef, DealStatus } from "@asr/core";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { CustomFieldsSection } from "@/components/custom-field-input";
 import { Avatar, Badge, Button, cn, Field, formatMoney, Label, Select, Textarea } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { createOpportunityAction, deleteOpportunityAction, moveOpportunityAction, updateOpportunityAction } from "./actions";
@@ -128,11 +129,13 @@ function DealFields({
   stages,
   deal,
   defaultStageId,
+  dealFields,
 }: {
   contacts: ContactOption[];
   stages: BoardStage[];
   deal?: BoardDeal;
   defaultStageId?: string;
+  dealFields: CustomFieldDef[];
 }) {
   const [status, setStatus] = useState<DealStatus>(deal?.status ?? "open");
   return (
@@ -180,6 +183,7 @@ function DealFields({
           ) : null}
         </>
       ) : null}
+      <CustomFieldsSection defs={dealFields} values={deal?.customFields} />
     </>
   );
 }
@@ -190,11 +194,13 @@ export function Board({
   stages,
   contacts,
   toolbar,
+  dealFields = [],
 }: {
   subAccountId: string;
   pipelineId: string;
   stages: BoardStage[];
   contacts: ContactOption[];
+  dealFields?: CustomFieldDef[];
   /** Left side of the row above the board (filters, hints). */
   toolbar?: ReactNode;
 }) {
@@ -289,7 +295,7 @@ export function Board({
               className="space-y-4"
               onSuccess={() => setSelected(null)}
             >
-              <DealFields contacts={contacts.length ? contacts : [{ id: selected.contactId, name: selected.contactName }]} stages={columns} deal={selected} />
+              <DealFields contacts={contacts.length ? contacts : [{ id: selected.contactId, name: selected.contactName }]} stages={columns} deal={selected} dealFields={dealFields} />
               <SubmitButton className="w-full">Save deal</SubmitButton>
             </ActionForm>
             <div className="border-t border-line pt-4">
@@ -311,7 +317,7 @@ export function Board({
       >
         <ActionForm action={createOpportunityAction.bind(null, subAccountId)} className="space-y-4" onSuccess={() => setAddTo(null)}>
           <input type="hidden" name="pipelineId" value={pipelineId} />
-          <DealFields contacts={contacts} stages={columns} defaultStageId={addTo ?? undefined} />
+          <DealFields contacts={contacts} stages={columns} defaultStageId={addTo ?? undefined} dealFields={dealFields} />
           <div className="flex justify-end gap-2 pt-2">
             <SubmitButton>Add deal</SubmitButton>
           </div>
