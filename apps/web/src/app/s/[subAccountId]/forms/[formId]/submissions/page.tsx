@@ -2,7 +2,7 @@ import { getForm, listSubmissions } from "@asr/core";
 import { ArrowLeft, Inbox } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { EmptyState, PageHeader, table } from "@/components/ui";
+import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 
 export const metadata = { title: "Submissions" };
@@ -44,7 +44,10 @@ export default async function SubmissionsPage({ params }: { params: Promise<{ su
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} className={table.row}>
-                  <td className={`${table.td} whitespace-nowrap text-muted`}>{TIME.format(r.createdAt)}</td>
+                  <td className={`${table.td} whitespace-nowrap text-muted`}>
+                    {TIME.format(r.createdAt)}
+                    {r.disqualified ? <Badge tone="warning" className="ml-2">Disqualified</Badge> : null}
+                  </td>
                   {labels.map((l) => (
                     <td key={l} className={`${table.td} max-w-56 truncate`} title={r.answers.find((a) => a.label === l)?.value}>
                       {r.answers.find((a) => a.label === l)?.value ?? ""}

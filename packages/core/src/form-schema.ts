@@ -44,12 +44,28 @@ export const formFieldSchema = z.object({
 });
 export type FormField = z.infer<typeof formFieldSchema>;
 
+export const disqualifySchema = z.object({
+  /** Any matching rule disqualifies the lead. */
+  rules: z.array(z.object({ fieldId: z.string(), equals: z.string() })).max(20),
+  tags: z.array(z.string().trim().min(1).max(50)).max(10),
+  message: z.string().trim().max(1000),
+  redirectUrl: z.string().trim().max(500).nullable(),
+});
+export type DisqualifySettings = z.infer<typeof disqualifySchema>;
+export const DEFAULT_DISQUALIFY: DisqualifySettings = {
+  rules: [],
+  tags: ["disqualified"],
+  message: "Thanks for your interest. Unfortunately this isn't the right fit for you right now.",
+  redirectUrl: null,
+};
+
 export const formSettingsSchema = z.object({
   submitLabel: z.string().trim().min(1).max(60),
   successMessage: z.string().trim().max(1000),
   redirectUrl: z.string().trim().max(500).nullable(),
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
   primaryColor: z.string().nullable(),
+  disqualify: disqualifySchema.default(DEFAULT_DISQUALIFY),
 });
 export type FormSettings = z.infer<typeof formSettingsSchema>;
 
@@ -59,6 +75,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   redirectUrl: null,
   tags: [],
   primaryColor: null,
+  disqualify: DEFAULT_DISQUALIFY,
 };
 
 export function newField(kind: FieldKind, id: string): FormField {
@@ -100,4 +117,14 @@ export function visibleFields(fields: FormField[], values: FormValues): FormFiel
     out.push(f);
   }
   return out;
+}
+
+/** True when a field the visitor could see has an answer matching a disqualify rule. */
+export function isDisqualified(fields: FormField[], disqualify: DisqualifySettings, values: FormValues): boolean {
+  const shown = new Set(visibleFields(fields, values).map((f) => f.id));
+  return disqualify.rules.some((r) => {
+    if (!shown.has(r.fieldId) || !r.equals) return false;
+    const v = values[r.fieldId];
+    return Array.isArray(v) ? v.includes(r.equals) : (v ?? "").trim() === r.equals;
+  });
 }

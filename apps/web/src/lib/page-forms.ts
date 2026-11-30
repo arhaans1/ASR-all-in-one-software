@@ -14,8 +14,10 @@ export async function loadPageForms(subAccountId: string, content: PageContent, 
   );
 }
 
-function toClientForm(f: PublicForm): PublicFormData {
-  return { id: f.id, fields: f.fields, settings: f.settings, customDefs: f.customDefs, status: f.status };
+/** What the visitor's browser gets: no disqualify rules (those are applied on the server). */
+export function toClientForm(f: PublicForm): PublicFormData {
+  const { submitLabel, successMessage, primaryColor } = f.settings;
+  return { id: f.id, fields: f.fields, settings: { submitLabel, successMessage, primaryColor }, customDefs: f.customDefs, status: f.status };
 }
 
 /** A calendar with its busy times, ready for the booking widget (no visitor details included). */
