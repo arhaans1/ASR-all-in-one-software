@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./field-types": "./src/field-types.ts"
+    "./field-types": "./src/field-types.ts",
+    "./merge-fields": "./src/merge-fields.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

@@ -1,4 +1,5 @@
 import {
+  Braces,
   Building2,
   Contact,
   KanbanSquare,
@@ -20,6 +21,7 @@ export const NAV_ICONS = {
   workspaces: LayoutGrid,
   admin: ShieldCheck,
   pipelines: Workflow,
+  values: Braces,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;

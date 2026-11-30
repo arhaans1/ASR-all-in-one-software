@@ -29,6 +29,7 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Agency settings: name, brand colour (readability-checked) and logo, shown across the agency and its client accounts
 - [x] Modern design system and app shell (sidebar, workspace switcher, dialogs, side panels, toasts, dark mode, mobile menu)
 - [x] Contacts: custom fields (text, number, date, dropdown, yes/no, link); CSV import with column matching, duplicate handling and problem report; CSV export; tag filter; bulk tag/untag/delete
+- [x] GoHighLevel parity for fields: 12 custom field types (incl. multi-line, phone, email, money, multi-select, radio), deal (opportunity) fields, folders, placeholders; custom values with {{…}} merge tags, fallbacks and a message preview
 - [x] Pipeline editor: multiple pipelines; add, rename, reorder (drag or keyboard) and delete stages; drag-and-drop deals; deal side panel; won/lost/abandoned views
 
 ### Next

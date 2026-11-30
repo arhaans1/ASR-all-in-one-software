@@ -1,7 +1,7 @@
-import { canManage, contactDisplayName, getBoard, listContacts, listPipelineSummaries, visibleModules, type DealStatus } from "@asr/core";
-import { KanbanSquare } from "lucide-react";
+import { canManage, contactDisplayName, getBoard, listContacts, listCustomFields, listPipelineSummaries, visibleModules, type DealStatus } from "@asr/core";
+import { KanbanSquare, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
-import { cn, EmptyState, formatMoney, PageHeader } from "@/components/ui";
+import { ButtonLink, cn, EmptyState, formatMoney, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { Board } from "./board";
 import { PipelineEditor, PipelineSwitcher } from "./pipeline-editor";
@@ -38,13 +38,14 @@ export default async function OpportunitiesPage({
       status === "open" ? null : getBoard(tx, subAccountId, pipeline.id, "open"),
     ]);
     const contacts = canReadContacts ? (await listContacts(tx, subAccountId, { limit: 500 })).rows : [];
-    return { pipelines, pipeline, board, openBoard: openBoard ?? board, contacts };
+    const dealFields = await listCustomFields(tx, subAccountId, "opportunity");
+    return { pipelines, pipeline, board, openBoard: openBoard ?? board, contacts, dealFields };
   });
 
   if (!data) {
     return <EmptyState icon={KanbanSquare} title="No pipelines yet">An admin can create one.</EmptyState>;
   }
-  const { pipelines, pipeline, board, openBoard, contacts } = data;
+  const { pipelines, pipeline, board, openBoard, contacts, dealFields } = data;
   const total = board.reduce((sum, s) => sum + s.total, 0);
   const count = board.reduce((n, s) => n + s.opportunities.length, 0);
   const contactOptions = contacts
@@ -63,6 +64,11 @@ export default async function OpportunitiesPage({
         }
         actions={
           <>
+            {manager ? (
+              <ButtonLink href={`/s/${subAccountId}/contacts/fields?object=opportunity`} variant="ghost">
+                <SlidersHorizontal /> Deal fields
+              </ButtonLink>
+            ) : null}
             <PipelineSwitcher subAccountId={subAccountId} pipelines={pipelines} currentId={pipeline.id} status={status} canManage={manager} />
             {manager ? (
               <PipelineEditor
@@ -81,6 +87,7 @@ export default async function OpportunitiesPage({
         pipelineId={pipeline.id}
         stages={board}
         contacts={contactOptions}
+        dealFields={dealFields}
         toolbar={
           <>
         <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label="Deal status">

@@ -34,7 +34,13 @@ export default async function SubAccountLayout({
     },
   ];
   if (canManage(ctx.level)) {
-    sections.push({ label: "Manage", items: [{ href: `${base}/team`, label: "Team", icon: "team" }] });
+    sections.push({
+      label: "Manage",
+      items: [
+        { href: `${base}/team`, label: "Team", icon: "team" },
+        { href: `${base}/custom-values`, label: "Custom values", icon: "values" },
+      ],
+    });
   }
 
   return (

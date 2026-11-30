@@ -1,11 +1,20 @@
 -- Minimal stand-in for the parts of Supabase our migrations rely on, so the security rules
 -- can be tested against plain Postgres (locally or in CI) without a Supabase project.
 
+-- Roles are cluster-wide and test suites create databases in parallel, so two of them can try
+-- to create the same role at once: treat "already exists" as success.
 DO $$
+DECLARE r text;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+        EXECUTE format('CREATE ROLE %I NOLOGIN%s', r, CASE WHEN r = 'service_role' THEN ' BYPASSRLS' ELSE '' END);
+      END IF;
+    EXCEPTION WHEN duplicate_object OR unique_violation THEN
+      NULL;
+    END;
+  END LOOP;
 END;
 $$;
 

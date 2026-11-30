@@ -70,7 +70,23 @@ export const contacts = pgTable(
   ],
 );
 
-export const customFieldType = pgEnum("custom_field_type", ["text", "number", "date", "select", "checkbox", "url"]);
+export const customFieldType = pgEnum("custom_field_type", [
+  "text",
+  "number",
+  "date",
+  "select",
+  "checkbox",
+  "url",
+  "textarea",
+  "phone",
+  "email",
+  "monetary",
+  "multi_select",
+  "radio",
+]);
+
+/** Which kind of record a custom field belongs to. */
+export const customFieldObject = pgEnum("custom_field_object", ["contact", "opportunity"]);
 
 /**
  * Extra contact fields defined per sub-account. Values live in contacts.custom_fields under
@@ -81,11 +97,15 @@ export const customFieldDefinitions = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     ...tenantColumns,
+    object: customFieldObject("object").notNull().default("contact"),
     key: text("key").notNull(),
     label: text("label").notNull(),
     type: customFieldType("type").notNull().default("text"),
-    /** Choices for "select" fields. */
+    /** Choices for select / multi_select / radio fields. */
     options: text("options").array().notNull().default(sql`'{}'::text[]`),
+    /** Groups related fields under a heading on the record. */
+    folder: text("folder"),
+    placeholder: text("placeholder"),
     position: integer("position").notNull().default(0),
     ...timestamps,
   },
@@ -95,8 +115,8 @@ export const customFieldDefinitions = pgTable(
       columns: [t.subAccountId, t.agencyId],
       foreignColumns: [subAccounts.id, subAccounts.agencyId],
     }).onDelete("cascade"),
-    unique("custom_field_definitions_key_unique").on(t.subAccountId, t.key),
-    index("custom_field_definitions_sub_account_idx").on(t.subAccountId, t.position),
+    unique("custom_field_definitions_key_unique").on(t.subAccountId, t.object, t.key),
+    index("custom_field_definitions_sub_account_idx").on(t.subAccountId, t.object, t.position),
   ],
 );
 
@@ -186,6 +206,7 @@ export const opportunities = pgTable(
     currency: text("currency").notNull().default("INR"),
     status: opportunityStatus("status").notNull().default("open"),
     lostReason: text("lost_reason"),
+    customFields: jsonb("custom_fields").$type<Record<string, unknown>>().notNull().default({}),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -213,5 +234,30 @@ export const opportunities = pgTable(
     }).onDelete("cascade"),
     index("opportunities_pipeline_stage_idx").on(t.pipelineId, t.stageId),
     index("opportunities_contact_idx").on(t.contactId),
+  ],
+);
+
+/**
+ * Account-wide reusable values (support email, booking link, office hours…), inserted into
+ * messages and pages as {{custom_values.<key>}}. Change once, updates everywhere.
+ */
+export const customValues = pgTable(
+  "custom_values",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    value: text("value").notNull().default(""),
+    folder: text("folder"),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "custom_values_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("custom_values_key_unique").on(t.subAccountId, t.key),
   ],
 );

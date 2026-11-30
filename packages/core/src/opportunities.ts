@@ -1,6 +1,7 @@
 import { contacts, opportunities, pipelineStages, pipelines, type UserTx } from "@asr/db";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
+import type { CustomFieldChanges } from "./contacts";
 import { isForeignKeyViolation, UserFacingError } from "./errors";
 
 export const opportunityInput = z.object({
@@ -32,6 +33,7 @@ export type BoardDeal = {
   currency: string;
   status: DealStatus;
   lostReason: string | null;
+  customFields: Record<string, unknown>;
   contactId: string;
   contactName: string;
   contactEmail: string | null;
@@ -67,6 +69,7 @@ export async function getBoard(
       currency: opportunities.currency,
       status: opportunities.status,
       lostReason: opportunities.lostReason,
+      customFields: opportunities.customFields,
       updatedAt: opportunities.updatedAt,
       contactId: opportunities.contactId,
       firstName: contacts.firstName,
@@ -97,6 +100,7 @@ export async function getBoard(
         currency: d.currency,
         status: d.status,
         lostReason: d.lostReason,
+        customFields: d.customFields,
         contactId: d.contactId,
         contactName: [d.firstName, d.lastName].filter(Boolean).join(" ") || d.email || "Contact",
         contactEmail: d.email,
@@ -110,6 +114,7 @@ export async function createOpportunity(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string; userId: string },
   input: z.input<typeof opportunityInput>,
+  custom?: CustomFieldChanges,
 ) {
   const data = opportunityInput.parse(input);
   try {
@@ -121,6 +126,7 @@ export async function createOpportunity(
         ownerUserId: scope.userId,
         ...data,
         value: data.value.toFixed(2),
+        customFields: custom?.set ?? {},
       })
       .returning();
     return row!;

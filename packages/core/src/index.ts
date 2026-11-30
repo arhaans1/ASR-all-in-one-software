@@ -8,3 +8,4 @@ export * from "./branding";
 export * from "./pipelines";
 export * from "./custom-fields";
 export * from "./contact-import";
+export * from "./custom-values";
