@@ -369,7 +369,7 @@ describe("pages and AI keys", () => {
         select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
-    expect(callable.map((r) => r.name)).toEqual(["get_public_form", "get_published_page", "resolve_api_token", "resolve_domain", "submit_form"]);
+    expect(callable.map((r) => r.name)).toEqual(["book_appointment", "calendar_busy", "get_public_calendar", "get_public_form", "get_published_page", "resolve_api_token", "resolve_domain", "submit_form"]);
   });
 
   it("AI keys: managers write them, nobody reads the encrypted key, page builders fetch it via the function", async () => {
@@ -463,5 +463,37 @@ describe("forms", () => {
     // Paused forms stop accepting submissions.
     await as(ids.clientAdmin, (tx) => tx.update(forms).set({ status: "paused" }).where(eq(forms.id, form!.id)));
     expect(await pgError(submit({ email: "x@example.com" }))).toBe("P0002");
+  });
+});
+
+describe("calendars", () => {
+  it("visitors book through the function; overlaps (with buffer) and bad windows are rejected; busy times carry no names", async () => {
+    const { calendars, appointments } = await import("../src/schema");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(calendars).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "X" })))).toBe("42501");
+    const [cal] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(calendars).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Consult", durationMinutes: 30, bufferMinutes: 15, minNoticeMinutes: 60, tags: ["booked"] }).returning(),
+    );
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const book = (startsAt: Date, contact: object = { email: "visitor@example.com", first_name: "Vee" }) =>
+      anon((tx) => tx.execute<{ id: string }>(sql`select app.book_appointment(${cal!.id}, ${startsAt.toISOString()}::timestamptz, ${JSON.stringify(contact)}::jsonb, 'hi') as id`));
+    const tomorrow10 = new Date(Date.now() + 86_400_000);
+    tomorrow10.setUTCHours(10, 0, 0, 0);
+    await book(tomorrow10);
+    expect(await pgError(book(new Date(tomorrow10.getTime() + 15 * 60_000)))).toBe("23P01"); // overlaps
+    expect(await pgError(book(new Date(tomorrow10.getTime() + 40 * 60_000)))).toBe("23P01"); // inside 15-min buffer
+    await book(new Date(tomorrow10.getTime() + 45 * 60_000), { phone: "+91 90000 11111" });
+    expect(await pgError(book(new Date(Date.now() + 10 * 60_000)))).toBe("22023"); // under the notice period
+    expect(await pgError(book(new Date(Date.now() + 90 * 86_400_000)))).toBe("22023"); // beyond the window
+    expect(await pgError(book(new Date(tomorrow10.getTime() + 4 * 3_600_000), {}))).toBe("22023"); // no contact details
+
+    const busy = await anon((tx) => tx.execute(sql`select * from app.calendar_busy(${cal!.id}, now(), now() + interval '7 days')`));
+    expect(busy).toHaveLength(2);
+    expect(Object.keys(busy[0]!)).toEqual(["starts_at", "ends_at"]);
+    const [visitor] = await t.admin.select().from(contacts).where(eq(contacts.email, "visitor@example.com"));
+    expect(visitor!.tags).toEqual(["booked"]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(appointments))).toEqual([]);
+    expect((await as(ids.clientAdmin, (tx) => tx.select().from(appointments))).length).toBe(2);
+    // The database itself blocks overlapping bookings made by the team, too.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(appointments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, calendarId: cal!.id, startsAt: tomorrow10, endsAt: new Date(tomorrow10.getTime() + 600_000) })))).toBe("23P01");
   });
 });

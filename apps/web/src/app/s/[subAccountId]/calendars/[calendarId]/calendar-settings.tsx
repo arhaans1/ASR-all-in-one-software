@@ -1,0 +1,217 @@
+"use client";
+
+import { WEEKDAYS, type WeeklyHours } from "@asr/core/availability";
+import { Check, Copy, Loader2, Plus, Trash2, X } from "lucide-react";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
+import { Dialog } from "@/components/ui/overlay";
+import { deleteCalendarAction, saveCalendarAction, setCalendarStatusAction } from "../actions";
+
+const DAY_LABEL = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
+const ZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York", "America/Los_Angeles", "Australia/Sydney"];
+
+type Settings = {
+  name: string;
+  description: string | null;
+  durationMinutes: number;
+  slotIntervalMinutes: number;
+  bufferMinutes: number;
+  minNoticeMinutes: number;
+  maxDaysAhead: number;
+  timezone: string;
+  weeklyHours: WeeklyHours;
+  blockedDates: string[];
+  location: string | null;
+  confirmationMessage: string | null;
+  tags: string[];
+};
+
+export function CalendarSettings({ subAccountId, calendarId, initial, status: initialStatus, bookingUrl }: { subAccountId: string; calendarId: string; initial: Settings; status: string; bookingUrl: string }) {
+  const [s, setS] = useState(initial);
+  const [status, setStatus] = useState(initialStatus);
+  const [dirty, setDirty] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pending, start] = useTransition();
+  const [newBlocked, setNewBlocked] = useState("");
+  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => {
+    setS((x) => ({ ...x, [k]: v }));
+    setDirty(true);
+  };
+  const setDay = (day: (typeof WEEKDAYS)[number], ranges: { start: string; end: string }[]) => set("weeklyHours", { ...s.weeklyHours, [day]: ranges });
+  const num = (k: "durationMinutes" | "slotIntervalMinutes" | "bufferMinutes" | "minNoticeMinutes" | "maxDaysAhead", label: string, hint?: string) => (
+    <div>
+      <Label htmlFor={k} hint={hint}>{label}</Label>
+      <Input id={k} type="number" min={0} value={s[k]} onChange={(e) => set(k, Number(e.target.value))} />
+    </div>
+  );
+  const save = () =>
+    start(async () => {
+      const res = await saveCalendarAction(subAccountId, calendarId, s);
+      if (!res.ok) return void toast.error(res.error);
+      setDirty(false);
+      toast.success("Calendar saved.");
+    });
+  const embed = `<iframe src="${bookingUrl}?embed=1" style="width:100%;min-height:640px;border:0" title="${s.name.replace(/"/g, "&quot;")}"></iframe>`;
+
+  return (
+    <div>
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <Input value={s.name} onChange={(e) => set("name", e.target.value)} aria-label="Calendar name" className="h-10 max-w-sm text-base font-semibold" />
+        {status === "active" ? <Badge tone="success">Open for booking</Badge> : <Badge>Paused</Badge>}
+        <div className="ml-auto flex gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const next = status === "active" ? "paused" : "active";
+                const res = await setCalendarStatusAction(subAccountId, calendarId, next);
+                if (res.ok) setStatus(next);
+                else toast.error(res.error);
+              })
+            }
+          >
+            {status === "active" ? "Pause bookings" : "Resume bookings"}
+          </Button>
+          <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}>
+            <Trash2 /> Delete
+          </Button>
+          <Button size="sm" onClick={save} disabled={pending || !dirty}>
+            {pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save changes" : "Saved"}
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)]">
+        <div className="space-y-6">
+          <Card>
+            <CardHeader title="Weekly hours" description={`Times are in ${s.timezone.replace("_", " ")}. Visitors see them in their own time zone.`} />
+            <ul className="divide-y divide-line">
+              {WEEKDAYS.map((day) => {
+                const ranges = s.weeklyHours[day] ?? [];
+                return (
+                  <li key={day} className="flex flex-wrap items-start gap-3 px-5 py-3">
+                    <label className="flex w-32 items-center gap-2 pt-1.5 text-sm font-medium text-ink">
+                      <input type="checkbox" checked={ranges.length > 0} onChange={(e) => setDay(day, e.target.checked ? [{ start: "10:00", end: "18:00" }] : [])} className="size-4 accent-brand" />
+                      {DAY_LABEL[day]}
+                    </label>
+                    <div className="flex-1 space-y-2">
+                      {ranges.length === 0 ? <p className="pt-1.5 text-sm text-muted">Closed</p> : null}
+                      {ranges.map((r, i) => (
+                        <div key={i} className="flex items-center gap-2">
+                          <Input type="time" value={r.start} aria-label={`${DAY_LABEL[day]} from`} onChange={(e) => setDay(day, ranges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} className="w-32" />
+                          <span className="text-muted">–</span>
+                          <Input type="time" value={r.end} aria-label={`${DAY_LABEL[day]} until`} onChange={(e) => setDay(day, ranges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} className="w-32" />
+                          <button type="button" aria-label="Remove time range" onClick={() => setDay(day, ranges.filter((_, j) => j !== i))} className="rounded p-1 text-muted hover:text-danger">
+                            <X className="size-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    {ranges.length > 0 && ranges.length < 4 ? (
+                      <button type="button" onClick={() => setDay(day, [...ranges, { start: "16:00", end: "18:00" }])} className="pt-1.5 text-sm text-brand hover:underline">
+                        <Plus className="inline size-3.5" /> Add hours
+                      </button>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+
+          <Card>
+            <CardHeader title="Booking rules" />
+            <CardBody className="grid gap-4 sm:grid-cols-2">
+              {num("durationMinutes", "Appointment length", "minutes")}
+              {num("slotIntervalMinutes", "Start times every", "minutes")}
+              {num("bufferMinutes", "Gap between appointments", "minutes")}
+              {num("minNoticeMinutes", "Minimum notice", "minutes")}
+              {num("maxDaysAhead", "Bookable up to", "days ahead")}
+              <div>
+                <Label htmlFor="tz">Time zone</Label>
+                <Select id="tz" value={s.timezone} onChange={(e) => set("timezone", e.target.value)}>
+                  {[...new Set([s.timezone, ...ZONES])].map((z) => (
+                    <option key={z} value={z}>{z.replace("_", " ")}</option>
+                  ))}
+                </Select>
+              </div>
+              <div className="sm:col-span-2">
+                <Label hint="holidays, leave">Days off</Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {s.blockedDates.map((d) => (
+                    <span key={d} className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2.5 py-1 text-xs">
+                      {d}
+                      <button type="button" aria-label={`Remove ${d}`} onClick={() => set("blockedDates", s.blockedDates.filter((x) => x !== d))}><X className="size-3" /></button>
+                    </span>
+                  ))}
+                  <Input type="date" value={newBlocked} onChange={(e) => setNewBlocked(e.target.value)} className="w-40" aria-label="Add a day off" />
+                  <Button type="button" size="sm" variant="secondary" disabled={!newBlocked} onClick={() => { set("blockedDates", [...new Set([...s.blockedDates, newBlocked])].sort()); setNewBlocked(""); }}>
+                    Add
+                  </Button>
+                </div>
+              </div>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Details" />
+            <CardBody className="space-y-4">
+              <div>
+                <Label htmlFor="desc" hint="optional">Description on the booking page</Label>
+                <Textarea id="desc" rows={2} value={s.description ?? ""} onChange={(e) => set("description", e.target.value || null)} />
+              </div>
+              <div>
+                <Label htmlFor="loc" hint="address, phone or video link">Location</Label>
+                <Input id="loc" value={s.location ?? ""} onChange={(e) => set("location", e.target.value || null)} placeholder="Google Meet link, clinic address…" />
+              </div>
+              <div>
+                <Label htmlFor="conf" hint="optional">Message after booking</Label>
+                <Textarea id="conf" rows={2} value={s.confirmationMessage ?? ""} onChange={(e) => set("confirmationMessage", e.target.value || null)} placeholder="Please arrive 10 minutes early." />
+              </div>
+              <div>
+                <Label htmlFor="tags" hint="comma-separated">Tag contacts who book</Label>
+                <Input id="tags" defaultValue={s.tags.join(", ")} onBlur={(e) => set("tags", [...new Set(e.target.value.split(",").map((t) => t.trim()).filter(Boolean))])} />
+              </div>
+            </CardBody>
+          </Card>
+        </div>
+
+        <Card className="h-fit lg:sticky lg:top-6">
+          <CardHeader title="Share" description={dirty ? "Save first so visitors see your changes." : "Share the link, embed it, or add a Booking section to a page."} />
+          <CardBody className="space-y-3">
+            <CopyRow label="Booking link" value={bookingUrl} />
+            <CopyRow label="Embed code" value={embed} />
+            <a href={bookingUrl} target="_blank" rel="noreferrer" className="inline-block text-sm font-medium text-brand hover:underline">Open booking page →</a>
+          </CardBody>
+        </Card>
+      </div>
+
+      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title="Delete this calendar?" description="Its appointments are deleted too. Contacts stay.">
+        <ActionForm action={deleteCalendarAction.bind(null, subAccountId, calendarId)}>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+            <SubmitButton variant="danger">Delete calendar</SubmitButton>
+          </div>
+        </ActionForm>
+      </Dialog>
+    </div>
+  );
+}
+
+function CopyRow({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div>
+      <p className="mb-1 text-xs font-medium text-muted">{label}</p>
+      <div className="flex gap-2">
+        <input readOnly value={value} onFocus={(e) => e.currentTarget.select()} className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface-muted px-2 font-mono text-xs text-ink" />
+        <Button type="button" size="sm" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+          {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy"}
+        </Button>
+      </div>
+    </div>
+  );
+}

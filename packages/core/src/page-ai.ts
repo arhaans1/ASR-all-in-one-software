@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getAiCredential, type AiClient, type AiCredential } from "./ai";
 import type { AiProvider } from "./ai-providers";
 import { listCustomValues } from "./custom-values";
+import { listCalendars } from "./calendars";
 import { listForms } from "./forms";
 import { UserFacingError } from "./errors";
 import {
@@ -25,6 +26,8 @@ export type BrandContext = {
   facts: { name: string; value: string }[];
   /** Forms that "form" sections can embed. */
   forms?: { id: string; name: string }[];
+  /** Calendars that "booking" sections can embed. */
+  calendars?: { id: string; name: string }[];
 };
 
 /**
@@ -58,7 +61,8 @@ export async function getBrandKit(tx: UserTx, subAccountId: string): Promise<Bra
     .map((v) => ({ name: v.name, value: v.value.slice(0, 500) }));
   const color = row?.branding?.primaryColor;
   const formList = (await listForms(tx, subAccountId)).filter((f) => f.status === "active").slice(0, 20).map((f) => ({ id: f.id, name: f.name }));
-  return { businessName: row?.name ?? "the business", primaryColor: color && HEX_COLOR.test(color) ? color : null, facts, forms: formList };
+  const calendarList = (await listCalendars(tx, subAccountId).catch(() => [])).filter((c) => c.status === "active").slice(0, 20).map((c) => ({ id: c.id, name: c.name }));
+  return { businessName: row?.name ?? "the business", primaryColor: color && HEX_COLOR.test(color) ? color : null, facts, forms: formList, calendars: calendarList };
 }
 
 /** Step 3: count the request against the plan (in a new transaction). */
@@ -82,13 +86,15 @@ How to write:
 - Images: set image URLs to null unless the user gave you one. Never make up image URLs.
 - Write in the language the user writes in. Use ₹ for prices unless told otherwise.
 
-Section types you can use: hero, features, stats, testimonials, pricing, faq, text, image, cta, form.
+Section types you can use: hero, features, stats, testimonials, pricing, faq, text, image, cta, form, booking.
+- A "booking" section embeds one of the business's booking calendars by id, for "book a call/appointment" pages. Never invent calendar ids.
 - A "form" section embeds one of the business's existing forms by id. Use it (usually near the end, so "#contact" buttons lead to it) when a suitable form is listed; never invent form ids.`;
 
 function brandBlock(brand: BrandContext) {
   const facts = brand.facts.length ? brand.facts.map((f) => `- ${f.name}: ${f.value}`).join("\n") : "- (none provided)";
   const forms = brand.forms?.length ? brand.forms.map((f) => `- ${f.name} (id: ${f.id})`).join("\n") : "- (none: don't add a form section)";
-  return `Business: ${brand.businessName}\nBrand colour: ${brand.primaryColor ?? "(choose one that suits the business)"}\nKnown facts about the business:\n${facts}\nForms you can embed:\n${forms}`;
+  const cals = brand.calendars?.length ? brand.calendars.map((c) => `- ${c.name} (id: ${c.id})`).join("\n") : "- (none: don't add a booking section)";
+  return `Business: ${brand.businessName}\nBrand colour: ${brand.primaryColor ?? "(choose one that suits the business)"}\nKnown facts about the business:\n${facts}\nForms you can embed:\n${forms}\nBooking calendars you can embed:\n${cals}`;
 }
 
 export async function generatePage(ai: AiClient, brand: BrandContext, request: string) {

@@ -1,0 +1,151 @@
+"use client";
+
+import { availableSlots, type AvailabilitySettings } from "@asr/core/availability";
+import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin } from "lucide-react";
+import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import { cn } from "../ui/cn";
+
+export type BookingCalendarData = AvailabilitySettings & {
+  id: string;
+  name: string;
+  description: string | null;
+  location: string | null;
+  confirmationMessage: string | null;
+  status: string;
+  /** Booked times as [startISO, endISO]. */
+  busy: [string, string][];
+};
+
+const inputCls =
+  "w-full rounded-xl border border-current/15 bg-white/90 px-3.5 py-2.5 text-[15px] text-[#0b0b10] outline-none placeholder:text-black/35 focus:border-[var(--bp)] focus:ring-2 focus:ring-[var(--bp)]/25";
+
+function googleLink(cal: BookingCalendarData, start: Date) {
+  const end = new Date(start.getTime() + cal.durationMinutes * 60_000);
+  const f = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const p = new URLSearchParams({ action: "TEMPLATE", text: cal.name, dates: `${f(start)}/${f(end)}`, details: cal.description ?? "", location: cal.location ?? "" });
+  return `https://calendar.google.com/calendar/render?${p}`;
+}
+
+/** Pick a day and time, then enter details. Times are shown in the visitor's own time zone. */
+export function BookingWidget({ calendar, preview = false, color = "#4f46e5" }: { calendar: BookingCalendarData; preview?: boolean; color?: string }) {
+  const viewerTz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : calendar.timezone;
+  const days = useMemo(() => {
+    const busy = calendar.busy.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
+    return [...availableSlots(calendar, busy).entries()];
+  }, [calendar]);
+  const [day, setDay] = useState(0);
+  const [slot, setSlot] = useState<Date | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<Date | null>(null);
+  const dayFmt = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: viewerTz });
+  const timeFmt = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: viewerTz });
+  const fullFmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: viewerTz });
+  const style = { "--bp": color } as CSSProperties;
+
+  if (calendar.status !== "active" && !preview) return <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">This calendar isn't taking bookings right now.</p>;
+
+  if (done) {
+    return (
+      <div className="flex flex-col items-center gap-3 rounded-2xl bg-current/[0.04] p-8 text-center" role="status" style={style}>
+        <CalendarCheck className="size-10" style={{ color }} />
+        <p className="text-lg font-semibold">You're booked!</p>
+        <p className="text-[15px] opacity-80">
+          {calendar.name} · {fullFmt.format(done)}
+        </p>
+        {calendar.location ? <p className="text-sm opacity-70">{calendar.location}</p> : null}
+        {calendar.confirmationMessage ? <p className="text-sm whitespace-pre-line opacity-80">{calendar.confirmationMessage}</p> : null}
+        <a href={googleLink(calendar, done)} target="_blank" rel="noopener noreferrer" className="mt-2 text-sm font-medium underline" style={{ color }}>
+          Add to Google Calendar
+        </a>
+      </div>
+    );
+  }
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (preview || !slot) return;
+    const fd = new FormData(e.currentTarget);
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/book/${calendar.id}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", hp: fd.get("company_website") ?? "" }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.ok) setDone(slot);
+      else setError(body.error ?? "Couldn't book. Please try again.");
+    } catch {
+      setError("Couldn't book. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const header = (
+    <div className="mb-5 flex flex-wrap gap-x-4 gap-y-1 text-sm opacity-75">
+      <span className="inline-flex items-center gap-1.5"><Clock className="size-4" /> {calendar.durationMinutes} min</span>
+      {calendar.location ? <span className="inline-flex items-center gap-1.5"><MapPin className="size-4" /> {calendar.location}</span> : null}
+    </div>
+  );
+
+  if (slot) {
+    return (
+      <form onSubmit={submit} className="space-y-4 text-left" style={style}>
+        <button type="button" onClick={() => setSlot(null)} className="inline-flex items-center gap-1 text-sm opacity-70 hover:opacity-100">
+          <ChevronLeft className="size-4" /> Change time
+        </button>
+        <p className="rounded-xl bg-current/[0.05] px-4 py-3 text-[15px] font-medium">{fullFmt.format(slot)}</p>
+        <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
+        <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" className={cn(inputCls, "mt-1.5")} /></label>
+        <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={cn(inputCls, "mt-1.5")} /></label>
+        <label className="block text-sm font-medium">Phone (WhatsApp)<input name="phone" type="tel" autoComplete="tel" className={cn(inputCls, "mt-1.5")} /></label>
+        <label className="block text-sm font-medium">Anything we should know?<textarea name="notes" rows={3} className={cn(inputCls, "mt-1.5")} /></label>
+        {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
+        <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={{ backgroundColor: color }}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : null} Confirm booking
+        </button>
+      </form>
+    );
+  }
+
+  if (days.length === 0) {
+    return (
+      <div style={style}>
+        {header}
+        <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">No times are available right now. Please check back later.</p>
+      </div>
+    );
+  }
+  const [, times] = days[Math.min(day, days.length - 1)]!;
+  return (
+    <div className="text-left" style={style}>
+      {header}
+      <p className="mb-2 text-sm font-medium">Pick a day</p>
+      <div className="-mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1">
+        {days.slice(0, 21).map(([ymd, slots], i) => (
+          <button
+            key={ymd}
+            type="button"
+            onClick={() => setDay(i)}
+            aria-pressed={i === day}
+            className={cn("shrink-0 rounded-xl border px-3 py-2 text-sm transition", i === day ? "border-transparent text-white" : "border-current/15 hover:border-current/40")}
+            style={i === day ? { backgroundColor: color } : undefined}
+          >
+            {dayFmt.format(slots[0]!)}
+          </button>
+        ))}
+      </div>
+      <p className="mb-2 text-sm font-medium">Pick a time <span className="font-normal opacity-60">({viewerTz.replace("_", " ")})</span></p>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+        {times.map((t) => (
+          <button key={t.toISOString()} type="button" onClick={() => !preview && setSlot(t)} className="rounded-xl border border-current/15 px-2 py-2.5 text-sm font-medium transition hover:border-[var(--bp)] hover:text-[var(--bp)]">
+            {timeFmt.format(t)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -3,6 +3,7 @@ import {
   Gauge,
   History,
   Building2,
+  CalendarDays,
   ClipboardList,
   FileText,
   Contact,
@@ -30,6 +31,7 @@ export const NAV_ICONS = {
   usage: Gauge,
   pages: FileText,
   forms: ClipboardList,
+  calendars: CalendarDays,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;

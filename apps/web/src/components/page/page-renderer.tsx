@@ -6,6 +6,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
+import { BookingWidget, type BookingCalendarData } from "../booking/booking-widget";
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
@@ -59,7 +60,21 @@ function Img({ src, alt, className }: { src: string | null; alt: string; classNa
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
 
 /** Forms that "form" sections on this page may show (only the page's own client's forms). */
-const FormsContext = createContext<{ forms: Record<string, PublicFormData>; color: string }>({ forms: {}, color: "#4f46e5" });
+const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; color: string }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+
+function BookingBlock({ calendarId }: { calendarId: string | null }) {
+  const { calendars, color } = useContext(FormsContext);
+  const editing = useEditing();
+  const cal = calendarId ? calendars[calendarId] : undefined;
+  if (!cal) {
+    return editing ? (
+      <div className="rounded-2xl border-2 border-dashed border-current/20 p-8 text-center text-sm opacity-60">
+        Choose a calendar in this section's settings (or create one under Calendars).
+      </div>
+    ) : null;
+  }
+  return <BookingWidget calendar={cal} preview={editing} color={color} />;
+}
 
 function FormBlock({ formId }: { formId: string | null }) {
   const { forms, color } = useContext(FormsContext);
@@ -235,6 +250,20 @@ function SectionBody({ s }: { s: StoredSection }) {
           </figure>
         </section>
       );
+    case "booking":
+      return (
+        <section className="py-20">
+          <div className={cn(wrap, "max-w-2xl")}>
+            <div className="mb-8 text-center">
+              <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
+            </div>
+            <div className="rounded-3xl bg-current/[0.03] p-6 ring-1 ring-current/10 sm:p-8">
+              <BookingBlock calendarId={s.calendarId} />
+            </div>
+          </div>
+        </section>
+      );
     case "form":
       return (
         <section className="py-20">
@@ -272,11 +301,13 @@ export function PageRenderer({
   businessName,
   frame,
   forms = {},
+  calendars = {},
 }: {
   content: PageContent;
   businessName: string;
   frame?: (section: StoredSection, index: number, children: ReactNode) => ReactNode;
   forms?: Record<string, PublicFormData>;
+  calendars?: Record<string, BookingCalendarData>;
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
@@ -287,7 +318,7 @@ export function PageRenderer({
     "--p-text": dark && onColor(p) === "#ffffff" ? "#ffffff" : p,
   } as CSSProperties;
   return (
-    <FormsContext.Provider value={{ forms, color: p }}>
+    <FormsContext.Provider value={{ forms, calendars, color: p }}>
     <div
       style={style}
       className={cn(

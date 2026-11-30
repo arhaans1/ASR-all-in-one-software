@@ -7,7 +7,7 @@ export const MODULES = [
   { key: "contacts", label: "Contacts", available: true },
   { key: "opportunities", label: "Opportunities", available: true },
   { key: "conversations", label: "Conversations", available: false },
-  { key: "calendars", label: "Calendars", available: false },
+  { key: "calendars", label: "Calendars", available: true },
   { key: "funnels", label: "Pages & websites", available: true },
   { key: "automations", label: "Automations", available: false },
   { key: "payments", label: "Payments", available: false },

@@ -1,0 +1,48 @@
+import { bookAppointment, UserFacingError } from "@asr/core";
+import { getDatabase, withAnon } from "@asr/db";
+import { ZodError } from "zod";
+
+export const dynamic = "force-dynamic";
+
+const hits = new Map<string, number[]>();
+function tooMany(key: string) {
+  const now = Date.now();
+  const recent = (hits.get(key) ?? []).filter((t) => now - t < 600_000);
+  recent.push(now);
+  hits.set(key, recent);
+  if (hits.size > 5000) hits.clear();
+  return recent.length > 6;
+}
+
+/** Public booking endpoint (booking page, embeds and page sections). */
+export async function POST(request: Request, { params }: { params: Promise<{ calendarId: string }> }) {
+  const { calendarId } = await params;
+  const text = await request.text();
+  if (text.length > 20_000) return Response.json({ error: "Too much data." }, { status: 413 });
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return Response.json({ error: "Invalid request." }, { status: 400 });
+  }
+  if (typeof body.hp === "string" && body.hp.trim()) return Response.json({ ok: true });
+  const ip = (request.headers.get("x-forwarded-for") ?? "").split(",")[0]!.trim() || "unknown";
+  if (tooMany(`${calendarId}:${ip}`)) return Response.json({ error: "Too many attempts. Please try again later." }, { status: 429 });
+  try {
+    await withAnon(getDatabase(), (tx) =>
+      bookAppointment(tx, calendarId, {
+        startsAt: String(body.startsAt ?? ""),
+        name: String(body.name ?? ""),
+        email: String(body.email ?? ""),
+        phone: String(body.phone ?? ""),
+        notes: String(body.notes ?? ""),
+      }),
+    );
+    return Response.json({ ok: true });
+  } catch (error) {
+    if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });
+    if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 409 });
+    console.error("booking failed", error);
+    return Response.json({ error: "Something went wrong. Please try again." }, { status: 500 });
+  }
+}

@@ -4,9 +4,11 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { PageRenderer } from "@/components/page/page-renderer";
-import { loadPageForms } from "@/lib/page-forms";
+import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
 
 type Params = Promise<{ subAccountId: string; slug: string }>;
+
+export const dynamic = "force-dynamic"; // booking slots must be fresh
 
 // Read as an anonymous visitor: only published content is reachable.
 const load = cache((subAccountId: string, slug: string) => withAnon(getDatabase(), (tx) => getPublishedPage(tx, subAccountId, slug)));
@@ -26,6 +28,6 @@ export default async function PublicPage({ params }: { params: Params }) {
   const { subAccountId, slug } = await params;
   const page = await load(subAccountId, slug);
   if (!page) notFound();
-  const forms = await loadPageForms(subAccountId, page.content);
-  return <PageRenderer content={page.content} businessName={page.businessName} forms={forms} />;
+  const [forms, calendars] = await Promise.all([loadPageForms(subAccountId, page.content), loadPageCalendars(subAccountId, page.content)]);
+  return <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} />;
 }
