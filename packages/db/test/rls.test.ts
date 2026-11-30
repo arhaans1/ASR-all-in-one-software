@@ -369,7 +369,7 @@ describe("pages and AI keys", () => {
         select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
-    expect(callable.map((r) => r.name)).toEqual(["get_published_page"]);
+    expect(callable.map((r) => r.name)).toEqual(["get_published_page", "resolve_api_token"]);
   });
 
   it("AI keys: managers write them, nobody reads the encrypted key, page builders fetch it via the function", async () => {
@@ -384,5 +384,30 @@ describe("pages and AI keys", () => {
     expect(viaFn[0]!.encrypted_key).toBe("sealed");
     expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select * from app.get_ai_credential(${ids.subA1}, null)`)))).toBe("42501");
     expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select * from app.get_ai_credential(${ids.subA1}, null)`)))).toBe("42501");
+  });
+});
+
+describe("MCP access keys", () => {
+  it("only managers create keys (for themselves); hashes are unreadable; resolving checks current access", async () => {
+    const { apiTokens } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const resolve = (hash: string) => anon((tx) => tx.execute<{ user_id: string }>(sql`select * from app.resolve_api_token(${hash})`));
+
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(apiTokens).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, userId: ids.clientUser, name: "x", tokenHash: "h0" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(apiTokens).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, userId: ids.ownerA, name: "x", tokenHash: "h0" })))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.insert(apiTokens).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, userId: ids.clientAdmin, name: "Claude", tokenHash: "h1" }));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.select().from(apiTokens)))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.select({ name: apiTokens.name }).from(apiTokens))).toEqual([{ name: "Claude" }]);
+    expect(await as(ids.ownerB, (tx) => tx.select({ name: apiTokens.name }).from(apiTokens))).toEqual([]);
+
+    expect((await resolve("h1")).map((r) => r.user_id)).toEqual([ids.clientAdmin]);
+    expect(await resolve("nope")).toHaveLength(0);
+    // Demoted to a user without the pages module: the key stops working.
+    await t.admin.update(subAccountMembers).set({ role: "user" }).where(eq(subAccountMembers.userId, ids.clientAdmin));
+    expect(await resolve("h1")).toHaveLength(0);
+    await t.admin.update(subAccountMembers).set({ role: "admin" }).where(eq(subAccountMembers.userId, ids.clientAdmin));
+    await as(ids.ownerA, (tx) => tx.update(apiTokens).set({ revokedAt: new Date() }).where(eq(apiTokens.name, "Claude")));
+    expect(await resolve("h1")).toHaveLength(0);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(apiTokens).set({ tokenHash: "changed" })))).toBe("42501");
   });
 });

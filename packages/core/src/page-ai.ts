@@ -35,20 +35,22 @@ export async function prepareAiRequest(
   if (!credential) {
     throw new UserFacingError("Add your AI key first (Pages → AI settings). AI usage is billed to your own Claude, OpenAI or Grok account.");
   }
+  return { credential, brand: await getBrandKit(tx, scope.subAccountId) };
+}
+
+/** Business name, brand colour and the facts from custom values (also served over MCP). */
+export async function getBrandKit(tx: UserTx, subAccountId: string): Promise<BrandContext> {
   const [row] = await tx
     .select({ name: subAccounts.name, branding: agencies.branding })
     .from(subAccounts)
     .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
-    .where(eq(subAccounts.id, scope.subAccountId));
-  const facts = (await listCustomValues(tx, scope.subAccountId))
+    .where(eq(subAccounts.id, subAccountId));
+  const facts = (await listCustomValues(tx, subAccountId))
     .filter((v) => v.value.trim())
     .slice(0, 60)
     .map((v) => ({ name: v.name, value: v.value.slice(0, 500) }));
   const color = row?.branding?.primaryColor;
-  return {
-    credential,
-    brand: { businessName: row?.name ?? "the business", primaryColor: color && HEX_COLOR.test(color) ? color : null, facts },
-  };
+  return { businessName: row?.name ?? "the business", primaryColor: color && HEX_COLOR.test(color) ? color : null, facts };
 }
 
 /** Step 3: count the request against the plan (in a new transaction). */

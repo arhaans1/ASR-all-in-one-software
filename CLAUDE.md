@@ -12,7 +12,10 @@ designs where usage (AI, sending) is billed to the client.
   `set_updated_at` trigger if it has `updated_at`, and tests in `packages/db/test/rls.test.ts`.
 - Module permissions use the keys in `packages/core/src/modules.ts`; the same strings appear in
   the RLS policies (`app.has_module(sub_account_id, '<key>')`).
-- Claims passed to `withUser` must come from a verified Supabase token (`auth.getClaims()`).
+- Claims passed to `withUser` must come from a verified Supabase token (`auth.getClaims()`), or, for
+  the MCP endpoint only, from an access key resolved by `app.resolve_api_token()` (`resolveApiToken`).
+- Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
+  to `anon` (currently `get_published_page`, `resolve_api_token`); never grant `anon` table rows.
 
 ## Conventions
 - pnpm workspaces; internal packages ship TypeScript source (no build step).

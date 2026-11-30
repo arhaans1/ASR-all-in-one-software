@@ -1,11 +1,12 @@
-import { AI_PROVIDER_KEYS, AI_PROVIDERS, canManage, listAiCredentials } from "@asr/core";
+import { AI_PROVIDER_KEYS, AI_PROVIDERS, canManage, listAiCredentials, listApiTokens } from "@asr/core";
 import { ArrowLeft, KeyRound } from "lucide-react";
+import { FormDialog } from "@/components/form-dialog";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, Card, CardBody, CardHeader, Field, PageHeader, SelectField } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
-import { deleteAiKeyAction, saveAiKeyAction } from "../actions";
+import { createMcpKeyAction, deleteAiKeyAction, revokeMcpKeyAction, saveAiKeyAction } from "../actions";
 
 export const metadata = { title: "AI settings" };
 
@@ -13,7 +14,10 @@ export default async function AiSettingsPage({ params }: { params: Promise<{ sub
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "funnels");
   if (!canManage(ctx.level)) notFound();
-  const keys = await asUser((tx) => listAiCredentials(tx, subAccountId));
+  const { keys, connections } = await asUser(async (tx) => ({
+    keys: await listAiCredentials(tx, subAccountId),
+    connections: await listApiTokens(tx, subAccountId),
+  }));
   const byProvider = new Map(keys.map((k) => [k.provider, k]));
 
   return (
@@ -76,10 +80,60 @@ export default async function AiSettingsPage({ params }: { params: Promise<{ sub
           );
         })}
       </div>
-      <p className="mt-6 text-sm text-muted">
-        When more than one key is saved, the most recently saved one is used. Prefer building with your own AI app? An MCP connection for Claude, ChatGPT and
-        Grok is coming next.
-      </p>
+      <p className="mt-4 text-sm text-muted">When more than one key is saved, the most recently saved one is used.</p>
+
+      <Card className="mt-8">
+        <CardHeader
+          title="Build pages from your own AI app (MCP)"
+          description="Use Claude, ChatGPT, Grok or any app that supports MCP connectors, with your own subscription. It can read your brand details and create and edit pages here; nothing goes live until you publish."
+          actions={
+            <FormDialog
+              trigger="New connection"
+              title="New AI app connection"
+              description="Creates a private link. Anyone with the link can edit pages in this client account, so keep it secret."
+              action={createMcpKeyAction.bind(null, subAccountId)}
+              submitLabel="Create link"
+              keepOpenOnSuccess
+            >
+              <Field label="Name" name="name" required autoFocus placeholder="e.g. Priya's Claude" />
+            </FormDialog>
+          }
+        />
+        <CardBody className="space-y-4 text-sm">
+          <ol className="list-decimal space-y-1.5 pl-5 text-muted">
+            <li>
+              <strong className="text-ink">Claude</strong>: Settings → Connectors → Add custom connector, paste the link.
+            </li>
+            <li>
+              <strong className="text-ink">ChatGPT</strong>: Settings → Connectors (developer mode) → Create, paste the link, no authentication.
+            </li>
+            <li>
+              <strong className="text-ink">Grok and other MCP apps</strong>: add a remote MCP server with the link. Apps that take a header can use the
+              address <code className="rounded bg-surface-muted px-1">/api/mcp</code> with <code className="rounded bg-surface-muted px-1">Authorization: Bearer &lt;key&gt;</code>.
+            </li>
+          </ol>
+          <p className="text-muted">Then ask, for example: “Build a landing page for our teeth whitening offer using our brand kit.”</p>
+          {connections.length ? (
+            <ul className="divide-y divide-line rounded-lg border border-line">
+              {connections.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                  <div>
+                    <p className="font-medium text-ink">{c.name}</p>
+                    <p className="text-xs text-muted">
+                      Created by {c.ownerName ?? "someone"} on {formatDate(c.createdAt)} · {c.lastUsedAt ? `last used ${formatDate(c.lastUsedAt)}` : "not used yet"}
+                    </p>
+                  </div>
+                  <ActionForm action={revokeMcpKeyAction.bind(null, subAccountId, c.id)} successMessage="Connection revoked.">
+                    <SubmitButton size="sm" variant="ghost" className="text-danger">
+                      Revoke
+                    </SubmitButton>
+                  </ActionForm>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </CardBody>
+      </Card>
     </>
   );
 }
