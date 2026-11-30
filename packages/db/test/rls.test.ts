@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withAnon, withService, withUser } from "../src/client";
 import {
@@ -613,5 +613,43 @@ describe("conversations", () => {
     await service((tx) => tx.execute(sql`select app.update_message_status('whatsapp', 'wamid.out1', 'read', null)`));
     await service((tx) => tx.execute(sql`select app.update_message_status('whatsapp', 'wamid.out1', 'delivered', null)`));
     expect((await t.admin.select().from(messages).where(eq(messages.id, out!.id)))[0]!.status).toBe("read");
+  });
+});
+
+describe("automations", () => {
+  it("events enroll contacts once; only the server claims and advances; users only read", async () => {
+    const { workflows, workflowEnrollments, workflowEvents } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(workflows).values({ ...base, name: "x" })))).toBe("42501");
+    const [wf] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(workflows).values({ ...base, name: "VIP welcome", status: "active", trigger: { type: "tag_added", tag: "VIP" }, steps: [{ id: "s1", type: "add_tag", tag: "welcomed" }] }).returning(),
+    );
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Tara", tags: ["lead"] }).returning());
+    await as(ids.ownerA, (tx) => tx.update(contacts).set({ tags: ["lead", "vip"] }).where(eq(contacts.id, c!.id)));
+    await as(ids.ownerA, (tx) => tx.update(contacts).set({ tags: ["lead"] }).where(eq(contacts.id, c!.id)));
+    await as(ids.ownerA, (tx) => tx.update(contacts).set({ tags: ["lead", "vip"] }).where(eq(contacts.id, c!.id))); // re-added while still enrolled
+    const enrolled = await as(ids.clientAdmin, (tx) => tx.select().from(workflowEnrollments).where(eq(workflowEnrollments.workflowId, wf!.id)));
+    expect(enrolled).toHaveLength(1);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(workflowEnrollments).set({ status: "completed" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.claim_due_enrollments(10)`)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(workflowEnrollments))).toEqual([]);
+
+    const claimed = await service((tx) => tx.execute<{ id: string; steps: unknown[]; contact: { first_name: string }; location_name: string }>(sql`select * from app.claim_due_enrollments(10)`));
+    expect(claimed.find((r) => r.id === enrolled[0]!.id)).toMatchObject({ contact: { first_name: "Tara" } });
+    expect((await service((tx) => tx.execute(sql`select * from app.claim_due_enrollments(10)`))).length).toBe(0); // leased
+    await service((tx) => tx.execute(sql`select app.workflow_set_tags(${enrolled[0]!.id}, '{welcomed}', '{lead}')`));
+    await service((tx) => tx.execute(sql`select app.advance_enrollment(${enrolled[0]!.id}, 1, 'completed', null, null, 'completed', 'done')`));
+    const [tara] = await t.admin.select().from(contacts).where(eq(contacts.id, c!.id));
+    expect(tara!.tags.sort()).toEqual(["vip", "welcomed"]);
+    const events = await as(ids.clientAdmin, (tx) => tx.select({ kind: workflowEvents.kind }).from(workflowEvents).where(eq(workflowEvents.workflowId, wf!.id)));
+    expect(events.map((e) => e.kind).sort()).toEqual(["completed", "enrolled"]);
+    // Managers can stop a run; users can't.
+    await as(ids.ownerA, (tx) => tx.update(contacts).set({ tags: ["x"] }).where(eq(contacts.id, c!.id)));
+    await as(ids.ownerA, (tx) => tx.update(contacts).set({ tags: ["x", "VIP"] }).where(eq(contacts.id, c!.id)));
+    const [again] = await as(ids.clientAdmin, (tx) => tx.select().from(workflowEnrollments).where(and(eq(workflowEnrollments.workflowId, wf!.id), eq(workflowEnrollments.status, "active"))));
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select app.cancel_enrollment(${again!.id})`)))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.execute(sql`select app.cancel_enrollment(${again!.id})`));
+    await t.admin.update(workflows).set({ status: "paused" }).where(eq(workflows.id, wf!.id));
   });
 });

@@ -26,6 +26,25 @@ export async function sendWhatsAppText(phoneNumberId: string, token: string, to:
   return json.messages[0].id;
 }
 
+/** An approved WhatsApp template (needed outside the 24-hour reply window). */
+export async function sendWhatsAppTemplate(
+  phoneNumberId: string,
+  token: string,
+  to: string,
+  template: { name: string; language: string; params: string[] },
+  f: typeof fetch = fetch,
+): Promise<string> {
+  const components = template.params.length ? [{ type: "body", parameters: template.params.map((text) => ({ type: "text", text: text || "-" })) }] : [];
+  const res = await f(`${GRAPH}/${encodeURIComponent(phoneNumberId)}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: to.replace(/\D/g, ""), type: "template", template: { name: template.name, language: { code: template.language }, components } }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { messages?: { id: string }[]; error?: { message?: string } };
+  if (!res.ok || !json.messages?.[0]?.id) throw new ChannelError(json.error?.message ?? `WhatsApp returned ${res.status}`);
+  return json.messages[0].id;
+}
+
 /** Checks a WhatsApp phone number id + token; returns the display number. */
 export async function verifyWhatsApp(phoneNumberId: string, token: string, f: typeof fetch = fetch): Promise<string> {
   const res = await f(`${GRAPH}/${encodeURIComponent(phoneNumberId)}?fields=display_phone_number,verified_name`, { headers: { Authorization: `Bearer ${token}` } });

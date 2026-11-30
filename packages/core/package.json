@@ -11,7 +11,8 @@
     "./ai-providers": "./src/ai-providers.ts",
     "./domains": "./src/domains.ts",
     "./form-schema": "./src/form-schema.ts",
-    "./availability": "./src/availability.ts"
+    "./availability": "./src/availability.ts",
+    "./workflow-schema": "./src/workflow-schema.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

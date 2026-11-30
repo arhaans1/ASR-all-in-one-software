@@ -1,0 +1,98 @@
+import { z } from "zod";
+
+/** Browser-safe workflow definitions: triggers and steps. */
+
+export const TRIGGER_TYPES = {
+  form_submitted: "Form submitted",
+  appointment_booked: "Appointment booked",
+  order_paid: "Payment received",
+  contact_created: "Contact created",
+  tag_added: "Tag added",
+} as const;
+export type TriggerType = keyof typeof TRIGGER_TYPES;
+
+export const triggerSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("form_submitted"), formId: z.string().nullable() }),
+  z.object({ type: z.literal("appointment_booked"), calendarId: z.string().nullable() }),
+  z.object({ type: z.literal("order_paid"), productId: z.string().nullable() }),
+  z.object({ type: z.literal("contact_created") }),
+  z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
+]);
+export type WorkflowTrigger = z.infer<typeof triggerSchema>;
+
+export const STEP_TYPES = {
+  wait: "Wait",
+  send_email: "Send email",
+  send_whatsapp: "Send WhatsApp message",
+  send_whatsapp_template: "Send WhatsApp template",
+  add_tag: "Add tag",
+  remove_tag: "Remove tag",
+  create_opportunity: "Create deal",
+} as const;
+export type StepType = keyof typeof STEP_TYPES;
+
+const id = z.string().min(1).max(40);
+export const stepSchema = z.discriminatedUnion("type", [
+  z.object({ id, type: z.literal("wait"), amount: z.coerce.number().int().min(1).max(365), unit: z.enum(["minutes", "hours", "days"]) }),
+  z.object({ id, type: z.literal("send_email"), subject: z.string().trim().min(1, "Add a subject").max(200), body: z.string().trim().min(1, "Write the email").max(10_000) }),
+  z.object({ id, type: z.literal("send_whatsapp"), body: z.string().trim().min(1, "Write the message").max(4096) }),
+  z.object({
+    id,
+    type: z.literal("send_whatsapp_template"),
+    template: z.string().trim().regex(/^[a-z0-9_]{1,512}$/, "Template names are lowercase with underscores, as approved in Meta"),
+    language: z.string().trim().regex(/^[a-z]{2}(_[A-Z]{2})?$/, "Language code like en or en_US"),
+    params: z.array(z.string().max(500)).max(10),
+  }),
+  z.object({ id, type: z.literal("add_tag"), tag: z.string().trim().min(1, "Choose a tag").max(50) }),
+  z.object({ id, type: z.literal("remove_tag"), tag: z.string().trim().min(1, "Choose a tag").max(50) }),
+  z.object({
+    id,
+    type: z.literal("create_opportunity"),
+    pipelineId: z.string().min(1, "Choose a pipeline"),
+    stageId: z.string().min(1, "Choose a stage"),
+    title: z.string().trim().min(1, "Name the deal").max(200),
+    value: z.coerce.number().min(0).max(1e12),
+  }),
+]);
+export type WorkflowStep = z.infer<typeof stepSchema>;
+
+export function newStep(type: StepType, stepId: string): WorkflowStep {
+  switch (type) {
+    case "wait":
+      return { id: stepId, type, amount: 1, unit: "days" };
+    case "send_email":
+      return { id: stepId, type, subject: "Thanks, {{contact.first_name | there}}!", body: "Hi {{contact.first_name | there}},\n\n" };
+    case "send_whatsapp":
+      return { id: stepId, type, body: "Hi {{contact.first_name | there}}! " };
+    case "send_whatsapp_template":
+      return { id: stepId, type, template: "", language: "en", params: ["{{contact.first_name}}"] };
+    case "add_tag":
+    case "remove_tag":
+      return { id: stepId, type, tag: "" };
+    case "create_opportunity":
+      return { id: stepId, type, pipelineId: "", stageId: "", title: "{{contact.name}}", value: 0 };
+  }
+}
+
+export function waitMs(step: Extract<WorkflowStep, { type: "wait" }>) {
+  return step.amount * { minutes: 60_000, hours: 3_600_000, days: 86_400_000 }[step.unit];
+}
+
+export function describeStep(s: WorkflowStep): string {
+  switch (s.type) {
+    case "wait":
+      return `Wait ${s.amount} ${s.amount === 1 ? s.unit.replace(/s$/, "") : s.unit}`;
+    case "send_email":
+      return `Email: ${s.subject}`;
+    case "send_whatsapp":
+      return `WhatsApp: ${s.body.slice(0, 60)}`;
+    case "send_whatsapp_template":
+      return `WhatsApp template: ${s.template || "(choose)"}`;
+    case "add_tag":
+      return `Add tag “${s.tag}”`;
+    case "remove_tag":
+      return `Remove tag “${s.tag}”`;
+    case "create_opportunity":
+      return `Create deal “${s.title}”`;
+  }
+}

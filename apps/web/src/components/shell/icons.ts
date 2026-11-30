@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Users,
   Workflow,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 
@@ -36,6 +37,7 @@ export const NAV_ICONS = {
   calendars: CalendarDays,
   payments: CreditCard,
   conversations: MessagesSquare,
+  automations: Zap,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;

@@ -4,3 +4,4 @@ export * from "./sites";
 export * from "./calendars";
 export * from "./payments";
 export * from "./conversations";
+export * from "./automations";

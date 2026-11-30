@@ -1,0 +1,37 @@
+import { runDueWorkflows } from "@asr/core";
+import { getDatabase, withService, type UserTx } from "@asr/db";
+import { timingSafeEqual } from "node:crypto";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+function authorized(request: Request) {
+  const secret = process.env.CRON_SECRET;
+  const got = (request.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+  return !!secret && got.length === secret.length && timingSafeEqual(Buffer.from(got), Buffer.from(secret));
+}
+
+/**
+ * Runs due automation steps. Called every minute by the database scheduler (pg_cron + pg_net)
+ * with `Authorization: Bearer $CRON_SECRET`. Works through batches for up to ~40 seconds.
+ */
+async function tick(request: Request) {
+  if (!authorized(request)) return new Response("Unauthorized", { status: 401 });
+  const db = getDatabase();
+  const run = <T,>(fn: (tx: UserTx) => Promise<T>) => withService(db, fn);
+  const started = Date.now();
+  const total = { claimed: 0, completed: 0, waiting: 0, failed: 0, batches: 0 };
+  while (Date.now() - started < 40_000) {
+    const r = await runDueWorkflows(run);
+    total.batches += 1;
+    total.claimed += r.claimed;
+    total.completed += r.completed;
+    total.waiting += r.waiting;
+    total.failed += r.failed;
+    if (r.claimed === 0) break;
+  }
+  return Response.json(total);
+}
+
+export const GET = tick;
+export const POST = tick;
