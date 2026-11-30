@@ -42,7 +42,7 @@ export async function inviteAgencyMemberAction(agencyId: string, _: ActionState,
         role: formText(form, "role") === "owner" ? "owner" : "staff",
       }),
     );
-    revalidatePath(`/agency/${agencyId}`);
+    revalidatePath(`/agency/${agencyId}/team`);
     return { link: await inviteLink(token), message: "Invitation created." };
   });
 }
@@ -52,7 +52,7 @@ export async function setAgencyRoleAction(agencyId: string, userId: string, _: A
     await requireAgencyOwner(agencyId);
     const role = formText(form, "role") === "owner" ? "owner" : "staff";
     await asUser((tx) => setAgencyMemberRole(tx, agencyId, userId, role));
-    revalidatePath(`/agency/${agencyId}`);
+    revalidatePath(`/agency/${agencyId}/team`);
     return { message: "Saved." };
   });
 }
@@ -61,7 +61,7 @@ export async function removeAgencyMemberAction(agencyId: string, userId: string,
   return runAction(async () => {
     await requireAgencyOwner(agencyId);
     await asUser((tx) => removeAgencyMember(tx, agencyId, userId));
-    revalidatePath(`/agency/${agencyId}`);
+    revalidatePath(`/agency/${agencyId}/team`);
   });
 }
 

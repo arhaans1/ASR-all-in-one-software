@@ -145,7 +145,10 @@ describe("super admin", () => {
     expect(await as(u.newOwner, (tx) => getAgencyAccess(tx, u.newOwner, newAgency))).toMatchObject({ role: "owner" });
 
     const all = await as(u.admin, (tx) => listAllAgencies(tx));
-    expect(all.map((a) => a.name)).toEqual(["ASR", "Partner Agency"]);
+    expect(all.map((a) => [a.name, a.subAccounts, a.members])).toEqual([
+      ["ASR", 1, 2],
+      ["Partner Agency", 0, 1],
+    ]);
     expect(await as(u.owner, (tx) => listAllAgencies(tx))).toHaveLength(1); // only their own
 
     expect(await as(u.admin, (tx) => getAgencyAccess(tx, u.admin, agencyId))).toMatchObject({ role: "platform_admin" });

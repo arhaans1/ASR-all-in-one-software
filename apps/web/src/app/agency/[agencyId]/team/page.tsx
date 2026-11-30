@@ -1,0 +1,99 @@
+import { listAgencyTeam, listPendingInvitations } from "@asr/core";
+import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
+import { FormDialog } from "@/components/form-dialog";
+import { PendingInvites, RoleBadge } from "@/components/team";
+import { Avatar, Field, inputClass, PageHeader, SelectField, table } from "@/components/ui";
+import { asUser, requireAgency } from "@/lib/session";
+import { inviteAgencyMemberAction, removeAgencyMemberAction, setAgencyRoleAction } from "../../../team-actions";
+
+export const metadata = { title: "Agency team" };
+
+export default async function AgencyTeamPage({ params }: { params: Promise<{ agencyId: string }> }) {
+  const { agencyId } = await params;
+  const ctx = await requireAgency(agencyId);
+  const isOwner = ctx.role !== "staff";
+  const { team, invites } = await asUser(async (tx) => ({
+    team: await listAgencyTeam(tx, agencyId),
+    invites: await listPendingInvitations(tx, { agencyId }),
+  }));
+
+  return (
+    <>
+      <PageHeader
+        title="Agency team"
+        description="Owners manage the agency and its team. Staff can work in every client account."
+        actions={
+          isOwner ? (
+            <FormDialog
+              trigger="Invite"
+              title="Invite to the agency"
+              description="You'll get a link to send them. They sign in with this email to join."
+              action={inviteAgencyMemberAction.bind(null, agencyId)}
+              submitLabel="Create invite link"
+              keepOpenOnSuccess
+            >
+              <Field label="Email" name="email" type="email" required autoFocus placeholder="name@company.com" />
+              <SelectField label="Role" name="role" defaultValue="staff">
+                <option value="staff">Staff: works in every client account</option>
+                <option value="owner">Owner: also manages the agency and team</option>
+              </SelectField>
+            </FormDialog>
+          ) : null
+        }
+      />
+      <div className={table.wrap}>
+        <table className={table.table}>
+          <thead className={table.head}>
+            <tr>
+              <th className={table.th}>Member</th>
+              <th className={table.th}>Role</th>
+              {isOwner ? <th className={`${table.th} text-right`}>
+                <span className="sr-only">Actions</span>
+              </th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {team.map((m) => (
+              <tr key={m.userId} className={table.row}>
+                <td className={table.td}>
+                  <div className="flex items-center gap-3">
+                    <Avatar name={m.name ?? m.email ?? "?"} />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-ink">
+                        {m.name ?? m.email}
+                        {m.userId === ctx.userId ? <span className="font-normal text-muted"> (you)</span> : null}
+                      </p>
+                      <p className="truncate text-xs text-muted">{m.email}</p>
+                    </div>
+                  </div>
+                </td>
+                <td className={table.td}>
+                  {isOwner ? (
+                    <ActionForm action={setAgencyRoleAction.bind(null, agencyId, m.userId)}>
+                      <AutoSubmitSelect name="role" defaultValue={m.role} aria-label="Role" className={`${inputClass} h-8 w-28 py-1 text-xs`}>
+                        <option value="owner">Owner</option>
+                        <option value="staff">Staff</option>
+                      </AutoSubmitSelect>
+                    </ActionForm>
+                  ) : (
+                    <RoleBadge role={m.role} />
+                  )}
+                </td>
+                {isOwner ? (
+                  <td className={`${table.td} text-right`}>
+                    <ActionForm action={removeAgencyMemberAction.bind(null, agencyId, m.userId)} successMessage="Removed from the agency.">
+                      <SubmitButton variant="ghost" size="sm" className="text-danger hover:text-danger">
+                        Remove
+                      </SubmitButton>
+                    </ActionForm>
+                  </td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <PendingInvites invites={invites} path={`/agency/${agencyId}/team`} canManage={isOwner} />
+    </>
+  );
+}

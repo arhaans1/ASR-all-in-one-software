@@ -1,0 +1,134 @@
+import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { cn } from "./cn";
+
+export function Card({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("rounded-xl border border-line bg-surface shadow-xs", className)}>{children}</div>;
+}
+
+export function CardHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
+      <div className="min-w-0">
+        <h2 className="text-sm font-semibold text-ink">{title}</h2>
+        {description ? <p className="mt-0.5 text-sm text-muted">{description}</p> : null}
+      </div>
+      {actions}
+    </div>
+  );
+}
+
+export function CardBody({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("p-5", className)}>{children}</div>;
+}
+
+export function PageHeader({
+  title,
+  description,
+  actions,
+  eyebrow,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  eyebrow?: ReactNode;
+}) {
+  return (
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        {eyebrow ? <div className="mb-1 text-xs font-medium text-muted">{eyebrow}</div> : null}
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+        {description ? <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p> : null}
+      </div>
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+    </div>
+  );
+}
+
+const TONES = {
+  neutral: "bg-surface-muted text-muted ring-line",
+  brand: "bg-brand-soft text-brand ring-brand/20",
+  success: "bg-success/10 text-success ring-success/20",
+  danger: "bg-danger/10 text-danger ring-danger/20",
+  warning: "bg-warning/10 text-warning ring-warning/25",
+} as const;
+
+export function Badge({ children, tone = "neutral", className }: { children: ReactNode; tone?: keyof typeof TONES; className?: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset", TONES[tone], className)}>
+      {children}
+    </span>
+  );
+}
+
+const AVATAR_COLORS = ["#4f46e5", "#0891b2", "#059669", "#d97706", "#db2777", "#7c3aed", "#2563eb", "#dc2626"];
+
+export function initials(name: string) {
+  const parts = name.trim().split(/[\s@._-]+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? (parts[1]?.[0] ?? "") : "")).toUpperCase();
+}
+
+/** Initials avatar with a stable colour per name. */
+export function Avatar({ name, size = "md", src }: { name: string; size?: "sm" | "md" | "lg"; src?: string | null }) {
+  const color = AVATAR_COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
+  const dims = { sm: "size-6 text-[10px]", md: "size-8 text-xs", lg: "size-10 text-sm" }[size];
+  if (src) return <img src={src} alt="" className={cn("shrink-0 rounded-full object-cover", dims)} />;
+  return (
+    <span className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white", dims)} style={{ background: color }}>
+      {initials(name)}
+    </span>
+  );
+}
+
+export function EmptyState({
+  icon: Icon,
+  title,
+  children,
+  action,
+  className,
+}: {
+  icon?: LucideIcon;
+  title: string;
+  children?: ReactNode;
+  action?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex flex-col items-center rounded-xl border border-dashed border-line-strong bg-surface px-6 py-12 text-center", className)}>
+      {Icon ? (
+        <div className="mb-3 flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
+          <Icon className="size-5" />
+        </div>
+      ) : null}
+      <p className="font-medium text-ink">{title}</p>
+      {children ? <div className="mt-1 max-w-sm text-sm text-muted">{children}</div> : null}
+      {action ? <div className="mt-4">{action}</div> : null}
+    </div>
+  );
+}
+
+export function Skeleton({ className }: { className?: string }) {
+  return <div className={cn("animate-pulse rounded-md bg-surface-muted", className)} />;
+}
+
+/** Shared table styling. */
+export const table = {
+  wrap: "overflow-x-auto rounded-xl border border-line bg-surface shadow-xs",
+  table: "w-full text-left text-sm",
+  head: "border-b border-line bg-surface-muted/50 text-xs font-medium text-muted",
+  th: "px-4 py-2.5 font-medium",
+  row: "border-b border-line last:border-0 transition-colors hover:bg-surface-muted/60",
+  td: "px-4 py-3",
+};
+
+export function formatMoney(value: number, currency: string) {
+  try {
+    return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
+  } catch {
+    return `${currency} ${value.toLocaleString("en-IN")}`;
+  }
+}
+
+export function formatDate(d: Date, style: "medium" | "short" = "medium") {
+  return d.toLocaleDateString("en-IN", { dateStyle: style });
+}

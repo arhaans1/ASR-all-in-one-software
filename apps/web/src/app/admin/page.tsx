@@ -1,72 +1,88 @@
 import { listAllAgencies } from "@asr/core";
 import Link from "next/link";
-import { ActionForm, SubmitButton } from "@/components/action-form";
-import { TopBar } from "@/components/top-bar";
-import { Card, EmptyState, Field, PageHeader } from "@/components/ui";
-import { asUser, requireSuperAdmin, requireUser } from "@/lib/session";
+import { FormDialog } from "@/components/form-dialog";
+import { AppShell } from "@/components/shell/app-shell";
+import { homeSections } from "@/components/shell/home-sections";
+import { Badge, Card, Field, formatDate, PageHeader, table } from "@/components/ui";
+import { asUser, requireSuperAdmin } from "@/lib/session";
 import { createAgencyWithOwnerAction } from "./actions";
 
+export const metadata = { title: "Super admin" };
+
 export default async function AdminPage() {
-  const user = await requireUser();
   await requireSuperAdmin();
   const agencies = await asUser((tx) => listAllAgencies(tx));
+  const totals = {
+    agencies: agencies.length,
+    clients: agencies.reduce((n, a) => n + a.subAccounts, 0),
+    members: agencies.reduce((n, a) => n + a.members, 0),
+  };
 
   return (
-    <>
-      <TopBar title="Super admin" email={user.email} />
-      <main className="mx-auto max-w-6xl px-4 py-8">
-        <PageHeader title="All agencies" subtitle={`${agencies.length} on the platform`} />
-        <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-          <section className="min-w-0">
-            {agencies.length === 0 ? (
-              <EmptyState title="No agencies yet">Create the first one with the form.</EmptyState>
-            ) : (
-              <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-line text-muted">
-                    <tr>
-                      <th className="px-4 py-3 font-medium">Agency</th>
-                      <th className="px-4 py-3 font-medium">Client accounts</th>
-                      <th className="px-4 py-3 font-medium">Team</th>
-                      <th className="px-4 py-3 font-medium">Created</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {agencies.map((a) => (
-                      <tr key={a.id} className="border-b border-line last:border-0 hover:bg-canvas">
-                        <td className="px-4 py-3">
-                          <Link href={`/agency/${a.id}`} className="font-medium hover:underline">
-                            {a.name}
-                          </Link>
-                          <div className="text-xs text-muted">{a.slug}</div>
-                        </td>
-                        <td className="px-4 py-3">{a.subAccounts}</td>
-                        <td className="px-4 py-3">{a.members === 0 ? <span className="text-amber-700">Owner not joined yet</span> : a.members}</td>
-                        <td className="px-4 py-3 text-muted">{a.createdAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-          <Card className="h-fit">
-            <h2 className="mb-1 font-semibold">New agency</h2>
-            <p className="mb-4 text-sm text-muted">Creates the agency and an invite link for its owner.</p>
-            <ActionForm action={createAgencyWithOwnerAction} className="space-y-4" resetOnSuccess>
-              <Field label="Agency name" name="name" required minLength={2} />
-              <Field
-                label="URL name (optional)"
-                name="slug"
-                pattern="[a-z0-9][a-z0-9\-]{1,46}[a-z0-9]"
-                title="3–48 lowercase letters, numbers or dashes"
-              />
-              <Field label="Owner's email" name="ownerEmail" type="email" required />
-              <SubmitButton className="w-full">Create agency</SubmitButton>
-            </ActionForm>
+    <AppShell sections={homeSections(true)} current={{ name: "ASR All-in-One", subtitle: "Super admin" }} currentHref="/admin">
+      <PageHeader
+        title="All agencies"
+        description="Every agency on the platform."
+        actions={
+          <FormDialog
+            trigger="New agency"
+            title="New agency"
+            description="Creates the agency and an invite link for its owner."
+            action={createAgencyWithOwnerAction}
+            submitLabel="Create agency"
+            keepOpenOnSuccess
+          >
+            <Field label="Agency name" name="name" required minLength={2} autoFocus />
+            <Field
+              label="URL name"
+              hint="optional"
+              name="slug"
+              pattern="[a-z0-9][a-z0-9\-]{1,46}[a-z0-9]"
+              title="3–48 lowercase letters, numbers or dashes"
+            />
+            <Field label="Owner's email" name="ownerEmail" type="email" required />
+          </FormDialog>
+        }
+      />
+      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        {[
+          ["Agencies", totals.agencies],
+          ["Client accounts", totals.clients],
+          ["Agency members", totals.members],
+        ].map(([label, value]) => (
+          <Card key={label as string} className="p-5">
+            <p className="text-sm text-muted">{label}</p>
+            <p className="mt-1 text-2xl font-semibold tracking-tight text-ink">{value}</p>
           </Card>
-        </div>
-      </main>
-    </>
+        ))}
+      </div>
+      <div className={table.wrap}>
+        <table className={table.table}>
+          <thead className={table.head}>
+            <tr>
+              <th className={table.th}>Agency</th>
+              <th className={table.th}>Client accounts</th>
+              <th className={table.th}>Team</th>
+              <th className={table.th}>Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            {agencies.map((a) => (
+              <tr key={a.id} className={table.row}>
+                <td className={table.td}>
+                  <Link href={`/agency/${a.id}`} className="font-medium text-ink hover:underline">
+                    {a.name}
+                  </Link>
+                  <div className="text-xs text-muted">{a.slug}</div>
+                </td>
+                <td className={table.td}>{a.subAccounts}</td>
+                <td className={table.td}>{a.members === 0 ? <Badge tone="warning">Owner not joined yet</Badge> : a.members}</td>
+                <td className={`${table.td} text-muted`}>{formatDate(a.createdAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </AppShell>
   );
 }

@@ -1,8 +1,10 @@
 import { canManage, listPendingInvitations, listSubAccountTeam } from "@asr/core";
+import { UserPlus, Users } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { ModuleCheckboxes, moduleLabels, PendingInvites, roleLabel } from "@/components/team";
-import { Card, EmptyState, Field, inputClass, PageHeader } from "@/components/ui";
+import { FormDialog } from "@/components/form-dialog";
+import { ModuleCheckboxes, moduleLabels, PendingInvites, RoleBadge } from "@/components/team";
+import { Avatar, Card, EmptyState, Field, PageHeader, SelectField } from "@/components/ui";
 import { asUser, requireSubAccount } from "@/lib/session";
 import {
   inviteSubAccountMemberAction,
@@ -10,88 +12,97 @@ import {
   updateSubAccountMemberAction,
 } from "../../../team-actions";
 
+export const metadata = { title: "Team" };
+
 export default async function SubAccountTeamPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireSubAccount(subAccountId);
   if (!canManage(ctx.level)) notFound();
-  const path = `/s/${subAccountId}/team`;
 
   const { team, invites } = await asUser(async (tx) => ({
     team: await listSubAccountTeam(tx, subAccountId),
     invites: await listPendingInvitations(tx, { agencyId: ctx.agency.id, subAccountId }),
   }));
 
+  const invite = (
+    <FormDialog
+      trigger="Invite"
+      title={`Invite to ${ctx.subAccount.name}`}
+      description="You'll get a link to send them. They sign in with this email to join."
+      action={inviteSubAccountMemberAction.bind(null, subAccountId)}
+      submitLabel="Create invite link"
+      keepOpenOnSuccess
+    >
+      <Field label="Email" name="email" type="email" required autoFocus placeholder="name@company.com" />
+      <SelectField label="Role" name="role" defaultValue="user">
+        <option value="user">Team member: only the modules below</option>
+        <option value="admin">Admin: everything, can invite others</option>
+      </SelectField>
+      <ModuleCheckboxes selected={["contacts"]} />
+    </FormDialog>
+  );
+
   return (
     <>
       <PageHeader
         title="Team"
-        subtitle={`People at ${ctx.subAccount.name} who can sign in. ${ctx.agency.name}'s agency team always has access.`}
+        description={`People at ${ctx.subAccount.name} who can sign in. ${ctx.agency.name}'s agency team always has access.`}
+        actions={invite}
       />
-      <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
-        <section className="min-w-0">
-          {team.length === 0 ? (
-            <EmptyState title="No team members yet">Invite the client or their staff with the form.</EmptyState>
-          ) : (
-            <ul className="space-y-3">
-              {team.map((m) => (
-                <li key={m.userId}>
-                  <Card>
-                    <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <p className="font-medium">{m.name ?? m.email}</p>
-                        <p className="text-xs text-muted">
-                          {m.email} · {roleLabel(m.role)}
-                          {m.role === "user" ? ` · ${moduleLabels(m.modules).join(", ") || "no modules yet"}` : ""}
-                        </p>
-                      </div>
-                      <ActionForm action={removeSubAccountMemberAction.bind(null, subAccountId, m.userId)}>
-                        <SubmitButton variant="danger" small>
-                          Remove
-                        </SubmitButton>
-                      </ActionForm>
+      {team.length === 0 ? (
+        <EmptyState icon={Users} title="No team members yet" action={invite}>
+          Invite the client or their staff. You choose exactly what each person can open.
+        </EmptyState>
+      ) : (
+        <Card>
+          <ul className="divide-y divide-line">
+            {team.map((m) => (
+              <li key={m.userId} className="px-5 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Avatar name={m.name ?? m.email ?? "?"} />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-ink">{m.name ?? m.email}</p>
+                      <p className="truncate text-xs text-muted">{m.email}</p>
                     </div>
-                    <details>
-                      <summary className="cursor-pointer text-sm text-brand">Change access</summary>
-                      <ActionForm
-                        action={updateSubAccountMemberAction.bind(null, subAccountId, m.userId)}
-                        className="mt-3 space-y-3"
-                      >
-                        <label className="block text-sm">
-                          <span className="mb-1 block font-medium">Role</span>
-                          <select name="role" defaultValue={m.role} className={`${inputClass} w-full`}>
-                            <option value="user">Team member</option>
-                            <option value="admin">Admin</option>
-                          </select>
-                        </label>
-                        <ModuleCheckboxes selected={m.modules} />
-                        <SubmitButton small>Save</SubmitButton>
-                      </ActionForm>
-                    </details>
-                  </Card>
-                </li>
-              ))}
-            </ul>
-          )}
-          <PendingInvites invites={invites} path={path} canManage />
-        </section>
-
-        <Card className="h-fit">
-          <h2 className="mb-1 font-semibold">Invite someone</h2>
-          <p className="mb-4 text-sm text-muted">You'll get a link to send them. They sign in with this email to join.</p>
-          <ActionForm action={inviteSubAccountMemberAction.bind(null, subAccountId)} className="space-y-4" resetOnSuccess>
-            <Field label="Email" name="email" type="email" required />
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">Role</span>
-              <select name="role" defaultValue="user" className={`${inputClass} w-full`}>
-                <option value="user">Team member: only the modules below</option>
-                <option value="admin">Admin: everything, can invite others</option>
-              </select>
-            </label>
-            <ModuleCheckboxes selected={["contacts"]} />
-            <SubmitButton className="w-full">Create invite link</SubmitButton>
-          </ActionForm>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <RoleBadge role={m.role} />
+                    {m.role === "user" ? (
+                      <span className="hidden text-xs text-muted sm:inline">{moduleLabels(m.modules).join(", ") || "No modules yet"}</span>
+                    ) : null}
+                  </div>
+                </div>
+                <details className="group mt-3 pl-11">
+                  <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-sm font-medium text-brand">
+                    <UserPlus className="size-3.5" /> Change access
+                  </summary>
+                  <div className="mt-3 flex flex-col gap-3 rounded-lg border border-line bg-surface-muted/40 p-4 sm:flex-row sm:items-end sm:justify-between">
+                    <ActionForm
+                      action={updateSubAccountMemberAction.bind(null, subAccountId, m.userId)}
+                      className="flex-1 space-y-3"
+                      successMessage="Access updated."
+                    >
+                      <SelectField label="Role" name="role" defaultValue={m.role} className="max-w-xs">
+                        <option value="user">Team member</option>
+                        <option value="admin">Admin</option>
+                      </SelectField>
+                      <ModuleCheckboxes selected={m.modules} />
+                      <SubmitButton size="sm">Save access</SubmitButton>
+                    </ActionForm>
+                    <ActionForm action={removeSubAccountMemberAction.bind(null, subAccountId, m.userId)} successMessage="Removed from the team.">
+                      <SubmitButton variant="danger" size="sm">
+                        Remove from team
+                      </SubmitButton>
+                    </ActionForm>
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
         </Card>
-      </div>
+      )}
+      <PendingInvites invites={invites} path={`/s/${subAccountId}/team`} canManage />
     </>
   );
 }
