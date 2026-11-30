@@ -1,0 +1,89 @@
+import { sql } from "drizzle-orm";
+import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { profiles, subAccounts } from "./tenancy";
+
+const tenantColumns = {
+  agencyId: uuid("agency_id").notNull(),
+  subAccountId: uuid("sub_account_id").notNull(),
+};
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+/** Weekly opening hours in the calendar's time zone: { mon: [{ start: "09:00", end: "17:00" }], … }. */
+export type WeeklyHours = Partial<Record<"mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun", { start: string; end: string }[]>>;
+
+/** A bookable calendar (e.g. "Free consultation, 30 min"). Visitors book through app.book_appointment(). */
+export const calendars = pgTable(
+  "calendars",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    description: text("description"),
+    durationMinutes: integer("duration_minutes").notNull().default(30),
+    slotIntervalMinutes: integer("slot_interval_minutes").notNull().default(30),
+    bufferMinutes: integer("buffer_minutes").notNull().default(0),
+    minNoticeMinutes: integer("min_notice_minutes").notNull().default(120),
+    maxDaysAhead: integer("max_days_ahead").notNull().default(30),
+    timezone: text("timezone").notNull().default("Asia/Kolkata"),
+    weeklyHours: jsonb("weekly_hours").$type<WeeklyHours>().notNull().default({}),
+    /** Dates (YYYY-MM-DD, calendar time zone) with no availability, e.g. holidays. */
+    blockedDates: text("blocked_dates").array().notNull().default(sql`'{}'::text[]`),
+    location: text("location"),
+    confirmationMessage: text("confirmation_message"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    status: text("status").notNull().default("active"),
+    ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "calendars_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("calendars_id_sub_account_key").on(t.id, t.subAccountId),
+    check("calendars_status_check", sql`${t.status} in ('active', 'paused')`),
+    check(
+      "calendars_numbers_check",
+      sql`${t.durationMinutes} between 5 and 480 and ${t.slotIntervalMinutes} between 5 and 480 and ${t.bufferMinutes} between 0 and 240
+        and ${t.minNoticeMinutes} between 0 and 43200 and ${t.maxDaysAhead} between 1 and 365`,
+    ),
+    index("calendars_sub_account_idx").on(t.subAccountId),
+  ],
+);
+
+/** A booked time. Overlapping "booked" appointments on one calendar are rejected by the database. */
+export const appointments = pgTable(
+  "appointments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    calendarId: uuid("calendar_id").notNull(),
+    contactId: uuid("contact_id"),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    status: text("status").notNull().default("booked"),
+    notes: text("notes"),
+    /** "booking page" or "team". */
+    source: text("source").notNull().default("team"),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "appointments_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    foreignKey({ name: "appointments_calendar_fk", columns: [t.calendarId, t.subAccountId], foreignColumns: [calendars.id, calendars.subAccountId] }).onDelete("cascade"),
+    check("appointments_status_check", sql`${t.status} in ('booked', 'cancelled', 'completed', 'no_show')`),
+    check("appointments_time_check", sql`${t.endsAt} > ${t.startsAt}`),
+    index("appointments_calendar_time_idx").on(t.calendarId, t.startsAt),
+    index("appointments_sub_account_time_idx").on(t.subAccountId, t.startsAt),
+    index("appointments_contact_idx").on(t.contactId),
+  ],
+);

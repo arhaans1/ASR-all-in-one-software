@@ -16,7 +16,7 @@ designs where usage (AI, sending) is billed to the client.
   the MCP endpoint only, from an access key resolved by `app.resolve_api_token()` (`resolveApiToken`).
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `resolve_api_token`, `resolve_domain`, `get_public_form`,
-  `submit_form`); never grant `anon` table rows.
+  `submit_form`, `get_public_calendar`, `calendar_busy`, `book_appointment`); never grant `anon` table rows.
 
 ## Conventions
 - pnpm workspaces; internal packages ship TypeScript source (no build step).

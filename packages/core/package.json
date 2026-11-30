@@ -10,7 +10,8 @@
     "./page-schema": "./src/page-schema.ts",
     "./ai-providers": "./src/ai-providers.ts",
     "./domains": "./src/domains.ts",
-    "./form-schema": "./src/form-schema.ts"
+    "./form-schema": "./src/form-schema.ts",
+    "./availability": "./src/availability.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

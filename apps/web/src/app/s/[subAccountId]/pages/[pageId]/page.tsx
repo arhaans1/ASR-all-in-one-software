@@ -1,5 +1,5 @@
-import { getPage, listForms } from "@asr/core";
-import { loadPageForms } from "@/lib/page-forms";
+import { canManage, getPage, listCalendars, listForms, visibleModules } from "@asr/core";
+import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -22,8 +22,15 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   if (!/^[0-9a-f-]{36}$/i.test(pageId)) notFound();
   const page = await asUser((tx) => getPage(tx, subAccountId, pageId));
   if (!page) notFound();
-  const formList = await asUser((tx) => listForms(tx, subAccountId));
-  const forms = await loadPageForms(subAccountId, page.content, formList.map((f) => f.id));
+  const canCalendars = canManage(ctx.level) || visibleModules(ctx.level, ctx.modules).some((m) => m.key === "calendars");
+  const { formList, calendarList } = await asUser(async (tx) => ({
+    formList: await listForms(tx, subAccountId),
+    calendarList: canCalendars ? await listCalendars(tx, subAccountId) : [],
+  }));
+  const [forms, calendars] = await Promise.all([
+    loadPageForms(subAccountId, page.content, formList.map((f) => f.id)),
+    loadPageCalendars(subAccountId, page.content, calendarList.map((c) => c.id)),
+  ]);
   const inSync = page.publishedContent !== null && JSON.stringify(page.publishedContent) === JSON.stringify(page.content);
 
   return (
@@ -47,6 +54,8 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
         slug={page.slug}
         forms={forms}
         formOptions={formList.map((f) => ({ id: f.id, name: f.name }))}
+        calendars={calendars}
+        calendarOptions={calendarList.map((c) => ({ id: c.id, name: c.name }))}
       />
     </>
   );

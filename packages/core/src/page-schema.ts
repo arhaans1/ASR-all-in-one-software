@@ -103,6 +103,13 @@ export const formSection = z.object({
   formId: z.string().nullable().describe("Id of one of the business's forms (from the list you're given), or null if none fits"),
 });
 
+export const bookingSection = z.object({
+  type: z.literal("booking"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  calendarId: z.string().nullable().describe("Id of one of the business's booking calendars (from the list you're given), or null"),
+});
+
 export const SECTION_SCHEMAS = [
   heroSection,
   featuresSection,
@@ -114,6 +121,7 @@ export const SECTION_SCHEMAS = [
   imageSection,
   ctaSection,
   formSection,
+  bookingSection,
 ] as const;
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
@@ -132,6 +140,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   image: "Image",
   cta: "Call to action",
   form: "Form",
+  booking: "Booking calendar",
 };
 
 export const themeSchema = z.object({
@@ -226,5 +235,7 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Ready to start?", subheading: null, ctaLabel: "Contact us", ctaHref: "#contact" };
     case "form":
       return { type, heading: "Get in touch", subheading: "Leave your details and we'll call you back.", formId: null };
+    case "booking":
+      return { type, heading: "Book a time", subheading: "Pick a slot that suits you.", calendarId: null };
   }
 }

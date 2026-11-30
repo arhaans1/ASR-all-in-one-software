@@ -4,6 +4,7 @@ import {
   createPage,
   getBrandKit,
   getPage,
+  listCalendars,
   listForms,
   listPages,
   publishPage,
@@ -89,6 +90,9 @@ export function buildMcpServer(identity: ApiTokenIdentity, origin: string) {
 
   tool("list_forms", "This business's lead forms. Put one on a page with a section of type \"form\" and its id as formId.", {}, async () =>
     (await as((tx) => listForms(tx, sub))).map((f) => ({ id: f.id, name: f.name, status: f.status, submissions: f.submissions })), true);
+
+  tool("list_calendars", "This business's booking calendars. Put one on a page with a section of type \"booking\" and its id as calendarId.", {}, async () =>
+    (await as((tx) => listCalendars(tx, sub)).catch(() => [])).map((c) => ({ id: c.id, name: c.name, durationMinutes: c.durationMinutes, status: c.status })), true);
 
   tool("get_page", "A page's full content: theme, SEO and sections (each with an id).", { page_id: z.uuid() }, async ({ page_id }) => {
     const page = await as((tx) => getPage(tx, sub, page_id));

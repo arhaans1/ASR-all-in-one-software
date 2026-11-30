@@ -2,6 +2,7 @@ import {
   canManage,
   contactDisplayName,
   getContact,
+  listAppointments,
   listAuditLog,
   listContactOpportunities,
   listCustomFields,
@@ -9,6 +10,7 @@ import {
   visibleModules,
 } from "@asr/core";
 import { ActivityFeed } from "@/components/activity-feed";
+import { AppointmentList } from "@/components/appointment-list";
 import { ArrowLeft, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -25,6 +27,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
   const ctx = await requireModule(subAccountId, "contacts");
   if (!/^[0-9a-f-]{36}$/i.test(contactId)) notFound();
   const canSeeDeals = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "opportunities");
+  const canSeeAppointments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "calendars");
 
   const data = await asUser(async (tx) => {
     const contact = await getContact(tx, subAccountId, contactId);
@@ -32,12 +35,15 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     const notes = await listNotes(tx, subAccountId, contactId);
     const deals = canSeeDeals ? await listContactOpportunities(tx, subAccountId, contactId) : [];
     const fields = await listCustomFields(tx, subAccountId);
+    const appts = canSeeAppointments
+      ? await listAppointments(tx, subAccountId, { contactId, from: new Date(Date.now() - 365 * 86_400_000), to: new Date(Date.now() + 365 * 86_400_000) })
+      : [];
     // RLS returns history only to managers (agency staff, client admins); others get [].
     const history = canManage(ctx.level) ? await listAuditLog(tx, { agencyId: ctx.agency.id, entityId: contactId }, { limit: 20 }) : [];
-    return { contact, notes, deals, fields, history };
+    return { contact, notes, deals, fields, history, appts };
   });
   if (!data) notFound();
-  const { contact: c, notes, deals, fields, history } = data;
+  const { contact: c, notes, deals, fields, history, appts } = data;
   const name = contactDisplayName(c);
 
   return (
@@ -130,6 +136,15 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
                   ))}
                 </ul>
               )}
+            </Card>
+          ) : null}
+
+          {appts.length ? (
+            <Card>
+              <CardHeader title="Appointments" />
+              <CardBody>
+                <AppointmentList rows={appts} subAccountId={subAccountId} showContact={false} />
+              </CardBody>
             </Card>
           ) : null}
 

@@ -44,7 +44,8 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Custom domains for client pages: add a domain, home page at the root, other pages at /slug, DNS instructions (apex vs subdomain, incl. .co.in), status checks; optional automatic HTTPS via the Vercel API (needs `VERCEL_API_TOKEN`)
 - [x] Forms: builder (contact fields, contact custom fields, questions, consent, hidden UTM fields, headings), show-if rules, tags, thank-you message or redirect; hosted link, iframe embed and a Form section in pages; submissions create/update the contact (with a note) and are listed per form; spam trap and rate limit
 - [ ] Forms later: file upload, signature, multi-step surveys, email notifications (with SES), CAPTCHA
-- [ ] Calendars and booking
+- [x] Calendars and booking: weekly hours per calendar (multiple ranges a day), slot length and interval, buffers, minimum notice, booking window, days off, time zones; public booking page, embed and a Booking section in pages (times shown in the visitor's time zone, "Add to Google Calendar"); bookings create/update the contact (tags, note); double-booking blocked by the database; appointments list with completed / no-show / cancel; appointments on the contact page
+- [ ] Calendars later: Google/Outlook calendar sync, reminders (email/WhatsApp), round-robin team calendars, reschedule/cancel links for visitors, paid bookings
 - [ ] Payments: Razorpay / Stripe subscriptions for agencies (plans above become paid)
 
 ### Very end
