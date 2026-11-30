@@ -11,7 +11,7 @@ import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 
 type Opt = { id: string; name: string };
-type Options = { forms: Opt[]; calendars: Opt[]; products: Opt[]; pipelines: (Opt & { stages: Opt[] })[] };
+type Options = { forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; pipelines: (Opt & { stages: Opt[] })[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -237,6 +237,19 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
       return (
         <div className={box}>
           <div className="max-w-xs"><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} /></div>
+        </div>
+      );
+    case "grant_course":
+      return (
+        <div className={box}>
+          <div className="max-w-sm">
+            <Label>Course</Label>
+            <Select value={s.courseId} disabled={disabled} onChange={(e) => onChange({ courseId: e.target.value })}>
+              <option value="">Choose…</option>
+              {options.courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          </div>
+          <p className="text-xs text-muted">The contact can then sign in to the student portal with their email.</p>
         </div>
       );
     case "create_opportunity": {

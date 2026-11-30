@@ -1,0 +1,137 @@
+import { canManage, getCourse, listStudents } from "@asr/core";
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { CopyLink } from "@/components/copy-link";
+import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
+import { requestOrigin } from "@/lib/actions";
+import { asUser, requireModule } from "@/lib/session";
+import { deleteCourseAction, enrollAction, setEnrollmentAction, updateCourseAction } from "../actions";
+import { ContentEditor } from "./content-editor";
+
+export const metadata = { title: "Course" };
+const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
+
+export default async function CoursePage({ params, searchParams }: { params: Promise<{ subAccountId: string; courseId: string }>; searchParams: Promise<{ tab?: string }> }) {
+  const { subAccountId, courseId } = await params;
+  const tab = (await searchParams).tab ?? "content";
+  const ctx = await requireModule(subAccountId, "courses");
+  if (!/^[0-9a-f-]{36}$/i.test(courseId)) notFound();
+  const data = await asUser(async (tx) => {
+    const course = await getCourse(tx, subAccountId, courseId);
+    return course ? { course, students: tab === "students" ? await listStudents(tx, courseId) : [] } : null;
+  });
+  if (!data) notFound();
+  const { course, students } = data;
+  const manager = canManage(ctx.level);
+  const totalLessons = course.modules.reduce((n, m) => n + m.lessons.length, 0);
+  const base = `/s/${subAccountId}/courses/${courseId}`;
+  const tabs = [["content", "Content"], ["students", "Students"], ...(manager ? [["settings", "Settings"]] : [])] as const;
+
+  return (
+    <>
+      <Link href={`/s/${subAccountId}/courses`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Courses</Link>
+      <PageHeader title={course.title} description={`${course.modules.length} modules · ${totalLessons} lessons`} actions={course.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Draft — students can't see it yet</Badge>} />
+      <nav className="mb-6 flex gap-1 border-b border-line">
+        {tabs.map(([key, label]) => (
+          <Link key={key} href={`${base}?tab=${key}`} className={cn("-mb-px border-b-2 px-3 py-2 text-sm", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>{label}</Link>
+        ))}
+      </nav>
+
+      {tab === "content" ? (
+        <ContentEditor
+          subAccountId={subAccountId}
+          courseId={courseId}
+          canEdit={manager}
+          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments })) }))}
+        />
+      ) : null}
+
+      {tab === "students" ? (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
+          <div className={table.wrap}>
+            <table className={table.table}>
+              <thead className={table.head}>
+                <tr>
+                  <th className={table.th}>Student</th>
+                  <th className={table.th}>Progress</th>
+                  <th className={table.th}>Joined</th>
+                  <th className={table.th}>Last seen</th>
+                  <th className={table.th}><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {students.length === 0 ? <tr><td className={`${table.td} text-muted`} colSpan={5}>No students yet.</td></tr> : null}
+                {students.map((s) => (
+                  <tr key={s.id} className={table.row}>
+                    <td className={table.td}>
+                      <Link href={`/s/${subAccountId}/contacts/${s.contactId}`} className="font-medium text-ink hover:underline">{s.name}</Link>
+                      <p className="text-xs text-muted">{s.email} · {s.source}{s.status === "revoked" ? " · access removed" : ""}</p>
+                    </td>
+                    <td className={table.td}>{totalLessons ? Math.round((s.completed / totalLessons) * 100) : 0}%</td>
+                    <td className={`${table.td} text-muted`}>{DATE.format(s.enrolledAt)}</td>
+                    <td className={`${table.td} text-muted`}>{s.lastSeenAt ? DATE.format(s.lastSeenAt) : "—"}</td>
+                    <td className={`${table.td} text-right`}>
+                      <ActionForm action={setEnrollmentAction.bind(null, subAccountId, courseId, s.id, s.status === "active" ? "revoked" : "active")}>
+                        <SubmitButton variant="ghost" size="sm">{s.status === "active" ? "Remove access" : "Restore"}</SubmitButton>
+                      </ActionForm>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="space-y-6">
+            <Card>
+              <CardHeader title="Add a student" description="Creates the contact if they're new." />
+              <CardBody>
+                <ActionForm action={enrollAction.bind(null, subAccountId, courseId)} resetOnSuccess className="space-y-3">
+                  <Field label="Email" name="email" type="email" required />
+                  <Field label="Name" name="name" hint="optional" />
+                  <SubmitButton size="sm">Give access</SubmitButton>
+                </ActionForm>
+              </CardBody>
+            </Card>
+            <Card>
+              <CardHeader title="Student portal" description="Students enter their email here to get a sign-in link." />
+              <CardBody><CopyLink url={`${await requestOrigin()}/learn/${subAccountId}`} /></CardBody>
+            </Card>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "settings" && manager ? (
+        <div className="grid max-w-3xl gap-6">
+          <Card>
+            <CardHeader title="Details" />
+            <CardBody>
+              <ActionForm action={updateCourseAction.bind(null, subAccountId, courseId)} className="space-y-4">
+                <Field label="Course name" name="title" defaultValue={course.title} required />
+                <div><Label htmlFor="desc">Description</Label><Textarea id="desc" name="description" rows={3} defaultValue={course.description ?? ""} /></div>
+                <Field label="Cover image link" name="coverImageUrl" defaultValue={course.coverImageUrl ?? ""} hint="optional, https://" />
+                <div>
+                  <Label htmlFor="status">Visibility</Label>
+                  <Select id="status" name="status" defaultValue={course.status}>
+                    <option value="draft">Draft (hidden from students)</option>
+                    <option value="published">Published</option>
+                  </Select>
+                </div>
+                <SubmitButton>Save</SubmitButton>
+              </ActionForm>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Delete course" description="Removes all modules, lessons, enrollments and progress." />
+            <CardBody>
+              <ActionForm action={deleteCourseAction.bind(null, subAccountId, courseId)}>
+                <SubmitButton variant="danger" size="sm">Delete course</SubmitButton>
+              </ActionForm>
+            </CardBody>
+          </Card>
+        </div>
+      ) : null}
+    </>
+  );
+}

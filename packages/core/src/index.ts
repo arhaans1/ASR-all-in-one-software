@@ -32,3 +32,5 @@ export * from "./messaging-providers";
 export * from "./automations";
 export * from "./workflow-schema";
 export * from "./broadcasts";
+export * from "./course-video";
+export * from "./courses";

@@ -1,4 +1,4 @@
-import { canManage, getWorkflow, listCalendars, listForms, listPipelineSummaries, listProducts, listStages, workflowProgress } from "@asr/core";
+import { canManage, getWorkflow, listCalendars, listCourses, listForms, listPipelineSummaries, listProducts, listStages, workflowProgress } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -21,6 +21,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
       forms: await listForms(tx, subAccountId).catch(() => []),
       calendars: await listCalendars(tx, subAccountId).catch(() => []),
       products: await listProducts(tx, subAccountId).catch(() => []),
+      courses: await listCourses(tx, subAccountId).catch(() => []),
       pipelines: await Promise.all(pipelines.map(async (p) => ({ id: p.id, name: p.name, stages: await listStages(tx, subAccountId, p.id) }))),
     };
   });
@@ -40,6 +41,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
           forms: data.forms.map((f) => ({ id: f.id, name: f.name })),
           calendars: data.calendars.map((c) => ({ id: c.id, name: c.name })),
           products: data.products.map((p) => ({ id: p.id, name: p.name })),
+          courses: data.courses.map((c) => ({ id: c.id, name: c.title })),
           pipelines: data.pipelines.map((p) => ({ id: p.id, name: p.name, stages: p.stages.map((s) => ({ id: s.id, name: s.name })) })),
         }}
       />

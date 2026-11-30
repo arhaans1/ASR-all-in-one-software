@@ -188,6 +188,10 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
           await run((tx) => tx.execute(sql`select app.workflow_create_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${render(step.title) || "New deal"}, ${step.value})`));
           break;
         }
+        case "grant_course": {
+          await run((tx) => tx.execute(sql`select app.workflow_grant_course(${e.id}, ${step.courseId}::uuid)`));
+          break;
+        }
         case "send_email":
         case "send_whatsapp":
         case "send_whatsapp_template": {

@@ -28,6 +28,7 @@ export const STEP_TYPES = {
   add_tag: "Add tag",
   remove_tag: "Remove tag",
   create_opportunity: "Create deal",
+  grant_course: "Give course access",
 } as const;
 export type StepType = keyof typeof STEP_TYPES;
 
@@ -53,6 +54,7 @@ export const stepSchema = z.discriminatedUnion("type", [
     title: z.string().trim().min(1, "Name the deal").max(200),
     value: z.coerce.number().min(0).max(1e12),
   }),
+  z.object({ id, type: z.literal("grant_course"), courseId: z.string().min(1, "Choose a course") }),
 ]);
 export type WorkflowStep = z.infer<typeof stepSchema>;
 
@@ -71,6 +73,8 @@ export function newStep(type: StepType, stepId: string): WorkflowStep {
       return { id: stepId, type, tag: "" };
     case "create_opportunity":
       return { id: stepId, type, pipelineId: "", stageId: "", title: "{{contact.name}}", value: 0 };
+    case "grant_course":
+      return { id: stepId, type, courseId: "" };
   }
 }
 
@@ -94,5 +98,7 @@ export function describeStep(s: WorkflowStep): string {
       return `Remove tag “${s.tag}”`;
     case "create_opportunity":
       return `Create deal “${s.title}”`;
+    case "grant_course":
+      return "Give course access";
   }
 }

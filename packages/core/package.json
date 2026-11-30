@@ -12,7 +12,8 @@
     "./domains": "./src/domains.ts",
     "./form-schema": "./src/form-schema.ts",
     "./availability": "./src/availability.ts",
-    "./workflow-schema": "./src/workflow-schema.ts"
+    "./workflow-schema": "./src/workflow-schema.ts",
+    "./course-video": "./src/course-video.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

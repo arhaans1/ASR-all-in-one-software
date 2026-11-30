@@ -684,3 +684,45 @@ describe("broadcasts", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.unsubscribe_contact(${batch[0]!.id})`)))).toBe("42501");
   });
 });
+
+describe("courses", () => {
+  it("admins build; students see only unlocked lessons of published courses they're enrolled in; payment grants access", async () => {
+    const { courses, courseModules, courseLessons, courseEnrollments, lessonProgress, products, orders } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(courses).values({ ...base, title: "x" })))).toBe("42501");
+    const [course] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Fertility basics", status: "published" }).returning());
+    const [m1] = await as(ids.clientAdmin, (tx) => tx.insert(courseModules).values({ ...base, courseId: course!.id, title: "Week 1", position: 0 }).returning());
+    const [m2] = await as(ids.clientAdmin, (tx) => tx.insert(courseModules).values({ ...base, courseId: course!.id, title: "Week 2", position: 1, dripDays: 7 }).returning());
+    const [l1] = await as(ids.clientAdmin, (tx) => tx.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m1!.id, title: "Welcome", videoUrl: "https://youtu.be/abc" }).returning());
+    const [l2] = await as(ids.clientAdmin, (tx) => tx.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m2!.id, title: "Nutrition", body: "secret" }).returning());
+    const [stu] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Stu", email: "stu@example.com" }).returning());
+
+    const lookup = () => service((tx) => tx.execute<{ contact_id: string }>(sql`select * from app.student_lookup(${ids.subA1}, 'STU@example.com')`));
+    expect(await lookup()).toEqual([]); // no access yet
+    // Paying for a product linked to the course grants access.
+    const [product] = await as(ids.clientAdmin, (tx) => tx.insert(products).values({ ...base, name: "Course", amount: 99900, courseId: course!.id }).returning());
+    await t.admin.insert(orders).values({ id: "6f1d1b8e-3333-4c4c-9a9a-000000000003", ...base, productId: product!.id, productName: "Course", contactId: stu!.id, amount: 99900, currency: "INR", provider: "razorpay", providerRef: "plink_C" });
+    await t.admin.update(orders).set({ status: "paid" }).where(eq(orders.providerRef, "plink_C"));
+    expect((await lookup())[0]!.contact_id).toBe(stu!.id);
+    const [enr] = await as(ids.clientAdmin, (tx) => tx.select().from(courseEnrollments).where(eq(courseEnrollments.contactId, stu!.id)));
+    expect(enr).toMatchObject({ source: "payment", status: "active" });
+
+    const outline = await service((tx) => tx.execute<{ c: { modules: { unlocked: boolean; lessons: { title: string }[] }[] } }>(sql`select app.student_course(${ids.subA1}, ${stu!.id}, ${course!.id}) as c`));
+    expect(outline[0]!.c.modules.map((m) => m.unlocked)).toEqual([true, false]);
+    expect(JSON.stringify(outline[0]!.c)).not.toContain("secret");
+    const lesson = (id: string) => service((tx) => tx.execute<{ l: { title: string } | null }>(sql`select app.student_lesson(${ids.subA1}, ${stu!.id}, ${id}) as l`));
+    expect((await lesson(l1!.id))[0]!.l).toMatchObject({ title: "Welcome" });
+    expect((await lesson(l2!.id))[0]!.l).toBeNull(); // drip-locked
+    expect((await service((tx) => tx.execute<{ ok: boolean }>(sql`select app.student_set_progress(${ids.subA1}, ${stu!.id}, ${l2!.id}, true) as ok`)))[0]!.ok).toBe(false);
+    await service((tx) => tx.execute(sql`select app.student_set_progress(${ids.subA1}, ${stu!.id}, ${l1!.id}, true)`));
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(lessonProgress))).toHaveLength(1);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(lessonProgress).values({ ...base, enrollmentId: enr!.id, lessonId: l2!.id })))).toBe("42501");
+    // Another tenant can't read it; anon and users can't call portal functions.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(courses))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_home(${ids.subA1}, ${stu!.id})`)))).toBe("42501");
+    // Revoked or unpublished → no access.
+    await as(ids.clientAdmin, (tx) => tx.update(courseEnrollments).set({ status: "revoked" }).where(eq(courseEnrollments.id, enr!.id)));
+    expect((await lesson(l1!.id))[0]!.l).toBeNull();
+  });
+});

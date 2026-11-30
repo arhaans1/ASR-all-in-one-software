@@ -1,0 +1,120 @@
+"use client";
+
+import { videoEmbed } from "@asr/core/course-video";
+import { ArrowDown, ArrowUp, Clock, Loader2, Plus, Trash2, Video } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { Button, Card, Input, Label, Textarea } from "@/components/ui";
+import { Sheet } from "@/components/ui/overlay";
+import { courseContentAction } from "../actions";
+
+type Lesson = { id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[] };
+type Mod = { id: string; title: string; dripDays: number; lessons: Lesson[] };
+
+export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { subAccountId: string; courseId: string; modules: Mod[]; canEdit: boolean }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [editing, setEditing] = useState<Lesson | null>(null);
+  const run = (op: Parameters<typeof courseContentAction>[2], after?: (id: string | null) => void) =>
+    start(async () => {
+      const res = await courseContentAction(subAccountId, courseId, op);
+      if (!res.ok) return void toast.error(res.error);
+      after?.(res.data);
+      router.refresh();
+    });
+
+  return (
+    <div className="max-w-3xl space-y-4">
+      {modules.map((m, mi) => (
+        <Card key={m.id}>
+          <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+            {canEdit ? (
+              <Input defaultValue={m.title} aria-label="Module name" className="h-8 max-w-xs font-medium" onBlur={(e) => e.target.value !== m.title && run({ op: "updateModule", id: m.id, title: e.target.value, dripDays: m.dripDays })} />
+            ) : (
+              <p className="font-medium text-ink">{m.title}</p>
+            )}
+            <label className="flex items-center gap-1.5 text-xs text-muted">
+              <Clock className="size-3.5" /> Unlocks after
+              <Input type="number" min={0} defaultValue={m.dripDays} disabled={!canEdit} aria-label="Unlock after days" className="h-7 w-16 text-xs" onBlur={(e) => Number(e.target.value) !== m.dripDays && run({ op: "updateModule", id: m.id, title: m.title, dripDays: Number(e.target.value) })} />
+              days
+            </label>
+            {canEdit ? (
+              <div className="ml-auto flex">
+                <Icon label="Move module up" disabled={mi === 0} onClick={() => run({ op: "move", kind: "module", id: m.id, direction: -1 })}><ArrowUp /></Icon>
+                <Icon label="Move module down" disabled={mi === modules.length - 1} onClick={() => run({ op: "move", kind: "module", id: m.id, direction: 1 })}><ArrowDown /></Icon>
+                <Icon label="Delete module" onClick={() => confirm(`Delete “${m.title}” and its lessons?`) && run({ op: "deleteModule", id: m.id })}><Trash2 /></Icon>
+              </div>
+            ) : null}
+          </div>
+          <ul className="divide-y divide-line">
+            {m.lessons.map((l, li) => (
+              <li key={l.id} className="flex items-center gap-2 px-4 py-2.5">
+                <Video className={l.videoUrl ? "size-4 text-brand" : "size-4 text-muted/40"} />
+                <button type="button" className="min-w-0 flex-1 truncate text-left text-sm text-ink hover:underline" onClick={() => setEditing(l)}>{l.title}</button>
+                {canEdit ? (
+                  <>
+                    <Icon label="Move lesson up" disabled={li === 0} onClick={() => run({ op: "move", kind: "lesson", id: l.id, direction: -1 })}><ArrowUp /></Icon>
+                    <Icon label="Move lesson down" disabled={li === m.lessons.length - 1} onClick={() => run({ op: "move", kind: "lesson", id: l.id, direction: 1 })}><ArrowDown /></Icon>
+                  </>
+                ) : null}
+              </li>
+            ))}
+            {canEdit ? (
+              <li className="px-4 py-2">
+                <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => run({ op: "addLesson", moduleId: m.id, title: "New lesson" }, (id) => id && setEditing({ id, title: "New lesson", videoUrl: "", body: "", attachments: [] }))}>
+                  <Plus className="size-3.5" /> Add lesson
+                </button>
+              </li>
+            ) : null}
+          </ul>
+        </Card>
+      ))}
+      {canEdit ? <Button variant="secondary" disabled={pending} onClick={() => run({ op: "addModule", title: `Module ${modules.length + 1}` })}><Plus /> Add module</Button> : null}
+
+      <Sheet open={!!editing} onOpenChange={(o) => !o && setEditing(null)} title="Lesson">
+        {editing ? <LessonForm key={editing.id} lesson={editing} canEdit={canEdit} pending={pending} onSave={(l) => run({ op: "updateLesson", ...l }, () => { toast.success("Lesson saved."); setEditing(null); })} onDelete={() => run({ op: "deleteLesson", id: editing.id }, () => setEditing(null))} /> : null}
+      </Sheet>
+    </div>
+  );
+}
+
+function Icon({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+  return <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-30 [&_svg]:size-4">{children}</button>;
+}
+
+function LessonForm({ lesson, canEdit, pending, onSave, onDelete }: { lesson: Lesson; canEdit: boolean; pending: boolean; onSave: (l: Lesson) => void; onDelete: () => void }) {
+  const [l, setL] = useState(lesson);
+  const embed = videoEmbed(l.videoUrl);
+  return (
+    <div className="space-y-4">
+      <div><Label htmlFor="lt">Title</Label><Input id="lt" value={l.title} disabled={!canEdit} onChange={(e) => setL({ ...l, title: e.target.value })} /></div>
+      <div>
+        <Label htmlFor="lv" hint="YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4">Video link</Label>
+        <Input id="lv" value={l.videoUrl} disabled={!canEdit} placeholder="https://youtu.be/…" onChange={(e) => setL({ ...l, videoUrl: e.target.value })} />
+        {l.videoUrl ? <p className="mt-1 text-xs text-muted">{embed?.kind === "iframe" ? `✓ ${embed.provider} video will play in the lesson` : embed?.kind === "video" ? "✓ Video file" : embed ? "Shown as a link (we can't embed this site)" : "Use a full https:// link"}</p> : null}
+        {embed?.kind === "iframe" ? <iframe src={embed.src} title="Preview" className="mt-2 aspect-video w-full rounded-lg border border-line" allow="encrypted-media; picture-in-picture" allowFullScreen /> : null}
+      </div>
+      <div><Label htmlFor="lb">Lesson notes</Label><Textarea id="lb" rows={6} value={l.body} disabled={!canEdit} onChange={(e) => setL({ ...l, body: e.target.value })} /></div>
+      <div>
+        <Label hint="workbooks, PDFs (links)">Downloads</Label>
+        <div className="space-y-2">
+          {l.attachments.map((a, i) => (
+            <div key={i} className="flex gap-2">
+              <Input value={a.name} disabled={!canEdit} aria-label="Download name" placeholder="Workbook" onChange={(e) => setL({ ...l, attachments: l.attachments.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} />
+              <Input value={a.url} disabled={!canEdit} aria-label="Download link" placeholder="https://…" onChange={(e) => setL({ ...l, attachments: l.attachments.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)) })} />
+              {canEdit ? <Icon label="Remove download" onClick={() => setL({ ...l, attachments: l.attachments.filter((_, j) => j !== i) })}><Trash2 /></Icon> : null}
+            </div>
+          ))}
+          {canEdit ? <button type="button" className="text-sm text-brand hover:underline" onClick={() => setL({ ...l, attachments: [...l.attachments, { name: "", url: "" }] })}><Plus className="inline size-3.5" /> Add download</button> : null}
+        </div>
+      </div>
+      {canEdit ? (
+        <div className="flex justify-between gap-2 border-t border-line pt-4">
+          <Button variant="ghost" className="text-danger" onClick={() => confirm("Delete this lesson?") && onDelete()}><Trash2 /> Delete</Button>
+          <Button disabled={pending} onClick={() => onSave(l)}>{pending ? <Loader2 className="animate-spin" /> : null} Save lesson</Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
