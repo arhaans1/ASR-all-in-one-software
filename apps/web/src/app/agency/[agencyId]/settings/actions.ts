@@ -1,0 +1,94 @@
+"use server";
+
+import { LOGO_MAX_BYTES, LOGO_TYPES, setAgencyLogo, updateAgencySettings, UserFacingError } from "@asr/core";
+import { revalidatePath } from "next/cache";
+import { randomUUID } from "node:crypto";
+import { formText, runAction, type ActionState } from "@/lib/actions";
+import { asUser, requireAgency } from "@/lib/session";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+const BUCKET = "branding";
+
+async function requireOwner(agencyId: string) {
+  const ctx = await requireAgency(agencyId);
+  if (ctx.role === "staff") throw new UserFacingError("Only agency owners can change these settings.");
+  return ctx;
+}
+
+function refresh(agencyId: string) {
+  // Branding shows on every page of the agency and its client accounts.
+  revalidatePath("/", "layout");
+  revalidatePath(`/agency/${agencyId}/settings`);
+}
+
+/** Checks the file really is the image type it claims to be (not just its label). */
+function looksLike(type: keyof typeof LOGO_TYPES, bytes: Uint8Array): boolean {
+  const hex = Buffer.from(bytes.subarray(0, 12)).toString("hex");
+  if (type === "image/png") return hex.startsWith("89504e470d0a1a0a");
+  if (type === "image/jpeg") return hex.startsWith("ffd8ff");
+  return hex.startsWith("52494646") && hex.slice(16, 24) === "57454250"; // RIFF....WEBP
+}
+
+/** Storage path of a logo URL in our bucket, or null if it isn't one of ours. */
+function storagePath(url: string | null): string | null {
+  if (!url) return null;
+  const marker = `/storage/v1/object/public/${BUCKET}/`;
+  const i = url.indexOf(marker);
+  return i === -1 ? null : decodeURIComponent(url.slice(i + marker.length));
+}
+
+export async function updateAgencySettingsAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireOwner(agencyId);
+    await asUser((tx) =>
+      updateAgencySettings(tx, agencyId, { name: formText(form, "name"), primaryColor: formText(form, "primaryColor") }),
+    );
+    refresh(agencyId);
+    return { message: "Saved." };
+  });
+}
+
+export async function uploadLogoAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireOwner(agencyId);
+    const file = form.get("logo");
+    if (!(file instanceof File) || file.size === 0) throw new UserFacingError("Choose an image file.");
+    if (file.size > LOGO_MAX_BYTES) throw new UserFacingError("The logo must be 1 MB or smaller.");
+    const type = file.type as keyof typeof LOGO_TYPES;
+    if (!(type in LOGO_TYPES)) throw new UserFacingError("Use a PNG, JPG or WebP image.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!looksLike(type, bytes)) throw new UserFacingError("That file doesn't look like a valid image.");
+
+    // Uploaded as the signed-in user: storage rules only let this agency's owners write here.
+    const supabase = await createSupabaseServerClient();
+    const path = `${agencyId}/logo-${randomUUID()}.${LOGO_TYPES[type]}`;
+    const { error } = await supabase.storage
+      .from(BUCKET)
+      .upload(path, bytes, { contentType: type, cacheControl: "31536000", upsert: false });
+    if (error) {
+      console.error("logo upload failed", error);
+      throw new UserFacingError("Upload failed. Please try again.");
+    }
+    const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
+
+    const previous = await asUser((tx) => setAgencyLogo(tx, agencyId, data.publicUrl));
+    const old = storagePath(previous);
+    if (old) await supabase.storage.from(BUCKET).remove([old]); // best effort clean-up
+    refresh(agencyId);
+    return { message: "Logo updated." };
+  });
+}
+
+export async function removeLogoAction(agencyId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireOwner(agencyId);
+    const previous = await asUser((tx) => setAgencyLogo(tx, agencyId, null));
+    const old = storagePath(previous);
+    if (old) {
+      const supabase = await createSupabaseServerClient();
+      await supabase.storage.from(BUCKET).remove([old]);
+    }
+    refresh(agencyId);
+    return { message: "Logo removed." };
+  });
+}

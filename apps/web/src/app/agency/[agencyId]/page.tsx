@@ -1,5 +1,6 @@
-import { listAgencyTeam, listPendingInvitations, listSubAccounts } from "@asr/core";
+import { listAgencyTeam, listPendingInvitations, listSubAccounts, resolveBranding } from "@asr/core";
 import Link from "next/link";
+import type { CSSProperties } from "react";
 import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import { PendingInvites, roleLabel } from "@/components/team";
 import { TopBar } from "@/components/top-bar";
@@ -21,9 +22,23 @@ export default async function AgencyPage({ params }: { params: Promise<{ agencyI
     invites: await listPendingInvitations(tx, { agencyId }),
   }));
 
+  const brand = resolveBranding(ctx.agency.branding);
+  const style = brand.primaryColor ? ({ "--brand": brand.primaryColor } as CSSProperties) : undefined;
+
   return (
-    <>
-      <TopBar title={ctx.agency.name} email={user.email} />
+    <div style={style}>
+      <TopBar
+        title={ctx.agency.name}
+        logoUrl={brand.logoUrl}
+        email={user.email}
+        actions={
+          isOwner ? (
+            <Link href={`/agency/${agencyId}/settings`} className="rounded-md border border-line px-3 py-1.5 hover:bg-canvas">
+              Settings
+            </Link>
+          ) : null
+        }
+      />
       <main className="mx-auto max-w-6xl space-y-10 px-4 py-8">
         {ctx.role === "platform_admin" ? (
           <p className="rounded-md bg-amber-50 px-4 py-2 text-sm text-amber-800">
@@ -120,6 +135,6 @@ export default async function AgencyPage({ params }: { params: Promise<{ agencyI
           </div>
         </section>
       </main>
-    </>
+    </div>
   );
 }

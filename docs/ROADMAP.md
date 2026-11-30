@@ -26,9 +26,10 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Supabase + Vercel set up, migrations applied, first deploy (Singapore)
 - [x] Super admin: see every agency, create agencies with an owner invite
 - [x] Invitation links for the agency team and client teams; roles and module access; remove people
+- [x] Agency settings: name, brand colour (readability-checked) and logo, shown across the agency and its client accounts
 
 ### Next
-- [ ] Agency settings: logo, colours, custom app domain (white-label)
+- [ ] Custom app domain per agency (app.youragency.com) with its own login page
 - [ ] Contact import/export (CSV), custom fields, bulk tagging
 - [ ] Pipeline editor (multiple pipelines, add/rename/reorder stages), drag-and-drop board
 - [ ] Move over from the current ASR app: Meta Ads dashboards, client onboarding, project
