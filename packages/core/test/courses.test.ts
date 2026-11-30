@@ -1,0 +1,129 @@
+import { courseEnrollments, withService, withUser, type UserTx } from "@asr/db";
+import { randomBytes } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  addLesson,
+  addModule,
+  connectEmailChannel,
+  createAgency,
+  createContact,
+  createCourse,
+  createSubAccount,
+  createWorkflow,
+  enrollByEmail,
+  getCourse,
+  listCourses,
+  listStudents,
+  moveItem,
+  runDueWorkflows,
+  saveWorkflow,
+  sendStudentLink,
+  setEnrollmentStatus,
+  setLessonDone,
+  setWorkflowStatus,
+  signStudentToken,
+  studentCourse,
+  studentHome,
+  studentLesson,
+  updateCourse,
+  updateLesson,
+  updateModule,
+  verifyStudentToken,
+  videoEmbed,
+  type MailMessage,
+  type TransportFactory,
+} from "../src";
+
+process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
+
+let t: TestDb;
+let owner: string;
+let agencyId: string;
+let subAccountId: string;
+const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
+const server = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
+const mails: MailMessage[] = [];
+const transport: TransportFactory = () => ({ verify: async () => {}, sendMail: async (m) => (mails.push(m), { messageId: "<x>" }) });
+
+beforeAll(async () => {
+  t = await createTestDb();
+  owner = await t.createUser("owner@example.com");
+  agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+  subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Lets Conceive" }));
+  await as(owner, (tx) => connectEmailChannel(tx, { agencyId, subAccountId, userId: owner }, { address: "hi@lc.in", displayName: null, host: "smtp.test", port: 465, user: "u", password: "p" }, transport));
+});
+
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+describe("courses", () => {
+  it("embeds videos only from https links we understand", () => {
+    expect(videoEmbed("https://youtu.be/dQw4w9WgXcQ")).toMatchObject({ kind: "iframe", src: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0" });
+    expect(videoEmbed("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10")).toMatchObject({ provider: "YouTube" });
+    expect(videoEmbed("https://vimeo.com/123456789/abcdef1234")).toMatchObject({ src: "https://player.vimeo.com/video/123456789?h=abcdef1234" });
+    expect(videoEmbed("https://drive.google.com/file/d/1AbCdEfGhIjK/view")).toMatchObject({ src: "https://drive.google.com/file/d/1AbCdEfGhIjK/preview" });
+    expect(videoEmbed("https://cdn.example.com/v.mp4")).toEqual({ kind: "video", src: "https://cdn.example.com/v.mp4" });
+    expect(videoEmbed("javascript:alert(1)")).toBeNull();
+    expect(videoEmbed("http://insecure.example.com/x")).toBeNull();
+  });
+
+  it("builds a course, enrolls students, and the portal shows only what's unlocked", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const courseId = await as(owner, (tx) => createCourse(tx, scope, "Conceive Naturally"));
+    let course = (await as(owner, (tx) => getCourse(tx, subAccountId, courseId)))!;
+    const m1 = course.modules[0]!;
+    await as(owner, (tx) => addModule(tx, { agencyId, subAccountId }, courseId, "Week 2"));
+    course = (await as(owner, (tx) => getCourse(tx, subAccountId, courseId)))!;
+    const m2 = course.modules[1]!;
+    await as(owner, (tx) => updateModule(tx, subAccountId, m2.id, { title: "Week 2", dripDays: 7 }));
+    const l1 = await as(owner, (tx) => addLesson(tx, { agencyId, subAccountId }, courseId, m1.id, "Welcome"));
+    const l0 = await as(owner, (tx) => addLesson(tx, { agencyId, subAccountId }, courseId, m1.id, "Start here"));
+    await as(owner, (tx) => moveItem(tx, subAccountId, "lesson", l0, -1));
+    await expect(as(owner, (tx) => updateLesson(tx, subAccountId, l1, { title: "Welcome", videoUrl: "javascript:x", body: "", attachments: [] }))).rejects.toThrow("https://");
+    await as(owner, (tx) => updateLesson(tx, subAccountId, l1, { title: "Welcome", videoUrl: "https://youtu.be/dQw4w9WgXcQ", body: "Hello!", attachments: [{ name: "Workbook", url: "https://example.com/wb.pdf" }] }));
+    const l2 = await as(owner, (tx) => addLesson(tx, { agencyId, subAccountId }, courseId, m2.id, "Nutrition"));
+    expect((await as(owner, (tx) => getCourse(tx, subAccountId, courseId)))!.modules[0]!.lessons.map((l) => l.title)).toEqual(["Start here", "Welcome"]);
+
+    const contactId = await as(owner, (tx) => enrollByEmail(tx, scope, courseId, { email: "Priya@Example.com", name: "Priya Shah" }));
+    // Draft courses don't show in the portal; the sign-in link isn't sent.
+    await server((tx) => sendStudentLink(tx, subAccountId, "priya@example.com", "https://app.test", { transport }));
+    expect(mails).toHaveLength(0);
+    await as(owner, (tx) => updateCourse(tx, subAccountId, courseId, { title: "Conceive Naturally", description: "", coverImageUrl: "", status: "published" }));
+    await server((tx) => sendStudentLink(tx, subAccountId, "nobody@example.com", "https://app.test", { transport }));
+    expect(mails).toHaveLength(0); // unknown email: nothing sent, same response
+    await server((tx) => sendStudentLink(tx, subAccountId, "PRIYA@example.com", "https://app.test", { transport }));
+    expect(mails.at(-1)!.to).toBe("priya@example.com");
+    const token = mails.at(-1)!.text.match(/\/access\/(\S+)/)![1]!;
+    expect(verifyStudentToken(token, subAccountId)).toBe(contactId);
+    expect(verifyStudentToken(token, "00000000-0000-4000-8000-000000000000")).toBeNull();
+    expect(verifyStudentToken(signStudentToken(subAccountId, contactId, -1000), subAccountId)).toBeNull();
+
+    const home = (await server((tx) => studentHome(tx, subAccountId, contactId)))!;
+    expect(home).toMatchObject({ business_name: "Lets Conceive", courses: [{ title: "Conceive Naturally", lessons: 3, completed: 0 }] });
+    const outline = (await server((tx) => studentCourse(tx, subAccountId, contactId, courseId)))!;
+    expect(outline.modules.map((m) => [m.title, m.unlocked])).toEqual([["Module 1", true], ["Week 2", false]]);
+    expect(await server((tx) => studentLesson(tx, subAccountId, contactId, l1))).toMatchObject({ title: "Welcome", body: "Hello!", attachments: [{ name: "Workbook" }] });
+    expect(await server((tx) => studentLesson(tx, subAccountId, contactId, l2))).toBeNull();
+    expect(await server((tx) => setLessonDone(tx, subAccountId, contactId, l1, true))).toBe(true);
+    const students = await as(owner, (tx) => listStudents(tx, courseId));
+    expect(students[0]).toMatchObject({ name: "Priya Shah", completed: 1, source: "manual" });
+    expect((await as(owner, (tx) => listCourses(tx, subAccountId)))[0]).toMatchObject({ lessons: 3, students: 1 });
+
+    await as(owner, (tx) => setEnrollmentStatus(tx, subAccountId, students[0]!.id, "revoked"));
+    expect(await server((tx) => studentCourse(tx, subAccountId, contactId, courseId))).toBeNull();
+  });
+
+  it("automations can give course access", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const courseId = await as(owner, (tx) => createCourse(tx, scope, "Free mini course"));
+    const wf = await as(owner, (tx) => createWorkflow(tx, scope, "Lead magnet"));
+    await as(owner, (tx) => saveWorkflow(tx, subAccountId, wf, { name: "Lead magnet", trigger: { type: "tag_added", tag: "mini-course" }, steps: [{ id: "a", type: "grant_course", courseId }] }));
+    await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, wf, "active"));
+    const c = await as(owner, (tx) => createContact(tx, scope, { firstName: "Ravi", email: "ravi@example.com", tags: ["mini-course"] }));
+    await runDueWorkflows(server);
+    const [enr] = await t.admin.select().from(courseEnrollments).where((await import("drizzle-orm")).eq(courseEnrollments.contactId, c.id));
+    expect(enr).toMatchObject({ courseId, source: "automation", status: "active" });
+  });
+});

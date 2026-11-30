@@ -1,0 +1,119 @@
+import { sql } from "drizzle-orm";
+import { check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { profiles, subAccounts } from "./tenancy";
+
+const tenantColumns = {
+  agencyId: uuid("agency_id").notNull(),
+  subAccountId: uuid("sub_account_id").notNull(),
+};
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+/** A course (videos are embedded from the client's own YouTube / Vimeo / Bunny / Loom / Drive). */
+export const courses = pgTable(
+  "courses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    title: text("title").notNull(),
+    description: text("description"),
+    coverImageUrl: text("cover_image_url"),
+    status: text("status").notNull().default("draft"),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "courses_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("courses_id_sub_account_key").on(t.id, t.subAccountId),
+    check("courses_status_check", sql`${t.status} in ('draft', 'published')`),
+    index("courses_sub_account_idx").on(t.subAccountId),
+  ],
+);
+
+export const courseModules = pgTable(
+  "course_modules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    courseId: uuid("course_id").notNull(),
+    title: text("title").notNull(),
+    position: integer("position").notNull().default(0),
+    /** Unlocks this many days after the student enrolls (0 = straight away). */
+    dripDays: integer("drip_days").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "course_modules_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "course_modules_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
+    unique("course_modules_id_course_key").on(t.id, t.courseId),
+    check("course_modules_drip_check", sql`${t.dripDays} between 0 and 3650`),
+    index("course_modules_course_idx").on(t.courseId, t.position),
+  ],
+);
+
+export const courseLessons = pgTable(
+  "course_lessons",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    courseId: uuid("course_id").notNull(),
+    moduleId: uuid("module_id").notNull(),
+    title: text("title").notNull(),
+    position: integer("position").notNull().default(0),
+    videoUrl: text("video_url"),
+    body: text("body"),
+    /** [{ name, url }] links to workbooks, PDFs etc. */
+    attachments: jsonb("attachments").$type<{ name: string; url: string }[]>().notNull().default([]),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "course_lessons_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "course_lessons_module_fk", columns: [t.moduleId, t.courseId], foreignColumns: [courseModules.id, courseModules.courseId] }).onDelete("cascade"),
+    index("course_lessons_module_idx").on(t.moduleId, t.position),
+  ],
+);
+
+/** A contact's access to a course. */
+export const courseEnrollments = pgTable(
+  "course_enrollments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    courseId: uuid("course_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    status: text("status").notNull().default("active"),
+    /** manual, payment, automation */
+    source: text("source").notNull().default("manual"),
+    enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "course_enrollments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "course_enrollments_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
+    unique("course_enrollments_contact_key").on(t.courseId, t.contactId),
+    check("course_enrollments_status_check", sql`${t.status} in ('active', 'revoked')`),
+    index("course_enrollments_contact_idx").on(t.contactId),
+  ],
+);
+
+/** Lessons a student has completed. Written only by the student portal (server functions). */
+export const lessonProgress = pgTable(
+  "lesson_progress",
+  {
+    ...tenantColumns,
+    enrollmentId: uuid("enrollment_id")
+      .notNull()
+      .references(() => courseEnrollments.id, { onDelete: "cascade" }),
+    lessonId: uuid("lesson_id")
+      .notNull()
+      .references(() => courseLessons.id, { onDelete: "cascade" }),
+    completedAt: timestamp("completed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.enrollmentId, t.lessonId] }),
+    foreignKey({ name: "lesson_progress_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+  ],
+);

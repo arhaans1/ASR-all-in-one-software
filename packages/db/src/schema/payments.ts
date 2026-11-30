@@ -53,6 +53,8 @@ export const products = pgTable(
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     successMessage: text("success_message"),
     redirectUrl: text("redirect_url"),
+    /** Buying this product gives access to this course. */
+    courseId: uuid("course_id"),
     status: text("status").notNull().default("active"),
     ...timestamps,
   },

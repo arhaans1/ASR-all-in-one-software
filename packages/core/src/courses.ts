@@ -1,0 +1,267 @@
+import { contacts, courseEnrollments, courseLessons, courseModules, courses, lessonProgress, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { deliverMessage, type QueuedMessage } from "./conversations";
+import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import type { TransportFactory } from "./messaging-providers";
+import { safeHref } from "./page-schema";
+
+type Scope = { agencyId: string; subAccountId: string; userId: string };
+const httpsUrl = z.string().trim().max(1000).refine((v) => v === "" || safeHref(v)?.startsWith("https://"), "Use a full https:// link");
+const denied = (error: unknown) => {
+  if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change courses.");
+  throw error;
+};
+
+// ── Courses, modules, lessons (admins edit) ───────────────────────────────────────────
+
+export async function listCourses(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({
+      id: courses.id,
+      title: courses.title,
+      status: courses.status,
+      coverImageUrl: courses.coverImageUrl,
+      lessons: sql<number>`(select count(*)::int from ${courseLessons} l where l.course_id = courses.id)`,
+      students: sql<number>`(select count(*)::int from ${courseEnrollments} e where e.course_id = courses.id and e.status = 'active')`,
+    })
+    .from(courses)
+    .where(eq(courses.subAccountId, subAccountId))
+    .orderBy(desc(courses.updatedAt));
+}
+
+export async function getCourse(tx: UserTx, subAccountId: string, courseId: string) {
+  const [course] = await tx.select().from(courses).where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId)));
+  if (!course) return null;
+  const modules = await tx.select().from(courseModules).where(eq(courseModules.courseId, courseId)).orderBy(asc(courseModules.position), asc(courseModules.createdAt));
+  const lessons = await tx.select().from(courseLessons).where(eq(courseLessons.courseId, courseId)).orderBy(asc(courseLessons.position), asc(courseLessons.createdAt));
+  return { ...course, modules: modules.map((m) => ({ ...m, lessons: lessons.filter((l) => l.moduleId === m.id) })) };
+}
+
+export async function createCourse(tx: UserTx, scope: Scope, title: string) {
+  try {
+    const [row] = await tx
+      .insert(courses)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, title: z.string().trim().min(1, "Name the course").max(200).parse(title), createdBy: scope.userId })
+      .returning({ id: courses.id });
+    await tx.insert(courseModules).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, courseId: row!.id, title: "Module 1" });
+    return row!.id;
+  } catch (error) {
+    return denied(error);
+  }
+}
+
+export const courseDetailsInput = z.object({
+  title: z.string().trim().min(1, "Name the course").max(200),
+  description: z.string().trim().max(3000),
+  coverImageUrl: httpsUrl,
+  status: z.enum(["draft", "published"]),
+});
+
+export async function updateCourse(tx: UserTx, subAccountId: string, courseId: string, input: z.input<typeof courseDetailsInput>) {
+  const d = courseDetailsInput.parse(input);
+  await tx
+    .update(courses)
+    .set({ title: d.title, description: d.description || null, coverImageUrl: d.coverImageUrl || null, status: d.status })
+    .where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId)))
+    .catch(denied);
+}
+
+export async function deleteCourse(tx: UserTx, subAccountId: string, courseId: string) {
+  await tx.delete(courses).where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId))).catch(denied);
+}
+
+export async function addModule(tx: UserTx, scope: Omit<Scope, "userId">, courseId: string, title: string) {
+  const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), -1)::int + 1` }).from(courseModules).where(eq(courseModules.courseId, courseId))) as [{ n: number }];
+  await tx.insert(courseModules).values({ ...scope, courseId, title: z.string().trim().min(1, "Name the module").max(200).parse(title), position: n }).catch(denied);
+}
+
+export const moduleInput = z.object({ title: z.string().trim().min(1, "Name the module").max(200), dripDays: z.coerce.number().int().min(0).max(3650) });
+
+export async function updateModule(tx: UserTx, subAccountId: string, moduleId: string, input: z.input<typeof moduleInput>) {
+  const d = moduleInput.parse(input);
+  await tx.update(courseModules).set(d).where(and(eq(courseModules.subAccountId, subAccountId), eq(courseModules.id, moduleId))).catch(denied);
+}
+
+export async function deleteModule(tx: UserTx, subAccountId: string, moduleId: string) {
+  await tx.delete(courseModules).where(and(eq(courseModules.subAccountId, subAccountId), eq(courseModules.id, moduleId))).catch(denied);
+}
+
+/** Moves a module or lesson up/down within its list by renumbering positions. */
+export async function moveItem(tx: UserTx, subAccountId: string, kind: "module" | "lesson", id: string, direction: -1 | 1) {
+  const table = kind === "module" ? courseModules : courseLessons;
+  const [item] = await tx.select().from(table).where(and(eq(table.subAccountId, subAccountId), eq(table.id, id)));
+  if (!item) return;
+  const siblings = await tx
+    .select({ id: table.id })
+    .from(table)
+    .where(kind === "module" ? eq(courseModules.courseId, (item as typeof courseModules.$inferSelect).courseId) : eq(courseLessons.moduleId, (item as typeof courseLessons.$inferSelect).moduleId))
+    .orderBy(asc(table.position), asc(table.createdAt));
+  const i = siblings.findIndex((s) => s.id === id);
+  const j = i + direction;
+  if (j < 0 || j >= siblings.length) return;
+  [siblings[i], siblings[j]] = [siblings[j]!, siblings[i]!];
+  for (const [position, s] of siblings.entries()) await tx.update(table).set({ position }).where(eq(table.id, s.id)).catch(denied);
+}
+
+export async function addLesson(tx: UserTx, scope: Omit<Scope, "userId">, courseId: string, moduleId: string, title: string) {
+  const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), -1)::int + 1` }).from(courseLessons).where(eq(courseLessons.moduleId, moduleId))) as [{ n: number }];
+  const [row] = await tx
+    .insert(courseLessons)
+    .values({ ...scope, courseId, moduleId, title: z.string().trim().min(1, "Name the lesson").max(200).parse(title), position: n })
+    .returning({ id: courseLessons.id })
+    .catch(denied);
+  return row!.id;
+}
+
+export const lessonInput = z.object({
+  title: z.string().trim().min(1, "Name the lesson").max(200),
+  videoUrl: httpsUrl,
+  body: z.string().max(20_000),
+  attachments: z.array(z.object({ name: z.string().trim().min(1).max(120), url: httpsUrl.refine((v) => v !== "", "Add the link") })).max(20),
+});
+
+export async function updateLesson(tx: UserTx, subAccountId: string, lessonId: string, input: z.input<typeof lessonInput>) {
+  const d = lessonInput.parse(input);
+  await tx
+    .update(courseLessons)
+    .set({ title: d.title, videoUrl: d.videoUrl || null, body: d.body || null, attachments: d.attachments })
+    .where(and(eq(courseLessons.subAccountId, subAccountId), eq(courseLessons.id, lessonId)))
+    .catch(denied);
+}
+
+export async function deleteLesson(tx: UserTx, subAccountId: string, lessonId: string) {
+  await tx.delete(courseLessons).where(and(eq(courseLessons.subAccountId, subAccountId), eq(courseLessons.id, lessonId))).catch(denied);
+}
+
+// ── Students ────────────────────────────────────────────────────────────────────────────
+
+export async function listStudents(tx: UserTx, courseId: string) {
+  return tx
+    .select({
+      id: courseEnrollments.id,
+      contactId: courseEnrollments.contactId,
+      status: courseEnrollments.status,
+      source: courseEnrollments.source,
+      enrolledAt: courseEnrollments.enrolledAt,
+      lastSeenAt: courseEnrollments.lastSeenAt,
+      name: sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), ''), ${contacts.email}, 'Contact')`,
+      email: contacts.email,
+      completed: sql<number>`(select count(*)::int from ${lessonProgress} p where p.enrollment_id = course_enrollments.id)`,
+    })
+    .from(courseEnrollments)
+    .innerJoin(contacts, eq(contacts.id, courseEnrollments.contactId))
+    .where(eq(courseEnrollments.courseId, courseId))
+    .orderBy(desc(courseEnrollments.enrolledAt))
+    .limit(500);
+}
+
+/** Adds a student by email (creating the contact if needed). */
+export async function enrollByEmail(tx: UserTx, scope: Scope, courseId: string, input: { email: string; name?: string }) {
+  const email = z.email("Enter a valid email").parse(input.email.trim().toLowerCase());
+  let [contact] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.subAccountId, scope.subAccountId), sql`lower(${contacts.email}) = ${email}`));
+  if (!contact) {
+    const [first, ...rest] = (input.name ?? "").trim().split(/\s+/);
+    [contact] = await tx
+      .insert(contacts)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, email, firstName: first || null, lastName: rest.join(" ") || null, source: "Course enrollment" })
+      .returning({ id: contacts.id });
+  }
+  try {
+    await tx
+      .insert(courseEnrollments)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, courseId, contactId: contact!.id, source: "manual" })
+      .onConflictDoUpdate({ target: [courseEnrollments.courseId, courseEnrollments.contactId], set: { status: "active" } });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to courses here.");
+    if (isUniqueViolation(error)) return contact!.id;
+    throw error;
+  }
+  return contact!.id;
+}
+
+export async function setEnrollmentStatus(tx: UserTx, subAccountId: string, enrollmentId: string, status: "active" | "revoked") {
+  await tx
+    .update(courseEnrollments)
+    .set({ status: z.enum(["active", "revoked"]).parse(status) })
+    .where(and(eq(courseEnrollments.subAccountId, subAccountId), eq(courseEnrollments.id, enrollmentId)));
+}
+
+// ── Student portal: signed sessions and magic links ────────────────────────────────────
+
+function portalKey() {
+  const raw = process.env.APP_ENCRYPTION_KEY;
+  if (!raw) throw new Error("APP_ENCRYPTION_KEY is not set");
+  return createHmac("sha256", Buffer.from(raw, "base64")).update("student-portal").digest();
+}
+
+/** "<contactId>.<subAccountId>.<expires>.<sig>" — used for sign-in links (1 day) and the session cookie (30 days). */
+export function signStudentToken(subAccountId: string, contactId: string, ttlMs: number, now = Date.now()) {
+  const body = `${contactId}.${subAccountId}.${Math.floor((now + ttlMs) / 1000)}`;
+  return `${body}.${createHmac("sha256", portalKey()).update(body).digest("base64url").slice(0, 32)}`;
+}
+
+export function verifyStudentToken(token: string | undefined, subAccountId: string, now = Date.now()): string | null {
+  const parts = (token ?? "").split(".");
+  if (parts.length !== 4) return null;
+  const [contactId, sub, exp, sig] = parts as [string, string, string, string];
+  if (sub !== subAccountId || !/^[0-9a-f-]{36}$/i.test(contactId) || Number(exp) * 1000 < now) return null;
+  const expected = createHmac("sha256", portalKey()).update(`${contactId}.${sub}.${exp}`).digest("base64url").slice(0, 32);
+  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? contactId : null;
+}
+
+export const LINK_TTL = 24 * 3_600_000;
+export const SESSION_TTL = 30 * 24 * 3_600_000;
+
+/**
+ * Emails a sign-in link (run withService). Always resolves the same way whether or not the email
+ * has access, so the form doesn't reveal who is enrolled.
+ */
+export async function sendStudentLink(tx: UserTx, subAccountId: string, email: string, origin: string, deps: { transport?: TransportFactory } = {}) {
+  const parsed = z.email().safeParse(email.trim().toLowerCase());
+  if (!parsed.success) return;
+  const [student] = await tx.execute<{ contact_id: string; first_name: string | null; business_name: string }>(sql`select * from app.student_lookup(${subAccountId}, ${parsed.data})`);
+  if (!student) return;
+  const link = `${origin}/learn/${subAccountId}/access/${signStudentToken(subAccountId, student.contact_id, LINK_TTL)}`;
+  const subject = `Your sign-in link for ${student.business_name}`;
+  const body = `Hi ${student.first_name || "there"},\n\nUse this link to open your courses (it works for 24 hours):\n${link}\n\nIf you didn't ask for it, you can ignore this email.`;
+  const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${subAccountId}, ${student.contact_id}, ${subject}, ${body}) as id`);
+  if (!row?.id) return;
+  const q: QueuedMessage = { messageId: row.id, subAccountId, channel: "email", to: parsed.data, subject, body };
+  await deliverMessage(tx, q, deps);
+}
+
+export type StudentHome = {
+  business_name: string;
+  branding: { primaryColor?: string; logoUrl?: string } | null;
+  student: { first_name: string | null; email: string | null } | null;
+  courses: { id: string; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number }[];
+};
+export type StudentCourse = {
+  id: string;
+  title: string;
+  description: string | null;
+  enrolled_at: string;
+  modules: { id: string; title: string; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; completed: boolean }[] }[];
+};
+export type StudentLesson = { id: string; course_id: string; title: string; video_url: string | null; body: string | null; attachments: { name: string; url: string }[]; completed: boolean };
+
+export async function studentHome(tx: UserTx, subAccountId: string, contactId: string) {
+  const [row] = await tx.execute<{ h: StudentHome }>(sql`select app.student_home(${subAccountId}, ${contactId}) as h`);
+  return row?.h ?? null;
+}
+export async function studentCourse(tx: UserTx, subAccountId: string, contactId: string, courseId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(courseId)) return null;
+  const [row] = await tx.execute<{ c: StudentCourse | null }>(sql`select app.student_course(${subAccountId}, ${contactId}, ${courseId}) as c`);
+  return row?.c ?? null;
+}
+export async function studentLesson(tx: UserTx, subAccountId: string, contactId: string, lessonId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(lessonId)) return null;
+  const [row] = await tx.execute<{ l: StudentLesson | null }>(sql`select app.student_lesson(${subAccountId}, ${contactId}, ${lessonId}) as l`);
+  return row?.l ?? null;
+}
+export async function setLessonDone(tx: UserTx, subAccountId: string, contactId: string, lessonId: string, done: boolean) {
+  const [row] = await tx.execute<{ ok: boolean }>(sql`select app.student_set_progress(${subAccountId}, ${contactId}, ${lessonId}, ${done}) as ok`);
+  return !!row?.ok;
+}

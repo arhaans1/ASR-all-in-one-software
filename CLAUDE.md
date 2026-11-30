@@ -24,7 +24,8 @@ designs where usage (AI, sending) is billed to the client.
   `get_calendar_connection`, `save_calendar_tokens`, `get_appointment_for_sync`, `set_appointment_external_event`,
   `get_messaging_channel`, `set_message_status`, `update_message_status`, `record_inbound_message`, `set_channel_error`,
   the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`) and broadcasts
-  (`claim_broadcast_batch`, `broadcast_queue_message`, `finish_broadcast_recipient`, `unsubscribe_contact`).
+  (`claim_broadcast_batch`, `broadcast_queue_message`, `finish_broadcast_recipient`, `unsubscribe_contact`), and the
+  student portal (`student_*`, `queue_system_email`, `workflow_grant_course`) after checking the signed student session.
 
 ## Conventions
 - pnpm workspaces; internal packages ship TypeScript source (no build step).

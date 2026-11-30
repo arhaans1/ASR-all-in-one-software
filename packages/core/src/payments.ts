@@ -91,6 +91,7 @@ export const productInput = z.object({
     .max(500)
     .nullable()
     .refine((v) => !v || safeHref(v)?.startsWith("http"), "Use a full https:// link"),
+  courseId: z.string().uuid().nullable().default(null),
 });
 
 const toRow = (d: z.infer<typeof productInput>) => ({
@@ -102,6 +103,7 @@ const toRow = (d: z.infer<typeof productInput>) => ({
   tags: d.tags,
   successMessage: d.successMessage || null,
   redirectUrl: d.redirectUrl || null,
+  courseId: d.courseId,
 });
 
 export async function listProducts(tx: UserTx, subAccountId: string) {

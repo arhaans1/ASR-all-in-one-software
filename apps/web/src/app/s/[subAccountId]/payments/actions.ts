@@ -41,6 +41,7 @@ export async function createProductAction(subAccountId: string, _: ActionState, 
         tags: formText(form, "tags").split(",").map((t) => t.trim()).filter(Boolean),
         successMessage: formText(form, "successMessage") || null,
         redirectUrl: formText(form, "redirectUrl") || null,
+        courseId: formText(form, "courseId") || null,
       }),
     );
     revalidatePath(path(subAccountId));

@@ -246,6 +246,20 @@
       "when": 1796076028526,
       "tag": "0034_broadcasts_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796076843240,
+      "tag": "0035_courses",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796076844028,
+      "tag": "0036_courses_rls",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,121 @@
+"use server";
+
+import {
+  addLesson,
+  addModule,
+  createCourse,
+  deleteCourse,
+  deleteLesson,
+  deleteModule,
+  enrollByEmail,
+  moveItem,
+  setEnrollmentStatus,
+  updateCourse,
+  updateLesson,
+  updateModule,
+} from "@asr/core";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { asUser, requireModule } from "@/lib/session";
+
+const path = (sub: string, id?: string) => `/s/${sub}/courses${id ? `/${id}` : ""}`;
+async function scope(sub: string) {
+  const ctx = await requireModule(sub, "courses");
+  return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
+}
+
+export async function createCourseAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const s = await scope(sub);
+    id = await asUser((tx) => createCourse(tx, s, formText(form, "title")));
+  });
+  if (state?.error) return state;
+  redirect(path(sub, id));
+}
+
+export async function updateCourseAction(sub: string, courseId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) =>
+      updateCourse(tx, sub, courseId, {
+        title: formText(form, "title"),
+        description: formText(form, "description"),
+        coverImageUrl: formText(form, "coverImageUrl"),
+        status: formText(form, "status") === "published" ? "published" : "draft",
+      }),
+    );
+    revalidatePath(path(sub, courseId));
+    return { message: "Course saved." };
+  });
+}
+
+export async function deleteCourseAction(sub: string, courseId: string, _: ActionState): Promise<ActionState> {
+  const state = await runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => deleteCourse(tx, sub, courseId));
+  });
+  if (state?.error) return state;
+  redirect(path(sub));
+}
+
+type Op =
+  | { op: "addModule"; title: string }
+  | { op: "updateModule"; id: string; title: string; dripDays: number }
+  | { op: "deleteModule"; id: string }
+  | { op: "move"; kind: "module" | "lesson"; id: string; direction: -1 | 1 }
+  | { op: "addLesson"; moduleId: string; title: string }
+  | { op: "updateLesson"; id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[] }
+  | { op: "deleteLesson"; id: string };
+
+/** All content edits from the course builder. */
+export async function courseContentAction(sub: string, courseId: string, op: Op): Promise<DataResult<string | null>> {
+  return runDataAction(async () => {
+    const s = await scope(sub);
+    const t = { agencyId: s.agencyId, subAccountId: sub };
+    const result = await asUser(async (tx) => {
+      switch (op.op) {
+        case "addModule":
+          await addModule(tx, t, courseId, op.title);
+          return null;
+        case "updateModule":
+          await updateModule(tx, sub, op.id, op);
+          return null;
+        case "deleteModule":
+          await deleteModule(tx, sub, op.id);
+          return null;
+        case "move":
+          await moveItem(tx, sub, op.kind, op.id, op.direction);
+          return null;
+        case "addLesson":
+          return addLesson(tx, t, courseId, op.moduleId, op.title);
+        case "updateLesson":
+          await updateLesson(tx, sub, op.id, op);
+          return null;
+        case "deleteLesson":
+          await deleteLesson(tx, sub, op.id);
+          return null;
+      }
+    });
+    revalidatePath(path(sub, courseId));
+    return result;
+  });
+}
+
+export async function enrollAction(sub: string, courseId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    await asUser((tx) => enrollByEmail(tx, s, courseId, { email: formText(form, "email"), name: formText(form, "name") }));
+    revalidatePath(path(sub, courseId));
+    return { message: "Student added. Share the student portal link with them." };
+  });
+}
+
+export async function setEnrollmentAction(sub: string, courseId: string, enrollmentId: string, status: "active" | "revoked", _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => setEnrollmentStatus(tx, sub, enrollmentId, status));
+    revalidatePath(path(sub, courseId));
+  });
+}
