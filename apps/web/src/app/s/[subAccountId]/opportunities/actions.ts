@@ -1,16 +1,36 @@
 "use server";
 
-import { createOpportunity, moveOpportunity, setOpportunityStatus } from "@asr/core";
+import {
+  addStage,
+  canManage,
+  createOpportunity,
+  createPipeline,
+  deleteOpportunity,
+  deletePipeline,
+  deleteStage,
+  moveOpportunity,
+  renamePipeline,
+  renameStage,
+  reorderStages,
+  updateOpportunity,
+  UserFacingError,
+} from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
-export async function createOpportunityAction(
-  subAccountId: string,
-  _: ActionState,
-  form: FormData,
-): Promise<ActionState> {
-  const result = await runAction(async () => {
+const boardPath = (subAccountId: string) => `/s/${subAccountId}/opportunities`;
+
+async function requirePipelineManager(subAccountId: string) {
+  const ctx = await requireModule(subAccountId, "opportunities");
+  if (!canManage(ctx.level)) throw new UserFacingError("Only admins can change pipelines.");
+  return ctx;
+}
+
+// ── Deals ───────────────────────────────────────────────────────────────────────────
+
+export async function createOpportunityAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
     const ctx = await requireModule(subAccountId, "opportunities");
     await asUser((tx) =>
       createOpportunity(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, {
@@ -22,9 +42,19 @@ export async function createOpportunityAction(
         currency: formText(form, "currency") || "INR",
       }),
     );
+    revalidatePath(boardPath(subAccountId));
+    return { message: "Deal added." };
   });
-  if (result?.ok) revalidatePath(`/s/${subAccountId}/opportunities`);
-  return result;
+}
+
+/** Called directly by the board when a card is dropped on another stage. */
+export async function moveOpportunityAction(subAccountId: string, opportunityId: string, stageId: string): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "opportunities");
+    const moved = await asUser((tx) => moveOpportunity(tx, subAccountId, opportunityId, stageId));
+    if (!moved) throw new UserFacingError("That deal no longer exists.");
+    revalidatePath(boardPath(subAccountId));
+  });
 }
 
 export async function updateOpportunityAction(
@@ -33,17 +63,100 @@ export async function updateOpportunityAction(
   _: ActionState,
   form: FormData,
 ): Promise<ActionState> {
-  const result = await runAction(async () => {
+  return runAction(async () => {
     await requireModule(subAccountId, "opportunities");
-    const move = formText(form, "move");
     await asUser(async (tx) => {
-      if (move === "won" || move === "lost" || move === "abandoned") {
-        await setOpportunityStatus(tx, subAccountId, opportunityId, move);
-      } else if (move) {
-        await moveOpportunity(tx, subAccountId, opportunityId, move);
-      }
+      const stageId = formText(form, "stageId");
+      if (stageId) await moveOpportunity(tx, subAccountId, opportunityId, stageId);
+      await updateOpportunity(tx, subAccountId, opportunityId, {
+        title: formText(form, "title"),
+        value: formText(form, "value") || 0,
+        contactId: formText(form, "contactId"),
+        status: formText(form, "status") as "open",
+        lostReason: formText(form, "lostReason"),
+      });
     });
+    revalidatePath(boardPath(subAccountId));
+    return { message: "Deal saved." };
   });
-  if (result?.ok) revalidatePath(`/s/${subAccountId}/opportunities`);
-  return result;
+}
+
+export async function deleteOpportunityAction(subAccountId: string, opportunityId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "opportunities");
+    await asUser((tx) => deleteOpportunity(tx, subAccountId, opportunityId));
+    revalidatePath(boardPath(subAccountId));
+    return { message: "Deal deleted." };
+  });
+}
+
+// ── Pipelines and stages (admins and agency staff) ──────────────────────────────────
+
+export async function createPipelineAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requirePipelineManager(subAccountId);
+    const stages = formText(form, "stages")
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await asUser((tx) =>
+      createPipeline(tx, { agencyId: ctx.agency.id, subAccountId }, { name: formText(form, "name"), stages: stages.length ? stages : undefined }),
+    );
+    revalidatePath(boardPath(subAccountId));
+    return { message: "Pipeline created." };
+  });
+}
+
+export async function renamePipelineAction(subAccountId: string, pipelineId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requirePipelineManager(subAccountId);
+    await asUser((tx) => renamePipeline(tx, subAccountId, pipelineId, formText(form, "name")));
+    revalidatePath(boardPath(subAccountId));
+    return { message: "Pipeline renamed." };
+  });
+}
+
+export async function deletePipelineAction(subAccountId: string, pipelineId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requirePipelineManager(subAccountId);
+    await asUser((tx) => deletePipeline(tx, subAccountId, pipelineId));
+    revalidatePath(boardPath(subAccountId));
+    return { message: "Pipeline deleted." };
+  });
+}
+
+export async function addStageAction(subAccountId: string, pipelineId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requirePipelineManager(subAccountId);
+    await asUser((tx) => addStage(tx, { agencyId: ctx.agency.id, subAccountId }, pipelineId, formText(form, "name")));
+    revalidatePath(boardPath(subAccountId));
+    return { message: "Stage added." };
+  });
+}
+
+export async function renameStageAction(subAccountId: string, stageId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requirePipelineManager(subAccountId);
+    await asUser((tx) => renameStage(tx, subAccountId, stageId, formText(form, "name")));
+    revalidatePath(boardPath(subAccountId));
+    return { message: "Stage renamed." };
+  });
+}
+
+/** Called directly by the stage list after drag-to-reorder. */
+export async function reorderStagesAction(subAccountId: string, pipelineId: string, stageIds: string[]): Promise<ActionState> {
+  return runAction(async () => {
+    await requirePipelineManager(subAccountId);
+    await asUser((tx) => reorderStages(tx, subAccountId, pipelineId, stageIds));
+    revalidatePath(boardPath(subAccountId));
+  });
+}
+
+export async function deleteStageAction(subAccountId: string, stageId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requirePipelineManager(subAccountId);
+    await asUser((tx) => deleteStage(tx, subAccountId, stageId, formText(form, "moveTo") || null));
+    revalidatePath(boardPath(subAccountId));
+    return { message: "Stage deleted." };
+  });
 }

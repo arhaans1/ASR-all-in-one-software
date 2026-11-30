@@ -1,35 +1,92 @@
 @import "tailwindcss";
 
-/* Design tokens. --brand is overridden per agency (white-label) on the sub-account shell. */
+/*
+ * Design tokens. Everything reads these, so a theme change happens here only.
+ * --brand is overridden per agency (white-label) on the app shell.
+ */
 :root {
-  --brand: #2563eb;
-  --ink: #0f172a;
-  --muted: #64748b;
-  --line: #e2e8f0;
+  --brand: #4f46e5;
+  --canvas: #f7f7f8;
   --surface: #ffffff;
-  --canvas: #f8fafc;
+  --surface-muted: #f4f4f5;
+  --ink: #18181b;
+  --muted: #71717a;
+  --subtle: #a1a1aa;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --danger: #dc2626;
+  --success: #16a34a;
+  --warning: #d97706;
+  --shadow-color: 24 24 27;
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ink: #e2e8f0;
-    --muted: #94a3b8;
-    --line: #1e293b;
-    --surface: #0f172a;
-    --canvas: #020617;
+    --canvas: #09090b;
+    --surface: #111113;
+    --surface-muted: #1a1a1d;
+    --ink: #f4f4f5;
+    --muted: #a1a1aa;
+    --subtle: #71717a;
+    --line: #27272a;
+    --line-strong: #3f3f46;
+    --danger: #f87171;
+    --success: #4ade80;
+    --warning: #fbbf24;
+    --shadow-color: 0 0 0;
+    color-scheme: dark;
   }
 }
 
 @theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
   --color-brand: var(--brand);
+  --color-brand-soft: color-mix(in srgb, var(--brand) 12%, transparent);
+  --color-brand-strong: color-mix(in srgb, var(--brand) 85%, black);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
   --color-line: var(--line);
-  --color-surface: var(--surface);
-  --color-canvas: var(--canvas);
+  --color-line-strong: var(--line-strong);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+
+  --shadow-xs: 0 1px 2px rgb(var(--shadow-color) / 0.05);
+  --shadow-sm: 0 1px 3px rgb(var(--shadow-color) / 0.08), 0 1px 2px rgb(var(--shadow-color) / 0.04);
+  --shadow-lg: 0 12px 32px -8px rgb(var(--shadow-color) / 0.18), 0 4px 8px -4px rgb(var(--shadow-color) / 0.08);
+
+  --animate-in: fade-in 150ms ease-out;
+  --animate-slide-in: slide-in 200ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes slide-in {
+  from { transform: translateX(100%); }
+  to { transform: none; }
 }
 
 body {
   background: var(--canvas);
   color: var(--ink);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--brand) 25%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }

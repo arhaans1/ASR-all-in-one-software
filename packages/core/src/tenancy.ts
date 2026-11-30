@@ -3,6 +3,7 @@ import {
   agencyMembers,
   pipelineStages,
   pipelines,
+  profiles,
   subAccountMembers,
   subAccounts,
   type UserTx,
@@ -191,8 +192,8 @@ export async function listAllAgencies(tx: UserTx) {
       slug: agencies.slug,
       plan: agencies.plan,
       createdAt: agencies.createdAt,
-      subAccounts: sql<number>`(select count(*)::int from ${subAccounts} s where s.agency_id = ${agencies.id})`,
-      members: sql<number>`(select count(*)::int from ${agencyMembers} m where m.agency_id = ${agencies.id})`,
+      subAccounts: sql<number>`(select count(*)::int from ${subAccounts} s where s.agency_id = agencies.id)`,
+      members: sql<number>`(select count(*)::int from ${agencyMembers} m where m.agency_id = agencies.id)`,
     })
     .from(agencies)
     .orderBy(asc(agencies.name));
@@ -208,4 +209,13 @@ export async function adminCreateAgency(tx: UserTx, input: z.input<typeof create
     if (isUniqueViolation(error)) throw new UserFacingError("That agency URL name is taken. Try another.");
     throw error;
   }
+}
+
+/** The signed-in user's own profile (name and email shown in the app). */
+export async function getMyProfile(tx: UserTx, userId: string) {
+  const [row] = await tx
+    .select({ fullName: profiles.fullName, email: profiles.email })
+    .from(profiles)
+    .where(eq(profiles.id, userId));
+  return row ?? null;
 }

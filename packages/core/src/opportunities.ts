@@ -22,28 +22,41 @@ export async function listPipelines(tx: UserTx, subAccountId: string) {
     .orderBy(asc(pipelines.createdAt));
 }
 
+export type DealStatus = "open" | "won" | "lost" | "abandoned";
+
+export type BoardDeal = {
+  id: string;
+  stageId: string;
+  title: string;
+  value: number;
+  currency: string;
+  status: DealStatus;
+  lostReason: string | null;
+  contactId: string;
+  contactName: string;
+  contactEmail: string | null;
+  updatedAt: Date;
+};
+
 export type BoardStage = {
   id: string;
   name: string;
   total: number;
-  opportunities: {
-    id: string;
-    title: string;
-    value: number;
-    currency: string;
-    status: "open" | "won" | "lost" | "abandoned";
-    contactId: string;
-    contactName: string;
-  }[];
+  opportunities: BoardDeal[];
 };
 
-/** A pipeline as kanban columns: stages in order, each with its open deals. */
-export async function getBoard(tx: UserTx, subAccountId: string, pipelineId: string): Promise<BoardStage[]> {
+/** A pipeline as kanban columns: stages in order, each with its deals of the given status. */
+export async function getBoard(
+  tx: UserTx,
+  subAccountId: string,
+  pipelineId: string,
+  status: DealStatus = "open",
+): Promise<BoardStage[]> {
   const stages = await tx
     .select({ id: pipelineStages.id, name: pipelineStages.name })
     .from(pipelineStages)
     .where(and(eq(pipelineStages.subAccountId, subAccountId), eq(pipelineStages.pipelineId, pipelineId)))
-    .orderBy(asc(pipelineStages.position));
+    .orderBy(asc(pipelineStages.position), asc(pipelineStages.createdAt));
 
   const deals = await tx
     .select({
@@ -53,6 +66,8 @@ export async function getBoard(tx: UserTx, subAccountId: string, pipelineId: str
       value: opportunities.value,
       currency: opportunities.currency,
       status: opportunities.status,
+      lostReason: opportunities.lostReason,
+      updatedAt: opportunities.updatedAt,
       contactId: opportunities.contactId,
       firstName: contacts.firstName,
       lastName: contacts.lastName,
@@ -64,7 +79,7 @@ export async function getBoard(tx: UserTx, subAccountId: string, pipelineId: str
       and(
         eq(opportunities.subAccountId, subAccountId),
         eq(opportunities.pipelineId, pipelineId),
-        eq(opportunities.status, "open"),
+        eq(opportunities.status, status),
       ),
     )
     .orderBy(desc(opportunities.updatedAt));
@@ -76,12 +91,16 @@ export async function getBoard(tx: UserTx, subAccountId: string, pipelineId: str
       total: inStage.reduce((sum, d) => sum + Number(d.value), 0),
       opportunities: inStage.map((d) => ({
         id: d.id,
+        stageId: d.stageId,
         title: d.title,
         value: Number(d.value),
         currency: d.currency,
         status: d.status,
+        lostReason: d.lostReason,
         contactId: d.contactId,
         contactName: [d.firstName, d.lastName].filter(Boolean).join(" ") || d.email || "Contact",
+        contactEmail: d.email,
+        updatedAt: d.updatedAt,
       })),
     };
   });

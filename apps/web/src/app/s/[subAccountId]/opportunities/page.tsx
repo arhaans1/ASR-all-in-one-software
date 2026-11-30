@@ -1,141 +1,120 @@
-import { contactDisplayName, getBoard, listContacts, listPipelines } from "@asr/core";
+import { canManage, contactDisplayName, getBoard, listContacts, listPipelineSummaries, visibleModules, type DealStatus } from "@asr/core";
+import { KanbanSquare } from "lucide-react";
 import Link from "next/link";
-import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
-import { Card, EmptyState, Field, formatMoney, inputClass, PageHeader } from "@/components/ui";
+import { cn, EmptyState, formatMoney, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
-import { createOpportunityAction, updateOpportunityAction } from "./actions";
+import { Board } from "./board";
+import { PipelineEditor, PipelineSwitcher } from "./pipeline-editor";
+
+export const metadata = { title: "Opportunities" };
+
+const STATUSES: { key: DealStatus; label: string }[] = [
+  { key: "open", label: "Open" },
+  { key: "won", label: "Won" },
+  { key: "lost", label: "Lost" },
+  { key: "abandoned", label: "Abandoned" },
+];
 
 export default async function OpportunitiesPage({
   params,
   searchParams,
 }: {
   params: Promise<{ subAccountId: string }>;
-  searchParams: Promise<{ pipeline?: string }>;
+  searchParams: Promise<{ pipeline?: string; status?: string }>;
 }) {
   const { subAccountId } = await params;
-  const { pipeline: pipelineParam } = await searchParams;
-  await requireModule(subAccountId, "opportunities");
+  const { pipeline: pipelineParam, status: statusParam } = await searchParams;
+  const ctx = await requireModule(subAccountId, "opportunities");
+  const manager = canManage(ctx.level);
+  const canReadContacts = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "contacts");
+  const status = (STATUSES.find((s) => s.key === statusParam)?.key ?? "open") as DealStatus;
 
   const data = await asUser(async (tx) => {
-    const pipelines = await listPipelines(tx, subAccountId);
+    const pipelines = await listPipelineSummaries(tx, subAccountId);
     const pipeline = pipelines.find((p) => p.id === pipelineParam) ?? pipelines[0];
-    if (!pipeline) return { pipelines, pipeline: null, board: [], contacts: [] };
-    const board = await getBoard(tx, subAccountId, pipeline.id);
-    // Contacts can't be read without the "contacts" module; the board still works without them.
-    const contacts = await listContacts(tx, subAccountId, { limit: 200 }).then((r) => r.rows);
-    return { pipelines, pipeline, board, contacts };
+    if (!pipeline) return null;
+    const [board, openBoard] = await Promise.all([
+      getBoard(tx, subAccountId, pipeline.id, status),
+      status === "open" ? null : getBoard(tx, subAccountId, pipeline.id, "open"),
+    ]);
+    const contacts = canReadContacts ? (await listContacts(tx, subAccountId, { limit: 500 })).rows : [];
+    return { pipelines, pipeline, board, openBoard: openBoard ?? board, contacts };
   });
 
-  if (!data.pipeline) {
-    return <EmptyState title="No pipelines yet">An account admin can create one.</EmptyState>;
+  if (!data) {
+    return <EmptyState icon={KanbanSquare} title="No pipelines yet">An admin can create one.</EmptyState>;
   }
-  const { pipelines, pipeline, board, contacts } = data;
-  const openValue = board.reduce((sum, s) => sum + s.total, 0);
+  const { pipelines, pipeline, board, openBoard, contacts } = data;
+  const total = board.reduce((sum, s) => sum + s.total, 0);
+  const count = board.reduce((n, s) => n + s.opportunities.length, 0);
+  const contactOptions = contacts
+    .map((c) => ({ id: c.id, name: contactDisplayName(c) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const statusHref = (s: DealStatus) => `?${new URLSearchParams({ pipeline: pipeline.id, ...(s !== "open" ? { status: s } : {}) })}`;
 
   return (
     <>
       <PageHeader
         title="Opportunities"
-        subtitle={`${pipeline.name} · ${formatMoney(openValue, "INR")} open`}
+        description={
+          <>
+            {count} {status} {count === 1 ? "deal" : "deals"} · <span className="font-medium text-ink tabular-nums">{formatMoney(total, "INR")}</span>
+          </>
+        }
         actions={
-          pipelines.length > 1 ? (
-            <div className="flex gap-2 text-sm">
-              {pipelines.map((p) => (
-                <Link
-                  key={p.id}
-                  href={`?pipeline=${p.id}`}
-                  className={`rounded-md px-3 py-1.5 ${p.id === pipeline.id ? "bg-brand text-white" : "border border-line"}`}
-                >
-                  {p.name}
-                </Link>
-              ))}
-            </div>
-          ) : null
+          <>
+            <PipelineSwitcher subAccountId={subAccountId} pipelines={pipelines} currentId={pipeline.id} status={status} canManage={manager} />
+            {manager ? (
+              <PipelineEditor
+                subAccountId={subAccountId}
+                pipeline={pipeline}
+                canDelete={pipelines.length > 1}
+                stages={openBoard.map((s) => ({ id: s.id, name: s.name, deals: s.opportunities.length }))}
+              />
+            ) : null}
+          </>
         }
       />
 
-      <div className="mb-6 flex gap-4 overflow-x-auto pb-2">
-        {board.map((stage) => (
-          <section key={stage.id} className="w-72 shrink-0 rounded-lg bg-surface p-3 ring-1 ring-line">
-            <header className="mb-3 flex items-baseline justify-between">
-              <h2 className="text-sm font-semibold">{stage.name}</h2>
-              <span className="text-xs text-muted">
-                {stage.opportunities.length} · {formatMoney(stage.total, "INR")}
-              </span>
-            </header>
-            <div className="space-y-2">
-              {stage.opportunities.map((o) => (
-                <article key={o.id} className="rounded-md border border-line bg-canvas p-3 text-sm">
-                  <p className="font-medium">{o.title}</p>
-                  <p className="text-xs text-muted">
-                    <Link href={`/s/${subAccountId}/contacts/${o.contactId}`} className="hover:underline">
-                      {o.contactName}
-                    </Link>{" "}
-                    · {formatMoney(o.value, o.currency)}
-                  </p>
-                  <ActionForm action={updateOpportunityAction.bind(null, subAccountId, o.id)} className="mt-2">
-                    <AutoSubmitSelect name="move" defaultValue="" aria-label="Move deal" className={`${inputClass} w-full py-1 text-xs`}>
-                      <option value="" disabled>
-                        Move to…
-                      </option>
-                      {board
-                        .filter((s) => s.id !== stage.id)
-                        .map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                          </option>
-                        ))}
-                      <option value="won">Mark won</option>
-                      <option value="lost">Mark lost</option>
-                    </AutoSubmitSelect>
-                  </ActionForm>
-                </article>
-              ))}
-            </div>
-          </section>
-        ))}
-      </div>
-
-      <Card className="max-w-xl">
-        <h2 className="mb-4 font-semibold">Add opportunity</h2>
-        {contacts.length === 0 ? (
-          <p className="text-sm text-muted">Add a contact first; every deal belongs to a contact.</p>
+      <Board
+        subAccountId={subAccountId}
+        pipelineId={pipeline.id}
+        stages={board}
+        contacts={contactOptions}
+        toolbar={
+          <>
+        <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label="Deal status">
+          {STATUSES.map((s) => (
+            <Link
+              key={s.key}
+              href={statusHref(s.key)}
+              aria-current={s.key === status ? "page" : undefined}
+              className={cn("rounded-md px-3 py-1 transition", s.key === status ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}
+            >
+              {s.label}
+            </Link>
+          ))}
+        </nav>
+        {contactOptions.length === 0 ? (
+          <p className="text-sm text-muted">
+            {canReadContacts ? (
+              <>
+                Add a{" "}
+                <Link href={`/s/${subAccountId}/contacts`} className="font-medium text-brand hover:underline">
+                  contact
+                </Link>{" "}
+                first; every deal belongs to one.
+              </>
+            ) : (
+              "You need access to Contacts to add deals."
+            )}
+          </p>
         ) : (
-          <ActionForm
-            action={createOpportunityAction.bind(null, subAccountId)}
-            className="space-y-3"
-            resetOnSuccess
-            successMessage="Opportunity added."
-          >
-            <input type="hidden" name="pipelineId" value={pipeline.id} />
-            <Field label="Deal name" name="title" required placeholder="Website + ads package" />
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">Contact</span>
-              <select name="contactId" required className={`${inputClass} w-full`}>
-                {contacts.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {contactDisplayName(c)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">Stage</span>
-                <select name="stageId" className={`${inputClass} w-full`}>
-                  {board.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <Field label="Value (₹)" name="value" type="number" min={0} step="1" defaultValue={0} />
-            </div>
-            <SubmitButton>Add opportunity</SubmitButton>
-          </ActionForm>
+          <p className="hidden text-xs text-muted sm:block">Drag cards between stages. Click a card to edit it.</p>
         )}
-      </Card>
+          </>
+        }
+      />
     </>
   );
 }

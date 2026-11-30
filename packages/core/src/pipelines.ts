@@ -1,0 +1,218 @@
+import { opportunities, pipelineStages, pipelines, type UserTx } from "@asr/db";
+import { and, asc, count, eq, max, sql } from "drizzle-orm";
+import { z } from "zod";
+import { isPermissionDenied, UserFacingError } from "./errors";
+import { DEFAULT_PIPELINE_STAGES } from "./tenancy";
+
+const name = (what: string) => z.string().trim().min(1, `Give the ${what} a name`).max(60, `Keep the ${what} name under 60 characters`);
+
+const MANAGE_ONLY = "Only admins can change pipelines.";
+
+function rethrow(error: unknown): never {
+  if (isPermissionDenied(error)) throw new UserFacingError(MANAGE_ONLY);
+  throw error;
+}
+
+/** Runs a pipeline-structure change; RLS lets only managers through. */
+async function guarded<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+export type PipelineSummary = { id: string; name: string; openDeals: number; stageCount: number };
+
+/** Pipelines with how many stages and open deals each has. */
+export async function listPipelineSummaries(tx: UserTx, subAccountId: string): Promise<PipelineSummary[]> {
+  return tx
+    .select({
+      id: pipelines.id,
+      name: pipelines.name,
+      openDeals: sql<number>`(select count(*)::int from ${opportunities} o where o.pipeline_id = pipelines.id and o.status = 'open')`,
+      stageCount: sql<number>`(select count(*)::int from ${pipelineStages} s where s.pipeline_id = pipelines.id)`,
+    })
+    .from(pipelines)
+    .where(eq(pipelines.subAccountId, subAccountId))
+    .orderBy(asc(pipelines.createdAt));
+}
+
+export async function listStages(tx: UserTx, subAccountId: string, pipelineId: string) {
+  return tx
+    .select({ id: pipelineStages.id, name: pipelineStages.name, position: pipelineStages.position })
+    .from(pipelineStages)
+    .where(and(eq(pipelineStages.subAccountId, subAccountId), eq(pipelineStages.pipelineId, pipelineId)))
+    .orderBy(asc(pipelineStages.position), asc(pipelineStages.createdAt));
+}
+
+export async function createPipeline(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string },
+  input: { name: string; stages?: string[] },
+): Promise<string> {
+  const pipelineName = name("pipeline").parse(input.name);
+  const stageNames = z.array(name("stage")).min(1).max(20).parse(input.stages ?? DEFAULT_PIPELINE_STAGES);
+  return guarded(async () => {
+    const [p] = await tx.insert(pipelines).values({ ...scope, name: pipelineName }).returning({ id: pipelines.id });
+    await tx
+      .insert(pipelineStages)
+      .values(stageNames.map((n, position) => ({ ...scope, pipelineId: p!.id, name: n, position })));
+    return p!.id;
+  });
+}
+
+export async function renamePipeline(tx: UserTx, subAccountId: string, pipelineId: string, newName: string) {
+  const value = name("pipeline").parse(newName);
+  await guarded(async () => {
+    const rows = await tx
+      .update(pipelines)
+      .set({ name: value })
+      .where(and(eq(pipelines.subAccountId, subAccountId), eq(pipelines.id, pipelineId)))
+      .returning({ id: pipelines.id });
+    if (rows.length === 0) throw new UserFacingError(MANAGE_ONLY);
+  });
+}
+
+/** Deletes a pipeline that has no deals (deals would be lost), and never the last one. */
+export async function deletePipeline(tx: UserTx, subAccountId: string, pipelineId: string) {
+  await guarded(async () => {
+    const [{ n: total } = { n: 0 }] = await tx.select({ n: count() }).from(pipelines).where(eq(pipelines.subAccountId, subAccountId));
+    if (total <= 1) throw new UserFacingError("You need at least one pipeline.");
+    const [{ n: deals } = { n: 0 }] = await tx
+      .select({ n: count() })
+      .from(opportunities)
+      .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.pipelineId, pipelineId)));
+    if (deals > 0) {
+      throw new UserFacingError(`This pipeline still has ${deals} ${deals === 1 ? "deal" : "deals"}. Move or delete them first.`);
+    }
+    const rows = await tx
+      .delete(pipelines)
+      .where(and(eq(pipelines.subAccountId, subAccountId), eq(pipelines.id, pipelineId)))
+      .returning({ id: pipelines.id });
+    if (rows.length === 0) throw new UserFacingError(MANAGE_ONLY);
+  });
+}
+
+export async function addStage(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string },
+  pipelineId: string,
+  stageName: string,
+): Promise<string> {
+  const value = name("stage").parse(stageName);
+  return guarded(async () => {
+    const [{ top } = { top: null }] = await tx
+      .select({ top: max(pipelineStages.position) })
+      .from(pipelineStages)
+      .where(and(eq(pipelineStages.subAccountId, scope.subAccountId), eq(pipelineStages.pipelineId, pipelineId)));
+    const [row] = await tx
+      .insert(pipelineStages)
+      .values({ ...scope, pipelineId, name: value, position: (top ?? -1) + 1 })
+      .returning({ id: pipelineStages.id });
+    return row!.id;
+  });
+}
+
+export async function renameStage(tx: UserTx, subAccountId: string, stageId: string, newName: string) {
+  const value = name("stage").parse(newName);
+  await guarded(async () => {
+    const rows = await tx
+      .update(pipelineStages)
+      .set({ name: value })
+      .where(and(eq(pipelineStages.subAccountId, subAccountId), eq(pipelineStages.id, stageId)))
+      .returning({ id: pipelineStages.id });
+    if (rows.length === 0) throw new UserFacingError(MANAGE_ONLY);
+  });
+}
+
+/** Puts a pipeline's stages in the given order. The list must contain exactly its stages. */
+export async function reorderStages(tx: UserTx, subAccountId: string, pipelineId: string, stageIds: string[]) {
+  const ids = z.array(z.uuid()).min(1).parse(stageIds);
+  await guarded(async () => {
+    const current = await listStages(tx, subAccountId, pipelineId);
+    const same = current.length === ids.length && current.every((s) => ids.includes(s.id)) && new Set(ids).size === ids.length;
+    if (!same) throw new UserFacingError("The stages changed while you were editing. Refresh and try again.");
+    for (const [position, id] of ids.entries()) {
+      const rows = await tx
+        .update(pipelineStages)
+        .set({ position })
+        .where(and(eq(pipelineStages.subAccountId, subAccountId), eq(pipelineStages.id, id)))
+        .returning({ id: pipelineStages.id });
+      if (rows.length === 0) throw new UserFacingError(MANAGE_ONLY);
+    }
+  });
+}
+
+/**
+ * Deletes a stage. If it has deals, they are moved to `moveToStageId` (which must be in the
+ * same pipeline) first; without one, deleting a stage with deals is refused.
+ */
+export async function deleteStage(tx: UserTx, subAccountId: string, stageId: string, moveToStageId?: string | null) {
+  await guarded(async () => {
+    const [stage] = await tx
+      .select({ id: pipelineStages.id, pipelineId: pipelineStages.pipelineId })
+      .from(pipelineStages)
+      .where(and(eq(pipelineStages.subAccountId, subAccountId), eq(pipelineStages.id, stageId)));
+    if (!stage) throw new UserFacingError("That stage no longer exists.");
+    const siblings = await listStages(tx, subAccountId, stage.pipelineId);
+    if (siblings.length <= 1) throw new UserFacingError("A pipeline needs at least one stage.");
+
+    const [{ n: deals } = { n: 0 }] = await tx
+      .select({ n: count() })
+      .from(opportunities)
+      .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.stageId, stageId)));
+    if (deals > 0) {
+      const target = siblings.find((s) => s.id === moveToStageId && s.id !== stageId);
+      if (!target) throw new UserFacingError("Choose a stage to move this stage's deals to.");
+      await tx
+        .update(opportunities)
+        .set({ stageId: target.id })
+        .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.stageId, stageId)));
+    }
+    const rows = await tx
+      .delete(pipelineStages)
+      .where(and(eq(pipelineStages.subAccountId, subAccountId), eq(pipelineStages.id, stageId)))
+      .returning({ id: pipelineStages.id });
+    if (rows.length === 0) throw new UserFacingError(MANAGE_ONLY);
+  });
+}
+
+// ── Deals ───────────────────────────────────────────────────────────────────────────
+
+export const opportunityUpdateInput = z.object({
+  title: z.string().trim().min(1, "Give the deal a name").max(200),
+  value: z.coerce.number().min(0, "Value can't be negative").max(1e12),
+  contactId: z.uuid("Pick a contact"),
+  status: z.enum(["open", "won", "lost", "abandoned"]),
+  lostReason: z.string().trim().max(500).optional(),
+});
+
+export async function updateOpportunity(
+  tx: UserTx,
+  subAccountId: string,
+  opportunityId: string,
+  input: z.input<typeof opportunityUpdateInput>,
+) {
+  const data = opportunityUpdateInput.parse(input);
+  const rows = await tx
+    .update(opportunities)
+    .set({
+      title: data.title,
+      value: data.value.toFixed(2),
+      contactId: data.contactId,
+      status: data.status,
+      lostReason: data.status === "lost" ? data.lostReason || null : null,
+    })
+    .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, opportunityId)))
+    .returning({ id: opportunities.id });
+  if (rows.length === 0) throw new UserFacingError("That deal no longer exists.");
+}
+
+export async function deleteOpportunity(tx: UserTx, subAccountId: string, opportunityId: string) {
+  const rows = await tx
+    .delete(opportunities)
+    .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, opportunityId)))
+    .returning({ id: opportunities.id });
+  if (rows.length === 0) throw new UserFacingError("That deal no longer exists.");
+}

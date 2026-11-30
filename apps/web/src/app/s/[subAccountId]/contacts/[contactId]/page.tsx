@@ -1,10 +1,14 @@
 import { canManage, contactDisplayName, getContact, listContactOpportunities, listNotes, visibleModules } from "@asr/core";
+import { ArrowLeft, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Card, Field, formatMoney, PageHeader } from "@/components/ui";
+import { Avatar, Badge, Card, CardBody, CardHeader, formatDate, formatMoney, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { addNoteAction, deleteContactAction, updateContactAction } from "../actions";
+import { ContactFields } from "../contact-fields";
+
+const STATUS_TONE = { open: "brand", won: "success", lost: "danger", abandoned: "neutral" } as const;
 
 export default async function ContactPage({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
   const { subAccountId, contactId } = await params;
@@ -21,90 +25,134 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
   });
   if (!data) notFound();
   const { contact: c, notes, deals } = data;
+  const name = contactDisplayName(c);
 
   return (
     <>
-      <Link href={`/s/${subAccountId}/contacts`} className="text-sm text-muted hover:text-ink">
-        ← Contacts
+      <Link href={`/s/${subAccountId}/contacts`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+        <ArrowLeft className="size-4" /> Contacts
       </Link>
-      <PageHeader title={contactDisplayName(c)} subtitle={c.companyName ?? undefined} />
-      <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        <div className="space-y-6">
-          <Card>
-            <h2 className="mb-4 font-semibold">Details</h2>
-            <ActionForm
-              action={updateContactAction.bind(null, subAccountId, contactId)}
-              className="space-y-3"
-              successMessage="Saved."
-            >
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="First name" name="firstName" defaultValue={c.firstName ?? ""} />
-                <Field label="Last name" name="lastName" defaultValue={c.lastName ?? ""} />
+
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <Avatar name={name} size="lg" />
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">{name}</h1>
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
+              {c.email ? (
+                <a href={`mailto:${c.email}`} className="inline-flex items-center gap-1.5 hover:text-ink">
+                  <Mail className="size-3.5" /> {c.email}
+                </a>
+              ) : null}
+              {c.phone ? (
+                <a href={`tel:${c.phone.replace(/\s/g, "")}`} className="inline-flex items-center gap-1.5 hover:text-ink">
+                  <Phone className="size-3.5" /> {c.phone}
+                </a>
+              ) : null}
+              {c.companyName ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Building className="size-3.5" /> {c.companyName}
+                </span>
+              ) : null}
+            </div>
+            {c.tags.length ? (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {c.tags.map((t) => (
+                  <Badge key={t}>{t}</Badge>
+                ))}
               </div>
-              <Field label="Email" name="email" type="email" defaultValue={c.email ?? ""} />
-              <Field label="Phone" name="phone" type="tel" defaultValue={c.phone ?? ""} />
-              <Field label="Company" name="companyName" defaultValue={c.companyName ?? ""} />
-              <Field label="Tags (comma separated)" name="tags" defaultValue={c.tags.join(", ")} />
-              <Field label="Source" name="source" defaultValue={c.source ?? ""} />
-              <SubmitButton className="w-full">Save</SubmitButton>
-            </ActionForm>
-          </Card>
-          {canManage(ctx.level) ? (
-            <form action={deleteContactAction.bind(null, subAccountId, contactId)}>
-              <button className="text-sm text-red-600 hover:underline">Delete contact</button>
-            </form>
-          ) : null}
+            ) : null}
+          </div>
         </div>
+        {canManage(ctx.level) ? (
+          <form action={deleteContactAction.bind(null, subAccountId, contactId)}>
+            <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-danger hover:bg-danger/10">
+              <Trash2 className="size-4" /> Delete contact
+            </button>
+          </form>
+        ) : null}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
+        <Card className="h-fit">
+          <CardHeader title="Details" description={`Added ${formatDate(c.createdAt)}${c.source ? ` · from ${c.source}` : ""}`} />
+          <CardBody>
+            <ActionForm action={updateContactAction.bind(null, subAccountId, contactId)} className="space-y-4" successMessage="Contact saved.">
+              <ContactFields values={c} />
+              <div className="flex justify-end border-t border-line pt-4">
+                <SubmitButton>Save changes</SubmitButton>
+              </div>
+            </ActionForm>
+          </CardBody>
+        </Card>
 
         <div className="space-y-6">
           {canSeeDeals ? (
             <Card>
-              <h2 className="mb-3 font-semibold">Opportunities</h2>
+              <CardHeader title="Deals" description={deals.length ? `${deals.length} in pipelines` : undefined} />
               {deals.length === 0 ? (
-                <p className="text-sm text-muted">No deals yet.</p>
+                <CardBody className="flex items-center gap-3 text-sm text-muted">
+                  <KanbanSquare className="size-4" /> No deals yet.
+                  <Link href={`/s/${subAccountId}/opportunities`} className="font-medium text-brand hover:underline">
+                    Open pipeline
+                  </Link>
+                </CardBody>
               ) : (
-                <ul className="divide-y divide-line text-sm">
+                <ul className="divide-y divide-line">
                   {deals.map((d) => (
-                    <li key={d.id} className="flex items-center justify-between py-2">
-                      <span>
-                        <span className="font-medium">{d.title}</span>
-                        <span className="text-muted">
-                          {" "}
-                          · {d.pipelineName} / {d.stageName}
-                        </span>
-                      </span>
-                      <span className="text-muted">
-                        {formatMoney(Number(d.value), d.currency)} · <span className="capitalize">{d.status}</span>
-                      </span>
+                    <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-ink">{d.title}</p>
+                        <p className="text-xs text-muted">
+                          {d.pipelineName} · {d.stageName}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-ink tabular-nums">{formatMoney(Number(d.value), d.currency)}</span>
+                        <Badge tone={STATUS_TONE[d.status]} className="capitalize">
+                          {d.status}
+                        </Badge>
+                      </div>
                     </li>
                   ))}
                 </ul>
               )}
             </Card>
           ) : null}
+
           <Card>
-            <h2 className="mb-3 font-semibold">Notes</h2>
-            <ActionForm action={addNoteAction.bind(null, subAccountId, contactId)} className="mb-4" resetOnSuccess>
-              <textarea
-                name="body"
-                required
-                rows={3}
-                placeholder="Add a note…"
-                className="mb-2 w-full rounded-md border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-brand"
-              />
-              <SubmitButton>Add note</SubmitButton>
-            </ActionForm>
-            <ul className="space-y-3">
-              {notes.map((n) => (
-                <li key={n.id} className="rounded-md bg-canvas p-3 text-sm">
-                  <p className="whitespace-pre-wrap">{n.body}</p>
-                  <p className="mt-1 text-xs text-muted">
-                    {n.authorName ?? n.authorEmail ?? "Someone"} ·{" "}
-                    {n.createdAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
-                  </p>
-                </li>
-              ))}
-            </ul>
+            <CardHeader title="Notes" description="Calls, meetings and anything worth remembering." />
+            <CardBody>
+              <ActionForm action={addNoteAction.bind(null, subAccountId, contactId)} resetOnSuccess successMessage="Note added.">
+                <Textarea name="body" required rows={3} placeholder="Write a note…" aria-label="New note" />
+                <div className="mt-2 flex justify-end">
+                  <SubmitButton size="sm">Add note</SubmitButton>
+                </div>
+              </ActionForm>
+              {notes.length === 0 ? (
+                <p className="mt-6 flex items-center gap-2 text-sm text-muted">
+                  <MessageSquareText className="size-4" /> No notes yet.
+                </p>
+              ) : (
+                <ol className="mt-6 space-y-5 border-l border-line pl-5">
+                  {notes.map((n) => {
+                    const author = n.authorName ?? n.authorEmail ?? "Someone";
+                    return (
+                      <li key={n.id} className="relative">
+                        <span className="absolute top-0.5 -left-[31px] rounded-full ring-4 ring-surface">
+                          <Avatar name={author} size="sm" />
+                        </span>
+                        <p className="text-xs text-muted">
+                          <span className="font-medium text-ink">{author}</span> ·{" "}
+                          {n.createdAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+                        </p>
+                        <p className="mt-1 text-sm whitespace-pre-wrap text-ink">{n.body}</p>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </CardBody>
           </Card>
         </div>
       </div>

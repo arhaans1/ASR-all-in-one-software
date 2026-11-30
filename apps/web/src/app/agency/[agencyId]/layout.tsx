@@ -1,0 +1,36 @@
+import type { ReactNode } from "react";
+import { AppShell } from "@/components/shell/app-shell";
+import type { NavSection } from "@/components/shell/icons";
+import { requireAgency } from "@/lib/session";
+
+const ROLE_LABEL = { owner: "Agency owner", staff: "Agency staff", platform_admin: "Super admin" };
+
+export default async function AgencyLayout({ children, params }: { children: ReactNode; params: Promise<{ agencyId: string }> }) {
+  const { agencyId } = await params;
+  const ctx = await requireAgency(agencyId);
+  const base = `/agency/${agencyId}`;
+  const sections: NavSection[] = [
+    {
+      items: [
+        { href: base, label: "Client accounts", icon: "clients", exact: true },
+        { href: `${base}/team`, label: "Team", icon: "team" },
+        ...(ctx.role !== "staff" ? [{ href: `${base}/settings`, label: "Settings", icon: "settings" as const }] : []),
+      ],
+    },
+  ];
+  return (
+    <AppShell
+      sections={sections}
+      current={{ name: ctx.agency.name, subtitle: ROLE_LABEL[ctx.role] }}
+      currentHref={base}
+      branding={ctx.agency.branding}
+    >
+      {ctx.role === "platform_admin" ? (
+        <div className="mb-6 rounded-lg border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">
+          You're viewing this agency as super admin.
+        </div>
+      ) : null}
+      {children}
+    </AppShell>
+  );
+}

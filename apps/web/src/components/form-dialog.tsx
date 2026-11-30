@@ -1,0 +1,86 @@
+"use client";
+
+import { Plus } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import type { ActionState } from "@/lib/actions";
+import { ActionForm, SubmitButton } from "./action-form";
+import { buttonClass, type ButtonVariant } from "./ui/button";
+import { Dialog, Sheet } from "./ui/overlay";
+
+/** A button that opens a dialog containing a server-action form; closes on success. */
+export function FormDialog({
+  trigger,
+  triggerVariant = "primary",
+  title,
+  description,
+  action,
+  submitLabel,
+  successMessage,
+  children,
+  keepOpenOnSuccess,
+  wide,
+}: {
+  trigger: ReactNode;
+  triggerVariant?: ButtonVariant;
+  title: string;
+  description?: string;
+  action: (state: ActionState, form: FormData) => Promise<ActionState>;
+  submitLabel: string;
+  successMessage?: string;
+  children: ReactNode;
+  /** For forms whose result must stay visible (e.g. an invite link). */
+  keepOpenOnSuccess?: boolean;
+  wide?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      title={title}
+      description={description}
+      wide={wide}
+      trigger={
+        <button type="button" className={buttonClass(triggerVariant)}>
+          {triggerVariant === "primary" ? <Plus /> : null}
+          {trigger}
+        </button>
+      }
+    >
+      <ActionForm
+        action={action}
+        className="space-y-4"
+        successMessage={successMessage}
+        resetOnSuccess={keepOpenOnSuccess}
+        onSuccess={keepOpenOnSuccess ? undefined : () => setOpen(false)}
+      >
+        {children}
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className={buttonClass("secondary")} onClick={() => setOpen(false)}>
+            {keepOpenOnSuccess ? "Done" : "Cancel"}
+          </button>
+          <SubmitButton>{submitLabel}</SubmitButton>
+        </div>
+      </ActionForm>
+    </Dialog>
+  );
+}
+
+/** Same as FormDialog but as a right-hand side panel, with a custom trigger element. */
+export function FormSheet({
+  trigger,
+  title,
+  description,
+  children,
+}: {
+  trigger: ReactNode;
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Sheet trigger={trigger} title={title} description={description}>
+      {children}
+    </Sheet>
+  );
+}

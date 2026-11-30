@@ -27,11 +27,12 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Super admin: see every agency, create agencies with an owner invite
 - [x] Invitation links for the agency team and client teams; roles and module access; remove people
 - [x] Agency settings: name, brand colour (readability-checked) and logo, shown across the agency and its client accounts
+- [x] Modern design system and app shell (sidebar, workspace switcher, dialogs, side panels, toasts, dark mode, mobile menu)
+- [x] Pipeline editor: multiple pipelines; add, rename, reorder (drag or keyboard) and delete stages; drag-and-drop deals; deal side panel; won/lost/abandoned views
 
 ### Next
 - [ ] Custom app domain per agency (app.youragency.com) with its own login page
 - [ ] Contact import/export (CSV), custom fields, bulk tagging
-- [ ] Pipeline editor (multiple pipelines, add/rename/reorder stages), drag-and-drop board
 - [ ] Move over from the current ASR app: Meta Ads dashboards, client onboarding, project
       management (needs access to that app's repository)
 - [ ] Sentry error tracking

@@ -1,6 +1,7 @@
-import { canManage, resolveBranding, visibleModules } from "@asr/core";
-import Link from "next/link";
-import type { CSSProperties, ReactNode } from "react";
+import { canManage, visibleModules } from "@asr/core";
+import type { ReactNode } from "react";
+import { AppShell } from "@/components/shell/app-shell";
+import type { NavIcon, NavSection } from "@/components/shell/icons";
 import { requireSubAccount } from "@/lib/session";
 
 const LEVEL_LABEL = {
@@ -11,7 +12,7 @@ const LEVEL_LABEL = {
   user: "Team member",
 };
 
-/** White-label shell for one client sub-account: agency colour, and a menu built from permissions. */
+/** White-label shell for one client account: agency colour/logo, menu built from permissions. */
 export default async function SubAccountLayout({
   children,
   params,
@@ -21,44 +22,29 @@ export default async function SubAccountLayout({
 }) {
   const { subAccountId } = await params;
   const ctx = await requireSubAccount(subAccountId);
-  const modules = visibleModules(ctx.level, ctx.modules);
-  const brand = resolveBranding(ctx.agency.branding);
-  const style = brand.primaryColor ? ({ "--brand": brand.primaryColor } as CSSProperties) : undefined;
+  const base = `/s/${subAccountId}`;
+  const sections: NavSection[] = [
+    {
+      label: "CRM",
+      items: visibleModules(ctx.level, ctx.modules).map((m) => ({
+        href: `${base}/${m.key}`,
+        label: m.label,
+        icon: (m.key === "contacts" ? "contacts" : "opportunities") as NavIcon,
+      })),
+    },
+  ];
+  if (canManage(ctx.level)) {
+    sections.push({ label: "Manage", items: [{ href: `${base}/team`, label: "Team", icon: "team" }] });
+  }
 
   return (
-    <div style={style} className="min-h-screen md:flex">
-      <aside className="border-b border-line bg-surface md:w-60 md:shrink-0 md:border-r md:border-b-0">
-        <div className="px-4 py-4">
-          {brand.logoUrl ? (
-            <img src={brand.logoUrl} alt={ctx.agency.name} className="mb-3 h-8 max-w-[160px] object-contain" />
-          ) : null}
-          <Link href="/" className="text-xs text-muted hover:text-ink">
-            ← {ctx.agency.name}
-          </Link>
-          <p className="mt-1 font-semibold">{ctx.subAccount.name}</p>
-          <p className="text-xs text-muted">{LEVEL_LABEL[ctx.level]}</p>
-        </div>
-        <nav className="flex gap-1 overflow-x-auto px-2 pb-3 md:flex-col md:pb-4">
-          {modules.map((m) => (
-            <Link
-              key={m.key}
-              href={`/s/${subAccountId}/${m.key}`}
-              className="whitespace-nowrap rounded-md px-3 py-2 text-sm hover:bg-canvas"
-            >
-              {m.label}
-            </Link>
-          ))}
-          {canManage(ctx.level) ? (
-            <Link
-              href={`/s/${subAccountId}/team`}
-              className="whitespace-nowrap rounded-md px-3 py-2 text-sm text-muted hover:bg-canvas md:mt-4 md:border-t md:border-line md:pt-4"
-            >
-              Team
-            </Link>
-          ) : null}
-        </nav>
-      </aside>
-      <main className="min-w-0 flex-1 px-4 py-6 md:px-8">{children}</main>
-    </div>
+    <AppShell
+      sections={sections}
+      current={{ name: ctx.subAccount.name, subtitle: `${ctx.agency.name} · ${LEVEL_LABEL[ctx.level]}` }}
+      currentHref={base}
+      branding={ctx.agency.branding}
+    >
+      {children}
+    </AppShell>
   );
 }

@@ -1,6 +1,8 @@
 import { MODULES } from "@asr/core";
+import { Clock } from "lucide-react";
 import { renewInvitationAction, revokeInvitationAction } from "@/app/team-actions";
 import { ActionForm, SubmitButton } from "./action-form";
+import { Badge, Checkbox, formatDate } from "./ui";
 
 type PendingInvite = {
   id: string;
@@ -22,59 +24,65 @@ export function moduleLabels(keys: string[]) {
   return MODULES.filter((m) => keys.includes(m.key)).map((m) => m.label);
 }
 
+export function RoleBadge({ role }: { role: string }) {
+  return <Badge tone={role === "owner" || role === "admin" ? "brand" : "neutral"}>{roleLabel(role)}</Badge>;
+}
+
 export function PendingInvites({ invites, path, canManage }: { invites: PendingInvite[]; path: string; canManage: boolean }) {
   if (invites.length === 0) return null;
   return (
-    <div className="mt-6">
-      <h3 className="mb-2 text-sm font-medium text-muted">Pending invitations</h3>
-      <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+    <section className="mt-8">
+      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink">
+        Pending invitations <Badge>{invites.length}</Badge>
+      </h2>
+      <ul className="divide-y divide-line rounded-xl border border-line bg-surface shadow-xs">
         {invites.map((i) => (
-          <li key={i.id} className="p-3 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="font-medium">{i.email}</span>
-                <span className="text-muted"> · {roleLabel(i.agencyRole ?? i.subAccountRole ?? "")}</span>
-                {i.subAccountRole === "user" && i.modules.length > 0 ? (
-                  <span className="text-muted"> · {moduleLabels(i.modules).join(", ")}</span>
-                ) : null}
-                <div className={`text-xs ${i.expired ? "text-red-600" : "text-muted"}`}>
-                  {i.expired
-                    ? "Link expired"
-                    : `Link expires ${i.expiresAt.toLocaleDateString("en-IN", { dateStyle: "medium" })}`}
+          <li key={i.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed border-line-strong text-subtle">
+                <Clock className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-ink">{i.email}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                  <RoleBadge role={i.agencyRole ?? i.subAccountRole ?? ""} />
+                  {i.subAccountRole === "user" && i.modules.length > 0 ? <span>{moduleLabels(i.modules).join(", ")}</span> : null}
+                  {i.expired ? <Badge tone="danger">Link expired</Badge> : <span>· expires {formatDate(i.expiresAt)}</span>}
                 </div>
               </div>
-              {canManage ? (
-                <div className="flex gap-2">
-                  <ActionForm action={renewInvitationAction.bind(null, i.id, path)}>
-                    <SubmitButton variant="secondary" small>New link</SubmitButton>
-                  </ActionForm>
-                  <ActionForm action={revokeInvitationAction.bind(null, i.id, path)}>
-                    <SubmitButton variant="danger" small>Cancel</SubmitButton>
-                  </ActionForm>
-                </div>
-              ) : null}
             </div>
+            {canManage ? (
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-start">
+                <ActionForm action={renewInvitationAction.bind(null, i.id, path)} className="sm:max-w-sm">
+                  <SubmitButton variant="secondary" size="sm">
+                    New link
+                  </SubmitButton>
+                </ActionForm>
+                <ActionForm action={revokeInvitationAction.bind(null, i.id, path)} successMessage="Invitation cancelled.">
+                  <SubmitButton variant="ghost" size="sm" className="text-danger hover:text-danger">
+                    Cancel invite
+                  </SubmitButton>
+                </ActionForm>
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   );
 }
 
 /** Checkboxes for the modules a sub-account team member may open (built modules only). */
 export function ModuleCheckboxes({ selected = [] }: { selected?: string[] }) {
   return (
-    <fieldset className="text-sm">
-      <legend className="mb-1 font-medium">Can open (for team members)</legend>
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
+    <fieldset>
+      <legend className="mb-1.5 text-sm font-medium text-ink">Can open</legend>
+      <div className="flex flex-wrap gap-x-5 gap-y-2 rounded-lg border border-line bg-surface-muted/50 px-3 py-2.5">
         {MODULES.filter((m) => m.available).map((m) => (
-          <label key={m.key} className="inline-flex items-center gap-1.5">
-            <input type="checkbox" name="modules" value={m.key} defaultChecked={selected.includes(m.key)} />
-            {m.label}
-          </label>
+          <Checkbox key={m.key} name="modules" value={m.key} defaultChecked={selected.includes(m.key)} label={m.label} />
         ))}
       </div>
-      <p className="mt-1 text-xs text-muted">Admins can open everything. More modules appear here as they are built.</p>
+      <p className="mt-1.5 text-xs text-muted">Only applies to team members; admins can open everything.</p>
     </fieldset>
   );
 }
