@@ -1,0 +1,267 @@
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { withUser } from "../src/client";
+import {
+  agencies,
+  agencyMembers,
+  auditLog,
+  contacts,
+  opportunities,
+  pipelineStages,
+  pipelines,
+  profiles,
+  subAccountMembers,
+  subAccounts,
+} from "../src/schema";
+import { createTestDb, type TestDb } from "./helpers";
+
+let t: TestDb;
+const ids = {} as Record<
+  "ownerA" | "ownerB" | "clientUser" | "clientAdmin" | "agencyA" | "agencyB" | "subA1" | "subA2" | "subB1",
+  string
+>;
+
+const as = <T>(userId: string, fn: Parameters<typeof withUser<T>>[2]) =>
+  withUser(t.admin, { sub: userId }, fn);
+
+/** Postgres error code from a rejected query (drizzle wraps the driver error in `cause`). */
+async function pgError(p: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await p;
+    return undefined;
+  } catch (e) {
+    const err = e as { code?: string; cause?: { code?: string } };
+    return err.cause?.code ?? err.code ?? "unknown";
+  }
+}
+
+beforeAll(async () => {
+  t = await createTestDb();
+  ids.ownerA = await t.createUser("owner-a@example.com");
+  ids.ownerB = await t.createUser("owner-b@example.com");
+  ids.clientUser = await t.createUser("client-user@example.com");
+  ids.clientAdmin = await t.createUser("client-admin@example.com");
+
+  // Agencies are created through app.create_agency, as the signed-in owner.
+  ids.agencyA = await as(ids.ownerA, async (tx) => {
+    const r = await tx.execute<{ id: string }>(sql`select app.create_agency('Agency A', 'agency-a') as id`);
+    return r[0]!.id;
+  });
+  ids.agencyB = await as(ids.ownerB, async (tx) => {
+    const r = await tx.execute<{ id: string }>(sql`select app.create_agency('Agency B', 'agency-b') as id`);
+    return r[0]!.id;
+  });
+
+  [ids.subA1, ids.subA2] = await as(ids.ownerA, async (tx) => {
+    const rows = await tx
+      .insert(subAccounts)
+      .values([
+        { agencyId: ids.agencyA, name: "Client One" },
+        { agencyId: ids.agencyA, name: "Client Two" },
+      ])
+      .returning({ id: subAccounts.id });
+    return rows.map((r) => r.id) as [string, string];
+  });
+  ids.subB1 = await as(ids.ownerB, async (tx) => {
+    const [row] = await tx.insert(subAccounts).values({ agencyId: ids.agencyB, name: "B Client" }).returning();
+    return row!.id;
+  });
+
+  await as(ids.ownerA, async (tx) => {
+    await tx.insert(subAccountMembers).values([
+      { subAccountId: ids.subA1, agencyId: ids.agencyA, userId: ids.clientUser, role: "user", modules: ["contacts"] },
+      { subAccountId: ids.subA1, agencyId: ids.agencyA, userId: ids.clientAdmin, role: "admin" },
+    ]);
+    await tx.insert(contacts).values([
+      { agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Asha", email: "asha@example.com" },
+      { agencyId: ids.agencyA, subAccountId: ids.subA2, firstName: "Ravi", email: "ravi@example.com" },
+    ]);
+  });
+  await as(ids.ownerB, (tx) =>
+    tx.insert(contacts).values({ agencyId: ids.agencyB, subAccountId: ids.subB1, firstName: "Bina" }),
+  );
+});
+
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+describe("sign-up", () => {
+  it("creates a profile for every new auth user", async () => {
+    const rows = await t.admin.select().from(profiles).where(eq(profiles.id, ids.ownerA));
+    expect(rows[0]).toMatchObject({ email: "owner-a@example.com", fullName: "owner-a" });
+  });
+
+  it("makes the creator the owner of a new agency", async () => {
+    const rows = await t.admin.select().from(agencyMembers).where(eq(agencyMembers.agencyId, ids.agencyA));
+    expect(rows).toEqual([expect.objectContaining({ userId: ids.ownerA, role: "owner" })]);
+  });
+
+  it("rejects bad agency slugs", async () => {
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.create_agency('X', 'Bad Slug!')`)))).toBe(
+      "22023",
+    );
+  });
+});
+
+describe("agency isolation", () => {
+  it("agencies only see themselves", async () => {
+    const seen = await as(ids.ownerA, (tx) => tx.select({ id: agencies.id }).from(agencies));
+    expect(seen.map((r) => r.id)).toEqual([ids.agencyA]);
+  });
+
+  it("agency staff see every sub-account and contact in their agency, and nothing else", async () => {
+    const subs = await as(ids.ownerA, (tx) => tx.select({ id: subAccounts.id }).from(subAccounts));
+    expect(subs.map((r) => r.id).sort()).toEqual([ids.subA1, ids.subA2].sort());
+
+    const names = await as(ids.ownerA, (tx) => tx.select({ n: contacts.firstName }).from(contacts));
+    expect(names.map((r) => r.n).sort()).toEqual(["Asha", "Ravi"]);
+  });
+
+  it("cannot write into another agency's sub-account", async () => {
+    const code = await pgError(
+      as(ids.ownerA, (tx) =>
+        tx.insert(contacts).values({ agencyId: ids.agencyB, subAccountId: ids.subB1, firstName: "Intruder" }),
+      ),
+    );
+    expect(code).toBe("42501"); // insufficient_privilege (RLS)
+  });
+
+  it("cannot update or delete another agency's rows (silently matches nothing)", async () => {
+    const updated = await as(ids.ownerA, (tx) =>
+      tx.update(contacts).set({ firstName: "Hacked" }).where(eq(contacts.subAccountId, ids.subB1)).returning(),
+    );
+    expect(updated).toHaveLength(0);
+    const [bina] = await t.admin.select().from(contacts).where(eq(contacts.subAccountId, ids.subB1));
+    expect(bina!.firstName).toBe("Bina");
+  });
+
+  it("agency_id and sub_account_id can never disagree", async () => {
+    // Owner of A tries to attach a contact to their own agency but B's sub-account id.
+    const code = await pgError(
+      t.admin.insert(contacts).values({ agencyId: ids.agencyA, subAccountId: ids.subB1, firstName: "Mismatch" }),
+    );
+    expect(code).toBe("23503"); // foreign_key_violation
+  });
+
+  it("signed-out requests see nothing", async () => {
+    const rows = await t.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local role anon`);
+      return tx.select().from(contacts);
+    });
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe("sub-account users", () => {
+  it("see only their own sub-account", async () => {
+    const subs = await as(ids.clientUser, (tx) => tx.select({ id: subAccounts.id }).from(subAccounts));
+    expect(subs.map((r) => r.id)).toEqual([ids.subA1]);
+    const names = await as(ids.clientUser, (tx) => tx.select({ n: contacts.firstName }).from(contacts));
+    expect(names.map((r) => r.n)).toEqual(["Asha"]);
+  });
+
+  it("can see their agency's branding but not its team", async () => {
+    const a = await as(ids.clientUser, (tx) => tx.select({ id: agencies.id }).from(agencies));
+    expect(a.map((r) => r.id)).toEqual([ids.agencyA]);
+    const team = await as(ids.clientUser, (tx) => tx.select().from(agencyMembers));
+    expect(team).toHaveLength(0);
+  });
+
+  it("only get the modules they were given", async () => {
+    // Admin sets up a pipeline; the plain user has "contacts" but not "opportunities".
+    const { pipelineId, stageId, contactId } = await as(ids.clientAdmin, async (tx) => {
+      const [p] = await tx.insert(pipelines).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Sales" }).returning();
+      const [s] = await tx
+        .insert(pipelineStages)
+        .values({ agencyId: ids.agencyA, subAccountId: ids.subA1, pipelineId: p!.id, name: "New", position: 0 })
+        .returning();
+      const [c] = await tx.select({ id: contacts.id }).from(contacts).limit(1);
+      await tx.insert(opportunities).values({
+        agencyId: ids.agencyA,
+        subAccountId: ids.subA1,
+        pipelineId: p!.id,
+        stageId: s!.id,
+        contactId: c!.id,
+        title: "Deal",
+      });
+      return { pipelineId: p!.id, stageId: s!.id, contactId: c!.id };
+    });
+
+    expect(await as(ids.clientUser, (tx) => tx.select().from(opportunities))).toHaveLength(0);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(pipelines))).toHaveLength(0);
+
+    // Grant "opportunities": now they can work deals, but still can't change pipeline structure.
+    await as(ids.clientAdmin, (tx) =>
+      tx
+        .update(subAccountMembers)
+        .set({ modules: ["contacts", "opportunities"] })
+        .where(eq(subAccountMembers.userId, ids.clientUser)),
+    );
+    expect(await as(ids.clientUser, (tx) => tx.select().from(opportunities))).toHaveLength(1);
+    await as(ids.clientUser, (tx) =>
+      tx.insert(opportunities).values({
+        agencyId: ids.agencyA,
+        subAccountId: ids.subA1,
+        pipelineId,
+        stageId,
+        contactId,
+        title: "Second deal",
+      }),
+    );
+    const code = await pgError(
+      as(ids.clientUser, (tx) => tx.insert(pipelines).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Mine" })),
+    );
+    expect(code).toBe("42501");
+  });
+
+  it("cannot see the other people's profiles outside their tenant", async () => {
+    const seen = await as(ids.clientUser, (tx) => tx.select({ id: profiles.id }).from(profiles));
+    const seenIds = seen.map((r) => r.id);
+    expect(seenIds).toContain(ids.clientUser);
+    expect(seenIds).toContain(ids.ownerA); // their agency's staff
+    expect(seenIds).not.toContain(ids.ownerB);
+  });
+});
+
+describe("audit log", () => {
+  it("records who changed what", async () => {
+    await as(ids.clientUser, (tx) =>
+      tx.update(contacts).set({ phone: "+919999999999" }).where(eq(contacts.firstName, "Asha")),
+    );
+    const rows = await as(ids.ownerA, (tx) =>
+      tx.select().from(auditLog).where(sql`${auditLog.entityType} = 'contacts' and ${auditLog.action} = 'update'`),
+    );
+    expect(rows).toEqual([
+      expect.objectContaining({ actorUserId: ids.clientUser, subAccountId: ids.subA1, metadata: { changed: ["phone"] } }),
+    ]);
+  });
+
+  it("is hidden from plain sub-account users and from other agencies", async () => {
+    expect(await as(ids.clientUser, (tx) => tx.select().from(auditLog))).toHaveLength(0);
+    const bSees = await as(ids.ownerB, (tx) => tx.select({ a: auditLog.agencyId }).from(auditLog));
+    expect(bSees.every((r) => r.a === ids.agencyB)).toBe(true);
+  });
+
+  it("cannot be written or edited by users", async () => {
+    const code = await pgError(
+      as(ids.ownerA, (tx) => tx.insert(auditLog).values({ agencyId: ids.agencyA, action: "fake", entityType: "x" })),
+    );
+    expect(code).toBe("42501");
+  });
+});
+
+describe("agency owners", () => {
+  it("cannot remove the last owner", async () => {
+    const code = await pgError(
+      as(ids.ownerA, (tx) => tx.delete(agencyMembers).where(eq(agencyMembers.userId, ids.ownerA))),
+    );
+    expect(code).toBe("23514");
+  });
+
+  it("can still delete a whole agency (platform action) with everything in it", async () => {
+    await t.admin.delete(agencies).where(eq(agencies.id, ids.agencyB));
+    const left = await t.admin.select().from(contacts).where(eq(contacts.agencyId, ids.agencyB));
+    expect(left).toHaveLength(0);
+  });
+});

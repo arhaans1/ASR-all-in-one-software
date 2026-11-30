@@ -1,0 +1,37 @@
+# Roadmap
+
+Five phases; each ends with a real client using it end to end before the next starts.
+
+1. **Foundation and CRM** — done when ASR's own clients use it instead of the current app.
+2. **Funnels (AI page builder), calendars and payments** — done when a client funnel is
+   published and takes bookings and payments end to end.
+3. **Conversations and automations** — done when a new lead gets the full follow-up sequence
+   with no manual steps.
+4. **Courses and community** — done when a CAM client's course and community run fully on
+   the platform.
+5. **Webinars and extras** — done when a webinar funnel runs from ad to live room to sale.
+
+## Phase 1 checklist
+
+### Done
+- [x] Monorepo (Turborepo + pnpm), shared TypeScript config, CI
+- [x] Tenancy model: agencies → sub-accounts → users, roles, per-module permissions
+- [x] Row-level security on every table, with automated isolation tests
+- [x] Audit log written by database triggers
+- [x] Sign-in / sign-up with Supabase Auth, session refresh, sign-out
+- [x] Agency onboarding, workspace chooser, sub-account creation (with a starter pipeline)
+- [x] Menus built from permissions; hidden modules return 404
+- [x] Contacts: create, edit, delete, tags, search, duplicate-email check, notes timeline
+- [x] Opportunities: pipeline board, add deals, move between stages, mark won/lost
+
+### Next
+- [ ] Create the Supabase project and Vercel project; run migrations; first deploy
+- [ ] Invite agency staff and client users by email; manage roles and module access
+- [ ] Agency settings: logo, colours, custom app domain (white-label)
+- [ ] Two-factor sign-in (Supabase MFA)
+- [ ] Contact import/export (CSV), custom fields, bulk tagging
+- [ ] Pipeline editor (multiple pipelines, add/rename/reorder stages), drag-and-drop board
+- [ ] Billing: Razorpay subscriptions for agencies, usage meters
+- [ ] Move over from the current ASR app: Meta Ads dashboards, client onboarding, project
+      management (needs access to that app's repository)
+- [ ] Sentry error tracking

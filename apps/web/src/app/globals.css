@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+/* Design tokens. --brand is overridden per agency (white-label) on the sub-account shell. */
+:root {
+  --brand: #2563eb;
+  --ink: #0f172a;
+  --muted: #64748b;
+  --line: #e2e8f0;
+  --surface: #ffffff;
+  --canvas: #f8fafc;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e2e8f0;
+    --muted: #94a3b8;
+    --line: #1e293b;
+    --surface: #0f172a;
+    --canvas: #020617;
+  }
+}
+
+@theme inline {
+  --color-brand: var(--brand);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-surface: var(--surface);
+  --color-canvas: var(--canvas);
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+}

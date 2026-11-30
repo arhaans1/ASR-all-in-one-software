@@ -1,0 +1,29 @@
+# Working in this repository
+
+Read `docs/ARCHITECTURE.md` before larger changes. Keep costs low: prefer free tiers and
+designs where usage (AI, sending) is billed to the client.
+
+## Rules that protect tenant data
+- All user-facing database access goes through `asUser(fn)` (web) / `withUser(db, claims, fn)`
+  (`@asr/db`). Row-level security must apply. Never query with a superuser/service connection
+  in a request path.
+- Every tenant-owned table has `agency_id` and `sub_account_id`, a composite foreign key to
+  `sub_accounts(id, agency_id)`, RLS enabled with policies, an `audit` trigger, an
+  `set_updated_at` trigger if it has `updated_at`, and tests in `packages/db/test/rls.test.ts`.
+- Module permissions use the keys in `packages/core/src/modules.ts`; the same strings appear in
+  the RLS policies (`app.has_module(sub_account_id, '<key>')`).
+- Claims passed to `withUser` must come from a verified Supabase token (`auth.getClaims()`).
+
+## Conventions
+- pnpm workspaces; internal packages ship TypeScript source (no build step).
+- Business logic goes in `packages/core` (takes a `UserTx`), not in pages or actions.
+- Server actions use `runAction` and the `ActionForm` component for inline errors.
+- Schema changes: edit `packages/db/src/schema`, run `pnpm db:generate`; policies, functions
+  and triggers go in custom SQL migrations.
+- `pnpm-workspace.yaml` blocks package versions published in the last 7 days.
+
+## Checks before committing
+```bash
+bash scripts/test-db.sh start && export TEST_DATABASE_URL=postgres://postgres@localhost:54329/postgres
+pnpm typecheck && pnpm test
+```
