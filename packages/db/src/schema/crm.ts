@@ -70,6 +70,36 @@ export const contacts = pgTable(
   ],
 );
 
+export const customFieldType = pgEnum("custom_field_type", ["text", "number", "date", "select", "checkbox", "url"]);
+
+/**
+ * Extra contact fields defined per sub-account. Values live in contacts.custom_fields under
+ * the definition's `key`, validated in packages/core against these definitions.
+ */
+export const customFieldDefinitions = pgTable(
+  "custom_field_definitions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    key: text("key").notNull(),
+    label: text("label").notNull(),
+    type: customFieldType("type").notNull().default("text"),
+    /** Choices for "select" fields. */
+    options: text("options").array().notNull().default(sql`'{}'::text[]`),
+    position: integer("position").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "custom_field_definitions_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("custom_field_definitions_key_unique").on(t.subAccountId, t.key),
+    index("custom_field_definitions_sub_account_idx").on(t.subAccountId, t.position),
+  ],
+);
+
 export const contactNotes = pgTable(
   "contact_notes",
   {

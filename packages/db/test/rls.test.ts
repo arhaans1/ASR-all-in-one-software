@@ -265,3 +265,23 @@ describe("agency owners", () => {
     expect(left).toHaveLength(0);
   });
 });
+
+describe("custom field definitions", () => {
+  it("module users can read them, only managers can change them, other agencies see nothing", async () => {
+    const { customFieldDefinitions } = await import("../src/schema");
+    await as(ids.ownerA, (tx) =>
+      tx.insert(customFieldDefinitions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "budget", label: "Budget", type: "number" }),
+    );
+    expect(await as(ids.clientUser, (tx) => tx.select().from(customFieldDefinitions))).toHaveLength(1);
+    const code = await pgError(
+      as(ids.clientUser, (tx) =>
+        tx.insert(customFieldDefinitions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "x", label: "X" }),
+      ),
+    );
+    expect(code).toBe("42501");
+    await as(ids.clientAdmin, (tx) =>
+      tx.insert(customFieldDefinitions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "city", label: "City" }),
+    );
+    expect(await as(ids.ownerB, (tx) => tx.select().from(customFieldDefinitions))).toHaveLength(0);
+  });
+});

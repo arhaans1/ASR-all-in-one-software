@@ -28,18 +28,23 @@ const PendingContext = createContext(false);
  * an `action` completes, which would wipe what the user typed when the server returns an error.
  */
 export function ActionForm({ action, children, className, resetOnSuccess, successMessage, onSuccess }: Props) {
-  const [state, formAction, pending] = useActionState(action, undefined);
+  // Toast as soon as the server answers, not after the page redraws: the form may not exist then
+  // (e.g. "add the first field" replaces the empty state that contained this form).
+  const [state, formAction, pending] = useActionState(async (prev: ActionState, data: FormData) => {
+    const result = await action(prev, data);
+    const message = result?.message ?? successMessage;
+    if (result?.ok && message && !result.link) toast.success(message);
+    return result;
+  }, undefined);
   const ref = useRef<HTMLFormElement>(null);
   const lastHandled = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     if (!state?.ok || state.at === lastHandled.current) return;
     lastHandled.current = state.at;
-    const message = state.message ?? successMessage;
-    if (message && !state.link) toast.success(message);
     if (resetOnSuccess) ref.current?.reset();
     onSuccess?.();
-  }, [state, resetOnSuccess, successMessage, onSuccess]);
+  }, [state, resetOnSuccess, onSuccess]);
 
   return (
     <form

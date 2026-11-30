@@ -1,4 +1,4 @@
-import { canManage, contactDisplayName, getContact, listContactOpportunities, listNotes, visibleModules } from "@asr/core";
+import { canManage, contactDisplayName, getContact, listContactOpportunities, listCustomFields, listNotes, visibleModules } from "@asr/core";
 import { ArrowLeft, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -21,10 +21,11 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     if (!contact) return null;
     const notes = await listNotes(tx, subAccountId, contactId);
     const deals = canSeeDeals ? await listContactOpportunities(tx, subAccountId, contactId) : [];
-    return { contact, notes, deals };
+    const fields = await listCustomFields(tx, subAccountId);
+    return { contact, notes, deals, fields };
   });
   if (!data) notFound();
-  const { contact: c, notes, deals } = data;
+  const { contact: c, notes, deals, fields } = data;
   const name = contactDisplayName(c);
 
   return (
@@ -78,7 +79,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
           <CardHeader title="Details" description={`Added ${formatDate(c.createdAt)}${c.source ? ` · from ${c.source}` : ""}`} />
           <CardBody>
             <ActionForm action={updateContactAction.bind(null, subAccountId, contactId)} className="space-y-4" successMessage="Contact saved.">
-              <ContactFields values={c} />
+              <ContactFields values={c} customFields={fields} />
               <div className="flex justify-end border-t border-line pt-4">
                 <SubmitButton>Save changes</SubmitButton>
               </div>
