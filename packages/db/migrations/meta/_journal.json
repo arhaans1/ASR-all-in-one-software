@@ -274,6 +274,20 @@
       "when": 1796077667045,
       "tag": "0038_community_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796078756127,
+      "tag": "0039_automation_goals",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796078757015,
+      "tag": "0040_automation_goals_fns",
+      "breakpoints": true
     }
   ]
 }

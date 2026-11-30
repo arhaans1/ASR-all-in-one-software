@@ -119,3 +119,47 @@ describe("automations", () => {
     expect((await as(owner, (tx) => getWorkflow(tx, subAccountId, wfId)))!.steps).toHaveLength(2);
   });
 });
+
+describe("automation goals", () => {
+  it("ends a run when the contact books (exit goal) and stops at a 'Stop if' step", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const { createCalendar, getCalendar, updateCalendar, getPublicCalendar, availableSlots, bookAppointment, createContact } = await import("../src");
+    const calId = await as(owner, (tx) => createCalendar(tx, scope, "Consult"));
+    const cal = (await as(owner, (tx) => getCalendar(tx, subAccountId, calId)))!;
+    const allDay = { start: "00:00", end: "23:30" };
+    await as(owner, (tx) => updateCalendar(tx, subAccountId, calId, { ...cal, minNoticeMinutes: 0, weeklyHours: { mon: [allDay], tue: [allDay], wed: [allDay], thu: [allDay], fri: [allDay], sat: [allDay], sun: [allDay] } }));
+
+    const wf = await as(owner, (tx) => createWorkflow(tx, scope, "Nurture until booked"));
+    await as(owner, (tx) =>
+      saveWorkflow(tx, subAccountId, wf, {
+        name: "Nurture until booked",
+        trigger: { type: "tag_added", tag: "nurture" },
+        steps: [{ id: "a", type: "wait", amount: 1, unit: "days" }, { id: "b", type: "send_email", subject: "Still there?", body: "Book a call" }],
+        exitOn: [{ type: "appointment_booked" }],
+      }),
+    );
+    await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, wf, "active"));
+    const c = await as(owner, (tx) => createContact(tx, scope, { firstName: "Goal", email: "goal@example.com", tags: ["nurture"] }));
+    await runDueWorkflows(run, { transport, fetch: fetchFake });
+    expect((await as(owner, (tx) => workflowProgress(tx, wf))).totals).toEqual({ active: 1 });
+    const pub = (await withAnon(t.admin, (tx) => getPublicCalendar(tx, calId)))!;
+    const slot = [...availableSlots(pub, []).values()].flat()[2]!;
+    await withAnon(t.admin, (tx) => bookAppointment(tx, calId, { startsAt: slot.toISOString(), name: "Goal", email: "goal@example.com", phone: "", notes: "" }));
+    const p = await as(owner, (tx) => workflowProgress(tx, wf));
+    expect(p.totals).toEqual({ completed: 1 });
+    expect(p.recent[0]).toMatchObject({ kind: "goal", detail: "Goal reached: booked an appointment" });
+
+    const wf2 = await as(owner, (tx) => createWorkflow(tx, scope, "Check tag"));
+    await expect(as(owner, (tx) => saveWorkflow(tx, subAccountId, wf2, { name: "Check tag", trigger: { type: "tag_added", tag: "check" }, steps: [{ id: "a", type: "stop_if", condition: "has_tag", tag: "" }] }))).rejects.toThrow("Choose the tag");
+    await as(owner, (tx) => saveWorkflow(tx, subAccountId, wf2, { name: "Check tag", trigger: { type: "tag_added", tag: "check" }, steps: [{ id: "a", type: "stop_if", condition: "has_tag", tag: "vip" }, { id: "b", type: "add_tag", tag: "not-vip" }] }));
+    await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, wf2, "active"));
+    const vip = await as(owner, (tx) => createContact(tx, scope, { firstName: "V", email: "v@example.com", tags: ["check", "VIP"] }));
+    const reg = await as(owner, (tx) => createContact(tx, scope, { firstName: "R", email: "r@example.com", tags: ["check"] }));
+    await runDueWorkflows(run, { transport, fetch: fetchFake });
+    const { listContacts } = await import("../src");
+    const tagsOf = async (email: string) => (await as(owner, (tx) => listContacts(tx, subAccountId, { q: email }))).rows[0]!.tags;
+    expect(await tagsOf("v@example.com")).not.toContain("not-vip");
+    expect(await tagsOf("r@example.com")).toContain("not-vip");
+    void c; void vip; void reg;
+  });
+});

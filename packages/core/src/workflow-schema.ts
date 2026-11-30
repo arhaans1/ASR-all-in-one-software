@@ -20,6 +20,28 @@ export const triggerSchema = z.discriminatedUnion("type", [
 ]);
 export type WorkflowTrigger = z.infer<typeof triggerSchema>;
 
+export const EXIT_GOALS = {
+  appointment_booked: "They book an appointment",
+  order_paid: "They pay",
+  replied: "They reply (WhatsApp)",
+  tag_added: "They get a tag",
+} as const;
+export const exitGoalSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("appointment_booked") }),
+  z.object({ type: z.literal("order_paid") }),
+  z.object({ type: z.literal("replied") }),
+  z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
+]);
+export type ExitGoal = z.infer<typeof exitGoalSchema>;
+
+export const STOP_CONDITIONS = {
+  booked: "they've booked an appointment",
+  paid: "they've paid",
+  replied: "they've replied",
+  has_tag: "they have the tag",
+  missing_tag: "they don't have the tag",
+} as const;
+
 export const STEP_TYPES = {
   wait: "Wait",
   send_email: "Send email",
@@ -30,6 +52,7 @@ export const STEP_TYPES = {
   create_opportunity: "Create deal",
   grant_course: "Give course access",
   grant_community: "Give community access",
+  stop_if: "Stop if…",
 } as const;
 export type StepType = keyof typeof STEP_TYPES;
 
@@ -57,6 +80,7 @@ export const stepSchema = z.discriminatedUnion("type", [
   }),
   z.object({ id, type: z.literal("grant_course"), courseId: z.string().min(1, "Choose a course") }),
   z.object({ id, type: z.literal("grant_community"), communityId: z.string().min(1, "Choose a community") }),
+  z.object({ id, type: z.literal("stop_if"), condition: z.enum(["booked", "paid", "replied", "has_tag", "missing_tag"]), tag: z.string().trim().max(50) }),
 ]);
 export type WorkflowStep = z.infer<typeof stepSchema>;
 
@@ -79,6 +103,8 @@ export function newStep(type: StepType, stepId: string): WorkflowStep {
       return { id: stepId, type, courseId: "" };
     case "grant_community":
       return { id: stepId, type, communityId: "" };
+    case "stop_if":
+      return { id: stepId, type, condition: "booked", tag: "" };
   }
 }
 
@@ -106,5 +132,7 @@ export function describeStep(s: WorkflowStep): string {
       return "Give course access";
     case "grant_community":
       return "Give community access";
+    case "stop_if":
+      return `Stop if ${STOP_CONDITIONS[s.condition]}${s.condition.endsWith("tag") ? ` “${s.tag}”` : ""}`;
   }
 }

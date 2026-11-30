@@ -1,6 +1,6 @@
 "use client";
 
-import { describeStep, newStep, STEP_TYPES, TRIGGER_TYPES, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
+import { describeStep, EXIT_GOALS, newStep, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, type ExitGoal, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -19,12 +19,13 @@ type Progress = {
 };
 const newId = () => Math.random().toString(16).slice(2, 10);
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-const KIND_TONE: Record<string, "success" | "warning" | "danger" | "neutral" | "brand"> = { completed: "success", failed: "danger", send_failed: "warning", skipped: "warning", waiting: "brand", cancelled: "neutral" };
+const KIND_TONE: Record<string, "success" | "warning" | "danger" | "neutral" | "brand"> = { goal: "success", stopped: "neutral", completed: "success", failed: "danger", send_failed: "warning", skipped: "warning", waiting: "brand", cancelled: "neutral" };
 
-export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options }: { subAccountId: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[] }; canEdit: boolean; progress: Progress; options: Options }) {
+export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options }: { subAccountId: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }; canEdit: boolean; progress: Progress; options: Options }) {
   const [name, setName] = useState(workflow.name);
   const [trigger, setTrigger] = useState<WorkflowTrigger>(workflow.trigger);
   const [steps, setSteps] = useState<WorkflowStep[]>(workflow.steps);
+  const [exitOn, setExitOn] = useState<ExitGoal[]>(workflow.exitOn);
   const [status, setStatus] = useState(workflow.status);
   const [dirty, setDirty] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -44,7 +45,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   };
   const save = () =>
     start(async () => {
-      const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps });
+      const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
       if (!res.ok) return void toast.error(res.error);
       setDirty(false);
       toast.success("Workflow saved.");
@@ -52,7 +53,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   const toggle = () =>
     start(async () => {
       if (dirty) {
-        const saved = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps });
+        const saved = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
         if (!saved.ok) return void toast.error(saved.error);
         setDirty(false);
       }
@@ -140,6 +141,28 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               ))}
             </DropdownMenu>
           ) : null}
+          <Card>
+            <CardHeader title="Stop early when…" description="End a contact's run as soon as they take action, so they don't get the rest of the sequence." />
+            <CardBody className="space-y-2 text-sm">
+              {(["appointment_booked", "order_paid", "replied"] as const).map((g) => (
+                <label key={g} className="flex items-center gap-2 text-ink">
+                  <input type="checkbox" disabled={!canEdit} checked={exitOn.some((x) => x.type === g)} onChange={(e) => { setExitOn(e.target.checked ? [...exitOn, { type: g }] : exitOn.filter((x) => x.type !== g)); touch(); }} className="size-4 accent-brand" />
+                  {EXIT_GOALS[g]}
+                </label>
+              ))}
+              <div className="flex items-center gap-2">
+                <span className="text-ink">{EXIT_GOALS.tag_added}:</span>
+                <Input
+                  aria-label="Exit when tagged"
+                  className="h-8 max-w-48"
+                  disabled={!canEdit}
+                  placeholder="e.g. client"
+                  defaultValue={(exitOn.find((x) => x.type === "tag_added") as { tag: string } | undefined)?.tag ?? ""}
+                  onBlur={(e) => { const tag = e.target.value.trim(); setExitOn([...exitOn.filter((x) => x.type !== "tag_added"), ...(tag ? [{ type: "tag_added" as const, tag }] : [])]); touch(); }}
+                />
+              </div>
+            </CardBody>
+          </Card>
           <p className="px-1 text-xs text-muted">Use merge tags like {"{{contact.first_name | there}}"}, {"{{location.name}}"} or {"{{custom_values.phone}}"} in messages.</p>
         </div>
 
@@ -237,6 +260,19 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
       return (
         <div className={box}>
           <div className="max-w-xs"><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} /></div>
+        </div>
+      );
+    case "stop_if":
+      return (
+        <div className={cn(box, "flex flex-wrap items-end gap-3")}>
+          <div>
+            <Label>Stop the workflow if</Label>
+            <Select value={s.condition} disabled={disabled} aria-label="Condition" onChange={(e) => onChange({ condition: e.target.value as "booked" })}>
+              {Object.entries(STOP_CONDITIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </Select>
+          </div>
+          {s.condition.endsWith("tag") ? <div><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} /></div> : null}
+          <p className="w-full text-xs text-muted">Booked, paid and replied count only since the contact entered this workflow.</p>
         </div>
       );
     case "grant_community":

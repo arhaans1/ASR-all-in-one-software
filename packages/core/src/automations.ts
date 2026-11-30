@@ -6,17 +6,18 @@ import { deliverMessage, type QueuedMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { planOf } from "./plans";
-import { describeStep, stepSchema, triggerSchema, waitMs, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
+import { describeStep, exitGoalSchema, stepSchema, triggerSchema, waitMs, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
 import type { TransportFactory } from "./messaging-providers";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
 export const workflowInput = z
-  .object({ name: z.string().trim().min(1, "Name the workflow").max(120), trigger: triggerSchema, steps: z.array(stepSchema).max(50) })
+  .object({ name: z.string().trim().min(1, "Name the workflow").max(120), trigger: triggerSchema, steps: z.array(stepSchema).max(50), exitOn: z.array(exitGoalSchema).max(10).default([]) })
   .superRefine((v, ctx) => {
     const ids = new Set<string>();
     v.steps.forEach((s, i) => {
       if (ids.has(s.id)) ctx.addIssue({ code: "custom", message: "Two steps have the same id", path: ["steps", i] });
+      if (s.type === "stop_if" && s.condition.endsWith("tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Stop if” step", path: ["steps", i] });
       ids.add(s.id);
     });
   });
@@ -37,7 +38,7 @@ export async function listWorkflows(tx: UserTx, subAccountId: string) {
     .orderBy(desc(workflows.updatedAt));
 }
 
-export type WorkflowRecord = { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[] };
+export type WorkflowRecord = { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] };
 
 export async function getWorkflow(tx: UserTx, subAccountId: string, workflowId: string): Promise<WorkflowRecord | null> {
   const [row] = await tx.select().from(workflows).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
@@ -48,6 +49,7 @@ export async function getWorkflow(tx: UserTx, subAccountId: string, workflowId: 
     status: row.status,
     trigger: triggerSchema.catch({ type: "contact_created" }).parse(row.trigger),
     steps: z.array(stepSchema).catch([]).parse(row.steps),
+    exitOn: z.array(exitGoalSchema).catch([]).parse(row.exitOn),
   };
 }
 
@@ -66,7 +68,7 @@ export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subA
 
 export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId: string, input: z.input<typeof workflowInput>) {
   const d = workflowInput.parse(input);
-  await tx.update(workflows).set({ name: d.name, trigger: d.trigger, steps: d.steps }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
+  await tx.update(workflows).set({ name: d.name, trigger: d.trigger, steps: d.steps, exitOn: d.exitOn }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
 }
 
 export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workflowId: string, status: "active" | "paused" | "draft") {
@@ -186,6 +188,16 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
         }
         case "create_opportunity": {
           await run((tx) => tx.execute(sql`select app.workflow_create_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${render(step.title) || "New deal"}, ${step.value})`));
+          break;
+        }
+        case "stop_if": {
+          const [row] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.workflow_condition(${e.id}, ${step.condition}, ${step.tag}) as ok`));
+          if (row?.ok) {
+            await advance(i + 1, "completed", null, null, "stopped", describeStep(step));
+            return "completed";
+          }
+          kind = "step";
+          detail = `${describeStep(step)}: no, continuing`;
           break;
         }
         case "grant_community": {
