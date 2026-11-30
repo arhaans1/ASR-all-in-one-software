@@ -1,0 +1,80 @@
+import { agencies, type UserTx } from "@asr/db";
+import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { isPermissionDenied, UserFacingError } from "./errors";
+
+export const DEFAULT_BRAND_COLOR = "#2563eb";
+export const LOGO_MAX_BYTES = 1024 * 1024;
+export const LOGO_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as const;
+
+/** WCAG contrast ratio of a hex colour against white (buttons use white text on the brand colour). */
+export function contrastWithWhite(hex: string): number {
+  const n = Number.parseInt(hex.slice(1), 16);
+  const channel = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+  return 1.05 / (lum + 0.05);
+}
+
+export const agencySettingsInput = z.object({
+  name: z.string().trim().min(2, "Agency name is too short").max(100),
+  primaryColor: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^#[0-9a-f]{6}$/, "Pick a colour like #2563eb")
+    .refine((c) => contrastWithWhite(c) >= 3, "That colour is too light for white button text. Pick a darker shade."),
+});
+
+function rethrow(error: unknown): never {
+  if (isPermissionDenied(error)) throw new UserFacingError("Only agency owners can change these settings.");
+  throw error;
+}
+
+/** Update the agency's name and brand colour (owners and super admins only, enforced by RLS). */
+export async function updateAgencySettings(tx: UserTx, agencyId: string, input: z.input<typeof agencySettingsInput>) {
+  const { name, primaryColor } = agencySettingsInput.parse(input);
+  try {
+    const rows = await tx
+      .update(agencies)
+      .set({ name, branding: sql`${agencies.branding} || ${JSON.stringify({ primaryColor })}::jsonb` })
+      .where(eq(agencies.id, agencyId))
+      .returning({ id: agencies.id });
+    if (rows.length === 0) throw new UserFacingError("Only agency owners can change these settings.");
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/** Point the agency at an uploaded logo, or remove it (null). Returns the previous logo URL. */
+export async function setAgencyLogo(tx: UserTx, agencyId: string, logoUrl: string | null): Promise<string | null> {
+  if (logoUrl !== null) z.url({ protocol: /^https?$/ }).parse(logoUrl);
+  try {
+    const [before] = await tx.select({ branding: agencies.branding }).from(agencies).where(eq(agencies.id, agencyId));
+    const rows = await tx
+      .update(agencies)
+      .set({
+        branding:
+          logoUrl === null
+            ? sql`${agencies.branding} - 'logoUrl'`
+            : sql`${agencies.branding} || ${JSON.stringify({ logoUrl })}::jsonb`,
+      })
+      .where(eq(agencies.id, agencyId))
+      .returning({ id: agencies.id });
+    if (rows.length === 0) throw new UserFacingError("Only agency owners can change these settings.");
+    return before?.branding.logoUrl ?? null;
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/** Branding values safe to drop into the page (falls back to defaults). */
+export function resolveBranding(branding: Record<string, unknown> | null | undefined) {
+  const color = typeof branding?.primaryColor === "string" && /^#[0-9a-f]{6}$/i.test(branding.primaryColor)
+    ? branding.primaryColor
+    : null;
+  const logoUrl = typeof branding?.logoUrl === "string" && /^https?:\/\//.test(branding.logoUrl) ? branding.logoUrl : null;
+  return { primaryColor: color, logoUrl };
+}

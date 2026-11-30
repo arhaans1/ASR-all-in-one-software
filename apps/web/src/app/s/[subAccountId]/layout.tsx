@@ -1,4 +1,4 @@
-import { canManage, visibleModules } from "@asr/core";
+import { canManage, resolveBranding, visibleModules } from "@asr/core";
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { requireSubAccount } from "@/lib/session";
@@ -22,13 +22,16 @@ export default async function SubAccountLayout({
   const { subAccountId } = await params;
   const ctx = await requireSubAccount(subAccountId);
   const modules = visibleModules(ctx.level, ctx.modules);
-  const color = typeof ctx.agency.branding.primaryColor === "string" ? ctx.agency.branding.primaryColor : null;
-  const style = color && /^#[0-9a-f]{6}$/i.test(color) ? ({ "--brand": color } as CSSProperties) : undefined;
+  const brand = resolveBranding(ctx.agency.branding);
+  const style = brand.primaryColor ? ({ "--brand": brand.primaryColor } as CSSProperties) : undefined;
 
   return (
     <div style={style} className="min-h-screen md:flex">
       <aside className="border-b border-line bg-surface md:w-60 md:shrink-0 md:border-r md:border-b-0">
         <div className="px-4 py-4">
+          {brand.logoUrl ? (
+            <img src={brand.logoUrl} alt={ctx.agency.name} className="mb-3 h-8 max-w-[160px] object-contain" />
+          ) : null}
           <Link href="/" className="text-xs text-muted hover:text-ink">
             ← {ctx.agency.name}
           </Link>
