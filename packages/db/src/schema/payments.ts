@@ -55,6 +55,8 @@ export const products = pgTable(
     redirectUrl: text("redirect_url"),
     /** Buying this product gives access to this course. */
     courseId: uuid("course_id"),
+    /** Buying this product gives access to this community. */
+    communityId: uuid("community_id"),
     status: text("status").notNull().default("active"),
     ...timestamps,
   },

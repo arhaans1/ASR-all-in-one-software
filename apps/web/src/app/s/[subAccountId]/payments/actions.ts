@@ -42,6 +42,7 @@ export async function createProductAction(subAccountId: string, _: ActionState, 
         successMessage: formText(form, "successMessage") || null,
         redirectUrl: formText(form, "redirectUrl") || null,
         courseId: formText(form, "courseId") || null,
+        communityId: formText(form, "communityId") || null,
       }),
     );
     revalidatePath(path(subAccountId));

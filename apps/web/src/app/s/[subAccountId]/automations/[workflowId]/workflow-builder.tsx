@@ -11,7 +11,7 @@ import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 
 type Opt = { id: string; name: string };
-type Options = { forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; pipelines: (Opt & { stages: Opt[] })[] };
+type Options = { forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; pipelines: (Opt & { stages: Opt[] })[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -237,6 +237,18 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
       return (
         <div className={box}>
           <div className="max-w-xs"><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} /></div>
+        </div>
+      );
+    case "grant_community":
+      return (
+        <div className={box}>
+          <div className="max-w-sm">
+            <Label>Community</Label>
+            <Select value={s.communityId} disabled={disabled} onChange={(e) => onChange({ communityId: e.target.value })}>
+              <option value="">Choose…</option>
+              {options.communities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          </div>
         </div>
       );
     case "grant_course":

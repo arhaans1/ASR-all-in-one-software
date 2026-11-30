@@ -58,9 +58,10 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Email broadcasts: plain-text campaigns to everyone or to tags (with exclusions), live audience count, send now or schedule, sent in batches every minute from the client's own email account, progress and failures, cancel; signed unsubscribe link + List-Unsubscribe header in every email; unsubscribed contacts are skipped by broadcasts and automation emails
 - [ ] Conversations later: inbound email, WhatsApp templates (with automations), SMS, assignment, attachments
 
-### Phase 4 (in progress)
+### Phase 4 (done)
 - [x] Courses: modules (drip: unlock N days after enrollment) and lessons with embedded video from the client's own YouTube / Vimeo / Bunny / Loom / Drive, notes and downloads; access manually, on payment (product → course) or by an automation step; student portal with sign-in links sent from the client's email account, progress, locked modules; student list with progress
-- [ ] Community
+- [x] Community: members-only spaces in the student portal with channels (team-only announcements), posts, comments, likes, pinning and moderation; members join manually, on payment (product → community) or by an automation step; members delete their own posts
+- [ ] Community later: member profiles, mentions/notifications, events calendar, leaderboard/levels, image uploads
 - [ ] Courses later: quizzes, certificates, comments, course bundles, upload videos (Bunny Stream on the client's account)
 
 ### Very end
