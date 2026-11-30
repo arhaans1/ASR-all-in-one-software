@@ -1,0 +1,150 @@
+"use client";
+
+import type { getConversation } from "@asr/core";
+import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Loader2, Send } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { Button, Input, Select, Textarea } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
+import { markReadAction, sendMessageAction, setConversationStatusAction } from "./actions";
+
+type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
+const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+/** Refreshes the inbox every 15 seconds while the tab is visible (new WhatsApp messages). */
+export function AutoRefresh() {
+  const router = useRouter();
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, 15_000);
+    return () => clearInterval(id);
+  }, [router]);
+  return null;
+}
+
+function StatusIcon({ status }: { status: string }) {
+  if (status === "queued") return <Clock className="size-3" aria-label="Sending" />;
+  if (status === "failed") return <AlertCircle className="size-3 text-red-300" aria-label="Failed" />;
+  if (status === "read") return <CheckCheck className="size-3 text-sky-200" aria-label="Read" />;
+  if (status === "delivered") return <CheckCheck className="size-3" aria-label="Delivered" />;
+  return <Check className="size-3" aria-label="Sent" />;
+}
+
+export function Thread({ subAccountId, conversation: c, channels, backHref }: { subAccountId: string; conversation: Conv; channels: string[]; backHref: string }) {
+  const router = useRouter();
+  const whatsappOpen = !!c.lastInboundWhatsappAt && Date.now() - new Date(c.lastInboundWhatsappAt).getTime() < 24 * 3_600_000;
+  const defaultChannel = whatsappOpen && channels.includes("whatsapp") && c.phone ? "whatsapp" : channels.includes("email") && c.email ? "email" : "note";
+  const [channel, setChannel] = useState<"email" | "whatsapp" | "note">(defaultChannel);
+  const [body, setBody] = useState("");
+  const [subject, setSubject] = useState("");
+  const [pending, start] = useTransition();
+  const end = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [c.messages.length]);
+  useEffect(() => {
+    if (c.unreadCount > 0) void markReadAction(subAccountId, c.id);
+  }, [c.id, c.unreadCount, subAccountId]);
+
+  const send = () =>
+    start(async () => {
+      const res = await sendMessageAction(subAccountId, c.id, { channel, body, subject: channel === "email" ? subject : undefined });
+      if (!res.ok) return void toast.error(res.error);
+      if (res.data === "failed") toast.error("Couldn't send. See the message for details.");
+      setBody("");
+      setSubject("");
+      router.refresh();
+    });
+
+  return (
+    <>
+      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+        <Link href={backHref} className="text-muted hover:text-ink lg:hidden" aria-label="Back to conversations">
+          <ArrowLeft className="size-5" />
+        </Link>
+        <div className="min-w-0 flex-1">
+          <Link href={`/s/${subAccountId}/contacts/${c.contactId}`} className="font-semibold text-ink hover:underline">{c.name}</Link>
+          <p className="truncate text-xs text-muted">{[c.phone, c.email].filter(Boolean).join(" · ") || "No phone or email"}</p>
+        </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              const res = await setConversationStatusAction(subAccountId, c.id, c.status === "open" ? "closed" : "open");
+              if (!res.ok) toast.error(res.error);
+              else router.refresh();
+            })
+          }
+        >
+          {c.status === "open" ? "Close" : "Reopen"}
+        </Button>
+      </header>
+      <div className="flex-1 space-y-3 overflow-y-auto bg-surface-muted/40 p-4">
+        {c.messages.length === 0 ? <p className="py-10 text-center text-sm text-muted">No messages yet. Say hello below.</p> : null}
+        {c.messages.map((m) => {
+          const mine = m.direction !== "inbound";
+          return (
+            <div key={m.id} className={cn("flex", mine ? "justify-end" : "justify-start")}>
+              <div
+                className={cn(
+                  "max-w-[80%] rounded-2xl px-3.5 py-2 text-sm shadow-xs",
+                  m.direction === "note" ? "border border-amber-200 bg-amber-50 text-amber-950" : mine ? "bg-brand text-white" : "bg-surface text-ink ring-1 ring-line",
+                )}
+              >
+                {m.direction === "note" ? <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide opacity-70">Internal note</p> : null}
+                {m.subject ? <p className="font-semibold">{m.subject}</p> : null}
+                <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                <p className={cn("mt-1 flex items-center justify-end gap-1 text-[11px]", mine && m.direction !== "note" ? "text-white/75" : "text-muted")}>
+                  {m.channel !== "note" ? <span className="capitalize">{m.channel === "whatsapp" ? "WhatsApp" : "Email"} ·</span> : null}
+                  {m.sentByName && mine ? <span>{m.sentByName} ·</span> : null}
+                  {TIME.format(new Date(m.createdAt))}
+                  {m.direction === "outbound" ? <StatusIcon status={m.status} /> : null}
+                </p>
+                {m.status === "failed" && m.error ? <p className="mt-1 text-[11px] text-red-100">{m.error}</p> : null}
+              </div>
+            </div>
+          );
+        })}
+        <div ref={end} />
+      </div>
+      <form
+        className="space-y-2 border-t border-line p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (body.trim()) send();
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={channel} onChange={(e) => setChannel(e.target.value as "email")} aria-label="Send as" className="h-8 w-auto text-xs">
+            {channels.includes("whatsapp") ? <option value="whatsapp" disabled={!c.phone}>WhatsApp{!whatsappOpen ? " (24h window closed)" : ""}</option> : null}
+            {channels.includes("email") ? <option value="email" disabled={!c.email}>Email</option> : null}
+            <option value="note">Internal note</option>
+          </Select>
+          {channel === "email" ? <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className="h-8 flex-1 text-sm" /> : null}
+        </div>
+        <div className="flex items-end gap-2">
+          <Textarea
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && body.trim()) send();
+            }}
+            rows={2}
+            placeholder={channel === "note" ? "Only your team sees notes…" : "Write a message… (Ctrl+Enter to send)"}
+            aria-label="Message"
+            className="min-h-[44px] flex-1 resize-y"
+          />
+          <Button type="submit" disabled={pending || !body.trim()} aria-label="Send">
+            {pending ? <Loader2 className="animate-spin" /> : <Send />}
+          </Button>
+        </div>
+      </form>
+    </>
+  );
+}

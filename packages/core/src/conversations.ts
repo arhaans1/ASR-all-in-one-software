@@ -1,0 +1,301 @@
+import { contacts, conversations, messages, messagingChannels, profiles, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { z } from "zod";
+import { decryptSecret, encryptSecret } from "./ai";
+import { isPermissionDenied, UserFacingError } from "./errors";
+import {
+  ChannelError,
+  parseWhatsAppWebhook,
+  sendWhatsAppText,
+  smtpTransport,
+  verifyMetaSignature,
+  verifyWhatsApp,
+  type SmtpSettings,
+  type TransportFactory,
+} from "./messaging-providers";
+import { assertWithinMeter, recordUsage } from "./plans";
+
+export type ChannelKind = "email" | "whatsapp";
+type Scope = { agencyId: string; subAccountId: string; userId: string };
+
+// ── Channels (admins) ─────────────────────────────────────────────────────────────────
+
+export const emailChannelInput = z.object({
+  address: z.email("Enter the address emails come from").max(200),
+  displayName: z.string().trim().max(100).nullable(),
+  host: z.string().trim().min(3, "Enter the SMTP server").max(200).regex(/^[a-z0-9.-]+$/i, "Enter a server name like smtp.gmail.com"),
+  port: z.coerce.number().int().min(1).max(65535),
+  user: z.string().trim().min(1, "Enter the SMTP username").max(200),
+  password: z.string().min(1, "Enter the SMTP password").max(500),
+});
+
+export const whatsappChannelInput = z.object({
+  phoneNumberId: z.string().trim().regex(/^\d{6,30}$/, "The phone number ID is a long number from Meta's WhatsApp setup page"),
+  accessToken: z.string().trim().min(20, "Paste the permanent access token").max(1000),
+  appSecret: z.string().trim().min(16, "Paste the Meta app secret").max(200),
+});
+
+export async function listChannels(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({
+      id: messagingChannels.id,
+      kind: messagingChannels.kind,
+      address: messagingChannels.address,
+      displayName: messagingChannels.displayName,
+      verifyToken: messagingChannels.verifyToken,
+      lastError: messagingChannels.lastError,
+    })
+    .from(messagingChannels)
+    .where(eq(messagingChannels.subAccountId, subAccountId));
+}
+
+async function saveChannel(tx: UserTx, scope: Scope, kind: ChannelKind, values: { address: string; displayName: string | null; settings: Record<string, string | number | boolean>; encryptedSecret: string; verifyToken: string | null }) {
+  try {
+    await tx
+      .insert(messagingChannels)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, kind, createdBy: scope.userId, lastError: null, ...values })
+      .onConflictDoUpdate({ target: [messagingChannels.subAccountId, messagingChannels.kind], set: { ...values, lastError: null } });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can connect channels.");
+    throw error;
+  }
+}
+
+export async function connectEmailChannel(tx: UserTx, scope: Scope, input: z.input<typeof emailChannelInput>, transport: TransportFactory = smtpTransport) {
+  const d = emailChannelInput.parse(input);
+  const settings: SmtpSettings = { host: d.host, port: d.port, secure: d.port === 465, user: d.user };
+  try {
+    await transport(settings, d.password).verify();
+  } catch (error) {
+    throw new UserFacingError(`Couldn't sign in to the mail server: ${(error as Error).message?.slice(0, 160) ?? "unknown error"}`);
+  }
+  await saveChannel(tx, scope, "email", { address: d.address.toLowerCase(), displayName: d.displayName || null, settings, encryptedSecret: encryptSecret(d.password), verifyToken: null });
+}
+
+export async function connectWhatsAppChannel(tx: UserTx, scope: Scope, input: z.input<typeof whatsappChannelInput>, f: typeof fetch = fetch) {
+  const d = whatsappChannelInput.parse(input);
+  let display: string;
+  try {
+    display = await verifyWhatsApp(d.phoneNumberId, d.accessToken, f);
+  } catch (error) {
+    throw new UserFacingError(error instanceof ChannelError ? `WhatsApp rejected these details: ${error.message}` : "Couldn't reach WhatsApp. Try again in a minute.");
+  }
+  await saveChannel(tx, scope, "whatsapp", {
+    address: display,
+    displayName: null,
+    settings: { phoneNumberId: d.phoneNumberId },
+    encryptedSecret: encryptSecret(JSON.stringify({ accessToken: d.accessToken, appSecret: d.appSecret })),
+    verifyToken: randomBytes(18).toString("base64url"),
+  });
+}
+
+export async function disconnectChannel(tx: UserTx, subAccountId: string, kind: ChannelKind) {
+  await tx.delete(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, kind)));
+}
+
+// ── Inbox ───────────────────────────────────────────────────────────────────────────────
+
+const contactName = sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), ''), ${contacts.email}, ${contacts.phone}, 'Unknown')`;
+
+export async function listConversations(tx: UserTx, subAccountId: string, opts: { q?: string; status?: "open" | "closed" | "unread" } = {}) {
+  const where = [eq(conversations.subAccountId, subAccountId)];
+  if (opts.status === "unread") where.push(sql`${conversations.unreadCount} > 0`);
+  else if (opts.status) where.push(eq(conversations.status, opts.status));
+  if (opts.q?.trim()) {
+    const like = `%${opts.q.trim().replace(/[%_\\]/g, "\\$&")}%`;
+    where.push(or(ilike(contacts.firstName, like), ilike(contacts.lastName, like), ilike(contacts.email, like), ilike(contacts.phone, like), ilike(conversations.lastMessagePreview, like))!);
+  }
+  return tx
+    .select({
+      id: conversations.id,
+      contactId: conversations.contactId,
+      name: contactName,
+      status: conversations.status,
+      unreadCount: conversations.unreadCount,
+      lastMessageAt: conversations.lastMessageAt,
+      lastMessagePreview: conversations.lastMessagePreview,
+    })
+    .from(conversations)
+    .innerJoin(contacts, eq(contacts.id, conversations.contactId))
+    .where(and(...where))
+    .orderBy(desc(conversations.lastMessageAt))
+    .limit(100);
+}
+
+export async function getConversation(tx: UserTx, subAccountId: string, conversationId: string) {
+  const [conv] = await tx
+    .select({
+      id: conversations.id,
+      contactId: conversations.contactId,
+      status: conversations.status,
+      unreadCount: conversations.unreadCount,
+      lastInboundWhatsappAt: conversations.lastInboundWhatsappAt,
+      name: contactName,
+      email: contacts.email,
+      phone: contacts.phone,
+    })
+    .from(conversations)
+    .innerJoin(contacts, eq(contacts.id, conversations.contactId))
+    .where(and(eq(conversations.subAccountId, subAccountId), eq(conversations.id, conversationId)));
+  if (!conv) return null;
+  const thread = await tx
+    .select({
+      id: messages.id,
+      direction: messages.direction,
+      channel: messages.channel,
+      subject: messages.subject,
+      body: messages.body,
+      status: messages.status,
+      error: messages.error,
+      createdAt: messages.createdAt,
+      sentByName: profiles.fullName,
+    })
+    .from(messages)
+    .leftJoin(profiles, eq(profiles.id, messages.sentBy))
+    .where(eq(messages.conversationId, conversationId))
+    .orderBy(asc(messages.createdAt))
+    .limit(500);
+  return { ...conv, messages: thread };
+}
+
+/** The contact's thread, created if needed (e.g. "Message" on a contact page). */
+export async function openConversation(tx: UserTx, scope: Omit<Scope, "userId">, contactId: string) {
+  const [row] = await tx
+    .insert(conversations)
+    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, contactId })
+    .onConflictDoUpdate({ target: conversations.contactId, set: { updatedAt: sql`${conversations.updatedAt}` } })
+    .returning({ id: conversations.id });
+  return row!.id;
+}
+
+export async function markConversationRead(tx: UserTx, subAccountId: string, conversationId: string) {
+  await tx
+    .update(conversations)
+    .set({ unreadCount: 0 })
+    .where(and(eq(conversations.subAccountId, subAccountId), eq(conversations.id, conversationId), sql`${conversations.unreadCount} > 0`));
+}
+
+export async function setConversationStatus(tx: UserTx, subAccountId: string, conversationId: string, status: "open" | "closed") {
+  await tx
+    .update(conversations)
+    .set({ status: z.enum(["open", "closed"]).parse(status) })
+    .where(and(eq(conversations.subAccountId, subAccountId), eq(conversations.id, conversationId)));
+}
+
+// ── Sending: step 1 as the user (permissions + limits), step 2 on the server ────────────
+
+export const messageInput = z.object({
+  channel: z.enum(["email", "whatsapp", "note"]),
+  subject: z.string().trim().max(200).optional(),
+  body: z.string().trim().min(1, "Write a message").max(10_000),
+});
+
+export type QueuedMessage = { messageId: string; subAccountId: string; channel: ChannelKind; to: string; subject: string | null; body: string };
+
+const WHATSAPP_WINDOW_MS = 24 * 3_600_000;
+
+/** Saves the message (as the user, under RLS) and checks plan limits. Notes are done here. */
+export async function queueMessage(tx: UserTx, scope: Scope, conversationId: string, input: z.input<typeof messageInput>): Promise<QueuedMessage | null> {
+  const d = messageInput.parse(input);
+  const conv = await getConversation(tx, scope.subAccountId, conversationId);
+  if (!conv) throw new UserFacingError("Conversation not found.");
+  const insert = (status: "queued" | "sent", subject: string | null) =>
+    tx
+      .insert(messages)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, conversationId, direction: d.channel === "note" ? "note" : "outbound", channel: d.channel, subject, body: d.body, status, sentBy: scope.userId })
+      .returning({ id: messages.id });
+  if (d.channel === "note") {
+    await insert("sent", null);
+    return null;
+  }
+  const [channel] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, scope.subAccountId), eq(messagingChannels.kind, d.channel)));
+  if (!channel) throw new UserFacingError(d.channel === "email" ? "Connect an email account under Conversations → Channels first." : "Connect WhatsApp under Conversations → Channels first.");
+  let to: string;
+  let subject: string | null = null;
+  if (d.channel === "email") {
+    if (!conv.email) throw new UserFacingError("This contact has no email address.");
+    to = conv.email;
+    subject = d.subject?.trim() || "Message from us";
+  } else {
+    if (!conv.phone || conv.phone.replace(/\D/g, "").length < 8) throw new UserFacingError("This contact has no phone number with a country code.");
+    if (!conv.lastInboundWhatsappAt || Date.now() - conv.lastInboundWhatsappAt.getTime() > WHATSAPP_WINDOW_MS) {
+      throw new UserFacingError("WhatsApp only allows free-form replies within 24 hours of the customer's last message. Template messages come with automations.");
+    }
+    to = conv.phone;
+  }
+  await assertWithinMeter(tx, scope.agencyId, d.channel);
+  const [row] = await insert("queued", subject);
+  await recordUsage(tx, { agencyId: scope.agencyId, subAccountId: scope.subAccountId, meter: d.channel, metadata: { message_id: row!.id } });
+  return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body };
+}
+
+type ChannelRow = { id: string; kind: ChannelKind; address: string; display_name: string | null; settings: Record<string, unknown>; encrypted_secret: string; verify_token: string | null; sub_account_id: string };
+
+async function channelFor(tx: UserTx, opts: { id?: string; subAccountId?: string; kind?: ChannelKind }): Promise<ChannelRow | null> {
+  const [row] = await tx.execute<ChannelRow>(sql`select * from app.get_messaging_channel(${opts.id ?? null}::uuid, ${opts.subAccountId ?? null}::uuid, ${opts.kind ?? null})`);
+  return row ?? null;
+}
+
+/** Sends a queued message with the client's channel (run withService). Never throws. */
+export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch?: typeof fetch; transport?: TransportFactory } = {}): Promise<"sent" | "failed"> {
+  const ch = await channelFor(tx, { subAccountId: m.subAccountId, kind: m.channel });
+  const finish = async (status: "sent" | "failed", providerId: string | null, error: string | null) => {
+    await tx.execute(sql`select app.set_message_status(${m.messageId}, ${status}, ${providerId}, ${error})`);
+    if (ch) await tx.execute(sql`select app.set_channel_error(${ch.id}, ${status === "failed" ? error : null})`);
+    return status;
+  };
+  if (!ch) return finish("failed", null, "Channel not connected");
+  try {
+    if (m.channel === "email") {
+      const s = ch.settings as unknown as SmtpSettings;
+      const from = ch.display_name ? `"${ch.display_name.replace(/"/g, "")}" <${ch.address}>` : ch.address;
+      const info = await (deps.transport ?? smtpTransport)(s, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, subject: m.subject ?? "", text: m.body });
+      return finish("sent", info.messageId ?? null, null);
+    }
+    const secret = JSON.parse(decryptSecret(ch.encrypted_secret)) as { accessToken: string };
+    const id = await sendWhatsAppText(String(ch.settings.phoneNumberId), secret.accessToken, m.to, m.body, deps.fetch);
+    return finish("sent", id, null);
+  } catch (error) {
+    console.error("message delivery failed", error);
+    const text = (error as Error).message ?? "";
+    const friendly = /fetch failed|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|getaddrinfo/i.test(text)
+      ? `Couldn't reach ${m.channel === "email" ? "the mail server" : "WhatsApp"}. Try again in a minute.`
+      : text.slice(0, 300) || "Sending failed";
+    return finish("failed", null, friendly);
+  }
+}
+
+// ── WhatsApp webhooks (run withService) ─────────────────────────────────────────────────
+
+/** Meta's one-time webhook check: echo the challenge if the verify token matches. */
+export async function whatsappChallenge(tx: UserTx, channelId: string, mode: string | null, token: string | null): Promise<boolean> {
+  if (mode !== "subscribe" || !token || !/^[0-9a-f-]{36}$/i.test(channelId)) return false;
+  const ch = await channelFor(tx, { id: channelId });
+  return !!ch && ch.kind === "whatsapp" && ch.verify_token === token;
+}
+
+/** Incoming messages and delivery receipts. False when the signature doesn't check out. */
+export async function handleWhatsAppWebhook(tx: UserTx, channelId: string, rawBody: string, signature: string | null) {
+  if (!/^[0-9a-f-]{36}$/i.test(channelId)) return false;
+  const ch = await channelFor(tx, { id: channelId });
+  if (!ch || ch.kind !== "whatsapp") return false;
+  try {
+    verifyMetaSignature((JSON.parse(decryptSecret(ch.encrypted_secret)) as { appSecret: string }).appSecret, rawBody, signature);
+  } catch {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = parseWhatsAppWebhook(rawBody);
+  } catch {
+    return false;
+  }
+  for (const m of parsed.messages) {
+    await tx.execute(sql`select app.record_inbound_message(${ch.id}, ${m.from}, ${m.name}, ${m.body}, ${m.id})`);
+  }
+  for (const s of parsed.statuses) {
+    await tx.execute(sql`select app.update_message_status('whatsapp', ${s.id}, ${s.status}, ${s.error})`);
+  }
+  return true;
+}

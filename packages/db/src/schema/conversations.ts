@@ -1,0 +1,98 @@
+import { sql } from "drizzle-orm";
+import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { contacts } from "./crm";
+import { profiles, subAccounts } from "./tenancy";
+
+const tenantColumns = {
+  agencyId: uuid("agency_id").notNull(),
+  subAccountId: uuid("sub_account_id").notNull(),
+};
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+/**
+ * A client's own sending account: email over SMTP (their mailbox or sending service) or the
+ * WhatsApp Business (Cloud) API on their own Meta account. Secrets are encrypted by the app and
+ * aren't readable through the API roles.
+ */
+export const messagingChannels = pgTable(
+  "messaging_channels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    kind: text("kind").notNull(),
+    /** Email: from address. WhatsApp: display phone number. */
+    address: text("address").notNull(),
+    displayName: text("display_name"),
+    /** Non-secret settings: SMTP host/port/user, WhatsApp phone number id. */
+    settings: jsonb("settings").$type<Record<string, string | number | boolean>>().notNull().default({}),
+    /** SMTP password, or WhatsApp access token (+ app secret) as encrypted JSON. */
+    encryptedSecret: text("encrypted_secret").notNull(),
+    /** WhatsApp webhook verify token (random; shown to the client for Meta's setup). */
+    verifyToken: text("verify_token"),
+    lastError: text("last_error"),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "messaging_channels_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("messaging_channels_kind_key").on(t.subAccountId, t.kind),
+    check("messaging_channels_kind_check", sql`${t.kind} in ('email', 'whatsapp')`),
+  ],
+);
+
+/** One thread per contact, across channels. */
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    contactId: uuid("contact_id").notNull(),
+    status: text("status").notNull().default("open"),
+    unreadCount: integer("unread_count").notNull().default(0),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
+    lastMessagePreview: text("last_message_preview"),
+    /** Last time the contact wrote on WhatsApp (replies are free-form for 24 hours after). */
+    lastInboundWhatsappAt: timestamp("last_inbound_whatsapp_at", { withTimezone: true }),
+    assignedUserId: uuid("assigned_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "conversations_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "conversations_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    unique("conversations_contact_key").on(t.contactId),
+    unique("conversations_id_sub_account_key").on(t.id, t.subAccountId),
+    check("conversations_status_check", sql`${t.status} in ('open', 'closed')`),
+    index("conversations_inbox_idx").on(t.subAccountId, t.lastMessageAt.desc()),
+  ],
+);
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    conversationId: uuid("conversation_id").notNull(),
+    direction: text("direction").notNull(),
+    channel: text("channel").notNull(),
+    subject: text("subject"),
+    body: text("body").notNull(),
+    status: text("status").notNull().default("sent"),
+    providerMessageId: text("provider_message_id"),
+    error: text("error"),
+    sentBy: uuid("sent_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "messages_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "messages_conversation_fk", columns: [t.conversationId, t.subAccountId], foreignColumns: [conversations.id, conversations.subAccountId] }).onDelete("cascade"),
+    unique("messages_provider_id_key").on(t.channel, t.providerMessageId),
+    check("messages_direction_check", sql`${t.direction} in ('inbound', 'outbound', 'note')`),
+    check("messages_channel_check", sql`${t.channel} in ('email', 'whatsapp', 'note')`),
+    check("messages_status_check", sql`${t.status} in ('queued', 'sent', 'delivered', 'read', 'failed', 'received')`),
+    index("messages_conversation_idx").on(t.conversationId, t.createdAt),
+  ],
+);

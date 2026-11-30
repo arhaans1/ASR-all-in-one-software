@@ -578,3 +578,40 @@ describe("calendar connections", () => {
     expect(row!.encrypted_refresh_token).toBe("v1.sealed");
   });
 });
+
+describe("conversations", () => {
+  it("users send as themselves; inbound and receipts only through the server; secrets hidden", async () => {
+    const { messagingChannels, conversations, messages } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(messagingChannels).values({ ...base, kind: "whatsapp", address: "+91 90000 00000", encryptedSecret: "v1.x" })))).toBe("42501");
+    const [ch] = await as(ids.clientAdmin, (tx) => tx.insert(messagingChannels).values({ ...base, kind: "whatsapp", address: "+91 90000 00000", encryptedSecret: "v1.x", verifyToken: "vt" }).returning({ id: messagingChannels.id }));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.select().from(messagingChannels)))).toBe("42501");
+
+    // Inbound WhatsApp: matches Asha by phone digits (she has none yet → new contact), once only.
+    const inbound = () => service((tx) => tx.execute<{ id: string | null }>(sql`select app.record_inbound_message(${ch!.id}, '919811122233', 'Ravi Kumar', 'Hi, is Saturday free?', 'wamid.1') as id`));
+    expect((await inbound())[0]!.id).not.toBeNull();
+    expect((await inbound())[0]!.id).toBeNull();
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.record_inbound_message(${ch!.id}, '91981', 'x', 'y', 'z')`)))).toBe("42501");
+    const [conv] = await as(ids.clientAdmin, (tx) => tx.select().from(conversations));
+    expect(conv).toMatchObject({ unreadCount: 1, lastMessagePreview: "Hi, is Saturday free?" });
+    expect(conv!.lastInboundWhatsappAt).not.toBeNull();
+    const [ravi] = await t.admin.select().from(contacts).where(eq(contacts.id, conv!.contactId));
+    expect(ravi).toMatchObject({ phone: "+919811122233", firstName: "Ravi", lastName: "Kumar", source: "WhatsApp" });
+
+    // Users can send outbound messages as themselves, not fake inbound ones or other senders.
+    const msg = { ...base, conversationId: conv!.id, channel: "whatsapp", body: "Yes, 11am works." };
+    await as(ids.clientAdmin, (tx) => tx.insert(messages).values({ ...msg, direction: "outbound", status: "queued", sentBy: ids.clientAdmin }));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(messages).values({ ...msg, direction: "inbound", status: "received", sentBy: ids.clientAdmin })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(messages).values({ ...msg, direction: "outbound", sentBy: ids.ownerA })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(messages).set({ status: "read" })))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select({ id: messages.id }).from(messages))).toEqual([]);
+
+    // Receipts move forward only.
+    const [out] = await t.admin.select().from(messages).where(eq(messages.direction, "outbound"));
+    await service((tx) => tx.execute(sql`select app.set_message_status(${out!.id}, 'sent', 'wamid.out1', null)`));
+    await service((tx) => tx.execute(sql`select app.update_message_status('whatsapp', 'wamid.out1', 'read', null)`));
+    await service((tx) => tx.execute(sql`select app.update_message_status('whatsapp', 'wamid.out1', 'delivered', null)`));
+    expect((await t.admin.select().from(messages).where(eq(messages.id, out!.id)))[0]!.status).toBe("read");
+  });
+});
