@@ -99,3 +99,35 @@ export const apiTokens = pgTable(
     index("api_tokens_sub_account_idx").on(t.subAccountId),
   ],
 );
+
+/**
+ * A client's own domain (e.g. offers.drmehta.com) serving its published pages. The home page
+ * is shown at "/", other pages at "/<slug>". Hostnames are globally unique; visitors' requests
+ * are matched through app.resolve_domain().
+ */
+export const domains = pgTable(
+  "domains",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    hostname: text("hostname").notNull().unique(),
+    homePageId: uuid("home_page_id").references(() => pages.id, { onDelete: "set null" }),
+    /** pending: added here; active: DNS verified and HTTPS ready; error: see statusDetail. */
+    status: text("status").notNull().default("pending"),
+    statusDetail: text("status_detail"),
+    /** Extra DNS records the host asked for (e.g. a TXT record proving ownership). */
+    verification: jsonb("verification").$type<{ type: string; name: string; value: string }[]>().notNull().default([]),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "domains_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    check("domains_status_check", sql`${t.status} in ('pending', 'active', 'error')`),
+    check("domains_hostname_check", sql`${t.hostname} ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$'`),
+    index("domains_sub_account_idx").on(t.subAccountId),
+  ],
+);

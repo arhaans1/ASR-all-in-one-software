@@ -369,7 +369,7 @@ describe("pages and AI keys", () => {
         select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
-    expect(callable.map((r) => r.name)).toEqual(["get_published_page", "resolve_api_token"]);
+    expect(callable.map((r) => r.name)).toEqual(["get_published_page", "resolve_api_token", "resolve_domain"]);
   });
 
   it("AI keys: managers write them, nobody reads the encrypted key, page builders fetch it via the function", async () => {
@@ -409,5 +409,24 @@ describe("MCP access keys", () => {
     await as(ids.ownerA, (tx) => tx.update(apiTokens).set({ revokedAt: new Date() }).where(eq(apiTokens.name, "Claude")));
     expect(await resolve("h1")).toHaveLength(0);
     expect(await pgError(as(ids.ownerA, (tx) => tx.update(apiTokens).set({ tokenHash: "changed" })))).toBe("42501");
+  });
+});
+
+describe("custom domains", () => {
+  it("managers add domains; the home page must belong to the same client; visitors resolve hostnames", async () => {
+    const { domains } = await import("../src/schema");
+    const [home] = await as(ids.ownerA, (tx) => tx.select({ id: pages.id }).from(pages).where(eq(pages.subAccountId, ids.subA1)));
+    const [other] = await as(ids.ownerA, (tx) =>
+      tx.insert(pages).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, title: "Other", slug: "other", content: {} }).returning(),
+    );
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, hostname: "a.example.com" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, hostname: "a.example.com", homePageId: other!.id })))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, hostname: "a.example.com", homePageId: home!.id }));
+    // Hostnames are unique across all agencies and clients.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, hostname: "a.example.com" })))).toBe("23505");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(domains).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, hostname: "Bad_Host" })))).toBe("23514");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(domains))).toEqual([]);
+    const r = await withAnon(t.admin, (tx) => tx.execute<{ sub_account_id: string; home_slug: string }>(sql`select * from app.resolve_domain('A.Example.com')`));
+    expect(r[0]).toMatchObject({ sub_account_id: ids.subA1, home_slug: "home" });
   });
 });

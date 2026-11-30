@@ -1,0 +1,130 @@
+import { canManage, dnsRecordsFor, listDomains, listPages, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
+import { ArrowLeft, Globe } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
+import { CopyText } from "@/components/copy-text";
+import { FormDialog } from "@/components/form-dialog";
+import { Badge, Card, CardBody, EmptyState, Field, formatDate, inputClass, PageHeader, SelectField, table } from "@/components/ui";
+import { asUser, requireModule } from "@/lib/session";
+import { addDomainAction, checkDomainAction, removeDomainAction, setHomePageAction } from "./actions";
+
+export const metadata = { title: "Domains" };
+
+const STATUS = {
+  active: { label: "Connected", tone: "success" },
+  pending: { label: "Waiting for DNS", tone: "warning" },
+  error: { label: "Problem", tone: "danger" },
+} as const;
+
+export default async function DomainsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+  const { subAccountId } = await params;
+  const ctx = await requireModule(subAccountId, "funnels");
+  if (!canManage(ctx.level)) notFound();
+  const { list, pagesList } = await asUser(async (tx) => ({ list: await listDomains(tx, subAccountId), pagesList: await listPages(tx, subAccountId) }));
+  const automatic = vercelDomainsConfigured();
+
+  const pageOptions = (
+    <>
+      <option value="">No home page (only /page-address links work)</option>
+      {pagesList.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.title}
+          {p.publishedAt ? "" : " (not published yet)"}
+        </option>
+      ))}
+    </>
+  );
+
+  const add = (
+    <FormDialog trigger="Add domain" title="Connect a domain" description="Use a domain or subdomain you own, e.g. offers.yourclinic.com." action={addDomainAction.bind(null, subAccountId)} submitLabel="Add domain">
+      <Field label="Domain" name="hostname" required autoFocus placeholder="offers.yourclinic.com" />
+      <SelectField label="Home page" name="homePageId" defaultValue="">
+        {pageOptions}
+      </SelectField>
+    </FormDialog>
+  );
+
+  return (
+    <>
+      <Link href={`/s/${subAccountId}/pages`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+        <ArrowLeft className="size-4" /> Pages
+      </Link>
+      <PageHeader title="Domains" description="Show your published pages on your own domain. The home page appears at the domain's root; other pages at /page-address." actions={add} />
+      {!automatic ? (
+        <div className="mb-6 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-ink">
+          Automatic HTTPS setup isn't switched on yet. After adding the DNS record, ask your platform admin to add the domain on the hosting
+          project (or to connect the hosting API so this happens automatically).
+        </div>
+      ) : null}
+      {list.length === 0 ? (
+        <EmptyState icon={Globe} title="No domains yet" action={add}>
+          Connect a domain like offers.yourclinic.com. You'll add one DNS record where you bought the domain.
+        </EmptyState>
+      ) : (
+        <div className="space-y-4">
+          {list.map((d) => {
+            const status = STATUS[d.status as keyof typeof STATUS] ?? STATUS.pending;
+            const records = d.status === "active" ? [] : dnsRecordsFor(d.hostname, d.verification as DnsRecord[]);
+            return (
+              <Card key={d.id}>
+                <CardBody className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <a href={`https://${d.hostname}`} target="_blank" rel="noreferrer" className="text-base font-semibold text-ink hover:underline">
+                        {d.hostname}
+                      </a>
+                      <Badge tone={status.tone}>{status.label}</Badge>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <ActionForm action={checkDomainAction.bind(null, subAccountId, d.id)}>
+                        <SubmitButton size="sm" variant="secondary">Check now</SubmitButton>
+                      </ActionForm>
+                      <ActionForm action={removeDomainAction.bind(null, subAccountId, d.id)} successMessage="Domain removed.">
+                        <SubmitButton size="sm" variant="ghost" className="text-danger">Remove</SubmitButton>
+                      </ActionForm>
+                    </div>
+                  </div>
+                  {d.statusDetail ? <p className="text-sm text-muted">{d.statusDetail}</p> : null}
+                  <ActionForm action={setHomePageAction.bind(null, subAccountId, d.id)} successMessage="Home page updated." className="flex max-w-md items-center gap-2 text-sm">
+                    <label htmlFor={`home-${d.id}`} className="shrink-0 text-muted">Home page</label>
+                    <AutoSubmitSelect id={`home-${d.id}`} name="homePageId" defaultValue={d.homePageId ?? ""} className={inputClass}>
+                      {pageOptions}
+                    </AutoSubmitSelect>
+                  </ActionForm>
+                  {records.length ? (
+                    <div>
+                      <p className="mb-2 text-sm font-medium text-ink">Add {records.length === 1 ? "this record" : "these records"} where you manage DNS for {d.hostname.split(".").slice(-2).join(".")}:</p>
+                      <div className={table.wrap}>
+                        <table className={table.table}>
+                          <thead className={table.head}>
+                            <tr>
+                              <th className={table.th}>Type</th>
+                              <th className={table.th}>Name / Host</th>
+                              <th className={table.th}>Value / Points to</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {records.map((r, i) => (
+                              <tr key={i} className={table.row}>
+                                <td className={`${table.td} font-mono`}>{r.type}</td>
+                                <td className={table.td}><CopyText text={r.name} /></td>
+                                <td className={table.td}><CopyText text={r.value} /></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <p className="mt-2 text-xs text-muted">DNS changes usually take a few minutes, sometimes up to an hour. HTTPS is set up automatically once it's connected.</p>
+                    </div>
+                  ) : null}
+                  {d.checkedAt ? <p className="text-xs text-subtle">Last checked {formatDate(d.checkedAt)}</p> : null}
+                </CardBody>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}

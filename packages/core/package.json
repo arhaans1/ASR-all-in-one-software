@@ -8,7 +8,8 @@
     "./field-types": "./src/field-types.ts",
     "./merge-fields": "./src/merge-fields.ts",
     "./page-schema": "./src/page-schema.ts",
-    "./ai-providers": "./src/ai-providers.ts"
+    "./ai-providers": "./src/ai-providers.ts",
+    "./domains": "./src/domains.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

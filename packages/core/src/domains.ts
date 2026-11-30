@@ -1,0 +1,116 @@
+import { domains, pages, type UserTx } from "@asr/db";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+
+/** Second-level suffixes where the registrable domain has three labels (e.g. clinic.co.in). */
+const TWO_PART_SUFFIXES = new Set(["co.in", "net.in", "org.in", "firm.in", "gen.in", "ind.in", "co.uk", "org.uk", "com.au", "net.au", "co.nz", "com.sg", "com.my", "co.za", "com.br", "ac.in", "edu.in", "gov.in"]);
+
+/** Turns what people paste ("https://Offers.DrMehta.com/") into a hostname, or explains the problem. */
+export function normalizeHostname(input: string): string {
+  let h = input.trim().toLowerCase();
+  h = h.replace(/^[a-z]+:\/\//, "").split(/[/?#]/)[0]!.replace(/:\d+$/, "").replace(/\.$/, "");
+  if (!h) throw new UserFacingError("Enter a domain, e.g. offers.yourclinic.com");
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(":")) throw new UserFacingError("Use a domain name, not an IP address.");
+  if (!/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h) || h.length > 253) {
+    throw new UserFacingError("That doesn't look like a domain. Use something like offers.yourclinic.com");
+  }
+  if (h.endsWith(".vercel.app") || h === "localhost" || h.endsWith(".localhost")) throw new UserFacingError("Use your own domain.");
+  return h;
+}
+
+/** The part you buy from a registrar: drmehta.com from offers.drmehta.com, clinic.co.in from a.clinic.co.in. */
+export function registrableDomain(hostname: string): string {
+  const labels = hostname.split(".");
+  const n = labels.length >= 3 && TWO_PART_SUFFIXES.has(labels.slice(-2).join(".")) ? 3 : 2;
+  return labels.slice(-n).join(".");
+}
+
+/** True for a root domain like yourclinic.com or yourclinic.co.in (as opposed to offers.yourclinic.com). */
+export function isApexDomain(hostname: string): boolean {
+  return registrableDomain(hostname) === hostname;
+}
+
+export type DnsRecord = { type: "A" | "CNAME" | "TXT"; name: string; value: string };
+
+/** The DNS records to add at the domain registrar ("name" is relative to the registrable domain). */
+export function dnsRecordsFor(hostname: string, extra: DnsRecord[] = []): DnsRecord[] {
+  const base: DnsRecord[] = isApexDomain(hostname)
+    ? [{ type: "A", name: "@", value: "76.76.21.21" }]
+    : [{ type: "CNAME", name: hostname.slice(0, -(registrableDomain(hostname).length + 1)), value: "cname.vercel-dns.com" }];
+  return [...base, ...extra];
+}
+
+export async function listDomains(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({
+      id: domains.id,
+      hostname: domains.hostname,
+      status: domains.status,
+      statusDetail: domains.statusDetail,
+      verification: domains.verification,
+      checkedAt: domains.checkedAt,
+      homePageId: domains.homePageId,
+      homePageTitle: pages.title,
+    })
+    .from(domains)
+    .leftJoin(pages, eq(pages.id, domains.homePageId))
+    .where(eq(domains.subAccountId, subAccountId))
+    .orderBy(asc(domains.hostname));
+}
+
+function rethrow(error: unknown): never {
+  if (isUniqueViolation(error)) throw new UserFacingError("That domain is already connected to an account.");
+  if (isPermissionDenied(error)) throw new UserFacingError("Only admins can manage domains.");
+  throw error;
+}
+
+export async function addDomain(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: string, homePageId?: string | null) {
+  const hostname = normalizeHostname(input);
+  try {
+    const [row] = await tx
+      .insert(domains)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, hostname, homePageId: homePageId || null })
+      .returning({ id: domains.id, hostname: domains.hostname });
+    return row!;
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+export async function setDomainHomePage(tx: UserTx, subAccountId: string, domainId: string, pageId: string | null) {
+  try {
+    await tx
+      .update(domains)
+      .set({ homePageId: pageId || null })
+      .where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId)));
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+export async function setDomainStatus(
+  tx: UserTx,
+  subAccountId: string,
+  domainId: string,
+  check: { status: "pending" | "active" | "error"; detail: string | null; records: DnsRecord[] },
+) {
+  await tx
+    .update(domains)
+    .set({ status: check.status, statusDetail: check.detail, verification: check.records, checkedAt: new Date() })
+    .where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId)));
+}
+
+export async function removeDomain(tx: UserTx, subAccountId: string, domainId: string) {
+  const [row] = await tx
+    .delete(domains)
+    .where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId)))
+    .returning({ hostname: domains.hostname });
+  return row ?? null;
+}
+
+/** For visitors: run with withAnon(). */
+export async function resolveDomain(tx: UserTx, hostname: string): Promise<{ subAccountId: string; homeSlug: string | null } | null> {
+  const rows = await tx.execute<{ sub_account_id: string; home_slug: string | null }>(sql`select * from app.resolve_domain(${hostname})`);
+  const r = rows[0];
+  return r ? { subAccountId: r.sub_account_id, homeSlug: r.home_slug } : null;
+}
