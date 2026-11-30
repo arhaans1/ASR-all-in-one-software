@@ -1,9 +1,11 @@
-import { getAgencyUsage, PLAN_KEYS, PLANS, planOf } from "@asr/core";
+import { billingConfig, getAgencySubscription, getAgencyUsage, PAID_PLANS, PLAN_KEYS, PLANS, planOf, planPriceLabels } from "@asr/core";
+import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Check } from "lucide-react";
 import { UsageMeter } from "@/components/usage-meter";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireAgency } from "@/lib/session";
+import { cancelSubscriptionAction, subscribeAction } from "./actions";
 
 export const metadata = { title: "Plan & usage" };
 
@@ -11,8 +13,16 @@ const fmt = (n: number | null, unit: string) => (n === null ? `Unlimited ${unit}
 
 export default async function UsagePage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  await requireAgency(agencyId);
-  const usage = await asUser((tx) => getAgencyUsage(tx, agencyId));
+  const access = await requireAgency(agencyId);
+  const canBill = access.role === "owner" || access.role === "platform_admin";
+  const { usage, subscription } = await asUser(async (tx) => ({
+    usage: await getAgencyUsage(tx, agencyId),
+    subscription: canBill ? await getAgencySubscription(tx, agencyId) : null,
+  }));
+  const billing = billingConfig() !== null;
+  const prices = planPriceLabels();
+  const subscribed = subscription && (subscription.status === "active" || subscription.status === "past_due");
+  const until = subscription?.currentPeriodEnd ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(subscription.currentPeriodEnd) : null;
   const plan = planOf(usage.plan);
   const month = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(usage.periodStart);
   const m = (k: keyof typeof usage.metered) => usage.metered[k] ?? 0;
@@ -54,6 +64,33 @@ export default async function UsagePage({ params }: { params: Promise<{ agencyId
         </Card>
       </div>
 
+      {canBill && subscription && subscription.status !== "pending" ? (
+        <Card className="mt-6">
+          <CardHeader
+            title="Subscription"
+            description={
+              subscription.status === "active"
+                ? `${PLANS[subscription.plan as "starter"].label} plan${until ? ` · renews ${until}` : ""}`
+                : subscription.status === "past_due"
+                  ? "Your last payment didn't go through. Update your payment method with the provider to keep your plan."
+                  : `Cancelled${until ? ` · ended ${until}` : ""}. You're on the Free plan.`
+            }
+            actions={
+              <Badge tone={subscription.status === "active" ? "success" : subscription.status === "past_due" ? "warning" : "neutral"}>
+                {subscription.status === "past_due" ? "Payment due" : subscription.status[0]!.toUpperCase() + subscription.status.slice(1)}
+              </Badge>
+            }
+          />
+          {subscribed && billing ? (
+            <CardBody>
+              <ActionForm action={cancelSubscriptionAction.bind(null, agencyId)}>
+                <SubmitButton variant="secondary" size="sm">Cancel subscription</SubmitButton>
+              </ActionForm>
+            </CardBody>
+          ) : null}
+        </Card>
+      ) : null}
+
       <h2 className="mt-10 mb-4 text-base font-semibold text-ink">Plans</h2>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {PLAN_KEYS.map((key) => {
@@ -65,6 +102,9 @@ export default async function UsagePage({ params }: { params: Promise<{ agencyId
                 <p className="font-semibold text-ink">{p.label}</p>
                 {current ? <Badge tone="brand">Current</Badge> : null}
               </div>
+              {(PAID_PLANS as readonly string[]).includes(key) && prices[key as "starter"] ? (
+                <p className="-mt-1 mb-3 text-lg font-semibold text-ink">{prices[key as "starter"]}</p>
+              ) : null}
               <ul className="space-y-1.5 text-sm text-muted">
                 {[
                   fmt(p.subAccounts, p.subAccounts === 1 ? "client account" : "client accounts"),
@@ -79,11 +119,22 @@ export default async function UsagePage({ params }: { params: Promise<{ agencyId
                   </li>
                 ))}
               </ul>
+              {canBill && billing && !subscribed && !current && (PAID_PLANS as readonly string[]).includes(key) ? (
+                <ActionForm action={subscribeAction.bind(null, agencyId, key as "starter")} className="mt-4">
+                  <SubmitButton size="sm" className="w-full">Upgrade to {p.label}</SubmitButton>
+                </ActionForm>
+              ) : null}
             </Card>
           );
         })}
       </div>
-      <p className="mt-4 text-sm text-muted">To change plans, contact your platform admin.</p>
+      <p className="mt-4 text-sm text-muted">
+        {billing
+          ? canBill
+            ? "Payments are handled securely by our payment provider. You can cancel any time; your plan stays until the end of the paid period."
+            : "Only agency owners can change the plan."
+          : "To change plans, contact ASR."}
+      </p>
     </>
   );
 }

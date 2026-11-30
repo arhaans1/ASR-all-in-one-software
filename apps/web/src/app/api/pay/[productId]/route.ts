@@ -1,5 +1,5 @@
 import { startCheckout, UserFacingError } from "@asr/core";
-import { getDatabase, withAnon } from "@asr/db";
+import { getDatabase, withService } from "@asr/db";
 import { ZodError } from "zod";
 import { requestOrigin } from "@/lib/actions";
 
@@ -30,7 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
   if (tooMany(`${productId}:${ip}`)) return Response.json({ error: "Too many attempts. Please try again later." }, { status: 429 });
   try {
     const origin = await requestOrigin();
-    const result = await withAnon(getDatabase(), (tx) =>
+    const result = await withService(getDatabase(), (tx) =>
       startCheckout(tx, productId, { name: String(body.name ?? ""), email: String(body.email ?? ""), phone: String(body.phone ?? "") }, origin),
     );
     return Response.json({ url: result.url });

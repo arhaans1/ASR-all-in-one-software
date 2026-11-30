@@ -48,7 +48,7 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Calendars and booking: weekly hours per calendar (multiple ranges a day), slot length and interval, buffers, minimum notice, booking window, days off, time zones; public booking page, embed and a Booking section in pages (times shown in the visitor's time zone, "Add to Google Calendar"); bookings create/update the contact (tags, note); double-booking blocked by the database; appointments list with completed / no-show / cancel; appointments on the contact page
 - [ ] Calendars later: Google/Outlook calendar sync, reminders (email/WhatsApp), round-robin team calendars, reschedule/cancel links for visitors, paid bookings
 - [x] Client payments: clients connect their own Razorpay or Stripe (keys checked, stored encrypted, money goes straight to them); products with one-time prices; hosted checkout link; orders confirmed only by the provider (status check on return + signed webhooks, idempotent); buyers become tagged contacts with a note; orders and revenue per product
-- [ ] Agency billing: Razorpay / Stripe subscriptions for agencies (plans above become paid)
+- [x] Agency billing: agency owners subscribe to Starter / Pro through ASR's Razorpay or Stripe (hosted checkout), plan follows signed webhooks (past due keeps the plan, cancelled drops to Free), cancel at period end; off until the PLATFORM_* settings are added
 - [ ] Payments later: subscriptions/instalments for client products, coupons, order bumps, refunds from the app, invoices/GST
 
 ### Very end

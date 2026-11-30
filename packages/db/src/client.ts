@@ -67,6 +67,19 @@ export async function withAnon<T>(db: Database, fn: (tx: UserTx) => Promise<T>):
   });
 }
 
+/**
+ * Run trusted server-side steps as `app_service`: reading a client's encrypted payment keys,
+ * recording checkouts and applying payment/billing events after a verified webhook or provider
+ * check. Never call it with unverified input deciding what changes. No tables are readable.
+ */
+export async function withService<T>(db: Database, fn: (tx: UserTx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"service"}', true)`);
+    await tx.execute(sql`set local role app_service`);
+    return fn(tx);
+  });
+}
+
 /** Cheap connectivity check for health endpoints (touches no tables). */
 export async function pingDatabase(db: Database = getDatabase()): Promise<void> {
   await db.execute(sql`select 1`);

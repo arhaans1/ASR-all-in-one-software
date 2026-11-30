@@ -1,5 +1,5 @@
 import { confirmOrder, formatMoney } from "@asr/core";
-import { getDatabase, withAnon } from "@asr/db";
+import { getDatabase, withService } from "@asr/db";
 import { CheckCircle2, Clock } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 
@@ -9,7 +9,7 @@ export const metadata = { title: "Payment", robots: { index: false } };
 /** Where buyers land after the provider's payment page. Confirms with the provider first. */
 export default async function PaymentReturn({ searchParams }: { searchParams: Promise<{ order?: string }> }) {
   const { order } = await searchParams;
-  const result = order ? await withAnon(getDatabase(), (tx) => confirmOrder(tx, order)) : null;
+  const result = order ? await withService(getDatabase(), (tx) => confirmOrder(tx, order)) : null;
   if (!result) notFound();
   if (result.redirectUrl) redirect(result.redirectUrl);
   const paid = result.status === "paid";

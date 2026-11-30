@@ -215,3 +215,29 @@ export const usageEvents = pgTable(
     index("usage_events_agency_meter_idx").on(t.agencyId, t.meter, t.occurredAt),
   ],
 );
+
+/**
+ * An agency's paid plan with ASR (platform billing through ASR's own Razorpay / Stripe account).
+ * Written only by app.apply_billing_event(), called by the server after a signed webhook.
+ */
+export const agencySubscriptions = pgTable(
+  "agency_subscriptions",
+  {
+    agencyId: uuid("agency_id")
+      .primaryKey()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    plan: text("plan").notNull(),
+    providerSubscriptionId: text("provider_subscription_id").notNull(),
+    status: text("status").notNull(),
+    currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("agency_subscriptions_provider_ref_key").on(t.provider, t.providerSubscriptionId),
+    check("agency_subscriptions_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
+    check("agency_subscriptions_plan_check", sql`${t.plan} in ('starter', 'pro')`),
+    check("agency_subscriptions_status_check", sql`${t.status} in ('pending', 'active', 'past_due', 'cancelled')`),
+  ],
+);

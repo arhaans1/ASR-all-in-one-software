@@ -112,25 +112,34 @@ const safeEqual = (a: string, b: string) => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
-export type WebhookEvent = { kind: "paid"; providerRef: string; paymentId: string | null } | { kind: "ignored" };
+/** Razorpay webhook signature: hex HMAC-SHA256 of the raw body. */
+export function verifyRazorpaySignature(secret: string, rawBody: string, headers: Headers) {
+  const sig = headers.get("x-razorpay-signature") ?? "";
+  if (!safeEqual(sig, createHmac("sha256", secret).update(rawBody).digest("hex"))) throw new ProviderError("Bad signature");
+}
 
-/** Verifies a webhook's signature and extracts a "paid" event. Throws if the signature is wrong. */
-export function parseWebhook(provider: ProviderKey, secret: string, rawBody: string, headers: Headers, now = Date.now()): WebhookEvent {
-  if (provider === "razorpay") {
-    const sig = headers.get("x-razorpay-signature") ?? "";
-    const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-    if (!safeEqual(sig, expected)) throw new ProviderError("Bad signature");
-    const body = JSON.parse(rawBody) as { event?: string; payload?: { payment_link?: { entity?: { id?: string } }; payment?: { entity?: { id?: string } } } };
-    if (body.event !== "payment_link.paid") return { kind: "ignored" };
-    const ref = body.payload?.payment_link?.entity?.id;
-    return ref ? { kind: "paid", providerRef: ref, paymentId: body.payload?.payment?.entity?.id ?? null } : { kind: "ignored" };
-  }
+/** Stripe webhook signature: HMAC of "<t>.<body>", rejected when older than 5 minutes. */
+export function verifyStripeSignature(secret: string, rawBody: string, headers: Headers, now = Date.now()) {
   const header = headers.get("stripe-signature") ?? "";
   const parts = Object.fromEntries(header.split(",").map((kv) => kv.split("=") as [string, string]));
   const t = Number(parts.t);
   const expected = createHmac("sha256", secret).update(`${parts.t}.${rawBody}`).digest("hex");
   const ok = header.split(",").some((kv) => kv.startsWith("v1=") && safeEqual(kv.slice(3), expected));
   if (!ok || !Number.isFinite(t) || Math.abs(now / 1000 - t) > 300) throw new ProviderError("Bad signature");
+}
+
+export type WebhookEvent = { kind: "paid"; providerRef: string; paymentId: string | null } | { kind: "ignored" };
+
+/** Verifies a webhook's signature and extracts a "paid" event. Throws if the signature is wrong. */
+export function parseWebhook(provider: ProviderKey, secret: string, rawBody: string, headers: Headers, now = Date.now()): WebhookEvent {
+  if (provider === "razorpay") {
+    verifyRazorpaySignature(secret, rawBody, headers);
+    const body = JSON.parse(rawBody) as { event?: string; payload?: { payment_link?: { entity?: { id?: string } }; payment?: { entity?: { id?: string } } } };
+    if (body.event !== "payment_link.paid") return { kind: "ignored" };
+    const ref = body.payload?.payment_link?.entity?.id;
+    return ref ? { kind: "paid", providerRef: ref, paymentId: body.payload?.payment?.entity?.id ?? null } : { kind: "ignored" };
+  }
+  verifyStripeSignature(secret, rawBody, headers, now);
   const body = JSON.parse(rawBody) as { type?: string; data?: { object?: { id?: string; payment_status?: string; payment_intent?: string } } };
   const obj = body.data?.object;
   if ((body.type === "checkout.session.completed" || body.type === "checkout.session.async_payment_succeeded") && obj?.payment_status === "paid" && obj.id) {

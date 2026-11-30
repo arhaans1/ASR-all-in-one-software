@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { withAnon, withUser } from "../src/client";
+import { withAnon, withService, withUser } from "../src/client";
 import {
   aiCredentials,
   pages,
@@ -370,8 +370,8 @@ describe("pages and AI keys", () => {
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
     expect(callable.map((r) => r.name)).toEqual([
-      "book_appointment", "calendar_busy", "create_order", "get_checkout", "get_order", "get_public_calendar", "get_public_form",
-      "get_published_page", "get_webhook_secret", "mark_order_paid", "resolve_api_token", "resolve_domain", "submit_form",
+      "book_appointment", "calendar_busy", "get_public_calendar", "get_public_form",
+      "get_published_page", "resolve_api_token", "resolve_domain", "submit_form",
     ]);
   });
 
@@ -509,13 +509,17 @@ describe("payments", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.select().from(paymentAccounts)))).toBe("42501");
     const [product] = await as(ids.clientAdmin, (tx) => tx.insert(products).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Whitening", amount: 499900, tags: ["whitening"] }).returning());
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
-    const co = await anon((tx) => tx.execute<{ encrypted_secret: string; amount: number }>(sql`select * from app.get_checkout(${product!.id})`));
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    // Visitors can't read payment keys or confirm orders themselves.
+    expect(await pgError(anon((tx) => tx.execute(sql`select * from app.get_checkout(${product!.id})`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.mark_order_paid(${ids.subA1}, 'razorpay', 'x', 'y')`)))).toBe("42501");
+    const co = await service((tx) => tx.execute<{ encrypted_secret: string; amount: number }>(sql`select * from app.get_checkout(${product!.id})`));
     expect(co[0]).toMatchObject({ encrypted_secret: "sealed", amount: 499900 });
 
     const orderId = "6f1d1b8e-1111-4c4c-9a9a-000000000001";
-    await anon((tx) => tx.execute(sql`select app.create_order(${orderId}, ${product!.id}, 'plink_1', ${JSON.stringify({ name: "Kiran Rao", email: "KIRAN@example.com" })}::jsonb)`));
+    await service((tx) => tx.execute(sql`select app.create_order(${orderId}, ${product!.id}, 'plink_1', ${JSON.stringify({ name: "Kiran Rao", email: "KIRAN@example.com" })}::jsonb)`));
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(orders).set({ status: "paid" })))).toBe("42501");
-    const mark = () => anon((tx) => tx.execute<{ id: string }>(sql`select app.mark_order_paid(${ids.subA1}, 'razorpay', 'plink_1', 'pay_1') as id`));
+    const mark = () => service((tx) => tx.execute<{ id: string }>(sql`select app.mark_order_paid(${ids.subA1}, 'razorpay', 'plink_1', 'pay_1') as id`));
     expect((await mark())[0]!.id).toBe(orderId);
     expect((await mark())[0]!.id).toBe(orderId); // webhook retries are harmless
     const [order] = await as(ids.clientAdmin, (tx) => tx.select().from(orders));
@@ -524,7 +528,36 @@ describe("payments", () => {
     expect(kiran).toMatchObject({ firstName: "Kiran", lastName: "Rao", email: "kiran@example.com" });
     expect(kiran!.tags.sort()).toEqual(["customer", "whitening"]);
     // Another tenant's reference doesn't match.
-    expect((await anon((tx) => tx.execute<{ id: string | null }>(sql`select app.mark_order_paid(${ids.subB1}, 'razorpay', 'plink_1', 'pay_1') as id`)))[0]!.id).toBeNull();
+    expect((await service((tx) => tx.execute<{ id: string | null }>(sql`select app.mark_order_paid(${ids.subB1}, 'razorpay', 'plink_1', 'pay_1') as id`)))[0]!.id).toBeNull();
     expect(await as(ids.ownerB, (tx) => tx.select().from(orders))).toEqual([]);
+  });
+});
+
+describe("agency billing", () => {
+  it("owners start a subscription; only the server applies verified events, which set the plan", async () => {
+    const { agencySubscriptions } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const begin = (user: string, sub: string) => as(user, (tx) => tx.execute(sql`select app.begin_agency_subscription(${ids.agencyA}, 'razorpay', 'starter', ${sub})`));
+    expect(await pgError(begin(ids.clientAdmin, "sub_1"))).toBe("42501");
+    await begin(ids.ownerA, "sub_1");
+    expect(await as(ids.ownerA, (tx) => tx.select().from(agencySubscriptions))).toEqual([expect.objectContaining({ status: "pending", plan: "starter" })]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(agencySubscriptions))).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(agencySubscriptions).set({ status: "active" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.apply_billing_event('razorpay', 'sub_1', 'active', null)`)))).toBe("42501");
+
+    const apply = (status: string, sub = "sub_1") => service((tx) => tx.execute<{ id: string | null }>(sql`select app.apply_billing_event('razorpay', ${sub}, ${status}, now() + interval '30 days') as id`));
+    expect((await apply("active"))[0]!.id).toBe(ids.agencyA);
+    const plan = async () => (await t.admin.select({ plan: agencies.plan }).from(agencies).where(eq(agencies.id, ids.agencyA)))[0]!.plan;
+    expect(await plan()).toBe("starter");
+    expect(await pgError(begin(ids.ownerA, "sub_2"))).toBe("23505"); // no second subscription while active
+    expect((await apply("active", "sub_unknown"))[0]!.id).toBeNull();
+    await apply("past_due");
+    expect(await plan()).toBe("starter"); // grace period
+    await apply("cancelled");
+    expect(await plan()).toBe("free");
+    // Stripe-style: the first event creates the record from checkout metadata.
+    await service((tx) => tx.execute(sql`select app.apply_billing_event('stripe', 'sub_S1', 'active', null, ${ids.agencyA}, 'pro')`));
+    expect(await plan()).toBe("pro");
+    await t.admin.update(agencies).set({ plan: "unlimited" }).where(eq(agencies.id, ids.agencyA));
   });
 });
