@@ -1,4 +1,14 @@
-import { canManage, contactDisplayName, getContact, listContactOpportunities, listCustomFields, listNotes, visibleModules } from "@asr/core";
+import {
+  canManage,
+  contactDisplayName,
+  getContact,
+  listAuditLog,
+  listContactOpportunities,
+  listCustomFields,
+  listNotes,
+  visibleModules,
+} from "@asr/core";
+import { ActivityFeed } from "@/components/activity-feed";
 import { ArrowLeft, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -22,10 +32,12 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     const notes = await listNotes(tx, subAccountId, contactId);
     const deals = canSeeDeals ? await listContactOpportunities(tx, subAccountId, contactId) : [];
     const fields = await listCustomFields(tx, subAccountId);
-    return { contact, notes, deals, fields };
+    // RLS returns history only to managers (agency staff, client admins); others get [].
+    const history = canManage(ctx.level) ? await listAuditLog(tx, { agencyId: ctx.agency.id, entityId: contactId }, { limit: 20 }) : [];
+    return { contact, notes, deals, fields, history };
   });
   if (!data) notFound();
-  const { contact: c, notes, deals, fields } = data;
+  const { contact: c, notes, deals, fields, history } = data;
   const name = contactDisplayName(c);
 
   return (
@@ -155,6 +167,15 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
               )}
             </CardBody>
           </Card>
+
+          {canManage(ctx.level) ? (
+            <Card>
+              <CardHeader title="History" description="Changes to this contact." />
+              <CardBody>
+                <ActivityFeed entries={history} compact />
+              </CardBody>
+            </Card>
+          ) : null}
         </div>
       </div>
     </>

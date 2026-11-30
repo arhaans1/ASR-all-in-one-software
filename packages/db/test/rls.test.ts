@@ -312,3 +312,26 @@ describe("custom values and opportunity fields", () => {
     expect(seen.every((r) => r.o === "contact")).toBe(true);
   });
 });
+
+describe("plans and usage", () => {
+  it("owners can't change their own plan; super admins can (via the function)", async () => {
+    const code = await pgError(as(ids.ownerA, (tx) => tx.update(agencies).set({ plan: "unlimited" }).where(eq(agencies.id, ids.agencyA))));
+    expect(code).toBe("42501");
+    // Renaming still works for owners.
+    await as(ids.ownerA, (tx) => tx.update(agencies).set({ name: "Agency A Renamed" }).where(eq(agencies.id, ids.agencyA)));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_agency_plan(${ids.agencyA}, 'unlimited')`)))).toBe("42501");
+  });
+
+  it("usage is recorded through the function and counted agency-wide", async () => {
+    await as(ids.clientAdmin, (tx) => tx.execute(sql`select app.record_usage(${ids.agencyA}, ${ids.subA1}, 'email', 3)`));
+    expect(await pgError(as(ids.ownerB ?? ids.clientUser, (tx) => tx.execute(sql`select app.record_usage(${ids.agencyA}, null, 'sms', 1)`)))).toBe("42501");
+    const rows = await as(ids.clientAdmin, (tx) =>
+      tx.execute<{ u: { sub_accounts: number; contacts: number; metered: Record<string, number> } }>(sql`select app.agency_usage(${ids.agencyA}, now() - interval '1 day') as u`),
+    );
+    // The client admin only sees one client account, but limits count the whole agency.
+    expect(rows[0]!.u.sub_accounts).toBe(2);
+    expect(rows[0]!.u.metered).toEqual({ email: 3 });
+    const { usageEvents } = await import("../src/schema");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(usageEvents).values({ agencyId: ids.agencyA, meter: "sms" })))).toBe("42501");
+  });
+});

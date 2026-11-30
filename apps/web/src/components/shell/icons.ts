@@ -1,5 +1,7 @@
 import {
   Braces,
+  Gauge,
+  History,
   Building2,
   Contact,
   KanbanSquare,
@@ -22,6 +24,8 @@ export const NAV_ICONS = {
   admin: ShieldCheck,
   pipelines: Workflow,
   values: Braces,
+  activity: History,
+  usage: Gauge,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;

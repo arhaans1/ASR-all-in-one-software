@@ -64,6 +64,20 @@
       "when": 1796053648503,
       "tag": "0008_fields_parity_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796055340990,
+      "tag": "0009_usage_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796055341718,
+      "tag": "0010_plans_usage_audit",
+      "breakpoints": true
     }
   ]
 }

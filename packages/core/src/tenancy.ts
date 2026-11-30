@@ -11,6 +11,7 @@ import {
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isUniqueViolation, UserFacingError } from "./errors";
+import { assertWithinLimit } from "./plans";
 import type { SubAccountRoleLevel } from "./modules";
 
 export const createAgencyInput = z.object({
@@ -52,6 +53,7 @@ export const DEFAULT_PIPELINE_STAGES = ["New lead", "Contacted", "Qualified", "P
 /** Creates a sub-account (one client business) with a starter sales pipeline. */
 export async function createSubAccount(tx: UserTx, input: z.input<typeof createSubAccountInput>): Promise<string> {
   const { agencyId, name, timezone } = createSubAccountInput.parse(input);
+  await assertWithinLimit(tx, agencyId, "subAccounts");
   const [sub] = await tx.insert(subAccounts).values({ agencyId, name, timezone }).returning({ id: subAccounts.id });
   const subAccountId = sub!.id;
   const [pipeline] = await tx

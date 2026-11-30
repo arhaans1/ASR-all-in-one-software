@@ -1,11 +1,12 @@
-import { listAllAgencies } from "@asr/core";
+import { listAllAgencies, PLAN_KEYS, PLANS } from "@asr/core";
+import { ActionForm, AutoSubmitSelect } from "@/components/action-form";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
-import { Badge, Card, Field, formatDate, PageHeader, table } from "@/components/ui";
+import { Badge, Card, Field, formatDate, inputClass, PageHeader, table } from "@/components/ui";
 import { asUser, requireSuperAdmin } from "@/lib/session";
-import { createAgencyWithOwnerAction } from "./actions";
+import { createAgencyWithOwnerAction, setAgencyPlanAction } from "./actions";
 
 export const metadata = { title: "Super admin" };
 
@@ -61,6 +62,7 @@ export default async function AdminPage() {
           <thead className={table.head}>
             <tr>
               <th className={table.th}>Agency</th>
+              <th className={table.th}>Plan</th>
               <th className={table.th}>Client accounts</th>
               <th className={table.th}>Team</th>
               <th className={table.th}>Created</th>
@@ -74,6 +76,17 @@ export default async function AdminPage() {
                     {a.name}
                   </Link>
                   <div className="text-xs text-muted">{a.slug}</div>
+                </td>
+                <td className={table.td}>
+                  <ActionForm action={setAgencyPlanAction.bind(null, a.id)} successMessage={`Plan updated for ${a.name}.`}>
+                    <AutoSubmitSelect name="plan" defaultValue={a.plan} aria-label={`Plan for ${a.name}`} className={`${inputClass} h-8 w-32 py-0`}>
+                      {PLAN_KEYS.map((k) => (
+                        <option key={k} value={k}>
+                          {PLANS[k].label}
+                        </option>
+                      ))}
+                    </AutoSubmitSelect>
+                  </ActionForm>
                 </td>
                 <td className={table.td}>{a.subAccounts}</td>
                 <td className={table.td}>{a.members === 0 ? <Badge tone="warning">Owner not joined yet</Badge> : a.members}</td>

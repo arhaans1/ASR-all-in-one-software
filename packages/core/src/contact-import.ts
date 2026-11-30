@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { contactInput, textArray } from "./contacts";
 import { listCustomFields, parseCustomValues, type StoredCustomValue } from "./custom-fields";
+import { assertWithinLimit } from "./plans";
 
 /** One spreadsheet row after column mapping. `line` is the row number shown to the user. */
 export type ImportRow = {
@@ -106,6 +107,10 @@ export async function importContacts(
       .where(and(eq(contacts.subAccountId, scope.subAccountId), sql`lower(${contacts.email}) = any(${textArray(emails)})`));
     for (const f of found) existing.set(f.email, f.id);
   }
+
+  // Plan limit: count only the rows that would create new contacts.
+  const newRows = prepared.filter((p) => !p.data.email || !existing.has(p.data.email)).length;
+  if (newRows > 0) await assertWithinLimit(tx, scope.agencyId, "contacts", newRows);
 
   for (const p of prepared) {
     const email = p.data.email ?? null;

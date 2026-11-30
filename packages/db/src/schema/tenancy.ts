@@ -3,6 +3,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgTable,
@@ -183,5 +184,34 @@ export const auditLog = pgTable(
   (t) => [
     index("audit_log_agency_idx").on(t.agencyId, t.createdAt.desc()),
     index("audit_log_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
+  ],
+);
+
+/**
+ * Metered usage (emails, SMS, WhatsApp, AI) for plan limits and reporting. Written only through
+ * app.record_usage(); counts like contacts or seats are computed live instead.
+ */
+export const usageEvents = pgTable(
+  "usage_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    subAccountId: uuid("sub_account_id"),
+    meter: text("meter").notNull(),
+    quantity: integer("quantity").notNull().default(1),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "usage_events_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    check("usage_events_meter_check", sql`${t.meter} in ('email', 'sms', 'whatsapp', 'ai_requests', 'ai_tokens')`),
+    check("usage_events_quantity_check", sql`${t.quantity} > 0`),
+    index("usage_events_agency_meter_idx").on(t.agencyId, t.meter, t.occurredAt),
   ],
 );
