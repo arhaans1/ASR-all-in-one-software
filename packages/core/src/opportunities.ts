@@ -1,0 +1,161 @@
+import { contacts, opportunities, pipelineStages, pipelines, type UserTx } from "@asr/db";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { isForeignKeyViolation, UserFacingError } from "./errors";
+
+export const opportunityInput = z.object({
+  pipelineId: z.uuid(),
+  stageId: z.uuid(),
+  contactId: z.uuid("Pick a contact"),
+  title: z.string().trim().min(1, "Give the deal a name").max(200),
+  value: z.coerce.number().min(0).max(1e12).default(0),
+  currency: z.string().trim().length(3).toUpperCase().default("INR"),
+});
+
+export const opportunityStatusInput = z.enum(["open", "won", "lost", "abandoned"]);
+
+export async function listPipelines(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({ id: pipelines.id, name: pipelines.name })
+    .from(pipelines)
+    .where(eq(pipelines.subAccountId, subAccountId))
+    .orderBy(asc(pipelines.createdAt));
+}
+
+export type BoardStage = {
+  id: string;
+  name: string;
+  total: number;
+  opportunities: {
+    id: string;
+    title: string;
+    value: number;
+    currency: string;
+    status: "open" | "won" | "lost" | "abandoned";
+    contactId: string;
+    contactName: string;
+  }[];
+};
+
+/** A pipeline as kanban columns: stages in order, each with its open deals. */
+export async function getBoard(tx: UserTx, subAccountId: string, pipelineId: string): Promise<BoardStage[]> {
+  const stages = await tx
+    .select({ id: pipelineStages.id, name: pipelineStages.name })
+    .from(pipelineStages)
+    .where(and(eq(pipelineStages.subAccountId, subAccountId), eq(pipelineStages.pipelineId, pipelineId)))
+    .orderBy(asc(pipelineStages.position));
+
+  const deals = await tx
+    .select({
+      id: opportunities.id,
+      stageId: opportunities.stageId,
+      title: opportunities.title,
+      value: opportunities.value,
+      currency: opportunities.currency,
+      status: opportunities.status,
+      contactId: opportunities.contactId,
+      firstName: contacts.firstName,
+      lastName: contacts.lastName,
+      email: contacts.email,
+    })
+    .from(opportunities)
+    .leftJoin(contacts, eq(contacts.id, opportunities.contactId))
+    .where(
+      and(
+        eq(opportunities.subAccountId, subAccountId),
+        eq(opportunities.pipelineId, pipelineId),
+        eq(opportunities.status, "open"),
+      ),
+    )
+    .orderBy(desc(opportunities.updatedAt));
+
+  return stages.map((stage) => {
+    const inStage = deals.filter((d) => d.stageId === stage.id);
+    return {
+      ...stage,
+      total: inStage.reduce((sum, d) => sum + Number(d.value), 0),
+      opportunities: inStage.map((d) => ({
+        id: d.id,
+        title: d.title,
+        value: Number(d.value),
+        currency: d.currency,
+        status: d.status,
+        contactId: d.contactId,
+        contactName: [d.firstName, d.lastName].filter(Boolean).join(" ") || d.email || "Contact",
+      })),
+    };
+  });
+}
+
+export async function createOpportunity(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string; userId: string },
+  input: z.input<typeof opportunityInput>,
+) {
+  const data = opportunityInput.parse(input);
+  try {
+    const [row] = await tx
+      .insert(opportunities)
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        ownerUserId: scope.userId,
+        ...data,
+        value: data.value.toFixed(2),
+      })
+      .returning();
+    return row!;
+  } catch (error) {
+    if (isForeignKeyViolation(error)) throw new UserFacingError("That contact or stage doesn't exist here.");
+    throw error;
+  }
+}
+
+export async function moveOpportunity(tx: UserTx, subAccountId: string, opportunityId: string, stageId: string) {
+  try {
+    const rows = await tx
+      .update(opportunities)
+      .set({ stageId })
+      .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, opportunityId)))
+      .returning({ id: opportunities.id });
+    return rows.length > 0;
+  } catch (error) {
+    // Stage from a different pipeline violates opportunities_stage_fk.
+    if (isForeignKeyViolation(error)) throw new UserFacingError("That stage isn't in this deal's pipeline.");
+    throw error;
+  }
+}
+
+export async function setOpportunityStatus(
+  tx: UserTx,
+  subAccountId: string,
+  opportunityId: string,
+  status: z.input<typeof opportunityStatusInput>,
+  lostReason?: string,
+) {
+  const parsed = opportunityStatusInput.parse(status);
+  const rows = await tx
+    .update(opportunities)
+    .set({ status: parsed, lostReason: parsed === "lost" ? (lostReason?.trim() || null) : null })
+    .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.id, opportunityId)))
+    .returning({ id: opportunities.id });
+  return rows.length > 0;
+}
+
+export async function listContactOpportunities(tx: UserTx, subAccountId: string, contactId: string) {
+  return tx
+    .select({
+      id: opportunities.id,
+      title: opportunities.title,
+      value: opportunities.value,
+      currency: opportunities.currency,
+      status: opportunities.status,
+      stageName: pipelineStages.name,
+      pipelineName: pipelines.name,
+    })
+    .from(opportunities)
+    .innerJoin(pipelineStages, eq(pipelineStages.id, opportunities.stageId))
+    .innerJoin(pipelines, eq(pipelines.id, opportunities.pipelineId))
+    .where(and(eq(opportunities.subAccountId, subAccountId), eq(opportunities.contactId, contactId)))
+    .orderBy(desc(opportunities.createdAt));
+}

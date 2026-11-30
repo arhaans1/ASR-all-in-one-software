@@ -1,0 +1,147 @@
+import {
+  agencies,
+  agencyMembers,
+  pipelineStages,
+  pipelines,
+  subAccountMembers,
+  subAccounts,
+  type UserTx,
+} from "@asr/db";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { isUniqueViolation, UserFacingError } from "./errors";
+import type { SubAccountRoleLevel } from "./modules";
+
+export const createAgencyInput = z.object({
+  name: z.string().trim().min(2, "Agency name is too short").max(100),
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/, "Use 3–48 lowercase letters, numbers or dashes"),
+});
+
+export const createSubAccountInput = z.object({
+  agencyId: z.uuid(),
+  name: z.string().trim().min(2, "Name is too short").max(100),
+  timezone: z.string().trim().min(1).default("Asia/Kolkata"),
+});
+
+export function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+}
+
+export async function createAgency(tx: UserTx, input: z.input<typeof createAgencyInput>): Promise<string> {
+  const { name, slug } = createAgencyInput.parse(input);
+  try {
+    const rows = await tx.execute<{ id: string }>(sql`select app.create_agency(${name}, ${slug}) as id`);
+    return rows[0]!.id;
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new UserFacingError("That agency URL name is taken. Try another.");
+    throw error;
+  }
+}
+
+export const DEFAULT_PIPELINE_STAGES = ["New lead", "Contacted", "Qualified", "Proposal sent", "Negotiation"];
+
+/** Creates a sub-account (one client business) with a starter sales pipeline. */
+export async function createSubAccount(tx: UserTx, input: z.input<typeof createSubAccountInput>): Promise<string> {
+  const { agencyId, name, timezone } = createSubAccountInput.parse(input);
+  const [sub] = await tx.insert(subAccounts).values({ agencyId, name, timezone }).returning({ id: subAccounts.id });
+  const subAccountId = sub!.id;
+  const [pipeline] = await tx
+    .insert(pipelines)
+    .values({ agencyId, subAccountId, name: "Sales pipeline" })
+    .returning({ id: pipelines.id });
+  await tx.insert(pipelineStages).values(
+    DEFAULT_PIPELINE_STAGES.map((stageName, position) => ({
+      agencyId,
+      subAccountId,
+      pipelineId: pipeline!.id,
+      name: stageName,
+      position,
+    })),
+  );
+  return subAccountId;
+}
+
+export type Workspaces = {
+  agencies: { id: string; name: string; slug: string; role: "owner" | "staff" }[];
+  subAccounts: { id: string; name: string; agencyId: string; agencyName: string }[];
+};
+
+/** Everything the signed-in user can open. Row-level security does the filtering. */
+export async function getWorkspaces(tx: UserTx, userId: string): Promise<Workspaces> {
+  const myAgencies = await tx
+    .select({ id: agencies.id, name: agencies.name, slug: agencies.slug, role: agencyMembers.role })
+    .from(agencyMembers)
+    .innerJoin(agencies, eq(agencies.id, agencyMembers.agencyId))
+    .where(eq(agencyMembers.userId, userId))
+    .orderBy(asc(agencies.name));
+
+  const subs = await tx
+    .select({ id: subAccounts.id, name: subAccounts.name, agencyId: subAccounts.agencyId, agencyName: agencies.name })
+    .from(subAccounts)
+    .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
+    .orderBy(asc(agencies.name), asc(subAccounts.name));
+
+  return { agencies: myAgencies, subAccounts: subs };
+}
+
+export type SubAccountAccess = {
+  subAccount: { id: string; name: string; timezone: string };
+  agency: { id: string; name: string; branding: Record<string, unknown> };
+  level: SubAccountRoleLevel;
+  modules: string[];
+};
+
+/** What this user may do inside one sub-account, or null if they can't open it. */
+export async function getSubAccountAccess(
+  tx: UserTx,
+  userId: string,
+  subAccountId: string,
+): Promise<SubAccountAccess | null> {
+  const [row] = await tx
+    .select({
+      id: subAccounts.id,
+      name: subAccounts.name,
+      timezone: subAccounts.timezone,
+      agencyId: agencies.id,
+      agencyName: agencies.name,
+      branding: agencies.branding,
+    })
+    .from(subAccounts)
+    .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
+    .where(eq(subAccounts.id, subAccountId));
+  if (!row) return null;
+
+  const [agencyRole] = await tx
+    .select({ role: agencyMembers.role })
+    .from(agencyMembers)
+    .where(and(eq(agencyMembers.agencyId, row.agencyId), eq(agencyMembers.userId, userId)));
+
+  let level: SubAccountRoleLevel;
+  let modules: string[] = [];
+  if (agencyRole) {
+    level = agencyRole.role === "owner" ? "agency_owner" : "agency_staff";
+  } else {
+    const [member] = await tx
+      .select({ role: subAccountMembers.role, modules: subAccountMembers.modules })
+      .from(subAccountMembers)
+      .where(and(eq(subAccountMembers.subAccountId, subAccountId), eq(subAccountMembers.userId, userId)));
+    if (!member) return null;
+    level = member.role;
+    modules = member.modules;
+  }
+
+  return {
+    subAccount: { id: row.id, name: row.name, timezone: row.timezone },
+    agency: { id: row.agencyId, name: row.agencyName, branding: row.branding },
+    level,
+    modules,
+  };
+}

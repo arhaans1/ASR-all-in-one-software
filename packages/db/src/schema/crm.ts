@@ -1,0 +1,187 @@
+import { sql, type SQL } from "drizzle-orm";
+import {
+  customType,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { profiles, subAccounts } from "./tenancy";
+
+const tsvector = customType<{ data: string }>({
+  dataType() {
+    return "tsvector";
+  },
+});
+
+const tenantColumns = {
+  agencyId: uuid("agency_id").notNull(),
+  subAccountId: uuid("sub_account_id").notNull(),
+};
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+export const contacts = pgTable(
+  "contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    firstName: text("first_name"),
+    lastName: text("last_name"),
+    email: text("email"),
+    phone: text("phone"),
+    companyName: text("company_name"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    customFields: jsonb("custom_fields").$type<Record<string, unknown>>().notNull().default({}),
+    source: text("source"),
+    ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    /** Full-text search over name, email, phone and company (Postgres first; a search engine later if needed). */
+    search: tsvector("search").generatedAlwaysAs(
+      (): SQL =>
+        sql`to_tsvector('simple', coalesce(first_name, '') || ' ' || coalesce(last_name, '') || ' ' || coalesce(email, '') || ' ' || coalesce(phone, '') || ' ' || coalesce(company_name, ''))`,
+    ),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "contacts_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("contacts_id_sub_account_key").on(t.id, t.subAccountId),
+    index("contacts_sub_account_created_idx").on(t.subAccountId, t.createdAt.desc()),
+    index("contacts_search_idx").using("gin", t.search),
+    index("contacts_tags_idx").using("gin", t.tags),
+    // One contact per email per sub-account (like GHL's duplicate check).
+    uniqueIndex("contacts_sub_account_email_key")
+      .on(t.subAccountId, sql`lower(${t.email})`)
+      .where(sql`${t.email} is not null`),
+  ],
+);
+
+export const contactNotes = pgTable(
+  "contact_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    contactId: uuid("contact_id").notNull(),
+    body: text("body").notNull(),
+    authorUserId: uuid("author_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "contact_notes_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    // The contact must live in the same sub-account as the note.
+    foreignKey({
+      name: "contact_notes_contact_fk",
+      columns: [t.contactId, t.subAccountId],
+      foreignColumns: [contacts.id, contacts.subAccountId],
+    }).onDelete("cascade"),
+    index("contact_notes_contact_idx").on(t.contactId, t.createdAt.desc()),
+  ],
+);
+
+export const opportunityStatus = pgEnum("opportunity_status", ["open", "won", "lost", "abandoned"]);
+
+export const pipelines = pgTable(
+  "pipelines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "pipelines_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("pipelines_id_sub_account_key").on(t.id, t.subAccountId),
+    index("pipelines_sub_account_idx").on(t.subAccountId),
+  ],
+);
+
+export const pipelineStages = pgTable(
+  "pipeline_stages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    pipelineId: uuid("pipeline_id").notNull(),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "pipeline_stages_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "pipeline_stages_pipeline_fk",
+      columns: [t.pipelineId, t.subAccountId],
+      foreignColumns: [pipelines.id, pipelines.subAccountId],
+    }).onDelete("cascade"),
+    unique("pipeline_stages_id_pipeline_key").on(t.id, t.pipelineId),
+    index("pipeline_stages_pipeline_idx").on(t.pipelineId, t.position),
+  ],
+);
+
+export const opportunities = pgTable(
+  "opportunities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    pipelineId: uuid("pipeline_id").notNull(),
+    stageId: uuid("stage_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    title: text("title").notNull(),
+    value: numeric("value", { precision: 14, scale: 2 }).notNull().default("0"),
+    currency: text("currency").notNull().default("INR"),
+    status: opportunityStatus("status").notNull().default("open"),
+    lostReason: text("lost_reason"),
+    ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "opportunities_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "opportunities_pipeline_fk",
+      columns: [t.pipelineId, t.subAccountId],
+      foreignColumns: [pipelines.id, pipelines.subAccountId],
+    }).onDelete("cascade"),
+    // Stage must belong to the opportunity's pipeline; a stage with deals can't be deleted.
+    foreignKey({
+      name: "opportunities_stage_fk",
+      columns: [t.stageId, t.pipelineId],
+      foreignColumns: [pipelineStages.id, pipelineStages.pipelineId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "opportunities_contact_fk",
+      columns: [t.contactId, t.subAccountId],
+      foreignColumns: [contacts.id, contacts.subAccountId],
+    }).onDelete("cascade"),
+    index("opportunities_pipeline_stage_idx").on(t.pipelineId, t.stageId),
+    index("opportunities_contact_idx").on(t.contactId),
+  ],
+);

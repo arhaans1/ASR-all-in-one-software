@@ -1,0 +1,56 @@
+import { sql } from "drizzle-orm";
+import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import * as schema from "./schema";
+
+export type Database = PostgresJsDatabase<typeof schema> & { $client: postgres.Sql };
+/** A transaction in which row-level security applies as a specific signed-in user. */
+export type UserTx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/** The verified JWT claims of the signed-in user (from Supabase `auth.getClaims()`). */
+export type UserClaims = {
+  sub: string;
+  role?: string;
+  email?: string;
+  [key: string]: unknown;
+};
+
+export function createDatabase(url: string, options: { max?: number } = {}): Database {
+  const client = postgres(url, {
+    // Supabase's transaction pooler (port 6543) does not support prepared statements.
+    prepare: false,
+    max: options.max ?? 5,
+  });
+  return drizzle(client, { schema });
+}
+
+const globalForDb = globalThis as unknown as { __asrDb?: Database };
+
+/** Shared connection pool for the current process (reused across hot reloads in dev). */
+export function getDatabase(): Database {
+  if (!globalForDb.__asrDb) {
+    const url = process.env.DATABASE_URL;
+    if (!url) throw new Error("DATABASE_URL is not set");
+    globalForDb.__asrDb = createDatabase(url);
+  }
+  return globalForDb.__asrDb;
+}
+
+/**
+ * Run queries as a signed-in user, with Postgres row-level security enforced.
+ *
+ * This is how ALL user-facing reads and writes go through the database: it sets the same
+ * JWT claims Supabase's own API would, then switches to the `authenticated` role, so
+ * `auth.uid()` works in policies and nobody can read another tenant's rows even if app
+ * code has a bug. The claims MUST come from a verified token, never from user input.
+ */
+export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: UserTx) => Promise<T>): Promise<T> {
+  if (!claims.sub) throw new Error("withUser: claims.sub is required");
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select set_config('request.jwt.claims', ${JSON.stringify({ ...claims, role: "authenticated" })}, true)`,
+    );
+    await tx.execute(sql`set local role authenticated`);
+    return fn(tx);
+  });
+}

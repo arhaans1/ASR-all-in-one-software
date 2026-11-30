@@ -1,0 +1,137 @@
+import { sql } from "drizzle-orm";
+import {
+  foreignKey,
+  index,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { authUsers } from "drizzle-orm/supabase";
+
+/**
+ * Tenancy shape: Platform → Agencies → Sub-accounts (one per client business) → Users.
+ *
+ * Every tenant-owned table carries agency_id AND sub_account_id, tied together with a
+ * composite foreign key to sub_accounts(id, agency_id) so the two can never disagree.
+ * Row-level security (see migrations/0001_rls.sql) is what actually keeps tenants apart.
+ */
+
+export const agencyRole = pgEnum("agency_role", ["owner", "staff"]);
+export const subAccountRole = pgEnum("sub_account_role", ["admin", "user"]);
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+export const agencies = pgTable("agencies", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  /** White-label settings: logo URL, colours, custom app domain, sender domain. */
+  branding: jsonb("branding").$type<AgencyBranding>().notNull().default({}),
+  plan: text("plan").notNull().default("free"),
+  ...timestamps,
+});
+
+export type AgencyBranding = {
+  logoUrl?: string;
+  primaryColor?: string;
+  appDomain?: string;
+  emailSenderDomain?: string;
+};
+
+/** One row per Supabase auth user. Created by a trigger on auth.users. */
+export const profiles = pgTable("profiles", {
+  id: uuid("id")
+    .primaryKey()
+    .references(() => authUsers.id, { onDelete: "cascade" }),
+  email: text("email"),
+  fullName: text("full_name"),
+  ...timestamps,
+});
+
+export const agencyMembers = pgTable(
+  "agency_members",
+  {
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    role: agencyRole("role").notNull().default("staff"),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [primaryKey({ columns: [t.agencyId, t.userId] }), index("agency_members_user_idx").on(t.userId)],
+);
+
+export const subAccounts = pgTable(
+  "sub_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    timezone: text("timezone").notNull().default("Asia/Kolkata"),
+    ...timestamps,
+  },
+  (t) => [
+    // Target for the composite foreign keys on every tenant table.
+    unique("sub_accounts_id_agency_key").on(t.id, t.agencyId),
+    index("sub_accounts_agency_idx").on(t.agencyId),
+  ],
+);
+
+export const subAccountMembers = pgTable(
+  "sub_account_members",
+  {
+    subAccountId: uuid("sub_account_id").notNull(),
+    agencyId: uuid("agency_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    role: subAccountRole("role").notNull().default("user"),
+    /** Modules a sub-account "user" may open (admins and agency staff see everything). */
+    modules: text("modules").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [
+    primaryKey({ columns: [t.subAccountId, t.userId] }),
+    foreignKey({
+      name: "sub_account_members_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    index("sub_account_members_user_idx").on(t.userId),
+  ],
+);
+
+/**
+ * Who did what, when, in which sub-account. Written only by database triggers, so it is
+ * complete even if app code forgets. No foreign keys: the log must outlive what it describes.
+ */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id"),
+    subAccountId: uuid("sub_account_id"),
+    actorUserId: uuid("actor_user_id"),
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: uuid("entity_id"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [
+    index("audit_log_agency_idx").on(t.agencyId, t.createdAt.desc()),
+    index("audit_log_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
+  ],
+);

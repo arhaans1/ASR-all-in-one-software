@@ -1,0 +1,97 @@
+# Architecture and decisions
+
+This builds on the "GHL-Style Platform: Architecture & Roadmap" document (Nov 2026). That
+document's stack stays as the core: **Next.js + TypeScript + Supabase Postgres on Vercel**, an
+always-on worker, a background jobs engine and bought-in specialist services. This file records
+the choices it left open and the changes agreed since.
+
+**Guiding rule: spend as little as possible until paying users justify it.** Prefer free tiers,
+open-source tools we can self-host later, and designs where usage costs land on the client.
+
+## Decisions
+
+### 1. Logins: Supabase Auth + our own tenancy tables
+- Supabase Auth handles sign-in, email confirmation, password reset and (later) 2FA.
+- Agencies, sub-accounts, memberships and roles live in **our** tables (`agencies`,
+  `agency_members`, `sub_accounts`, `sub_account_members`), not in an auth vendor's
+  "organisations" feature. This keeps white-label login on any agency domain possible and
+  avoids per-user auth pricing.
+- Branded login emails per agency will be sent through our own email service via Supabase's
+  send-email hook (Supabase's built-in templates are one set per project).
+
+### 2. Data access: Drizzle + row-level security on every query
+- `packages/db` holds the Drizzle schema and migrations.
+- Every user-facing query runs inside `withUser(db, claims, fn)`: it sets the verified JWT
+  claims and switches to the `authenticated` role, so Postgres row-level security applies
+  exactly as it would through Supabase's own API. In the web app this is `asUser(fn)`.
+- Every tenant table carries `agency_id` + `sub_account_id`, tied by a composite foreign key to
+  `sub_accounts(id, agency_id)`, so the two can never disagree.
+- Permission rules live in `packages/db/migrations/0001_rls.sql` and are covered by tests in
+  `packages/db/test/rls.test.ts`. The audit log is written by database triggers.
+- The browser never holds a master key. Superuser/service connections are only for
+  migrations and trusted background jobs.
+
+### 3. Background jobs and automations: our state, Trigger.dev as the runner
+- GHL-style automations keep thousands of contacts "waiting 2 days" at once. Engines that bill
+  per step get expensive at that volume, so **each contact's position in a workflow is stored
+  in our Postgres tables** (`workflow_enrollments` etc., Phase 3). That also lets the UI answer
+  "who is on step 3?" and keeps the engine replaceable.
+- **Trigger.dev** runs the steps (open source; start on its free tier, self-host if the bill
+  grows). Internal jobs (imports, webhook fan-out) use the same engine.
+
+### 4. Page builder: AI-first, no drag-and-drop (replaces Puck/GrapesJS)
+Pages are built from a prompt, not by dragging blocks.
+
+- **The AI fills in a page structure, it does not write raw HTML.** A page is JSON: a list of
+  sections (`hero`, `benefits`, `testimonials`, `form`, `faq`, `pricing`, `cta`…) with their
+  content, validated against a schema (zod). Our own React components draw each section.
+  This keeps pages on-brand per agency, safe to serve on custom domains (no injected scripts
+  on pages that collect leads), keeps forms connected to the CRM, works with any AI model,
+  and lets small edits ("change the headline") touch one section instead of regenerating
+  the page — fewer tokens for the client.
+- **Click-to-edit** for text and images, so a typo doesn't need an AI round trip.
+- **One set of page tools, offered two ways:**
+  1. *In the app, with the client's own API key* (Anthropic/Claude, OpenAI, xAI/Grok). Keys are
+     stored encrypted (AES-256-GCM, master key in server env), used only on the server, shown
+     as the last 4 characters. Calls go through the Vercel AI SDK (open source, all three
+     providers). **AI usage is billed to the client's account, not ours.**
+  2. *Through our MCP server*, so anyone can build pages from Claude, ChatGPT or any MCP
+     client using their own chat subscription. Tools such as `get_brand_kit`,
+     `list_section_types`, `create_page`, `update_section`, `publish_page`; OAuth sign-in
+     scoped to one sub-account, same permissions as the app. (Check Grok's MCP connector
+     support when this is built.)
+- The same MCP server can later expose CRM tools (search contacts, add notes, move deals).
+
+### 5. Additions to the original stack
+| Need | Choice | Cost at start |
+| --- | --- | --- |
+| Rate limits, caching, worker queues | Upstash Redis | Free tier |
+| Error tracking | Sentry | Free tier |
+| Contact search | Postgres full-text now; Typesense/Meilisearch only if it gets slow | $0 |
+| Custom domains for published sites | Vercel to start; Cloudflare for SaaS if domain/bandwidth costs grow | — |
+| Mobile app (Phase 5) | Expo / React Native | — |
+
+## Expected monthly running cost at launch
+
+Rough figures — check current pricing before signing up.
+
+| Service | Plan | Approx. |
+| --- | --- | --- |
+| Supabase | Free while building; Pro once clients rely on it (backups, no pausing) | $0 → ~$25 |
+| Vercel | Pro (Hobby is non-commercial only) | ~$20 per team member |
+| Worker server (Phase 2+) | Small Railway/Fly.io/VPS instance | ~$5–10 |
+| Trigger.dev, Sentry, Upstash | Free tiers | $0 |
+| AI | Client's own keys or their own Claude/ChatGPT via MCP | $0 |
+| Email (Phase 3) | Amazon SES, pay per use | ~$0.10 per 1,000 emails |
+
+## Codebase layout
+
+| Folder | What it is | Status |
+| --- | --- | --- |
+| `apps/web` | Dashboard for agencies, staff and clients (Next.js) | Phase 1 started |
+| `apps/sites` | Published funnels/sites/booking pages, routed by custom domain | Phase 2 |
+| `apps/worker` | Always-on jobs (calendar sync, imports, WhatsApp QR) | Phase 2+ |
+| `apps/mcp` | MCP server for AI page building (and later CRM tools) | Phase 2 |
+| `packages/db` | Schema, migrations, RLS policies, typed client | Phase 1 |
+| `packages/core` | Business rules per module, no UI | Phase 1 |
+| `packages/ui` | Shared design system (extract from `apps/web` when `apps/sites` starts) | Later |

@@ -1,0 +1,40 @@
+/**
+ * Product modules. Sub-account "users" get an explicit list; agency staff and sub-account
+ * admins get everything. Menus are built from this, and the database enforces the same
+ * names in its row-level security policies (see packages/db/migrations).
+ */
+export const MODULES = [
+  { key: "contacts", label: "Contacts", available: true },
+  { key: "opportunities", label: "Opportunities", available: true },
+  { key: "conversations", label: "Conversations", available: false },
+  { key: "calendars", label: "Calendars", available: false },
+  { key: "funnels", label: "Funnels & websites", available: false },
+  { key: "automations", label: "Automations", available: false },
+  { key: "payments", label: "Payments", available: false },
+  { key: "reporting", label: "Reporting", available: false },
+  { key: "courses", label: "Courses", available: false },
+  { key: "community", label: "Community", available: false },
+  { key: "meta_ads", label: "Meta Ads", available: false },
+  { key: "onboarding", label: "Client onboarding", available: false },
+  { key: "projects", label: "Projects", available: false },
+] as const;
+
+export type ModuleKey = (typeof MODULES)[number]["key"];
+
+export const MODULE_KEYS = MODULES.map((m) => m.key) as [ModuleKey, ...ModuleKey[]];
+
+export function isModuleKey(value: string): value is ModuleKey {
+  return (MODULE_KEYS as string[]).includes(value);
+}
+
+/** The level a user has inside one sub-account. */
+export type SubAccountRoleLevel = "agency_owner" | "agency_staff" | "admin" | "user";
+
+export function canManage(level: SubAccountRoleLevel): boolean {
+  return level !== "user";
+}
+
+/** Modules to show in the menu for this user. Only built modules appear. */
+export function visibleModules(level: SubAccountRoleLevel, granted: readonly string[]) {
+  return MODULES.filter((m) => m.available && (canManage(level) || granted.includes(m.key)));
+}
