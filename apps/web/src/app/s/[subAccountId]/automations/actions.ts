@@ -1,6 +1,6 @@
 "use server";
 
-import { cancelEnrollment, createWorkflow, deleteWorkflow, saveWorkflow, setWorkflowStatus, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { cancelEnrollment, createWorkflow, deleteWorkflow, saveWorkflow, setWorkflowStatus, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -18,7 +18,7 @@ export async function createWorkflowAction(subAccountId: string, _: ActionState,
   redirect(`${base(subAccountId)}/${id}`);
 }
 
-export async function saveWorkflowAction(subAccountId: string, workflowId: string, data: { name: string; trigger: WorkflowTrigger; steps: WorkflowStep[] }): Promise<DataResult<null>> {
+export async function saveWorkflowAction(subAccountId: string, workflowId: string, data: { name: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }): Promise<DataResult<null>> {
   return runDataAction(async () => {
     await requireModule(subAccountId, "automations");
     await asUser((tx) => saveWorkflow(tx, subAccountId, workflowId, data));

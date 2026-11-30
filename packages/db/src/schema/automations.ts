@@ -20,6 +20,8 @@ export const workflows = pgTable(
     status: text("status").notNull().default("draft"),
     trigger: jsonb("trigger").$type<Record<string, unknown>>().notNull().default({}),
     steps: jsonb("steps").$type<Record<string, unknown>[]>().notNull().default([]),
+    /** Goals that end a contact's run early: [{ type: "appointment_booked" | "order_paid" | "replied" | "tag_added", tag? }] */
+    exitOn: jsonb("exit_on").$type<Record<string, unknown>[]>().notNull().default([]),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

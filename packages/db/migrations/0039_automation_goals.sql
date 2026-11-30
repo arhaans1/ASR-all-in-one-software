@@ -1,0 +1,1 @@
+ALTER TABLE "workflows" ADD COLUMN "exit_on" jsonb DEFAULT '[]'::jsonb NOT NULL;
