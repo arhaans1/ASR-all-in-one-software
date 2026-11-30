@@ -15,7 +15,8 @@ designs where usage (AI, sending) is billed to the client.
 - Claims passed to `withUser` must come from a verified Supabase token (`auth.getClaims()`), or, for
   the MCP endpoint only, from an access key resolved by `app.resolve_api_token()` (`resolveApiToken`).
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
-  to `anon` (currently `get_published_page`, `resolve_api_token`); never grant `anon` table rows.
+  to `anon` (currently `get_published_page`, `resolve_api_token`, `resolve_domain`, `get_public_form`,
+  `submit_form`); never grant `anon` table rows.
 
 ## Conventions
 - pnpm workspaces; internal packages ship TypeScript source (no build step).

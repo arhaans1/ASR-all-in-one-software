@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getAiCredential, type AiClient, type AiCredential } from "./ai";
 import type { AiProvider } from "./ai-providers";
 import { listCustomValues } from "./custom-values";
+import { listForms } from "./forms";
 import { UserFacingError } from "./errors";
 import {
   aiPageSchema,
@@ -18,7 +19,13 @@ import { withIds } from "./pages";
 import { assertWithinMeter, recordUsage } from "./plans";
 
 /** What the model knows about the business (from the client account and its custom values). */
-export type BrandContext = { businessName: string; primaryColor: string | null; facts: { name: string; value: string }[] };
+export type BrandContext = {
+  businessName: string;
+  primaryColor: string | null;
+  facts: { name: string; value: string }[];
+  /** Forms that "form" sections can embed. */
+  forms?: { id: string; name: string }[];
+};
 
 /**
  * Step 1 of an AI request, inside a short transaction: checks the plan's monthly AI limit,
@@ -50,7 +57,8 @@ export async function getBrandKit(tx: UserTx, subAccountId: string): Promise<Bra
     .slice(0, 60)
     .map((v) => ({ name: v.name, value: v.value.slice(0, 500) }));
   const color = row?.branding?.primaryColor;
-  return { businessName: row?.name ?? "the business", primaryColor: color && HEX_COLOR.test(color) ? color : null, facts };
+  const formList = (await listForms(tx, subAccountId)).filter((f) => f.status === "active").slice(0, 20).map((f) => ({ id: f.id, name: f.name }));
+  return { businessName: row?.name ?? "the business", primaryColor: color && HEX_COLOR.test(color) ? color : null, facts, forms: formList };
 }
 
 /** Step 3: count the request against the plan (in a new transaction). */
@@ -74,11 +82,13 @@ How to write:
 - Images: set image URLs to null unless the user gave you one. Never make up image URLs.
 - Write in the language the user writes in. Use ₹ for prices unless told otherwise.
 
-Section types you can use: hero, features, stats, testimonials, pricing, faq, text, image, cta.`;
+Section types you can use: hero, features, stats, testimonials, pricing, faq, text, image, cta, form.
+- A "form" section embeds one of the business's existing forms by id. Use it (usually near the end, so "#contact" buttons lead to it) when a suitable form is listed; never invent form ids.`;
 
 function brandBlock(brand: BrandContext) {
   const facts = brand.facts.length ? brand.facts.map((f) => `- ${f.name}: ${f.value}`).join("\n") : "- (none provided)";
-  return `Business: ${brand.businessName}\nBrand colour: ${brand.primaryColor ?? "(choose one that suits the business)"}\nKnown facts about the business:\n${facts}`;
+  const forms = brand.forms?.length ? brand.forms.map((f) => `- ${f.name} (id: ${f.id})`).join("\n") : "- (none: don't add a form section)";
+  return `Business: ${brand.businessName}\nBrand colour: ${brand.primaryColor ?? "(choose one that suits the business)"}\nKnown facts about the business:\n${facts}\nForms you can embed:\n${forms}`;
 }
 
 export async function generatePage(ai: AiClient, brand: BrandContext, request: string) {

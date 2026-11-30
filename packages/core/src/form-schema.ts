@@ -1,0 +1,103 @@
+import { z } from "zod";
+
+/** Browser-safe form definitions: field kinds, settings and show/hide logic. */
+
+export const CONTACT_FIELD_KINDS = ["first_name", "last_name", "email", "phone", "company"] as const;
+export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "consent"] as const;
+export const FIELD_KINDS = [...CONTACT_FIELD_KINDS, "custom", ...QUESTION_KINDS, "hidden", "heading"] as const;
+export type FieldKind = (typeof FIELD_KINDS)[number];
+
+export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
+  first_name: "First name",
+  last_name: "Last name",
+  email: "Email",
+  phone: "Phone",
+  company: "Company",
+  custom: "Contact custom field",
+  text: "Short answer",
+  textarea: "Long answer",
+  select: "Dropdown",
+  radio: "Single choice",
+  checkboxes: "Multiple choice",
+  date: "Date",
+  number: "Number",
+  consent: "Consent checkbox",
+  hidden: "Hidden (from link)",
+  heading: "Text / heading",
+};
+
+export const OPTION_KINDS: FieldKind[] = ["select", "radio", "checkboxes"];
+
+export const formFieldSchema = z.object({
+  id: z.string().min(1).max(40),
+  kind: z.enum(FIELD_KINDS),
+  label: z.string().trim().max(300),
+  placeholder: z.string().max(200).nullable(),
+  required: z.boolean(),
+  options: z.array(z.string().trim().min(1).max(200)).max(50),
+  /** For kind "custom": the contact custom field's key. */
+  customFieldKey: z.string().max(80).nullable(),
+  /** For kind "hidden": the link parameter to capture, e.g. "utm_source". */
+  param: z.string().max(60).nullable(),
+  /** Show this field only when another field has this value. */
+  showIf: z.object({ fieldId: z.string(), equals: z.string() }).nullable(),
+});
+export type FormField = z.infer<typeof formFieldSchema>;
+
+export const formSettingsSchema = z.object({
+  submitLabel: z.string().trim().min(1).max(60),
+  successMessage: z.string().trim().max(1000),
+  redirectUrl: z.string().trim().max(500).nullable(),
+  tags: z.array(z.string().trim().min(1).max(50)).max(20),
+  primaryColor: z.string().nullable(),
+});
+export type FormSettings = z.infer<typeof formSettingsSchema>;
+
+export const DEFAULT_FORM_SETTINGS: FormSettings = {
+  submitLabel: "Submit",
+  successMessage: "Thank you! We'll be in touch soon.",
+  redirectUrl: null,
+  tags: [],
+  primaryColor: null,
+};
+
+export function newField(kind: FieldKind, id: string): FormField {
+  const label = kind === "heading" ? "A short note for the visitor" : kind === "consent" ? "I agree to be contacted about my enquiry." : FIELD_KIND_LABELS[kind];
+  return {
+    id,
+    kind,
+    label,
+    placeholder: null,
+    required: kind === "email",
+    options: OPTION_KINDS.includes(kind) ? ["Option 1", "Option 2"] : [],
+    customFieldKey: null,
+    param: kind === "hidden" ? "utm_source" : null,
+    showIf: null,
+  };
+}
+
+export const DEFAULT_FIELDS: FormField[] = [
+  { ...newField("first_name", "f1"), required: true },
+  newField("email", "f2"),
+  newField("phone", "f3"),
+  { ...newField("textarea", "f4"), label: "How can we help?" },
+];
+
+export type FormValues = Record<string, string | string[] | undefined>;
+
+/** Fields the visitor currently sees (show-if rules applied, in order). */
+export function visibleFields(fields: FormField[], values: FormValues): FormField[] {
+  const shown = new Set<string>();
+  const out: FormField[] = [];
+  for (const f of fields) {
+    if (f.showIf) {
+      if (!shown.has(f.showIf.fieldId)) continue;
+      const v = values[f.showIf.fieldId];
+      const matches = Array.isArray(v) ? v.includes(f.showIf.equals) : (v ?? "") === f.showIf.equals;
+      if (!matches) continue;
+    }
+    shown.add(f.id);
+    out.push(f);
+  }
+  return out;
+}

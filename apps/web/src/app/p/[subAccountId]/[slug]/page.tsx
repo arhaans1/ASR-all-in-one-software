@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { PageRenderer } from "@/components/page/page-renderer";
+import { loadPageForms } from "@/lib/page-forms";
 
 type Params = Promise<{ subAccountId: string; slug: string }>;
 
@@ -25,5 +26,6 @@ export default async function PublicPage({ params }: { params: Params }) {
   const { subAccountId, slug } = await params;
   const page = await load(subAccountId, slug);
   if (!page) notFound();
-  return <PageRenderer content={page.content} businessName={page.businessName} />;
+  const forms = await loadPageForms(subAccountId, page.content);
+  return <PageRenderer content={page.content} businessName={page.businessName} forms={forms} />;
 }

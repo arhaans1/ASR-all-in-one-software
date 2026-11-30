@@ -131,3 +131,57 @@ export const domains = pgTable(
     index("domains_sub_account_idx").on(t.subAccountId),
   ],
 );
+
+/**
+ * A lead form: a list of fields (contact fields, contact custom fields or free questions) and
+ * settings (button text, thank-you message or redirect, tags to add). Visitors submit through
+ * app.submit_form(), which creates or updates the contact in the form's client account.
+ */
+export const forms = pgTable(
+  "forms",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    fields: jsonb("fields").$type<Record<string, unknown>[]>().notNull().default([]),
+    settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default({}),
+    status: text("status").notNull().default("active"),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "forms_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("forms_id_sub_account_key").on(t.id, t.subAccountId),
+    check("forms_status_check", sql`${t.status} in ('active', 'paused')`),
+    index("forms_sub_account_idx").on(t.subAccountId),
+  ],
+);
+
+/** One submitted form: the answers as shown to the visitor, and the contact it created/updated. */
+export const formSubmissions = pgTable(
+  "form_submissions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    formId: uuid("form_id").notNull(),
+    contactId: uuid("contact_id"),
+    answers: jsonb("answers").$type<{ label: string; value: string }[]>().notNull().default([]),
+    /** Page, referrer and UTM parameters. */
+    meta: jsonb("meta").$type<Record<string, string>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "form_submissions_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    foreignKey({ name: "form_submissions_form_fk", columns: [t.formId, t.subAccountId], foreignColumns: [forms.id, forms.subAccountId] }).onDelete("cascade"),
+    index("form_submissions_form_idx").on(t.formId, t.createdAt.desc()),
+    index("form_submissions_contact_idx").on(t.contactId),
+  ],
+);

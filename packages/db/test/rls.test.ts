@@ -369,7 +369,7 @@ describe("pages and AI keys", () => {
         select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
-    expect(callable.map((r) => r.name)).toEqual(["get_published_page", "resolve_api_token", "resolve_domain"]);
+    expect(callable.map((r) => r.name)).toEqual(["get_public_form", "get_published_page", "resolve_api_token", "resolve_domain", "submit_form"]);
   });
 
   it("AI keys: managers write them, nobody reads the encrypted key, page builders fetch it via the function", async () => {
@@ -428,5 +428,40 @@ describe("custom domains", () => {
     expect(await as(ids.ownerB, (tx) => tx.select().from(domains))).toEqual([]);
     const r = await withAnon(t.admin, (tx) => tx.execute<{ sub_account_id: string; home_slug: string }>(sql`select * from app.resolve_domain('A.Example.com')`));
     expect(r[0]).toMatchObject({ sub_account_id: ids.subA1, home_slug: "home" });
+  });
+});
+
+describe("forms", () => {
+  it("visitors submit through the function: contact found or created, tags from settings only, unknown custom fields dropped", async () => {
+    const { forms, formSubmissions, customFieldDefinitions, contactNotes } = await import("../src/schema");
+    await as(ids.ownerA, (tx) => tx.insert(customFieldDefinitions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, object: "contact", key: "form_budget", label: "Budget", type: "number" }));
+    const [form] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(forms).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Enquiry", fields: [{ kind: "custom", customFieldKey: "form_budget" }], settings: { tags: ["web-lead"] } }).returning(),
+    );
+    expect(await as(ids.clientUser, (tx) => tx.select().from(forms))).toEqual([]);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const pub = await anon((tx) => tx.execute<{ name: string; custom_defs: { key: string }[] }>(sql`select * from app.get_public_form(${form!.id})`));
+    expect(pub[0]).toMatchObject({ name: "Enquiry", custom_defs: [{ key: "form_budget" }] });
+
+    const submit = (contact: object, custom: object = {}) =>
+      anon((tx) => tx.execute<{ id: string }>(sql`select app.submit_form(${form!.id}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify([{ label: "Budget", value: "5000" }])}::jsonb, '{}'::jsonb) as id`));
+    // Existing contact (Asha) matched by email, case-insensitively.
+    const [r1] = await submit({ email: "ASHA@example.com", phone: "+91 90000 00001" }, { form_budget: 5000, injected: "x" });
+    const [asha] = await t.admin.select().from(contacts).where(eq(contacts.email, "asha@example.com"));
+    expect(r1!.id).toBe(asha!.id);
+    expect(asha).toMatchObject({ phone: "+91 90000 00001", tags: expect.arrayContaining(["web-lead"]), customFields: expect.objectContaining({ form_budget: 5000 }) });
+    expect(asha!.customFields).not.toHaveProperty("injected");
+    // New contact created.
+    const [r2] = await submit({ first_name: "Neha", email: "neha@example.com" });
+    const [neha] = await t.admin.select().from(contacts).where(eq(contacts.id, r2!.id));
+    expect(neha).toMatchObject({ subAccountId: ids.subA1, firstName: "Neha", source: "Form: Enquiry" });
+    expect((await t.admin.select().from(contactNotes).where(eq(contactNotes.contactId, neha!.id)))[0]!.body).toContain("Budget: 5000");
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ id: formSubmissions.id }).from(formSubmissions))).toHaveLength(2);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(formSubmissions))).toEqual([]);
+    // Visitors can't write submissions or contacts directly.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(formSubmissions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, formId: form!.id })))).toBe("42501");
+    // Paused forms stop accepting submissions.
+    await as(ids.clientAdmin, (tx) => tx.update(forms).set({ status: "paused" }).where(eq(forms.id, form!.id)));
+    expect(await pgError(submit({ email: "x@example.com" }))).toBe("P0002");
   });
 });

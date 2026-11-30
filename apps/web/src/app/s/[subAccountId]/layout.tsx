@@ -26,11 +26,15 @@ export default async function SubAccountLayout({
   const sections: NavSection[] = [
     {
       label: "CRM",
-      items: visibleModules(ctx.level, ctx.modules).map((m) => ({
-        href: `${base}/${modulePath(m.key)}`,
-        label: m.label,
-        icon: (m.key === "funnels" ? "pages" : m.key === "contacts" ? "contacts" : "opportunities") as NavIcon,
-      })),
+      items: visibleModules(ctx.level, ctx.modules).flatMap((m) => [
+        {
+          href: `${base}/${modulePath(m.key)}`,
+          label: m.label,
+          icon: (m.key === "funnels" ? "pages" : m.key === "contacts" ? "contacts" : "opportunities") as NavIcon,
+        },
+        // Forms live under the same "Pages & websites" permission.
+        ...(m.key === "funnels" ? [{ href: `${base}/forms`, label: "Forms", icon: "forms" as NavIcon }] : []),
+      ]),
     },
   ];
   if (canManage(ctx.level)) {

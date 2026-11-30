@@ -5,7 +5,8 @@ import {
   Award, Calendar, Check, Clock, Heart, ImageIcon, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap,
   type LucideIcon,
 } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
+import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
 
@@ -56,6 +57,23 @@ function Img({ src, alt, className }: { src: string | null; alt: string; classNa
 }
 
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
+
+/** Forms that "form" sections on this page may show (only the page's own client's forms). */
+const FormsContext = createContext<{ forms: Record<string, PublicFormData>; color: string }>({ forms: {}, color: "#4f46e5" });
+
+function FormBlock({ formId }: { formId: string | null }) {
+  const { forms, color } = useContext(FormsContext);
+  const editing = useEditing();
+  const form = formId ? forms[formId] : undefined;
+  if (!form) {
+    return editing ? (
+      <div className="rounded-2xl border-2 border-dashed border-current/20 p-8 text-center text-sm opacity-60">
+        Choose a form in this section's settings (or create one under Forms).
+      </div>
+    ) : null;
+  }
+  return <PublicForm form={form} preview={editing} color={color} />;
+}
 const h2 = "text-3xl font-bold tracking-tight sm:text-4xl";
 
 function SectionBody({ s }: { s: StoredSection }) {
@@ -217,6 +235,20 @@ function SectionBody({ s }: { s: StoredSection }) {
           </figure>
         </section>
       );
+    case "form":
+      return (
+        <section className="py-20">
+          <div className={cn(wrap, "max-w-xl")}>
+            <div className="mb-8 text-center">
+              <T as="h2" value={s.heading} path={["heading"]} optional className={h2} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
+            </div>
+            <div className="rounded-3xl bg-current/[0.03] p-6 ring-1 ring-current/10 sm:p-8">
+              <FormBlock formId={s.formId} />
+            </div>
+          </div>
+        </section>
+      );
     case "cta":
       return (
         <section className="py-20">
@@ -239,10 +271,12 @@ export function PageRenderer({
   content,
   businessName,
   frame,
+  forms = {},
 }: {
   content: PageContent;
   businessName: string;
   frame?: (section: StoredSection, index: number, children: ReactNode) => ReactNode;
+  forms?: Record<string, PublicFormData>;
 }) {
   const p = /^#[0-9a-f]{6}$/i.test(content.theme.primaryColor) ? content.theme.primaryColor : "#4f46e5";
   const dark = content.theme.style === "dark";
@@ -253,6 +287,7 @@ export function PageRenderer({
     "--p-text": dark && onColor(p) === "#ffffff" ? "#ffffff" : p,
   } as CSSProperties;
   return (
+    <FormsContext.Provider value={{ forms, color: p }}>
     <div
       style={style}
       className={cn(
@@ -279,5 +314,6 @@ export function PageRenderer({
         © {new Date().getFullYear()} {businessName}
       </footer>
     </div>
+    </FormsContext.Provider>
   );
 }
