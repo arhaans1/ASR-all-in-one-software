@@ -9,7 +9,7 @@ export const MODULES = [
   { key: "conversations", label: "Conversations", available: true },
   { key: "calendars", label: "Calendars", available: true },
   { key: "funnels", label: "Pages & websites", available: true },
-  { key: "automations", label: "Automations", available: false },
+  { key: "automations", label: "Automations", available: true },
   { key: "payments", label: "Payments", available: true },
   { key: "reporting", label: "Reporting", available: false },
   { key: "courses", label: "Courses", available: false },

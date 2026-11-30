@@ -22,7 +22,8 @@ designs where usage (AI, sending) is billed to the client.
   `app_service`, which only the app's own database login can assume): `get_checkout`,
   `create_order`, `get_order`, `get_webhook_secret`, `mark_order_paid`, `apply_billing_event`,
   `get_calendar_connection`, `save_calendar_tokens`, `get_appointment_for_sync`, `set_appointment_external_event`,
-  `get_messaging_channel`, `set_message_status`, `update_message_status`, `record_inbound_message`, `set_channel_error`.
+  `get_messaging_channel`, `set_message_status`, `update_message_status`, `record_inbound_message`, `set_channel_error`,
+  and the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`).
 
 ## Conventions
 - pnpm workspaces; internal packages ship TypeScript source (no build step).

@@ -7,6 +7,7 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 import {
   ChannelError,
   parseWhatsAppWebhook,
+  sendWhatsAppTemplate,
   sendWhatsAppText,
   smtpTransport,
   verifyMetaSignature,
@@ -191,7 +192,16 @@ export const messageInput = z.object({
   body: z.string().trim().min(1, "Write a message").max(10_000),
 });
 
-export type QueuedMessage = { messageId: string; subAccountId: string; channel: ChannelKind; to: string; subject: string | null; body: string };
+export type QueuedMessage = {
+  messageId: string;
+  subAccountId: string;
+  channel: ChannelKind;
+  to: string;
+  subject: string | null;
+  body: string;
+  /** WhatsApp only: send this approved template instead of free text. */
+  template?: { name: string; language: string; params: string[] };
+};
 
 const WHATSAPP_WINDOW_MS = 24 * 3_600_000;
 
@@ -254,7 +264,9 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
       return finish("sent", info.messageId ?? null, null);
     }
     const secret = JSON.parse(decryptSecret(ch.encrypted_secret)) as { accessToken: string };
-    const id = await sendWhatsAppText(String(ch.settings.phoneNumberId), secret.accessToken, m.to, m.body, deps.fetch);
+    const id = m.template
+      ? await sendWhatsAppTemplate(String(ch.settings.phoneNumberId), secret.accessToken, m.to, m.template, deps.fetch)
+      : await sendWhatsAppText(String(ch.settings.phoneNumberId), secret.accessToken, m.to, m.body, deps.fetch);
     return finish("sent", id, null);
   } catch (error) {
     console.error("message delivery failed", error);

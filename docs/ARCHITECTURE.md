@@ -59,8 +59,12 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   per step get expensive at that volume, so **each contact's position in a workflow is stored
   in our Postgres tables** (`workflow_enrollments` etc., Phase 3). That also lets the UI answer
   "who is on step 3?" and keeps the engine replaceable.
-- **Trigger.dev** runs the steps (open source; start on its free tier, self-host if the bill
-  grows). Internal jobs (imports, webhook fan-out) use the same engine.
+- **Runner (built in Phase 3):** instead of a paid job service, Supabase's `pg_cron` calls
+  `/api/jobs/tick` every minute through `pg_net` (job `asr-automations-tick`). The request carries
+  `Authorization: Bearer $CRON_SECRET` and Vercel's automation-bypass header; both secrets live in
+  Supabase Vault (`asr_cron_secret`, `asr_vercel_bypass`) and in Vercel (`CRON_SECRET`). The tick
+  claims due enrollments with `FOR UPDATE SKIP LOCKED` and a 5-minute lease, so overlapping runs
+  never do the same step twice. Trigger.dev remains an option if volume ever needs it.
 
 ### 4. Page builder: AI-first, no drag-and-drop (replaces Puck/GrapesJS)
 Pages are built from a prompt, not by dragging blocks.

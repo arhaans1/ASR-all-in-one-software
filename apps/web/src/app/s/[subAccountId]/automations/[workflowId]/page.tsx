@@ -1,0 +1,48 @@
+import { canManage, getWorkflow, listCalendars, listForms, listPipelineSummaries, listProducts, listStages, workflowProgress } from "@asr/core";
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { asUser, requireModule } from "@/lib/session";
+import { WorkflowBuilder } from "./workflow-builder";
+
+export const metadata = { title: "Workflow" };
+
+export default async function WorkflowPage({ params }: { params: Promise<{ subAccountId: string; workflowId: string }> }) {
+  const { subAccountId, workflowId } = await params;
+  const ctx = await requireModule(subAccountId, "automations");
+  if (!/^[0-9a-f-]{36}$/i.test(workflowId)) notFound();
+  const data = await asUser(async (tx) => {
+    const wf = await getWorkflow(tx, subAccountId, workflowId);
+    if (!wf) return null;
+    const pipelines = await listPipelineSummaries(tx, subAccountId).catch(() => []);
+    return {
+      wf,
+      progress: await workflowProgress(tx, workflowId),
+      forms: await listForms(tx, subAccountId).catch(() => []),
+      calendars: await listCalendars(tx, subAccountId).catch(() => []),
+      products: await listProducts(tx, subAccountId).catch(() => []),
+      pipelines: await Promise.all(pipelines.map(async (p) => ({ id: p.id, name: p.name, stages: await listStages(tx, subAccountId, p.id) }))),
+    };
+  });
+  if (!data) notFound();
+  return (
+    <>
+      <Link href={`/s/${subAccountId}/automations`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+        <ArrowLeft className="size-4" /> Automations
+      </Link>
+      <WorkflowBuilder
+        key={JSON.stringify([data.wf.status, data.wf.steps.length])}
+        subAccountId={subAccountId}
+        workflow={data.wf}
+        canEdit={canManage(ctx.level)}
+        progress={{ ...data.progress, recent: data.progress.recent.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) }}
+        options={{
+          forms: data.forms.map((f) => ({ id: f.id, name: f.name })),
+          calendars: data.calendars.map((c) => ({ id: c.id, name: c.name })),
+          products: data.products.map((p) => ({ id: p.id, name: p.name })),
+          pipelines: data.pipelines.map((p) => ({ id: p.id, name: p.name, stages: p.stages.map((s) => ({ id: s.id, name: s.name })) })),
+        }}
+      />
+    </>
+  );
+}

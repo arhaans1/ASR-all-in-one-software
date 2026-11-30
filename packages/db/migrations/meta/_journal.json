@@ -218,6 +218,20 @@
       "when": 1796074003100,
       "tag": "0030_conversations_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796074757288,
+      "tag": "0031_automations",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796074758011,
+      "tag": "0032_automations_engine",
+      "breakpoints": true
     }
   ]
 }

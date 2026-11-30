@@ -29,3 +29,5 @@ export * from "./agency-billing";
 export * from "./calendar-sync";
 export * from "./conversations";
 export * from "./messaging-providers";
+export * from "./automations";
+export * from "./workflow-schema";

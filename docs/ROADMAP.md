@@ -54,7 +54,7 @@ Five phases; each ends with a real client using it end to end before the next st
 
 ### Phase 3 (in progress, in this order)
 - [x] Conversations inbox: one thread per contact; clients connect their own email (SMTP) and WhatsApp Business (Cloud API) accounts; incoming WhatsApp via signed webhooks (new contacts created by phone), replies within the 24-hour window, delivery/read ticks, email from the contact page, internal notes; usage counted against the plan
-- [ ] Automations (workflows on our own jobs engine)
+- [x] Automations: workflows with triggers (form submitted, appointment booked, payment received, contact created, tag added) and steps (wait, email, WhatsApp text or approved template, add/remove tag, create deal) with merge tags; enrollments in Postgres (who is on which step, history, stop per contact); runner at /api/jobs/tick called every minute by Supabase pg_cron + pg_net (free)
 - [ ] Email broadcasts
 - [ ] Conversations later: inbound email, WhatsApp templates (with automations), SMS, assignment, attachments
 

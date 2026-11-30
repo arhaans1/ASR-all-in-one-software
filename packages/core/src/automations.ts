@@ -1,0 +1,245 @@
+import { contacts, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { textArray } from "./contacts";
+import { deliverMessage, type QueuedMessage } from "./conversations";
+import { isPermissionDenied, UserFacingError } from "./errors";
+import { renderTemplate, type MergeContext } from "./merge-fields";
+import { planOf } from "./plans";
+import { describeStep, stepSchema, triggerSchema, waitMs, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
+import type { TransportFactory } from "./messaging-providers";
+
+// ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
+
+export const workflowInput = z
+  .object({ name: z.string().trim().min(1, "Name the workflow").max(120), trigger: triggerSchema, steps: z.array(stepSchema).max(50) })
+  .superRefine((v, ctx) => {
+    const ids = new Set<string>();
+    v.steps.forEach((s, i) => {
+      if (ids.has(s.id)) ctx.addIssue({ code: "custom", message: "Two steps have the same id", path: ["steps", i] });
+      ids.add(s.id);
+    });
+  });
+
+export async function listWorkflows(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({
+      id: workflows.id,
+      name: workflows.name,
+      status: workflows.status,
+      trigger: workflows.trigger,
+      updatedAt: workflows.updatedAt,
+      active: sql<number>`(select count(*)::int from ${workflowEnrollments} e where e.workflow_id = workflows.id and e.status = 'active')`,
+      completed: sql<number>`(select count(*)::int from ${workflowEnrollments} e where e.workflow_id = workflows.id and e.status = 'completed')`,
+    })
+    .from(workflows)
+    .where(eq(workflows.subAccountId, subAccountId))
+    .orderBy(desc(workflows.updatedAt));
+}
+
+export type WorkflowRecord = { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[] };
+
+export async function getWorkflow(tx: UserTx, subAccountId: string, workflowId: string): Promise<WorkflowRecord | null> {
+  const [row] = await tx.select().from(workflows).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    status: row.status,
+    trigger: triggerSchema.catch({ type: "contact_created" }).parse(row.trigger),
+    steps: z.array(stepSchema).catch([]).parse(row.steps),
+  };
+}
+
+export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, name: string) {
+  try {
+    const [row] = await tx
+      .insert(workflows)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: workflowInput.shape.name.parse(name), trigger: { type: "form_submitted", formId: null }, steps: [], createdBy: scope.userId })
+      .returning({ id: workflows.id });
+    return row!.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can create automations.");
+    throw error;
+  }
+}
+
+export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId: string, input: z.input<typeof workflowInput>) {
+  const d = workflowInput.parse(input);
+  await tx.update(workflows).set({ name: d.name, trigger: d.trigger, steps: d.steps }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
+}
+
+export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workflowId: string, status: "active" | "paused" | "draft") {
+  if (status === "active") {
+    const wf = await getWorkflow(tx, subAccountId, workflowId);
+    if (!wf) throw new UserFacingError("Workflow not found.");
+    if (wf.steps.length === 0) throw new UserFacingError("Add at least one step before turning it on.");
+    const bad = wf.steps.find((s) => !stepSchema.safeParse(s).success || (s.type === "send_whatsapp_template" && !s.template) || ((s.type === "add_tag" || s.type === "remove_tag") && !s.tag));
+    if (bad) throw new UserFacingError(`Finish the step “${describeStep(bad)}” first.`);
+  }
+  await tx.update(workflows).set({ status }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
+}
+
+export async function deleteWorkflow(tx: UserTx, subAccountId: string, workflowId: string) {
+  await tx.delete(workflows).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
+}
+
+/** How many contacts are on each step right now, and recent activity. */
+export async function workflowProgress(tx: UserTx, workflowId: string) {
+  const perStep = await tx
+    .select({ step: workflowEnrollments.currentStep, count: sql<number>`count(*)::int` })
+    .from(workflowEnrollments)
+    .where(and(eq(workflowEnrollments.workflowId, workflowId), eq(workflowEnrollments.status, "active")))
+    .groupBy(workflowEnrollments.currentStep);
+  const totals = await tx
+    .select({ status: workflowEnrollments.status, count: sql<number>`count(*)::int` })
+    .from(workflowEnrollments)
+    .where(eq(workflowEnrollments.workflowId, workflowId))
+    .groupBy(workflowEnrollments.status);
+  const recent = await tx
+    .select({
+      id: workflowEvents.id,
+      kind: workflowEvents.kind,
+      detail: workflowEvents.detail,
+      stepIndex: workflowEvents.stepIndex,
+      createdAt: workflowEvents.createdAt,
+      contactId: workflowEvents.contactId,
+      enrollmentId: workflowEvents.enrollmentId,
+      contactName: sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), ''), ${contacts.email}, ${contacts.phone}, 'Contact')`,
+    })
+    .from(workflowEvents)
+    .leftJoin(contacts, eq(contacts.id, workflowEvents.contactId))
+    .where(eq(workflowEvents.workflowId, workflowId))
+    .orderBy(desc(workflowEvents.createdAt))
+    .limit(50);
+  return { perStep: Object.fromEntries(perStep.map((r) => [r.step, r.count])) as Record<number, number>, totals: Object.fromEntries(totals.map((r) => [r.status, r.count])) as Record<string, number>, recent };
+}
+
+export async function cancelEnrollment(tx: UserTx, enrollmentId: string) {
+  try {
+    await tx.execute(sql`select app.cancel_enrollment(${enrollmentId})`);
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can stop a contact's automation.");
+    throw error;
+  }
+}
+
+// ── Runner (app_service) ────────────────────────────────────────────────────────────────
+
+type Claimed = {
+  id: string;
+  agency_id: string;
+  sub_account_id: string;
+  workflow_id: string;
+  contact_id: string;
+  current_step: number;
+  steps: unknown;
+  plan: string;
+  contact: { first_name: string | null; last_name: string | null; email: string | null; phone: string | null; company_name: string | null; tags: string[]; custom_fields: Record<string, unknown> };
+  location_name: string;
+  custom_values: Record<string, string>;
+};
+
+export type RunDeps = { fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date };
+type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+
+function mergeContext(e: Claimed): MergeContext {
+  const c = e.contact;
+  const name = [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || c.phone || "";
+  return {
+    contact: { first_name: c.first_name ?? "", last_name: c.last_name ?? "", name, email: c.email ?? "", phone: c.phone ?? "", company_name: c.company_name ?? "", ...Object.fromEntries(Object.entries(c.custom_fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : String(v ?? "")])) },
+    custom_values: e.custom_values ?? {},
+    location: { name: e.location_name },
+  };
+}
+
+const MAX_STEPS_PER_RUN = 25;
+
+/** Runs one claimed enrollment until it waits, finishes or fails. */
+async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"waiting" | "completed" | "failed"> {
+  const steps = z.array(stepSchema).catch([]).parse(e.steps);
+  const ctx = mergeContext(e);
+  const render = (t: string) => renderTemplate(t, ctx);
+  const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
+    run((tx) => tx.execute(sql`select app.advance_enrollment(${e.id}, ${step}, ${status}, ${nextRun?.toISOString() ?? null}::timestamptz, ${error}, ${kind}, ${detail})`));
+  let i = e.current_step;
+  for (let n = 0; n < MAX_STEPS_PER_RUN; n++) {
+    const step = steps[i];
+    if (!step) {
+      await advance(i, "completed", null, null, "completed", "Finished the workflow");
+      return "completed";
+    }
+    try {
+      let kind = "step";
+      let detail = describeStep(step);
+      switch (step.type) {
+        case "wait": {
+          const at = new Date((deps.now?.() ?? new Date()).getTime() + waitMs(step));
+          await advance(i + 1, "active", at, null, "waiting", `${describeStep(step)} (until ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
+          return "waiting";
+        }
+        case "add_tag":
+        case "remove_tag": {
+          const tag = render(step.tag).trim();
+          await run((tx) => tx.execute(sql`select app.workflow_set_tags(${e.id}, ${textArray(step.type === "add_tag" ? [tag] : [])}, ${textArray(step.type === "remove_tag" ? [tag] : [])})`));
+          break;
+        }
+        case "create_opportunity": {
+          await run((tx) => tx.execute(sql`select app.workflow_create_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${render(step.title) || "New deal"}, ${step.value})`));
+          break;
+        }
+        case "send_email":
+        case "send_whatsapp":
+        case "send_whatsapp_template": {
+          const channel = step.type === "send_email" ? "email" : "whatsapp";
+          const to = channel === "email" ? e.contact.email : e.contact.phone;
+          if (!to || (channel === "whatsapp" && to.replace(/\D/g, "").length < 8)) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: contact has no ${channel === "email" ? "email" : "phone number"}`;
+            break;
+          }
+          const subject = step.type === "send_email" ? render(step.subject) : null;
+          const template = step.type === "send_whatsapp_template" ? { name: step.template, language: step.language, params: step.params.map(render) } : undefined;
+          const body = step.type === "send_whatsapp_template" ? `[Template ${step.template}] ${template!.params.join(" · ")}` : render(step.body);
+          const limit = planOf(e.plan)[channel];
+          const messageId = await run(async (tx) => {
+            const [row] = await tx.execute<{ id: string }>(sql`select app.workflow_queue_message(${e.id}, ${channel}, ${subject}, ${body}, ${limit}) as id`);
+            return row!.id;
+          });
+          const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template };
+          const result = await run((tx) => deliverMessage(tx, q, deps));
+          if (result === "failed") {
+            kind = "send_failed";
+            detail = `${describeStep(step)}: couldn't send (see the conversation)`;
+          }
+          break;
+        }
+      }
+      i += 1;
+      await advance(i, "active", null, null, kind, detail);
+    } catch (error) {
+      const code = (error as { cause?: { code?: string } }).cause?.code;
+      const message = code === "P0004" ? "Monthly message limit reached on the current plan" : ((error as Error).message ?? "Step failed").slice(0, 300);
+      console.error("workflow step failed", error);
+      await advance(i, "failed", null, message, "failed", `${describeStep(step)}: ${message}`);
+      return "failed";
+    }
+  }
+  // Very long chains continue on the next run.
+  await advance(i, "active", null, null, "paused", "Continuing on the next run");
+  return "waiting";
+}
+
+/** Claims due enrollments and runs them. Each database step is its own short transaction. */
+export async function runDueWorkflows(run: Runner, deps: RunDeps = {}, limit = 50) {
+  const due = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_due_enrollments(${limit})`));
+  const results = { claimed: due.length, completed: 0, waiting: 0, failed: 0 };
+  for (const e of due) {
+    const r = await runEnrollment(run, e, deps).catch((error) => {
+      console.error("workflow run crashed", error);
+      return "failed" as const;
+    });
+    results[r] += 1;
+  }
+  return results;
+}
