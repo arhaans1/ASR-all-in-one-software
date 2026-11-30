@@ -1,4 +1,5 @@
-import { canManage, getCalendar, listAppointments } from "@asr/core";
+import { canManage, getCalendar, getCalendarConnection, listAppointments, oauthApp, type SyncProvider } from "@asr/core";
+import { CalendarSyncCard } from "@/components/calendar-sync-card";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -10,18 +11,26 @@ import { CalendarSettings } from "./calendar-settings";
 
 export const metadata = { title: "Calendar settings" };
 
-export default async function CalendarPage({ params }: { params: Promise<{ subAccountId: string; calendarId: string }> }) {
+const NOTICES: Record<string, string> = {
+  connected: "Connected. Busy times now block slots, and new bookings will appear in your calendar.",
+  cancelled: "Connecting was cancelled.",
+  error: "Couldn't connect the calendar. Please try again.",
+};
+
+export default async function CalendarPage({ params, searchParams }: { params: Promise<{ subAccountId: string; calendarId: string }>; searchParams: Promise<{ sync?: string }> }) {
   const { subAccountId, calendarId } = await params;
+  const { sync } = await searchParams;
   const ctx = await requireModule(subAccountId, "calendars");
   if (!canManage(ctx.level) || !/^[0-9a-f-]{36}$/i.test(calendarId)) notFound();
   const data = await asUser(async (tx) => {
     const cal = await getCalendar(tx, subAccountId, calendarId);
     if (!cal) return null;
     const upcoming = await listAppointments(tx, subAccountId, { calendarId, from: new Date(Date.now() - 86_400_000), to: new Date(Date.now() + 90 * 86_400_000) });
-    return { cal, upcoming };
+    return { cal, upcoming, connection: await getCalendarConnection(tx, subAccountId, calendarId) };
   });
   if (!data) notFound();
-  const { cal, upcoming } = data;
+  const { cal, upcoming, connection } = data;
+  const available = (["google", "microsoft"] as SyncProvider[]).filter((p) => oauthApp(p));
   return (
     <>
       <Link href={`/s/${subAccountId}/calendars`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
@@ -50,6 +59,7 @@ export default async function CalendarPage({ params }: { params: Promise<{ subAc
           blockedTags: cal.blockedTags,
         }}
       />
+      <CalendarSyncCard subAccountId={subAccountId} calendarId={cal.id} connection={connection} available={available} notice={sync ? NOTICES[sync] : undefined} />
       <Card className="mt-6">
         <CardHeader title="Appointments" description="Next 90 days on this calendar." />
         <CardBody>{upcoming.length ? <AppointmentList rows={upcoming} subAccountId={subAccountId} /> : <p className="text-sm text-muted">Nothing booked yet.</p>}</CardBody>

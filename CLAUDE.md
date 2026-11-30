@@ -20,7 +20,8 @@ designs where usage (AI, sending) is billed to the client.
 - Trusted server steps (reading clients' encrypted payment keys, recording checkouts, applying
   payment/billing events after a verified webhook or provider check) use `withService` (role
   `app_service`, which only the app's own database login can assume): `get_checkout`,
-  `create_order`, `get_order`, `get_webhook_secret`, `mark_order_paid`, `apply_billing_event`.
+  `create_order`, `get_order`, `get_webhook_secret`, `mark_order_paid`, `apply_billing_event`,
+  `get_calendar_connection`, `save_calendar_tokens`, `get_appointment_for_sync`, `set_appointment_external_event`.
 
 ## Conventions
 - pnpm workspaces; internal packages ship TypeScript source (no build step).

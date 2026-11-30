@@ -72,6 +72,8 @@ export const appointments = pgTable(
     notes: text("notes"),
     /** "booking page" or "team". */
     source: text("source").notNull().default("team"),
+    /** The event created for this appointment in the connected Google / Outlook calendar. */
+    externalEventId: text("external_event_id"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -87,5 +89,34 @@ export const appointments = pgTable(
     index("appointments_calendar_time_idx").on(t.calendarId, t.startsAt),
     index("appointments_sub_account_time_idx").on(t.subAccountId, t.startsAt),
     index("appointments_contact_idx").on(t.contactId),
+  ],
+);
+
+/**
+ * A booking calendar's link to a Google or Microsoft (Outlook) calendar: busy times there block
+ * slots here, and bookings are added there. Tokens are encrypted by the app; the token columns
+ * aren't readable through the API roles.
+ */
+export const calendarConnections = pgTable(
+  "calendar_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    calendarId: uuid("calendar_id").notNull(),
+    provider: text("provider").notNull(),
+    accountEmail: text("account_email").notNull(),
+    encryptedRefreshToken: text("encrypted_refresh_token").notNull(),
+    encryptedAccessToken: text("encrypted_access_token"),
+    accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    connectedBy: uuid("connected_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "calendar_connections_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "calendar_connections_calendar_fk", columns: [t.calendarId, t.subAccountId], foreignColumns: [calendars.id, calendars.subAccountId] }).onDelete("cascade"),
+    unique("calendar_connections_calendar_key").on(t.calendarId),
+    check("calendar_connections_provider_check", sql`${t.provider} in ('google', 'microsoft')`),
   ],
 );

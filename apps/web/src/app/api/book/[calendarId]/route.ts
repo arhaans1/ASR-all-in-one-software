@@ -1,5 +1,5 @@
-import { bookAppointment, UserFacingError } from "@asr/core";
-import { getDatabase, withAnon } from "@asr/db";
+import { bookAppointment, externalBusy, pushAppointment, UserFacingError } from "@asr/core";
+import { getDatabase, withAnon, withService } from "@asr/db";
 import { ZodError } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -29,15 +29,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
   const ip = (request.headers.get("x-forwarded-for") ?? "").split(",")[0]!.trim() || "unknown";
   if (tooMany(`${calendarId}:${ip}`)) return Response.json({ error: "Too many attempts. Please try again later." }, { status: 429 });
   try {
-    await withAnon(getDatabase(), (tx) =>
-      bookAppointment(tx, calendarId, {
-        startsAt: String(body.startsAt ?? ""),
-        name: String(body.name ?? ""),
-        email: String(body.email ?? ""),
-        phone: String(body.phone ?? ""),
-        notes: String(body.notes ?? ""),
-      }),
+    const db = getDatabase();
+    const start = new Date(String(body.startsAt ?? ""));
+    const extra = Number.isNaN(start.getTime())
+      ? []
+      : await withService(db, (tx) => externalBusy(tx, calendarId, new Date(start.getTime() - 86_400_000), new Date(start.getTime() + 86_400_000)));
+    const { appointmentId } = await withAnon(db, (tx) =>
+      bookAppointment(
+        tx,
+        calendarId,
+        {
+          startsAt: String(body.startsAt ?? ""),
+          name: String(body.name ?? ""),
+          email: String(body.email ?? ""),
+          phone: String(body.phone ?? ""),
+          notes: String(body.notes ?? ""),
+        },
+        extra,
+      ),
     );
+    // Add it to the connected Google / Outlook calendar (never fails the booking).
+    await withService(db, (tx) => pushAppointment(tx, appointmentId));
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });

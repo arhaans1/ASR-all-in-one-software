@@ -210,18 +210,20 @@ export const bookingInput = z.object({
 });
 
 /** Books a slot for a visitor (withAnon). Re-checks the slot against opening hours and bookings. */
-export async function bookAppointment(tx: UserTx, calendarId: string, input: z.input<typeof bookingInput>) {
+export async function bookAppointment(tx: UserTx, calendarId: string, input: z.input<typeof bookingInput>, extraBusy: Busy[] = []) {
   const data = bookingInput.parse(input);
   const cal = await getPublicCalendar(tx, calendarId);
   if (!cal || cal.status !== "active") throw new UserFacingError("This calendar isn't taking bookings right now.");
   const start = new Date(data.startsAt);
   const busy = await getBusyTimes(tx, calendarId, new Date(start.getTime() - 86_400_000), new Date(start.getTime() + 86_400_000));
-  if (!isSlotOpen(cal, busy, start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
+  if (!isSlotOpen(cal, [...busy, ...extraBusy], start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
   const [first, ...rest] = data.name.split(/\s+/);
+  let appointmentId: string;
   try {
-    await tx.execute(
-      sql`select app.book_appointment(${calendarId}, ${start.toISOString()}::timestamptz, ${JSON.stringify({ first_name: first, last_name: rest.join(" "), email: data.email, phone: data.phone })}::jsonb, ${data.notes})`,
+    const [row] = await tx.execute<{ id: string }>(
+      sql`select app.book_appointment(${calendarId}, ${start.toISOString()}::timestamptz, ${JSON.stringify({ first_name: first, last_name: rest.join(" "), email: data.email, phone: data.phone })}::jsonb, ${data.notes}) as id`,
     );
+    appointmentId = row!.id;
   } catch (error) {
     const code = (error as { cause?: { code?: string } }).cause?.code;
     if (code === "23P01") throw new UserFacingError("Someone just booked that time. Please pick another.");
@@ -229,5 +231,5 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     if (code === "P0003") throw new UserFacingError("We can't take this booking online. Please contact us directly.");
     throw error;
   }
-  return { calendar: cal, start };
+  return { calendar: cal, start, appointmentId };
 }

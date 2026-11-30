@@ -190,6 +190,20 @@
       "when": 1796072861641,
       "tag": "0026_agency_billing_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796073425788,
+      "tag": "0027_calendar_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796073426667,
+      "tag": "0028_calendar_sync_rls",
+      "breakpoints": true
     }
   ]
 }
