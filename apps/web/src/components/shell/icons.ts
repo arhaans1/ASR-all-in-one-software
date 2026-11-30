@@ -4,6 +4,7 @@ import {
   History,
   Building2,
   CalendarDays,
+  CreditCard,
   ClipboardList,
   FileText,
   Contact,
@@ -32,6 +33,7 @@ export const NAV_ICONS = {
   pages: FileText,
   forms: ClipboardList,
   calendars: CalendarDays,
+  payments: CreditCard,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;

@@ -28,7 +28,7 @@ async function lookupDomain(host: string) {
 export async function proxy(request: NextRequest) {
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  const isPublicApi = /^\/(api\/forms|api\/book|f|book)\//.test(request.nextUrl.pathname);
+  const isPublicApi = /^\/(api\/forms|api\/book|api\/pay|api\/payments\/webhook|f|book|pay)\//.test(request.nextUrl.pathname);
   if (!isAppHost(host) && !isPublicApi) {
     const site = await lookupDomain(host);
     if (site) {
@@ -41,7 +41,7 @@ export async function proxy(request: NextRequest) {
   }
   // Published pages, forms and booking pages are public; the MCP endpoint authenticates with its own access keys.
   const p = request.nextUrl.pathname;
-  if (/^\/(p|f|book|api\/forms|api\/book)\//.test(p) || p.startsWith("/api/mcp")) return NextResponse.next();
+  if (/^\/(p|f|book|pay|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp")) return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 
