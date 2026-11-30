@@ -1,0 +1,72 @@
+import { sql } from "drizzle-orm";
+import { check, foreignKey, index, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { profiles, subAccounts } from "./tenancy";
+
+const tenantColumns = {
+  agencyId: uuid("agency_id").notNull(),
+  subAccountId: uuid("sub_account_id").notNull(),
+};
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+/**
+ * A client's own AI key (bring your own key): AI usage is billed to them by their provider.
+ * The key is encrypted by the app (AES-256-GCM, APP_ENCRYPTION_KEY) before it reaches the
+ * database, and the encrypted column isn't readable through the API roles at all; the server
+ * fetches it through app.get_ai_credential(), which checks the caller may use AI here.
+ */
+export const aiCredentials = pgTable(
+  "ai_credentials",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    encryptedKey: text("encrypted_key").notNull(),
+    /** Last 4 characters, to recognise the key in the UI. */
+    keyHint: text("key_hint").notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "ai_credentials_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("ai_credentials_provider_key").on(t.subAccountId, t.provider),
+    check("ai_credentials_provider_check", sql`${t.provider} in ('anthropic', 'openai', 'xai')`),
+  ],
+);
+
+/**
+ * A web page built from typed sections (see @asr/core page-schema). `content` is the draft
+ * being edited; `published_content` is what visitors see, copied on publish.
+ */
+export const pages = pgTable(
+  "pages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    title: text("title").notNull(),
+    slug: text("slug").notNull(),
+    content: jsonb("content").$type<Record<string, unknown>>().notNull(),
+    publishedContent: jsonb("published_content").$type<Record<string, unknown>>(),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "pages_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("pages_slug_key").on(t.subAccountId, t.slug),
+    check("pages_slug_check", sql`${t.slug} ~ '^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$'`),
+    index("pages_sub_account_idx").on(t.subAccountId, t.updatedAt.desc()),
+  ],
+);

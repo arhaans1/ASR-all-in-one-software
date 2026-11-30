@@ -1,0 +1,375 @@
+"use client";
+
+import { blankSection, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
+import {
+  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Globe, Loader2, MoreHorizontal, Plus, Settings2, Sparkles, Trash2,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { toast } from "sonner";
+import { EditContext, type FieldPath } from "@/components/page/editable";
+import { PageRenderer } from "@/components/page/page-renderer";
+import { Button, Input, Label, Select, Textarea } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
+import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { deletePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction } from "../actions";
+import { SectionSettings } from "./section-settings";
+
+type SaveState = "saved" | "dirty" | "saving" | "error";
+
+function setIn(obj: unknown, path: FieldPath, value: unknown): unknown {
+  if (path.length === 0) return value;
+  const [head, ...rest] = path;
+  if (Array.isArray(obj)) return obj.map((v, i) => (i === head ? setIn(v, rest, value) : v));
+  const o = obj as Record<string, unknown>;
+  return { ...o, [head as string]: setIn(o[head as string], rest, value) };
+}
+
+const newId = () => Math.random().toString(16).slice(2, 10);
+const REWRITE_CHIPS = ["Make it shorter", "More persuasive", "Friendlier tone", "More professional", "Translate to Hindi"];
+
+export function PageEditor({
+  subAccountId,
+  pageId,
+  initial,
+  businessName,
+  published,
+  liveUrl,
+  title,
+  slug,
+}: {
+  subAccountId: string;
+  pageId: string;
+  initial: PageContent;
+  businessName: string;
+  published: { at: string | null; inSync: boolean };
+  liveUrl: string;
+  title: string;
+  slug: string;
+}) {
+  const [content, setContent] = useState(initial);
+  const [save, setSave] = useState<SaveState>("saved");
+  const [live, setLive] = useState(published);
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
+  const [rewriteFor, setRewriteFor] = useState<string | null>(null);
+  const [addAt, setAddAt] = useState<number | null>(null);
+  const [details, setDetails] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [aiBusy, startAi] = useTransition();
+  const [publishing, startPublish] = useTransition();
+  const latest = useRef(content);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flush = useCallback(async () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    setSave("saving");
+    const res = await savePageAction(subAccountId, pageId, latest.current);
+    if (res.ok) setSave((s) => (s === "saving" ? "saved" : s));
+    else {
+      setSave("error");
+      toast.error(res.error);
+    }
+    return res.ok === true;
+  }, [subAccountId, pageId]);
+
+  const change = useCallback(
+    (next: PageContent) => {
+      latest.current = next;
+      setContent(next);
+      setSave("dirty");
+      setLive((l) => ({ ...l, inSync: false }));
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(flush, 900);
+    },
+    [flush],
+  );
+
+  // Warn before leaving with unsaved edits.
+  useEffect(() => {
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (save === "dirty" || save === "saving") e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [save]);
+
+  const editApi = {
+    update: (sectionId: string, path: FieldPath, value: unknown) => {
+      const sections = latest.current.sections.map((s) => (s.id === sectionId ? (setIn(s, path, value) as StoredSection) : s));
+      change({ ...latest.current, sections });
+    },
+  };
+
+  const sections = content.sections;
+  const replace = (id: string, s: StoredSection) => change({ ...latest.current, sections: latest.current.sections.map((x) => (x.id === id ? s : x)) });
+  const move = (i: number, d: -1 | 1) => {
+    const next = [...sections];
+    const [s] = next.splice(i, 1);
+    next.splice(i + d, 0, s!);
+    change({ ...content, sections: next });
+  };
+  const insert = (at: number, s: StoredSection) => {
+    const next = [...latest.current.sections];
+    next.splice(at, 0, s);
+    change({ ...latest.current, sections: next });
+  };
+
+  const publish = (on: boolean) =>
+    startPublish(async () => {
+      if (save !== "saved" && !(await flush())) return;
+      const res = await publishPageAction(subAccountId, pageId, on);
+      if (!res.ok) return void toast.error(res.error);
+      setLive({ at: on ? new Date().toISOString() : null, inSync: on });
+      toast.success(on ? "Your page is live." : "Page unpublished.");
+    });
+
+  const frame = (s: StoredSection, i: number, children: ReactNode) => (
+    <div className="group/section relative">
+      <div className="pointer-events-none absolute inset-0 z-10 ring-2 ring-transparent ring-inset transition group-hover/section:ring-brand/50" />
+      <div className="absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 text-ink opacity-0 shadow-md transition group-focus-within/section:opacity-100 group-hover/section:opacity-100">
+        <span className="px-2 text-xs font-medium text-muted">{SECTION_LABELS[s.type]}</span>
+        <ToolButton label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></ToolButton>
+        <ToolButton label="Move down" disabled={i === sections.length - 1} onClick={() => move(i, 1)}><ArrowDown /></ToolButton>
+        <ToolButton label="Rewrite with AI" onClick={() => setRewriteFor(s.id)}><Sparkles /></ToolButton>
+        <ToolButton label="Links, images & items" onClick={() => setSettingsFor(s.id)}><Settings2 /></ToolButton>
+        <ToolButton label="Duplicate" onClick={() => insert(i + 1, { ...structuredClone(s), id: newId() })}><Copy /></ToolButton>
+        <ToolButton label="Delete section" disabled={sections.length <= 1} onClick={() => change({ ...content, sections: sections.filter((x) => x.id !== s.id) })}><Trash2 /></ToolButton>
+      </div>
+      {children}
+      <div className="absolute inset-x-0 -bottom-4 z-20 flex justify-center opacity-0 transition group-hover/section:opacity-100">
+        <button type="button" onClick={() => setAddAt(i + 1)} className="inline-flex items-center gap-1 rounded-full bg-brand px-3 py-1 text-xs font-medium text-white shadow-md hover:bg-brand/90">
+          <Plus className="size-3.5" /> Add section
+        </button>
+      </div>
+    </div>
+  );
+
+  const settingsSection = sections.find((s) => s.id === settingsFor);
+  const rewriteSection = sections.find((s) => s.id === rewriteFor);
+
+  return (
+    <div>
+      <div className="sticky top-14 z-30 -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-line bg-canvas/90 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:top-0 lg:-mx-8 lg:px-8">
+        <SaveBadge state={save} />
+        <div className="mx-1 h-5 w-px bg-line" />
+        <label className="flex items-center gap-1.5 text-xs text-muted">
+          Colour
+          <input
+            type="color"
+            value={content.theme.primaryColor}
+            onChange={(e) => change({ ...content, theme: { ...content.theme, primaryColor: e.target.value } })}
+            className="h-7 w-9 cursor-pointer rounded border border-line bg-transparent"
+            aria-label="Brand colour"
+          />
+        </label>
+        <Select aria-label="Page style" value={content.theme.style} onChange={(e) => change({ ...content, theme: { ...content.theme, style: e.target.value as "light" | "dark" } })} className="h-8 w-auto py-0 text-xs">
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </Select>
+        <Select aria-label="Font" value={content.theme.font} onChange={(e) => change({ ...content, theme: { ...content.theme, font: e.target.value as "sans" | "serif" } })} className="h-8 w-auto py-0 text-xs">
+          <option value="sans">Modern font</option>
+          <option value="serif">Classic font</option>
+        </Select>
+        <div className="ml-auto flex items-center gap-2">
+          {live.at ? (
+            <a href={liveUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
+              View live <ExternalLink className="size-3.5" />
+            </a>
+          ) : null}
+          <Button size="sm" onClick={() => publish(true)} disabled={publishing || (live.at !== null && live.inSync && save === "saved")}>
+            {publishing ? <Loader2 className="animate-spin" /> : <Globe />}
+            {live.at ? (live.inSync && save === "saved" ? "Live" : "Update live page") : "Publish"}
+          </Button>
+          <DropdownMenu trigger={<Button size="sm" variant="secondary" aria-label="More"><MoreHorizontal /></Button>}>
+            <DropdownItem onSelect={() => setDetails(true)}>
+              <Settings2 /> Page details & SEO
+            </DropdownItem>
+            {live.at ? (
+              <DropdownItem onSelect={() => publish(false)}>
+                <Globe /> Unpublish
+              </DropdownItem>
+            ) : null}
+            <DropdownSeparator />
+            <DropdownItem danger onSelect={() => setConfirmDelete(true)}>
+              <Trash2 /> Delete page
+            </DropdownItem>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-line shadow-sm">
+        <EditContext.Provider value={editApi}>
+          <PageRenderer content={content} businessName={businessName} frame={frame} />
+        </EditContext.Provider>
+      </div>
+
+      <Sheet open={settingsSection !== undefined} onOpenChange={(o) => !o && setSettingsFor(null)} title={settingsSection ? `${SECTION_LABELS[settingsSection.type]} settings` : ""} description="Links, images, layout and list items.">
+        {settingsSection ? <SectionSettings section={settingsSection} onChange={(s) => replace(settingsSection.id, s)} /> : null}
+      </Sheet>
+
+      <Dialog open={rewriteSection !== undefined} onOpenChange={(o) => !o && !aiBusy && setRewriteFor(null)} title="Rewrite with AI" description="Say what to change. Your AI key is used.">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const instruction = String(new FormData(e.currentTarget).get("instruction") ?? "");
+            const target = rewriteSection!;
+            startAi(async () => {
+              const res = await rewriteSectionAction(subAccountId, pageId, target.id, instruction);
+              if (!res.ok) return void toast.error(res.error);
+              replace(target.id, res.data);
+              setRewriteFor(null);
+              toast.success("Section rewritten.");
+            });
+          }}
+          className="space-y-3"
+        >
+          <Textarea name="instruction" id="instruction" rows={3} required minLength={5} placeholder="e.g. Focus on families with kids, and mention free parking" autoFocus />
+          <div className="flex flex-wrap gap-1.5">
+            {REWRITE_CHIPS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={(e) => {
+                  const ta = e.currentTarget.form?.elements.namedItem("instruction") as HTMLTextAreaElement | null;
+                  if (ta) ta.value = c;
+                }}
+                className="rounded-full bg-surface-muted px-2.5 py-1 text-xs text-muted hover:text-ink"
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+          <div className="flex justify-end">
+            <Button type="submit" disabled={aiBusy}>
+              {aiBusy ? <Loader2 className="animate-spin" /> : <Sparkles />} {aiBusy ? "Writing…" : "Rewrite"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog open={details} onOpenChange={setDetails} title="Page details" description="Name, web address and how the page appears in Google." wide>
+        <ActionForm action={updatePageDetailsAction.bind(null, subAccountId, pageId)} successMessage="Page details saved." className="space-y-3">
+          <div>
+            <Label htmlFor="page-title">Page name</Label>
+            <Input id="page-title" name="title" defaultValue={title} required />
+          </div>
+          <div>
+            <Label htmlFor="page-slug">Web address</Label>
+            <div className="flex items-center gap-1 text-sm text-muted">
+              <span className="shrink-0">…/{liveUrl.split("/").slice(-2, -1)[0]?.slice(0, 8)}…/</span>
+              <Input id="page-slug" name="slug" defaultValue={slug} required pattern="[a-z0-9]([a-z0-9\-]{0,62}[a-z0-9])?" title="Lowercase letters, numbers and dashes" />
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <SubmitButton size="sm">Save details</SubmitButton>
+          </div>
+        </ActionForm>
+        <div className="mt-6 space-y-3 border-t border-line pt-5">
+          <div>
+            <Label htmlFor="seo-title">Search title</Label>
+            <Input id="seo-title" value={content.seo.title} onChange={(e) => change({ ...content, seo: { ...content.seo, title: e.target.value } })} />
+          </div>
+          <div>
+            <Label htmlFor="seo-desc">Search description</Label>
+            <Textarea id="seo-desc" rows={2} value={content.seo.description} onChange={(e) => change({ ...content, seo: { ...content.seo, description: e.target.value } })} />
+          </div>
+          <p className="text-xs text-muted">Search details save automatically with the page.</p>
+        </div>
+      </Dialog>
+
+      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete} title="Delete this page?" description="It goes offline immediately. This can't be undone.">
+        <ActionForm action={deletePageAction.bind(null, subAccountId, pageId)}>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setConfirmDelete(false)}>
+              Cancel
+            </Button>
+            <SubmitButton variant="danger">Delete page</SubmitButton>
+          </div>
+        </ActionForm>
+      </Dialog>
+
+      <Dialog open={addAt !== null} onOpenChange={(o) => !o && !aiBusy && setAddAt(null)} title="Add a section" wide>
+        <AddSection
+          busy={aiBusy}
+          onBlank={(type) => {
+            insert(addAt!, { ...blankSection(type), id: newId() });
+            setAddAt(null);
+          }}
+          onAi={(instruction, type) =>
+            startAi(async () => {
+              const res = await newSectionAction(subAccountId, pageId, instruction, type);
+              if (!res.ok) return void toast.error(res.error);
+              insert(addAt!, res.data);
+              setAddAt(null);
+              toast.success("Section added.");
+            })
+          }
+        />
+      </Dialog>
+    </div>
+  );
+}
+
+function ToolButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return (
+    <button type="button" title={label} aria-label={label} disabled={disabled} onClick={onClick} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-30 [&_svg]:size-4">
+      {children}
+    </button>
+  );
+}
+
+function SaveBadge({ state }: { state: SaveState }) {
+  const map = {
+    saved: { text: "Saved", icon: <Check className="size-3.5" />, cls: "text-success" },
+    dirty: { text: "Editing…", icon: null, cls: "text-muted" },
+    saving: { text: "Saving…", icon: <Loader2 className="size-3.5 animate-spin" />, cls: "text-muted" },
+    error: { text: "Not saved", icon: null, cls: "text-danger" },
+  }[state];
+  return (
+    <span className={cn("inline-flex items-center gap-1 text-xs font-medium", map.cls)} role="status">
+      {map.icon} {map.text}
+    </span>
+  );
+}
+
+function AddSection({ busy, onBlank, onAi }: { busy: boolean; onBlank: (t: SectionType) => void; onAi: (instruction: string, type: SectionType | null) => void }) {
+  const [type, setType] = useState<SectionType | "">("");
+  return (
+    <div className="space-y-5">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onAi(String(new FormData(e.currentTarget).get("instruction") ?? ""), type || null);
+        }}
+        className="space-y-2"
+      >
+        <Label htmlFor="new-section">Describe it for AI</Label>
+        <Textarea id="new-section" name="instruction" rows={2} required minLength={5} placeholder="e.g. Three reasons parents choose us, with icons" />
+        <div className="flex gap-2">
+          <Select aria-label="Section type" value={type} onChange={(e) => setType(e.target.value as SectionType | "")} className="w-auto">
+            <option value="">Any type</option>
+            {SECTION_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {SECTION_LABELS[t]}
+              </option>
+            ))}
+          </Select>
+          <Button type="submit" disabled={busy}>
+            {busy ? <Loader2 className="animate-spin" /> : <Sparkles />} {busy ? "Writing…" : "Write section"}
+          </Button>
+        </div>
+      </form>
+      <div>
+        <p className="mb-2 text-sm font-medium text-ink">Or add a blank one</p>
+        <div className="grid grid-cols-3 gap-2">
+          {SECTION_TYPES.map((t) => (
+            <button key={t} type="button" onClick={() => onBlank(t)} className="rounded-lg border border-line px-3 py-2 text-sm text-ink hover:border-brand hover:bg-brand-soft">
+              {SECTION_LABELS[t]}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

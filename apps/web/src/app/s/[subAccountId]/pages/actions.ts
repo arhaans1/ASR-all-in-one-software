@@ -1,0 +1,168 @@
+"use server";
+
+import {
+  aiPromptInput,
+  createAiClient,
+  createPage,
+  deleteAiCredential,
+  deletePage,
+  emptyPage,
+  generatePage,
+  getPage,
+  prepareAiRequest,
+  publishPage,
+  recordAiUsage,
+  rewriteSection,
+  saveAiCredential,
+  savePageContent,
+  unpublishPage,
+  updatePageDetails,
+  writeNewSection,
+  type AiProvider,
+  type PageContent,
+  type SectionType,
+  type StoredSection,
+} from "@asr/core";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { asUser, requireModule, requireSubAccount } from "@/lib/session";
+
+const base = (subAccountId: string) => `/s/${subAccountId}/pages`;
+
+async function scopeFor(subAccountId: string) {
+  const ctx = await requireModule(subAccountId, "funnels");
+  return { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId, brandColor: ctx.agency.branding.primaryColor as string | undefined };
+}
+
+/**
+ * Runs one AI request in three steps so the slow model call happens outside any database
+ * transaction: (1) check limits and load the client's key, (2) call their AI provider,
+ * (3) record the usage.
+ */
+async function withAi<T extends { usage: { inputTokens: number; outputTokens: number } }>(
+  subAccountId: string,
+  feature: string,
+  run: (ai: ReturnType<typeof createAiClient>, brand: Awaited<ReturnType<typeof prepareAiRequest>>["brand"]) => Promise<T>,
+  provider?: AiProvider,
+): Promise<T> {
+  const scope = await scopeFor(subAccountId);
+  const { credential, brand } = await asUser((tx) => prepareAiRequest(tx, scope, provider));
+  const ai = createAiClient(credential);
+  const result = await run(ai, brand);
+  await asUser((tx) =>
+    recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature, inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens }),
+  );
+  return result;
+}
+
+export async function createPageAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let pageId = "";
+  const state = await runAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const mode = formText(form, "mode");
+    if (mode === "blank") {
+      const created = await asUser((tx) =>
+        createPage(tx, scope, { title: formText(form, "title") || "Untitled page", content: emptyPage(scope.brandColor) }),
+      );
+      pageId = created.id;
+      return;
+    }
+    const prompt = aiPromptInput.parse(formText(form, "prompt"));
+    const generated = await withAi(subAccountId, "page", (ai, brand) => generatePage(ai, brand, prompt));
+    const created = await asUser((tx) => createPage(tx, scope, { title: formText(form, "title") || generated.title, content: generated.content }));
+    pageId = created.id;
+  });
+  if (state?.error) return state;
+  revalidatePath(base(subAccountId));
+  redirect(`${base(subAccountId)}/${pageId}`);
+}
+
+export async function savePageAction(subAccountId: string, pageId: string, content: PageContent): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => savePageContent(tx, subAccountId, pageId, content));
+    return null;
+  });
+}
+
+export async function rewriteSectionAction(
+  subAccountId: string,
+  pageId: string,
+  sectionId: string,
+  instruction: string,
+): Promise<DataResult<StoredSection>> {
+  return runDataAction(async () => {
+    const page = await asUser((tx) => getPage(tx, subAccountId, pageId));
+    if (!page) throw new Error("Page not found");
+    const text = aiPromptInput.parse(instruction);
+    const { section } = await withAi(subAccountId, "section", (ai, brand) => rewriteSection(ai, brand, page.content, sectionId, text));
+    return section;
+  });
+}
+
+export async function newSectionAction(
+  subAccountId: string,
+  pageId: string,
+  instruction: string,
+  type: SectionType | null,
+): Promise<DataResult<StoredSection>> {
+  return runDataAction(async () => {
+    const page = await asUser((tx) => getPage(tx, subAccountId, pageId));
+    if (!page) throw new Error("Page not found");
+    const text = aiPromptInput.parse(instruction);
+    const { section } = await withAi(subAccountId, "section", (ai, brand) => writeNewSection(ai, brand, page.content, text, type ?? undefined));
+    return section;
+  });
+}
+
+export async function publishPageAction(subAccountId: string, pageId: string, publish: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => (publish ? publishPage(tx, subAccountId, pageId) : unpublishPage(tx, subAccountId, pageId)));
+    revalidatePath(base(subAccountId));
+    return null;
+  });
+}
+
+export async function updatePageDetailsAction(subAccountId: string, pageId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => updatePageDetails(tx, subAccountId, pageId, { title: formText(form, "title"), slug: formText(form, "slug") }));
+    revalidatePath(`${base(subAccountId)}/${pageId}`);
+  });
+}
+
+export async function deletePageAction(subAccountId: string, pageId: string, _: ActionState): Promise<ActionState> {
+  const state = await runAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => deletePage(tx, subAccountId, pageId));
+  });
+  if (state?.error) return state;
+  revalidatePath(base(subAccountId));
+  redirect(base(subAccountId));
+}
+
+// ── AI keys (admins) ────────────────────────────────────────────────────────────────
+
+export async function saveAiKeyAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireSubAccount(subAccountId);
+    await asUser((tx) =>
+      saveAiCredential(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, {
+        provider: formText(form, "provider") as AiProvider,
+        model: formText(form, "model"),
+        apiKey: formText(form, "apiKey"),
+      }),
+    );
+    revalidatePath(`${base(subAccountId)}/ai-settings`);
+  });
+}
+
+export async function deleteAiKeyAction(subAccountId: string, provider: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSubAccount(subAccountId);
+    await asUser((tx) => deleteAiCredential(tx, subAccountId, provider));
+    revalidatePath(`${base(subAccountId)}/ai-settings`);
+  });
+}

@@ -55,6 +55,18 @@ export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: Use
   });
 }
 
+/**
+ * Run queries as an anonymous visitor (the `anon` role): used only for public pages, which read
+ * published content through SECURITY DEFINER functions granted to anon. No tables are readable.
+ */
+export async function withAnon<T>(db: Database, fn: (tx: UserTx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"anon"}', true)`);
+    await tx.execute(sql`set local role anon`);
+    return fn(tx);
+  });
+}
+
 /** Cheap connectivity check for health endpoints (touches no tables). */
 export async function pingDatabase(db: Database = getDatabase()): Promise<void> {
   await db.execute(sql`select 1`);

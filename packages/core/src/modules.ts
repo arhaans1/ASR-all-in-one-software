@@ -8,7 +8,7 @@ export const MODULES = [
   { key: "opportunities", label: "Opportunities", available: true },
   { key: "conversations", label: "Conversations", available: false },
   { key: "calendars", label: "Calendars", available: false },
-  { key: "funnels", label: "Funnels & websites", available: false },
+  { key: "funnels", label: "Pages & websites", available: true },
   { key: "automations", label: "Automations", available: false },
   { key: "payments", label: "Payments", available: false },
   { key: "reporting", label: "Reporting", available: false },
@@ -37,4 +37,9 @@ export function canManage(level: SubAccountRoleLevel): boolean {
 /** Modules to show in the menu for this user. Only built modules appear. */
 export function visibleModules(level: SubAccountRoleLevel, granted: readonly string[]) {
   return MODULES.filter((m) => m.available && (canManage(level) || granted.includes(m.key)));
+}
+
+/** URL segment for a module inside /s/[subAccountId]/ (module keys are stable DB names). */
+export function modulePath(key: ModuleKey): string {
+  return key === "funnels" ? "pages" : key;
 }

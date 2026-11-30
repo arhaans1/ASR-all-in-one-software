@@ -1,7 +1,9 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { withUser } from "../src/client";
+import { withAnon, withUser } from "../src/client";
 import {
+  aiCredentials,
+  pages,
   agencies,
   agencyMembers,
   auditLog,
@@ -333,5 +335,54 @@ describe("plans and usage", () => {
     expect(rows[0]!.u.metered).toEqual({ email: 3 });
     const { usageEvents } = await import("../src/schema");
     expect(await pgError(as(ids.ownerA, (tx) => tx.insert(usageEvents).values({ agencyId: ids.agencyA, meter: "sms" })))).toBe("42501");
+  });
+});
+
+describe("pages and AI keys", () => {
+  const content = { theme: { primaryColor: "#000000", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [] };
+
+  it("pages need the funnels module and stay inside their client account", async () => {
+    const [page] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(pages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, title: "Home", slug: "home", content }).returning(),
+    );
+    // The client "user" only has the contacts module.
+    expect(await as(ids.clientUser, (tx) => tx.select().from(pages))).toEqual([]);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(pages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, title: "X", slug: "x", content })))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(pages))).toEqual([]);
+    expect((await as(ids.ownerA, (tx) => tx.select().from(pages))).map((p) => p.id)).toEqual([page!.id]);
+  });
+
+  it("visitors read only published pages, only through the function", async () => {
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const read = () => anon((tx) => tx.execute(sql`select * from app.get_published_page(${ids.subA1}, 'home')`));
+    expect(await read()).toHaveLength(0);
+    await as(ids.clientAdmin, (tx) =>
+      tx.update(pages).set({ publishedContent: content, publishedAt: new Date() }).where(eq(pages.slug, "home")),
+    );
+    expect(await read()).toHaveLength(1);
+    // Tables return nothing to visitors (no policy grants anon any rows).
+    expect(await anon((tx) => tx.select().from(pages))).toEqual([]);
+    expect(await anon((tx) => tx.select().from(contacts))).toEqual([]);
+    // No other app function is callable by visitors.
+    const callable = await anon((tx) =>
+      tx.execute<{ name: string }>(sql`
+        select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
+    );
+    expect(callable.map((r) => r.name)).toEqual(["get_published_page"]);
+  });
+
+  it("AI keys: managers write them, nobody reads the encrypted key, page builders fetch it via the function", async () => {
+    await as(ids.clientAdmin, (tx) =>
+      tx.insert(aiCredentials).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, provider: "anthropic", model: "m", encryptedKey: "sealed", keyHint: "abcd" }),
+    );
+    expect(await pgError(as(ids.ownerA, (tx) => tx.select().from(aiCredentials)))).toBe("42501");
+    const meta = await as(ids.ownerA, (tx) => tx.select({ hint: aiCredentials.keyHint }).from(aiCredentials));
+    expect(meta).toEqual([{ hint: "abcd" }]);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(aiCredentials).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, provider: "openai", model: "m", encryptedKey: "x", keyHint: "x" })))).toBe("42501");
+    const viaFn = await as(ids.clientAdmin, (tx) => tx.execute<{ encrypted_key: string }>(sql`select * from app.get_ai_credential(${ids.subA1}, null)`));
+    expect(viaFn[0]!.encrypted_key).toBe("sealed");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select * from app.get_ai_credential(${ids.subA1}, null)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select * from app.get_ai_credential(${ids.subA1}, null)`)))).toBe("42501");
   });
 });

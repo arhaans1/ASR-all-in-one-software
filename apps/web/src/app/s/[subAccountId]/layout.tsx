@@ -1,4 +1,4 @@
-import { canManage, visibleModules } from "@asr/core";
+import { canManage, modulePath, visibleModules } from "@asr/core";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavIcon, NavSection } from "@/components/shell/icons";
@@ -27,9 +27,9 @@ export default async function SubAccountLayout({
     {
       label: "CRM",
       items: visibleModules(ctx.level, ctx.modules).map((m) => ({
-        href: `${base}/${m.key}`,
+        href: `${base}/${modulePath(m.key)}`,
         label: m.label,
-        icon: (m.key === "contacts" ? "contacts" : "opportunities") as NavIcon,
+        icon: (m.key === "funnels" ? "pages" : m.key === "contacts" ? "contacts" : "opportunities") as NavIcon,
       })),
     },
   ];

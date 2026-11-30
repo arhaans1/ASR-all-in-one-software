@@ -76,8 +76,11 @@ Pages are built from a prompt, not by dragging blocks.
 - **One set of page tools, offered two ways:**
   1. *In the app, with the client's own API key* (Anthropic/Claude, OpenAI, xAI/Grok). Keys are
      stored encrypted (AES-256-GCM, master key in server env), used only on the server, shown
-     as the last 4 characters. Calls go through the Vercel AI SDK (open source, all three
-     providers). **AI usage is billed to the client's account, not ours.**
+     as the last 4 characters. Calls use each provider's official SDK (Anthropic SDK for Claude,
+     OpenAI SDK for ChatGPT and for Grok's OpenAI-compatible API) with strict structured output
+     against the page schema (`packages/core/src/page-schema.ts`). The model call runs outside
+     any database transaction. **AI usage is billed to the client's account, not ours**; each
+     request also counts toward the plan's monthly `ai_requests` meter.
   2. *Through our MCP server*, so anyone can build pages from Claude, ChatGPT or any MCP
      client using their own chat subscription. Tools such as `get_brand_kit`,
      `list_section_types`, `create_page`, `update_section`, `publish_page`; OAuth sign-in
