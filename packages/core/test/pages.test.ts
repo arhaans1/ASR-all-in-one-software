@@ -171,3 +171,19 @@ describe("link safety", () => {
     expect(safeImageUrl("data:image/png;base64,xx")).toBeNull();
   });
 });
+
+describe("MCP access keys", () => {
+  it("creates a secret once, resolves it to the creator, and stops after revoking", async () => {
+    const { createApiToken, listApiTokens, resolveApiToken, revokeApiToken } = await import("../src");
+    await expect(as(builder, (tx) => createApiToken(tx, { agencyId, subAccountId, userId: builder }, "Mine"))).rejects.toThrow("Only admins");
+    const { id, token } = await as(owner, (tx) => createApiToken(tx, { agencyId, subAccountId, userId: owner }, "My Claude"));
+    expect(token).toMatch(/^asr_mcp_[\w-]{43}$/);
+    const who = await withAnon(t.admin, (tx) => resolveApiToken(tx, token));
+    expect(who).toMatchObject({ userId: owner, agencyId, subAccountId });
+    expect(await withAnon(t.admin, (tx) => resolveApiToken(tx, token + "x"))).toBeNull();
+    expect((await as(owner, (tx) => listApiTokens(tx, subAccountId)))[0]).toMatchObject({ name: "My Claude", ownerName: "owner" });
+    await as(owner, (tx) => revokeApiToken(tx, subAccountId, id));
+    expect(await withAnon(t.admin, (tx) => resolveApiToken(tx, token))).toBeNull();
+    expect(await as(owner, (tx) => listApiTokens(tx, subAccountId))).toEqual([]);
+  });
+});

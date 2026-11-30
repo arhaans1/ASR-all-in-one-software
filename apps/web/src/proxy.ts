@@ -6,8 +6,8 @@ const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
 
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
 export async function proxy(request: NextRequest) {
-  // Published pages are public and need no session.
-  if (request.nextUrl.pathname.startsWith("/p/")) return NextResponse.next();
+  // Published pages are public; the MCP endpoint authenticates with its own access keys.
+  if (request.nextUrl.pathname.startsWith("/p/") || request.nextUrl.pathname.startsWith("/api/mcp")) return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

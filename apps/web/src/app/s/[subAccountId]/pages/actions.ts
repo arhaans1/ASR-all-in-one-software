@@ -2,6 +2,8 @@
 
 import {
   aiPromptInput,
+  createApiToken,
+  revokeApiToken,
   createAiClient,
   createPage,
   deleteAiCredential,
@@ -25,7 +27,7 @@ import {
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule, requireSubAccount } from "@/lib/session";
 
 const base = (subAccountId: string) => `/s/${subAccountId}/pages`;
@@ -163,6 +165,25 @@ export async function deleteAiKeyAction(subAccountId: string, provider: string, 
   return runAction(async () => {
     await requireSubAccount(subAccountId);
     await asUser((tx) => deleteAiCredential(tx, subAccountId, provider));
+    revalidatePath(`${base(subAccountId)}/ai-settings`);
+  });
+}
+
+// ── MCP access keys (admins) ────────────────────────────────────────────────────────
+
+export async function createMcpKeyAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireSubAccount(subAccountId);
+    const { token } = await asUser((tx) => createApiToken(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name")));
+    revalidatePath(`${base(subAccountId)}/ai-settings`);
+    return { link: `${await requestOrigin()}/api/mcp/${token}`, message: "Connection link created. Copy it now: it won't be shown again." };
+  });
+}
+
+export async function revokeMcpKeyAction(subAccountId: string, tokenId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSubAccount(subAccountId);
+    await asUser((tx) => revokeApiToken(tx, subAccountId, tokenId));
     revalidatePath(`${base(subAccountId)}/ai-settings`);
   });
 }

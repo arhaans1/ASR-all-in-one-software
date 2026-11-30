@@ -70,3 +70,32 @@ export const pages = pgTable(
     index("pages_sub_account_idx").on(t.subAccountId, t.updatedAt.desc()),
   ],
 );
+
+/**
+ * Personal access keys for the MCP server (building pages from Claude, ChatGPT or Grok).
+ * A key acts as the person who created it, limited to one client account; only its SHA-256
+ * hash is stored, and app.resolve_api_token() is the only way to look one up.
+ */
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "api_tokens_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    index("api_tokens_sub_account_idx").on(t.subAccountId),
+  ],
+);
