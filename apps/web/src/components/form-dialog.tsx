@@ -19,6 +19,7 @@ export function FormDialog({
   children,
   keepOpenOnSuccess,
   wide,
+  submitVariant = "primary",
 }: {
   trigger: ReactNode;
   triggerVariant?: ButtonVariant;
@@ -31,6 +32,7 @@ export function FormDialog({
   /** For forms whose result must stay visible (e.g. an invite link). */
   keepOpenOnSuccess?: boolean;
   wide?: boolean;
+  submitVariant?: ButtonVariant;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -59,7 +61,7 @@ export function FormDialog({
           <button type="button" className={buttonClass("secondary")} onClick={() => setOpen(false)}>
             {keepOpenOnSuccess ? "Done" : "Cancel"}
           </button>
-          <SubmitButton>{submitLabel}</SubmitButton>
+          <SubmitButton variant={submitVariant}>{submitLabel}</SubmitButton>
         </div>
       </ActionForm>
     </Dialog>

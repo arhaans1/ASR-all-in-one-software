@@ -6,3 +6,5 @@ export * from "./opportunities";
 export * from "./team";
 export * from "./branding";
 export * from "./pipelines";
+export * from "./custom-fields";
+export * from "./contact-import";

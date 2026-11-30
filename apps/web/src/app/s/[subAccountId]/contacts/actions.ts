@@ -1,10 +1,34 @@
 "use server";
 
-import { addNote, canManage, createContact, deleteContact, updateContact } from "@asr/core";
+import {
+  addNote,
+  bulkAddTag,
+  bulkDeleteContacts,
+  bulkRemoveTag,
+  canManage,
+  createContact,
+  createCustomField,
+  deleteContact,
+  deleteCustomField,
+  importContacts,
+  IMPORT_BATCH_MAX,
+  listCustomFields,
+  parseCustomValues,
+  updateContact,
+  updateCustomField,
+  UserFacingError,
+  type CustomFieldDef,
+  type ImportOptions,
+  type ImportResult,
+  type ImportRow,
+} from "@asr/core";
+import type { UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
+
+const listPath = (subAccountId: string) => `/s/${subAccountId}/contacts`;
 
 function contactFromForm(form: FormData) {
   return {
@@ -21,15 +45,30 @@ function contactFromForm(form: FormData) {
   };
 }
 
+/** Custom field inputs are named `cf:<key>`; checkboxes also send a hidden empty value. */
+function customFromForm(defs: CustomFieldDef[], form: FormData) {
+  const raw: Record<string, string> = {};
+  for (const def of defs) {
+    const values = form.getAll(`cf:${def.key}`).map(String);
+    if (values.length) raw[def.key] = values.at(-1) ?? "";
+  }
+  const parsed = parseCustomValues(defs, raw);
+  if (parsed.errors.length) throw new UserFacingError(parsed.errors[0]!);
+  return { set: parsed.set, clear: parsed.clear };
+}
+
+async function withDefs<T>(subAccountId: string, fn: (tx: UserTx, defs: CustomFieldDef[]) => Promise<T>) {
+  return asUser(async (tx) => fn(tx, await listCustomFields(tx, subAccountId)));
+}
+
 export async function createContactAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
-  const result = await runAction(async () => {
+  return runAction(async () => {
     const ctx = await requireModule(subAccountId, "contacts");
-    await asUser((tx) =>
-      createContact(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactFromForm(form)),
+    await withDefs(subAccountId, (tx, defs) =>
+      createContact(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactFromForm(form), customFromForm(defs, form)),
     );
+    revalidatePath(listPath(subAccountId));
   });
-  if (result?.ok) revalidatePath(`/s/${subAccountId}/contacts`);
-  return result;
 }
 
 export async function updateContactAction(
@@ -38,20 +77,19 @@ export async function updateContactAction(
   _: ActionState,
   form: FormData,
 ): Promise<ActionState> {
-  const result = await runAction(async () => {
+  return runAction(async () => {
     await requireModule(subAccountId, "contacts");
-    await asUser((tx) => updateContact(tx, subAccountId, contactId, contactFromForm(form)));
+    await withDefs(subAccountId, (tx, defs) => updateContact(tx, subAccountId, contactId, contactFromForm(form), customFromForm(defs, form)));
+    revalidatePath(`${listPath(subAccountId)}/${contactId}`);
   });
-  if (result?.ok) revalidatePath(`/s/${subAccountId}/contacts/${contactId}`);
-  return result;
 }
 
 export async function deleteContactAction(subAccountId: string, contactId: string): Promise<void> {
   const ctx = await requireModule(subAccountId, "contacts");
   if (!canManage(ctx.level)) notFound(); // deleting is for admins and agency staff
   await asUser((tx) => deleteContact(tx, subAccountId, contactId));
-  revalidatePath(`/s/${subAccountId}/contacts`);
-  redirect(`/s/${subAccountId}/contacts`);
+  revalidatePath(listPath(subAccountId));
+  redirect(listPath(subAccountId));
 }
 
 export async function addNoteAction(
@@ -63,11 +101,100 @@ export async function addNoteAction(
   const result = await runAction(async () => {
     const ctx = await requireModule(subAccountId, "contacts");
     await asUser((tx) =>
-      addNote(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactId, {
-        body: formText(form, "body"),
-      }),
+      addNote(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactId, { body: formText(form, "body") }),
     );
   });
-  if (result?.ok) revalidatePath(`/s/${subAccountId}/contacts/${contactId}`);
+  if (result?.ok) revalidatePath(`${listPath(subAccountId)}/${contactId}`);
   return result;
+}
+
+// ── Bulk actions (called directly from the contacts table) ──────────────────────────
+
+export async function bulkTagAction(subAccountId: string, ids: string[], tag: string, mode: "add" | "remove"): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    const n = await asUser((tx) => (mode === "add" ? bulkAddTag : bulkRemoveTag)(tx, subAccountId, ids, tag));
+    revalidatePath(listPath(subAccountId));
+    return { message: `${mode === "add" ? "Tagged" : "Untagged"} ${n} ${n === 1 ? "contact" : "contacts"}.` };
+  });
+}
+
+export async function bulkDeleteAction(subAccountId: string, ids: string[]): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can delete contacts.");
+    const n = await asUser((tx) => bulkDeleteContacts(tx, subAccountId, ids));
+    revalidatePath(listPath(subAccountId));
+    return { message: `Deleted ${n} ${n === 1 ? "contact" : "contacts"}.` };
+  });
+}
+
+// ── Import (the browser sends mapped rows in batches) ───────────────────────────────
+
+export async function importBatchAction(
+  subAccountId: string,
+  rows: ImportRow[],
+  options: ImportOptions,
+): Promise<{ ok: true; result: ImportResult } | { ok: false; error: string }> {
+  try {
+    const ctx = await requireModule(subAccountId, "contacts");
+    if (!Array.isArray(rows) || rows.length > IMPORT_BATCH_MAX) throw new UserFacingError("Too many rows in one batch.");
+    const result = await asUser((tx) =>
+      importContacts(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, rows, options),
+    );
+    revalidatePath(listPath(subAccountId));
+    return { ok: true, result };
+  } catch (error) {
+    if (error instanceof UserFacingError) return { ok: false, error: error.message };
+    console.error("import batch failed", error);
+    return { ok: false, error: "Something went wrong importing this batch." };
+  }
+}
+
+// ── Custom field definitions (admins) ───────────────────────────────────────────────
+
+const fieldsPath = (subAccountId: string) => `${listPath(subAccountId)}/fields`;
+const optionsFrom = (form: FormData) =>
+  formText(form, "options")
+    .split("\n")
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+async function requireFieldManager(subAccountId: string) {
+  const ctx = await requireModule(subAccountId, "contacts");
+  if (!canManage(ctx.level)) throw new UserFacingError("Only admins can change custom fields.");
+  return ctx;
+}
+
+export async function createCustomFieldAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireFieldManager(subAccountId);
+    await asUser((tx) =>
+      createCustomField(tx, { agencyId: ctx.agency.id, subAccountId }, {
+        label: formText(form, "label"),
+        type: formText(form, "type") as "text",
+        options: optionsFrom(form),
+      }),
+    );
+    revalidatePath(fieldsPath(subAccountId));
+    return { message: "Field added." };
+  });
+}
+
+export async function updateCustomFieldAction(subAccountId: string, fieldId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireFieldManager(subAccountId);
+    await asUser((tx) => updateCustomField(tx, subAccountId, fieldId, { label: formText(form, "label"), options: optionsFrom(form) }));
+    revalidatePath(fieldsPath(subAccountId));
+    return { message: "Field saved." };
+  });
+}
+
+export async function deleteCustomFieldAction(subAccountId: string, fieldId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireFieldManager(subAccountId);
+    await asUser((tx) => deleteCustomField(tx, subAccountId, fieldId));
+    revalidatePath(fieldsPath(subAccountId));
+    return { message: "Field deleted." };
+  });
 }
