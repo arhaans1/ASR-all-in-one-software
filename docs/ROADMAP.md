@@ -52,6 +52,12 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Agency billing: agency owners subscribe to Starter / Pro through ASR's Razorpay or Stripe (hosted checkout), plan follows signed webhooks (past due keeps the plan, cancelled drops to Free), cancel at period end; off until the PLATFORM_* settings are added
 - [ ] Payments later: subscriptions/instalments for client products, coupons, order bumps, refunds from the app, invoices/GST
 
+### Phase 3 (in progress, in this order)
+- [x] Conversations inbox: one thread per contact; clients connect their own email (SMTP) and WhatsApp Business (Cloud API) accounts; incoming WhatsApp via signed webhooks (new contacts created by phone), replies within the 24-hour window, delivery/read ticks, email from the contact page, internal notes; usage counted against the plan
+- [ ] Automations (workflows on our own jobs engine)
+- [ ] Email broadcasts
+- [ ] Conversations later: inbound email, WhatsApp templates (with automations), SMS, assignment, attachments
+
 ### Very end
 - [ ] Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management): Meta Ads
       dashboards, client onboarding, project management

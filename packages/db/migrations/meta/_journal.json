@@ -204,6 +204,20 @@
       "when": 1796073426667,
       "tag": "0028_calendar_sync_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796074002356,
+      "tag": "0029_conversations",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796074003100,
+      "tag": "0030_conversations_rls",
+      "breakpoints": true
     }
   ]
 }

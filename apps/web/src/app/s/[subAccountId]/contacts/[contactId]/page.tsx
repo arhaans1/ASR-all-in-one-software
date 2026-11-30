@@ -10,8 +10,9 @@ import {
   visibleModules,
 } from "@asr/core";
 import { ActivityFeed } from "@/components/activity-feed";
+import { openConversationAction } from "../../conversations/actions";
 import { AppointmentList } from "@/components/appointment-list";
-import { ArrowLeft, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2 } from "lucide-react";
+import { ArrowLeft, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -83,6 +84,14 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
             ) : null}
           </div>
         </div>
+        <div className="flex items-center gap-2">
+        {visibleModules(ctx.level, ctx.modules).some((m) => m.key === "conversations") ? (
+          <form action={openConversationAction.bind(null, subAccountId, contactId)}>
+            <button className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-white hover:brightness-110">
+              <MessagesSquare className="size-4" /> Message
+            </button>
+          </form>
+        ) : null}
         {canManage(ctx.level) ? (
           <form action={deleteContactAction.bind(null, subAccountId, contactId)}>
             <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-danger hover:bg-danger/10">
@@ -90,6 +99,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
             </button>
           </form>
         ) : null}
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
