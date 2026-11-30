@@ -30,6 +30,10 @@ open-source tools we can self-host later, and designs where usage costs land on 
   `packages/db/test/rls.test.ts`. The audit log is written by database triggers.
 - The browser never holds a master key. Superuser/service connections are only for
   migrations and trusted background jobs.
+- The web app connects as a dedicated `app_server` database login that has no table
+  privileges of its own and can only switch into `authenticated`. A query that skipped
+  `withUser` would fail instead of seeing everything. Rotate its password with
+  `ALTER ROLE app_server PASSWORD '...'` and update `DATABASE_URL` in Vercel.
 
 ### 3. Background jobs and automations: our state, Trigger.dev as the runner
 - GHL-style automations keep thousands of contacts "waiting 2 days" at once. Engines that bill

@@ -54,3 +54,8 @@ export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: Use
     return fn(tx);
   });
 }
+
+/** Cheap connectivity check for health endpoints (touches no tables). */
+export async function pingDatabase(db: Database = getDatabase()): Promise<void> {
+  await db.execute(sql`select 1`);
+}
