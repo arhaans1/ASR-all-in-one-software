@@ -726,3 +726,43 @@ describe("courses", () => {
     expect((await lesson(l1!.id))[0]!.l).toBeNull();
   });
 });
+
+describe("community", () => {
+  it("members post, comment and like through the portal; the team posts as itself; counters stay in step", async () => {
+    const { communities, communityChannels, communityMembers, communityPosts, communityComments, communityLikes } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(communities).values({ ...base, name: "x" })))).toBe("42501");
+    const [cm] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Mums Circle", status: "published" }).returning());
+    const [general] = await as(ids.clientAdmin, (tx) => tx.insert(communityChannels).values({ ...base, communityId: cm!.id, name: "General" }).returning());
+    const [news] = await as(ids.clientAdmin, (tx) => tx.insert(communityChannels).values({ ...base, communityId: cm!.id, name: "Announcements", teamOnly: true }).returning());
+    const [mem] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Meena", lastName: "Rao", email: "meena.c@example.com" }).returning());
+    const [out] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Out", email: "out@example.com" }).returning());
+    await as(ids.clientAdmin, (tx) => tx.insert(communityMembers).values({ ...base, communityId: cm!.id, contactId: mem!.id }));
+    expect((await service((tx) => tx.execute<{ contact_id: string }>(sql`select * from app.student_lookup(${ids.subA1}, 'meena.c@example.com')`)))[0]!.contact_id).toBe(mem!.id);
+
+    // Team posts as themselves only.
+    const [teamPost] = await as(ids.clientAdmin, (tx) => tx.insert(communityPosts).values({ ...base, communityId: cm!.id, channelId: news!.id, authorUserId: ids.clientAdmin, body: "Welcome!" }).returning());
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPosts).values({ ...base, communityId: cm!.id, channelId: general!.id, authorContactId: mem!.id, body: "fake" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityPosts).set({ likeCount: 99 })))).toBe("42501");
+
+    const call = <T>(q: ReturnType<typeof sql>) => service((tx) => tx.execute<{ r: T }>(sql`select ${q} as r`)).then((rows) => rows[0]!.r);
+    expect(await call(sql`app.community_create_post(${ids.subA1}, ${mem!.id}, ${news!.id}, null, 'hi')`)).toBeNull(); // team-only channel
+    expect(await call(sql`app.community_create_post(${ids.subA1}, ${out!.id}, ${general!.id}, null, 'hi')`)).toBeNull(); // not a member
+    const postId = await call<string>(sql`app.community_create_post(${ids.subA1}, ${mem!.id}, ${general!.id}, 'First week', 'Hello everyone!')`);
+    await call(sql`app.community_add_comment(${ids.subA1}, ${mem!.id}, ${teamPost!.id}, 'Thank you!')`);
+    expect(await call(sql`app.community_toggle_like(${ids.subA1}, ${mem!.id}, ${teamPost!.id})`)).toBe(true);
+    const feed = await call<{ posts: { id: string; like_count: number; comment_count: number; liked: boolean; author: { name: string; team: boolean } }[] }>(sql`app.community_feed(${ids.subA1}, ${mem!.id}, ${cm!.id}, null, 20)`);
+    const tp = feed.posts.find((p) => p.id === teamPost!.id)!;
+    expect(tp).toMatchObject({ like_count: 1, comment_count: 1, liked: true, author: { team: true } });
+    expect(feed.posts.find((p) => p.id === postId)!.author).toMatchObject({ name: "Meena R", team: false });
+    expect(await call(sql`app.community_feed(${ids.subA1}, ${out!.id}, ${cm!.id}, null, 20)`)).toBeNull();
+    expect(await call(sql`app.community_toggle_like(${ids.subA1}, ${mem!.id}, ${teamPost!.id})`)).toBe(false);
+    expect((await t.admin.select().from(communityPosts).where(eq(communityPosts.id, teamPost!.id)))[0]!.likeCount).toBe(0);
+    expect(await call(sql`app.community_delete_own(${ids.subA1}, ${out!.id}, 'post', ${postId})`)).toBe(false);
+    expect(await call(sql`app.community_delete_own(${ids.subA1}, ${mem!.id}, 'post', ${postId})`)).toBe(true);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityLikes).values({ ...base, postId: teamPost!.id, contactId: mem!.id })))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityComments))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.community_feed(${ids.subA1}, ${mem!.id}, ${cm!.id}, null, 20)`)))).toBe("42501");
+  });
+});

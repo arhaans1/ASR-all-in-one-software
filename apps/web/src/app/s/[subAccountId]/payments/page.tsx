@@ -1,4 +1,4 @@
-import { canManage, CURRENCIES, formatMoney, listCourses, listOrders, listPaymentAccounts, listProducts, PAYMENT_PROVIDERS } from "@asr/core";
+import { canManage, CURRENCIES, formatMoney, listCommunities, listCourses, listOrders, listPaymentAccounts, listProducts, PAYMENT_PROVIDERS } from "@asr/core";
 import { CreditCard } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -18,11 +18,12 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const ctx = await requireModule(subAccountId, "payments");
   const manager = canManage(ctx.level);
   const origin = await requestOrigin();
-  const { accounts, items, recent, courseList } = await asUser(async (tx) => ({
+  const { accounts, items, recent, courseList, communityList } = await asUser(async (tx) => ({
     accounts: manager ? await listPaymentAccounts(tx, subAccountId) : [],
     items: await listProducts(tx, subAccountId),
     recent: await listOrders(tx, subAccountId, { limit: 50 }),
     courseList: manager ? await listCourses(tx, subAccountId).catch(() => []) : [],
+    communityList: manager ? await listCommunities(tx, subAccountId).catch(() => []) : [],
   }));
   const connected = new Set(accounts.map((a) => a.provider));
   const paid = recent.filter((o) => o.status === "paid");
@@ -46,6 +47,12 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         <SelectField label="Gives access to course" name="courseId" defaultValue="">
           <option value="">No course</option>
           {courseList.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+        </SelectField>
+      ) : null}
+      {communityList.length ? (
+        <SelectField label="Gives access to community" name="communityId" defaultValue="">
+          <option value="">No community</option>
+          {communityList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </SelectField>
       ) : null}
       <Field label="Thank-you message" name="successMessage" hint="optional" />

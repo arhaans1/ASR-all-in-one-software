@@ -1,6 +1,6 @@
-import { studentHome } from "@asr/core";
+import { studentCommunities, studentHome } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
-import { GraduationCap } from "lucide-react";
+import { GraduationCap, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -15,6 +15,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
   const contactId = await currentStudent(subAccountId);
   const home = contactId ? await withService(getDatabase(), (tx) => studentHome(tx, subAccountId, contactId)) : null;
+  const groups = contactId && home?.student ? await withService(getDatabase(), (tx) => studentCommunities(tx, subAccountId, contactId)) : [];
   const color = home?.branding?.primaryColor ?? "#4f46e5";
 
   if (!home?.student) {
@@ -43,7 +44,17 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
       </header>
       <div className="mx-auto max-w-5xl px-5 py-10">
         <h1 className="text-2xl font-bold">Welcome{home.student.first_name ? `, ${home.student.first_name}` : ""} 👋</h1>
-        <p className="mt-1 text-black/60">Your courses</p>
+        {groups.length ? (
+          <div className="mt-6 grid gap-3 sm:grid-cols-2">
+            {groups.map((g) => (
+              <Link key={g.id} href={`/learn/${subAccountId}/community/${g.id}`} className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5 hover:shadow-md">
+                <span className="flex size-10 items-center justify-center rounded-xl text-white" style={{ backgroundColor: color }}><Users className="size-5" /></span>
+                <span><span className="block font-semibold">{g.name}</span><span className="text-xs text-black/50">Community · {g.members} members</span></span>
+              </Link>
+            ))}
+          </div>
+        ) : null}
+        {home.courses.length ? <p className="mt-8 text-black/60">Your courses</p> : null}
         <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {home.courses.map((c) => {
             const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
@@ -58,7 +69,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
               </Link>
             );
           })}
-          {home.courses.length === 0 ? <p className="text-sm text-black/60">You don't have access to any courses right now.</p> : null}
+          {home.courses.length === 0 && groups.length === 0 ? <p className="text-sm text-black/60">You don't have access to any courses or communities right now.</p> : null}
         </div>
       </div>
     </main>

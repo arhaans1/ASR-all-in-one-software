@@ -34,3 +34,4 @@ export * from "./workflow-schema";
 export * from "./broadcasts";
 export * from "./course-video";
 export * from "./courses";
+export * from "./community";

@@ -1,6 +1,6 @@
 "use server";
 
-import { sendStudentLink, setLessonDone } from "@asr/core";
+import { addMemberComment, createMemberPost, deleteOwn, sendStudentLink, setLessonDone, toggleLike, UserFacingError } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -37,4 +37,45 @@ export async function setLessonDoneAction(subAccountId: string, courseId: string
 export async function signOutAction(subAccountId: string): Promise<void> {
   (await cookies()).delete({ name: LEARN_COOKIE, path: `/learn/${subAccountId}` });
   redirect(`/learn/${subAccountId}`);
+}
+
+async function member(subAccountId: string) {
+  const contactId = await currentStudent(subAccountId);
+  if (!contactId) redirect(`/learn/${subAccountId}`);
+  return contactId;
+}
+
+export async function memberPostAction(subAccountId: string, communityId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const contactId = await member(subAccountId);
+  try {
+    await withService(getDatabase(), (tx) => createMemberPost(tx, subAccountId, contactId, { channelId: String(form.get("channelId") ?? ""), title: String(form.get("title") ?? ""), body: String(form.get("body") ?? "") }));
+  } catch (error) {
+    return { error: error instanceof UserFacingError ? error.message : "Couldn't post. Please try again." };
+  }
+  revalidatePath(`/learn/${subAccountId}/community/${communityId}`);
+  return { ok: true, at: Date.now() };
+}
+
+export async function memberCommentAction(subAccountId: string, communityId: string, postId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const contactId = await member(subAccountId);
+  try {
+    await withService(getDatabase(), (tx) => addMemberComment(tx, subAccountId, contactId, postId, String(form.get("body") ?? "")));
+  } catch (error) {
+    return { error: error instanceof UserFacingError ? error.message : "Couldn't comment. Please try again." };
+  }
+  revalidatePath(`/learn/${subAccountId}/community/${communityId}/p/${postId}`);
+  return { ok: true, at: Date.now() };
+}
+
+export async function likeAction(subAccountId: string, communityId: string, postId: string): Promise<void> {
+  const contactId = await member(subAccountId);
+  await withService(getDatabase(), (tx) => toggleLike(tx, subAccountId, contactId, postId));
+  revalidatePath(`/learn/${subAccountId}/community/${communityId}`, "layout");
+}
+
+export async function deleteOwnAction(subAccountId: string, communityId: string, kind: "post" | "comment", id: string, postId: string): Promise<void> {
+  const contactId = await member(subAccountId);
+  await withService(getDatabase(), (tx) => deleteOwn(tx, subAccountId, contactId, kind, id));
+  if (kind === "post") redirect(`/learn/${subAccountId}/community/${communityId}`);
+  revalidatePath(`/learn/${subAccountId}/community/${communityId}/p/${postId}`);
 }
