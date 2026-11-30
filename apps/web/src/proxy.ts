@@ -1,11 +1,43 @@
+import { resolveDomain } from "@asr/core/domains";
+import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseEnv } from "@/lib/supabase/env";
 
 const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
 
+/** Hosts that serve the app itself (everything else may be a client's custom domain). */
+function isAppHost(host: string) {
+  if (!host || host === "localhost" || host === "127.0.0.1" || host.endsWith(".vercel.app")) return true;
+  const configured = (process.env.APP_HOSTNAMES ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  return configured.includes(host);
+}
+
+// Small per-instance cache so busy pages don't hit the database on every request.
+const domainCache = new Map<string, { value: Awaited<ReturnType<typeof resolveDomain>>; expires: number }>();
+async function lookupDomain(host: string) {
+  const hit = domainCache.get(host);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await withAnon(getDatabase(), (tx) => resolveDomain(tx, host)).catch(() => null);
+  if (domainCache.size > 1000) domainCache.clear();
+  domainCache.set(host, { value, expires: Date.now() + 60_000 });
+  return value;
+}
+
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
 export async function proxy(request: NextRequest) {
+  // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
+  const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
+  if (!isAppHost(host)) {
+    const site = await lookupDomain(host);
+    if (site) {
+      const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
+      const slug = path === "/" ? site.homeSlug : path.slice(1);
+      const url = request.nextUrl.clone();
+      url.pathname = slug && /^[a-z0-9-]{1,64}$/.test(slug) ? `/p/${site.subAccountId}/${slug}` : "/p/none/none";
+      return NextResponse.rewrite(url);
+    }
+  }
   // Published pages are public; the MCP endpoint authenticates with its own access keys.
   if (request.nextUrl.pathname.startsWith("/p/") || request.nextUrl.pathname.startsWith("/api/mcp")) return NextResponse.next();
   let response = NextResponse.next({ request });

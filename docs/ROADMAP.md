@@ -41,7 +41,7 @@ Five phases; each ends with a real client using it end to end before the next st
 ### Phase 2 (in progress, in this order)
 - [x] AI page builder: clients add their own Claude / ChatGPT / Grok key (encrypted); AI writes whole pages and single sections from a description; click-to-edit text; reorder, duplicate, rewrite sections; links/images/items panel; colours and fonts; publish to a public link
 - [x] MCP server (`/api/mcp`): clients connect Claude, ChatGPT, Grok or any MCP app with a private link from AI settings; tools to read the brand kit and create, edit and publish pages; revocable keys that act as their creator
-- [ ] Custom domains
+- [x] Custom domains for client pages: add a domain, home page at the root, other pages at /slug, DNS instructions (apex vs subdomain, incl. .co.in), status checks; optional automatic HTTPS via the Vercel API (needs `VERCEL_API_TOKEN`)
 - [ ] Forms and surveys
 - [ ] Calendars and booking
 - [ ] Payments: Razorpay / Stripe subscriptions for agencies (plans above become paid)

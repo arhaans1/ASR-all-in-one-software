@@ -1,5 +1,5 @@
 import { canManage, listAiCredentials, listPages } from "@asr/core";
-import { ExternalLink, FileText, KeyRound } from "lucide-react";
+import { ExternalLink, FileText, Globe, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, EmptyState, formatDate, PageHeader, table } from "@/components/ui";
@@ -41,9 +41,14 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
         actions={
           <div className="flex gap-2">
             {keys !== null ? (
-              <ButtonLink href={`/s/${subAccountId}/pages/ai-settings`} variant="secondary">
-                <KeyRound /> AI settings
-              </ButtonLink>
+              <>
+                <ButtonLink href={`/s/${subAccountId}/pages/domains`} variant="secondary">
+                  <Globe /> Domains
+                </ButtonLink>
+                <ButtonLink href={`/s/${subAccountId}/pages/ai-settings`} variant="secondary">
+                  <KeyRound /> AI settings
+                </ButtonLink>
+              </>
             ) : null}
             {newPage}
           </div>
