@@ -81,9 +81,12 @@ export function WrappedPlayer({
   onProgress,
   onEnded,
   onStart,
+  isStream,
   className,
 }: {
   url: string;
+  /** A live stream (YouTube Live): no end guard, it keeps growing. */
+  isStream?: boolean;
   mode?: PlayerMode;
   /** "live" mode: where the video should be right now, in seconds. */
   liveOffset?: () => number;
@@ -99,7 +102,7 @@ export function WrappedPlayer({
 }) {
   const id = youtubeId(url);
   if (!id) return <FallbackPlayer url={url} mode={mode} liveOffset={liveOffset} title={title} onStart={onStart} className={className} />;
-  return <YouTubeWrapped id={id} mode={mode} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} onProgress={onProgress} onEnded={onEnded} onStart={onStart} className={className} />;
+  return <YouTubeWrapped id={id} mode={mode} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} onProgress={onProgress} onEnded={onEnded} onStart={onStart} isStream={isStream} className={className} />;
 }
 
 function YouTubeWrapped({
@@ -112,9 +115,11 @@ function YouTubeWrapped({
   onProgress,
   onEnded,
   onStart,
+  isStream,
   className,
 }: {
   id: string;
+  isStream?: boolean;
   mode: PlayerMode;
   liveOffset?: () => number;
   title?: string;
@@ -191,7 +196,7 @@ function YouTubeWrapped({
       const t = p.getCurrentTime();
       const d = p.getDuration();
       setTime(t);
-      if (d > 0 && t >= d - END_GUARD && !ended && started) {
+      if (!isStream && d > 0 && t >= d - END_GUARD && !ended && started) {
         p.pauseVideo();
         setPlaying(false);
         setEnded(true);
@@ -214,7 +219,7 @@ function YouTubeWrapped({
       }
     }, 250);
     return () => clearInterval(tick);
-  }, [ready, playing, started, ended, live, liveOffset, onEnded, onProgress]);
+  }, [ready, playing, started, ended, live, liveOffset, onEnded, onProgress, isStream]);
 
   useEffect(() => {
     const onFs = () => setFull(document.fullscreenElement === box.current);

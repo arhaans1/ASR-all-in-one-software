@@ -7,6 +7,7 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
 import { interactionsInput, parseInteractions, parseRoomSettings, roomSettings, type Interaction, type PollMoment, type RoomSettings } from "./webinar-interactions";
+import { parseLiveState, replicaMoments, type LiveState } from "./webinar-live-state";
 import { cleanSchedule, isValidSession, type WebinarSchedule, type WebinarTiming } from "./webinar-schedule";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
@@ -258,13 +259,16 @@ type RawRoom = {
     interactions: unknown;
     starts_at: string | null;
     daily_times: string[];
+    live_state: unknown;
+    live_topic: string;
+    live_chat: { name: string; body: string; host: boolean; created_at: string }[];
     business_name: string;
     branding: { primaryColor?: string; logoUrl?: string } | null;
   };
 };
 
 export type WebinarRoom = Omit<RawRoom, "webinar"> & {
-  webinar: Omit<RawRoom["webinar"], "schedule" | "room" | "interactions" | "offer"> & { schedule: WebinarSchedule; room: RoomSettings; interactions: Interaction[] };
+  webinar: Omit<RawRoom["webinar"], "schedule" | "room" | "interactions" | "offer" | "live_state" | "live_chat"> & { schedule: WebinarSchedule; room: RoomSettings; interactions: Interaction[]; live_state: LiveState };
 };
 
 /** The room for a signed link: the webinar's settings and moments, the attendee's name and poll answers. */
@@ -272,8 +276,12 @@ export async function webinarRoom(tx: UserTx, token: string): Promise<WebinarRoo
   const id = verifyRoomToken(token);
   const r = id ? await one<RawRoom>(tx, sql`app.webinar_room(${id})`) : null;
   if (!r) return null;
-  const { schedule, room, interactions, offer, ...w } = r.webinar;
-  return { ...r, webinar: { ...w, schedule: cleanSchedule(schedule), room: parseRoomSettings(room), interactions: webinarMoments({ interactions, offer }) } };
+  const { schedule, room, interactions, offer, live_state, live_chat, ...w } = r.webinar;
+  const live = parseLiveState(live_state);
+  const prepared = webinarMoments({ interactions, offer });
+  // A live webinar's replay shows what happened live: its chat, offers, polls and handouts at the same seconds.
+  const moments = w.kind === "live" ? (live.status === "ended" ? replicaMoments(live, prepared, live_chat ?? []) : prepared) : prepared;
+  return { ...r, webinar: { ...w, schedule: cleanSchedule(schedule), room: parseRoomSettings(room), interactions: moments, live_state: live } };
 }
 
 export async function trackWebinar(tx: UserTx, token: string, event: "seen" | "offer" | "handout", offsetSeconds = 0) {

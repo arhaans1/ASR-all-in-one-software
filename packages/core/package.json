@@ -20,7 +20,8 @@
     "./project-templates": "./src/project-templates.ts",
     "./project-updates": "./src/project-updates.ts",
     "./project-guides": "./src/project-guides.ts",
-    "./webinar-interactions": "./src/webinar-interactions.ts"
+    "./webinar-interactions": "./src/webinar-interactions.ts",
+    "./webinar-live-state": "./src/webinar-live-state.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

@@ -2,10 +2,12 @@
 
 import type { WebinarRoom } from "@asr/core";
 import { formatClock, momentsAt, simulatedAttendees, spotsLeft, type PollMoment } from "@asr/core/webinar-interactions";
-import { roomState } from "@asr/core/webinar-schedule";
+import { liveElapsed } from "@asr/core/webinar-live-state";
+import { roomState, type RoomState } from "@asr/core/webinar-schedule";
 import { BarChart3, CalendarPlus, Download, FileText, Hand, Maximize, MessageSquare, MessageSquareText, PhoneOff, Send, Smile, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
+import { useLiveFeed } from "@/components/webinar/use-live-feed";
 
 type Panel = "participants" | "chat" | "qa" | "handouts" | null;
 type MyMsg = { id: string; text: string; at: number };
@@ -33,7 +35,25 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
   const [now, setNow] = useState(serverNow);
   const sessionMs = new Date(room.session_at).getTime();
   const duration = w.duration_minutes * 60;
-  const state = roomState({ kind: w.kind, startsAt: null, dailyTimes: [], timezone: w.timezone, durationMinutes: w.duration_minutes, replayHours: w.replay_hours }, new Date(sessionMs), new Date(now));
+  const isLive = w.kind === "live";
+  // Live webinars follow the host (go live / end); evergreen sessions follow the clock.
+  const live = useLiveFeed(token, w.live_topic, isLive && w.live_state.status !== "ended", w.live_state);
+  const ls = live.state;
+  // When the host ends, reload into the replay (with the live session's chat, offers and polls).
+  useEffect(() => {
+    if (!isLive || w.live_state.status === "ended" || ls.status !== "ended") return;
+    const t = setTimeout(() => window.location.reload(), 1500);
+    return () => clearTimeout(t);
+  }, [isLive, w.live_state.status, ls.status]);
+  const state: RoomState = !isLive
+    ? roomState({ kind: w.kind, startsAt: null, dailyTimes: [], timezone: w.timezone, durationMinutes: w.duration_minutes, replayHours: w.replay_hours }, new Date(sessionMs), new Date(now))
+    : ls.status === "live"
+      ? { phase: "live", offsetSeconds: liveElapsed(ls, now) }
+      : ls.status === "ended"
+        ? w.replay_hours > 0 && now < Date.parse(ls.endedAt ?? new Date(now).toISOString()) + w.replay_hours * 3_600_000
+          ? { phase: "replay" }
+          : { phase: "ended" }
+        : { phase: "waiting", startsInMs: Math.max(0, sessionMs - now) };
   const color = w.branding?.primaryColor && /^#[0-9a-f]{6}$/i.test(w.branding.primaryColor) ? w.branding.primaryColor : "#2D8CFF";
   const me = [room.first_name, room.last_name].filter(Boolean).join(" ") || "You";
 
@@ -57,7 +77,7 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
     return () => clearInterval(id);
   }, [skew]);
 
-  const liveSecond = Math.floor((now - sessionMs) / 1000);
+  const liveSecond = isLive ? liveElapsed(ls, now) : Math.floor((now - sessionMs) / 1000);
   // Where the session is: live time, or the replay video's own position.
   const second = state.phase === "live" ? liveSecond : state.phase === "replay" && replayPos.current ? Math.floor(replayPos.current.pos + (now - replayPos.current.at) / 1000) : 0;
   const liveOffset = useCallback(() => (Date.now() + skew - sessionMs) / 1000, [skew, sessionMs]);
@@ -91,12 +111,26 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
     return () => clearInterval(id);
   }, [inSession, token]);
 
-  const moments = momentsAt(inSession && joined ? w.interactions : [], second);
-  const attendees = simulatedAttendees(settings.attendees, second, duration, w.id.charCodeAt(0));
+  const timeline = momentsAt(inSession && joined && !(isLive && state.phase === "live") ? w.interactions : [], second);
+  // Live: what the host is showing now, and the real chat.
+  const pick = <T,>(id: string | null, type: string) => (id ? (w.interactions.find((i) => i.id === id && i.type === type) as T | undefined) ?? null : null);
+  const moments =
+    isLive && state.phase === "live"
+      ? {
+          chat: [] as typeof timeline.chat,
+          offer: joined ? pick<NonNullable<typeof timeline.offer>>(ls.offerId, "offer") : null,
+          poll: joined ? pick<NonNullable<typeof timeline.poll>>(ls.pollId, "poll") : null,
+          handouts: ls.handoutIds.map((id) => pick<(typeof timeline.handouts)[number]>(id, "handout")).filter((h): h is (typeof timeline.handouts)[number] => Boolean(h)),
+          announcement: ls.announcement ? { id: "live-ann", type: "announcement" as const, at: 0, text: ls.announcement } : null,
+        }
+      : timeline;
+  const liveChat = isLive && state.phase === "live";
+  const myLiveQuestions = live.messages.filter((m) => m.kind === "question" && m.me);
+  const attendees = liveChat ? Math.max(live.viewers, 1) : simulatedAttendees(settings.attendees, second, duration, w.id.charCodeAt(0));
   const poll = moments.poll && !closedPolls.has(moments.poll.id) ? moments.poll : null;
   const offer = moments.offer && !closedOffers.has(moments.offer.id) ? moments.offer : null;
   const polls = w.interactions.filter((i): i is PollMoment => i.type === "poll" && i.at <= second);
-  const chatCount = moments.chat.length + mine.length;
+  const chatCount = liveChat ? live.messages.filter((m) => m.kind === "chat").length : moments.chat.length + mine.length;
   const newChat = Math.max(0, chatCount - seenChat);
   useEffect(() => {
     if (panel === "chat") setSeenChat(chatCount);
@@ -104,7 +138,7 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
 
   const chatNames = useMemo(() => [...new Set(w.interactions.filter((i) => i.type === "chat" && !i.host).map((i) => (i as { name: string }).name))], [w.interactions]);
   const host = settings.hostName || w.business_name;
-  const showCount = settings.attendees.enabled && state.phase === "live" && joined;
+  const showCount = (liveChat || settings.attendees.enabled) && state.phase === "live" && joined;
 
   const react = (emoji: string) => {
     const id = Date.now() + Math.random();
@@ -113,7 +147,18 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
     setShowReactions(false);
   };
 
+  const [notice, setNotice] = useState<string | null>(null);
+  const sendLive = async (text: string, kind: "chat" | "question") => {
+    const res = await fetch("/api/webinars/live", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, body: text, kind }) }).catch(() => null);
+    const body = (await res?.json().catch(() => null)) as { error?: string } | null;
+    if (!res?.ok) setNotice(body?.error ?? "Couldn't send. Please try again.");
+    else {
+      setNotice(null);
+      void live.refresh();
+    }
+  };
   const send = async (text: string) => {
+    if (liveChat) return sendLive(text, ls.chat === "on" ? "chat" : "question");
     const msg = { id: String(Date.now()), text, at: second };
     setMine((m) => [...m, msg]);
     const res = await post({ token, action: "ask", body: text, at: second }).catch(() => null);
@@ -187,7 +232,7 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
               <div className="flex size-16 items-center justify-center rounded-full text-xl font-bold" style={{ backgroundColor: colorFor(host) }}>
                 {initials(host)}
               </div>
-              <p className="text-lg font-semibold">Please wait, the webinar will begin soon</p>
+              <p className="text-lg font-semibold">{isLive && state.startsInMs === 0 ? "The host will start the webinar shortly" : "Please wait, the webinar will begin soon"}</p>
               <p className="text-sm text-white/60">
                 {w.title} · Host: {host}
               </p>
@@ -218,6 +263,7 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
                   url={w.video_url}
                   mode={state.phase === "live" ? "live" : "free"}
                   liveOffset={w.kind === "evergreen" && state.phase === "live" ? liveOffset : undefined}
+                  isStream={isLive && state.phase === "live"}
                   title={w.title}
                   startLabel={state.phase === "live" ? "Join the webinar" : "Watch the replay"}
                   onStart={markJoined}
@@ -297,17 +343,26 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
               </div>
             ) : panel === "chat" ? (
               <ChatPanel
-                enabled={settings.chat !== "off"}
-                lines={[
+                enabled={liveChat ? ls.chat !== "off" : settings.chat !== "off"}
+                notice={notice}
+                pinned={liveChat ? live.messages.filter((m) => m.pinned && !m.hidden).map((m) => ({ id: m.id, name: m.name, text: m.body })) : []}
+                lines={liveChat ? live.messages
+                  .filter((m) => !m.hidden && (m.kind === "chat" || (m.kind === "answer" && !m.private) || m.me || (m.kind === "answer" && myLiveQuestions.some((q) => q.id === m.reply_to))))
+                  .map((m) => ({ id: m.id, name: m.name, text: m.kind === "answer" ? `@${(live.messages.find((q) => q.id === m.reply_to)?.name ?? "")}: ${m.body}` : m.kind === "question" ? `(question) ${m.body}` : m.body, at: 0, host: m.host, me: m.me, highlighted: m.highlighted, to: m.private ? "Me (privately)" : undefined }))
+                  : [
                   ...moments.chat.map((c) => ({ id: c.id, name: c.name, text: c.text, at: c.at, host: Boolean(c.host), me: false })),
                   ...mine.map((m) => ({ id: m.id, name: me, text: m.text, at: m.at, host: false, me: true })),
                   ...questions.filter((q) => q.answer).map((q) => ({ id: `a-${q.id}`, name: host, text: `@${me}: ${q.answer}`, at: q.at_second + 1, host: true, me: false })),
                 ].sort((a, b) => a.at - b.at)}
                 onSend={send}
-                note={settings.chat === "questions" ? "Your messages go privately to the host." : "Messages you send are seen by the host."}
+                note={liveChat ? (ls.chat === "on" ? "Everyone in the webinar sees your messages." : "Chat is closed; your messages go to the host as questions.") : settings.chat === "questions" ? "Your messages go privately to the host." : "Messages you send are seen by the host."}
               />
             ) : panel === "qa" ? (
-              <QaPanel questions={questions} pending={mine.filter((m) => !questions.some((q) => q.body === m.text))} onAsk={send} />
+              <QaPanel
+                questions={liveChat ? myLiveQuestions.map((q) => ({ id: q.id, body: q.body, answer: live.messages.filter((a) => a.kind === "answer" && a.reply_to === q.id).map((a) => a.body).join("\n") || null, at_second: 0, created_at: q.created_at })) : questions}
+                pending={liveChat ? [] : mine.filter((m) => !questions.some((q) => q.body === m.text))}
+                onAsk={liveChat ? (t) => sendLive(t, "question") : send}
+              />
             ) : (
               <div className="flex-1 space-y-2 overflow-y-auto p-3">
                 {moments.handouts.length === 0 ? <p className="p-4 text-center text-sm text-white/50">Handouts will appear here during the webinar.</p> : null}
@@ -328,8 +383,8 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
       <footer className="relative flex h-16 shrink-0 items-center justify-between gap-1 bg-[#1a1a1a] px-2 sm:px-4">
         <div className="flex items-center gap-0.5 sm:gap-1">
           <Control icon={Users} label="Participants" active={panel === "participants"} onClick={() => toggle("participants")} />
-          {settings.chat !== "off" ? <Control icon={MessageSquare} label="Chat" active={panel === "chat"} onClick={() => toggle("chat")} badge={panel !== "chat" && newChat ? newChat : undefined} /> : null}
-          <Control icon={MessageSquareText} label="Q&A" active={panel === "qa"} onClick={() => toggle("qa")} badge={questions.filter((q) => q.answer).length || undefined} />
+          {(liveChat ? ls.chat !== "off" : settings.chat !== "off") ? <Control icon={MessageSquare} label="Chat" active={panel === "chat"} onClick={() => toggle("chat")} badge={panel !== "chat" && newChat ? newChat : undefined} /> : null}
+          <Control icon={MessageSquareText} label="Q&A" active={panel === "qa"} onClick={() => toggle("qa")} badge={(liveChat ? live.messages.filter((a) => a.kind === "answer" && myLiveQuestions.some((q) => q.id === a.reply_to)).length : questions.filter((q) => q.answer).length) || undefined} />
           {polls.length ? <Control icon={BarChart3} label="Polls" onClick={() => setClosedPolls(new Set())} /> : null}
           <Control icon={FileText} label="Handouts" active={panel === "handouts"} onClick={() => toggle("handouts")} badge={moments.handouts.length || undefined} />
         </div>
@@ -390,7 +445,7 @@ function Person({ name, note, hand }: { name: string; note?: string; hand?: bool
   );
 }
 
-function ChatPanel({ lines, onSend, enabled, note }: { lines: { id: string; name: string; text: string; at: number; host: boolean; me: boolean }[]; onSend: (t: string) => Promise<void>; enabled: boolean; note: string }) {
+function ChatPanel({ lines, onSend, enabled, note, notice, pinned = [] }: { lines: { id: string; name: string; text: string; at: number; host: boolean; me: boolean; highlighted?: boolean; to?: string }[]; onSend: (t: string) => Promise<void>; enabled: boolean; note: string; notice?: string | null; pinned?: { id: string; name: string; text: string }[] }) {
   const [text, setText] = useState("");
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -398,17 +453,23 @@ function ChatPanel({ lines, onSend, enabled, note }: { lines: { id: string; name
   }, [lines.length]);
   return (
     <>
+      {pinned.map((p) => (
+        <div key={p.id} className="border-b border-white/5 bg-[#2D8CFF]/15 px-3 py-2 text-sm">
+          <p className="text-[11px] font-semibold tracking-wide text-[#6fb1ff] uppercase">📌 Pinned · {p.name}</p>
+          <p className="text-white/90">{p.text}</p>
+        </div>
+      ))}
       <div className="flex-1 space-y-3 overflow-y-auto p-3 text-sm">
         {lines.length === 0 ? <p className="p-4 text-center text-white/50">No messages yet.</p> : null}
         {lines.map((l) => (
-          <div key={l.id} className="flex gap-2">
+          <div key={l.id} className={`flex gap-2 ${l.highlighted ? "-mx-1 rounded-md bg-[#F5B400]/15 px-1 py-1" : ""}`}>
             <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded text-[10px] font-bold" style={{ backgroundColor: colorFor(l.name) }}>
               {initials(l.name)}
             </span>
             <div className="min-w-0">
               <p className="text-xs text-white/50">
                 <span className={l.host ? "font-semibold text-[#2D8CFF]" : "text-white/70"}>{l.me ? "Me" : l.name}</span>
-                {l.host ? " (Host)" : ""} to Everyone
+                {l.host ? " (Host)" : ""} to {l.to ?? "Everyone"}
               </p>
               <p className="break-words text-white/90">{l.text}</p>
             </div>
@@ -426,6 +487,7 @@ function ChatPanel({ lines, onSend, enabled, note }: { lines: { id: string; name
             setText("");
           }}
         >
+          {notice ? <p className="mb-1.5 text-xs text-[#ff8a8a]">{notice}</p> : null}
           <p className="mb-1.5 text-xs text-white/50">To: Everyone · {note}</p>
           <div className="flex items-end gap-2 rounded-lg bg-[#2a2a2a] p-2">
             <textarea

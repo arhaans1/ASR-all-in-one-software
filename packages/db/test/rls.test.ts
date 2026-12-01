@@ -846,3 +846,34 @@ describe("webinar polls and questions", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.webinar_vote(${r!.id}, 'p1', 0)`)))).toBe("42501");
   });
 });
+
+describe("live webinar messages", () => {
+  it("the team posts as itself only, can only pin, highlight or hide, and attendees' rows come from the server", async () => {
+    const { webinars, webinarLiveMessages } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [w] = await as(ids.clientAdmin, (tx) => tx.insert(webinars).values({ ...base, title: "Live", kind: "live" }).returning());
+    const at = new Date();
+    const [m] = await as(ids.clientAdmin, (tx) => tx.insert(webinarLiveMessages).values({ ...base, webinarId: w!.id, sessionAt: at, authorUserId: ids.clientAdmin, authorName: "Host", body: "Hi" }).returning());
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(webinarLiveMessages).values({ ...base, webinarId: w!.id, sessionAt: at, authorUserId: ids.ownerA, authorName: "Fake", body: "x" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(webinarLiveMessages).set({ body: "edited" }).where(eq(webinarLiveMessages.id, m!.id))))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.update(webinarLiveMessages).set({ pinned: true }).where(eq(webinarLiveMessages.id, m!.id)));
+    expect(await as(ids.clientUser, (tx) => tx.select().from(webinarLiveMessages))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(webinarLiveMessages))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.webinar_live_feed(${m!.id}, null)`)))).toBe("42501");
+    // The realtime ping is quiet where Realtime isn't installed (tests, local).
+    await t.admin.update(webinars).set({ liveState: { status: "live" } }).where(eq(webinars.id, w!.id));
+  });
+});
+
+describe("youtube connections", () => {
+  it("admins connect; the module can see the channel; nobody reads the tokens; tokens only reach admins through the function", async () => {
+    const { youtubeConnections } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(youtubeConnections).values({ ...base, channelId: "UC1", channelTitle: "x", encryptedRefreshToken: "v1.x" })))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.insert(youtubeConnections).values({ ...base, channelId: "UC1", channelTitle: "Clinic", encryptedRefreshToken: "v1.secret" }));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select encrypted_refresh_token from youtube_connections`)))).toBe("42501");
+    expect((await as(ids.clientAdmin, (tx) => tx.execute<{ encrypted_refresh_token: string }>(sql`select * from app.get_youtube_connection(${ids.subA1})`)))[0]!.encrypted_refresh_token).toBe("v1.secret");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select * from app.get_youtube_connection(${ids.subA1})`)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select({ id: youtubeConnections.id }).from(youtubeConnections))).toEqual([]);
+  });
+});

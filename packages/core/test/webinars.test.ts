@@ -210,3 +210,76 @@ describe("evergreen room features", () => {
     expect(a.polls[0]!.options).toEqual([{ label: "Yes", votes: 1 }, { label: "No", votes: 1 }]);
   });
 });
+
+describe("live webinars (host console)", () => {
+  it("goes live, runs chat and Q&A with private answers, pushes moments, and replays them", async () => {
+    const { createEvergreenCopy, getWebinar: gw, liveConsole, liveFeed, livePost, runHostAction } = await import("../src");
+    const scope = { agencyId, subAccountId, userId: owner };
+    const id = await as(owner, (tx) => createWebinar(tx, scope, "Live Q&A"));
+    const startsAt = new Date(Date.now() + 3_600_000);
+    startsAt.setSeconds(0, 0);
+    await as(owner, (tx) =>
+      updateWebinar(tx, subAccountId, id, {
+        title: "Live Q&A", description: "", kind: "live", status: "published", videoUrl: "https://youtube.com/live/abcdefghijk", durationMinutes: 60, timezone: "Asia/Kolkata", startsAt: startsAt.toISOString(), dailyTimes: [],
+        interactions: [
+          { id: "offerA", type: "offer", at: 0, title: "Coaching", buttonLabel: "Apply", url: "https://example.com/apply" },
+          { id: "pollA", type: "poll", at: 0, question: "Ready?", options: ["Yes", "No"], duration: 60, showResults: true },
+          { id: "handA", type: "handout", at: 0, name: "Slides", url: "https://example.com/slides.pdf" },
+        ],
+        room: { hostName: "Dr. Mehta", hostTitle: "", chat: "simulated", attendees: { enabled: false, min: 0, max: 0 }, reactions: true, lateJoinMinutes: 0 },
+        replayHours: 24, tags: [],
+      }),
+    );
+    const reg = (name: string, email: string) => server((tx) => registerForWebinar(tx, id, { name, email, phone: "", sessionAt: startsAt.toISOString() }, "https://app.test"));
+    const t1 = await reg("Asha Rao", "asha.live@example.com");
+    const t2 = await reg("Bina Das", "bina.live@example.com");
+    const host = (a: Parameters<typeof runHostAction>[3]) => as(owner, (tx) => runHostAction(tx, { subAccountId, userId: owner }, id, a));
+    await expect(host({ op: "offer", id: "offerA" })).rejects.toThrow("Go live first");
+    await host({ op: "start" });
+    expect((await server((tx) => liveFeed(tx, t1, null)))!.state.status).toBe("live");
+    // Chat and a question.
+    await server((tx) => livePost(tx, t1, "Hello from Pune", "chat"));
+    const qid = await server((tx) => livePost(tx, t1, "Is there EMI?", "question"));
+    let f2 = (await server((tx) => liveFeed(tx, t2, null)))!;
+    expect(f2.messages.map((m) => m.body)).toEqual(["Hello from Pune"]); // others' questions stay private
+    expect(f2.messages[0]).toMatchObject({ name: "Asha R", me: false });
+    // Private answer: only the asker sees it.
+    await host({ op: "say", body: "Yes, 3 instalments", replyTo: qid, private: true });
+    await host({ op: "say", body: "Welcome everyone!", replyTo: null, private: false });
+    const f1 = (await server((tx) => liveFeed(tx, t1, null)))!;
+    expect(f1.messages.map((m) => [m.kind, m.body])).toEqual([["chat", "Hello from Pune"], ["question", "Is there EMI?"], ["answer", "Yes, 3 instalments"], ["chat", "Welcome everyone!"]]);
+    f2 = (await server((tx) => liveFeed(tx, t2, f2.now)))!;
+    expect(f2.messages.map((m) => m.body)).toEqual(["Welcome everyone!"]);
+    expect(f2.messages[0]).toMatchObject({ host: true, name: "Dr. Mehta" });
+    // Chat off: questions only. Muting.
+    await host({ op: "chat", mode: "questions" });
+    await expect(server((tx) => livePost(tx, t2, "hi", "chat"))).rejects.toThrow("Chat is closed");
+    const r2 = (await as(owner, (tx) => listRegistrations(tx, id))).find((r) => r.name === "Bina Das")!;
+    await host({ op: "mute", registrationId: r2.id, muted: true });
+    await expect(server((tx) => livePost(tx, t2, "question?", "question"))).rejects.toThrow("can't send");
+    // Pushes, pin, end.
+    await host({ op: "offer", id: "offerA" });
+    await host({ op: "poll", id: "pollA" });
+    await host({ op: "handout", id: "handA" });
+    await host({ op: "announce", text: "Doors close in 10 minutes" });
+    await expect(host({ op: "offer", id: "nope" })).rejects.toThrow("isn't in this webinar");
+    expect(await server((tx) => voteInPoll(tx, t1, "pollA", 0))).toEqual({ "0": 1 });
+    const welcome = f1.messages.find((m) => m.body === "Welcome everyone!")!;
+    await host({ op: "flag", id: welcome.id, field: "pinned", value: true });
+    const console1 = (await as(owner, (tx) => liveConsole(tx, subAccountId, id)))!;
+    expect(console1.state).toMatchObject({ status: "live", offerId: "offerA", pollId: "pollA", handoutIds: ["handA"], announcement: "Doors close in 10 minutes", chat: "questions" });
+    expect(console1.messages).toHaveLength(4);
+    expect(console1.votes).toEqual([{ pollId: "pollA", choice: 0, n: 1 }]);
+    await host({ op: "end" });
+    // Replica replay: the room's moments are what happened live.
+    const room = (await server((tx) => webinarRoom(tx, t2)))!;
+    expect(room.webinar.live_state.status).toBe("ended");
+    const types = room.webinar.interactions.map((i) => i.type);
+    expect(types.filter((t) => t === "chat")).toHaveLength(2); // public chat only
+    expect(types).toEqual(expect.arrayContaining(["offer", "poll", "handout", "announcement"]));
+    const copyId = await as(owner, (tx) => createEvergreenCopy(tx, scope, id));
+    const copy = (await as(owner, (tx) => gw(tx, subAccountId, copyId)))!;
+    expect(copy).toMatchObject({ kind: "evergreen", status: "draft", title: "Live Q&A (replay)", videoUrl: "https://youtube.com/live/abcdefghijk" });
+    expect((copy.interactions as { type: string }[]).length).toBeGreaterThanOrEqual(6);
+  });
+});
