@@ -22,6 +22,7 @@ import {
   Presentation,
   ChartColumn,
   FolderKanban,
+  Rocket,
   type LucideIcon,
 } from "lucide-react";
 
@@ -50,6 +51,7 @@ export const NAV_ICONS = {
   webinars: Presentation,
   reporting: ChartColumn,
   projects: FolderKanban,
+  onboarding: Rocket,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;

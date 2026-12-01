@@ -1,11 +1,11 @@
-import { DEFAULT_BRAND_COLOR, resolveBranding } from "@asr/core";
+import { DEFAULT_BRAND_COLOR, onboardingSettings, resolveBranding } from "@asr/core";
 import { Globe, ImageIcon } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { BrandColorField } from "@/components/brand-color-field";
 import { Badge, Card, CardBody, CardHeader, Field, PageHeader } from "@/components/ui";
 import { requireAgency } from "@/lib/session";
-import { removeLogoAction, updateAgencySettingsAction, uploadLogoAction } from "./actions";
+import { removeLogoAction, updateAgencySettingsAction, updateOnboardingSettingsAction, uploadLogoAction } from "./actions";
 
 export const metadata = { title: "Agency settings" };
 
@@ -31,6 +31,17 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
               <div className="flex justify-end border-t border-line pt-4">
                 <SubmitButton>Save changes</SubmitButton>
               </div>
+            </ActionForm>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader title="Client onboarding" description="Used in the steps your clients see on their project page." />
+          <CardBody>
+            <ActionForm action={updateOnboardingSettingsAction.bind(null, agencyId)} className="space-y-4">
+              <Field label="Meta Business ID" name="metaBusinessId" inputMode="numeric" defaultValue={onboardingSettings(ctx.agency.branding).metaBusinessId ?? ""} hint="Clients add it as a partner to give you ad access" placeholder="e.g. 510878439923195" />
+              <Field label="Welcome video" name="welcomeVideoUrl" type="url" defaultValue={onboardingSettings(ctx.agency.branding).welcomeVideoUrl ?? ""} hint="YouTube, Loom, Vimeo or Drive" placeholder="https://…" />
+              <SubmitButton>Save</SubmitButton>
             </ActionForm>
           </CardBody>
         </Card>

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -112,3 +112,21 @@ export const projectTasks = pgTable(
   ],
 );
 
+
+/** When each person last opened a project's updates inbox (decides what counts as unread). */
+export const projectUpdateReads = pgTable(
+  "project_update_reads",
+  {
+    ...tenantColumns,
+    projectId: uuid("project_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.userId] }),
+    foreignKey({ name: "project_update_reads_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "project_update_reads_project_fk", columns: [t.projectId, t.subAccountId], foreignColumns: [projects.id, projects.subAccountId] }).onDelete("cascade"),
+  ],
+);

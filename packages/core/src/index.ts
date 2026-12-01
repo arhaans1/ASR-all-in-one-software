@@ -42,3 +42,5 @@ export * from "./project-progress";
 export * from "./project-journey";
 export * from "./project-templates";
 export * from "./projects";
+export * from "./project-updates";
+export * from "./project-guides";

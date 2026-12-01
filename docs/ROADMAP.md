@@ -74,7 +74,7 @@ Five phases; each ends with a real client using it end to end before the next st
 ### Very end
 Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 - [x] Projects: VSL / Webinar / CAM templates, phases with team and client tasks, due dates in business days from onboarding or the client's approval, "Pending client approval" stage, road to launch, team notes; agency-wide project list with "Managed by me"
-- [ ] Client onboarding view: the client signs in, ticks their steps with guides, sees the road to launch and an updates inbox
+- [x] Client onboarding view: the client signs in (client-account user with "Client onboarding"), ticks their steps with guides (agency Meta Business ID and welcome video in Settings), sees the road to launch, phases and an updates inbox with a daily 10am nudge
 - [ ] Meta Ads dashboards (agency's own Meta system-user token; free API)
 - [ ] Team task boards, client chat, quick notes
 - [ ] MCP tools for projects

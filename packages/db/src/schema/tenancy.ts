@@ -46,6 +46,9 @@ export type AgencyBranding = {
   primaryColor?: string;
   appDomain?: string;
   emailSenderDomain?: string;
+  /** Client onboarding: the agency's Meta Business ID (clients add it as a partner) and welcome video. */
+  metaBusinessId?: string;
+  welcomeVideoUrl?: string;
 };
 
 /** One row per Supabase auth user. Created by a trigger on auth.users. */

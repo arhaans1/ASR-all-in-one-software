@@ -10,7 +10,7 @@ import { ProjectBoard } from "@/components/projects/board";
 import { ProjectFields } from "@/components/projects/fields";
 import { RoadToLaunch } from "@/components/projects/road";
 import { STAGE_TONE } from "@/components/projects/stage";
-import { Badge, Card, CardBody, CardHeader, Checkbox, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
+import { Badge, buttonClass, Card, CardBody, CardHeader, Checkbox, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { applyTemplateAction, boardAction, deleteProjectAction, saveNotesAction, updateProjectAction } from "../actions";
 
@@ -43,6 +43,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ subAcc
         actions={
           <>
             <Badge tone={STAGE_TONE[summary.stage.key]}>{summary.stage.label}</Badge>
+            <Link href={`/s/${subAccountId}/onboarding?project=${projectId}`} className={buttonClass("ghost", "md")}>Client's view</Link>
             <FormDialog trigger="Edit" triggerVariant="secondary" title="Edit project" action={updateProjectAction.bind(null, subAccountId, projectId)} submitLabel="Save" wide>
               <ProjectFields operators={operators} defaults={project} />
             </FormDialog>
