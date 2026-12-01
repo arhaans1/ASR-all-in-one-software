@@ -57,7 +57,7 @@ describe("WhatsApp (QR) worker with the database", () => {
       expect(await as((tx) => createWhatsAppQrChannel(tx, { agencyId, subAccountId, userId: owner }))).toBe(channelId);
       const res = await fetch(`${env.WHATSAPP_WORKER_URL}/sessions/${channelId}/start`, { method: "POST", headers: { authorization: `Bearer ${secret}` } });
       expect(await res.json()).toMatchObject({ status: "connected", phone: "+919876500000" });
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 300));
 
       const [ch] = (await as((tx) => listChannels(tx, subAccountId))).filter((c) => c.kind === "whatsapp_qr");
       expect(ch).toMatchObject({ address: "+919876500000", settings: { status: "connected" }, lastError: null });
@@ -71,7 +71,7 @@ describe("WhatsApp (QR) worker with the database", () => {
 
       // An incoming message lands in the inbox, creating the contact.
       ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: "919811100000@s.whatsapp.net", fromMe: false, id: "3EB0IN1" }, pushName: "Meera", message: { conversation: "Do you open on Sunday?" } }] });
-      await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 400));
       const [row] = await as((tx) => listConversations(tx, subAccountId, { status: "unread" }));
       expect(row).toMatchObject({ name: "Meera", unreadCount: 1, lastMessagePreview: "Do you open on Sunday?" });
 
@@ -80,7 +80,7 @@ describe("WhatsApp (QR) worker with the database", () => {
       expect(await server((tx) => deliverMessage(tx, q!))).toBe("sent");
       expect(sock.sendMessage).toHaveBeenCalledWith("919811100000@s.whatsapp.net", { text: "Yes, 10 to 2." });
       ev.emit("messages.update", [{ key: { id: "3EB0OUT1", fromMe: true }, update: { status: 4 } }]);
-      await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 400));
       const conv = (await as((tx) => getConversation(tx, subAccountId, row!.id)))!;
       expect(conv.messages.at(-1)).toMatchObject({ channel: "whatsapp_qr", direction: "outbound", status: "read", body: "Yes, 10 to 2." });
 
@@ -93,7 +93,7 @@ describe("WhatsApp (QR) worker with the database", () => {
 
       // Unlinked from the phone: the login is wiped and the channel shows it.
       ev.emit("connection.update", { connection: "close", lastDisconnect: { error: { output: { statusCode: 401 } } } });
-      await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 400));
       expect((await t.admin.execute(`select count(*)::int as n from whatsapp_qr_auth` as never))[0]).toEqual({ n: 0 });
       const [after] = (await as((tx) => listChannels(tx, subAccountId))).filter((c) => c.kind === "whatsapp_qr");
       expect(after!.settings).toMatchObject({ status: "disconnected" });

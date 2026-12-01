@@ -8,6 +8,15 @@ import type { WorkerStore } from "../src/store";
 
 const CH = "11111111-2222-4333-8444-555555555555";
 
+/** Waits until a check passes (CI machines can be slow). */
+async function until(check: () => boolean, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error("timed out waiting");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 function memoryStore() {
   const kv = new Map<string, string>();
   const calls = { states: [] as unknown[][], inbound: [] as unknown[][], receipts: [] as unknown[][], cleared: 0 };
@@ -55,7 +64,7 @@ describe("WhatsApp (QR) sessions", () => {
     const s = socks[0]!;
     s.user = { id: "919876543210:7@s.whatsapp.net" };
     s.emit("connection.update", { connection: "open" });
-    await new Promise((r) => setTimeout(r, 5));
+    await until(() => calls.states.length > 0 && m.snapshot(CH).status === "connected" && calls.states.at(-1)![1] === "connected");
     expect(m.snapshot(CH)).toMatchObject({ status: "connected", phone: "+919876543210", qr: null });
     expect(calls.states.at(-1)).toEqual([CH, "connected", "+919876543210", null]);
 
@@ -68,7 +77,7 @@ describe("WhatsApp (QR) sessions", () => {
         { key: { remoteJid: "919811122233@s.whatsapp.net", fromMe: false, id: "IN2" }, message: { imageMessage: { caption: "my report" } } },
       ],
     });
-    await new Promise((r) => setTimeout(r, 5));
+    await until(() => calls.inbound.length === 2);
     expect(calls.inbound).toEqual([
       [CH, "+919811122233", "Priya", "Hi, I filled the form", "IN1"],
       [CH, "+919811122233", null, "my report", "IN2"],
@@ -78,7 +87,7 @@ describe("WhatsApp (QR) sessions", () => {
     expect(s.sendMessage).toHaveBeenCalledWith("919811122233@s.whatsapp.net", { text: "Thank you for your enquiry" });
     await expect(m.send(CH, "123", "x")).rejects.toThrow("country code");
     s.emit("messages.update", [{ key: { id: "MSG-919811122233", fromMe: true }, update: { status: 3 } }, { key: { id: "MSG-919811122233", fromMe: true }, update: { status: 4 } }]);
-    await new Promise((r) => setTimeout(r, 5));
+    await until(() => calls.receipts.length === 2);
     expect(calls.receipts).toEqual([["MSG-919811122233", "delivered"], ["MSG-919811122233", "read"]]);
   });
 
@@ -94,12 +103,10 @@ describe("WhatsApp (QR) sessions", () => {
     }, () => {});
     await m.start(CH);
     socks[0]!.emit("connection.update", { connection: "close", lastDisconnect: { error: { output: { statusCode: DisconnectReason.restartRequired } } } });
-    await new Promise((r) => setTimeout(r, 30));
-    expect(socks).toHaveLength(2);
-    expect(m.snapshot(CH).status).toBe("connected");
+    await until(() => socks.length === 2 && m.snapshot(CH).status === "connected");
     kv.set(`${CH}:creds`, "{}");
     socks[1]!.emit("connection.update", { connection: "close", lastDisconnect: { error: { output: { statusCode: DisconnectReason.loggedOut } } } });
-    await new Promise((r) => setTimeout(r, 5));
+    await until(() => kv.size === 0 && calls.states.at(-1)![1] === "disconnected");
     expect(m.snapshot(CH).status).toBe("disconnected");
     expect(kv.size).toBe(0);
     expect(calls.states.at(-1)![1]).toBe("disconnected");
