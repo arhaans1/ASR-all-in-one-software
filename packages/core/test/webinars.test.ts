@@ -95,7 +95,8 @@ describe("webinars", () => {
     await expect(server((tx) => registerForWebinar(tx, id, { name: "Riya", email: "riya@example.com", phone: "", sessionAt: new Date(startsAt.getTime() + 60_000).toISOString() }, "https://app.test"))).rejects.toThrow("isn't available");
     const token = await server((tx) => registerForWebinar(tx, id, { name: "Riya Sen", email: "Riya@Example.com", phone: "", sessionAt: startsAt.toISOString() }, "https://app.test"));
     expect(verifyRoomToken(token)).not.toBeNull();
-    expect(verifyRoomToken(token.replace(/.$/, "x"))).toBeNull();
+    // Change the last character to a different one (replacing with a fixed letter was a no-op 1 time in 64).
+    expect(verifyRoomToken(token.slice(0, -1) + (token.endsWith("x") ? "y" : "x"))).toBeNull();
     const room = (await server((tx) => webinarRoom(tx, token)))!;
     expect(room).toMatchObject({ first_name: "Riya", webinar: { title: "Conceive Naturally Masterclass", video_url: "https://youtu.be/dQw4w9WgXcQ" } });
 
