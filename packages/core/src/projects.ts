@@ -1,5 +1,5 @@
-import { projectNotes, projectPhases, projects, projectTasks, profiles, subAccounts, type UserTx } from "@asr/db";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { projectNotes, projectPhases, projects, projectTasks, projectUpdateReads, profiles, subAccounts, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { safeHref } from "./page-schema";
@@ -306,4 +306,35 @@ export async function setClientTaskDone(tx: UserTx, taskId: string, done: boolea
     if (code === "P0002") throw new UserFacingError("Task not found.");
     throw error;
   }
+}
+
+// ── The client's view ───────────────────────────────────────────────────────────────────
+
+/** The project a client sees: the one asked for, else their newest one that isn't closed. */
+export async function clientProject(tx: UserTx, subAccountId: string, projectId?: string | null) {
+  let id = projectId && /^[0-9a-f-]{36}$/i.test(projectId) ? projectId : null;
+  if (!id) {
+    const [row] = await tx
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.subAccountId, subAccountId), ne(projects.status, "closed")))
+      .orderBy(desc(projects.createdAt))
+      .limit(1);
+    id = row?.id ?? null;
+  }
+  return id ? getProject(tx, subAccountId, id) : null;
+}
+
+export async function updatesReadAt(tx: UserTx, projectId: string, userId: string) {
+  const [row] = await tx.select({ readAt: projectUpdateReads.readAt }).from(projectUpdateReads).where(and(eq(projectUpdateReads.projectId, projectId), eq(projectUpdateReads.userId, userId)));
+  return row?.readAt ?? null;
+}
+
+/** Records that this person has seen the project's updates up to now. */
+export async function markUpdatesRead(tx: UserTx, scope: Scope, projectId: string) {
+  const readAt = new Date();
+  await tx
+    .insert(projectUpdateReads)
+    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, projectId, userId: scope.userId, readAt })
+    .onConflictDoUpdate({ target: [projectUpdateReads.projectId, projectUpdateReads.userId], set: { readAt } });
 }

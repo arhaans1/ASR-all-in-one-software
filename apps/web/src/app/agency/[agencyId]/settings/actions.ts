@@ -1,6 +1,6 @@
 "use server";
 
-import { LOGO_MAX_BYTES, LOGO_TYPES, setAgencyLogo, updateAgencySettings, UserFacingError } from "@asr/core";
+import { LOGO_MAX_BYTES, LOGO_TYPES, setAgencyLogo, updateAgencySettings, updateOnboardingSettings, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -90,5 +90,14 @@ export async function removeLogoAction(agencyId: string, _: ActionState): Promis
     }
     refresh(agencyId);
     return { message: "Logo removed." };
+  });
+}
+
+export async function updateOnboardingSettingsAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireOwner(agencyId);
+    await asUser((tx) => updateOnboardingSettings(tx, agencyId, { metaBusinessId: formText(form, "metaBusinessId"), welcomeVideoUrl: formText(form, "welcomeVideoUrl") }));
+    refresh(agencyId);
+    return { message: "Saved." };
   });
 }

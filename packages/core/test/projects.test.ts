@@ -6,6 +6,15 @@ import {
   applyBoardOp,
   applyProjectTemplate,
   buildJourney,
+  buildUpdates,
+  clientProject,
+  countUnread,
+  guideFor,
+  lastNudgeTime,
+  markUpdatesRead,
+  onboardingSettings,
+  updateOnboardingSettings,
+  updatesReadAt,
   createAgency,
   createProject,
   createSubAccount,
@@ -96,6 +105,32 @@ describe("project progress", () => {
     expect(j.milestones[2]).toMatchObject({ dateKind: "due", overdue: true });
     const dates = j.milestones.filter((m) => m.dateKind === "estimate").map((m) => m.date!);
     expect([...dates].sort()).toEqual(dates);
+  });
+});
+
+describe("project updates", () => {
+  it("announces finished work, stages, reviews and nudges at 10am India time", () => {
+    expect(lastNudgeTime(new Date("2025-12-15T04:00:00Z"))).toBe("2025-12-14T04:30:00.000Z"); // 9:30am IST → yesterday's 10am
+    expect(lastNudgeTime(new Date("2025-12-15T05:00:00Z"))).toBe("2025-12-15T04:30:00.000Z");
+    const created = "2025-12-01T04:00:00Z";
+    const board = camBoard({ p0: "2025-12-05T10:30:00Z", p1: "2025-12-09T10:00:00Z", "Create the course outline (modules, value bombs, and bonuses)": "2025-12-09T11:00:00Z" });
+    const items = buildUpdates(board, { createdAt: created }, new Date("2025-12-15T06:00:00Z"));
+    const titles = items.map((i) => i.title);
+    expect(titles).toContain("Onboarding complete 🎉");
+    expect(titles).toContain("Research & Strategy is complete 🎉");
+    expect(titles).toContain("Completed: Competitor research");
+    expect(items.find((i) => i.kind === "review")).toMatchObject({ at: "2025-12-09T11:00:00.000Z", action: { target: "steps" } });
+    expect(items.find((i) => i.kind === "nudge")).toMatchObject({ title: "Still pending: Review and approve the course outline" });
+    expect(items[0]!.kind).toBe("nudge"); // newest first
+    expect(countUnread(items, "2025-12-09T10:30:00Z")).toBe(3); // the finished outline, its review and today's nudge
+    // Client steps never show as team "Completed" updates.
+    expect(titles).not.toContain("Completed: Upload your logo");
+  });
+
+  it("fills in agency values in the step guides", () => {
+    expect(guideFor("meta_access", { agencyName: "ASR Media Pro", metaBusinessId: "510878439923195" }).copyValue).toEqual({ label: "ASR Media Pro Business ID", value: "510878439923195" });
+    expect(guideFor("meta_access", { agencyName: "X", metaBusinessId: null }).copyValue).toBeUndefined();
+    expect(guideFor("something_new", { agencyName: "X", metaBusinessId: null }).doneLabel).toBe("Mark as done");
   });
 });
 
@@ -190,7 +225,28 @@ describe("projects", () => {
     const after = (await as(owner, (tx) => getProject(tx, subAccountId, row!.id)))!.phases.flatMap((x) => x.tasks);
     expect(after.find((x) => x.id === mine.id)!.done).toBe(true);
     expect(after.find((x) => x.id === team.id)!.done).toBe(false);
+    // Read state is per person.
+    expect(await as(client, (tx) => updatesReadAt(tx, row!.id, client))).toBeNull();
+    await as(client, (tx) => markUpdatesRead(tx, { agencyId, subAccountId, userId: client }, row!.id));
+    expect(await as(client, (tx) => updatesReadAt(tx, row!.id, client))).toBeInstanceOf(Date);
+    expect(await as(owner, (tx) => updatesReadAt(tx, row!.id, client))).toBeNull(); // can't see others'
+    expect((await as(client, (tx) => clientProject(tx, subAccountId)))!.id).toBe(row!.id);
     // The client only sees their own account's project.
     expect(await as(client, (tx) => listProjects(tx, { agencyId }))).toHaveLength(1);
+  });
+});
+
+describe("onboarding settings", () => {
+  it("saves the agency's Meta Business ID and welcome video, and clears empty ones", async () => {
+    const { agencies } = await import("@asr/db");
+    const { eq } = await import("drizzle-orm");
+    await as(owner, (tx) => updateOnboardingSettings(tx, agencyId, { metaBusinessId: "510878439923195", welcomeVideoUrl: "https://youtu.be/abc" }));
+    let [a] = await t.admin.select().from(agencies).where(eq(agencies.id, agencyId));
+    expect(onboardingSettings(a!.branding)).toEqual({ metaBusinessId: "510878439923195", welcomeVideoUrl: "https://youtu.be/abc" });
+    await as(owner, (tx) => updateOnboardingSettings(tx, agencyId, { metaBusinessId: "", welcomeVideoUrl: "https://youtu.be/abc" }));
+    [a] = await t.admin.select().from(agencies).where(eq(agencies.id, agencyId));
+    expect(onboardingSettings(a!.branding).metaBusinessId).toBeNull();
+    await expect(as(owner, (tx) => updateOnboardingSettings(tx, agencyId, { metaBusinessId: "abc", welcomeVideoUrl: "" }))).rejects.toThrow();
+    await expect(as(client, (tx) => updateOnboardingSettings(tx, agencyId, { metaBusinessId: "123456", welcomeVideoUrl: "" }))).rejects.toThrow("Only agency owners");
   });
 });

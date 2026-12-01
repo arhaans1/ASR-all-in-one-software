@@ -1,6 +1,7 @@
 import { agencies, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { textArray } from "./contacts";
 import { isPermissionDenied, UserFacingError } from "./errors";
 
 export const DEFAULT_BRAND_COLOR = "#2563eb";
@@ -46,6 +47,35 @@ export async function updateAgencySettings(tx: UserTx, agencyId: string, input: 
   } catch (error) {
     rethrow(error);
   }
+}
+
+export const onboardingSettingsInput = z.object({
+  metaBusinessId: z.string().trim().regex(/^(\d{6,20})?$/, "A Meta Business ID is a number, e.g. 510878439923195"),
+  welcomeVideoUrl: z.string().trim().max(1000).refine((v) => v === "" || /^https:\/\//.test(v), "Use a full https:// link"),
+});
+
+/** The agency's client-onboarding settings (owners only, enforced by RLS). Empty values are removed. */
+export async function updateOnboardingSettings(tx: UserTx, agencyId: string, input: z.input<typeof onboardingSettingsInput>) {
+  const v = onboardingSettingsInput.parse(input);
+  const set = Object.fromEntries(Object.entries(v).filter(([, x]) => x !== ""));
+  const unset = Object.keys(v).filter((k) => v[k as keyof typeof v] === "");
+  try {
+    const rows = await tx
+      .update(agencies)
+      .set({ branding: sql`(${agencies.branding} - ${textArray(unset)}) || ${JSON.stringify(set)}::jsonb` })
+      .where(eq(agencies.id, agencyId))
+      .returning({ id: agencies.id });
+    if (rows.length === 0) throw new UserFacingError("Only agency owners can change these settings.");
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/** Client-onboarding values from an agency's branding settings. */
+export function onboardingSettings(branding: Record<string, unknown> | null | undefined) {
+  const id = typeof branding?.metaBusinessId === "string" && /^\d{6,20}$/.test(branding.metaBusinessId) ? branding.metaBusinessId : null;
+  const video = typeof branding?.welcomeVideoUrl === "string" && /^https:\/\//.test(branding.welcomeVideoUrl) ? branding.welcomeVideoUrl : null;
+  return { metaBusinessId: id, welcomeVideoUrl: video };
 }
 
 /** Point the agency at an uploaded logo, or remove it (null). Returns the previous logo URL. */

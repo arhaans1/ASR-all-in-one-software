@@ -814,3 +814,17 @@ describe("projects", () => {
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.set_client_task(${clientTask!.id}, true)`)))).toBe("42501");
   });
 });
+
+describe("project update reads", () => {
+  it("each person sees and writes only their own read time", async () => {
+    const { projects, projectUpdateReads } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [project] = await as(ids.ownerA, (tx) => tx.insert(projects).values({ ...base, name: "Reads" }).returning());
+    await as(ids.clientAdmin, (tx) => tx.insert(projectUpdateReads).values({ ...base, projectId: project!.id, userId: ids.clientAdmin }));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(projectUpdateReads).values({ ...base, projectId: project!.id, userId: ids.ownerA })))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.select().from(projectUpdateReads))).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(projectUpdateReads))).toHaveLength(1);
+    // Without the onboarding or projects module, nothing.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(projectUpdateReads).values({ ...base, projectId: project!.id, userId: ids.clientUser })))).toBe("42501");
+  });
+});
