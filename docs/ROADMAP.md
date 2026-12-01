@@ -74,7 +74,7 @@ Five phases; each ends with a real client using it end to end before the next st
 ### Webinar parity (Arhaan's priority)
 - [x] Wrapped YouTube player (unlisted links; no YouTube logo, links or suggestions; no seeking in evergreen sessions) for webinars and course lessons
 - [x] Evergreen (EverWebinar): weekdays, one-off dates, blackout dates, just-in-time, watch now, late-join redirect, viewer time zones, password; scripted chat (CSV import), attendee count, timed offers (countdown, spots), polls, handouts, announcements; questions answered from the dashboard; replays; reminders (confirmation, 24 h, 1 h, 15 min, live, replay for attended/missed); analytics (show-up, watch time, drop-off, offers, polls); Zoom-style room
-- [ ] Live (WebinarJam): host console (push offers/polls/handouts, pin chat, Q&A, moderation, live count) on a YouTube Live stream; replica replay
+- [x] Live (WebinarJam): host console (go live/end, push offers/polls/handouts, banner, pin/highlight/hide chat, Q&A with private answers, mute, live count) on a YouTube Live stream; realtime updates; replica replay and "make an evergreen copy"; Connect YouTube (creates the unlisted ultra-low-latency stream, RTMP + key, live/complete from the console)
 - [ ] WhatsApp via QR (unofficial) on a small always-on server (host and monthly price for Arhaan first)
 
 ### Very end

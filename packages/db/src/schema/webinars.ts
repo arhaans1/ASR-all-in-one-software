@@ -39,6 +39,12 @@ export const webinars = pgTable(
     interactions: jsonb("interactions").$type<Record<string, unknown>[]>().notNull().default([]),
     /** Optional registration password (sha256, hex). */
     passwordHash: text("password_hash"),
+    /** Live webinars: what the host is showing right now (status, offer, poll, handouts, announcement) and a log for the replay. */
+    liveState: jsonb("live_state").$type<Record<string, unknown>>().notNull().default({}),
+    /** Live webinars made with "Connect YouTube": broadcast and stream ids, ingest address, encrypted stream key. */
+    youtube: jsonb("youtube").$type<Record<string, unknown> | null>(),
+    /** Unguessable name of the realtime channel attendees listen on for "something changed". */
+    liveTopic: text("live_topic").notNull().default(sql`replace(gen_random_uuid()::text, '-', '')`),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -125,5 +131,63 @@ export const webinarQuestions = pgTable(
     foreignKey({ name: "webinar_questions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "webinar_questions_webinar_fk", columns: [t.webinarId, t.subAccountId], foreignColumns: [webinars.id, webinars.subAccountId] }).onDelete("cascade"),
     index("webinar_questions_webinar_idx").on(t.webinarId, t.createdAt),
+  ],
+);
+
+/** Live webinar chat: attendees' messages and questions, the host's messages and answers. */
+export const webinarLiveMessages = pgTable(
+  "webinar_live_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    webinarId: uuid("webinar_id").notNull(),
+    sessionAt: timestamp("session_at", { withTimezone: true }).notNull(),
+    /** The attendee who wrote it (null for the team). */
+    registrationId: uuid("registration_id").references(() => webinarRegistrations.id, { onDelete: "cascade" }),
+    /** The team member who wrote it (null for attendees). */
+    authorUserId: uuid("author_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    authorName: text("author_name").notNull(),
+    /** chat | question | answer */
+    kind: text("kind").notNull().default("chat"),
+    body: text("body").notNull(),
+    /** An answer to this message (question). */
+    replyTo: uuid("reply_to"),
+    /** Answers only the asker sees. */
+    private: boolean("private").notNull().default(false),
+    pinned: boolean("pinned").notNull().default(false),
+    highlighted: boolean("highlighted").notNull().default(false),
+    hidden: boolean("hidden").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "webinar_live_messages_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "webinar_live_messages_webinar_fk", columns: [t.webinarId, t.subAccountId], foreignColumns: [webinars.id, webinars.subAccountId] }).onDelete("cascade"),
+    check("webinar_live_messages_kind_check", sql`${t.kind} in ('chat', 'question', 'answer')`),
+    index("webinar_live_messages_session_idx").on(t.webinarId, t.sessionAt, t.createdAt),
+  ],
+);
+
+/**
+ * A client account's YouTube channel, connected once with Google (YouTube Data API, free), so the
+ * app can create unlisted live streams for live webinars. Tokens are encrypted with APP_ENCRYPTION_KEY.
+ */
+export const youtubeConnections = pgTable(
+  "youtube_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    channelId: text("channel_id").notNull(),
+    channelTitle: text("channel_title").notNull(),
+    encryptedRefreshToken: text("encrypted_refresh_token").notNull(),
+    encryptedAccessToken: text("encrypted_access_token"),
+    accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    connectedBy: uuid("connected_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "youtube_connections_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("youtube_connections_sub_account_key").on(t.subAccountId),
   ],
 );
