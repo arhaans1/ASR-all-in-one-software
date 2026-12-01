@@ -144,7 +144,7 @@ export async function listMembers(tx: UserTx, communityId: string) {
       joinedAt: communityMembers.joinedAt,
       name: sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), ''), ${contacts.email}, 'Contact')`,
       email: contacts.email,
-      posts: sql<number>`(select count(*)::int from ${communityPosts} p where p.community_id = ${communityMembers.communityId} and p.author_contact_id = ${communityMembers.contactId})`,
+      posts: sql<number>`(select count(*)::int from ${communityPosts} p where p.community_id = community_members.community_id and p.author_contact_id = community_members.contact_id)`,
     })
     .from(communityMembers)
     .innerJoin(contacts, eq(contacts.id, communityMembers.contactId))

@@ -1,0 +1,189 @@
+"use client";
+
+import { DndContext, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import type { TeamTaskStatus } from "@asr/core";
+import { ArrowRightLeft, CalendarDays, FolderKanban, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { Badge, Button, cn, Input, Label, Select, Textarea } from "@/components/ui";
+import { Dialog } from "@/components/ui/overlay";
+import { addTeamTaskAction, deleteTeamTaskAction, handTeamTaskAction, moveTeamTaskAction, saveTeamTaskAction } from "./actions";
+
+type Opt = { id: string; name: string };
+type Task = { id: string; title: string; notes: string; status: string; position: number; dueOn: string | null; subAccountId: string | null; clientName: string | null; createdBy: string | null; createdByName: string | null; completedAt: string | null };
+type ProjectTask = { id: string; name: string; projectId: string; projectName: string; phaseName: string; subAccountId: string; clientName: string };
+
+const COLUMNS: { key: TeamTaskStatus; label: string }[] = [
+  { key: "todo", label: "To do" },
+  { key: "doing", label: "Doing" },
+  { key: "done", label: "Done" },
+];
+const today = () => new Date().toISOString().slice(0, 10);
+const DUE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
+
+export function TeamBoardView({ agencyId, boardUserId, me, canSeeAll, team, clients, tasks: initial, projectWork }: { agencyId: string; boardUserId: string; me: string; canSeeAll: boolean; team: Opt[]; clients: Opt[]; tasks: Task[]; projectWork: ProjectTask[] }) {
+  const router = useRouter();
+  const [tasks, setTasks] = useState(initial);
+  const [editing, setEditing] = useState<Task | "new" | null>(null);
+  const [, start] = useTransition();
+  useEffect(() => setTasks(initial), [initial]);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }));
+
+  const onDragEnd = (e: DragEndEvent) => {
+    const id = String(e.active.id);
+    const to = e.over?.id as TeamTaskStatus | undefined;
+    const task = tasks.find((x) => x.id === id);
+    if (!task || !to || task.status === to) return;
+    const position = Math.min(0, ...tasks.filter((x) => x.status === to).map((x) => x.position)) - 1;
+    const before = tasks;
+    setTasks(tasks.map((x) => (x.id === id ? { ...x, status: to, position } : x)));
+    start(async () => {
+      const r = await moveTeamTaskAction(agencyId, id, to, position);
+      if (!r.ok) {
+        setTasks(before);
+        toast.error(r.error);
+      }
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {canSeeAll ? (
+          <Select aria-label="Whose board" value={boardUserId} onChange={(e) => router.push(`/agency/${agencyId}/board${e.target.value === me ? "" : `?user=${e.target.value}`}`)} className="w-60">
+            {team.map((m) => (
+              <option key={m.id} value={m.id}>{m.id === me ? `${m.name} (me)` : m.name}</option>
+            ))}
+          </Select>
+        ) : <span />}
+        <Button onClick={() => setEditing("new")}><Plus /> Add task</Button>
+      </div>
+      <DndContext sensors={sensors} onDragEnd={onDragEnd}>
+        <div className="grid gap-3 md:grid-cols-3">
+          {COLUMNS.map((c) => (
+            <Column key={c.key} status={c.key} label={c.label} tasks={tasks.filter((x) => x.status === c.key).sort((a, b) => a.position - b.position)} me={me} onOpen={setEditing} />
+          ))}
+        </div>
+      </DndContext>
+      {projectWork.length ? (
+        <section>
+          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink"><FolderKanban className="size-4" /> Project tasks assigned {boardUserId === me ? "to you" : "to them"}</h2>
+          <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+            {projectWork.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+                <span className="text-ink">{p.name}</span>
+                <Link href={`/s/${p.subAccountId}/projects/${p.projectId}`} className="text-xs text-muted hover:text-brand">{p.clientName} · {p.projectName} · {p.phaseName}</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      <TaskDialog
+        key={editing === "new" ? "new" : (editing?.id ?? "none")}
+        open={editing !== null}
+        task={editing === "new" ? null : editing}
+        onClose={() => setEditing(null)}
+        agencyId={agencyId}
+        boardUserId={boardUserId}
+        me={me}
+        team={team}
+        clients={clients}
+        onDone={() => {
+          setEditing(null);
+          router.refresh();
+        }}
+      />
+    </div>
+  );
+}
+
+function Column({ status, label, tasks, me, onOpen }: { status: TeamTaskStatus; label: string; tasks: Task[]; me: string; onOpen: (t: Task) => void }) {
+  const { setNodeRef, isOver } = useDroppable({ id: status });
+  return (
+    <section ref={setNodeRef} aria-label={label} className={cn("flex min-h-40 flex-col gap-2 rounded-xl bg-surface-muted/70 p-2 ring-1 ring-line", isOver && "bg-brand-soft")}>
+      <h3 className="flex items-center gap-2 px-1 pt-1 text-sm font-semibold text-ink">
+        {label} <span className="rounded-full bg-surface px-1.5 text-xs font-medium text-muted ring-1 ring-line">{tasks.length}</span>
+      </h3>
+      {tasks.map((t) => <Card key={t.id} task={t} me={me} onOpen={() => onOpen(t)} />)}
+    </section>
+  );
+}
+
+function Card({ task: t, me, onOpen }: { task: Task; me: string; onOpen: () => void }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: t.id });
+  const overdue = t.dueOn && t.status !== "done" && t.dueOn < today();
+  return (
+    <button ref={setNodeRef} type="button" onClick={onOpen} {...listeners} {...attributes} className={cn("rounded-lg border border-line bg-surface p-3 text-left shadow-xs hover:border-line-strong", isDragging && "opacity-40")}>
+      <p className={cn("text-sm font-medium text-ink", t.status === "done" && "text-muted line-through")}>{t.title}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+        {t.clientName ? <Badge>{t.clientName}</Badge> : null}
+        {t.dueOn ? (
+          <span className={cn("inline-flex items-center gap-1", overdue && "font-medium text-danger")}><CalendarDays className="size-3" /> {DUE.format(new Date(`${t.dueOn}T00:00:00`))}</span>
+        ) : null}
+        {t.createdBy && t.createdBy !== me && t.createdByName ? <span>from {t.createdByName}</span> : null}
+      </div>
+    </button>
+  );
+}
+
+function TaskDialog({ open, task, onClose, agencyId, boardUserId, me, team, clients, onDone }: { open: boolean; task: Task | null; onClose: () => void; agencyId: string; boardUserId: string; me: string; team: Opt[]; clients: Opt[]; onDone: () => void }) {
+  const [title, setTitle] = useState(task?.title ?? "");
+  const [notes, setNotes] = useState(task?.notes ?? "");
+  const [dueOn, setDueOn] = useState(task?.dueOn ?? "");
+  const [client, setClient] = useState(task?.subAccountId ?? "");
+  const [owner, setOwner] = useState(boardUserId);
+  const [pending, start] = useTransition();
+  const save = () =>
+    start(async () => {
+      const data = { title, notes, dueOn, subAccountId: client, status: (task?.status ?? "todo") as TeamTaskStatus };
+      const r = task ? await saveTeamTaskAction(agencyId, task.id, data) : await addTeamTaskAction(agencyId, owner, data);
+      if (!r.ok) return void toast.error(r.error);
+      if (task && owner !== boardUserId) {
+        const h = await handTeamTaskAction(agencyId, task.id, owner);
+        if (!h.ok) return void toast.error(h.error);
+        toast.success(`Handed to ${team.find((m) => m.id === owner)?.name ?? "your colleague"}.`);
+      } else if (!task && owner !== boardUserId) toast.success(`Added to ${team.find((m) => m.id === owner)?.name ?? "their"}'s board.`);
+      onDone();
+    });
+  const remove = () =>
+    start(async () => {
+      if (!task) return;
+      const r = await deleteTeamTaskAction(agencyId, task.id);
+      if (!r.ok) return void toast.error(r.error);
+      onDone();
+    });
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={task ? "Task" : "New task"}>
+      <div className="space-y-3">
+        <div><Label htmlFor="tt-title">Task</Label><Input id="tt-title" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus placeholder="Edit the VSL script" /></div>
+        <div><Label htmlFor="tt-notes" hint="optional">Notes</Label><Textarea id="tt-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
+        <div className="grid grid-cols-2 gap-3">
+          <div><Label htmlFor="tt-due" hint="optional">Due</Label><Input id="tt-due" type="date" value={dueOn} onChange={(e) => setDueOn(e.target.value)} /></div>
+          <div>
+            <Label htmlFor="tt-client" hint="optional">Client</Label>
+            <Select id="tt-client" value={client} onChange={(e) => setClient(e.target.value)}>
+              <option value="">None</option>
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          </div>
+        </div>
+        <div>
+          <Label htmlFor="tt-owner">{task ? "Board" : "Put it on"}</Label>
+          <Select id="tt-owner" value={owner} onChange={(e) => setOwner(e.target.value)}>
+            {team.map((m) => <option key={m.id} value={m.id}>{m.id === me ? `${m.name} (me)` : m.name}</option>)}
+          </Select>
+          {task && owner !== boardUserId ? <p className="mt-1 flex items-center gap-1 text-xs text-muted"><ArrowRightLeft className="size-3" /> It moves to their board when you save.</p> : null}
+        </div>
+        <div className="flex items-center justify-between pt-1">
+          {task ? <Button variant="ghost" size="sm" className="text-danger" onClick={remove} disabled={pending}><Trash2 /> Delete</Button> : <span />}
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button onClick={save} disabled={pending || !title.trim()}>{task ? "Save" : "Add task"}</Button>
+          </div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
