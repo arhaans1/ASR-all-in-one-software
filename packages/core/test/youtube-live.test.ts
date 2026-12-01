@@ -78,7 +78,7 @@ describe("Connect YouTube", () => {
   it("signs the OAuth state and asks for YouTube access with offline tokens", () => {
     const state = signYouTubeState({ subAccountId, userId: owner, webinarId });
     expect(verifyYouTubeState(state)).toMatchObject({ subAccountId, userId: owner, webinarId });
-    expect(verifyYouTubeState(state.replace(/.$/, "x"))).toBeNull();
+    expect(verifyYouTubeState(state.replace(/.$/, (c) => (c === "x" ? "y" : "x")))).toBeNull();
     expect(verifyYouTubeState(state, Date.now() + 11 * 60_000)).toBeNull();
     const url = new URL(youtubeAuthorizeUrl("https://app.test/api/youtube-oauth/callback", state));
     expect(url.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/youtube.force-ssl");
