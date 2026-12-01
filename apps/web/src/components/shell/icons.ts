@@ -20,6 +20,7 @@ import {
   GraduationCap,
   UsersRound,
   Presentation,
+  ChartColumn,
   type LucideIcon,
 } from "lucide-react";
 
@@ -46,6 +47,7 @@ export const NAV_ICONS = {
   courses: GraduationCap,
   community: UsersRound,
   webinars: Presentation,
+  reporting: ChartColumn,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;
