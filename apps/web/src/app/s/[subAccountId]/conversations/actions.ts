@@ -27,7 +27,11 @@ import { asUser, requireModule } from "@/lib/session";
 
 const path = (sub: string) => `/s/${sub}/conversations`;
 
-export async function sendMessageAction(subAccountId: string, conversationId: string, data: { channel: "email" | "whatsapp" | "whatsapp_qr" | "note"; subject?: string; body: string }): Promise<DataResult<"sent" | "failed" | "noted">> {
+export async function sendMessageAction(
+  subAccountId: string,
+  conversationId: string,
+  data: { channel: "email" | "whatsapp" | "whatsapp_qr" | "note"; subject?: string; body: string; template?: { id: string; params: string[]; header?: string; urlButtons?: { index: number; param: string }[] } },
+): Promise<DataResult<"sent" | "failed" | "noted">> {
   return runDataAction(async () => {
     const ctx = await requireModule(subAccountId, "conversations");
     const queued = await asUser((tx) => queueMessage(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, conversationId, data));
@@ -83,6 +87,7 @@ export async function connectWhatsAppAction(subAccountId: string, _: ActionState
         phoneNumberId: formText(form, "phoneNumberId"),
         accessToken: formText(form, "accessToken"),
         appSecret: formText(form, "appSecret"),
+        wabaId: formText(form, "wabaId"),
       }),
     );
     revalidatePath(`${path(subAccountId)}/channels`);

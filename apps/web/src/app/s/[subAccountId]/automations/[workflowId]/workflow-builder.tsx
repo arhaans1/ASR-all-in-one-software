@@ -8,10 +8,12 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
+import type { TemplateChoice } from "@asr/core";
+import { TemplatePicker } from "@/components/whatsapp/template-picker";
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 
 type Opt = { id: string; name: string };
-type Options = { forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; pipelines: (Opt & { stages: Opt[] })[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; pipelines: (Opt & { stages: Opt[] })[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -272,20 +274,15 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
             ) : null}
           </div>
           {s.channel === "api" && mode === "template" ? (
-            <>
-              <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
-                <div>
-                  <Label htmlFor={f("tpl")}>Approved template</Label>
-                  <Input id={f("tpl")} value={s.template} disabled={disabled} placeholder="enquiry_thank_you" onChange={(e) => onChange({ template: e.target.value.trim() })} />
-                </div>
-                <div><Label htmlFor={f("lang")}>Language</Label><Input id={f("lang")} value={s.language} disabled={disabled} onChange={(e) => onChange({ language: e.target.value.trim() })} /></div>
-              </div>
-              <div>
-                <Label htmlFor={f("params")} hint="one per line, in order: {{1}}, {{2}}…">Template variables</Label>
-                <Textarea id={f("params")} rows={3} defaultValue={s.params.join("\n")} disabled={disabled} placeholder="{{contact.first_name}}" onBlur={(e) => onChange({ params: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean) })} />
-              </div>
-              <p className="text-xs text-muted">Type the exact name of a template Meta has approved in WhatsApp Manager. Picking from your approved list here is coming next.</p>
-            </>
+            <TemplatePicker
+              templates={options.templates}
+              value={{ name: s.template, language: s.language, params: s.params, header: s.header, urlButtons: s.urlButtons }}
+              onChange={(v) => onChange({ template: v.name, language: v.language, params: v.params, header: v.header, urlButtons: v.urlButtons })}
+              disabled={disabled}
+              merge
+              manageHref={`/s/${options.subAccountId}/conversations/templates`}
+              idPrefix={s.id}
+            />
           ) : (
             <>
               <div>

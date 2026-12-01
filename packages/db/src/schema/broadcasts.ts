@@ -14,6 +14,10 @@ export const broadcasts = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     ...tenantColumns,
     name: text("name").notNull(),
+    /** "email", or "whatsapp" (an approved template through the official API). */
+    channel: text("channel").notNull().default("email"),
+    /** WhatsApp only: { name, language, params } (params may use merge fields). */
+    template: jsonb("template").$type<{ name: string; language: string; params: string[] }>(),
     subject: text("subject").notNull().default(""),
     body: text("body").notNull().default(""),
     /** { tags: string[] (any of; empty = everyone), excludeTags: string[] } */
@@ -34,6 +38,7 @@ export const broadcasts = pgTable(
   (t) => [
     foreignKey({ name: "broadcasts_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("broadcasts_id_sub_account_key").on(t.id, t.subAccountId),
+    check("broadcasts_channel_check", sql`${t.channel} in ('email', 'whatsapp')`),
     check("broadcasts_status_check", sql`${t.status} in ('draft', 'scheduled', 'sending', 'sent', 'cancelled')`),
     index("broadcasts_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
   ],
@@ -47,6 +52,7 @@ export const broadcastRecipients = pgTable(
     ...tenantColumns,
     broadcastId: uuid("broadcast_id").notNull(),
     contactId: uuid("contact_id").notNull(),
+    /** Where it goes: the email address, or the phone number for WhatsApp broadcasts. */
     email: text("email").notNull(),
     status: text("status").notNull().default("queued"),
     messageId: uuid("message_id"),

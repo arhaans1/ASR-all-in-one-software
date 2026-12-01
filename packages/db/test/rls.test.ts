@@ -901,3 +901,25 @@ describe("whatsapp (QR) logins", () => {
     expect(await t.admin.select().from(whatsappQrAuth)).toEqual([]);
   });
 });
+
+describe("whatsapp templates", () => {
+  it("admins write drafts; the team reads; only the server sets Meta's review result", async () => {
+    const { whatsappTemplates } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(whatsappTemplates).values({ ...base, name: "hello", body: "Hi" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(whatsappTemplates).values({ ...base, name: "fake", body: "Hi", status: "approved" })))).toBe("42501");
+    const [tpl] = await as(ids.clientAdmin, (tx) => tx.insert(whatsappTemplates).values({ ...base, name: "hello", body: "Hi {{1}}" }).returning({ id: whatsappTemplates.id }));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(whatsappTemplates).set({ status: "approved" }).where(eq(whatsappTemplates.id, tpl!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.wa_template_submitted(${tpl!.id}, '1', 'approved')`)))).toBe("42501");
+    await service((tx) => tx.execute(sql`select app.wa_template_submitted(${tpl!.id}, '77', 'pending')`));
+    // Submitted: no more edits by the team.
+    expect(await as(ids.clientAdmin, (tx) => tx.update(whatsappTemplates).set({ body: "changed" }).where(eq(whatsappTemplates.id, tpl!.id)).returning({ id: whatsappTemplates.id }))).toEqual([]);
+    await service((tx) => tx.execute(sql`select app.wa_template_status(${ids.subA1}, '77', 'hello', 'en', 'approved', null)`));
+    expect((await as(ids.clientAdmin, (tx) => tx.select().from(whatsappTemplates)))[0]).toMatchObject({ status: "approved", metaId: "77", body: "Hi {{1}}" });
+    expect(await as(ids.clientUser, (tx) => tx.select().from(whatsappTemplates))).toEqual([]); // no Conversations or Automations module
+    expect(await as(ids.ownerB, (tx) => tx.select({ id: whatsappTemplates.id }).from(whatsappTemplates))).toEqual([]);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.delete(whatsappTemplates).where(eq(whatsappTemplates.id, tpl!.id))))).toBeUndefined();
+    expect(await t.admin.select({ id: whatsappTemplates.id }).from(whatsappTemplates)).toHaveLength(1); // users can't delete
+  });
+});

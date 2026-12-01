@@ -39,8 +39,18 @@ export async function unsubscribe(tx: UserTx, token: string): Promise<string | n
 // ── Managing broadcasts (RLS) ───────────────────────────────────────────────────────────
 
 const tagList = z.array(z.string().trim().min(1).max(50)).max(20);
+export const broadcastTemplate = z.object({
+  name: z.string().trim().regex(/^[a-z0-9_]{1,512}$/, "Pick an approved template"),
+  language: z.string().trim().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/),
+  params: z.array(z.string().max(500)).max(20).default([]),
+  header: z.string().max(500).default(""),
+  urlButtons: z.array(z.object({ index: z.number().int().min(0).max(9), param: z.string().max(500) })).max(2).default([]),
+});
 export const broadcastInput = z.object({
   name: z.string().trim().min(1, "Name the broadcast").max(120),
+  /** "email", or "whatsapp": an approved template through the official API. */
+  channel: z.enum(["email", "whatsapp"]).default("email"),
+  template: broadcastTemplate.nullable().default(null),
   subject: z.string().trim().max(200),
   body: z.string().max(20_000),
   audience: z.object({ tags: tagList, excludeTags: tagList }),
@@ -86,7 +96,7 @@ export async function saveBroadcast(tx: UserTx, subAccountId: string, id: string
 }
 
 /** How many contacts would receive it right now (email, not unsubscribed, matching tags). */
-export async function audienceSize(tx: UserTx, subAccountId: string, audience: { tags: string[]; excludeTags: string[] }) {
+export async function audienceSize(tx: UserTx, subAccountId: string, audience: { tags: string[]; excludeTags: string[] }, channel: "email" | "whatsapp" = "email") {
   const tags = audience.tags.map((t) => t.toLowerCase());
   const exclude = audience.excludeTags.map((t) => t.toLowerCase());
   const [row] = await tx
@@ -95,7 +105,7 @@ export async function audienceSize(tx: UserTx, subAccountId: string, audience: {
     .where(
       and(
         eq(contacts.subAccountId, subAccountId),
-        sql`${contacts.email} is not null and ${contacts.unsubscribedAt} is null`,
+        channel === "email" ? sql`${contacts.email} is not null and ${contacts.unsubscribedAt} is null` : sql`length(regexp_replace(coalesce(${contacts.phone}, ''), '\D', '', 'g')) >= 8`,
         tags.length ? sql`exists (select 1 from unnest(${contacts.tags}) t where lower(t) = any(${textArray(tags)}))` : undefined,
         exclude.length ? sql`not exists (select 1 from unnest(${contacts.tags}) t where lower(t) = any(${textArray(exclude)}))` : undefined,
       ),
@@ -104,18 +114,20 @@ export async function audienceSize(tx: UserTx, subAccountId: string, audience: {
 }
 
 export async function startBroadcast(tx: UserTx, subAccountId: string, id: string, origin: string, scheduledAt: Date | null) {
-  const [channel] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "email")));
-  if (!channel) throw new UserFacingError("Connect an email account under Conversations → Channels first.");
+  const [b] = await tx.select({ channel: broadcasts.channel }).from(broadcasts).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id)));
+  const kind = b?.channel === "whatsapp" ? "whatsapp" : "email";
+  const [channel] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, kind)));
+  if (!channel) throw new UserFacingError(kind === "email" ? "Connect an email account under Conversations → Channels first." : "Connect the WhatsApp API under Conversations → Channels first.");
   if (scheduledAt && scheduledAt.getTime() < Date.now() - 60_000) throw new UserFacingError("Pick a time in the future.");
   try {
     const [row] = await tx.execute<{ n: number }>(sql`select app.start_broadcast(${id}, ${origin}, ${scheduledAt?.toISOString() ?? null}::timestamptz) as n`);
-    if (!row?.n) throw new UserFacingError("No contacts match this audience (contacts need an email and mustn't have unsubscribed).");
+    if (!row?.n) throw new UserFacingError(kind === "email" ? "No contacts match this audience (contacts need an email and mustn't have unsubscribed)." : "No contacts match this audience (contacts need a phone number with a country code).");
     return row.n;
   } catch (error) {
     if (error instanceof UserFacingError) throw error;
     const code = (error as { cause?: { code?: string } }).cause?.code;
     if (code === "42501") throw new UserFacingError("Only admins can send broadcasts.");
-    if (code === "22023") throw new UserFacingError("Add a subject and message first.");
+    if (code === "22023") throw new UserFacingError(kind === "email" ? "Add a subject and message first." : "Pick an approved template first.");
     throw error;
   }
 }
@@ -143,6 +155,8 @@ type Claimed = {
   contact: { first_name: string | null; last_name: string | null; email: string | null; phone: string | null; company_name: string | null; custom_fields: Record<string, unknown>; unsubscribed: boolean };
   location_name: string;
   custom_values: Record<string, string>;
+  channel: "email" | "whatsapp";
+  template: z.infer<typeof broadcastTemplate> | null;
 };
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
@@ -156,12 +170,32 @@ function ctxFor(r: Claimed): MergeContext {
 }
 
 /** Sends the next batch of broadcast emails (called every minute by the jobs tick). */
-export async function runBroadcasts(run: Runner, deps: { transport?: TransportFactory } = {}, limit = 60) {
+export async function runBroadcasts(run: Runner, deps: { transport?: TransportFactory; fetch?: typeof fetch } = {}, limit = 60) {
   const batch = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_broadcast_batch(${limit})`));
   const result = { claimed: batch.length, sent: 0, failed: 0, skipped: 0 };
   const finish = (id: string, status: "sent" | "failed" | "skipped", error: string | null) =>
     run((tx) => tx.execute(sql`select app.finish_broadcast_recipient(${id}, ${status}, ${error})`));
   for (const r of batch) {
+    if (r.channel === "whatsapp") {
+      try {
+        const ctx = ctxFor(r);
+        const t = broadcastTemplate.parse(r.template);
+        const template = { name: t.name, language: t.language, params: t.params.map((p) => renderTemplate(p, ctx)), header: t.header ? renderTemplate(t.header, ctx) : null, urlButtons: t.urlButtons.map((b) => ({ index: b.index, param: renderTemplate(b.param, ctx) })) };
+        const body = `[Template ${t.name}] ${template.params.join(" · ")}`.trim();
+        const messageId = await run(async (tx) => {
+          const [row] = await tx.execute<{ id: string }>(sql`select app.broadcast_queue_message(${r.id}, ${""}, ${body}, ${planOf(r.plan).whatsapp}) as id`);
+          return row!.id;
+        });
+        const status = await run((tx) => deliverMessage(tx, { messageId, subAccountId: r.sub_account_id, channel: "whatsapp", to: r.email, subject: null, body, template }, deps));
+        await finish(r.id, status === "sent" ? "sent" : "failed", status === "sent" ? null : "Couldn't send (see the conversation)");
+        result[status === "sent" ? "sent" : "failed"] += 1;
+      } catch (error) {
+        const code = (error as { cause?: { code?: string } }).cause?.code;
+        await finish(r.id, "failed", code === "P0004" ? "Monthly WhatsApp limit reached on the current plan" : ((error as Error).message ?? "Failed").slice(0, 300));
+        result.failed += 1;
+      }
+      continue;
+    }
     if (r.contact.unsubscribed) {
       await finish(r.id, "skipped", "Unsubscribed");
       result.skipped += 1;

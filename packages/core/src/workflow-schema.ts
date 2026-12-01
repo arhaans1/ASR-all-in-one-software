@@ -86,6 +86,9 @@ export const stepSchema = z.discriminatedUnion("type", [
       template: z.string().trim().max(512).default(""),
       language: z.string().trim().max(10).default("en"),
       params: z.array(z.string().max(500)).max(10).default([]),
+      /** The template's header variable, and its link-button variables (by button position). */
+      header: z.string().max(500).default(""),
+      urlButtons: z.array(z.object({ index: z.number().int().min(0).max(9), param: z.string().max(500) })).max(2).default([]),
     })
     .superRefine((s, ctx) => {
       if (s.channel === "api" && s.template) {
@@ -123,7 +126,7 @@ export function newStep(type: StepType, stepId: string): WorkflowStep {
     case "send_email":
       return { id: stepId, type, subject: "Thanks, {{contact.first_name | there}}!", body: "Hi {{contact.first_name | there}},\n\n" };
     case "send_whatsapp":
-      return { id: stepId, type, channel: "qr", body: "Hi {{contact.first_name | there}}! ", template: "", language: "en", params: [] };
+      return { id: stepId, type, channel: "qr", body: "Hi {{contact.first_name | there}}! ", template: "", language: "en", params: [], header: "", urlButtons: [] };
     case "send_whatsapp_template":
       return { id: stepId, type, template: "", language: "en", params: ["{{contact.first_name}}"] };
     case "add_tag":

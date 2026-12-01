@@ -1,4 +1,4 @@
-import { audienceSize, canManage, getBroadcast, listTags } from "@asr/core";
+import { audienceSize, canManage, getBroadcast, listChannels, listTags, listTemplates, templateChoice } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -18,7 +18,13 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
   const data = await asUser(async (tx) => {
     const b = await getBroadcast(tx, subAccountId, broadcastId);
     if (!b) return null;
-    return { b, tags: await listTags(tx, subAccountId).catch(() => []), size: await audienceSize(tx, subAccountId, b.audience) };
+    return {
+      b,
+      tags: await listTags(tx, subAccountId).catch(() => []),
+      size: await audienceSize(tx, subAccountId, b.audience, b.channel === "whatsapp" ? "whatsapp" : "email"),
+      templates: (await listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => [])).map(templateChoice),
+      hasWhatsApp: (await listChannels(tx, subAccountId)).some((c) => c.kind === "whatsapp"),
+    };
   });
   if (!data) notFound();
   const { b } = data;
@@ -33,7 +39,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
     return (
       <>
         {back}
-        <BroadcastEditor subAccountId={subAccountId} broadcast={{ id: b.id, name: b.name, subject: b.subject, body: b.body, audience: b.audience }} tags={data.tags.map((t) => t.tag)} initialSize={data.size} />
+        <BroadcastEditor subAccountId={subAccountId} broadcast={{ id: b.id, name: b.name, channel: b.channel === "whatsapp" ? "whatsapp" : "email", template: b.template ? { header: "", urlButtons: [], ...b.template } : null, subject: b.subject, body: b.body, audience: b.audience }} tags={data.tags.map((t) => t.tag)} initialSize={data.size} templates={data.templates} hasWhatsApp={data.hasWhatsApp} />
       </>
     );
   }
@@ -41,11 +47,11 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
   return (
     <>
       {back}
-      <PageHeader title={b.name} description={b.subject} actions={<Badge tone={tone}>{label}</Badge>} />
+      <PageHeader title={b.name} description={b.channel === "whatsapp" ? `WhatsApp template: ${b.template?.name ?? ""}` : b.subject} actions={<Badge tone={tone}>{label}</Badge>} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
         <Card>
           <CardHeader title="Message" />
-          <CardBody><pre className="font-sans text-sm whitespace-pre-wrap text-ink">{b.body}</pre></CardBody>
+          <CardBody><pre className="font-sans text-sm whitespace-pre-wrap text-ink">{b.channel === "whatsapp" ? `Template ${b.template?.name} (${b.template?.language})\nVariables: ${b.template?.params.join(" · ") || "none"}` : b.body}</pre></CardBody>
         </Card>
         <div className="space-y-6">
           <Card>

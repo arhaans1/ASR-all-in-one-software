@@ -1,6 +1,7 @@
 "use client";
 
-import type { getConversation } from "@asr/core";
+import type { getConversation, TemplateChoice } from "@asr/core";
+import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
 import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Loader2, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -33,7 +34,7 @@ function StatusIcon({ status }: { status: string }) {
   return <Check className="size-3" aria-label="Sent" />;
 }
 
-export function Thread({ subAccountId, conversation: c, channels, backHref }: { subAccountId: string; conversation: Conv; channels: string[]; backHref: string }) {
+export function Thread({ subAccountId, conversation: c, channels, backHref, templates = [] }: { subAccountId: string; conversation: Conv; channels: string[]; backHref: string; templates?: TemplateChoice[] }) {
   const router = useRouter();
   const whatsappOpen = !!c.lastInboundWhatsappAt && Date.now() - new Date(c.lastInboundWhatsappAt).getTime() < 24 * 3_600_000;
   type Send = "email" | "whatsapp" | "whatsapp_qr" | "note";
@@ -49,6 +50,11 @@ export function Thread({ subAccountId, conversation: c, channels, backHref }: { 
   const [channel, setChannel] = useState<Send>(defaultChannel);
   const [body, setBody] = useState("");
   const [subject, setSubject] = useState("");
+  const [useTemplate, setUseTemplate] = useState(!whatsappOpen);
+  const [tpl, setTpl] = useState<TemplateValue>(emptyTemplateValue);
+  const templateMode = channel === "whatsapp" && (useTemplate || !whatsappOpen);
+  const chosen = templates.find((t) => t.name === tpl.name && t.language === tpl.language) ?? null;
+  const canSend = templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !!body.trim();
   const [pending, start] = useTransition();
   const end = useRef<HTMLDivElement>(null);
 
@@ -61,11 +67,18 @@ export function Thread({ subAccountId, conversation: c, channels, backHref }: { 
 
   const send = () =>
     start(async () => {
-      const res = await sendMessageAction(subAccountId, c.id, { channel, body, subject: channel === "email" ? subject : undefined });
+      const res = await sendMessageAction(
+        subAccountId,
+        c.id,
+        templateMode && chosen
+          ? { channel: "whatsapp", body: "", template: { id: chosen.id, params: tpl.params, header: tpl.header, urlButtons: tpl.urlButtons } }
+          : { channel, body, subject: channel === "email" ? subject : undefined },
+      );
       if (!res.ok) return void toast.error(res.error);
       if (res.data === "failed") toast.error("Couldn't send. See the message for details.");
       setBody("");
       setSubject("");
+      setTpl(emptyTemplateValue);
       router.refresh();
     });
 
@@ -126,7 +139,7 @@ export function Thread({ subAccountId, conversation: c, channels, backHref }: { 
         className="space-y-2 border-t border-line p-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (body.trim()) send();
+          if (canSend) send();
         }}
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -137,7 +150,23 @@ export function Thread({ subAccountId, conversation: c, channels, backHref }: { 
             <option value="note">Internal note</option>
           </Select>
           {channel === "email" ? <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className="h-8 flex-1 text-sm" /> : null}
+          {channel === "whatsapp" ? (
+            <label className="flex items-center gap-1.5 text-xs text-muted">
+              <input type="checkbox" checked={templateMode} disabled={!whatsappOpen} onChange={(e) => setUseTemplate(e.target.checked)} />
+              Approved template{!whatsappOpen ? " (needed: 24-hour window closed)" : ""}
+            </label>
+          ) : null}
         </div>
+        {templateMode ? (
+          <div className="flex items-end gap-2">
+            <div className="max-h-72 flex-1 overflow-y-auto">
+              <TemplatePicker templates={templates} value={tpl} onChange={setTpl} manageHref={`/s/${subAccountId}/conversations/templates`} idPrefix="inbox" />
+            </div>
+            <Button type="submit" disabled={pending || !canSend} aria-label="Send template">
+              {pending ? <Loader2 className="animate-spin" /> : <Send />}
+            </Button>
+          </div>
+        ) : (
         <div className="flex items-end gap-2">
           <Textarea
             value={body}
@@ -154,6 +183,7 @@ export function Thread({ subAccountId, conversation: c, channels, backHref }: { 
             {pending ? <Loader2 className="animate-spin" /> : <Send />}
           </Button>
         </div>
+        )}
       </form>
     </>
   );

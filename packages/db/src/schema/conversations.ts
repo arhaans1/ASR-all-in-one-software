@@ -118,3 +118,42 @@ export const whatsappQrAuth = pgTable(
     foreignKey({ name: "whatsapp_qr_auth_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
   ],
 );
+
+export type TemplateButton = { type: "QUICK_REPLY" | "URL" | "PHONE_NUMBER"; text: string; url?: string; phone?: string; example?: string };
+
+/**
+ * WhatsApp message templates (official Cloud API) for a client's WhatsApp Business Account.
+ * Written in the app and submitted to Meta, or brought in by a Refresh from Meta. Meta's review
+ * result (status, rejection reason) is only set by the server (app.wa_template_* functions).
+ */
+export const whatsappTemplates = pgTable(
+  "whatsapp_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    language: text("language").notNull().default("en"),
+    category: text("category").notNull().default("UTILITY"),
+    /** Optional text header (may have one {{1}} variable). */
+    headerText: text("header_text"),
+    headerExample: text("header_example"),
+    /** Body with {{1}}, {{2}}… variables; one sample value per variable (Meta needs them to review). */
+    body: text("body").notNull().default(""),
+    bodyExamples: jsonb("body_examples").$type<string[]>().notNull().default([]),
+    footer: text("footer"),
+    buttons: jsonb("buttons").$type<TemplateButton[]>().notNull().default([]),
+    status: text("status").notNull().default("draft"),
+    metaId: text("meta_id"),
+    rejectionReason: text("rejection_reason"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "whatsapp_templates_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("whatsapp_templates_name_key").on(t.subAccountId, t.name, t.language),
+    check("whatsapp_templates_status_check", sql`${t.status} in ('draft', 'pending', 'approved', 'rejected', 'paused', 'disabled')`),
+    check("whatsapp_templates_category_check", sql`${t.category} in ('MARKETING', 'UTILITY', 'AUTHENTICATION')`),
+    check("whatsapp_templates_name_check", sql`${t.name} ~ '^[a-z0-9_]+$' and length(${t.name}) <= 512`),
+  ],
+);
