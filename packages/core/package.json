@@ -23,7 +23,8 @@
     "./webinar-interactions": "./src/webinar-interactions.ts",
     "./webinar-live-state": "./src/webinar-live-state.ts",
     "./whatsapp-template-schema": "./src/whatsapp-template-schema.ts",
-    "./deal-card": "./src/deal-card.ts"
+    "./deal-card": "./src/deal-card.ts",
+    "./meta-ads-metrics": "./src/meta-ads-metrics.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

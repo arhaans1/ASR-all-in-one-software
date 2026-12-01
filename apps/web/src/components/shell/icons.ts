@@ -1,4 +1,5 @@
 import {
+  Target,
   Braces,
   Gauge,
   History,
@@ -52,6 +53,7 @@ export const NAV_ICONS = {
   reporting: ChartColumn,
   projects: FolderKanban,
   onboarding: Rocket,
+  meta_ads: Target,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;
