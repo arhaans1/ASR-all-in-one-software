@@ -3,6 +3,7 @@ import { getDatabase, withService } from "@asr/db";
 import { ArrowLeft, CheckCircle2, Circle, Download, Lock } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { currentStudent } from "@/lib/learn";
 import { setLessonDoneAction } from "../../actions";
 
@@ -65,8 +66,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
         <section className="order-1 lg:order-2">
           {lesson ? (
             <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
-              {embed?.kind === "iframe" ? <iframe src={embed.src} title={lesson.title} className="aspect-video w-full bg-black" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowFullScreen /> : null}
-              {embed?.kind === "video" ? <video src={embed.src} controls className="aspect-video w-full bg-black" /> : null}
+              {embed && embed.kind !== "link" && lesson.video_url ? <WrappedPlayer url={lesson.video_url} title={lesson.title} /> : null}
               <div className="space-y-4 p-6">
                 <h1 className="text-2xl font-bold">{lesson.title}</h1>
                 {embed?.kind === "link" ? <a href={embed.href} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color }}>Watch the video</a> : null}

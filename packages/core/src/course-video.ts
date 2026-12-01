@@ -40,3 +40,21 @@ export function videoEmbed(raw: string | null | undefined): VideoEmbed | null {
   if (/\.(mp4|webm|m3u8)$/i.test(u.pathname)) return { kind: "video", src: u.toString() };
   return { kind: "link", href: u.toString() };
 }
+
+/** The video id of a YouTube link (watch, youtu.be, shorts, live, embed), or null. */
+export function youtubeId(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw.trim());
+    const host = u.hostname.replace(/^(www|m)\./, "");
+    const id =
+      host === "youtu.be"
+        ? u.pathname.slice(1).split("/")[0]
+        : host === "youtube.com" || host === "youtube-nocookie.com"
+          ? (u.searchParams.get("v") ?? u.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]+)/)?.[1])
+          : null;
+    return id && /^[\w-]{6,20}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}

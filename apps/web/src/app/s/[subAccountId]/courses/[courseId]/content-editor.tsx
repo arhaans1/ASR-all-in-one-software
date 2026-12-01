@@ -7,6 +7,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Card, Input, Label, Textarea } from "@/components/ui";
 import { Sheet } from "@/components/ui/overlay";
+import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { courseContentAction } from "../actions";
 
 type Lesson = { id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[] };
@@ -92,8 +93,8 @@ function LessonForm({ lesson, canEdit, pending, onSave, onDelete }: { lesson: Le
       <div>
         <Label htmlFor="lv" hint="YouTube, Vimeo, Bunny, Loom, Google Drive or .mp4">Video link</Label>
         <Input id="lv" value={l.videoUrl} disabled={!canEdit} placeholder="https://youtu.be/…" onChange={(e) => setL({ ...l, videoUrl: e.target.value })} />
-        {l.videoUrl ? <p className="mt-1 text-xs text-muted">{embed?.kind === "iframe" ? `✓ ${embed.provider} video will play in the lesson` : embed?.kind === "video" ? "✓ Video file" : embed ? "Shown as a link (we can't embed this site)" : "Use a full https:// link"}</p> : null}
-        {embed?.kind === "iframe" ? <iframe src={embed.src} title="Preview" className="mt-2 aspect-video w-full rounded-lg border border-line" allow="encrypted-media; picture-in-picture" allowFullScreen /> : null}
+        {l.videoUrl ? <p className="mt-1 text-xs text-muted">{embed?.kind === "iframe" ? (embed.provider === "YouTube" ? "✓ Plays in your own player (no YouTube logo, links or suggestions). Unlisted videos work." : `✓ ${embed.provider} video will play in the lesson`) : embed?.kind === "video" ? "✓ Video file" : embed ? "Shown as a link (we can't embed this site)" : "Use a full https:// link"}</p> : null}
+        {embed && embed.kind !== "link" ? <div className="mt-2 overflow-hidden rounded-lg border border-line"><WrappedPlayer url={l.videoUrl} title={l.title} /></div> : null}
       </div>
       <div><Label htmlFor="lb">Lesson notes</Label><Textarea id="lb" rows={6} value={l.body} disabled={!canEdit} onChange={(e) => setL({ ...l, body: e.target.value })} /></div>
       <div>
