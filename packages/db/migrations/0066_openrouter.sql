@@ -1,0 +1,2 @@
+ALTER TABLE "ai_credentials" DROP CONSTRAINT "ai_credentials_provider_check";--> statement-breakpoint
+ALTER TABLE "ai_credentials" ADD CONSTRAINT "ai_credentials_provider_check" CHECK ("ai_credentials"."provider" in ('anthropic', 'openai', 'xai', 'openrouter'));

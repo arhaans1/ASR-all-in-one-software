@@ -25,6 +25,18 @@ export const AI_PROVIDERS = {
     defaultModel: "grok-4",
     models: [{ id: "grok-4", label: "Grok 4" }],
   },
+  openrouter: {
+    label: "OpenRouter (many models, one account)",
+    keyHint: "sk-or-…",
+    keyUrl: "https://openrouter.ai/keys",
+    defaultModel: "openai/gpt-5",
+    models: [
+      { id: "openai/gpt-5", label: "GPT-5 via OpenRouter" },
+      { id: "anthropic/claude-sonnet-4.5", label: "Claude Sonnet 4.5 via OpenRouter" },
+      { id: "google/gemini-2.5-pro", label: "Gemini 2.5 Pro via OpenRouter" },
+      { id: "x-ai/grok-4", label: "Grok 4 via OpenRouter" },
+    ],
+  },
 } as const;
 
 export type AiProvider = keyof typeof AI_PROVIDERS;

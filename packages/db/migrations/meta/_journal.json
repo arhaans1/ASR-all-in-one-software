@@ -463,6 +463,13 @@
       "when": 1796163586345,
       "tag": "0065_oauth_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796165597274,
+      "tag": "0066_openrouter",
+      "breakpoints": true
     }
   ]
 }

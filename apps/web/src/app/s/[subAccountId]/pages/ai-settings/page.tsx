@@ -6,12 +6,13 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
-import { createMcpKeyAction, deleteAiKeyAction, revokeMcpKeyAction, saveAiKeyAction } from "../actions";
+import { connectOpenRouterAction, createMcpKeyAction, deleteAiKeyAction, revokeMcpKeyAction, saveAiKeyAction } from "../actions";
 
 export const metadata = { title: "AI settings" };
 
-export default async function AiSettingsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+export default async function AiSettingsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ openrouter?: string }> }) {
   const { subAccountId } = await params;
+  const { openrouter } = await searchParams;
   const ctx = await requireModule(subAccountId, "funnels");
   if (!canManage(ctx.level)) notFound();
   const { keys, connections } = await asUser(async (tx) => ({
@@ -29,7 +30,23 @@ export default async function AiSettingsPage({ params }: { params: Promise<{ sub
         title="AI settings"
         description="Bring your own AI key. Page writing uses it, so AI costs are billed by your provider to your account. Keys are encrypted and never shown again."
       />
-      <div className="grid gap-6 lg:grid-cols-3">
+      {openrouter ? (
+        <p className={`mb-4 rounded-lg p-3 text-sm ${openrouter === "connected" ? "bg-success/10 text-success" : "bg-warning/10 text-warning"}`}>
+          {openrouter === "connected" ? "OpenRouter connected. Page writing now uses your OpenRouter account." : openrouter === "expired" ? "The OpenRouter connection timed out. Try again." : "OpenRouter didn't connect. Try again, or paste a key instead."}
+        </p>
+      ) : null}
+      <Card className="mb-6">
+        <CardBody className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div>
+            <p className="font-medium text-ink">One click: connect with OpenRouter</p>
+            <p className="text-muted">Sign in to OpenRouter and approve; no key to copy. Usage is paid from your own OpenRouter credits, and you can set a spending limit there.</p>
+          </div>
+          <form action={connectOpenRouterAction.bind(null, subAccountId)}>
+            <SubmitButton size="sm">Connect AI with OpenRouter</SubmitButton>
+          </form>
+        </CardBody>
+      </Card>
+      <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-4">
         {AI_PROVIDER_KEYS.map((provider) => {
           const info = AI_PROVIDERS[provider];
           const saved = byProvider.get(provider);
