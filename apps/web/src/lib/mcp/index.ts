@@ -1,0 +1,40 @@
+import "server-only";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { makeCtx, toolRegistrar, type McpIdentity } from "./context";
+import { crmTools } from "./tools-crm";
+import { engageTools } from "./tools-engage";
+import { moreTools } from "./tools-more";
+import { pageTools } from "./tools-pages";
+import { workspaceTools } from "./tools-workspace";
+
+export type { McpIdentity } from "./context";
+
+/**
+ * The MCP server for one signed-in person (OAuth) or one old access key. Every tool runs as that
+ * person, so row-level security limits it to what their role allows.
+ */
+export function buildMcpServer(identity: McpIdentity, origin: string) {
+  const server = new McpServer(
+    { name: "asr-all-in-one", version: "2.0.0" },
+    {
+      instructions:
+        "ASR All-in-One: a CRM for agencies and their client accounts. Call list_workspaces first and pass a client account's id as sub_account_id. " +
+        "Read before you change anything; ask the user before sending messages, publishing pages, deleting, or turning automations on. " +
+        "Pages are typed sections (list_section_types), not HTML; use only facts from get_brand_kit or the user.",
+    },
+  );
+  const ctx = makeCtx(identity, origin);
+  const register = toolRegistrar(server);
+  // Old access keys promised "edit pages in this client account": they keep exactly those tools.
+  const LEGACY = new Set(["list_workspaces", "get_workspace", "get_brand_kit", "list_section_types", "list_pages", "get_page", "create_page", "update_page", "update_section", "publish_page", "list_forms", "list_calendars"]);
+  const tool: typeof register = (name, ...rest) => {
+    if (identity.fixedSubAccountId && !LEGACY.has(name)) return;
+    register(name, ...rest);
+  };
+  workspaceTools(tool, ctx);
+  crmTools(tool, ctx);
+  engageTools(tool, ctx);
+  pageTools(tool, ctx);
+  moreTools(tool, ctx);
+  return server;
+}

@@ -39,9 +39,10 @@ export async function proxy(request: NextRequest) {
       return NextResponse.rewrite(url);
     }
   }
-  // Published pages, forms and booking pages are public; the MCP endpoint authenticates with its own access keys.
+  // Published pages, forms and booking pages are public; the MCP endpoint authenticates with its own access
+  // keys or OAuth tokens, and the OAuth endpoints and discovery documents are public by design.
   const p = request.nextUrl.pathname;
-  if (/^\/(p|f|u|w|book|pay|learn|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/app.webmanifest") return NextResponse.next();
+  if (/^\/(p|f|u|w|book|pay|learn|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/app.webmanifest") return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 
@@ -66,7 +67,8 @@ export async function proxy(request: NextRequest) {
   if (!signedIn && !PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`))) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
-    loginUrl.search = path === "/" ? "" : `?next=${encodeURIComponent(path)}`;
+    // Keep the query string (e.g. an AI app's /oauth/authorize request) so sign-in returns to it.
+    loginUrl.search = path === "/" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
     return NextResponse.redirect(loginUrl);
   }
 
