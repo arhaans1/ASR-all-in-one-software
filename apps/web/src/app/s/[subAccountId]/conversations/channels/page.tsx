@@ -5,11 +5,12 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, CardBody, CardHeader, Field, PageHeader } from "@/components/ui";
+import { Badge, ButtonLink, Card, CardBody, CardHeader, Field, PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { connectEmailAction, connectWhatsAppAction, disconnectChannelAction, unlinkWhatsAppQrAction } from "../actions";
 import { WhatsAppQrLink } from "./whatsapp-qr";
+import { setWabaAction } from "../templates/actions";
 
 export const metadata = { title: "Channels" };
 
@@ -70,14 +71,29 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
           <CardBody className="space-y-3 text-sm">
             {wa?.lastError ? <p className="text-danger">Last problem: {wa.lastError}</p> : null}
             {wa ? (
+              <>
               <div className="space-y-2 rounded-lg bg-surface-muted p-3">
                 <p className="font-medium text-ink">Finish in Meta → WhatsApp → Configuration → Webhook:</p>
                 <p className="text-xs text-muted">Callback URL</p>
                 <CopyLink url={`${origin}/api/channels/whatsapp/${wa.id}`} />
                 <p className="text-xs text-muted">Verify token</p>
                 <CopyLink url={wa.verifyToken ?? ""} />
-                <p className="text-xs text-muted">Then subscribe to the “messages” field.</p>
+                <p className="text-xs text-muted">Then subscribe to the “messages” and “message_template_status_update” fields.</p>
               </div>
+              <div className="space-y-2 rounded-lg border border-line p-3">
+                <p className="font-medium text-ink">Message templates</p>
+                {(wa.settings as { wabaId?: string }).wabaId ? (
+                  <p className="text-muted">WhatsApp Business Account {(wa.settings as { wabaId?: string }).wabaId}</p>
+                ) : (
+                  <p className="text-muted">Add your WhatsApp Business Account ID (WhatsApp Manager → Account tools → or API setup) to create and submit templates.</p>
+                )}
+                <ActionForm action={setWabaAction.bind(null, subAccountId)} className="flex flex-wrap items-end gap-2">
+                  <Field label="WhatsApp Business Account ID" name="wabaId" required inputMode="numeric" defaultValue={(wa.settings as { wabaId?: string }).wabaId ?? ""} className="min-w-56 flex-1" autoComplete="off" />
+                  <SubmitButton variant="secondary" size="sm">Check and save</SubmitButton>
+                </ActionForm>
+                <ButtonLink href={`/s/${subAccountId}/conversations/templates`} variant="secondary" size="sm">Manage templates</ButtonLink>
+              </div>
+              </>
             ) : (
               <p className="text-muted">You need a Meta app with WhatsApp added, a phone number, a permanent (system user) access token and the app secret.</p>
             )}
@@ -86,6 +102,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
                 <Field label="Phone number ID" name="phoneNumberId" required inputMode="numeric" placeholder="From WhatsApp → API setup" autoComplete="off" />
                 <Field label="Permanent access token" name="accessToken" type="password" required autoComplete="off" />
                 <Field label="App secret" name="appSecret" type="password" required autoComplete="off" hint="App settings → Basic" />
+                <Field label="WhatsApp Business Account ID" name="wabaId" inputMode="numeric" autoComplete="off" hint="optional; needed for templates" />
               </FormDialog>
               {wa ? (
                 <ActionForm action={disconnectChannelAction.bind(null, subAccountId, "whatsapp")}>

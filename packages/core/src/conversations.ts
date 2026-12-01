@@ -1,10 +1,12 @@
-import { contacts, conversations, messages, messagingChannels, profiles, type UserTx } from "@asr/db";
+import { contacts, conversations, messages, messagingChannels, profiles, whatsappTemplates, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { workerClient } from "./whatsapp-qr";
+import { fillTemplate, templateVariables } from "./whatsapp-template-schema";
+import { applyTemplateUpdates, checkWhatsAppBusinessAccount } from "./whatsapp-templates";
 import {
   ChannelError,
   parseWhatsAppWebhook,
@@ -13,6 +15,7 @@ import {
   smtpTransport,
   verifyMetaSignature,
   verifyWhatsApp,
+  verifyWhatsAppBusinessAccount,
   type SmtpSettings,
   type TransportFactory,
 } from "./messaging-providers";
@@ -36,6 +39,8 @@ export const whatsappChannelInput = z.object({
   phoneNumberId: z.string().trim().regex(/^\d{6,30}$/, "The phone number ID is a long number from Meta's WhatsApp setup page"),
   accessToken: z.string().trim().min(20, "Paste the permanent access token").max(1000),
   appSecret: z.string().trim().min(16, "Paste the Meta app secret").max(200),
+  /** Needed for message templates (create, submit, refresh). */
+  wabaId: z.union([z.literal(""), z.string().trim().regex(/^\d{6,30}$/, "The WhatsApp Business Account ID is a long number from WhatsApp Manager")]).optional(),
 });
 
 export async function listChannels(tx: UserTx, subAccountId: string) {
@@ -81,17 +86,32 @@ export async function connectWhatsAppChannel(tx: UserTx, scope: Scope, input: z.
   let display: string;
   try {
     display = await verifyWhatsApp(d.phoneNumberId, d.accessToken, f);
+    if (d.wabaId) await verifyWhatsAppBusinessAccount(d.wabaId, d.accessToken, f);
   } catch (error) {
     throw new UserFacingError(error instanceof ChannelError ? `WhatsApp rejected these details: ${error.message}` : "Couldn't reach WhatsApp. Try again in a minute.");
   }
   await saveChannel(tx, scope, "whatsapp", {
     address: display,
     displayName: null,
-    settings: { phoneNumberId: d.phoneNumberId },
+    settings: d.wabaId ? { phoneNumberId: d.phoneNumberId, wabaId: d.wabaId } : { phoneNumberId: d.phoneNumberId },
     encryptedSecret: encryptSecret(JSON.stringify({ accessToken: d.accessToken, appSecret: d.appSecret })),
     verifyToken: randomBytes(18).toString("base64url"),
   });
 }
+
+/** Adds (or changes) the WhatsApp Business Account ID on the API connection, after checking it with Meta. */
+export async function setWhatsAppBusinessAccount(userTx: UserTx, serviceCheck: (wabaId: string) => Promise<string>, subAccountId: string, wabaId: string) {
+  const id = wabaId.trim();
+  const name = await serviceCheck(id);
+  const rows = await userTx
+    .update(messagingChannels)
+    .set({ settings: sql`${messagingChannels.settings} || jsonb_build_object('wabaId', ${id}::text)` })
+    .where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "whatsapp")))
+    .returning({ id: messagingChannels.id });
+  if (!rows.length) throw new UserFacingError("Only admins can change channels.");
+  return name;
+}
+export { checkWhatsAppBusinessAccount };
 
 export async function disconnectChannel(tx: UserTx, subAccountId: string, kind: ChannelKind) {
   await tx.delete(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, kind)));
@@ -191,7 +211,16 @@ export async function setConversationStatus(tx: UserTx, subAccountId: string, co
 export const messageInput = z.object({
   channel: z.enum(["email", "whatsapp", "whatsapp_qr", "note"]),
   subject: z.string().trim().max(200).optional(),
-  body: z.string().trim().min(1, "Write a message").max(10_000),
+  body: z.string().trim().max(10_000).default(""),
+  /** WhatsApp API only: send this approved template (works outside the 24-hour window). */
+  template: z
+    .object({
+      id: z.string().uuid(),
+      params: z.array(z.string().trim().max(500)).max(20).default([]),
+      header: z.string().trim().max(500).default(""),
+      urlButtons: z.array(z.object({ index: z.number().int().min(0).max(9), param: z.string().trim().max(500) })).max(2).default([]),
+    })
+    .optional(),
 });
 
 export type QueuedMessage = {
@@ -202,7 +231,7 @@ export type QueuedMessage = {
   subject: string | null;
   body: string;
   /** WhatsApp only: send this approved template instead of free text. */
-  template?: { name: string; language: string; params: string[] };
+  template?: { name: string; language: string; params: string[]; header?: string | null; urlButtons?: { index: number; param: string }[] };
   /** Email only: extra headers (e.g. List-Unsubscribe). */
   headers?: Record<string, string>;
 };
@@ -212,6 +241,17 @@ const WHATSAPP_WINDOW_MS = 24 * 3_600_000;
 /** Saves the message (as the user, under RLS) and checks plan limits. Notes are done here. */
 export async function queueMessage(tx: UserTx, scope: Scope, conversationId: string, input: z.input<typeof messageInput>): Promise<QueuedMessage | null> {
   const d = messageInput.parse(input);
+  if (d.template && d.channel !== "whatsapp") throw new UserFacingError("Templates are for the WhatsApp API channel.");
+  if (!d.template && !d.body) throw new UserFacingError("Write a message");
+  let template: QueuedMessage["template"];
+  if (d.template) {
+    const [t] = await tx.select().from(whatsappTemplates).where(and(eq(whatsappTemplates.subAccountId, scope.subAccountId), eq(whatsappTemplates.id, d.template.id)));
+    if (!t || t.status !== "approved") throw new UserFacingError("Pick an approved template.");
+    const n = templateVariables(t.body).length;
+    if (d.template.params.slice(0, n).filter(Boolean).length < n) throw new UserFacingError("Fill in every variable of the template.");
+    template = { name: t.name, language: t.language, params: d.template.params.slice(0, n), header: templateVariables(t.headerText).length ? d.template.header || null : null, urlButtons: d.template.urlButtons };
+    d.body = [t.headerText ? fillTemplate(t.headerText, [d.template.header]) : null, fillTemplate(t.body, template.params), t.footer].filter(Boolean).join("\n\n");
+  }
   const conv = await getConversation(tx, scope.subAccountId, conversationId);
   if (!conv) throw new UserFacingError("Conversation not found.");
   const insert = (status: "queued" | "sent", subject: string | null) =>
@@ -234,8 +274,8 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   } else {
     if (!conv.phone || conv.phone.replace(/\D/g, "").length < 8) throw new UserFacingError("This contact has no phone number with a country code.");
     // The official API only allows free text within 24 hours of their last message; a linked (QR) WhatsApp has no such window.
-    if (d.channel === "whatsapp" && (!conv.lastInboundWhatsappAt || Date.now() - conv.lastInboundWhatsappAt.getTime() > WHATSAPP_WINDOW_MS)) {
-      throw new UserFacingError("WhatsApp only allows free-form replies within 24 hours of the customer's last message. Template messages come with automations.");
+    if (d.channel === "whatsapp" && !template && (!conv.lastInboundWhatsappAt || Date.now() - conv.lastInboundWhatsappAt.getTime() > WHATSAPP_WINDOW_MS)) {
+      throw new UserFacingError("WhatsApp only allows free-form replies within 24 hours of the customer's last message. Send an approved template instead.");
     }
     to = conv.phone;
   }
@@ -243,7 +283,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   await assertWithinMeter(tx, scope.agencyId, meter);
   const [row] = await insert("queued", subject);
   await recordUsage(tx, { agencyId: scope.agencyId, subAccountId: scope.subAccountId, meter, metadata: { message_id: row!.id } });
-  return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body };
+  return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body, template };
 }
 
 type ChannelRow = { id: string; kind: ChannelKind; address: string; display_name: string | null; settings: Record<string, unknown>; encrypted_secret: string; verify_token: string | null; sub_account_id: string };
@@ -319,5 +359,6 @@ export async function handleWhatsAppWebhook(tx: UserTx, channelId: string, rawBo
   for (const s of parsed.statuses) {
     await tx.execute(sql`select app.update_message_status('whatsapp', ${s.id}, ${s.status}, ${s.error})`);
   }
+  await applyTemplateUpdates(tx, ch.sub_account_id, parsed.templates);
   return true;
 }

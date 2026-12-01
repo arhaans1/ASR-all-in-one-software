@@ -21,7 +21,8 @@
     "./project-updates": "./src/project-updates.ts",
     "./project-guides": "./src/project-guides.ts",
     "./webinar-interactions": "./src/webinar-interactions.ts",
-    "./webinar-live-state": "./src/webinar-live-state.ts"
+    "./webinar-live-state": "./src/webinar-live-state.ts",
+    "./whatsapp-template-schema": "./src/whatsapp-template-schema.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

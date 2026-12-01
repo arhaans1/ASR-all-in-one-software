@@ -1,0 +1,1 @@
+export const STATUS_TONE: Record<string, "neutral" | "brand" | "success" | "danger" | "warning"> = { draft: "neutral", pending: "brand", approved: "success", rejected: "danger", paused: "warning", disabled: "warning" };

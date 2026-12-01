@@ -23,7 +23,7 @@ export async function saveBroadcastAction(subAccountId: string, id: string, data
     await requireModule(subAccountId, "conversations");
     return asUser(async (tx) => {
       await saveBroadcast(tx, subAccountId, id, data);
-      return audienceSize(tx, subAccountId, data.audience);
+      return audienceSize(tx, subAccountId, data.audience, data.channel);
     });
   });
 }

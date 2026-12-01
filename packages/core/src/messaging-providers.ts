@@ -31,10 +31,13 @@ export async function sendWhatsAppTemplate(
   phoneNumberId: string,
   token: string,
   to: string,
-  template: { name: string; language: string; params: string[] },
+  template: { name: string; language: string; params: string[]; header?: string | null; urlButtons?: { index: number; param: string }[] },
   f: typeof fetch = fetch,
 ): Promise<string> {
-  const components = template.params.length ? [{ type: "body", parameters: template.params.map((text) => ({ type: "text", text: text || "-" })) }] : [];
+  const components: Record<string, unknown>[] = [];
+  if (template.header) components.push({ type: "header", parameters: [{ type: "text", text: template.header }] });
+  if (template.params.length) components.push({ type: "body", parameters: template.params.map((text) => ({ type: "text", text: text || "-" })) });
+  for (const b of template.urlButtons ?? []) components.push({ type: "button", sub_type: "url", index: String(b.index), parameters: [{ type: "text", text: b.param || "-" }] });
   const res = await f(`${GRAPH}/${encodeURIComponent(phoneNumberId)}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -62,16 +65,25 @@ export function verifyMetaSignature(appSecret: string, rawBody: string, header: 
 export type WhatsAppWebhook = {
   messages: { from: string; name: string | null; id: string; body: string }[];
   statuses: { id: string; status: "sent" | "delivered" | "read" | "failed"; error: string | null }[];
+  /** Meta's review results for message templates (webhook field message_template_status_update). */
+  templates: { metaId: string | null; name: string; language: string; event: string; reason: string | null }[];
 };
 
 const TYPE_LABEL: Record<string, string> = { image: "[Photo]", video: "[Video]", audio: "[Voice note]", document: "[Document]", sticker: "[Sticker]", location: "[Location]", contacts: "[Contact card]" };
 
 export function parseWhatsAppWebhook(rawBody: string): WhatsAppWebhook {
-  const out: WhatsAppWebhook = { messages: [], statuses: [] };
-  const body = JSON.parse(rawBody) as { entry?: { changes?: { value?: Record<string, unknown> }[] }[] };
+  const out: WhatsAppWebhook = { messages: [], statuses: [], templates: [] };
+  const body = JSON.parse(rawBody) as { entry?: { changes?: { field?: string; value?: Record<string, unknown> }[] }[] };
   for (const entry of body.entry ?? []) {
     for (const change of entry.changes ?? []) {
       const v = change.value ?? {};
+      if (change.field === "message_template_status_update") {
+        const t = v as { event?: string; message_template_id?: string | number; message_template_name?: string; message_template_language?: string; reason?: string | null };
+        if (t.event && t.message_template_name) {
+          out.templates.push({ metaId: t.message_template_id != null ? String(t.message_template_id) : null, name: t.message_template_name, language: t.message_template_language ?? "en", event: t.event, reason: t.reason && t.reason !== "NONE" ? t.reason : null });
+        }
+        continue;
+      }
       const names = new Map(((v.contacts as { wa_id: string; profile?: { name?: string } }[] | undefined) ?? []).map((c) => [c.wa_id, c.profile?.name ?? null]));
       for (const m of (v.messages as { from: string; id: string; type: string; text?: { body?: string }; button?: { text?: string }; interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } }; image?: { caption?: string } }[] | undefined) ?? []) {
         const text =
@@ -86,4 +98,48 @@ export function parseWhatsAppWebhook(rawBody: string): WhatsAppWebhook {
     }
   }
   return out;
+}
+
+// ── WhatsApp message templates (WhatsApp Business Account) ─────────────────────────────
+
+/** Checks a WhatsApp Business Account id with the token; returns its name. */
+export async function verifyWhatsAppBusinessAccount(wabaId: string, token: string, f: typeof fetch = fetch): Promise<string> {
+  const res = await f(`${GRAPH}/${encodeURIComponent(wabaId)}?fields=id,name`, { headers: { Authorization: `Bearer ${token}` } });
+  const json = (await res.json().catch(() => ({}))) as { id?: string; name?: string; error?: { message?: string } };
+  if (!res.ok || !json.id) throw new ChannelError(json.error?.message ?? `WhatsApp returned ${res.status}`);
+  return json.name ?? json.id;
+}
+
+export async function createMetaTemplate(wabaId: string, token: string, t: { name: string; language: string; category: string; components: unknown[] }, f: typeof fetch = fetch): Promise<{ id: string; status: string }> {
+  const res = await f(`${GRAPH}/${encodeURIComponent(wabaId)}/message_templates`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ name: t.name, language: t.language, category: t.category, components: t.components }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { id?: string; status?: string; error?: { message?: string; error_user_msg?: string } };
+  if (!res.ok || !json.id) throw new ChannelError(json.error?.error_user_msg ?? json.error?.message ?? `WhatsApp returned ${res.status}`);
+  return { id: json.id, status: json.status ?? "PENDING" };
+}
+
+export type MetaTemplate = { id: string; name: string; language: string; status: string; category: string; rejected_reason?: string; components?: { type: string; format?: string; text?: string; buttons?: { type: string; text: string; url?: string; phone_number?: string }[] }[] };
+
+/** All templates of the account (follows paging, up to 1,000). */
+export async function listMetaTemplates(wabaId: string, token: string, f: typeof fetch = fetch): Promise<MetaTemplate[]> {
+  const out: MetaTemplate[] = [];
+  let url: string | null = `${GRAPH}/${encodeURIComponent(wabaId)}/message_templates?fields=id,name,language,status,category,rejected_reason,components&limit=100`;
+  for (let page = 0; url && page < 10; page++) {
+    const res: Response = await f(url, { headers: { Authorization: `Bearer ${token}` } });
+    const json = (await res.json().catch(() => ({}))) as { data?: MetaTemplate[]; paging?: { next?: string }; error?: { message?: string } };
+    if (!res.ok || !Array.isArray(json.data)) throw new ChannelError(json.error?.message ?? `WhatsApp returned ${res.status}`);
+    out.push(...json.data);
+    url = json.paging?.next ?? null;
+  }
+  return out;
+}
+
+export async function deleteMetaTemplate(wabaId: string, token: string, name: string, metaId: string | null, f: typeof fetch = fetch) {
+  const q = new URLSearchParams({ name, ...(metaId ? { hsm_id: metaId } : {}) });
+  const res = await f(`${GRAPH}/${encodeURIComponent(wabaId)}/message_templates?${q}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+  const json = (await res.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string } };
+  if (!res.ok || !json.success) throw new ChannelError(json.error?.message ?? `WhatsApp returned ${res.status}`);
 }

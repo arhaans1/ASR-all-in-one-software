@@ -227,7 +227,15 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
           }
           const subject = step.type === "send_email" ? render(step.subject) : null;
           const tpl = step.type === "send_whatsapp_template" || (step.type === "send_whatsapp" && step.channel === "api" && step.template) ? step : null;
-          const template = tpl ? { name: tpl.template, language: tpl.language, params: tpl.params.map(render) } : undefined;
+          const template = tpl
+            ? {
+                name: tpl.template,
+                language: tpl.language,
+                params: tpl.params.map(render),
+                header: "header" in tpl && tpl.header ? render(tpl.header) : null,
+                urlButtons: "urlButtons" in tpl ? tpl.urlButtons.map((b) => ({ index: b.index, param: render(b.param) })) : [],
+              }
+            : undefined;
           const body = template ? `[Template ${template.name}] ${template.params.join(" · ")}` : render((step as { body: string }).body);
           const limit = planOf(e.plan)[channel === "email" ? "email" : "whatsapp"];
           const messageId = await run(async (tx) => {

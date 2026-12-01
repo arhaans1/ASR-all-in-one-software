@@ -1,4 +1,4 @@
-import { canManage, getWorkflow, listCalendars, listChannels, listCommunities, listWebinars, listCourses, listForms, listPipelineSummaries, listProducts, listStages, workflowProgress } from "@asr/core";
+import { canManage, getWorkflow, listCalendars, listChannels, listTemplates, templateChoice, listCommunities, listWebinars, listCourses, listForms, listPipelineSummaries, listProducts, listStages, workflowProgress } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -25,6 +25,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
       communities: await listCommunities(tx, subAccountId).catch(() => []),
       webinars: await listWebinars(tx, subAccountId).catch(() => []),
       channels: await listChannels(tx, subAccountId).catch(() => []),
+      templates: (await listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => [])).map(templateChoice),
       pipelines: await Promise.all(pipelines.map(async (p) => ({ id: p.id, name: p.name, stages: await listStages(tx, subAccountId, p.id) }))),
     };
   });
@@ -41,6 +42,8 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
         canEdit={canManage(ctx.level)}
         progress={{ ...data.progress, recent: data.progress.recent.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) }}
         options={{
+          subAccountId,
+          templates: data.templates,
           forms: data.forms.map((f) => ({ id: f.id, name: f.name })),
           calendars: data.calendars.map((c) => ({ id: c.id, name: c.name })),
           products: data.products.map((p) => ({ id: p.id, name: p.name })),

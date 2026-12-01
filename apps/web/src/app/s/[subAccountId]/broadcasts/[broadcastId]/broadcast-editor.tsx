@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Button, Card, CardBody, CardHeader, Input, Label, Textarea } from "@/components/ui";
+import type { TemplateChoice } from "@asr/core";
+import { Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
+import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
 import { Dialog } from "@/components/ui/overlay";
 import { deleteBroadcastAction, saveBroadcastAction, startBroadcastAction } from "../actions";
 
-type B = { id: string; name: string; subject: string; body: string; audience: { tags: string[]; excludeTags: string[] } };
+type B = { id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; audience: { tags: string[]; excludeTags: string[] } };
 
 function TagPicker({ label, value, onChange, all }: { label: string; value: string[]; onChange: (v: string[]) => void; all: string[] }) {
   const [draft, setDraft] = useState("");
@@ -49,7 +51,7 @@ function TagPicker({ label, value, onChange, all }: { label: string; value: stri
   );
 }
 
-export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize }: { subAccountId: string; broadcast: B; tags: string[]; initialSize: number }) {
+export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, templates, hasWhatsApp }: { subAccountId: string; broadcast: B; tags: string[]; initialSize: number; templates: TemplateChoice[]; hasWhatsApp: boolean }) {
   const router = useRouter();
   const [b, setB] = useState(broadcast);
   const [size, setSize] = useState(initialSize);
@@ -67,16 +69,29 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize }: 
     setB(next);
     setDirty(true);
     start(async () => {
-      const res = await saveBroadcastAction(subAccountId, b.id, next);
+      const res = await saveBroadcastAction(subAccountId, b.id, payload(next));
       if (res.ok) {
         setSize(res.data);
         setDirty(false);
       }
     });
   };
+  const setAudienceChannel = (channel: "email" | "whatsapp") => {
+    const next = { ...b, channel, template: channel === "whatsapp" ? (b.template ?? emptyTemplateValue) : b.template };
+    setB(next);
+    setDirty(true);
+    start(async () => {
+      const res = await saveBroadcastAction(subAccountId, b.id, { ...next, template: next.template?.name ? next.template : null });
+      if (res.ok) {
+        setSize(res.data);
+        setDirty(false);
+      }
+    });
+  };
+  const payload = (x: B) => ({ ...x, template: x.template?.name ? x.template : null });
   const save = () =>
     start(async () => {
-      const res = await saveBroadcastAction(subAccountId, b.id, b);
+      const res = await saveBroadcastAction(subAccountId, b.id, payload(b));
       if (!res.ok) return void toast.error(res.error);
       setSize(res.data);
       setDirty(false);
@@ -84,7 +99,7 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize }: 
     });
   const send = () =>
     start(async () => {
-      const res = await startBroadcastAction(subAccountId, b.id, b, when ? new Date(when).toISOString() : null);
+      const res = await startBroadcastAction(subAccountId, b.id, payload(b), when ? new Date(when).toISOString() : null);
       setConfirmSend(false);
       if (!res.ok) return void toast.error(res.error);
       toast.success(when ? `Scheduled for ${res.data} contacts.` : `Sending to ${res.data} contacts.`);
@@ -98,10 +113,28 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize }: 
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
           <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save draft" : "Saved"}</Button>
-          <Button size="sm" onClick={() => setConfirmSend(true)} disabled={pending || !b.subject.trim() || !b.body.trim()}><Send /> Send…</Button>
+          <Button size="sm" onClick={() => setConfirmSend(true)} disabled={pending || (b.channel === "email" ? !b.subject.trim() || !b.body.trim() : !b.template?.name)}><Send /> Send…</Button>
         </div>
       </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
+        <div className="space-y-4">
+        {hasWhatsApp || b.channel === "whatsapp" ? (
+          <div className="max-w-xs">
+            <Label htmlFor="bc-channel">Send as</Label>
+            <Select id="bc-channel" value={b.channel} onChange={(e) => setAudienceChannel(e.target.value as "email")}>
+              <option value="email">Email</option>
+              <option value="whatsapp">WhatsApp (approved template)</option>
+            </Select>
+          </div>
+        ) : null}
+        {b.channel === "whatsapp" ? (
+          <Card>
+            <CardHeader title="WhatsApp template" description="Through the official WhatsApp API, to contacts with a phone number. Meta bills each conversation to your account." />
+            <CardBody>
+              <TemplatePicker templates={templates} value={b.template ?? emptyTemplateValue} onChange={(v) => set({ template: v })} merge manageHref={`/s/${subAccountId}/conversations/templates`} idPrefix="bc" />
+            </CardBody>
+          </Card>
+        ) : (
         <Card>
           <CardHeader title="Email" description="Plain text. An unsubscribe link is added at the bottom automatically." />
           <CardBody className="space-y-4">
@@ -110,6 +143,8 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize }: 
             <p className="text-xs text-muted">Merge tags: {"{{contact.first_name | there}}"}, {"{{contact.name}}"}, {"{{location.name}}"}, {"{{custom_values.…}}"}</p>
           </CardBody>
         </Card>
+        )}
+        </div>
         <Card className="h-fit">
           <CardHeader title="Who gets it" />
           <CardBody className="space-y-4">
@@ -117,13 +152,17 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize }: 
             <TagPicker label="Except contacts tagged" value={b.audience.excludeTags} onChange={(v) => setAudience({ excludeTags: v })} all={tags} />
             <p className="rounded-lg bg-surface-muted px-3 py-2 text-sm text-ink">
               <span className="text-lg font-semibold">{size}</span> {size === 1 ? "contact" : "contacts"}
-              <span className="block text-xs text-muted">{b.audience.tags.length ? "" : "No tags chosen: everyone with an email. "}Contacts without an email or who unsubscribed are left out.</span>
+              <span className="block text-xs text-muted">
+                {b.channel === "whatsapp"
+                  ? `${b.audience.tags.length ? "" : "No tags chosen: everyone with a phone number. "}Contacts without a phone number are left out.`
+                  : `${b.audience.tags.length ? "" : "No tags chosen: everyone with an email. "}Contacts without an email or who unsubscribed are left out.`}
+              </span>
             </p>
           </CardBody>
         </Card>
       </div>
 
-      <Dialog open={confirmSend} onOpenChange={setConfirmSend} title={`Send to ${size} ${size === 1 ? "contact" : "contacts"}?`} description="Emails go out from your connected email account in batches every minute. You can cancel the rest while it's sending.">
+      <Dialog open={confirmSend} onOpenChange={setConfirmSend} title={`Send to ${size} ${size === 1 ? "contact" : "contacts"}?`} description={b.channel === "whatsapp" ? "Messages go out through your WhatsApp API number in batches every minute. You can cancel the rest while it's sending." : "Emails go out from your connected email account in batches every minute. You can cancel the rest while it's sending."}>
         <div className="space-y-4">
           <div>
             <Label htmlFor="when" hint="optional">Schedule for later</Label>
