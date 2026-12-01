@@ -1,12 +1,13 @@
-import { contacts, webinarRegistrations, webinars, type UserTx } from "@asr/db";
-import { and, desc, eq, sql } from "drizzle-orm";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { contacts, webinarPollVotes, webinarQuestions, webinarRegistrations, webinars, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { deliverMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
-import { isValidSession, type WebinarTiming } from "./webinar-schedule";
+import { interactionsInput, parseInteractions, parseRoomSettings, roomSettings, type Interaction, type PollMoment, type RoomSettings } from "./webinar-interactions";
+import { cleanSchedule, isValidSession, type WebinarSchedule, type WebinarTiming } from "./webinar-schedule";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 const denied = (e: unknown): never => {
@@ -51,6 +52,17 @@ export async function createWebinar(tx: UserTx, scope: Scope, title: string) {
   }
 }
 
+const scheduleInput = z
+  .object({
+    weekdays: z.array(z.number().int().min(0).max(6)).max(7).default([]),
+    specificDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/, "Use a date and time")).max(100).default([]),
+    blackoutDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date")).max(366).default([]),
+    justInTime: z.object({ enabled: z.boolean(), everyMinutes: z.number().int() }).default({ enabled: false, everyMinutes: 15 }),
+    instantWatch: z.boolean().default(false),
+    sessionsShown: z.number().int().min(1).max(20).default(6),
+  })
+  .default({ weekdays: [], specificDates: [], blackoutDates: [], justInTime: { enabled: false, everyMinutes: 15 }, instantWatch: false, sessionsShown: 6 });
+
 export const webinarInput = z
   .object({
     title: z.string().trim().min(1, "Name the webinar").max(200),
@@ -62,18 +74,30 @@ export const webinarInput = z
     timezone: z.string().min(1),
     startsAt: z.string().nullable(),
     dailyTimes: z.array(hhmm).max(12),
-    offerLabel: z.string().trim().max(60),
-    offerUrl: httpsUrl,
-    offerAtMinute: z.coerce.number().int().min(0).max(600),
+    schedule: scheduleInput,
+    room: roomSettings.default(roomSettings.parse({})),
+    interactions: interactionsInput.default([]),
+    /** "keep" the current password, "set" a new one, or "clear" it. */
+    passwordMode: z.enum(["keep", "set", "clear"]).default("keep"),
+    password: z.string().max(100).default(""),
     replayHours: z.coerce.number().int().min(0).max(720),
     tags: z.array(z.string().trim().min(1).max(50)).max(20),
   })
   .superRefine((v, ctx) => {
     if (v.kind === "live" && (!v.startsAt || Number.isNaN(Date.parse(v.startsAt)))) ctx.addIssue({ code: "custom", message: "Pick the date and time of the live session", path: ["startsAt"] });
-    if (v.kind === "evergreen" && v.dailyTimes.length === 0) ctx.addIssue({ code: "custom", message: "Add at least one daily session time", path: ["dailyTimes"] });
+    if (v.kind === "evergreen" && v.dailyTimes.length === 0 && v.schedule.specificDates.length === 0 && !v.schedule.instantWatch && !v.schedule.justInTime.enabled)
+      ctx.addIssue({ code: "custom", message: "Add at least one session time, date, \"just in time\" or \"watch now\"", path: ["dailyTimes"] });
     if (v.status === "published" && !v.videoUrl) ctx.addIssue({ code: "custom", message: "Add the video or stream link before publishing", path: ["videoUrl"] });
-    if (v.offerUrl && !v.offerLabel) ctx.addIssue({ code: "custom", message: "Add the offer button text", path: ["offerLabel"] });
+    if (v.passwordMode === "set" && v.password.trim().length < 4) ctx.addIssue({ code: "custom", message: "Use a password of at least 4 characters", path: ["password"] });
+    const ids = new Set<string>();
+    for (const i of v.interactions) {
+      if (ids.has(i.id)) ctx.addIssue({ code: "custom", message: "Two moments share an id", path: ["interactions"] });
+      ids.add(i.id);
+      if (i.at > v.durationMinutes * 60) ctx.addIssue({ code: "custom", message: `A ${i.type} is set after the end of the webinar`, path: ["interactions"] });
+    }
   });
+
+export const hashWebinarPassword = (password: string) => createHash("sha256").update(`webinar:${password.trim()}`).digest("hex");
 
 export async function updateWebinar(tx: UserTx, subAccountId: string, id: string, input: z.input<typeof webinarInput>) {
   const d = webinarInput.parse(input);
@@ -94,12 +118,24 @@ export async function updateWebinar(tx: UserTx, subAccountId: string, id: string
       timezone: d.timezone,
       startsAt: d.kind === "live" && d.startsAt ? new Date(d.startsAt) : null,
       dailyTimes: [...new Set(d.dailyTimes)].sort(),
-      offer: d.offerUrl ? { label: d.offerLabel, url: d.offerUrl, atMinute: d.offerAtMinute } : null,
+      schedule: cleanSchedule(d.schedule) as Record<string, unknown>,
+      room: d.room as Record<string, unknown>,
+      interactions: parseInteractions(d.interactions) as unknown as Record<string, unknown>[],
+      // The old single offer is now one of the timed moments.
+      offer: null,
+      ...(d.passwordMode === "set" ? { passwordHash: hashWebinarPassword(d.password) } : d.passwordMode === "clear" ? { passwordHash: null } : {}),
       replayHours: d.replayHours,
       tags: d.tags,
     })
     .where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, id)))
     .catch(denied);
+}
+
+/** The moments of a webinar, including an offer saved the old way (one offer at a minute). */
+export function webinarMoments(w: { interactions: unknown; offer: { label: string; url: string; atMinute: number } | null }): Interaction[] {
+  const list = parseInteractions(w.interactions);
+  if (w.offer?.url && !list.some((i) => i.type === "offer")) list.push({ id: "legacy-offer", type: "offer", at: w.offer.atMinute * 60, title: "Ready for the next step?", buttonLabel: w.offer.label, url: w.offer.url });
+  return list.sort((a, b) => a.at - b.at);
 }
 
 export async function deleteWebinar(tx: UserTx, subAccountId: string, id: string) {
@@ -127,7 +163,7 @@ export async function listRegistrations(tx: UserTx, webinarId: string) {
 
 // ── Public (withService on the server) ──────────────────────────────────────────────────
 
-export type PublicWebinar = WebinarTiming & { id: string; sub_account_id: string; title: string; description: string | null; status: string; business_name: string; branding: { primaryColor?: string } | null };
+export type PublicWebinar = WebinarTiming & { id: string; sub_account_id: string; title: string; description: string | null; status: string; business_name: string; branding: { primaryColor?: string } | null; hasPassword: boolean; host: string | null };
 
 const one = async <T>(tx: UserTx, q: ReturnType<typeof sql>) => (await tx.execute<{ r: T }>(sql`select ${q} as r`))[0]?.r ?? null;
 
@@ -146,6 +182,10 @@ export async function getPublicWebinar(tx: UserTx, id: string): Promise<PublicWe
     timezone: r.timezone as string,
     startsAt: r.starts_at as string | null,
     dailyTimes: (r.daily_times as string[]) ?? [],
+    schedule: cleanSchedule(r.schedule) as WebinarSchedule,
+    replayHours: (r.replay_hours as number) ?? 24,
+    hasPassword: Boolean(r.has_password),
+    host: typeof r.host === "string" && r.host ? r.host : null,
     business_name: r.business_name as string,
     branding: r.branding as PublicWebinar["branding"],
   };
@@ -169,6 +209,8 @@ export const registrationInput = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")),
   phone: z.string().trim().max(40),
   sessionAt: z.iso.datetime({ offset: true }),
+  password: z.string().max(100).default(""),
+  timezone: z.string().max(60).default(""),
 });
 
 /** Registers a visitor; returns the signed room link token. */
@@ -179,46 +221,206 @@ export async function registerForWebinar(tx: UserTx, webinarId: string, input: z
   const at = new Date(d.sessionAt);
   if (!isValidSession(w, at)) throw new UserFacingError("That session isn't available any more. Please pick another.");
   const [first, ...rest] = d.name.split(/\s+/);
-  const id = await one<string>(tx, sql`app.register_webinar(${webinarId}, ${JSON.stringify({ first_name: first, last_name: rest.join(" "), email: d.email, phone: d.phone })}::jsonb, ${at.toISOString()}::timestamptz, ${origin})`);
-  return roomToken(id!);
+  if (w.hasPassword && !d.password.trim()) throw new UserFacingError("Enter the webinar password.");
+  const tz = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(d.timezone) ? d.timezone : "";
+  try {
+    const id = await one<string>(
+      tx,
+      sql`app.register_webinar(${webinarId}, ${JSON.stringify({ first_name: first, last_name: rest.join(" "), email: d.email, phone: d.phone, timezone: tz })}::jsonb, ${at.toISOString()}::timestamptz, ${origin}, ${w.hasPassword ? hashWebinarPassword(d.password) : null})`,
+    );
+    return roomToken(id!);
+  } catch (error) {
+    if ((error as { cause?: { code?: string } }).cause?.code === "28P01") throw new UserFacingError("That password isn't right.");
+    throw error;
+  }
 }
 
-export type WebinarRoom = {
+type RawRoom = {
   registration_id: string;
   session_at: string;
   attended_at: string | null;
   first_name: string | null;
-  webinar: { id: string; title: string; description: string | null; kind: string; video_url: string | null; duration_minutes: number; timezone: string; offer: { label: string; url: string; atMinute: number } | null; replay_hours: number; business_name: string; branding: { primaryColor?: string } | null };
+  last_name: string | null;
+  max_offset_seconds: number;
+  votes: Record<string, number>;
+  webinar: {
+    id: string;
+    title: string;
+    description: string | null;
+    kind: string;
+    video_url: string | null;
+    duration_minutes: number;
+    timezone: string;
+    offer: { label: string; url: string; atMinute: number } | null;
+    replay_hours: number;
+    schedule: unknown;
+    room: unknown;
+    interactions: unknown;
+    starts_at: string | null;
+    daily_times: string[];
+    business_name: string;
+    branding: { primaryColor?: string; logoUrl?: string } | null;
+  };
 };
 
-export async function webinarRoom(tx: UserTx, token: string) {
+export type WebinarRoom = Omit<RawRoom, "webinar"> & {
+  webinar: Omit<RawRoom["webinar"], "schedule" | "room" | "interactions" | "offer"> & { schedule: WebinarSchedule; room: RoomSettings; interactions: Interaction[] };
+};
+
+/** The room for a signed link: the webinar's settings and moments, the attendee's name and poll answers. */
+export async function webinarRoom(tx: UserTx, token: string): Promise<WebinarRoom | null> {
   const id = verifyRoomToken(token);
-  return id ? one<WebinarRoom>(tx, sql`app.webinar_room(${id})`) : null;
+  const r = id ? await one<RawRoom>(tx, sql`app.webinar_room(${id})`) : null;
+  if (!r) return null;
+  const { schedule, room, interactions, offer, ...w } = r.webinar;
+  return { ...r, webinar: { ...w, schedule: cleanSchedule(schedule), room: parseRoomSettings(room), interactions: webinarMoments({ interactions, offer }) } };
 }
 
-export async function trackWebinar(tx: UserTx, token: string, event: "seen" | "offer") {
+export async function trackWebinar(tx: UserTx, token: string, event: "seen" | "offer" | "handout", offsetSeconds = 0) {
   const id = verifyRoomToken(token);
-  if (id) await tx.execute(sql`select app.webinar_track(${id}, ${event})`);
+  if (id) await tx.execute(sql`select app.webinar_track(${id}, ${event}, ${Math.max(0, Math.floor(offsetSeconds))}::int)`);
 }
 
-type Due = { registration_id: string; sub_account_id: string; contact_id: string; kind: "confirmation" | "1h" | "start"; email: string; first_name: string | null; title: string; session_at: string | Date; timezone: string; origin: string | null };
+/** An attendee answers a poll; returns the counts per option ({ "0": 12, "1": 5 }). */
+export async function voteInPoll(tx: UserTx, token: string, pollId: string, choice: number) {
+  const id = verifyRoomToken(token);
+  if (!id || !/^[\w-]{4,40}$/.test(pollId) || !Number.isInteger(choice)) return null;
+  return one<Record<string, number>>(tx, sql`app.webinar_vote(${id}, ${pollId}, ${choice}::int)`);
+}
+
+export async function askQuestion(tx: UserTx, token: string, body: string, atSecond: number) {
+  const id = verifyRoomToken(token);
+  const text = z.string().trim().min(1, "Type your question").max(1000).parse(body);
+  if (!id) throw new UserFacingError("This link isn't valid.");
+  const q = await one<string>(tx, sql`app.webinar_ask(${id}, ${text}, ${Math.max(0, Math.floor(atSecond))}::int)`);
+  if (!q) throw new UserFacingError("You're sending messages very quickly. Please wait a moment.");
+  return q;
+}
+
+export async function myQuestions(tx: UserTx, token: string) {
+  const id = verifyRoomToken(token);
+  if (!id) return [];
+  return (await one<{ id: string; body: string; answer: string | null; at_second: number; created_at: string }[]>(tx, sql`app.webinar_my_questions(${id})`)) ?? [];
+}
+
+// ── Team: questions and analytics ───────────────────────────────────────────────────────
+
+export async function listQuestions(tx: UserTx, webinarId: string) {
+  return tx
+    .select({
+      id: webinarQuestions.id,
+      body: webinarQuestions.body,
+      answer: webinarQuestions.answer,
+      atSecond: webinarQuestions.atSecond,
+      sessionAt: webinarQuestions.sessionAt,
+      hidden: webinarQuestions.hidden,
+      createdAt: webinarQuestions.createdAt,
+      name: sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), ''), ${contacts.email}, 'Attendee')`,
+      email: contacts.email,
+    })
+    .from(webinarQuestions)
+    .innerJoin(webinarRegistrations, eq(webinarRegistrations.id, webinarQuestions.registrationId))
+    .innerJoin(contacts, eq(contacts.id, webinarRegistrations.contactId))
+    .where(eq(webinarQuestions.webinarId, webinarId))
+    .orderBy(desc(webinarQuestions.createdAt))
+    .limit(500);
+}
+
+export async function answerQuestion(tx: UserTx, subAccountId: string, questionId: string, input: { answer?: string; hidden?: boolean }, userId: string) {
+  const answer = input.answer === undefined ? undefined : z.string().trim().max(2000).parse(input.answer);
+  const rows = await tx
+    .update(webinarQuestions)
+    .set({
+      ...(answer !== undefined ? { answer: answer || null, answeredAt: answer ? new Date() : null, answeredBy: answer ? userId : null } : {}),
+      ...(input.hidden !== undefined ? { hidden: input.hidden } : {}),
+    })
+    .where(and(eq(webinarQuestions.subAccountId, subAccountId), eq(webinarQuestions.id, questionId)))
+    .returning({ id: webinarQuestions.id })
+    .catch(denied);
+  if (rows.length === 0) throw new UserFacingError("Question not found.");
+}
+
+/** Registrations, show-up, watch time, drop-off by minute, offer and handout clicks, poll results. */
+export async function webinarAnalytics(tx: UserTx, subAccountId: string, webinarId: string) {
+  const w = await getWebinar(tx, subAccountId, webinarId);
+  if (!w) return null;
+  const regs = await tx
+    .select({ sessionAt: webinarRegistrations.sessionAt, registeredAt: webinarRegistrations.registeredAt, attendedAt: webinarRegistrations.attendedAt, offerClickedAt: webinarRegistrations.offerClickedAt, handoutClickedAt: webinarRegistrations.handoutClickedAt, replayAt: webinarRegistrations.replayAt, watchSeconds: webinarRegistrations.watchSeconds, maxOffsetSeconds: webinarRegistrations.maxOffsetSeconds })
+    .from(webinarRegistrations)
+    .where(eq(webinarRegistrations.webinarId, webinarId));
+  const votes = await tx.select({ pollId: webinarPollVotes.pollId, choice: webinarPollVotes.choice, n: sql<number>`count(*)::int` }).from(webinarPollVotes).where(eq(webinarPollVotes.webinarId, webinarId)).groupBy(webinarPollVotes.pollId, webinarPollVotes.choice).orderBy(asc(webinarPollVotes.pollId));
+  const questions = await tx.select({ n: sql<number>`count(*)::int`, open: sql<number>`count(*) filter (where answer is null and not hidden)::int` }).from(webinarQuestions).where(eq(webinarQuestions.webinarId, webinarId));
+  const now = Date.now();
+  const past = regs.filter((r) => r.sessionAt.getTime() < now);
+  const attended = regs.filter((r) => r.attendedAt);
+  const minutes = Math.max(1, w.durationMinutes);
+  const step = minutes > 120 ? 5 : minutes > 60 ? 2 : 1;
+  const dropOff: { minute: number; percent: number }[] = [];
+  for (let m = 0; m <= minutes; m += step) dropOff.push({ minute: m, percent: attended.length ? Math.round((attended.filter((r) => r.maxOffsetSeconds >= m * 60).length / attended.length) * 100) : 0 });
+  const byDay = new Map<string, number>();
+  for (const r of regs) {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: w.timezone }).format(r.registeredAt);
+    byDay.set(day, (byDay.get(day) ?? 0) + 1);
+  }
+  const polls = parseInteractions(w.interactions).filter((i): i is PollMoment => i.type === "poll");
+  return {
+    registrations: regs.length,
+    upcoming: regs.length - past.length,
+    pastRegistrations: past.length,
+    attended: attended.length,
+    showRate: past.length ? Math.round((attended.length / past.length) * 100) : null,
+    replayViewers: regs.filter((r) => r.replayAt).length,
+    avgWatchMinutes: attended.length ? Math.round(attended.reduce((s, r) => s + r.watchSeconds, 0) / attended.length / 60) : 0,
+    offerClicks: regs.filter((r) => r.offerClickedAt).length,
+    offerRate: attended.length ? Math.round((regs.filter((r) => r.offerClickedAt).length / attended.length) * 100) : null,
+    handoutClicks: regs.filter((r) => r.handoutClickedAt).length,
+    questions: questions[0]?.n ?? 0,
+    openQuestions: questions[0]?.open ?? 0,
+    dropOff,
+    byDay: [...byDay.entries()].sort().slice(-30).map(([day, n]) => ({ day, value: n })),
+    polls: polls.map((p) => ({ id: p.id, question: p.question, options: p.options.map((label, i) => ({ label, votes: votes.find((v) => v.pollId === p.id && v.choice === i)?.n ?? 0 })) })),
+  };
+}
+
+type Due = { registration_id: string; sub_account_id: string; contact_id: string; kind: "confirmation" | "24h" | "1h" | "15m" | "start" | "replay"; email: string; first_name: string | null; title: string; session_at: string | Date; timezone: string; origin: string | null; attended: boolean; viewer_timezone: string | null };
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
-/** Sends due confirmation / 1-hour / starting-now emails from the client's email account. */
+/** Email text for each reminder (confirmation, 24 h, 1 h, 15 min, starting now, replay). */
+export function reminderEmail(r: Pick<Due, "kind" | "first_name" | "title" | "session_at" | "timezone" | "attended" | "viewer_timezone">, link: string | null) {
+  const tz = r.viewer_timezone || r.timezone;
+  let when: string;
+  try {
+    when = new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeStyle: "short", timeZone: tz }).format(new Date(r.session_at));
+  } catch {
+    when = new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeStyle: "short", timeZone: r.timezone }).format(new Date(r.session_at));
+  }
+  const hi = `Hi ${r.first_name || "there"},`;
+  const join = link ? `\n\nYour link to join:\n${link}` : "";
+  switch (r.kind) {
+    case "confirmation":
+      return { subject: `You're registered: ${r.title}`, body: `${hi}\n\nYou're registered for "${r.title}" on ${when}.${join}\n\nSee you there!` };
+    case "24h":
+      return { subject: `Tomorrow: ${r.title}`, body: `${hi}\n\nA reminder that "${r.title}" is tomorrow, ${when}.${join}` };
+    case "1h":
+      return { subject: `Starting in 1 hour: ${r.title}`, body: `${hi}\n\n"${r.title}" starts in about an hour (${when}).${join}` };
+    case "15m":
+      return { subject: `Starting in 15 minutes: ${r.title}`, body: `${hi}\n\nWe start in 15 minutes. Grab a notebook and join a few minutes early.${join}` };
+    case "start":
+      return { subject: `We're live: ${r.title}`, body: `${hi}\n\nWe're starting now!${join}` };
+    case "replay":
+      return r.attended
+        ? { subject: `The replay: ${r.title}`, body: `${hi}\n\nThank you for joining "${r.title}". The replay is up for a limited time if you'd like to watch any part again.${link ? `\n\n${link}` : ""}` }
+        : { subject: `Sorry we missed you: ${r.title}`, body: `${hi}\n\nWe missed you at "${r.title}". The good news: the replay is up for a limited time.${link ? `\n\nWatch it here:\n${link}` : ""}` };
+  }
+}
+
+/** Sends due reminder emails from the client's email account. */
 export async function runWebinarReminders(run: Runner, deps: { transport?: TransportFactory } = {}) {
   const due = await run((tx) => tx.execute<Due>(sql`select * from app.webinar_due_reminders(100)`));
   let sent = 0;
   for (const r of due) {
-    const when = new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeStyle: "short", timeZone: r.timezone }).format(new Date(r.session_at));
     const link = r.origin ? `${r.origin}/w/room/${roomToken(r.registration_id)}` : null;
-    const hi = `Hi ${r.first_name || "there"},`;
-    const subject = r.kind === "confirmation" ? `You're registered: ${r.title}` : r.kind === "1h" ? `Starting in 1 hour: ${r.title}` : `We're live: ${r.title}`;
-    const body =
-      r.kind === "confirmation"
-        ? `${hi}\n\nYou're registered for "${r.title}" on ${when} (${r.timezone}).${link ? `\n\nYour link to join:\n${link}` : ""}\n\nSee you there!`
-        : r.kind === "1h"
-          ? `${hi}\n\n"${r.title}" starts in about an hour (${when}).${link ? `\n\nJoin here:\n${link}` : ""}`
-          : `${hi}\n\nWe're starting now!${link ? `\n\nJoin here:\n${link}` : ""}`;
+    const { subject, body } = reminderEmail(r, link);
     await run(async (tx) => {
       await tx.execute(sql`select app.webinar_mark_reminder(${r.registration_id}, ${r.kind})`);
       const [m] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${r.sub_account_id}, ${r.contact_id}, ${subject}, ${body}) as id`);

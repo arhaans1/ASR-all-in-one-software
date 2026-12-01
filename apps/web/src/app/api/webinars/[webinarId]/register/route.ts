@@ -25,7 +25,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ web
   try {
     const origin = await requestOrigin();
     const token = await withService(getDatabase(), (tx) =>
-      registerForWebinar(tx, webinarId, { name: String(body.name ?? ""), email: String(body.email ?? ""), phone: String(body.phone ?? ""), sessionAt: String(body.sessionAt ?? "") }, origin),
+      registerForWebinar(tx, webinarId, { name: String(body.name ?? ""), email: String(body.email ?? ""), phone: String(body.phone ?? ""), sessionAt: String(body.sessionAt ?? ""), password: String(body.password ?? ""), timezone: String(body.timezone ?? "") }, origin),
     );
     return Response.json({ ok: true, room: `/w/room/${token}` });
   } catch (error) {

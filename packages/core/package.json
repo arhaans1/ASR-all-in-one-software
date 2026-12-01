@@ -19,7 +19,8 @@
     "./project-journey": "./src/project-journey.ts",
     "./project-templates": "./src/project-templates.ts",
     "./project-updates": "./src/project-updates.ts",
-    "./project-guides": "./src/project-guides.ts"
+    "./project-guides": "./src/project-guides.ts",
+    "./webinar-interactions": "./src/webinar-interactions.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

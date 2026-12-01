@@ -26,7 +26,7 @@ designs where usage (AI, sending) is billed to the client.
   the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`) and broadcasts
   (`claim_broadcast_batch`, `broadcast_queue_message`, `finish_broadcast_recipient`, `unsubscribe_contact`), and the
   student portal (`student_*`, `community_*`, `queue_system_email`, `workflow_grant_*`), webinars (`get_public_webinar`, `register_webinar`,
-  `webinar_room`, `webinar_track`, `webinar_due_reminders`, `webinar_mark_reminder`) after checking the signed student session.
+  `webinar_room`, `webinar_track`, `webinar_vote`, `webinar_ask`, `webinar_my_questions`, `webinar_due_reminders`, `webinar_mark_reminder`) after checking the signed student session.
 
 ## Conventions
 - pnpm workspaces; internal packages ship TypeScript source (no build step).
