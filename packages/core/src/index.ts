@@ -38,3 +38,7 @@ export * from "./community";
 export * from "./webinar-schedule";
 export * from "./webinars";
 export * from "./reports";
+export * from "./project-progress";
+export * from "./project-journey";
+export * from "./project-templates";
+export * from "./projects";

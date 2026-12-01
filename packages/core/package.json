@@ -14,7 +14,10 @@
     "./availability": "./src/availability.ts",
     "./workflow-schema": "./src/workflow-schema.ts",
     "./course-video": "./src/course-video.ts",
-    "./webinar-schedule": "./src/webinar-schedule.ts"
+    "./webinar-schedule": "./src/webinar-schedule.ts",
+    "./project-progress": "./src/project-progress.ts",
+    "./project-journey": "./src/project-journey.ts",
+    "./project-templates": "./src/project-templates.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

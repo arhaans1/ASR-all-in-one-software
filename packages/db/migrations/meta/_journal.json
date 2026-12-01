@@ -302,6 +302,20 @@
       "when": 1796079207738,
       "tag": "0042_webinars_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796091477016,
+      "tag": "0043_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796091478118,
+      "tag": "0044_projects_rls",
+      "breakpoints": true
     }
   ]
 }

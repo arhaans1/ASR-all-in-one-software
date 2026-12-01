@@ -16,6 +16,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
     {
       items: [
         { href: base, label: "Client accounts", icon: "clients", exact: true },
+        { href: `${base}/projects`, label: "Projects", icon: "projects" },
         { href: `${base}/team`, label: "Team", icon: "team" },
         { href: `${base}/reports`, label: "Reports", icon: "reporting" },
         { href: `${base}/activity`, label: "Activity", icon: "activity" },

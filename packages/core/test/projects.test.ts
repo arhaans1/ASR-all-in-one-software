@@ -1,0 +1,196 @@
+import { subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  addBusinessDays,
+  applyBoardOp,
+  applyProjectTemplate,
+  buildJourney,
+  createAgency,
+  createProject,
+  createSubAccount,
+  getProject,
+  listProjects,
+  PROJECT_TEMPLATES,
+  saveProjectNotes,
+  setClientTaskDone,
+  summarizeProject,
+  templateTaskCount,
+  type PhaseLike,
+  type ProjectTaskLike,
+} from "../src";
+
+// ── Pure logic ──────────────────────────────────────────────────────────────────────────
+
+/** Builds a board from the CAM template, with chosen tasks ticked at given times. */
+function camBoard(done: Record<string, string> = {}): PhaseLike[] {
+  return PROJECT_TEMPLATES.CAM.map((p, pi) => ({
+    id: `p${pi}`,
+    name: p.name,
+    position: pi,
+    dueAfter: p.dueAfter ?? null,
+    dueDays: p.dueDays ?? null,
+    tasks: p.tasks.map((t, ti): ProjectTaskLike => ({
+      id: `p${pi}t${ti}`,
+      name: t.name,
+      position: ti,
+      owner: t.owner,
+      isOnboarding: Boolean(t.isOnboarding),
+      isApproval: Boolean(t.isApproval),
+      taskKey: t.taskKey ?? null,
+      done: t.name in done || `p${pi}` in done,
+      completedAt: done[t.name] ?? done[`p${pi}`] ?? null,
+    })),
+  }));
+}
+
+describe("project progress", () => {
+  it("counts business days on the India calendar, skipping weekends", () => {
+    // Friday 5 Dec 2025, 4pm IST → +3 business days = Wednesday 10 Dec, noon IST.
+    expect(addBusinessDays("2025-12-05T10:30:00Z", 3)).toBe("2025-12-10T06:30:00.000Z");
+    // 11pm IST Friday is still Friday in India (UTC says Friday too, but 1am IST Saturday is Saturday).
+    expect(addBusinessDays("2025-12-05T19:30:00Z", 1)).toBe("2025-12-08T06:30:00.000Z"); // Sat 1am IST → Monday
+  });
+
+  it("moves through onboarding → in progress → pending approval → in progress, with due dates", () => {
+    const now = new Date("2025-12-15T06:00:00Z");
+    let s = summarizeProject(camBoard(), now);
+    expect(s.stage.key).toBe("onboarding");
+    expect(s.phases[1]).toMatchObject({ name: "Research & Strategy", dueDate: null, dueHint: "3 business days after onboarding is complete" });
+    expect(s.clientPending.map((t) => t.name)).toContain("Fill in the On-Boarding Worksheet");
+    expect(s.clientPending.map((t) => t.name)).not.toContain("Review and approve the course outline"); // nothing to approve yet
+
+    // Onboarding finished Friday 5 Dec → research due Wednesday 10 Dec, and now overdue.
+    s = summarizeProject(camBoard({ p0: "2025-12-05T10:30:00Z" }), now);
+    expect(s.stage.key).toBe("in_progress");
+    expect(s.onboardingCompletedAt).toBe("2025-12-05T10:30:00.000Z");
+    expect(s.phases[1]).toMatchObject({ dueDate: "2025-12-10T06:30:00.000Z", overdue: true, status: "active" });
+    // The outline goes for approval in the same window.
+    expect(s.phases[2]).toMatchObject({ dueKind: "submit", dueDate: "2025-12-10T06:30:00.000Z" });
+    expect(s.overdue).toBe(true);
+
+    // Research and the outline are done → waiting on the client's approval.
+    s = summarizeProject(camBoard({ p0: "2025-12-05T10:30:00Z", p1: "2025-12-09T10:00:00Z", "Create the course outline (modules, value bombs, and bonuses)": "2025-12-09T11:00:00Z" }), now);
+    expect(s.stage).toEqual({ key: "pending_approval", label: "Pending client approval" });
+    expect(s.phases[2]!.status).toBe("awaiting");
+    expect(s.clientPending.map((t) => t.name)).toContain("Review and approve the course outline");
+
+    // Approved Monday 15 Dec → everything else due 5 business days later (Monday 22 Dec).
+    s = summarizeProject(
+      camBoard({ p0: "2025-12-05T10:30:00Z", p1: "2025-12-09T10:00:00Z", "Create the course outline (modules, value bombs, and bonuses)": "2025-12-09T11:00:00Z", "Review and approve the course outline": "2025-12-15T05:00:00Z" }),
+      now,
+    );
+    expect(s.stage.key).toBe("in_progress");
+    expect(s.phases[3]).toMatchObject({ name: "Copy & Creatives", dueDate: "2025-12-22T06:30:00.000Z", overdue: false });
+    expect(s.nextDue).toMatchObject({ date: "2025-12-22T06:30:00.000Z" });
+  });
+
+  it("builds the road to launch with stages, the approval and launch", () => {
+    const now = new Date("2025-12-15T06:00:00Z");
+    const j = buildJourney(summarizeProject(camBoard({ p0: "2025-12-05T10:30:00Z" }), now), now)!;
+    expect(j.milestones.map((m) => m.tag)).toEqual(["Start", "Kick-off", "Stage 1", "Your approval", "Stage 2", "Stage 3", "Stage 4", "Launch"]);
+    expect(j.milestones[0]).toMatchObject({ status: "done", dateKind: "done" });
+    expect(j.current).toMatchObject({ title: "Welcome call", status: "current" });
+    expect(j.launch).toMatchObject({ title: "Ads go live", dateKind: "estimate" });
+    // A missed due date shows as it is (overdue); estimates never go backwards.
+    expect(j.milestones[2]).toMatchObject({ dateKind: "due", overdue: true });
+    const dates = j.milestones.filter((m) => m.dateKind === "estimate").map((m) => m.date!);
+    expect([...dates].sort()).toEqual(dates);
+  });
+});
+
+// ── Database ────────────────────────────────────────────────────────────────────────────
+
+let t: TestDb;
+let owner: string;
+let client: string;
+let agencyId: string;
+let subAccountId: string;
+let otherSub: string;
+const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
+
+beforeAll(async () => {
+  t = await createTestDb();
+  owner = await t.createUser("owner@example.com");
+  client = await t.createUser("client@example.com");
+  agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+  subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Quantseekho" }));
+  otherSub = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Lets Conceive" }));
+  await t.admin.insert(subAccountMembers).values({ subAccountId, agencyId, userId: client, role: "user", modules: ["onboarding"] });
+});
+
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+const links = { driveFolderUrl: "https://drive.google.com/drive/folders/abc", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "" };
+
+describe("projects", () => {
+  it("creates a project from a template and lists its progress for the account and the agency", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const id = await as(owner, (tx) => createProject(tx, scope, { name: "CAM launch", status: "onboarding", operatorId: owner, funnelType: "CAM", ...links }));
+    const p = (await as(owner, (tx) => getProject(tx, subAccountId, id)))!;
+    expect(p.phases.map((x) => x.name)).toEqual(PROJECT_TEMPLATES.CAM.map((x) => x.name));
+    expect(p.phases.flatMap((x) => x.tasks)).toHaveLength(templateTaskCount("CAM"));
+    expect(p).toMatchObject({ funnelType: "CAM", operatorName: "owner", notes: { notes: "", links: "" } });
+
+    await as(owner, (tx) => createProject(tx, { ...scope, subAccountId: otherSub }, { name: "Webinar", status: "in_progress", operatorId: null, funnelType: "Webinar", ...links }));
+    const all = await as(owner, (tx) => listProjects(tx, { agencyId }));
+    expect(all.map((r) => [r.subAccountName, r.progress.stage.key])).toEqual([
+      ["Lets Conceive", "onboarding"],
+      ["Quantseekho", "onboarding"],
+    ]);
+    expect(all[1]!.progress).toMatchObject({ percent: 0, clientPending: 9, currentPhase: "Client Onboarding" });
+
+    await expect(as(owner, (tx) => createProject(tx, scope, { name: "x", status: "onboarding", operatorId: null, funnelType: null, ...links, worksheetUrl: "javascript:alert(1)" }))).rejects.toThrow();
+  });
+
+  it("edits the board: add, rename, move, tick, re-apply a template", async () => {
+    const scope = { agencyId, subAccountId };
+    const [row] = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    const id = row!.id;
+    const phaseId = await as(owner, (tx) => applyBoardOp(tx, scope, id, { op: "addPhase", name: "Extras" }));
+    const a = await as(owner, (tx) => applyBoardOp(tx, scope, id, { op: "addTask", phaseId, name: "Thumbnail", owner: "team" }));
+    const b = await as(owner, (tx) => applyBoardOp(tx, scope, id, { op: "addTask", phaseId, name: "Approve thumbnail", owner: "client" }));
+    await as(owner, (tx) => applyBoardOp(tx, scope, id, { op: "moveTask", id: b, direction: -1 }));
+    await as(owner, (tx) => applyBoardOp(tx, scope, id, { op: "updateTask", id: b, name: "Approve the thumbnail", owner: "client", isOnboarding: false, isApproval: true }));
+    // Team tasks can't be approvals.
+    await as(owner, (tx) => applyBoardOp(tx, scope, id, { op: "updateTask", id: a, name: "Thumbnail", owner: "team", isOnboarding: true, isApproval: true }));
+    await as(owner, (tx) => applyBoardOp(tx, scope, id, { op: "updatePhase", id: phaseId, name: "Extras", dueAfter: "approval", dueDays: 2 }));
+    await as(owner, (tx) => applyBoardOp(tx, scope, id, { op: "setDone", id: a, done: true }));
+    let p = (await as(owner, (tx) => getProject(tx, subAccountId, id)))!;
+    const extras = p.phases.find((x) => x.id === phaseId)!;
+    expect(extras).toMatchObject({ dueAfter: "approval", dueDays: 2 });
+    expect(extras.tasks.map((x) => [x.name, x.isApproval, x.isOnboarding, x.done])).toEqual([
+      ["Approve the thumbnail", true, false, false],
+      ["Thumbnail", false, false, true],
+    ]);
+    // A due rule without days is dropped rather than half-saved.
+    await as(owner, (tx) => applyBoardOp(tx, scope, id, { op: "updatePhase", id: phaseId, name: "Extras", dueAfter: "approval", dueDays: null }));
+    p = (await as(owner, (tx) => getProject(tx, subAccountId, id)))!;
+    expect(p.phases.find((x) => x.id === phaseId)).toMatchObject({ dueAfter: null, dueDays: null });
+
+    await as(owner, (tx) => applyProjectTemplate(tx, scope, id, "VSL", true));
+    p = (await as(owner, (tx) => getProject(tx, subAccountId, id)))!;
+    expect(p.funnelType).toBe("VSL");
+    expect(p.phases.map((x) => x.name)).toEqual(PROJECT_TEMPLATES.VSL.map((x) => x.name));
+  });
+
+  it("lets the client tick their own tasks, but not the team's, and hides internal notes", async () => {
+    const [row] = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    await as(owner, (tx) => saveProjectNotes(tx, { agencyId, subAccountId }, row!.id, { notes: "Pays late", links: "https://example.com" }));
+    const view = (await as(client, (tx) => getProject(tx, subAccountId, row!.id)))!;
+    expect(view.notes).toBeNull();
+    const tasks = view.phases.flatMap((x) => x.tasks);
+    const mine = tasks.find((x) => x.owner === "client")!;
+    const team = tasks.find((x) => x.owner === "team")!;
+    await as(client, (tx) => setClientTaskDone(tx, mine.id, true));
+    await expect(as(client, (tx) => setClientTaskDone(tx, team.id, true))).rejects.toThrow("Our team ticks this one off.");
+    await expect(as(client, (tx) => applyBoardOp(tx, { agencyId, subAccountId }, row!.id, { op: "setDone", id: team.id, done: true }))).resolves.toBe(team.id); // no-op under RLS
+    const after = (await as(owner, (tx) => getProject(tx, subAccountId, row!.id)))!.phases.flatMap((x) => x.tasks);
+    expect(after.find((x) => x.id === mine.id)!.done).toBe(true);
+    expect(after.find((x) => x.id === team.id)!.done).toBe(false);
+    // The client only sees their own account's project.
+    expect(await as(client, (tx) => listProjects(tx, { agencyId }))).toHaveLength(1);
+  });
+});
