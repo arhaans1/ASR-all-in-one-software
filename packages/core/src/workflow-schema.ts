@@ -10,6 +10,8 @@ export const TRIGGER_TYPES = {
   tag_added: "Tag added",
   webinar_registered: "Registered for a webinar",
   webinar_attended: "Attended a webinar",
+  webinar_missed: "Missed a webinar (no-show)",
+  webinar_offer_clicked: "Clicked a webinar offer",
 } as const;
 export type TriggerType = keyof typeof TRIGGER_TYPES;
 
@@ -21,7 +23,13 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
   z.object({ type: z.literal("webinar_registered"), webinarId: z.string().nullable() }),
   z.object({ type: z.literal("webinar_attended"), webinarId: z.string().nullable() }),
+  z.object({ type: z.literal("webinar_missed"), webinarId: z.string().nullable() }),
+  z.object({ type: z.literal("webinar_offer_clicked"), webinarId: z.string().nullable() }),
 ]);
+
+/** Triggers that can be narrowed to one webinar. */
+export const WEBINAR_TRIGGERS = ["webinar_registered", "webinar_attended", "webinar_missed", "webinar_offer_clicked"] as const;
+export const isWebinarTrigger = (t: string): t is (typeof WEBINAR_TRIGGERS)[number] => (WEBINAR_TRIGGERS as readonly string[]).includes(t);
 export type WorkflowTrigger = z.infer<typeof triggerSchema>;
 
 export const EXIT_GOALS = {

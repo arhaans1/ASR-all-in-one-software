@@ -41,6 +41,8 @@ export const webinars = pgTable(
     passwordHash: text("password_hash"),
     /** Live webinars: what the host is showing right now (status, offer, poll, handouts, announcement) and a log for the replay. */
     liveState: jsonb("live_state").$type<Record<string, unknown>>().notNull().default({}),
+    /** Reminder emails: on/off and custom subject/text per kind (confirmation, 24h, 1h, 15m, start, replay_attended, replay_missed). */
+    reminders: jsonb("reminders").$type<Record<string, unknown>>().notNull().default({}),
     /** Live webinars made with "Connect YouTube": broadcast and stream ids, ingest address, encrypted stream key. */
     youtube: jsonb("youtube").$type<Record<string, unknown> | null>(),
     /** Unguessable name of the realtime channel attendees listen on for "something changed". */

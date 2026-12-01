@@ -1,6 +1,6 @@
 "use client";
 
-import { describeStep, EXIT_GOALS, newStep, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, type ExitGoal, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
+import { describeStep, EXIT_GOALS, isWebinarTrigger, newStep, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, type ExitGoal, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -65,7 +65,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     });
 
   const setTriggerType = (type: TriggerType) => {
-    setTrigger(type === "form_submitted" ? { type, formId: null } : type === "appointment_booked" ? { type, calendarId: null } : type === "order_paid" ? { type, productId: null } : type === "tag_added" ? { type, tag: "" } : type === "webinar_registered" || type === "webinar_attended" ? { type, webinarId: null } : { type });
+    setTrigger(type === "form_submitted" ? { type, formId: null } : type === "appointment_booked" ? { type, calendarId: null } : type === "order_paid" ? { type, productId: null } : type === "tag_added" ? { type, tag: "" } : isWebinarTrigger(type) ? { type, webinarId: null } : { type });
     touch();
   };
   const refSelect = (label: string, value: string | null, items: Opt[], set: (v: string | null) => void, any: string) => (
@@ -106,7 +106,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               {trigger.type === "form_submitted" ? refSelect("Form", trigger.formId, options.forms, (v) => setTrigger({ ...trigger, formId: v }), "Any form") : null}
               {trigger.type === "appointment_booked" ? refSelect("Calendar", trigger.calendarId, options.calendars, (v) => setTrigger({ ...trigger, calendarId: v }), "Any calendar") : null}
               {trigger.type === "order_paid" ? refSelect("Product", trigger.productId, options.products, (v) => setTrigger({ ...trigger, productId: v }), "Any product") : null}
-              {trigger.type === "webinar_registered" || trigger.type === "webinar_attended" ? refSelect("Webinar", trigger.webinarId, options.webinars, (v) => setTrigger({ ...trigger, webinarId: v }), "Any webinar") : null}
+              {"webinarId" in trigger ? refSelect("Webinar", trigger.webinarId, options.webinars, (v) => setTrigger({ ...trigger, webinarId: v } as typeof trigger), "Any webinar") : null}
               {trigger.type === "tag_added" ? (
                 <div>
                   <Label htmlFor="trig-tag">Tag</Label>

@@ -1,0 +1,1 @@
+ALTER TABLE "webinars" ADD COLUMN "reminders" jsonb DEFAULT '{}'::jsonb NOT NULL;
