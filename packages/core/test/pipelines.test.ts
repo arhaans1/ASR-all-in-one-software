@@ -142,3 +142,34 @@ describe("deals", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("deal cards", () => {
+  it("cards carry contact details, owner, note count and both dates; each person keeps their own card fields", async () => {
+    const { addNote, getPreferences, savePreferences, parseDealCard, DEFAULT_DEAL_CARD } = await import("../src");
+    const c = await as(owner, (tx) => createContact(tx, { ...scope(), userId: owner }, { firstName: "Rohan", phone: "+91 98000 11111", email: "rohan@example.com", companyName: "Rohan Dental", tags: ["vip"], source: "Website" }));
+    const [p] = await as(owner, (tx) => listPipelineSummaries(tx, subAccountId));
+    const [stage] = await as(owner, (tx) => listStages(tx, subAccountId, p!.id));
+    await as(owner, (tx) => createOpportunity(tx, { ...scope(), userId: owner }, { pipelineId: p!.id, stageId: stage!.id, contactId: c.id, title: "Implants", value: 90000 }));
+    await as(owner, (tx) => addNote(tx, { ...scope(), userId: owner }, c.id, { body: "Wants EMI" }));
+    await as(owner, (tx) => addNote(tx, { ...scope(), userId: owner }, c.id, { body: "Call after 6pm" }));
+    const deal = (await as(member, (tx) => getBoard(tx, subAccountId, p!.id))).flatMap((s) => s.opportunities).find((d) => d.title === "Implants")!;
+    expect(deal).toMatchObject({ contactName: "Rohan", contactPhone: "+91 98000 11111", companyName: "Rohan Dental", tags: ["vip"], source: "Website", ownerName: "owner", noteCount: 2 });
+    expect(deal.createdAt).toBeInstanceOf(Date);
+
+    // Without the Contacts module the note count is 0 (notes stay private to contact access).
+    const oppOnly = await t.createUser("opps@example.com");
+    await t.admin.insert(subAccountMembers).values({ subAccountId, agencyId, userId: oppOnly, role: "user", modules: ["opportunities"] });
+    const hidden = (await as(oppOnly, (tx) => getBoard(tx, subAccountId, p!.id))).flatMap((s) => s.opportunities).find((d) => d.title === "Implants")!;
+    expect(hidden.noteCount).toBe(0);
+
+    // Card fields are per person.
+    expect(parseDealCard((await as(member, (tx) => getPreferences(tx, member))).dealCard)).toEqual(DEFAULT_DEAL_CARD);
+    await as(member, (tx) => savePreferences(tx, member, { dealCard: ["value", "phone", "custom:budget", "bogus"] }));
+    await as(member, (tx) => savePreferences(tx, member, { theme: "dark" }));
+    const prefs = await as(member, (tx) => getPreferences(tx, member));
+    expect(prefs).toEqual({ dealCard: ["value", "phone", "custom:budget", "bogus"], theme: "dark" });
+    expect(parseDealCard(prefs.dealCard, ["budget"])).toEqual(["value", "phone", "custom:budget"]);
+    expect(await as(owner, (tx) => getPreferences(tx, owner))).toEqual({});
+    await expect(as(owner, (tx) => savePreferences(tx, owner, { evil: 1 } as never))).rejects.toThrow();
+  });
+});

@@ -13,14 +13,16 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import type { BoardDeal, BoardStage, CustomFieldDef, DealStatus } from "@asr/core";
-import { Plus, Trash2 } from "lucide-react";
+import { DEAL_CARD_FIELDS } from "@asr/core/deal-card";
+import { ArrowDown, ArrowUp, Building2, CalendarPlus, Clock, Mail, MessageSquare, Phone, Plus, SlidersHorizontal, StickyNote, Tag, Trash2, User } from "lucide-react";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CustomFieldsSection } from "@/components/custom-field-input";
 import { Avatar, Badge, Button, cn, Field, formatMoney, Label, Select, Textarea } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
-import { createOpportunityAction, deleteOpportunityAction, moveOpportunityAction, updateOpportunityAction } from "./actions";
+import { openConversationAction } from "../conversations/actions";
+import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
 
 export type ContactOption = { id: string; name: string };
 
@@ -33,15 +35,28 @@ function ago(d: Date) {
   if (days < 30) return `${days}d ago`;
   return new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
+const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
-function DealCardBody({ deal, dragging }: { deal: BoardDeal; dragging?: boolean }) {
+type CardCtx = { fields: string[]; dealFields: CustomFieldDef[] };
+
+function customText(v: unknown) {
+  if (v == null || v === "") return null;
+  if (Array.isArray(v)) return v.join(", ") || null;
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  return String(v);
+}
+
+function DealCardBody({ deal, dragging, card }: { deal: BoardDeal; dragging?: boolean; card: CardCtx }) {
+  const has = (k: string) => card.fields.includes(k);
+  const line = (icon: ReactNode, text: string | null, title: string) =>
+    text ? (
+      <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted" title={title}>
+        <span className="shrink-0 text-subtle [&_svg]:size-3.5">{icon}</span>
+        <span className="truncate">{text}</span>
+      </p>
+    ) : null;
   return (
-    <div
-      className={cn(
-        "rounded-lg border border-line bg-surface p-3 text-left shadow-xs transition",
-        dragging ? "rotate-1 shadow-lg ring-2 ring-brand/30" : "hover:border-line-strong hover:shadow-sm",
-      )}
-    >
+    <div className={cn("text-left", dragging && "rotate-1")}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm leading-snug font-medium text-ink">{deal.title}</p>
         {deal.status !== "open" ? (
@@ -50,45 +65,214 @@ function DealCardBody({ deal, dragging }: { deal: BoardDeal; dragging?: boolean 
           </Badge>
         ) : null}
       </div>
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Avatar name={deal.contactName} size="sm" />
-          <span className="truncate text-xs text-muted">{deal.contactName}</span>
+      {has("contact") || has("value") ? (
+        <div className="mt-3 flex items-center justify-between gap-2">
+          {has("contact") ? (
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Avatar name={deal.contactName} size="sm" />
+              <span className="truncate text-xs text-muted">{deal.contactName}</span>
+            </div>
+          ) : (
+            <span />
+          )}
+          {has("value") ? <span className="shrink-0 text-xs font-semibold text-ink tabular-nums">{formatMoney(deal.value, deal.currency)}</span> : null}
         </div>
-        <span className="shrink-0 text-xs font-semibold text-ink tabular-nums">{formatMoney(deal.value, deal.currency)}</span>
+      ) : null}
+      <div className="mt-2 space-y-1">
+        {card.fields.map((k) => {
+          switch (k) {
+            case "company":
+              return <div key={k}>{line(<Building2 />, deal.companyName, "Company")}</div>;
+            case "email":
+              return <div key={k}>{line(<Mail />, deal.contactEmail, "Email")}</div>;
+            case "phone":
+              return <div key={k}>{line(<Phone />, deal.contactPhone, "Phone")}</div>;
+            case "source":
+              return <div key={k}>{line(<Tag />, deal.source, "Source")}</div>;
+            case "owner":
+              return <div key={k}>{line(<User />, deal.ownerName, "Owner")}</div>;
+            case "created":
+              return <div key={k}>{line(<CalendarPlus />, `Created ${DATE.format(new Date(deal.createdAt))}`, "Created on")}</div>;
+            case "updated":
+              return <div key={k}>{line(<Clock />, `Updated ${ago(deal.updatedAt)}`, `Updated ${DATE.format(new Date(deal.updatedAt))}`)}</div>;
+            case "tags":
+              return deal.tags.length ? (
+                <div key={k} className="flex flex-wrap gap-1">
+                  {deal.tags.slice(0, 4).map((t) => (
+                    <span key={t} className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">{t}</span>
+                  ))}
+                </div>
+              ) : null;
+            default: {
+              if (!k.startsWith("custom:")) return null;
+              const def = card.dealFields.find((f) => f.key === k.slice(7));
+              const text = def ? customText(deal.customFields[def.key]) : null;
+              return text ? (
+                <p key={k} className="truncate text-xs text-muted" title={def!.label}>
+                  <span className="text-subtle">{def!.label}:</span> {text}
+                </p>
+              ) : null;
+            }
+          }
+        })}
       </div>
-      <p className="mt-2 text-[11px] text-subtle">Updated {ago(deal.updatedAt)}</p>
     </div>
   );
 }
 
-function DraggableDeal({ deal, onOpen }: { deal: BoardDeal; onOpen: () => void }) {
+type Access = { conversations: boolean; contacts: boolean };
+
+function DraggableDeal({ deal, onOpen, onNotes, card, access, subAccountId }: { deal: BoardDeal; onOpen: () => void; onNotes: () => void; card: CardCtx; access: Access; subAccountId: string }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: deal.id, data: { stageId: deal.stageId } });
   return (
-    <button
+    <div
       ref={setNodeRef}
-      type="button"
-      onClick={onOpen}
-      {...listeners}
-      {...attributes}
-      aria-label={`${deal.title}, ${formatMoney(deal.value, deal.currency)}. Open deal`}
-      className={cn("block w-full touch-manipulation cursor-grab active:cursor-grabbing", isDragging && "opacity-30")}
+      className={cn("rounded-lg border border-line bg-surface shadow-xs transition hover:border-line-strong hover:shadow-sm", isDragging && "opacity-30")}
     >
-      <DealCardBody deal={deal} />
-    </button>
+      <button
+        type="button"
+        onClick={onOpen}
+        {...listeners}
+        {...attributes}
+        aria-label={`${deal.title}, ${formatMoney(deal.value, deal.currency)}. Open deal`}
+        className="block w-full touch-manipulation cursor-grab p-3 pb-2 active:cursor-grabbing"
+      >
+        <DealCardBody deal={deal} card={card} />
+      </button>
+      {access.conversations || access.contacts ? (
+        <div className="flex items-center gap-1 border-t border-line px-2 py-1">
+          {access.conversations ? (
+            <form action={openConversationAction.bind(null, subAccountId, deal.contactId)}>
+              <button type="submit" title="Open conversation" aria-label={`Open conversation with ${deal.contactName}`} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-brand">
+                <MessageSquare className="size-3.5" />
+              </button>
+            </form>
+          ) : null}
+          {access.contacts ? (
+            <button type="button" onClick={onNotes} title="Notes" aria-label={`Notes for ${deal.contactName} (${deal.noteCount})`} className="inline-flex items-center gap-1 rounded-md p-1.5 text-xs text-muted hover:bg-surface-muted hover:text-brand">
+              <StickyNote className="size-3.5" />
+              {deal.noteCount ? <span className="tabular-nums">{deal.noteCount}</span> : null}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CardFieldsDialog({ open, onOpenChange, value, dealFields, onSave, pending }: { open: boolean; onOpenChange: (o: boolean) => void; value: string[]; dealFields: CustomFieldDef[]; onSave: (v: string[]) => void; pending: boolean }) {
+  const all = [...DEAL_CARD_FIELDS.map((f) => ({ key: f.key as string, label: f.label })), ...dealFields.map((f) => ({ key: `custom:${f.key}`, label: f.label }))];
+  const [chosen, setChosen] = useState<string[]>(value);
+  useEffect(() => setChosen(value), [value, open]);
+  const label = (k: string) => all.find((f) => f.key === k)?.label ?? k;
+  const move = (i: number, d: -1 | 1) => {
+    const next = [...chosen];
+    const [x] = next.splice(i, 1);
+    next.splice(i + d, 0, x!);
+    setChosen(next);
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="Card fields" description="Choose what shows on your deal cards, and in which order. Only you see this choice.">
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+          {all.map((f) => (
+            <label key={f.key} className="flex items-center gap-2 text-sm text-ink">
+              <input type="checkbox" checked={chosen.includes(f.key)} onChange={(e) => setChosen(e.target.checked ? [...chosen, f.key] : chosen.filter((k) => k !== f.key))} />
+              {f.label}
+            </label>
+          ))}
+        </div>
+        {chosen.length > 1 ? (
+          <div>
+            <p className="mb-1 text-xs text-muted">Order</p>
+            <ol className="space-y-1">
+              {chosen.map((k, i) => (
+                <li key={k} className="flex items-center justify-between rounded-md bg-surface-muted px-2 py-1 text-sm">
+                  {label(k)}
+                  <span className="flex gap-1">
+                    <button type="button" aria-label={`Move ${label(k)} up`} disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-0.5 text-muted hover:text-ink disabled:opacity-30"><ArrowUp className="size-3.5" /></button>
+                    <button type="button" aria-label={`Move ${label(k)} down`} disabled={i === chosen.length - 1} onClick={() => move(i, 1)} className="rounded p-0.5 text-muted hover:text-ink disabled:opacity-30"><ArrowDown className="size-3.5" /></button>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button disabled={pending} onClick={() => onSave(chosen)}>Save</Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+const NOTE_TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function NotesSheet({ subAccountId, deal, onClose, onAdded }: { subAccountId: string; deal: BoardDeal | null; onClose: () => void; onAdded: (contactId: string) => void }) {
+  const [notes, setNotes] = useState<DealNote[] | null>(null);
+  const [draft, setDraft] = useState("");
+  const [pending, start] = useTransition();
+  useEffect(() => {
+    if (!deal) return;
+    setNotes(null);
+    setDraft("");
+    void dealNotesAction(subAccountId, deal.contactId).then((r) => (r.ok ? setNotes(r.data) : (toast.error(r.error), setNotes([]))));
+  }, [deal, subAccountId]);
+  const add = () =>
+    start(async () => {
+      if (!deal || !draft.trim()) return;
+      const r = await addDealNoteAction(subAccountId, deal.contactId, draft);
+      if (!r.ok) return void toast.error(r.error);
+      setNotes([{ id: String(Date.now()), body: draft.trim(), createdAt: new Date().toISOString(), author: "You" }, ...(notes ?? [])]);
+      setDraft("");
+      onAdded(deal.contactId);
+    });
+  return (
+    <Sheet open={deal !== null} onOpenChange={(o) => !o && onClose()} title={deal ? `Notes · ${deal.contactName}` : "Notes"} description="Notes on the contact, shared with your team.">
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="deal-note">Add a note</Label>
+          <Textarea id="deal-note" rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Called, wants a quote by Friday…" onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && add()} />
+          <Button size="sm" disabled={pending || !draft.trim()} onClick={add}>Add note</Button>
+        </div>
+        {notes === null ? (
+          <p className="text-sm text-muted">Loading…</p>
+        ) : notes.length === 0 ? (
+          <p className="text-sm text-muted">No notes yet.</p>
+        ) : (
+          <ul className="space-y-3">
+            {notes.map((n) => (
+              <li key={n.id} className="rounded-lg bg-surface-muted p-3">
+                <p className="text-sm whitespace-pre-wrap text-ink">{n.body}</p>
+                <p className="mt-1 text-xs text-muted">{n.author} · {NOTE_TIME.format(new Date(n.createdAt))}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Sheet>
   );
 }
 
 function Column({
   stage,
   onOpen,
+  onNotes,
   onAdd,
   canAdd,
+  card,
+  access,
+  subAccountId,
 }: {
   stage: BoardStage;
   onOpen: (d: BoardDeal) => void;
+  onNotes: (d: BoardDeal) => void;
   onAdd: () => void;
   canAdd: boolean;
+  card: CardCtx;
+  access: Access;
+  subAccountId: string;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
   return (
@@ -112,7 +296,7 @@ function Column({
         className={cn("flex min-h-24 flex-1 flex-col gap-2 rounded-b-xl p-2 transition-colors", isOver && "bg-brand-soft")}
       >
         {stage.opportunities.map((d) => (
-          <DraggableDeal key={d.id} deal={d} onOpen={() => onOpen(d)} />
+          <DraggableDeal key={d.id} deal={d} onOpen={() => onOpen(d)} onNotes={() => onNotes(d)} card={card} access={access} subAccountId={subAccountId} />
         ))}
         {stage.opportunities.length === 0 ? (
           <p className={cn("rounded-lg border border-dashed border-line-strong px-3 py-6 text-center text-xs text-subtle", isOver && "border-brand text-brand")}>
@@ -195,12 +379,17 @@ export function Board({
   contacts,
   toolbar,
   dealFields = [],
+  cardFields,
+  access = { conversations: false, contacts: false },
 }: {
   subAccountId: string;
   pipelineId: string;
   stages: BoardStage[];
   contacts: ContactOption[];
   dealFields?: CustomFieldDef[];
+  /** The person's chosen card fields. */
+  cardFields: string[];
+  access?: Access;
   /** Left side of the row above the board (filters, hints). */
   toolbar?: ReactNode;
 }) {
@@ -208,8 +397,27 @@ export function Board({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selected, setSelected] = useState<BoardDeal | null>(null);
   const [addTo, setAddTo] = useState<string | null>(null);
+  const [notesFor, setNotesFor] = useState<BoardDeal | null>(null);
+  const [fields, setFields] = useState(cardFields);
+  const [editFields, setEditFields] = useState(false);
+  const [savingFields, startSaving] = useTransition();
   const [, startTransition] = useTransition();
   useEffect(() => setColumns(stages), [stages]);
+  useEffect(() => setFields(cardFields), [cardFields]);
+  const card: CardCtx = { fields, dealFields };
+  const saveFields = (next: string[]) =>
+    startSaving(async () => {
+      const before = fields;
+      setFields(next);
+      setEditFields(false);
+      const r = await saveCardFieldsAction(subAccountId, next);
+      if (!r.ok) {
+        setFields(before);
+        toast.error(r.error);
+      }
+    });
+  const noteAdded = (contactId: string) =>
+    setColumns((cols) => cols.map((c) => ({ ...c, opportunities: c.opportunities.map((d) => (d.contactId === contactId ? { ...d, noteCount: d.noteCount + 1 } : d)) })));
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -260,22 +468,27 @@ export function Board({
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">{toolbar}</div>
-        {canAdd && columns[0] ? (
-          <Button onClick={() => setAddTo(columns[0]!.id)}>
-            <Plus /> Add deal
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={() => setEditFields(true)}>
+            <SlidersHorizontal /> Card fields
           </Button>
-        ) : null}
+          {canAdd && columns[0] ? (
+            <Button onClick={() => setAddTo(columns[0]!.id)}>
+              <Plus /> Add deal
+            </Button>
+          ) : null}
+        </div>
       </div>
       <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
         <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
           {columns.map((stage) => (
-            <Column key={stage.id} stage={stage} onOpen={setSelected} onAdd={() => setAddTo(stage.id)} canAdd={canAdd} />
+            <Column key={stage.id} stage={stage} onOpen={setSelected} onNotes={setNotesFor} onAdd={() => setAddTo(stage.id)} canAdd={canAdd} card={card} access={access} subAccountId={subAccountId} />
           ))}
         </div>
         <DragOverlay dropAnimation={{ duration: 180, easing: "cubic-bezier(0.2, 0, 0, 1)" }}>
           {activeDeal ? (
-            <div className="w-68">
-              <DealCardBody deal={activeDeal} dragging />
+            <div className="w-68 rounded-lg border border-line bg-surface p-3 shadow-lg ring-2 ring-brand/30">
+              <DealCardBody deal={activeDeal} card={card} dragging />
             </div>
           ) : null}
         </DragOverlay>
@@ -308,6 +521,9 @@ export function Board({
           </div>
         ) : null}
       </Sheet>
+
+      <CardFieldsDialog open={editFields} onOpenChange={setEditFields} value={fields} dealFields={dealFields} onSave={saveFields} pending={savingFields} />
+      <NotesSheet subAccountId={subAccountId} deal={notesFor} onClose={() => setNotesFor(null)} onAdded={noteAdded} />
 
       <Dialog
         open={addTo !== null}

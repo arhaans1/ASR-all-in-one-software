@@ -51,3 +51,5 @@ export * from "./youtube";
 export * from "./whatsapp-qr";
 export * from "./whatsapp-templates";
 export * from "./whatsapp-template-schema";
+export * from "./preferences";
+export * from "./deal-card";
