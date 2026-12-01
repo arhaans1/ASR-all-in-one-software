@@ -176,7 +176,9 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
       let detail = describeStep(step);
       switch (step.type) {
         case "wait": {
-          const at = new Date((deps.now?.() ?? new Date()).getTime() + waitMs(step));
+          // The runner ticks once a minute, a few ms after :00. Being due 5 s early lets the wait end
+          // on the tick at its minute instead of one tick later.
+          const at = new Date((deps.now?.() ?? new Date()).getTime() + waitMs(step) - 5_000);
           await advance(i + 1, "active", at, null, "waiting", `${describeStep(step)} (until ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
           return "waiting";
         }
