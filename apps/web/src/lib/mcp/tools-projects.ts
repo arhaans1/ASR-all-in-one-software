@@ -1,0 +1,172 @@
+import "server-only";
+import {
+  applyBoardOp,
+  boardOp,
+  createProject,
+  createTeamNote,
+  createTeamTask,
+  getAgencyAccess,
+  getProject,
+  getTeamBoard,
+  getTeamChat,
+  handTeamTask,
+  listProjects,
+  listTeamChats,
+  listTeamNotes,
+  markTeamChatRead,
+  postTeamChat,
+  saveProjectNotes,
+  saveTeamNote,
+  updateTeamTask,
+  UserFacingError,
+} from "@asr/core";
+import { z } from "zod";
+import { subArg, type McpCtx, type ToolFn } from "./context";
+
+/** Client projects (VSL / Webinar / CAM boards) and the agency team's workspace (boards, team chat, quick notes). */
+export function projectTools(tool: ToolFn, ctx: McpCtx) {
+  const projectUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/projects/${id}`;
+  const agency = async (agencyId: string) => {
+    const a = await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agencyId));
+    if (!a) throw new UserFacingError("You're not a member of that agency.");
+    return a;
+  };
+
+  // ── Projects ──
+  tool(
+    "list_projects",
+    "Client projects with status, progress and next steps. Pass sub_account_id for one client, or agency_id for every client of an agency.",
+    { ...subArg, agency_id: z.uuid().optional() },
+    async ({ sub_account_id, agency_id }) => {
+      if (agency_id && !sub_account_id) {
+        await agency(agency_id);
+        return ctx.as((tx) => listProjects(tx, { agencyId: agency_id }));
+      }
+      const a = await ctx.account(sub_account_id);
+      return ctx.as((tx) => listProjects(tx, { subAccountId: a.scope.subAccountId }));
+    },
+    { readOnly: true },
+  );
+
+  tool("get_project", "A project's phases and tasks (team and client tasks, due dates, done), notes and links.", { ...subArg, project_id: z.uuid() }, async ({ sub_account_id, project_id }) => {
+    const a = await ctx.account(sub_account_id);
+    const p = await ctx.as((tx) => getProject(tx, a.scope.subAccountId, project_id));
+    if (!p) throw new UserFacingError("No project with that id.");
+    return { ...p, url: projectUrl(a.scope.subAccountId, project_id) };
+  }, { readOnly: true });
+
+  tool(
+    "create_project",
+    "Create a client project, optionally from the VSL, Webinar or CAM template (phases and tasks filled in).",
+    { ...subArg, name: z.string().min(1).max(200), template: z.enum(["VSL", "Webinar", "CAM"]).optional(), status: z.enum(["onboarding", "in_progress", "on_hold", "launched", "closed"]).default("onboarding") },
+    async ({ sub_account_id, name, template, status }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => createProject(tx, a.scope, { name, status, operatorId: null, driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "", funnelType: template ?? null }));
+      return { id, url: projectUrl(a.scope.subAccountId, id) };
+    },
+  );
+
+  tool(
+    "edit_project_board",
+    "Change a project's board: add, rename or delete phases and tasks, move them, or tick a task done. One change per call; use get_project for ids.",
+    { ...subArg, project_id: z.uuid(), change: boardOp },
+    async ({ sub_account_id, project_id, change }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => applyBoardOp(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, project_id, change));
+      return { ok: true, id, url: projectUrl(a.scope.subAccountId, project_id) };
+    },
+  );
+
+  tool("save_project_notes", "Replace a project's team notes and links (the team-only notes box on the project).", { ...subArg, project_id: z.uuid(), notes: z.string().max(20_000), links: z.string().max(5000).default("") }, async ({ sub_account_id, project_id, notes, links }) => {
+    const a = await ctx.account(sub_account_id);
+    await ctx.as((tx) => saveProjectNotes(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, project_id, { notes, links }));
+    return { ok: true };
+  });
+
+  if (ctx.fixedSubAccountId) return;
+
+  // ── Team boards ──
+  tool(
+    "get_team_board",
+    "A team member's task board (to do / doing / done) plus project tasks assigned to them. Your own by default; agency owners can pass user_id.",
+    { agency_id: z.uuid(), user_id: z.uuid().optional() },
+    async ({ agency_id, user_id }) => {
+      await agency(agency_id);
+      return ctx.as((tx) => getTeamBoard(tx, agency_id, user_id ?? ctx.userId));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "add_team_task",
+    "Add a task to your board, or to a colleague's board (for_user_id from list_agency_team).",
+    { agency_id: z.uuid(), title: z.string().min(1).max(300), notes: z.string().max(5000).default(""), due_on: z.iso.date().optional(), sub_account_id: z.uuid().optional().describe("Client it's about"), for_user_id: z.uuid().optional() },
+    async ({ agency_id, title, notes, due_on, sub_account_id, for_user_id }) => {
+      await agency(agency_id);
+      await ctx.as((tx) => createTeamTask(tx, { agencyId: agency_id, userId: ctx.userId }, for_user_id ?? ctx.userId, { title, notes, dueOn: due_on ?? "", subAccountId: sub_account_id ?? "" }));
+      return { ok: true };
+    },
+  );
+
+  tool(
+    "update_team_task",
+    "Change a task on a board you can edit: move it to doing/done, rename it, change notes or due date. Only the fields you pass change.",
+    { agency_id: z.uuid(), task_id: z.uuid(), status: z.enum(["todo", "doing", "done"]).optional(), title: z.string().min(1).max(300).optional(), notes: z.string().max(5000).optional(), due_on: z.union([z.iso.date(), z.literal("")]).optional(), board_user_id: z.uuid().optional().describe("Whose board it's on (default: yours)") },
+    async ({ agency_id, task_id, status, title, notes, due_on, board_user_id }) => {
+      await agency(agency_id);
+      return ctx.as(async (tx) => {
+        const board = await getTeamBoard(tx, agency_id, board_user_id ?? ctx.userId);
+        const t = board.tasks.find((x) => x.id === task_id);
+        if (!t) throw new UserFacingError("No task with that id on that board.");
+        await updateTeamTask(tx, agency_id, task_id, { title: title ?? t.title, notes: notes ?? t.notes, status: status ?? (t.status as "todo"), dueOn: due_on ?? t.dueOn ?? "", subAccountId: t.subAccountId ?? "" });
+        return { ok: true };
+      });
+    },
+  );
+
+  tool("hand_team_task", "Move a task from your board (or, as an agency owner, any board) to a colleague's board.", { agency_id: z.uuid(), task_id: z.uuid(), to_user_id: z.uuid() }, async ({ agency_id, task_id, to_user_id }) => {
+    await agency(agency_id);
+    await ctx.as((tx) => handTeamTask(tx, agency_id, task_id, to_user_id));
+    return { ok: true };
+  });
+
+  // ── Team chat and quick notes (team-only, per client account) ──
+  tool("list_team_chats", "Every client account of the agency with its latest team message and your unread count.", { agency_id: z.uuid() }, async ({ agency_id }) => {
+    await agency(agency_id);
+    return ctx.as((tx) => listTeamChats(tx, agency_id, ctx.userId));
+  }, { readOnly: true });
+
+  tool("get_team_chat", "The team's internal chat about a client account (marks it read for you).", { agency_id: z.uuid(), sub_account_id: z.uuid() }, async ({ agency_id, sub_account_id }) => {
+    await agency(agency_id);
+    return ctx.as(async (tx) => {
+      const messages = await getTeamChat(tx, sub_account_id);
+      await markTeamChatRead(tx, ctx.userId, sub_account_id);
+      return messages;
+    });
+  });
+
+  tool("post_team_chat", "Post in the team's internal chat about a client account (team-only; the client never sees it). Only when the user asks.", { agency_id: z.uuid(), sub_account_id: z.uuid(), message: z.string().min(1).max(5000) }, async ({ agency_id, sub_account_id, message }) => {
+    await agency(agency_id);
+    await ctx.as((tx) => postTeamChat(tx, { agencyId: agency_id, subAccountId: sub_account_id, userId: ctx.userId }, message));
+    return { ok: true };
+  });
+
+  tool("list_team_notes", "The team's quick notes about a client account (logins, preferences, links).", { agency_id: z.uuid(), sub_account_id: z.uuid() }, async ({ agency_id, sub_account_id }) => {
+    await agency(agency_id);
+    return ctx.as((tx) => listTeamNotes(tx, sub_account_id));
+  }, { readOnly: true });
+
+  tool(
+    "save_team_note",
+    "Create a quick note about a client account, or replace one by note_id.",
+    { agency_id: z.uuid(), sub_account_id: z.uuid(), note_id: z.uuid().optional(), title: z.string().max(200), content: z.string().max(50_000) },
+    async ({ agency_id, sub_account_id, note_id, title, content }) => {
+      await agency(agency_id);
+      return ctx.as(async (tx) => {
+        const id = note_id ?? (await createTeamNote(tx, { agencyId: agency_id, subAccountId: sub_account_id, userId: ctx.userId }));
+        await saveTeamNote(tx, ctx.userId, sub_account_id, id, { title, content });
+        return { id };
+      });
+    },
+  );
+}

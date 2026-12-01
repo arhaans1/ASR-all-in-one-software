@@ -5,6 +5,7 @@ import { crmTools } from "./tools-crm";
 import { engageTools } from "./tools-engage";
 import { moreTools } from "./tools-more";
 import { pageTools } from "./tools-pages";
+import { projectTools } from "./tools-projects";
 import { workspaceTools } from "./tools-workspace";
 
 export type { McpIdentity } from "./context";
@@ -36,5 +37,6 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   engageTools(tool, ctx);
   pageTools(tool, ctx);
   moreTools(tool, ctx);
+  projectTools(tool, ctx);
   return server;
 }

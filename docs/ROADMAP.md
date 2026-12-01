@@ -92,7 +92,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 - [ ] Import the old app's clients, tasks and settings (run by Arhaan)
 
 ### Next, in priority order (💰 money · 🧑 Arhaan's input · 🌐 needs crm.asrmediapro.com)
-1. MCP tools for projects
+1. ~~MCP tools for projects~~ (done)
 2. Importer for the old app's data (running it on live data: 🧑)
 3. Calendars: reminders (email/WhatsApp), visitor reschedule/cancel links, round-robin, two-way moves
 4. Automations: if/else branches, outbound webhook action, trigger links, date-based triggers
