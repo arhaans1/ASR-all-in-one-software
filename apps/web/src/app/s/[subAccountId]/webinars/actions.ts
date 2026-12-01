@@ -1,9 +1,9 @@
 "use server";
 
-import { createWebinar, deleteWebinar, updateWebinar } from "@asr/core";
+import { answerQuestion, createWebinar, deleteWebinar, updateWebinar } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { formText, runAction, type ActionState } from "@/lib/actions";
+import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
 const path = (sub: string, id?: string) => `/s/${sub}/webinars${id ? `/${id}` : ""}`;
@@ -18,32 +18,27 @@ export async function createWebinarAction(sub: string, _: ActionState, form: For
   redirect(path(sub, id));
 }
 
-export async function updateWebinarAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
-  return runAction(async () => {
+export type WebinarForm = Omit<Parameters<typeof updateWebinar>[3], "startsAt"> & { startsAtLocal: string };
+
+/** Saves the whole webinar (settings, schedule, room, moments) from the editor. */
+export async function saveWebinarAction(sub: string, id: string, input: WebinarForm): Promise<DataResult<null>> {
+  return runDataAction(async () => {
     await requireModule(sub, "webinars");
-    const kind = formText(form, "kind") === "live" ? "live" : "evergreen";
-    const startsLocal = formText(form, "startsAt");
-    const tz = formText(form, "timezone") || "Asia/Kolkata";
-    await asUser((tx) =>
-      updateWebinar(tx, sub, id, {
-        title: formText(form, "title"),
-        description: formText(form, "description"),
-        kind,
-        status: formText(form, "status") === "published" ? "published" : "draft",
-        videoUrl: formText(form, "videoUrl"),
-        durationMinutes: Number(formText(form, "durationMinutes") || 60),
-        timezone: tz,
-        startsAt: kind === "live" && startsLocal ? localToIso(startsLocal, tz) : null,
-        dailyTimes: formText(form, "dailyTimes").split(/[,\s]+/).filter(Boolean),
-        offerLabel: formText(form, "offerLabel"),
-        offerUrl: formText(form, "offerUrl"),
-        offerAtMinute: Number(formText(form, "offerAtMinute") || 0),
-        replayHours: Number(formText(form, "replayHours") || 24),
-        tags: formText(form, "tags").split(",").map((t) => t.trim()).filter(Boolean),
-      }),
-    );
+    const { startsAtLocal, ...rest } = input;
+    const tz = rest.timezone || "Asia/Kolkata";
+    await asUser((tx) => updateWebinar(tx, sub, id, { ...rest, timezone: tz, startsAt: rest.kind === "live" && startsAtLocal ? localToIso(startsAtLocal, tz) : null }));
     revalidatePath(path(sub, id));
-    return { message: "Webinar saved." };
+    return null;
+  });
+}
+
+export async function answerQuestionAction(sub: string, webinarId: string, questionId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(sub, "webinars");
+    const hide = formText(form, "hide");
+    await asUser((tx) => answerQuestion(tx, sub, questionId, hide ? { hidden: hide === "1" } : { answer: formText(form, "answer") }, ctx.userId));
+    revalidatePath(path(sub, webinarId));
+    return { message: hide ? "Updated." : "Answer sent. The attendee sees it in the room." };
   });
 }
 

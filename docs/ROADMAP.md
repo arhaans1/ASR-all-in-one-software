@@ -71,6 +71,12 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Mobile: installable web app (Add to Home Screen) for the team app and for each client's student portal (own icon, no ASR branding); phone layout fixes (no sideways scrolling, no zoom on form fields)
 - [ ] Optional, needs a decision: WhatsApp QR (unofficial; against WhatsApp's terms, numbers can be banned, needs an always-on paid server) and native iOS/Android apps (store fees)
 
+### Webinar parity (Arhaan's priority)
+- [x] Wrapped YouTube player (unlisted links; no YouTube logo, links or suggestions; no seeking in evergreen sessions) for webinars and course lessons
+- [x] Evergreen (EverWebinar): weekdays, one-off dates, blackout dates, just-in-time, watch now, late-join redirect, viewer time zones, password; scripted chat (CSV import), attendee count, timed offers (countdown, spots), polls, handouts, announcements; questions answered from the dashboard; replays; reminders (confirmation, 24 h, 1 h, 15 min, live, replay for attended/missed); analytics (show-up, watch time, drop-off, offers, polls); Zoom-style room
+- [ ] Live (WebinarJam): host console (push offers/polls/handouts, pin chat, Q&A, moderation, live count) on a YouTube Live stream; replica replay
+- [ ] WhatsApp via QR (unofficial) on a small always-on server (host and monthly price for Arhaan first)
+
 ### Very end
 Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 - [x] Projects: VSL / Webinar / CAM templates, phases with team and client tasks, due dates in business days from onboarding or the client's approval, "Pending client approval" stage, road to launch, team notes; agency-wide project list with "Managed by me"

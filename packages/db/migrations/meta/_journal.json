@@ -330,6 +330,20 @@
       "when": 1796092551285,
       "tag": "0046_project_update_reads_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796094242658,
+      "tag": "0047_webinar_parity",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796094243922,
+      "tag": "0048_webinar_parity_fns",
+      "breakpoints": true
     }
   ]
 }

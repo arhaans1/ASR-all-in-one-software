@@ -828,3 +828,21 @@ describe("project update reads", () => {
     expect(await pgError(as(ids.clientUser, (tx) => tx.insert(projectUpdateReads).values({ ...base, projectId: project!.id, userId: ids.clientUser })))).toBe("42501");
   });
 });
+
+describe("webinar polls and questions", () => {
+  it("only the server records votes and questions; the team reads them and may only answer or hide", async () => {
+    const { webinars, webinarRegistrations, webinarPollVotes, webinarQuestions } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [w] = await as(ids.clientAdmin, (tx) => tx.insert(webinars).values({ ...base, title: "Class" }).returning());
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Vee", email: "vee@example.com" }).returning());
+    const [r] = await t.admin.insert(webinarRegistrations).values({ ...base, webinarId: w!.id, contactId: c!.id, sessionAt: new Date() }).returning();
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(webinarPollVotes).values({ ...base, webinarId: w!.id, registrationId: r!.id, pollId: "p1", choice: 0 })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(webinarQuestions).values({ ...base, webinarId: w!.id, registrationId: r!.id, sessionAt: new Date(), body: "fake" })))).toBe("42501");
+    const [q] = await t.admin.insert(webinarQuestions).values({ ...base, webinarId: w!.id, registrationId: r!.id, sessionAt: new Date(), body: "Real question" }).returning();
+    await as(ids.clientAdmin, (tx) => tx.update(webinarQuestions).set({ answer: "Answer", hidden: true }).where(eq(webinarQuestions.id, q!.id)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(webinarQuestions).set({ body: "edited" }).where(eq(webinarQuestions.id, q!.id))))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(webinarQuestions))).toEqual([]); // no webinars module
+    expect(await as(ids.ownerB, (tx) => tx.select().from(webinarQuestions))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.webinar_vote(${r!.id}, 'p1', 0)`)))).toBe("42501");
+  });
+});

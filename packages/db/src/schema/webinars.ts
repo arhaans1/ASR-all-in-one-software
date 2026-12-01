@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -31,6 +31,14 @@ export const webinars = pgTable(
     offer: jsonb("offer").$type<{ label: string; url: string; atMinute: number } | null>(),
     replayHours: integer("replay_hours").notNull().default(24),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    /** Evergreen scheduling: weekdays, specific dates, blackout dates, just-in-time, instant watch, late join. */
+    schedule: jsonb("schedule").$type<Record<string, unknown>>().notNull().default({}),
+    /** Room settings: host name, simulated attendee count, chat mode, reactions. */
+    room: jsonb("room").$type<Record<string, unknown>>().notNull().default({}),
+    /** Timeline of timed moments: simulated chat lines, offers, polls, handouts, announcements. */
+    interactions: jsonb("interactions").$type<Record<string, unknown>[]>().notNull().default([]),
+    /** Optional registration password (sha256, hex). */
+    passwordHash: text("password_hash"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -60,11 +68,62 @@ export const webinarRegistrations = pgTable(
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     offerClickedAt: timestamp("offer_clicked_at", { withTimezone: true }),
     origin: text("origin"),
+    /** Seconds watched (counted in 30-second beats) and the furthest point reached, for drop-off charts. */
+    watchSeconds: integer("watch_seconds").notNull().default(0),
+    maxOffsetSeconds: integer("max_offset_seconds").notNull().default(0),
+    viewerTimezone: text("viewer_timezone"),
+    handoutClickedAt: timestamp("handout_clicked_at", { withTimezone: true }),
+    replayAt: timestamp("replay_at", { withTimezone: true }),
   },
   (t) => [
     foreignKey({ name: "webinar_registrations_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "webinar_registrations_webinar_fk", columns: [t.webinarId, t.subAccountId], foreignColumns: [webinars.id, webinars.subAccountId] }).onDelete("cascade"),
     unique("webinar_registrations_session_key").on(t.webinarId, t.contactId, t.sessionAt),
     index("webinar_registrations_session_idx").on(t.sessionAt),
+  ],
+);
+
+/** An attendee's answer to a poll in the room (one per poll). */
+export const webinarPollVotes = pgTable(
+  "webinar_poll_votes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    webinarId: uuid("webinar_id").notNull(),
+    registrationId: uuid("registration_id").notNull().references(() => webinarRegistrations.id, { onDelete: "cascade" }),
+    pollId: text("poll_id").notNull(),
+    choice: integer("choice").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "webinar_poll_votes_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "webinar_poll_votes_webinar_fk", columns: [t.webinarId, t.subAccountId], foreignColumns: [webinars.id, webinars.subAccountId] }).onDelete("cascade"),
+    unique("webinar_poll_votes_once").on(t.registrationId, t.pollId),
+    index("webinar_poll_votes_poll_idx").on(t.webinarId, t.pollId),
+  ],
+);
+
+/** A question an attendee asks in the room; the team answers from the dashboard. */
+export const webinarQuestions = pgTable(
+  "webinar_questions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    webinarId: uuid("webinar_id").notNull(),
+    registrationId: uuid("registration_id").notNull().references(() => webinarRegistrations.id, { onDelete: "cascade" }),
+    sessionAt: timestamp("session_at", { withTimezone: true }).notNull(),
+    atSecond: integer("at_second").notNull().default(0),
+    body: text("body").notNull(),
+    answer: text("answer"),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    answeredBy: uuid("answered_by").references(() => profiles.id, { onDelete: "set null" }),
+    hidden: boolean("hidden").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "webinar_questions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "webinar_questions_webinar_fk", columns: [t.webinarId, t.subAccountId], foreignColumns: [webinars.id, webinars.subAccountId] }).onDelete("cascade"),
+    index("webinar_questions_webinar_idx").on(t.webinarId, t.createdAt),
   ],
 );

@@ -5,10 +5,12 @@ import { cn } from "./ui/cn";
  * it), thin bars with 4px rounded tops anchored to a baseline, 2px gaps, recessive grid, and a
  * hover tooltip per bar (bigger hit area than the bar).
  */
-export function DailyBars({ points, format, label }: { points: { day: string; value: number }[]; format: (v: number) => string; label: string }) {
+export function DailyBars({ points, format, label, xLabel }: { points: { day: string; value: number }[]; format: (v: number) => string; label: string; xLabel?: (key: string) => string }) {
   const max = Math.max(1, ...points.map((p) => p.value));
   const total = points.reduce((s, p) => s + p.value, 0);
-  const dayFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+  const fmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+  const dayFmt = { format: (d: Date) => fmt.format(d) };
+  const name = (key: string) => (xLabel ? xLabel(key) : dayFmt.format(new Date(`${key}T00:00:00Z`)));
   const labelEvery = points.length > 31 ? 14 : points.length > 7 ? 7 : 1;
   return (
     <figure>
@@ -20,7 +22,7 @@ export function DailyBars({ points, format, label }: { points: { day: string; va
             <div key={p.day} className="group relative flex h-full flex-1 items-end justify-center">
               <div className={cn("w-full max-w-6 rounded-t-[4px] bg-brand transition-opacity group-hover:opacity-80", p.value === 0 && "bg-transparent")} style={{ height: `${(p.value / max) * 100}%`, minHeight: p.value ? 2 : 0 }} />
               <div className="pointer-events-none absolute bottom-full z-10 mb-1 hidden rounded-md bg-ink px-2 py-1 text-[11px] whitespace-nowrap text-surface shadow group-hover:block">
-                {dayFmt.format(new Date(`${p.day}T00:00:00Z`))}: <b>{format(p.value)}</b>
+                {name(p.day)}: <b>{format(p.value)}</b>
               </div>
             </div>
           ))}
@@ -28,7 +30,7 @@ export function DailyBars({ points, format, label }: { points: { day: string; va
       </div>
       <div className="mt-1 flex text-[11px] text-muted" aria-hidden>
         {points.map((p, i) => (
-          <span key={p.day} className="flex-1 text-center">{(points.length - 1 - i) % labelEvery === 0 ? dayFmt.format(new Date(`${p.day}T00:00:00Z`)) : ""}</span>
+          <span key={p.day} className="flex-1 text-center">{(points.length - 1 - i) % labelEvery === 0 ? name(p.day) : ""}</span>
         ))}
       </div>
       <details className="mt-2 text-xs text-muted">

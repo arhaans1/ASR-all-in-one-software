@@ -1,16 +1,28 @@
-import { canManage, getWebinar, listRegistrations } from "@asr/core";
-import { ArrowLeft } from "lucide-react";
+import { canManage, getWebinar, listQuestions, listRegistrations, parseRoomSettings, webinarAnalytics, webinarMoments } from "@asr/core";
+import { cleanSchedule } from "@asr/core/webinar-schedule";
+import { formatClock } from "@asr/core/webinar-interactions";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { CopyLink } from "@/components/copy-link";
-import { Card, CardBody, CardHeader, Field, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, EmptyState, PageHeader, Textarea, table } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
-import { deleteWebinarAction, updateWebinarAction } from "../actions";
+import { answerQuestionAction, deleteWebinarAction, saveWebinarAction } from "../actions";
+import { WebinarEditor, type EditorWebinar } from "./editor";
 
 export const metadata = { title: "Webinar" };
 const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+const TABS = [
+  { key: "setup", label: "Setup" },
+  { key: "moments", label: "Moments" },
+  { key: "questions", label: "Questions" },
+  { key: "analytics", label: "Analytics" },
+  { key: "registrants", label: "Registrants" },
+] as const;
 
 function localValue(d: Date | null, tz: string) {
   if (!d) return "";
@@ -18,72 +30,200 @@ function localValue(d: Date | null, tz: string) {
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }
 
-export default async function WebinarPage({ params }: { params: Promise<{ subAccountId: string; webinarId: string }> }) {
+export default async function WebinarPage({ params, searchParams }: { params: Promise<{ subAccountId: string; webinarId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { subAccountId, webinarId } = await params;
+  const wantedTab = (await searchParams).tab;
+  const tab = TABS.find((t) => t.key === wantedTab)?.key ?? "setup";
   const ctx = await requireModule(subAccountId, "webinars");
   if (!/^[0-9a-f-]{36}$/i.test(webinarId)) notFound();
-  const data = await asUser(async (tx) => {
-    const w = await getWebinar(tx, subAccountId, webinarId);
-    return w ? { w, regs: await listRegistrations(tx, webinarId) } : null;
-  });
-  if (!data) notFound();
-  const { w, regs } = data;
+  const w = await asUser((tx) => getWebinar(tx, subAccountId, webinarId));
+  if (!w) notFound();
   const manager = canManage(ctx.level);
   const url = `${await requestOrigin()}/w/${w.id}`;
+  const base = `/s/${subAccountId}/webinars/${w.id}`;
+  const [regs, questions, analytics] = await asUser((tx) =>
+    Promise.all([tab === "registrants" ? listRegistrations(tx, webinarId) : Promise.resolve([]), tab === "questions" ? listQuestions(tx, webinarId) : Promise.resolve([]), webinarAnalytics(tx, subAccountId, webinarId)]),
+  );
+  const a = analytics!;
+  const initial: EditorWebinar = {
+    title: w.title,
+    description: w.description ?? "",
+    kind: w.kind === "live" ? "live" : "evergreen",
+    status: w.status === "published" ? "published" : "draft",
+    videoUrl: w.videoUrl ?? "",
+    durationMinutes: w.durationMinutes,
+    timezone: w.timezone,
+    startsAtLocal: localValue(w.startsAt, w.timezone),
+    dailyTimes: w.dailyTimes,
+    schedule: cleanSchedule(w.schedule) as EditorWebinar["schedule"],
+    room: parseRoomSettings(w.room),
+    interactions: webinarMoments(w),
+    replayHours: w.replayHours,
+    tags: w.tags,
+    hasPassword: Boolean(w.passwordHash),
+  };
+
   return (
     <>
-      <Link href={`/s/${subAccountId}/webinars`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Webinars</Link>
-      <PageHeader title={w.title} description={`${regs.length} registered · ${regs.filter((r) => r.attendedAt).length} attended · ${regs.filter((r) => r.offerClickedAt).length} clicked the offer`} />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)]">
-        <Card>
-          <CardHeader title="Settings" />
-          <CardBody>
-            <ActionForm action={updateWebinarAction.bind(null, subAccountId, w.id)} className="grid gap-4 sm:grid-cols-2">
-              <Field label="Title" name="title" defaultValue={w.title} required className="sm:col-span-2" disabled={!manager} />
-              <div className="sm:col-span-2"><Label htmlFor="desc">Description (registration page)</Label><Textarea id="desc" name="description" rows={3} defaultValue={w.description ?? ""} disabled={!manager} /></div>
-              <div><Label htmlFor="kind">Type</Label><Select id="kind" name="kind" defaultValue={w.kind} disabled={!manager}><option value="evergreen">Evergreen (recording at set times)</option><option value="live">Live (one session)</option></Select></div>
-              <div><Label htmlFor="status">Registration</Label><Select id="status" name="status" defaultValue={w.status} disabled={!manager}><option value="draft">Closed (draft)</option><option value="published">Open</option></Select></div>
-              <Field label="Video or stream link" name="videoUrl" defaultValue={w.videoUrl ?? ""} hint="YouTube (Live), Vimeo, Bunny, Zoom link…" className="sm:col-span-2" disabled={!manager} />
-              <Field label="Daily session times (evergreen)" name="dailyTimes" defaultValue={w.dailyTimes.join(", ")} hint="e.g. 11:00, 19:00" disabled={!manager} />
-              <Field label="Live session (live)" name="startsAt" type="datetime-local" defaultValue={localValue(w.startsAt, w.timezone)} disabled={!manager} />
-              <Field label="Time zone" name="timezone" defaultValue={w.timezone} disabled={!manager} />
-              <Field label="Length (minutes)" name="durationMinutes" type="number" defaultValue={w.durationMinutes} disabled={!manager} />
-              <Field label="Offer button text" name="offerLabel" defaultValue={w.offer?.label ?? ""} placeholder="Join the program" disabled={!manager} />
-              <Field label="Show offer at minute" name="offerAtMinute" type="number" defaultValue={w.offer?.atMinute ?? 45} disabled={!manager} />
-              <Field label="Offer link" name="offerUrl" defaultValue={w.offer?.url ?? ""} hint="e.g. a checkout link from Payments" className="sm:col-span-2" disabled={!manager} />
-              <Field label="Replay available for (hours)" name="replayHours" type="number" defaultValue={w.replayHours} disabled={!manager} />
-              <Field label="Tag registrants" name="tags" defaultValue={w.tags.join(", ")} hint="comma-separated" disabled={!manager} />
-              {manager ? <div className="sm:col-span-2"><SubmitButton>Save</SubmitButton></div> : null}
-            </ActionForm>
-          </CardBody>
-        </Card>
+      <Link href={`/s/${subAccountId}/webinars`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+        <ArrowLeft className="size-4" /> Webinars
+      </Link>
+      <PageHeader
+        title={w.title}
+        description={`${w.kind === "live" ? "Live" : "Evergreen"} · ${a.registrations} registered · ${a.attended} attended${a.showRate !== null ? ` (${a.showRate}%)` : ""} · ${a.offerClicks} offer clicks`}
+        actions={
+          <>
+            {w.status === "published" ? <Badge tone="success">Registration open</Badge> : <Badge>Draft</Badge>}
+            <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-brand hover:underline">
+              Registration page <ExternalLink className="size-3.5" />
+            </a>
+          </>
+        }
+      />
+      <nav aria-label="Webinar sections" className="mb-6 flex gap-1 overflow-x-auto border-b border-line">
+        {TABS.map((t) => (
+          <Link key={t.key} href={`${base}?tab=${t.key}`} aria-current={tab === t.key ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", tab === t.key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
+            {t.label}
+            {t.key === "questions" && a.openQuestions ? <span className="ml-1.5 rounded-full bg-danger px-1.5 text-xs font-semibold text-white">{a.openQuestions}</span> : null}
+          </Link>
+        ))}
+      </nav>
+
+      {tab === "setup" || tab === "moments" ? (
+        manager ? (
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
+            <WebinarEditor initial={initial} tab={tab} onSave={saveWebinarAction.bind(null, subAccountId, w.id)} />
+            <div className="space-y-6">
+              <Card>
+                <CardHeader title="Registration page" description="Share it, use it in ads, or link a page's button to it." />
+                <CardBody className="space-y-2 text-sm">
+                  <CopyLink url={url} />
+                  <p className="text-xs text-muted">Registrants get emails from your connected email account: confirmation, 24 hours, 1 hour and 15 minutes before, "we're live", and a replay email (worded for attended or missed).</p>
+                </CardBody>
+              </Card>
+              <Card>
+                <CardHeader title="Delete webinar" />
+                <CardBody>
+                  <ActionForm action={deleteWebinarAction.bind(null, subAccountId, w.id)}>
+                    <SubmitButton variant="danger" size="sm">
+                      Delete
+                    </SubmitButton>
+                  </ActionForm>
+                </CardBody>
+              </Card>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-muted">Only admins can change webinar settings.</p>
+        )
+      ) : tab === "questions" ? (
+        questions.length === 0 ? (
+          <EmptyState title="No questions yet">Questions and chat messages attendees send from the room show up here. Your answer appears in their room.</EmptyState>
+        ) : (
+          <div className="space-y-3">
+            {questions.map((q) => (
+              <Card key={q.id} className={q.hidden ? "opacity-60" : undefined}>
+                <CardBody className="space-y-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <p className="text-sm">
+                      <span className="font-medium text-ink">{q.name}</span>
+                      <span className="text-muted">
+                        {" "}
+                        · {TIME.format(q.sessionAt)} session · at {formatClock(q.atSecond)}
+                      </span>
+                    </p>
+                    {q.answer ? <Badge tone="success">Answered</Badge> : q.hidden ? <Badge>Hidden</Badge> : <Badge tone="warning">Waiting</Badge>}
+                  </div>
+                  <p className="text-ink">{q.body}</p>
+                  <ActionForm action={answerQuestionAction.bind(null, subAccountId, w.id, q.id)} className="space-y-2">
+                    <Textarea name="answer" rows={2} defaultValue={q.answer ?? ""} placeholder="Type your answer…" aria-label="Answer" />
+                    <div className="flex gap-2">
+                      <SubmitButton size="sm">{q.answer ? "Update answer" : "Answer"}</SubmitButton>
+                    </div>
+                  </ActionForm>
+                  <ActionForm action={answerQuestionAction.bind(null, subAccountId, w.id, q.id)}>
+                    <input type="hidden" name="hide" value={q.hidden ? "0" : "1"} />
+                    <SubmitButton size="sm" variant="ghost">
+                      {q.hidden ? "Show" : "Hide"}
+                    </SubmitButton>
+                  </ActionForm>
+                </CardBody>
+              </Card>
+            ))}
+          </div>
+        )
+      ) : tab === "analytics" ? (
         <div className="space-y-6">
-          <Card>
-            <CardHeader title="Registration page" description="Share it, use it in ads, or link a page's button to it." />
-            <CardBody className="space-y-2 text-sm"><CopyLink url={url} /><p className="text-xs text-muted">Registrants get a confirmation, a reminder 1 hour before and a "we're live" email from your connected email account.</p></CardBody>
-          </Card>
-          {manager ? (
-            <Card><CardHeader title="Delete webinar" /><CardBody><ActionForm action={deleteWebinarAction.bind(null, subAccountId, w.id)}><SubmitButton variant="danger" size="sm">Delete</SubmitButton></ActionForm></CardBody></Card>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile label="Registrations" value={String(a.registrations)} hint={`${a.upcoming} upcoming`} />
+            <StatTile label="Show-up rate" value={a.showRate === null ? "—" : `${a.showRate}%`} hint={`${a.attended} of ${a.pastRegistrations} attended`} />
+            <StatTile label="Average watch time" value={`${a.avgWatchMinutes} min`} hint={`of ${w.durationMinutes} min`} />
+            <StatTile label="Offer clicks" value={String(a.offerClicks)} hint={a.offerRate === null ? undefined : `${a.offerRate}% of attendees`} />
+            <StatTile label="Replay viewers" value={String(a.replayViewers)} />
+            <StatTile label="Handout downloads" value={String(a.handoutClicks)} />
+            <StatTile label="Questions" value={String(a.questions)} hint={a.openQuestions ? `${a.openQuestions} waiting for an answer` : undefined} />
+          </div>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card>
+              <CardHeader title="Still watching, by minute" description="Share of attendees who reached each point." />
+              <CardBody>
+                {a.attended ? <DailyBars points={a.dropOff.map((d) => ({ day: String(d.minute), value: d.percent }))} format={(v) => `${v}%`} label="Still watching" xLabel={(m) => `${m} min`} /> : <p className="text-sm text-muted">Shows once people attend.</p>}
+              </CardBody>
+            </Card>
+            <Card>
+              <CardHeader title="Registrations per day" />
+              <CardBody>{a.byDay.length ? <DailyBars points={a.byDay} format={(v) => String(v)} label="Registrations" /> : <p className="text-sm text-muted">No registrations yet.</p>}</CardBody>
+            </Card>
+          </div>
+          {a.polls.length ? (
+            <div className="grid gap-6 lg:grid-cols-2">
+              {a.polls.map((p) => (
+                <Card key={p.id}>
+                  <CardHeader title={p.question} description={`${p.options.reduce((s, o) => s + o.votes, 0)} answers`} />
+                  <CardBody>
+                    <RankedBars rows={p.options.map((o) => ({ label: o.label, value: o.votes }))} format={(v) => String(v)} />
+                  </CardBody>
+                </Card>
+              ))}
+            </div>
           ) : null}
         </div>
-      </div>
-      <h2 className="mt-8 mb-3 text-base font-semibold text-ink">Registrations</h2>
-      <div className={table.wrap}>
-        <table className={table.table}>
-          <thead className={table.head}><tr><th className={table.th}>Name</th><th className={table.th}>Session</th><th className={table.th}>Attended</th><th className={table.th}>Offer</th></tr></thead>
-          <tbody>
-            {regs.length === 0 ? <tr><td className={`${table.td} text-muted`} colSpan={4}>No registrations yet.</td></tr> : null}
-            {regs.map((r) => (
-              <tr key={r.id} className={table.row}>
-                <td className={table.td}><Link href={`/s/${subAccountId}/contacts/${r.contactId}`} className="font-medium text-ink hover:underline">{r.name}</Link><p className="text-xs text-muted">{r.email}</p></td>
-                <td className={`${table.td} text-muted`}>{TIME.format(r.sessionAt)}</td>
-                <td className={table.td}>{r.attendedAt ? "Yes" : "—"}</td>
-                <td className={table.td}>{r.offerClickedAt ? "Clicked" : "—"}</td>
+      ) : (
+        <div className={table.wrap}>
+          <table className={table.table}>
+            <thead className={table.head}>
+              <tr>
+                <th className={table.th}>Name</th>
+                <th className={table.th}>Session</th>
+                <th className={table.th}>Attended</th>
+                <th className={table.th}>Offer</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {regs.length === 0 ? (
+                <tr>
+                  <td className={`${table.td} text-muted`} colSpan={4}>
+                    No registrations yet.
+                  </td>
+                </tr>
+              ) : null}
+              {regs.map((r) => (
+                <tr key={r.id} className={table.row}>
+                  <td className={table.td}>
+                    <Link href={`/s/${subAccountId}/contacts/${r.contactId}`} className="font-medium text-ink hover:underline">
+                      {r.name}
+                    </Link>
+                    <p className="text-xs text-muted">{r.email}</p>
+                  </td>
+                  <td className={`${table.td} text-muted`}>{TIME.format(r.sessionAt)}</td>
+                  <td className={table.td}>{r.attendedAt ? "Yes" : "—"}</td>
+                  <td className={table.td}>{r.offerClickedAt ? "Clicked" : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </>
   );
 }

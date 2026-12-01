@@ -80,6 +80,7 @@ export function WrappedPlayer({
   startLabel,
   onProgress,
   onEnded,
+  onStart,
   className,
 }: {
   url: string;
@@ -92,11 +93,13 @@ export function WrappedPlayer({
   /** Called about every 5 s while playing, with the current position (seconds). */
   onProgress?: (seconds: number) => void;
   onEnded?: () => void;
+  /** Called when the viewer presses play the first time (joins). */
+  onStart?: () => void;
   className?: string;
 }) {
   const id = youtubeId(url);
-  if (!id) return <FallbackPlayer url={url} mode={mode} liveOffset={liveOffset} title={title} className={className} />;
-  return <YouTubeWrapped id={id} mode={mode} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} onProgress={onProgress} onEnded={onEnded} className={className} />;
+  if (!id) return <FallbackPlayer url={url} mode={mode} liveOffset={liveOffset} title={title} onStart={onStart} className={className} />;
+  return <YouTubeWrapped id={id} mode={mode} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} onProgress={onProgress} onEnded={onEnded} onStart={onStart} className={className} />;
 }
 
 function YouTubeWrapped({
@@ -108,6 +111,7 @@ function YouTubeWrapped({
   startLabel,
   onProgress,
   onEnded,
+  onStart,
   className,
 }: {
   id: string;
@@ -118,6 +122,7 @@ function YouTubeWrapped({
   startLabel?: string;
   onProgress?: (s: number) => void;
   onEnded?: () => void;
+  onStart?: () => void;
   className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -225,7 +230,8 @@ function YouTubeWrapped({
     p.unMute();
     p.playVideo();
     setStarted(true);
-  }, [live, liveOffset]);
+    onStart?.();
+  }, [live, liveOffset, onStart]);
 
   const toggle = () => {
     const p = player.current;
@@ -389,9 +395,14 @@ async function toggleFull(el: HTMLElement | null) {
 }
 
 /** Non-YouTube links: the provider's own player (or a plain video file). */
-function FallbackPlayer({ url, mode, liveOffset, title, className }: { url: string; mode: PlayerMode; liveOffset?: () => number; title?: string; className?: string }) {
+function FallbackPlayer({ url, mode, liveOffset, title, onStart, className }: { url: string; mode: PlayerMode; liveOffset?: () => number; title?: string; onStart?: () => void; className?: string }) {
   const embed = videoEmbed(url);
   const video = useRef<HTMLVideoElement>(null);
+  // Other providers' players can't tell us when they start; count the viewer as joined on arrival.
+  useEffect(() => {
+    if (embed?.kind !== "video") onStart?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (mode !== "live" || !liveOffset || !video.current) return;
     const v = video.current;
@@ -407,7 +418,7 @@ function FallbackPlayer({ url, mode, liveOffset, title, className }: { url: stri
     };
   }, [mode, liveOffset]);
   if (!embed) return <div className={cn("flex aspect-video items-center justify-center bg-black text-sm text-white/60", className)}>Video not available</div>;
-  if (embed.kind === "video") return <video ref={video} src={embed.src} controls={mode !== "live"} controlsList="nodownload" playsInline className={cn("aspect-video w-full bg-black", className)} onContextMenu={(e) => e.preventDefault()} />;
+  if (embed.kind === "video") return <video ref={video} src={embed.src} onPlay={() => onStart?.()} controls={mode !== "live"} controlsList="nodownload" playsInline className={cn("aspect-video w-full bg-black", className)} onContextMenu={(e) => e.preventDefault()} />;
   if (embed.kind === "iframe") return <iframe src={embed.src} title={title ?? "Video"} className={cn("aspect-video w-full bg-black", className)} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />;
   return (
     <a href={embed.href} target="_blank" rel="noreferrer" className={cn("flex aspect-video items-center justify-center bg-black text-sm text-white underline", className)}>
