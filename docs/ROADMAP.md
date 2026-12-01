@@ -69,24 +69,48 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Webinars: live (client's YouTube Live / Zoom) or evergreen (recording replayed at daily times, in sync per session); registration page with session picker; confirmation, 1-hour and "we're live" emails from the client's email account; room with countdown, synced video, offer button at a set minute; attendance and offer clicks tracked; automation triggers "registered" / "attended"
 - [x] Reporting dashboards (client dashboard with 7/30/90-day ranges; agency side-by-side report)
 - [x] Mobile: installable web app (Add to Home Screen) for the team app and for each client's student portal (own icon, no ASR branding); phone layout fixes (no sideways scrolling, no zoom on form fields)
-- [ ] Optional, needs a decision: WhatsApp QR (unofficial; against WhatsApp's terms, numbers can be banned, needs an always-on paid server) and native iOS/Android apps (store fees)
+- [x] WhatsApp QR (unofficial, Baileys): always-on worker (apps/worker, Docker; free host Oracle Cloud Always Free), QR linking under Channels, send and receive in the inbox, "Send WhatsApp (QR)" automation step. Going live needs the server set up (Arhaan) and a `wa.` DNS record
+- [x] WhatsApp Cloud API templates: in-app editor, submitted to Meta, approval/rejection by webhook + Refresh; picker in inbox, automations and broadcasts (WhatsApp broadcasts)
+- [x] Deal cards: choose card fields per person, created/updated dates, conversation and notes icons; light/dark mode per person
+- [x] MCP connector with OAuth 2.1 (Claude, Grok, ChatGPT), 54 tools, scoped by role; OpenRouter one-click AI connect
+- [ ] Native iOS/Android apps (store fees): skipped
 
 ### Webinar parity (Arhaan's priority)
 - [x] Wrapped YouTube player (unlisted links; no YouTube logo, links or suggestions; no seeking in evergreen sessions) for webinars and course lessons
 - [x] Evergreen (EverWebinar): weekdays, one-off dates, blackout dates, just-in-time, watch now, late-join redirect, viewer time zones, password; scripted chat (CSV import), attendee count, timed offers (countdown, spots), polls, handouts, announcements; questions answered from the dashboard; replays; reminders (confirmation, 24 h, 1 h, 15 min, live, replay for attended/missed); analytics (show-up, watch time, drop-off, offers, polls); Zoom-style room
 - [x] Live (WebinarJam): host console (go live/end, push offers/polls/handouts, banner, pin/highlight/hide chat, Q&A with private answers, mute, live count) on a YouTube Live stream; realtime updates; replica replay and "make an evergreen copy"; Connect YouTube (creates the unlisted ultra-low-latency stream, RTMP + key, live/complete from the console)
 - [x] Webinar analytics and reminders: editable reminder emails (on/off, wording, merge fields), "missed a webinar" and "clicked a webinar offer" automation triggers, funnel, per-session numbers, live chat counts, registrants CSV
-- [ ] WhatsApp via QR (unofficial) on a small always-on server (host and monthly price for Arhaan first)
+- [x] WhatsApp via QR (unofficial) on a small always-on server (see Phase 5)
 
 ### Very end
 Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 - [x] Projects: VSL / Webinar / CAM templates, phases with team and client tasks, due dates in business days from onboarding or the client's approval, "Pending client approval" stage, road to launch, team notes; agency-wide project list with "Managed by me"
 - [x] Client onboarding view: the client signs in (client-account user with "Client onboarding"), ticks their steps with guides (agency Meta Business ID and welcome video in Settings), sees the road to launch, phases and an updates inbox with a daily 10am nudge
-- [ ] Meta Ads dashboards (agency's own Meta system-user token; free API)
-- [ ] Team task boards, client chat, quick notes
+- [x] Meta Ads dashboards (agency's system-user token, or the client's own; read-only; free API)
+- [x] Team task boards (personal, hand tasks to colleagues, project tasks assigned to you), team-only chat per client with unread counts, quick notes per client
 - [ ] MCP tools for projects
 - [ ] Import the old app's clients, tasks and settings (run by Arhaan)
 
+### Next, in priority order (💰 money · 🧑 Arhaan's input · 🌐 needs crm.asrmediapro.com)
+1. MCP tools for projects
+2. Importer for the old app's data (running it on live data: 🧑)
+3. Calendars: reminders (email/WhatsApp), visitor reschedule/cancel links, round-robin, two-way moves
+4. Automations: if/else branches, outbound webhook action, trigger links, date-based triggers
+5. Conversations: inbound email (client's mailbox), assignment, attachments, SMS on the client's own Twilio/MSG91 (provider: 🧑)
+6. Rich HTML email builder for broadcasts and automations
+7. Forms: file upload, multi-step, team notifications, CAPTCHA
+8. Funnels: multi-step funnels (upsell/downsell), A/B tests, template library
+9. Payments: subscriptions, coupons, order bumps, refunds, GST invoices
+10. Contacts: smart lists, duplicate merge, more bulk actions
+11. Courses: quizzes, certificates, comments, bundles, video upload (client's Bunny)
+12. Community: profiles, notifications, events, leaderboard, image uploads
+13. Reputation: review requests
+14. 🌐 Supabase Site URL switch; MCP connector for outside apps; Google OAuth verification (YouTube, Calendar); Resend sending domain
+15. 🧑🌐 WhatsApp QR worker go-live (Oracle signup, `wa.` DNS)
+16. 🧑 Sentry (free tier signup); visibility hierarchy (super admin / agency / sub-account) discussion
+17. 🌐 Custom app domain per agency with white-label login
+
 ### Later (agreed to postpone)
 - [ ] Two-factor sign-in (Supabase MFA)
-- [ ] Email delivery via Amazon SES (invitations, sign-up emails) once the product is ready
+- [ ] Email delivery via Amazon SES (invitations, sign-up emails) once the product is ready (💰 cents per thousand)
+- [ ] Paid in-browser live video (LiveKit etc.): on hold (💰)

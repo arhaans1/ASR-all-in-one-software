@@ -988,3 +988,40 @@ describe("oauth (MCP connector)", () => {
     expect(await service((tx) => tx.execute(sql`select * from app.oauth_resolve_token('ah')`))).toHaveLength(0);
   });
 });
+
+describe("team workspace (boards, team chat, quick notes)", () => {
+  it("boards are private to their owner and agency owners; chat and notes are team-only", async () => {
+    const { agencyMembers, teamTasks, teamChatMessages, teamChatReads, teamNotes } = await import("../src/schema");
+    const staff = await t.createUser("team-staff@example.com");
+    await t.admin.insert(agencyMembers).values({ agencyId: ids.agencyA, userId: staff, role: "staff" });
+    // Staff hands a task to the owner (without RETURNING), and adds one to their own board.
+    await as(staff, (tx) => tx.insert(teamTasks).values({ agencyId: ids.agencyA, boardUserId: ids.ownerA, title: "For the owner", createdBy: staff }));
+    const [own] = await as(staff, (tx) => tx.insert(teamTasks).values({ agencyId: ids.agencyA, boardUserId: staff, title: "Mine", createdBy: staff }).returning({ id: teamTasks.id }));
+    expect(await pgError(as(staff, (tx) => tx.insert(teamTasks).values({ agencyId: ids.agencyA, boardUserId: ids.clientAdmin, title: "x", createdBy: staff })))).toBe("42501");
+    expect(await pgError(as(staff, (tx) => tx.insert(teamTasks).values({ agencyId: ids.agencyA, boardUserId: staff, title: "x", createdBy: ids.ownerA })))).toBe("42501");
+    expect((await as(staff, (tx) => tx.select({ title: teamTasks.title }).from(teamTasks))).map((r) => r.title)).toEqual(["Mine"]);
+    expect((await as(ids.ownerA, (tx) => tx.select({ title: teamTasks.title }).from(teamTasks))).map((r) => r.title).sort()).toEqual(["For the owner", "Mine"]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(teamTasks))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(teamTasks))).toEqual([]);
+    // Handing over goes through the function (to agency members only).
+    expect(await pgError(as(staff, (tx) => tx.execute(sql`select app.hand_team_task(${own!.id}, ${ids.clientAdmin})`)))).toBe("42501");
+    expect((await as(ids.ownerB, (tx) => tx.execute<{ ok: boolean }>(sql`select app.hand_team_task(${own!.id}, ${ids.ownerB}) as ok`)))[0]!.ok).toBe(false);
+    expect((await as(staff, (tx) => tx.execute<{ ok: boolean }>(sql`select app.hand_team_task(${own!.id}, ${ids.ownerA}) as ok`)))[0]!.ok).toBe(true);
+    expect(await as(staff, (tx) => tx.select().from(teamTasks))).toEqual([]);
+
+    // Team chat: agency members post as themselves; client users can't read or post.
+    await as(staff, (tx) => tx.insert(teamChatMessages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, authorUserId: staff, body: "Team only" }));
+    expect(await pgError(as(staff, (tx) => tx.insert(teamChatMessages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, authorUserId: ids.ownerA, body: "spoof" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(teamChatMessages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, authorUserId: ids.clientAdmin, body: "hi" })))).toBe("42501");
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(teamChatMessages))).toEqual([]);
+    expect(await pgError(as(staff, (tx) => tx.update(teamChatMessages).set({ body: "edited" })))).toBe("42501");
+    await as(staff, (tx) => tx.insert(teamChatReads).values({ userId: staff, subAccountId: ids.subA1 }));
+    expect(await pgError(as(staff, (tx) => tx.insert(teamChatReads).values({ userId: ids.ownerA, subAccountId: ids.subA1 })))).toBe("42501");
+
+    // Quick notes: team-only.
+    await as(staff, (tx) => tx.insert(teamNotes).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, title: "Logins", updatedBy: staff }));
+    expect((await as(ids.ownerA, (tx) => tx.select().from(teamNotes))).length).toBe(1);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(teamNotes))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(teamNotes).values({ agencyId: ids.agencyA, subAccountId: ids.subA1 })))).toBe("42501");
+  });
+});

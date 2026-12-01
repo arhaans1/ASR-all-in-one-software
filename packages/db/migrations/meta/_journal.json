@@ -470,6 +470,20 @@
       "when": 1796165597274,
       "tag": "0066_openrouter",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796166391225,
+      "tag": "0067_team_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1796166392414,
+      "tag": "0068_team_workspace_rls",
+      "breakpoints": true
     }
   ]
 }

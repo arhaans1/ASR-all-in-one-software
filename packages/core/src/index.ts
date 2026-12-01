@@ -56,3 +56,4 @@ export * from "./deal-card";
 export * from "./meta-ads";
 export * from "./meta-ads-metrics";
 export * from "./oauth";
+export * from "./team-workspace";

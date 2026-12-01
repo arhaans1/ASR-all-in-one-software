@@ -89,7 +89,7 @@ export async function getBoard(
       tags: contacts.tags,
       source: contacts.source,
       ownerName: sql<string | null>`coalesce(nullif(${profiles.fullName}, ''), ${profiles.email})`,
-      noteCount: sql<number>`(select count(*)::int from ${contactNotes} n where n.contact_id = ${opportunities.contactId})`,
+      noteCount: sql<number>`(select count(*)::int from ${contactNotes} n where n.contact_id = opportunities.contact_id)`,
     })
     .from(opportunities)
     .leftJoin(contacts, eq(contacts.id, opportunities.contactId))
