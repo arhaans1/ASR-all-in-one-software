@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { workerClient } from "./whatsapp-qr";
 import {
   ChannelError,
   parseWhatsAppWebhook,
@@ -17,7 +18,7 @@ import {
 } from "./messaging-providers";
 import { assertWithinMeter, recordUsage } from "./plans";
 
-export type ChannelKind = "email" | "whatsapp";
+export type ChannelKind = "email" | "whatsapp" | "whatsapp_qr";
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 
 // ── Channels (admins) ─────────────────────────────────────────────────────────────────
@@ -46,6 +47,7 @@ export async function listChannels(tx: UserTx, subAccountId: string) {
       displayName: messagingChannels.displayName,
       verifyToken: messagingChannels.verifyToken,
       lastError: messagingChannels.lastError,
+      settings: messagingChannels.settings,
     })
     .from(messagingChannels)
     .where(eq(messagingChannels.subAccountId, subAccountId));
@@ -187,7 +189,7 @@ export async function setConversationStatus(tx: UserTx, subAccountId: string, co
 // ── Sending: step 1 as the user (permissions + limits), step 2 on the server ────────────
 
 export const messageInput = z.object({
-  channel: z.enum(["email", "whatsapp", "note"]),
+  channel: z.enum(["email", "whatsapp", "whatsapp_qr", "note"]),
   subject: z.string().trim().max(200).optional(),
   body: z.string().trim().min(1, "Write a message").max(10_000),
 });
@@ -222,7 +224,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
     return null;
   }
   const [channel] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, scope.subAccountId), eq(messagingChannels.kind, d.channel)));
-  if (!channel) throw new UserFacingError(d.channel === "email" ? "Connect an email account under Conversations → Channels first." : "Connect WhatsApp under Conversations → Channels first.");
+  if (!channel) throw new UserFacingError(d.channel === "email" ? "Connect an email account under Conversations → Channels first." : d.channel === "whatsapp_qr" ? "Link WhatsApp (QR) under Conversations → Channels first." : "Connect WhatsApp under Conversations → Channels first.");
   let to: string;
   let subject: string | null = null;
   if (d.channel === "email") {
@@ -231,14 +233,16 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
     subject = d.subject?.trim() || "Message from us";
   } else {
     if (!conv.phone || conv.phone.replace(/\D/g, "").length < 8) throw new UserFacingError("This contact has no phone number with a country code.");
-    if (!conv.lastInboundWhatsappAt || Date.now() - conv.lastInboundWhatsappAt.getTime() > WHATSAPP_WINDOW_MS) {
+    // The official API only allows free text within 24 hours of their last message; a linked (QR) WhatsApp has no such window.
+    if (d.channel === "whatsapp" && (!conv.lastInboundWhatsappAt || Date.now() - conv.lastInboundWhatsappAt.getTime() > WHATSAPP_WINDOW_MS)) {
       throw new UserFacingError("WhatsApp only allows free-form replies within 24 hours of the customer's last message. Template messages come with automations.");
     }
     to = conv.phone;
   }
-  await assertWithinMeter(tx, scope.agencyId, d.channel);
+  const meter = d.channel === "email" ? "email" : "whatsapp";
+  await assertWithinMeter(tx, scope.agencyId, meter);
   const [row] = await insert("queued", subject);
-  await recordUsage(tx, { agencyId: scope.agencyId, subAccountId: scope.subAccountId, meter: d.channel, metadata: { message_id: row!.id } });
+  await recordUsage(tx, { agencyId: scope.agencyId, subAccountId: scope.subAccountId, meter, metadata: { message_id: row!.id } });
   return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body };
 }
 
@@ -264,6 +268,10 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
       const from = ch.display_name ? `"${ch.display_name.replace(/"/g, "")}" <${ch.address}>` : ch.address;
       const info = await (deps.transport ?? smtpTransport)(s, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, subject: m.subject ?? "", text: m.body, headers: m.headers });
       return finish("sent", info.messageId ?? null, null);
+    }
+    if (m.channel === "whatsapp_qr") {
+      const { id } = await workerClient(deps.fetch).send(ch.id, m.to, m.body);
+      return finish("sent", id, null);
     }
     const secret = JSON.parse(decryptSecret(ch.encrypted_secret)) as { accessToken: string };
     const id = m.template

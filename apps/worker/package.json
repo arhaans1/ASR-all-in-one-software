@@ -1,0 +1,26 @@
+{
+  "name": "@asr/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Always-on WhatsApp (QR) worker: one WhatsApp Web session per client account.",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "dev": "tsx watch src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@asr/core": "workspace:*",
+    "@asr/db": "workspace:*",
+    "@whiskeysockets/baileys": "6.7.24",
+    "pino": "^9.6.0",
+    "tsx": "^4.19.0",
+    "drizzle-orm": "0.45.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "5.9.3",
+    "vitest": "^5.0.0"
+  }
+}

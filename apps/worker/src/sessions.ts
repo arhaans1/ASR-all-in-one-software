@@ -1,0 +1,187 @@
+/**
+ * One WhatsApp Web session per QR channel (client account). Shows a QR until the client scans it,
+ * reconnects after drops, puts incoming messages and delivery receipts into the inbox, and sends.
+ */
+import makeWASocket, { Browsers, DisconnectReason, type AuthenticationState, type WASocket } from "@whiskeysockets/baileys";
+import pino from "pino";
+import { dbAuthState } from "./auth-state";
+import type { QrStatus, WorkerStore } from "./store";
+
+/** The parts of a Baileys socket we use (so tests can pass a fake). */
+export type SocketLike = Pick<WASocket, "ev" | "sendMessage" | "logout" | "end"> & { user?: { id: string } | null };
+export type SocketFactory = (auth: AuthenticationState) => SocketLike;
+
+export const baileysFactory: SocketFactory = (auth) =>
+  makeWASocket({
+    auth,
+    browser: Browsers.ubuntu("ASR All-in-One"),
+    printQRInTerminal: false,
+    syncFullHistory: false,
+    markOnlineOnConnect: false,
+    logger: pino({ level: process.env.WA_LOG_LEVEL ?? "warn" }),
+  }) as unknown as SocketLike;
+
+export type Snapshot = { status: QrStatus; qr: string | null; phone: string | null; error: string | null };
+
+type Session = Snapshot & { sock: SocketLike | null; stopped: boolean; retries: number; timer: ReturnType<typeof setTimeout> | null };
+
+const RECEIPTS: Record<number, "sent" | "delivered" | "read"> = { 2: "sent", 3: "delivered", 4: "read", 5: "read" };
+
+/** "919876543210:12@s.whatsapp.net" → "+919876543210" */
+export const phoneFromJid = (jid: string | undefined | null) => {
+  const digits = (jid ?? "").split("@")[0]!.split(":")[0]!.replace(/\D/g, "");
+  return digits ? `+${digits}` : null;
+};
+
+/** The text of an incoming message (captions for media; a label for anything else). */
+export function messageText(m: { message?: Record<string, unknown> | null }): string | null {
+  const msg = (m.message ?? {}) as Record<string, { text?: string; caption?: string } | string | undefined>;
+  if (typeof msg.conversation === "string") return msg.conversation;
+  const pick = (k: string) => (typeof msg[k] === "object" ? (msg[k] as { text?: string; caption?: string }) : undefined);
+  const text = pick("extendedTextMessage")?.text ?? pick("imageMessage")?.caption ?? pick("videoMessage")?.caption ?? pick("documentMessage")?.caption;
+  if (text) return text;
+  if (msg.imageMessage) return "[Photo]";
+  if (msg.videoMessage) return "[Video]";
+  if (msg.audioMessage) return "[Voice message]";
+  if (msg.documentMessage) return "[Document]";
+  if (msg.stickerMessage) return "[Sticker]";
+  if (msg.locationMessage) return "[Location]";
+  if (msg.contactMessage) return "[Contact card]";
+  return null; // protocol messages, reactions, etc.
+}
+
+export class SessionManager {
+  private sessions = new Map<string, Session>();
+  constructor(
+    private store: WorkerStore,
+    private factory: SocketFactory = baileysFactory,
+    private log: (msg: string, extra?: unknown) => void = (msg, extra) => console.log(`[wa] ${msg}`, extra ?? ""),
+  ) {}
+
+  snapshot(channelId: string): Snapshot {
+    const s = this.sessions.get(channelId);
+    return s ? { status: s.status, qr: s.qr, phone: s.phone, error: s.error } : { status: "disconnected", qr: null, phone: null, error: null };
+  }
+
+  /** Reconnects every channel that was linked before a restart. */
+  async resume() {
+    for (const ch of await this.store.channels()) if (ch.status === "connected") await this.start(ch.id).catch((e) => this.log(`resume ${ch.id} failed`, e));
+  }
+
+  /** Starts (or restarts) a session; resolves once there's a QR, a connection, or 10 s pass. */
+  async start(channelId: string): Promise<Snapshot> {
+    const existing = this.sessions.get(channelId);
+    if (existing && !existing.stopped && (existing.status === "connected" || existing.status === "qr")) return this.snapshot(channelId);
+    const session: Session = existing ?? { status: "connecting", qr: null, phone: null, error: null, sock: null, stopped: false, retries: 0, timer: null };
+    session.stopped = false;
+    this.sessions.set(channelId, session);
+    await this.connect(channelId, session);
+    for (let i = 0; i < 40 && session.status === "connecting"; i++) await new Promise((r) => setTimeout(r, 250));
+    return this.snapshot(channelId);
+  }
+
+  private async connect(channelId: string, s: Session) {
+    const { state, saveCreds } = await dbAuthState(this.store, channelId);
+    s.status = "connecting";
+    s.error = null;
+    await this.store.setState(channelId, "connecting", null, null);
+    const sock = this.factory(state);
+    s.sock = sock;
+    sock.ev.on("creds.update", () => void saveCreds().catch((e) => this.log("saving creds failed", e)));
+    sock.ev.on("connection.update", (u) => void this.onConnection(channelId, s, sock, u));
+    sock.ev.on("messages.upsert", (u) => void this.onMessages(channelId, u).catch((e) => this.log("inbound failed", e)));
+    sock.ev.on("messages.update", (updates) => {
+      for (const u of updates) {
+        const st = u.update?.status;
+        const mapped = typeof st === "number" ? RECEIPTS[st] : undefined;
+        if (mapped && u.key.fromMe && u.key.id) void this.store.receipt(u.key.id, mapped).catch(() => {});
+      }
+    });
+  }
+
+  private async onConnection(channelId: string, s: Session, sock: SocketLike, u: { connection?: string; qr?: string; lastDisconnect?: { error?: unknown } }) {
+    if (s.sock !== sock) return; // an old socket
+    if (u.qr) {
+      s.status = "qr";
+      s.qr = u.qr;
+      await this.store.setState(channelId, "qr", null, null);
+    }
+    if (u.connection === "open") {
+      s.status = "connected";
+      s.qr = null;
+      s.retries = 0;
+      s.phone = phoneFromJid(sock.user?.id);
+      await this.store.setState(channelId, "connected", s.phone, null);
+      this.log(`connected ${channelId} ${s.phone ?? ""}`);
+    }
+    if (u.connection === "close") {
+      const code = (u.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
+      if (code === DisconnectReason.loggedOut) {
+        // Unlinked from the phone (or logged out here): forget the session.
+        s.stopped = true;
+        s.status = "disconnected";
+        s.qr = null;
+        await this.store.clear(channelId);
+        await this.store.setState(channelId, "disconnected", null, "WhatsApp was unlinked from the phone. Scan a new QR to link it again.");
+        this.sessions.delete(channelId);
+        return;
+      }
+      if (s.stopped) return;
+      // A dropped connection or a required restart: try again with growing pauses (max 1 min).
+      s.retries += 1;
+      const wait = code === DisconnectReason.restartRequired ? 0 : Math.min(60_000, 1000 * 2 ** Math.min(s.retries, 6));
+      if (s.status !== "qr") s.status = "connecting";
+      if (s.retries > 1) await this.store.setState(channelId, s.status, null, `Reconnecting to WhatsApp (attempt ${s.retries})`);
+      s.timer = setTimeout(() => void this.connect(channelId, s).catch((e) => this.log("reconnect failed", e)), wait);
+    }
+  }
+
+  private async onMessages(channelId: string, u: { type: string; messages: { key: { remoteJid?: string | null; fromMe?: boolean | null; id?: string | null }; pushName?: string | null; message?: unknown }[] }) {
+    if (u.type !== "notify") return;
+    for (const m of u.messages) {
+      const jid = m.key.remoteJid ?? "";
+      if (m.key.fromMe || !m.key.id || !jid.endsWith("@s.whatsapp.net")) continue; // skip own, groups, status updates
+      const text = messageText(m as { message?: Record<string, unknown> | null });
+      const from = phoneFromJid(jid);
+      if (text === null || !from) continue;
+      await this.store.inbound(channelId, from, m.pushName ?? null, text, m.key.id);
+    }
+  }
+
+  /** Sends a text message; returns WhatsApp's message id (used for delivery receipts). */
+  async send(channelId: string, to: string, text: string): Promise<string> {
+    const s = this.sessions.get(channelId);
+    if (!s?.sock || s.status !== "connected") throw new Error("WhatsApp isn't linked. Scan the QR under Conversations → Channels.");
+    const digits = to.replace(/\D/g, "");
+    if (digits.length < 8 || digits.length > 15) throw new Error("That phone number needs a country code, e.g. +91…");
+    const sent = await s.sock.sendMessage(`${digits}@s.whatsapp.net`, { text });
+    const id = sent?.key?.id;
+    if (!id) throw new Error("WhatsApp didn't accept the message.");
+    return id;
+  }
+
+  /** Unlinks the WhatsApp and forgets the session. */
+  async logout(channelId: string) {
+    const s = this.sessions.get(channelId);
+    if (s) {
+      s.stopped = true;
+      if (s.timer) clearTimeout(s.timer);
+      try {
+        await s.sock?.logout();
+      } catch {
+        s.sock?.end(undefined);
+      }
+      this.sessions.delete(channelId);
+    }
+    await this.store.clear(channelId);
+    await this.store.setState(channelId, "disconnected", null, null);
+  }
+
+  async shutdown() {
+    for (const s of this.sessions.values()) {
+      s.stopped = true;
+      if (s.timer) clearTimeout(s.timer);
+      s.sock?.end(undefined);
+    }
+  }
+}

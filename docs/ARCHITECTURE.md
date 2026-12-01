@@ -120,7 +120,7 @@ Rough figures — check current pricing before signing up.
 | --- | --- | --- |
 | `apps/web` | Dashboard for agencies, staff and clients (Next.js) | Phase 1 started |
 | `apps/sites` | Published funnels/sites/booking pages, routed by custom domain | Phase 2 |
-| `apps/worker` | Always-on jobs (calendar sync, imports, WhatsApp QR) | Phase 2+ |
+| `apps/worker` | Always-on WhatsApp (QR) sessions, Docker; see `apps/worker/README.md` | Built |
 | `apps/web/src/app/api/mcp` | MCP server for AI page building (and later CRM tools), stateless Streamable HTTP | Done |
 | `packages/db` | Schema, migrations, RLS policies, typed client | Phase 1 |
 | `packages/core` | Business rules per module, no UI | Phase 1 |
