@@ -11,7 +11,7 @@ import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 
 type Opt = { id: string; name: string };
-type Options = { forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pipelines: (Opt & { stages: Opt[] })[] };
+type Options = { forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; pipelines: (Opt & { stages: Opt[] })[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -137,9 +137,22 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
           ))}
           {canEdit ? (
             <DropdownMenu trigger={<Button variant="secondary" className="w-full"><Plus /> Add step</Button>}>
-              {(Object.keys(STEP_TYPES) as StepType[]).map((k) => (
-                <DropdownItem key={k} onSelect={() => { const st = newStep(k, newId()); setSteps([...steps, st]); setOpen(st.id); touch(); }}>{STEP_TYPES[k]}</DropdownItem>
-              ))}
+              {(Object.keys(STEP_TYPES) as StepType[])
+                .filter((k) => k !== "send_whatsapp_template") // now part of "Send WhatsApp message" (WhatsApp API → template)
+                .map((k) => (
+                  <DropdownItem
+                    key={k}
+                    onSelect={() => {
+                      let st = newStep(k, newId());
+                      if (st.type === "send_whatsapp" && options.whatsapp.includes("api") && !options.whatsapp.includes("qr")) st = { ...st, channel: "api" };
+                      setSteps([...steps, st]);
+                      setOpen(st.id);
+                      touch();
+                    }}
+                  >
+                    {STEP_TYPES[k]}
+                  </DropdownItem>
+                ))}
             </DropdownMenu>
           ) : null}
           <Card>
@@ -235,13 +248,60 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
           <p className="text-xs text-muted">Sent from the email account connected under Conversations → Channels.</p>
         </div>
       );
-    case "send_whatsapp":
+    case "send_whatsapp": {
+      const connected = (c: "qr" | "api") => options.whatsapp.includes(c);
+      const mode = s.template || (!s.body && s.channel === "api") ? "template" : "text";
       return (
         <div className={box}>
-          <div><Label htmlFor={f("body")}>Message</Label><Textarea id={f("body")} rows={4} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} /></div>
-          <p className="text-xs text-amber-700">WhatsApp only delivers free-form messages within 24 hours of the contact's last message to you. For anything later, use an approved template.</p>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <Label htmlFor={f("ch")}>Send through</Label>
+              <Select id={f("ch")} value={s.channel} disabled={disabled} onChange={(e) => onChange(e.target.value === "api" ? { channel: "api", body: "" } : { channel: "qr", template: "", body: s.body || "Hi {{contact.first_name | there}}! " })} className="w-56">
+                <option value="qr">WhatsApp QR{connected("qr") ? "" : " (not linked)"}</option>
+                <option value="api">WhatsApp API{connected("api") ? "" : " (not connected)"}</option>
+              </Select>
+            </div>
+            {s.channel === "api" ? (
+              <div>
+                <Label htmlFor={f("mode")}>Message</Label>
+                <Select id={f("mode")} value={mode} disabled={disabled} className="w-60" onChange={(e) => onChange(e.target.value === "template" ? { template: s.template || "", body: "" } : { template: "", body: s.body || "Hi {{contact.first_name | there}}! " })}>
+                  <option value="template">Approved template (any time)</option>
+                  <option value="text">Free text (24-hour window only)</option>
+                </Select>
+              </div>
+            ) : null}
+          </div>
+          {s.channel === "api" && mode === "template" ? (
+            <>
+              <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
+                <div>
+                  <Label htmlFor={f("tpl")}>Approved template</Label>
+                  <Input id={f("tpl")} value={s.template} disabled={disabled} placeholder="enquiry_thank_you" onChange={(e) => onChange({ template: e.target.value.trim() })} />
+                </div>
+                <div><Label htmlFor={f("lang")}>Language</Label><Input id={f("lang")} value={s.language} disabled={disabled} onChange={(e) => onChange({ language: e.target.value.trim() })} /></div>
+              </div>
+              <div>
+                <Label htmlFor={f("params")} hint="one per line, in order: {{1}}, {{2}}…">Template variables</Label>
+                <Textarea id={f("params")} rows={3} defaultValue={s.params.join("\n")} disabled={disabled} placeholder="{{contact.first_name}}" onBlur={(e) => onChange({ params: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean) })} />
+              </div>
+              <p className="text-xs text-muted">Type the exact name of a template Meta has approved in WhatsApp Manager. Picking from your approved list here is coming next.</p>
+            </>
+          ) : (
+            <>
+              <div>
+                <Label htmlFor={f("body")} hint="merge fields like {{contact.first_name}}">Message</Label>
+                <Textarea id={f("body")} rows={4} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} />
+              </div>
+              {s.channel === "qr" ? (
+                <p className="text-xs text-muted">Sent from the WhatsApp linked by QR under Conversations → Channels. No 24-hour limit, but keep it to messages people expect: WhatsApp can restrict numbers that send unsolicited messages.</p>
+              ) : (
+                <p className="text-xs text-amber-700">WhatsApp only delivers free-form messages within 24 hours of the contact&apos;s last message to you. For anything later, use an approved template.</p>
+              )}
+            </>
+          )}
         </div>
       );
+    }
     case "send_whatsapp_template":
       return (
         <div className={box}>

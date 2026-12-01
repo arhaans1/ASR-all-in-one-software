@@ -1,5 +1,5 @@
 import { agencies, opportunities, withAnon, withService, withUser, workflowEnrollments, type UserTx } from "@asr/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -9,7 +9,10 @@ import {
   createAgency,
   createForm,
   createSubAccount,
+  createWhatsAppQrChannel,
   createWorkflow,
+  getConversation,
+  listConversations,
   getWorkflow,
   listContacts,
   listPipelineSummaries,
@@ -18,6 +21,7 @@ import {
   runDueWorkflows,
   saveWorkflow,
   setWorkflowStatus,
+  stepSchema,
   submitForm,
   workflowProgress,
   type MailMessage,
@@ -161,5 +165,60 @@ describe("automation goals", () => {
     expect(await tagsOf("v@example.com")).not.toContain("not-vip");
     expect(await tagsOf("r@example.com")).toContain("not-vip");
     void c; void vip; void reg;
+  });
+});
+
+describe("Send WhatsApp: QR or API", () => {
+  it("acceptance: form submitted → Send WhatsApp (QR) “Thank you for your enquiry” reaches the submitter's phone", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    await t.admin.update(agencies).set({ plan: "unlimited" }).where(eq(agencies.id, agencyId)); // an earlier test hit the free plan's limit
+    const qrId = await as(owner, (tx) => createWhatsAppQrChannel(tx, scope));
+    await run((tx) => tx.execute(sql`select app.wa_qr_set_state(${qrId}::uuid, 'connected', '+919800000001', null)`));
+    const workerCalls: { url: string; auth: string | null; body: Record<string, string> }[] = [];
+    const fetchAll = (async (url: string, init?: RequestInit) => {
+      if (url.startsWith("http://worker.test/")) {
+        workerCalls.push({ url, auth: new Headers(init?.headers).get("authorization"), body: JSON.parse(String(init?.body)) });
+        return Response.json({ id: `3EB0${workerCalls.length}` });
+      }
+      return fetchFake(url, init);
+    }) as unknown as typeof fetch;
+    Object.assign(process.env, { WHATSAPP_WORKER_URL: "http://worker.test", WHATSAPP_WORKER_SECRET: "s".repeat(32) });
+    try {
+      const formId = await as(owner, (tx) => createForm(tx, scope, "Enquiry"));
+      const wfId = await as(owner, (tx) => createWorkflow(tx, scope, "Enquiry thank-you"));
+      await as(owner, (tx) =>
+        saveWorkflow(tx, subAccountId, wfId, {
+          name: "Enquiry thank-you",
+          trigger: { type: "form_submitted", formId },
+          steps: [
+            { id: "q", type: "send_whatsapp", channel: "qr", body: "Thank you for your enquiry, {{contact.first_name | there}}!" },
+            { id: "t", type: "send_whatsapp", channel: "api", template: "enquiry_followup", language: "en", params: ["{{contact.first_name}}"] },
+          ],
+        }),
+      );
+      // Steps saved before the channel choice existed stay WhatsApp API free text.
+      expect(stepSchema.parse({ id: "old", type: "send_whatsapp", body: "Hi" })).toMatchObject({ channel: "api", body: "Hi", template: "" });
+      // The QR step needs a message; an API step needs a template or a message.
+      await expect(as(owner, (tx) => saveWorkflow(tx, subAccountId, wfId, { name: "x", trigger: { type: "form_submitted", formId }, steps: [{ id: "q", type: "send_whatsapp", channel: "qr", body: "" }] }))).rejects.toThrow();
+      await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, wfId, "active"));
+      expect((await as(owner, (tx) => getWorkflow(tx, subAccountId, wfId)))!.steps[0]).toMatchObject({ channel: "qr" });
+
+      await withAnon(t.admin, (tx) => submitForm(tx, formId, { f1: "Rohan", f2: "rohan@example.com", f3: "+91 98765 43210" }, {}));
+      expect(await runDueWorkflows(run, { transport, fetch: fetchAll })).toMatchObject({ claimed: 1, completed: 1 });
+
+      // Through the worker, to the submitter's phone, with the merge field filled.
+      expect(workerCalls).toEqual([{ url: `http://worker.test/sessions/${qrId}/send`, auth: `Bearer ${"s".repeat(32)}`, body: { to: "+91 98765 43210", text: "Thank you for your enquiry, Rohan!" } /* the worker keeps the digits */ }]);
+      // The API step sent the approved template through Meta.
+      expect(waBodies.at(-1)).toMatchObject({ type: "template", to: "919876543210", template: { name: "enquiry_followup", components: [{ parameters: [{ text: "Rohan" }] }] } });
+      const [conv] = await as(owner, (tx) => listConversations(tx, subAccountId, { q: "rohan" }));
+      const msgs = (await as(owner, (tx) => getConversation(tx, subAccountId, conv!.id)))!.messages;
+      expect(msgs.map((m) => [m.channel, m.status, m.body])).toEqual([
+        ["whatsapp_qr", "sent", "Thank you for your enquiry, Rohan!"],
+        ["whatsapp", "sent", "[Template enquiry_followup] Rohan"],
+      ]);
+    } finally {
+      delete process.env.WHATSAPP_WORKER_URL;
+      delete process.env.WHATSAPP_WORKER_SECRET;
+    }
   });
 });
