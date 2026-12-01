@@ -1,0 +1,45 @@
+import { clientReport, formatMoney, reportDays } from "@asr/core";
+import { DailyBars, RankedBars, StatTile } from "@/components/charts";
+import { RangeTabs } from "@/components/range-tabs";
+import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
+import { asUser, requireModule } from "@/lib/session";
+
+export const metadata = { title: "Reporting" };
+const num = (v: number) => v.toLocaleString("en-IN");
+
+export default async function ReportingPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ days?: string }> }) {
+  const { subAccountId } = await params;
+  const days = reportDays((await searchParams).days);
+  await requireModule(subAccountId, "reporting");
+  const r = await asUser((tx) => clientReport(tx, subAccountId, days));
+  const currency = r.kpis.revenue?.currency ?? "INR";
+  const money = (v: number) => formatMoney(v, currency);
+  const k = r.kpis;
+  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : "—");
+  return (
+    <>
+      <PageHeader title="Reporting" description="How leads, bookings, sales and follow-up are doing." actions={<RangeTabs base={`/s/${subAccountId}/reporting`} days={days} />} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile label="New leads" value={num(k.newContacts)} current={k.newContacts} previous={r.previous.newContacts} />
+        <StatTile label="Appointments booked" value={num(k.appointmentsBooked)} hint={k.appointmentsCompleted + k.noShows ? `${pct(k.noShows, k.appointmentsCompleted + k.noShows)} no-shows` : undefined} />
+        <StatTile label="Sales" value={num(k.ordersPaid)} current={k.ordersPaid} previous={r.previous.ordersPaid} />
+        <StatTile label="Revenue" value={money(k.revenue?.amount ?? 0)} current={k.revenue?.amount ?? 0} previous={r.previous.revenue} />
+        <StatTile label="Form submissions" value={num(k.formSubmissions)} />
+        <StatTile label="Webinar sign-ups" value={num(k.webinarRegistrations)} hint={k.webinarRegistrations ? `${pct(k.webinarAttended, k.webinarRegistrations)} attended · ${num(k.webinarOfferClicks)} clicked the offer` : undefined} />
+        <StatTile label="Messages sent" value={num(k.messagesSent)} hint={`${num(k.messagesReceived)} ${k.messagesReceived === 1 ? "reply" : "replies"} received`} />
+        <StatTile label="Automations completed" value={num(k.automationsCompleted)} />
+      </div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card><CardHeader title="New leads per day" /><CardBody><DailyBars points={r.leadsByDay} format={num} label="New leads per day" /></CardBody></Card>
+        <Card><CardHeader title="Revenue per day" /><CardBody><DailyBars points={r.revenueByDay} format={money} label="Revenue per day" /></CardBody></Card>
+        <Card><CardHeader title="Where leads came from" /><CardBody><RankedBars rows={r.sources.map((s) => ({ label: s.source, value: s.count }))} format={num} /></CardBody></Card>
+        <Card>
+          <CardHeader title="Open deals by stage" description={r.pipeline ? r.pipeline.pipeline : undefined} />
+          <CardBody>
+            <RankedBars rows={(r.pipeline?.stages ?? []).map((s) => ({ label: s.stage, value: s.value, note: `${s.deals} ${s.deals === 1 ? "deal" : "deals"}` }))} format={(v) => formatMoney(v * 100, "INR")} />
+          </CardBody>
+        </Card>
+      </div>
+    </>
+  );
+}

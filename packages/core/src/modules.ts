@@ -12,7 +12,7 @@ export const MODULES = [
   { key: "automations", label: "Automations", available: true },
   { key: "payments", label: "Payments", available: true },
   { key: "webinars", label: "Webinars", available: true },
-  { key: "reporting", label: "Reporting", available: false },
+  { key: "reporting", label: "Reporting", available: true },
   { key: "courses", label: "Courses", available: true },
   { key: "community", label: "Community", available: true },
   { key: "meta_ads", label: "Meta Ads", available: false },
