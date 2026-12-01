@@ -41,7 +41,7 @@ export async function proxy(request: NextRequest) {
   }
   // Published pages, forms and booking pages are public; the MCP endpoint authenticates with its own access keys.
   const p = request.nextUrl.pathname;
-  if (/^\/(p|f|u|w|book|pay|learn|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick") return NextResponse.next();
+  if (/^\/(p|f|u|w|book|pay|learn|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/app.webmanifest") return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

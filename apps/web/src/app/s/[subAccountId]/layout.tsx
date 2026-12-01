@@ -3,6 +3,9 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavIcon, NavSection } from "@/components/shell/icons";
 import { requireSubAccount } from "@/lib/session";
+import { appMetadata } from "@/lib/pwa";
+
+export const metadata = appMetadata;
 
 const LEVEL_LABEL = {
   platform_admin: "Super admin",

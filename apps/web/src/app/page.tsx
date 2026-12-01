@@ -7,6 +7,9 @@ import { homeSections } from "@/components/shell/home-sections";
 import { Card, CardBody, EmptyState, Field, PageHeader } from "@/components/ui";
 import { agencySignupAllowed, asUser, isSuperAdmin, requireUser } from "@/lib/session";
 import { createAgencyAction } from "./actions";
+import { appMetadata } from "@/lib/pwa";
+
+export const metadata = appMetadata;
 
 function Tile({ href, title, subtitle, icon }: { href: string; title: string; subtitle: string; icon: "agency" | "client" }) {
   return (

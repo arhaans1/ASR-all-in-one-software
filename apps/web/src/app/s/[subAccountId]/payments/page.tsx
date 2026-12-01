@@ -112,7 +112,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
             <EmptyState icon={CreditCard} title="No products yet" action={newProduct}>Add something to sell, then share its checkout link.</EmptyState>
           </CardBody>
         ) : (
-          <table className={table.table}>
+          <div className="overflow-x-auto"><table className={table.table}>
             <thead className={table.head}>
               <tr>
                 <th className={table.th}>Product</th>
@@ -143,7 +143,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </Card>
 
@@ -152,7 +152,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         {recent.length === 0 ? (
           <CardBody><p className="text-sm text-muted">No orders yet.</p></CardBody>
         ) : (
-          <table className={table.table}>
+          <div className="overflow-x-auto"><table className={table.table}>
             <thead className={table.head}>
               <tr>
                 <th className={table.th}>When</th>
@@ -179,7 +179,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </Card>
     </>

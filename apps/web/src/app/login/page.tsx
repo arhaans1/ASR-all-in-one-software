@@ -3,8 +3,9 @@ import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { cn, Field } from "@/components/ui";
 import { signIn, signUp } from "./actions";
+import { appMetadata } from "@/lib/pwa";
 
-export const metadata = { title: "Sign in" };
+export const metadata = { ...appMetadata, title: "Sign in" };
 
 const POINTS = [
   "Every client business in its own secure workspace",
