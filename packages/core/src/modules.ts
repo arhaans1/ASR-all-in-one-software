@@ -17,7 +17,7 @@ export const MODULES = [
   { key: "community", label: "Community", available: true },
   { key: "meta_ads", label: "Meta Ads", available: false },
   { key: "onboarding", label: "Client onboarding", available: false },
-  { key: "projects", label: "Projects", available: false },
+  { key: "projects", label: "Projects", available: true },
 ] as const;
 
 export type ModuleKey = (typeof MODULES)[number]["key"];

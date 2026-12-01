@@ -766,3 +766,51 @@ describe("community", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.community_feed(${ids.subA1}, ${mem!.id}, ${cm!.id}, null, 20)`)))).toBe("42501");
   });
 });
+
+describe("projects", () => {
+  it("the team runs the board; the client sees it and ticks only their own tasks; internal notes stay with the team", async () => {
+    const { projects, projectNotes, projectPhases, projectTasks } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const portalClient = await t.createUser("portal-client@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: portalClient, role: "user", modules: ["onboarding"] }));
+
+    // Without the projects module nobody can create one.
+    expect(await pgError(as(portalClient, (tx) => tx.insert(projects).values({ ...base, name: "x" })))).toBe("42501");
+    const [project] = await as(ids.ownerA, (tx) => tx.insert(projects).values({ ...base, name: "Webinar funnel", funnelType: "Webinar" }).returning());
+    await as(ids.ownerA, (tx) => tx.insert(projectNotes).values({ ...base, projectId: project!.id, notes: "Client is price sensitive" }));
+    const [phase] = await as(ids.ownerA, (tx) => tx.insert(projectPhases).values({ ...base, projectId: project!.id, name: "Onboarding", dueAfter: "onboarding", dueDays: 3 }).returning());
+    const [clientTask, teamTask] = await as(ids.ownerA, (tx) =>
+      tx
+        .insert(projectTasks)
+        .values([
+          { ...base, projectId: project!.id, phaseId: phase!.id, name: "Fill in the worksheet", owner: "client", isOnboarding: true },
+          { ...base, projectId: project!.id, phaseId: phase!.id, name: "Market research", owner: "team", position: 1 },
+        ])
+        .returning(),
+    );
+    // A due rule needs both parts.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(projectPhases).values({ ...base, projectId: project!.id, name: "Bad", dueAfter: "approval" })))).toBe("23514");
+
+    // The client reads the board but not the notes, and can't edit it directly.
+    expect(await as(portalClient, (tx) => tx.select().from(projectTasks))).toHaveLength(2);
+    expect(await as(portalClient, (tx) => tx.select().from(projectNotes))).toEqual([]);
+    expect(await as(portalClient, (tx) => tx.update(projectTasks).set({ done: true }).returning())).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(projects))).toEqual([]); // no onboarding/projects module
+
+    // Ticking through the function: client tasks only; completion time and person are recorded.
+    await as(portalClient, (tx) => tx.execute(sql`select app.set_client_task(${clientTask!.id}, true)`));
+    expect(await pgError(as(portalClient, (tx) => tx.execute(sql`select app.set_client_task(${teamTask!.id}, true)`)))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select app.set_client_task(${clientTask!.id}, true)`)))).toBe("P0002");
+    const [ticked] = await t.admin.select().from(projectTasks).where(eq(projectTasks.id, clientTask!.id));
+    expect(ticked).toMatchObject({ done: true, completedBy: portalClient });
+    expect(ticked!.completedAt).toBeInstanceOf(Date);
+    await as(ids.ownerA, (tx) => tx.update(projectTasks).set({ name: "Fill in the On-Boarding Worksheet" }).where(eq(projectTasks.id, clientTask!.id)));
+    expect((await t.admin.select().from(projectTasks).where(eq(projectTasks.id, clientTask!.id)))[0]!.completedAt).toEqual(ticked!.completedAt);
+    await as(portalClient, (tx) => tx.execute(sql`select app.set_client_task(${clientTask!.id}, false)`));
+    expect((await t.admin.select().from(projectTasks).where(eq(projectTasks.id, clientTask!.id)))[0]).toMatchObject({ done: false, completedAt: null, completedBy: null });
+
+    // Other agencies see nothing; anon can't call the function.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(projectTasks))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.set_client_task(${clientTask!.id}, true)`)))).toBe("42501");
+  });
+});

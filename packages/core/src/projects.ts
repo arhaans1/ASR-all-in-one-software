@@ -1,0 +1,309 @@
+import { projectNotes, projectPhases, projects, projectTasks, profiles, subAccounts, type UserTx } from "@asr/db";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { isPermissionDenied, UserFacingError } from "./errors";
+import { safeHref } from "./page-schema";
+import { summarizeProject } from "./project-progress";
+import { isFunnelType, PROJECT_STATUSES, PROJECT_TEMPLATES, type FunnelType } from "./project-templates";
+
+type Scope = { agencyId: string; subAccountId: string; userId: string };
+
+const denied = (error: unknown): never => {
+  if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to change this project.");
+  throw error;
+};
+const link = z.string().trim().max(1000).refine((v) => v === "" || safeHref(v)?.startsWith("https://"), "Use a full https:// link");
+const orNull = (v: string) => (v === "" ? null : v);
+
+export type ProjectTask = typeof projectTasks.$inferSelect;
+export type ProjectPhase = typeof projectPhases.$inferSelect & { tasks: ProjectTask[] };
+
+// ── Reading ─────────────────────────────────────────────────────────────────────────────
+
+async function boardFor(tx: UserTx, projectIds: string[]) {
+  if (projectIds.length === 0) return new Map<string, ProjectPhase[]>();
+  const phases = await tx.select().from(projectPhases).where(inArray(projectPhases.projectId, projectIds)).orderBy(asc(projectPhases.position), asc(projectPhases.createdAt));
+  const tasks = await tx.select().from(projectTasks).where(inArray(projectTasks.projectId, projectIds)).orderBy(asc(projectTasks.position), asc(projectTasks.createdAt));
+  const byProject = new Map<string, ProjectPhase[]>();
+  for (const p of phases) {
+    const list = byProject.get(p.projectId) ?? [];
+    list.push({ ...p, tasks: tasks.filter((t) => t.phaseId === p.id) });
+    byProject.set(p.projectId, list);
+  }
+  return byProject;
+}
+
+const projectColumns = {
+  id: projects.id,
+  agencyId: projects.agencyId,
+  subAccountId: projects.subAccountId,
+  subAccountName: subAccounts.name,
+  name: projects.name,
+  funnelType: projects.funnelType,
+  status: projects.status,
+  operatorId: projects.operatorId,
+  operatorName: sql<string | null>`coalesce(${profiles.fullName}, ${profiles.email})`,
+  driveFolderUrl: projects.driveFolderUrl,
+  assetsFolderUrl: projects.assetsFolderUrl,
+  startVideoUrl: projects.startVideoUrl,
+  worksheetUrl: projects.worksheetUrl,
+  createdAt: projects.createdAt,
+  updatedAt: projects.updatedAt,
+};
+
+/** Projects with their progress, for a client account or (agencyId) every account the user can see. */
+export async function listProjects(tx: UserTx, where: { subAccountId: string } | { agencyId: string }, now = new Date()) {
+  const rows = await tx
+    .select(projectColumns)
+    .from(projects)
+    .innerJoin(subAccounts, eq(subAccounts.id, projects.subAccountId))
+    .leftJoin(profiles, eq(profiles.id, projects.operatorId))
+    .where("subAccountId" in where ? eq(projects.subAccountId, where.subAccountId) : eq(projects.agencyId, where.agencyId))
+    .orderBy(asc(subAccounts.name), asc(projects.createdAt));
+  const boards = await boardFor(tx, rows.map((r) => r.id));
+  return rows.map((r) => {
+    const s = summarizeProject(boards.get(r.id) ?? [], now);
+    const current = s.phases.find((p) => p.status === "active" || p.status === "awaiting") ?? null;
+    return {
+      ...r,
+      progress: {
+        percent: s.percent,
+        done: s.done,
+        total: s.total,
+        stage: s.stage,
+        currentPhase: current?.name ?? null,
+        clientPending: s.clientPending.length,
+        teamPending: s.teamPending.length,
+        nextDue: s.nextDue,
+        overdue: s.overdue,
+      },
+    };
+  });
+}
+
+export async function getProject(tx: UserTx, subAccountId: string, projectId: string) {
+  const [row] = await tx
+    .select(projectColumns)
+    .from(projects)
+    .innerJoin(subAccounts, eq(subAccounts.id, projects.subAccountId))
+    .leftJoin(profiles, eq(profiles.id, projects.operatorId))
+    .where(and(eq(projects.subAccountId, subAccountId), eq(projects.id, projectId)));
+  if (!row) return null;
+  const phases = (await boardFor(tx, [projectId])).get(projectId) ?? [];
+  // Team-only: hidden by row-level security from people without the projects module.
+  const [notes] = await tx.select({ notes: projectNotes.notes, links: projectNotes.links }).from(projectNotes).where(eq(projectNotes.projectId, projectId));
+  return { ...row, phases, notes: notes ?? null };
+}
+
+// ── Projects ────────────────────────────────────────────────────────────────────────────
+
+export const projectInput = z.object({
+  name: z.string().trim().min(1, "Name the project").max(200),
+  status: z.enum(PROJECT_STATUSES.map((s) => s.value) as [string, ...string[]]),
+  operatorId: z.string().uuid().nullable(),
+  driveFolderUrl: link,
+  assetsFolderUrl: link,
+  startVideoUrl: link,
+  worksheetUrl: link,
+});
+export type ProjectInput = z.infer<typeof projectInput>;
+
+export async function createProject(tx: UserTx, scope: Scope, input: ProjectInput & { funnelType: FunnelType | null }) {
+  const v = projectInput.parse(input);
+  const funnelType = isFunnelType(input.funnelType) ? input.funnelType : null;
+  const [row] = await tx
+    .insert(projects)
+    .values({
+      agencyId: scope.agencyId,
+      subAccountId: scope.subAccountId,
+      name: v.name,
+      status: v.status,
+      funnelType,
+      operatorId: v.operatorId,
+      driveFolderUrl: orNull(v.driveFolderUrl),
+      assetsFolderUrl: orNull(v.assetsFolderUrl),
+      startVideoUrl: orNull(v.startVideoUrl),
+      worksheetUrl: orNull(v.worksheetUrl),
+      createdBy: scope.userId,
+    })
+    .returning({ id: projects.id })
+    .catch(denied);
+  await tx.insert(projectNotes).values({ projectId: row!.id, agencyId: scope.agencyId, subAccountId: scope.subAccountId });
+  if (funnelType) await applyProjectTemplate(tx, scope, row!.id, funnelType, false);
+  return row!.id;
+}
+
+export async function updateProject(tx: UserTx, subAccountId: string, projectId: string, input: ProjectInput) {
+  const v = projectInput.parse(input);
+  const rows = await tx
+    .update(projects)
+    .set({
+      name: v.name,
+      status: v.status,
+      operatorId: v.operatorId,
+      driveFolderUrl: orNull(v.driveFolderUrl),
+      assetsFolderUrl: orNull(v.assetsFolderUrl),
+      startVideoUrl: orNull(v.startVideoUrl),
+      worksheetUrl: orNull(v.worksheetUrl),
+    })
+    .where(and(eq(projects.subAccountId, subAccountId), eq(projects.id, projectId)))
+    .returning({ id: projects.id })
+    .catch(denied);
+  if (rows.length === 0) throw new UserFacingError("Project not found.");
+}
+
+export async function deleteProject(tx: UserTx, subAccountId: string, projectId: string) {
+  await tx.delete(projects).where(and(eq(projects.subAccountId, subAccountId), eq(projects.id, projectId))).catch(denied);
+}
+
+export async function saveProjectNotes(tx: UserTx, scope: Omit<Scope, "userId">, projectId: string, input: { notes: string; links: string }) {
+  const v = z.object({ notes: z.string().max(20_000), links: z.string().max(5_000) }).parse(input);
+  await tx
+    .insert(projectNotes)
+    .values({ projectId, agencyId: scope.agencyId, subAccountId: scope.subAccountId, ...v })
+    .onConflictDoUpdate({ target: projectNotes.projectId, set: v })
+    .catch(denied);
+}
+
+/** Lists a template's phases and tasks on the project; `replace` removes the current board first. */
+export async function applyProjectTemplate(tx: UserTx, scope: Omit<Scope, "userId">, projectId: string, type: FunnelType, replace: boolean) {
+  const template = PROJECT_TEMPLATES[type];
+  if (!template) throw new UserFacingError("Unknown template.");
+  if (replace) await tx.delete(projectPhases).where(and(eq(projectPhases.subAccountId, scope.subAccountId), eq(projectPhases.projectId, projectId))).catch(denied);
+  const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), -1)::int + 1` }).from(projectPhases).where(eq(projectPhases.projectId, projectId))) as [{ n: number }];
+  const phases = await tx
+    .insert(projectPhases)
+    .values(template.map((p, i) => ({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, projectId, name: p.name, position: n + i, dueAfter: p.dueAfter ?? null, dueDays: p.dueDays ?? null })))
+    .returning({ id: projectPhases.id, position: projectPhases.position })
+    .catch(denied);
+  const tasks = template.flatMap((p, i) => {
+    const phase = phases.find((x) => x.position === n + i)!;
+    return p.tasks.map((t, position) => ({
+      agencyId: scope.agencyId,
+      subAccountId: scope.subAccountId,
+      projectId,
+      phaseId: phase.id,
+      name: t.name,
+      position,
+      owner: t.owner,
+      isOnboarding: Boolean(t.isOnboarding),
+      isApproval: Boolean(t.isApproval),
+      taskKey: t.taskKey ?? null,
+    }));
+  });
+  if (tasks.length) await tx.insert(projectTasks).values(tasks).catch(denied);
+  await tx.update(projects).set({ funnelType: type }).where(eq(projects.id, projectId)).catch(denied);
+}
+
+// ── The board: phases and tasks ─────────────────────────────────────────────────────────
+
+const phaseInput = z
+  .object({
+    name: z.string().trim().min(1, "Name the phase").max(200),
+    dueAfter: z.enum(["onboarding", "approval"]).nullable(),
+    dueDays: z.number().int().min(0).max(90).nullable(),
+  })
+  .transform((v) => (v.dueAfter && v.dueDays !== null ? v : { ...v, dueAfter: null, dueDays: null }));
+
+const taskInput = z.object({
+  name: z.string().trim().min(1, "Name the task").max(300),
+  owner: z.enum(["team", "client"]),
+  isOnboarding: z.boolean(),
+  isApproval: z.boolean(),
+});
+
+export const boardOp = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("addPhase"), name: z.string() }),
+  z.object({ op: z.literal("updatePhase"), id: z.string().uuid(), name: z.string(), dueAfter: z.enum(["onboarding", "approval"]).nullable(), dueDays: z.number().nullable() }),
+  z.object({ op: z.literal("deletePhase"), id: z.string().uuid() }),
+  z.object({ op: z.literal("movePhase"), id: z.string().uuid(), direction: z.union([z.literal(-1), z.literal(1)]) }),
+  z.object({ op: z.literal("addTask"), phaseId: z.string().uuid(), name: z.string(), owner: z.enum(["team", "client"]) }),
+  z.object({ op: z.literal("updateTask"), id: z.string().uuid(), name: z.string(), owner: z.enum(["team", "client"]), isOnboarding: z.boolean(), isApproval: z.boolean() }),
+  z.object({ op: z.literal("setDone"), id: z.string().uuid(), done: z.boolean() }),
+  z.object({ op: z.literal("deleteTask"), id: z.string().uuid() }),
+  z.object({ op: z.literal("moveTask"), id: z.string().uuid(), direction: z.union([z.literal(-1), z.literal(1)]) }),
+  z.object({ op: z.literal("moveTaskToPhase"), id: z.string().uuid(), phaseId: z.string().uuid() }),
+]);
+export type BoardOp = z.infer<typeof boardOp>;
+
+/** Applies one change to a project's board (team side). */
+export async function applyBoardOp(tx: UserTx, scope: Omit<Scope, "userId">, projectId: string, input: BoardOp) {
+  const op = boardOp.parse(input);
+  const sub = scope.subAccountId;
+  const inProject = <T extends typeof projectPhases | typeof projectTasks>(table: T, id: string) => and(eq(table.subAccountId, sub), eq(table.projectId, projectId), eq(table.id, id));
+  const next = async (table: typeof projectPhases | typeof projectTasks, where: ReturnType<typeof eq>) =>
+    ((await tx.select({ n: sql<number>`coalesce(max(position), -1)::int + 1` }).from(table).where(where)) as [{ n: number }])[0].n;
+
+  switch (op.op) {
+    case "addPhase": {
+      const name = z.string().trim().min(1, "Name the phase").max(200).parse(op.name);
+      const position = await next(projectPhases, eq(projectPhases.projectId, projectId));
+      const [row] = await tx.insert(projectPhases).values({ ...scope, projectId, name, position }).returning({ id: projectPhases.id }).catch(denied);
+      return row!.id;
+    }
+    case "updatePhase": {
+      const v = phaseInput.parse(op);
+      await tx.update(projectPhases).set(v).where(inProject(projectPhases, op.id)).catch(denied);
+      return op.id;
+    }
+    case "deletePhase":
+      await tx.delete(projectPhases).where(inProject(projectPhases, op.id)).catch(denied);
+      return op.id;
+    case "movePhase": {
+      const siblings = await tx.select({ id: projectPhases.id }).from(projectPhases).where(eq(projectPhases.projectId, projectId)).orderBy(asc(projectPhases.position), asc(projectPhases.createdAt));
+      await swap(tx, projectPhases, siblings, op.id, op.direction);
+      return op.id;
+    }
+    case "addTask": {
+      const name = z.string().trim().min(1, "Name the task").max(300).parse(op.name);
+      const position = await next(projectTasks, eq(projectTasks.phaseId, op.phaseId));
+      const [row] = await tx.insert(projectTasks).values({ ...scope, projectId, phaseId: op.phaseId, name, position, owner: op.owner }).returning({ id: projectTasks.id }).catch(denied);
+      return row!.id;
+    }
+    case "updateTask": {
+      const v = taskInput.parse(op);
+      // Only client tasks gate onboarding or ask for approval.
+      const set = { ...v, isOnboarding: v.owner === "client" && v.isOnboarding, isApproval: v.owner === "client" && v.isApproval };
+      await tx.update(projectTasks).set(set).where(inProject(projectTasks, op.id)).catch(denied);
+      return op.id;
+    }
+    case "setDone":
+      await tx.update(projectTasks).set({ done: op.done }).where(inProject(projectTasks, op.id)).catch(denied);
+      return op.id;
+    case "deleteTask":
+      await tx.delete(projectTasks).where(inProject(projectTasks, op.id)).catch(denied);
+      return op.id;
+    case "moveTask": {
+      const [task] = await tx.select({ phaseId: projectTasks.phaseId }).from(projectTasks).where(inProject(projectTasks, op.id));
+      if (!task) return op.id;
+      const siblings = await tx.select({ id: projectTasks.id }).from(projectTasks).where(eq(projectTasks.phaseId, task.phaseId)).orderBy(asc(projectTasks.position), asc(projectTasks.createdAt));
+      await swap(tx, projectTasks, siblings, op.id, op.direction);
+      return op.id;
+    }
+    case "moveTaskToPhase": {
+      const position = await next(projectTasks, eq(projectTasks.phaseId, op.phaseId));
+      await tx.update(projectTasks).set({ phaseId: op.phaseId, position }).where(inProject(projectTasks, op.id)).catch(denied);
+      return op.id;
+    }
+  }
+}
+
+async function swap(tx: UserTx, table: typeof projectPhases | typeof projectTasks, siblings: { id: string }[], id: string, direction: -1 | 1) {
+  const i = siblings.findIndex((s) => s.id === id);
+  const j = i + direction;
+  if (i < 0 || j < 0 || j >= siblings.length) return;
+  [siblings[i], siblings[j]] = [siblings[j]!, siblings[i]!];
+  for (const [position, s] of siblings.entries()) await tx.update(table).set({ position }).where(eq(table.id, s.id)).catch(denied);
+}
+
+/** The client ticks one of their own tasks (the database checks it is a client task they can see). */
+export async function setClientTaskDone(tx: UserTx, taskId: string, done: boolean) {
+  try {
+    await tx.execute(sql`select app.set_client_task(${taskId}::uuid, ${done})`);
+  } catch (error) {
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    if (code === "42501") throw new UserFacingError("Our team ticks this one off.");
+    if (code === "P0002") throw new UserFacingError("Task not found.");
+    throw error;
+  }
+}

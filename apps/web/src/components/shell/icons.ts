@@ -21,6 +21,7 @@ import {
   UsersRound,
   Presentation,
   ChartColumn,
+  FolderKanban,
   type LucideIcon,
 } from "lucide-react";
 
@@ -48,6 +49,7 @@ export const NAV_ICONS = {
   community: UsersRound,
   webinars: Presentation,
   reporting: ChartColumn,
+  projects: FolderKanban,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;
