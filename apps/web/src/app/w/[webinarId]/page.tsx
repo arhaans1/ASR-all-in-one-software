@@ -1,0 +1,39 @@
+import { getPublicWebinar, upcomingSessions } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
+import { CalendarClock } from "lucide-react";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { cache } from "react";
+import { RegisterForm } from "./register-form";
+
+export const dynamic = "force-dynamic";
+const load = cache((id: string) => withService(getDatabase(), (tx) => getPublicWebinar(tx, id)));
+
+export async function generateMetadata({ params }: { params: Promise<{ webinarId: string }> }): Promise<Metadata> {
+  const w = await load((await params).webinarId);
+  return w ? { title: { absolute: `${w.title} · ${w.business_name}` } } : {};
+}
+
+/** Public webinar registration page. */
+export default async function WebinarRegistration({ params }: { params: Promise<{ webinarId: string }> }) {
+  const w = await load((await params).webinarId);
+  if (!w || w.status !== "published") notFound();
+  const color = w.branding?.primaryColor && /^#[0-9a-f]{6}$/i.test(w.branding.primaryColor) ? w.branding.primaryColor : "#4f46e5";
+  const fmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: w.timezone, timeZoneName: "short" });
+  const sessions = upcomingSessions(w).map((s) => ({ iso: s.toISOString(), label: fmt.format(s) }));
+  return (
+    <main className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10] sm:py-16">
+      <div className="mx-auto grid max-w-4xl gap-8 md:grid-cols-[1fr_380px]">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-wide" style={{ color }}>Free {w.kind === "live" ? "live " : ""}masterclass</p>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{w.title}</h1>
+          {w.description ? <p className="mt-4 text-lg whitespace-pre-line text-black/70">{w.description}</p> : null}
+          <p className="mt-6 inline-flex items-center gap-2 text-sm text-black/60"><CalendarClock className="size-4" /> {w.durationMinutes} minutes · by {w.business_name}</p>
+        </div>
+        <div className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
+          {sessions.length ? <RegisterForm webinarId={w.id} sessions={sessions} color={color} /> : <p className="text-center text-black/60">Registration is closed for now.</p>}
+        </div>
+      </div>
+    </main>
+  );
+}

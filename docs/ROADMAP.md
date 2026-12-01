@@ -65,6 +65,11 @@ Five phases; each ends with a real client using it end to end before the next st
 - [ ] Community later: member profiles, mentions/notifications, events calendar, leaderboard/levels, image uploads
 - [ ] Courses later: quizzes, certificates, comments, course bundles, upload videos (Bunny Stream on the client's account)
 
+### Phase 5 (in progress)
+- [x] Webinars: live (client's YouTube Live / Zoom) or evergreen (recording replayed at daily times, in sync per session); registration page with session picker; confirmation, 1-hour and "we're live" emails from the client's email account; room with countdown, synced video, offer button at a set minute; attendance and offer clicks tracked; automation triggers "registered" / "attended"
+- [ ] Reporting dashboards
+- [ ] Optional: WhatsApp QR (unofficial) and mobile app
+
 ### Very end
 - [ ] Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management): Meta Ads
       dashboards, client onboarding, project management

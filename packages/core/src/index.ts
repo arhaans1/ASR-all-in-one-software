@@ -35,3 +35,5 @@ export * from "./broadcasts";
 export * from "./course-video";
 export * from "./courses";
 export * from "./community";
+export * from "./webinar-schedule";
+export * from "./webinars";

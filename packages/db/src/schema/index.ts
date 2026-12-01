@@ -8,3 +8,4 @@ export * from "./automations";
 export * from "./broadcasts";
 export * from "./courses";
 export * from "./community";
+export * from "./webinars";

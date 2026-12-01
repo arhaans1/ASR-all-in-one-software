@@ -11,6 +11,7 @@ export const MODULES = [
   { key: "funnels", label: "Pages & websites", available: true },
   { key: "automations", label: "Automations", available: true },
   { key: "payments", label: "Payments", available: true },
+  { key: "webinars", label: "Webinars", available: true },
   { key: "reporting", label: "Reporting", available: false },
   { key: "courses", label: "Courses", available: true },
   { key: "community", label: "Community", available: true },

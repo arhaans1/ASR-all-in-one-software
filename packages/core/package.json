@@ -13,7 +13,8 @@
     "./form-schema": "./src/form-schema.ts",
     "./availability": "./src/availability.ts",
     "./workflow-schema": "./src/workflow-schema.ts",
-    "./course-video": "./src/course-video.ts"
+    "./course-video": "./src/course-video.ts",
+    "./webinar-schedule": "./src/webinar-schedule.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

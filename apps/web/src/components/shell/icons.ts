@@ -19,6 +19,7 @@ import {
   Megaphone,
   GraduationCap,
   UsersRound,
+  Presentation,
   type LucideIcon,
 } from "lucide-react";
 
@@ -44,6 +45,7 @@ export const NAV_ICONS = {
   broadcasts: Megaphone,
   courses: GraduationCap,
   community: UsersRound,
+  webinars: Presentation,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;
