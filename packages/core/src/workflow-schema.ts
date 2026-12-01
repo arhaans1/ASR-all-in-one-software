@@ -8,6 +8,8 @@ export const TRIGGER_TYPES = {
   order_paid: "Payment received",
   contact_created: "Contact created",
   tag_added: "Tag added",
+  webinar_registered: "Registered for a webinar",
+  webinar_attended: "Attended a webinar",
 } as const;
 export type TriggerType = keyof typeof TRIGGER_TYPES;
 
@@ -17,6 +19,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable() }),
   z.object({ type: z.literal("contact_created") }),
   z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
+  z.object({ type: z.literal("webinar_registered"), webinarId: z.string().nullable() }),
+  z.object({ type: z.literal("webinar_attended"), webinarId: z.string().nullable() }),
 ]);
 export type WorkflowTrigger = z.infer<typeof triggerSchema>;
 

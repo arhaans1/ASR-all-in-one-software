@@ -1,4 +1,4 @@
-import { runBroadcasts, runDueWorkflows } from "@asr/core";
+import { runBroadcasts, runDueWorkflows, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 
@@ -33,6 +33,8 @@ async function tick(request: Request) {
   // Broadcast emails: one batch per minute keeps sending gentle on clients' mail servers.
   const b = await runBroadcasts(run);
   total.emails = b.sent;
+  const reminders = await runWebinarReminders(run);
+  total.emails += reminders.sent;
   return Response.json(total);
 }
 

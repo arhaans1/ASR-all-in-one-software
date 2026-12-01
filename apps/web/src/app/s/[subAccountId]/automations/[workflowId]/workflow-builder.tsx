@@ -11,7 +11,7 @@ import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 
 type Opt = { id: string; name: string };
-type Options = { forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; pipelines: (Opt & { stages: Opt[] })[] };
+type Options = { forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pipelines: (Opt & { stages: Opt[] })[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -65,7 +65,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     });
 
   const setTriggerType = (type: TriggerType) => {
-    setTrigger(type === "form_submitted" ? { type, formId: null } : type === "appointment_booked" ? { type, calendarId: null } : type === "order_paid" ? { type, productId: null } : type === "tag_added" ? { type, tag: "" } : { type });
+    setTrigger(type === "form_submitted" ? { type, formId: null } : type === "appointment_booked" ? { type, calendarId: null } : type === "order_paid" ? { type, productId: null } : type === "tag_added" ? { type, tag: "" } : type === "webinar_registered" || type === "webinar_attended" ? { type, webinarId: null } : { type });
     touch();
   };
   const refSelect = (label: string, value: string | null, items: Opt[], set: (v: string | null) => void, any: string) => (
@@ -106,6 +106,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               {trigger.type === "form_submitted" ? refSelect("Form", trigger.formId, options.forms, (v) => setTrigger({ ...trigger, formId: v }), "Any form") : null}
               {trigger.type === "appointment_booked" ? refSelect("Calendar", trigger.calendarId, options.calendars, (v) => setTrigger({ ...trigger, calendarId: v }), "Any calendar") : null}
               {trigger.type === "order_paid" ? refSelect("Product", trigger.productId, options.products, (v) => setTrigger({ ...trigger, productId: v }), "Any product") : null}
+              {trigger.type === "webinar_registered" || trigger.type === "webinar_attended" ? refSelect("Webinar", trigger.webinarId, options.webinars, (v) => setTrigger({ ...trigger, webinarId: v }), "Any webinar") : null}
               {trigger.type === "tag_added" ? (
                 <div>
                   <Label htmlFor="trig-tag">Tag</Label>
