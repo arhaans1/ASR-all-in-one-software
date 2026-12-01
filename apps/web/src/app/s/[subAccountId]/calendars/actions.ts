@@ -8,6 +8,7 @@ import {
   setAppointmentStatus,
   setCalendarStatus,
   updateCalendar,
+  updateCalendarNotifications,
   type AppointmentStatus,
   type CalendarInput,
 } from "@asr/core";
@@ -74,5 +75,14 @@ export async function disconnectCalendarSyncAction(subAccountId: string, calenda
     await asUser((tx) => disconnectCalendar(tx, subAccountId, calendarId));
     revalidatePath(`${base(subAccountId)}/${calendarId}`);
     return { message: "Calendar disconnected." };
+  });
+}
+
+export async function saveNotificationsAction(subAccountId: string, calendarId: string, data: unknown): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "calendars");
+    await asUser((tx) => updateCalendarNotifications(tx, subAccountId, calendarId, data));
+    revalidatePath(`${base(subAccountId)}/${calendarId}`);
+    return null;
   });
 }

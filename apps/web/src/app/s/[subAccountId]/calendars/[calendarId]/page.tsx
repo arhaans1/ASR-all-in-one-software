@@ -1,4 +1,4 @@
-import { canManage, getCalendar, getCalendarConnection, listAppointments, oauthApp, type SyncProvider } from "@asr/core";
+import { canManage, getCalendar, getCalendarConnection, listAppointments, listChannels, listTemplates, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
 import { CalendarSyncCard } from "@/components/calendar-sync-card";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { CalendarSettings } from "./calendar-settings";
+import { NotificationsCard } from "./notifications-card";
 
 export const metadata = { title: "Calendar settings" };
 
@@ -26,10 +27,12 @@ export default async function CalendarPage({ params, searchParams }: { params: P
     const cal = await getCalendar(tx, subAccountId, calendarId);
     if (!cal) return null;
     const upcoming = await listAppointments(tx, subAccountId, { calendarId, from: new Date(Date.now() - 86_400_000), to: new Date(Date.now() + 90 * 86_400_000) });
-    return { cal, upcoming, connection: await getCalendarConnection(tx, subAccountId, calendarId) };
+    const channels = await listChannels(tx, subAccountId).catch(() => []);
+    const templates = (await listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => [])).map(templateChoice);
+    return { cal, upcoming, channels, templates, connection: await getCalendarConnection(tx, subAccountId, calendarId) };
   });
   if (!data) notFound();
-  const { cal, upcoming, connection } = data;
+  const { cal, upcoming, connection, channels, templates } = data;
   const available = (["google", "microsoft"] as SyncProvider[]).filter((p) => oauthApp(p));
   return (
     <>
@@ -58,6 +61,14 @@ export default async function CalendarPage({ params, searchParams }: { params: P
           tags: cal.tags,
           blockedTags: cal.blockedTags,
         }}
+      />
+      <NotificationsCard
+        key={`n-${cal.updatedAt.toISOString()}`}
+        subAccountId={subAccountId}
+        calendarId={cal.id}
+        initial={parseNotifications(cal.notifications)}
+        templates={templates}
+        channels={{ email: channels.some((c) => c.kind === "email"), whatsappQr: channels.some((c) => c.kind === "whatsapp_qr"), whatsappApi: channels.some((c) => c.kind === "whatsapp") }}
       />
       <CalendarSyncCard subAccountId={subAccountId} calendarId={cal.id} connection={connection} available={available} notice={sync ? NOTICES[sync] : undefined} />
       <Card className="mt-6">

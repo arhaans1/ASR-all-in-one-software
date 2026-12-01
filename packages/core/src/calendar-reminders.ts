@@ -1,0 +1,199 @@
+/**
+ * Booking messages and the visitor's manage link.
+ *
+ * - The jobs tick sends due confirmations and reminders (email from the client's mail account,
+ *   WhatsApp through the QR-linked number or an approved API template), run with the service role.
+ * - Every booking gets a signed link (/book/manage/<token>) where the visitor can cancel or pick a
+ *   new time, as the calendar allows. The app checks the signature before any service call.
+ */
+import type { UserTx } from "@asr/db";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { isSlotOpen, type Busy } from "./availability";
+import { fillBooking, formatBookingTime, notificationsOn, parseNotifications, type CalendarNotifications, type NotificationTemplate } from "./calendar-notifications";
+import type { PublicCalendar } from "./calendars";
+import { deliverMessage, type QueuedMessage } from "./conversations";
+import { UserFacingError } from "./errors";
+import { planOf } from "./plans";
+
+type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+type Deps = Parameters<typeof deliverMessage>[2];
+
+// ── Manage link ─────────────────────────────────────────────────────────────────────────
+
+function manageKey() {
+  const raw = process.env.APP_ENCRYPTION_KEY;
+  if (!raw) throw new Error("APP_ENCRYPTION_KEY is not set");
+  return createHmac("sha256", Buffer.from(raw, "base64")).update("appointment-manage").digest();
+}
+export const manageToken = (appointmentId: string) => `${appointmentId}.${createHmac("sha256", manageKey()).update(appointmentId).digest("base64url").slice(0, 22)}`;
+export function verifyManageToken(token: string): string | null {
+  const [id, sig, ...rest] = token.split(".");
+  if (!id || !sig || rest.length || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const expected = manageToken(id).split(".")[1]!;
+  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? id : null;
+}
+export const manageUrl = (origin: string, appointmentId: string) => `${origin}/book/manage/${manageToken(appointmentId)}`;
+
+/** Remembers the site the visitor booked on (service role). */
+export async function setAppointmentOrigin(tx: UserTx, appointmentId: string, origin: string) {
+  await tx.execute(sql`select app.appointment_set_origin(${appointmentId}::uuid, ${origin})`);
+}
+
+// ── Sending ─────────────────────────────────────────────────────────────────────────────
+
+type Due = {
+  appointment_id: string;
+  agency_id: string;
+  sub_account_id: string;
+  contact_id: string;
+  kind: string;
+  email: string | null;
+  phone: string | null;
+  first_name: string | null;
+  unsubscribed: boolean;
+  calendar_name: string;
+  starts_at: string | Date;
+  ends_at: string | Date;
+  timezone: string;
+  location: string | null;
+  origin: string | null;
+  notifications: unknown;
+  business_name: string;
+  plan: string | null;
+};
+
+/** The messages one due item turns into (pure; exported for tests). */
+export function bookingMessages(r: Pick<Due, "kind" | "email" | "phone" | "first_name" | "unsubscribed" | "calendar_name" | "starts_at" | "timezone" | "location" | "business_name" | "appointment_id" | "origin"> & { notifications: CalendarNotifications }) {
+  const n = r.notifications;
+  const confirmation = r.kind === "confirmation";
+  const fields = {
+    first_name: r.first_name || "there",
+    calendar: r.calendar_name,
+    date_time: formatBookingTime(r.starts_at, r.timezone),
+    location: r.location ?? "",
+    manage_link: r.origin && (n.allowCancel || n.allowReschedule) ? manageUrl(r.origin, r.appointment_id) : "",
+    business: r.business_name,
+  };
+  const subject = fillBooking(confirmation ? n.confirmSubject : n.reminderSubject, fields);
+  const body = fillBooking(confirmation ? n.confirmBody : n.reminderBody, fields);
+  const out: Omit<QueuedMessage, "messageId" | "subAccountId">[] = [];
+  if (n.email && r.email && !r.unsubscribed) out.push({ channel: "email", to: r.email, subject, body });
+  const phone = r.phone && r.phone.replace(/\D/g, "").length >= 8 ? r.phone : null;
+  if (phone && n.whatsapp === "qr") out.push({ channel: "whatsapp_qr", to: phone, subject: null, body });
+  const tpl: NotificationTemplate | null = confirmation ? n.confirmTemplate : n.reminderTemplate;
+  if (phone && n.whatsapp === "api" && tpl?.name) {
+    const fill = (s: string) => fillBooking(s, fields);
+    const template = { name: tpl.name, language: tpl.language, params: tpl.params.map(fill), header: tpl.header ? fill(tpl.header) : null, urlButtons: tpl.urlButtons.map((b) => ({ index: b.index, param: fill(b.param) })) };
+    out.push({ channel: "whatsapp", to: phone, subject: null, body: `[Template ${template.name}] ${template.params.join(" · ")}`, template });
+  }
+  return out;
+}
+
+/** Sends due booking confirmations and reminders. Each is marked first, so a crash never sends twice. */
+export async function runAppointmentReminders(run: Runner, deps: Deps = {}) {
+  const due = await run((tx) => tx.execute<Due>(sql`select * from app.appointment_due_reminders(100)`));
+  let sent = 0;
+  for (const r of due) {
+    const notifications = parseNotifications(r.notifications);
+    await run((tx) => tx.execute(sql`select app.appointment_mark_reminder(${r.appointment_id}::uuid, ${r.kind})`));
+    if (!notificationsOn(notifications)) continue;
+    for (const m of bookingMessages({ ...r, notifications })) {
+      try {
+        const limit = planOf(r.plan)[m.channel === "email" ? "email" : "whatsapp"];
+        const result = await run(async (tx) => {
+          const [row] = await tx.execute<{ id: string | null }>(sql`select app.appointment_queue_message(${r.appointment_id}::uuid, ${m.channel}, ${m.subject}, ${m.body}, ${limit}) as id`);
+          if (!row?.id) return "failed" as const;
+          return deliverMessage(tx, { ...m, messageId: row.id, subAccountId: r.sub_account_id }, deps);
+        });
+        if (result === "sent") sent += 1;
+      } catch (error) {
+        // Plan limit reached or a database hiccup: skip this message, keep going.
+        console.error("booking message failed", error);
+      }
+    }
+  }
+  return { due: due.length, sent };
+}
+
+// ── The visitor's manage page (service role, after verifying the token) ─────────────────
+
+export type ManagedAppointment = {
+  id: string;
+  status: string;
+  startsAt: Date;
+  endsAt: Date;
+  firstName: string | null;
+  calendarId: string;
+  calendarName: string;
+  calendarActive: boolean;
+  timezone: string;
+  location: string | null;
+  businessName: string;
+  branding: { primaryColor?: string; logoUrl?: string };
+  canCancel: boolean;
+  canReschedule: boolean;
+  /** Set when the visitor may no longer change it: why. */
+  locked: string | null;
+};
+
+export async function getManagedAppointment(tx: UserTx, token: string): Promise<ManagedAppointment | null> {
+  const id = verifyManageToken(token);
+  if (!id) return null;
+  const [r] = await tx.execute<Record<string, unknown>>(sql`select * from app.public_appointment(${id}::uuid)`);
+  if (!r) return null;
+  const n = parseNotifications(r.notifications);
+  const startsAt = new Date(r.starts_at as string);
+  const booked = r.status === "booked" && startsAt.getTime() > Date.now();
+  const late = startsAt.getTime() < Date.now() + n.manageCutoffHours * 3_600_000;
+  const locked = !booked ? null : late && (n.allowCancel || n.allowReschedule) ? `Changes can't be made online within ${n.manageCutoffHours} hour${n.manageCutoffHours === 1 ? "" : "s"} of the start.` : null;
+  return {
+    id,
+    status: r.status as string,
+    startsAt,
+    endsAt: new Date(r.ends_at as string),
+    firstName: (r.first_name as string | null) ?? null,
+    calendarId: r.calendar_id as string,
+    calendarName: r.calendar_name as string,
+    calendarActive: r.calendar_status === "active",
+    timezone: r.timezone as string,
+    location: (r.location as string | null) ?? null,
+    businessName: r.business_name as string,
+    branding: (r.branding as ManagedAppointment["branding"]) ?? {},
+    canCancel: booked && !late && n.allowCancel,
+    canReschedule: booked && !late && n.allowReschedule && r.calendar_status === "active",
+    locked,
+  };
+}
+
+const MANAGE_ERRORS: Record<string, string> = {
+  gone: "This booking has already been cancelled or has passed.",
+  off: "This booking can't be changed online. Please contact us directly.",
+  late: "It's too close to the start to change this booking online. Please contact us directly.",
+  window: "That time can't be booked. Please pick another.",
+  taken: "Someone just booked that time. Please pick another.",
+};
+
+export async function cancelManagedAppointment(tx: UserTx, token: string) {
+  const id = verifyManageToken(token);
+  if (!id) throw new UserFacingError("This link isn't valid.");
+  const [r] = await tx.execute<{ result: string }>(sql`select app.cancel_appointment_public(${id}::uuid) as result`);
+  if (r?.result !== "ok") throw new UserFacingError(MANAGE_ERRORS[r?.result ?? "gone"] ?? MANAGE_ERRORS.gone!);
+  return id;
+}
+
+/**
+ * Moves the booking. `calendar` and `busy` come from the public booking data (bookings plus the
+ * connected calendar's busy times); the booking's own time is left out so nearby slots stay open.
+ */
+export async function rescheduleManagedAppointment(tx: UserTx, token: string, startsAt: string, calendar: PublicCalendar, busy: Busy[], own: { startsAt: Date; endsAt: Date }) {
+  const id = verifyManageToken(token);
+  if (!id) throw new UserFacingError("This link isn't valid.");
+  const start = new Date(startsAt);
+  if (Number.isNaN(start.getTime())) throw new UserFacingError("Pick a time.");
+  const others = busy.filter((b) => !(b.start.getTime() === own.startsAt.getTime() && b.end.getTime() === own.endsAt.getTime()));
+  if (!isSlotOpen(calendar, others, start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
+  const [r] = await tx.execute<{ result: string }>(sql`select app.reschedule_appointment_public(${id}::uuid, ${start.toISOString()}::timestamptz) as result`);
+  if (r?.result !== "ok") throw new UserFacingError(MANAGE_ERRORS[r?.result ?? "gone"] ?? MANAGE_ERRORS.gone!);
+  return { id, start };
+}

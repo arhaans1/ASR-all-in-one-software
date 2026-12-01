@@ -38,6 +38,8 @@ export const calendars = pgTable(
     /** Contacts with any of these tags (e.g. "disqualified") can't book online. */
     blockedTags: text("blocked_tags").array().notNull().default(sql`'{}'::text[]`),
     status: text("status").notNull().default("active"),
+    /** Confirmation and reminder messages, and the visitor's cancel / reschedule link (parsed by @asr/core calendar-notifications). */
+    notifications: jsonb("notifications").$type<Record<string, unknown>>().notNull().default({}),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -74,6 +76,11 @@ export const appointments = pgTable(
     source: text("source").notNull().default("team"),
     /** The event created for this appointment in the connected Google / Outlook calendar. */
     externalEventId: text("external_event_id"),
+    /** Messages already sent for this booking ("confirmation", "r:1440", …); cleared when it moves. */
+    remindersSent: text("reminders_sent").array().notNull().default(sql`'{}'::text[]`),
+    /** The site the visitor booked on, for their manage link. */
+    origin: text("origin"),
+    rescheduledAt: timestamp("rescheduled_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },

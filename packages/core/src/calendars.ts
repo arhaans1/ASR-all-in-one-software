@@ -2,6 +2,7 @@ import { appointments, calendars, contacts, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { DEFAULT_WEEKLY_HOURS, isSlotOpen, WEEKDAYS, type AvailabilitySettings, type Busy } from "./availability";
+import { calendarNotifications } from "./calendar-notifications";
 import { isPermissionDenied, UserFacingError } from "./errors";
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
@@ -97,6 +98,22 @@ export async function updateCalendar(tx: UserTx, subAccountId: string, calendarI
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change calendar settings.");
     throw error;
   }
+}
+
+/** Saves the booking messages and manage-link rules (admins / managers, like the rest of the calendar). */
+export async function updateCalendarNotifications(tx: UserTx, subAccountId: string, calendarId: string, input: unknown) {
+  const data = calendarNotifications.parse(input);
+  if ((data.whatsapp === "api") && !data.confirmTemplate?.name && !data.reminderTemplate?.name) throw new UserFacingError("Pick an approved WhatsApp template for the confirmation or the reminders, or choose another way to send.");
+  const rows = await tx
+    .update(calendars)
+    .set({ notifications: { ...data, reminders: [...new Set(data.reminders)].sort((a, b) => b - a) } })
+    .where(and(eq(calendars.subAccountId, subAccountId), eq(calendars.id, calendarId)))
+    .returning({ id: calendars.id })
+    .catch((error) => {
+      if (isPermissionDenied(error)) throw new UserFacingError("You can't change this calendar.");
+      throw error;
+    });
+  if (!rows.length) throw new UserFacingError("You can't change this calendar.");
 }
 
 export async function setCalendarStatus(tx: UserTx, subAccountId: string, calendarId: string, status: "active" | "paused") {

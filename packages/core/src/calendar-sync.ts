@@ -226,7 +226,7 @@ type SyncAppt = {
  * and removes it when it's cancelled (completed / no-show keep the event as a record).
  * Never throws; problems are shown on the calendar's settings page.
  */
-export async function pushAppointment(tx: UserTx, appointmentId: string, f: typeof fetch = fetch): Promise<"created" | "removed" | "unchanged"> {
+export async function pushAppointment(tx: UserTx, appointmentId: string, f: typeof fetch = fetch, opts: { moved?: boolean } = {}): Promise<"created" | "moved" | "removed" | "unchanged"> {
   const [a] = await tx.execute<SyncAppt>(sql`select * from app.get_appointment_for_sync(${appointmentId})`);
   if (!a) return "unchanged";
   const conn = await connectionFor(tx, a.calendar_id);
@@ -268,6 +268,30 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
       if (id) await tx.execute(sql`select app.set_appointment_external_event(${a.id}, ${id})`);
       await noteResult(tx, conn, null);
       return "created";
+    }
+    if (a.status === "booked" && a.external_event_id && opts.moved) {
+      const start = new Date(a.starts_at).toISOString();
+      const end = new Date(a.ends_at).toISOString();
+      const res =
+        conn.provider === "google"
+          ? await f(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(a.external_event_id)}`, {
+              method: "PATCH",
+              headers: auth,
+              body: JSON.stringify({ start: { dateTime: start }, end: { dateTime: end } }),
+            })
+          : await f(`https://graph.microsoft.com/v1.0/me/events/${encodeURIComponent(a.external_event_id)}`, {
+              method: "PATCH",
+              headers: auth,
+              body: JSON.stringify({ start: { dateTime: start.replace("Z", ""), timeZone: "UTC" }, end: { dateTime: end.replace("Z", ""), timeZone: "UTC" } }),
+            });
+      if (res.status === 404 || res.status === 410) {
+        // Deleted over there: add it again at the new time.
+        await tx.execute(sql`select app.set_appointment_external_event(${a.id}, ${null})`);
+        return pushAppointment(tx, appointmentId, f);
+      }
+      if (!res.ok) throw new Error(`Calendar returned ${res.status}`);
+      await noteResult(tx, conn, null);
+      return "moved";
     }
     if (a.status === "cancelled" && a.external_event_id) {
       const url =

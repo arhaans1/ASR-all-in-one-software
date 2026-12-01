@@ -499,6 +499,31 @@ describe("calendars", () => {
     // The database itself blocks overlapping bookings made by the team, too.
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(appointments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, calendarId: cal!.id, startsAt: tomorrow10, endsAt: new Date(tomorrow10.getTime() + 600_000) })))).toBe("23P01");
   });
+
+  it("booking messages and the visitor's cancel / reschedule run only on the server (after the app checks the signed link)", async () => {
+    const { appointments } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const [appt] = await t.admin.select().from(appointments).limit(1);
+    for (const q of [
+      sql`select * from app.appointment_due_reminders(10)`,
+      sql`select * from app.public_appointment(${appt!.id})`,
+      sql`select app.cancel_appointment_public(${appt!.id})`,
+      sql`select app.reschedule_appointment_public(${appt!.id}, now() + interval '3 days')`,
+      sql`select app.appointment_queue_message(${appt!.id}, 'email', 's', 'b', null)`,
+      sql`select app.appointment_mark_reminder(${appt!.id}, 'confirmation')`,
+      sql`select app.appointment_set_origin(${appt!.id}, 'https://evil.test')`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    // Only an http(s) origin is kept, and only the first one.
+    await service((tx) => tx.execute(sql`select app.appointment_set_origin(${appt!.id}, 'javascript:alert(1)')`));
+    await service((tx) => tx.execute(sql`select app.appointment_set_origin(${appt!.id}, 'https://book.test')`));
+    await service((tx) => tx.execute(sql`select app.appointment_set_origin(${appt!.id}, 'https://other.test')`));
+    const [after] = await t.admin.select({ origin: appointments.origin }).from(appointments).where(eq(appointments.id, appt!.id));
+    expect(after!.origin).toBe("https://book.test");
+  });
 });
 
 describe("payments", () => {

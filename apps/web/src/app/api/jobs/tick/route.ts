@@ -1,4 +1,4 @@
-import { runBroadcasts, runDueWorkflows, runWebinarReminders } from "@asr/core";
+import { runAppointmentReminders, runBroadcasts, runDueWorkflows, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 
@@ -35,6 +35,9 @@ async function tick(request: Request) {
   total.emails = b.sent;
   const reminders = await runWebinarReminders(run);
   total.emails += reminders.sent;
+  // Booking confirmations and reminders (email / WhatsApp).
+  const booking = await runAppointmentReminders(run);
+  total.emails += booking.sent;
   return Response.json(total);
 }
 

@@ -47,6 +47,7 @@ function fakeGoogle(busy: { start: string; end: string }[]) {
     if (url.includes("freeBusy")) return Response.json({ calendars: { primary: { busy } } });
     if (url.endsWith("/events") && init?.method === "POST") return Response.json({ id: "gevt_1" });
     if (url.includes("/events/gevt_1") && init?.method === "DELETE") return new Response(null, { status: 204 });
+    if (url.includes("/events/gevt_1") && init?.method === "PATCH") return Response.json({ id: "gevt_1" });
     return new Response("not found", { status: 404 });
   }) as unknown as typeof fetch;
   return { calls, f };
@@ -102,6 +103,9 @@ describe("calendar sync", () => {
     const created = g.calls.find((c) => c.url.endsWith("/events") && c.method === "POST")!;
     expect(JSON.parse(created.body)).toMatchObject({ summary: "Consult: Meera Iyer", start: { dateTime: freeSlot.toISOString() } });
     expect(await server((tx) => pushAppointment(tx, appointmentId, g.f))).toBe("unchanged"); // no duplicate event
+    // Moved (the visitor rescheduled): the event's times are updated in place.
+    expect(await server((tx) => pushAppointment(tx, appointmentId, g.f, { moved: true }))).toBe("moved");
+    expect(JSON.parse(g.calls.find((c) => c.method === "PATCH" && c.url.includes("gevt_1"))!.body)).toMatchObject({ start: { dateTime: freeSlot.toISOString() } });
     const [appt] = await as(owner, (tx) => listAppointments(tx, subAccountId, { from: new Date(), to: new Date(Date.now() + 40 * 86_400_000) }));
     await as(owner, (tx) => setAppointmentStatus(tx, subAccountId, appt!.id, "cancelled"));
     expect(await server((tx) => pushAppointment(tx, appointmentId, g.f))).toBe("removed");
