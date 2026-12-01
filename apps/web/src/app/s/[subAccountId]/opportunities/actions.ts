@@ -1,7 +1,10 @@
 "use server";
 
 import {
+  addNote,
   addStage,
+  listNotes,
+  savePreferences,
   canManage,
   createOpportunity,
   createPipeline,
@@ -20,7 +23,7 @@ import {
 import { revalidatePath } from "next/cache";
 import type { UserTx } from "@asr/db";
 import { rawCustomValues } from "@/components/custom-field-input";
-import { formText, runAction, type ActionState } from "@/lib/actions";
+import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
 const boardPath = (subAccountId: string) => `/s/${subAccountId}/opportunities`;
@@ -181,5 +184,35 @@ export async function deleteStageAction(subAccountId: string, stageId: string, _
     await asUser((tx) => deleteStage(tx, subAccountId, stageId, formText(form, "moveTo") || null));
     revalidatePath(boardPath(subAccountId));
     return { message: "Stage deleted." };
+  });
+}
+
+// ── Deal cards: per-person card fields, and the contact's notes ─────────────────────
+
+export async function saveCardFieldsAction(subAccountId: string, fields: string[]): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "opportunities");
+    await asUser((tx) => savePreferences(tx, ctx.userId, { dealCard: fields }));
+    revalidatePath(boardPath(subAccountId));
+    return null;
+  });
+}
+
+export type DealNote = { id: string; body: string; createdAt: string; author: string };
+
+export async function dealNotesAction(subAccountId: string, contactId: string): Promise<DataResult<DealNote[]>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    const notes = await asUser((tx) => listNotes(tx, subAccountId, contactId));
+    return notes.map((n) => ({ id: n.id, body: n.body, createdAt: n.createdAt.toISOString(), author: n.authorName || n.authorEmail || "Someone" }));
+  });
+}
+
+export async function addDealNoteAction(subAccountId: string, contactId: string, body: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    await asUser((tx) => addNote(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactId, { body }));
+    revalidatePath(boardPath(subAccountId));
+    return null;
   });
 }

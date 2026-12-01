@@ -244,3 +244,15 @@ export const agencySubscriptions = pgTable(
     check("agency_subscriptions_status_check", sql`${t.status} in ('pending', 'active', 'past_due', 'cancelled')`),
   ],
 );
+
+/**
+ * Each person's own settings, remembered across devices: which fields show on deal cards, the
+ * light/dark theme, and similar. Not tenant data: only the person can read or change their row.
+ */
+export const userPreferences = pgTable("user_preferences", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  prefs: jsonb("prefs").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

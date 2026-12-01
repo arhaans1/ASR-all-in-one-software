@@ -1,5 +1,5 @@
-import { contacts, opportunities, pipelineStages, pipelines, type UserTx } from "@asr/db";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { contactNotes, contacts, opportunities, pipelineStages, pipelines, profiles, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { CustomFieldChanges } from "./contacts";
 import { isForeignKeyViolation, UserFacingError } from "./errors";
@@ -37,6 +37,14 @@ export type BoardDeal = {
   contactId: string;
   contactName: string;
   contactEmail: string | null;
+  contactPhone: string | null;
+  companyName: string | null;
+  tags: string[];
+  source: string | null;
+  ownerName: string | null;
+  /** Notes on the contact (0 when the person can't see contacts). */
+  noteCount: number;
+  createdAt: Date;
   updatedAt: Date;
 };
 
@@ -70,14 +78,22 @@ export async function getBoard(
       status: opportunities.status,
       lostReason: opportunities.lostReason,
       customFields: opportunities.customFields,
+      createdAt: opportunities.createdAt,
       updatedAt: opportunities.updatedAt,
       contactId: opportunities.contactId,
       firstName: contacts.firstName,
       lastName: contacts.lastName,
       email: contacts.email,
+      phone: contacts.phone,
+      companyName: contacts.companyName,
+      tags: contacts.tags,
+      source: contacts.source,
+      ownerName: sql<string | null>`coalesce(nullif(${profiles.fullName}, ''), ${profiles.email})`,
+      noteCount: sql<number>`(select count(*)::int from ${contactNotes} n where n.contact_id = ${opportunities.contactId})`,
     })
     .from(opportunities)
     .leftJoin(contacts, eq(contacts.id, opportunities.contactId))
+    .leftJoin(profiles, eq(profiles.id, opportunities.ownerUserId))
     .where(
       and(
         eq(opportunities.subAccountId, subAccountId),
@@ -104,6 +120,13 @@ export async function getBoard(
         contactId: d.contactId,
         contactName: [d.firstName, d.lastName].filter(Boolean).join(" ") || d.email || "Contact",
         contactEmail: d.email,
+        contactPhone: d.phone,
+        companyName: d.companyName,
+        tags: d.tags ?? [],
+        source: d.source,
+        ownerName: d.ownerName,
+        noteCount: Number(d.noteCount ?? 0),
+        createdAt: d.createdAt,
         updatedAt: d.updatedAt,
       })),
     };

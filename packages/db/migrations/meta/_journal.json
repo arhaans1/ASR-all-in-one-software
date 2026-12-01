@@ -421,6 +421,20 @@
       "when": 1796152219186,
       "tag": "0059_whatsapp_templates_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796155124380,
+      "tag": "0060_user_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796155125394,
+      "tag": "0061_user_preferences_rls",
+      "breakpoints": true
     }
   ]
 }

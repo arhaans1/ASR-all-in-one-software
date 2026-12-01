@@ -1,4 +1,4 @@
-import { canManage, contactDisplayName, getBoard, listContacts, listCustomFields, listPipelineSummaries, visibleModules, type DealStatus } from "@asr/core";
+import { canManage, contactDisplayName, getBoard, getPreferences, listContacts, listCustomFields, listPipelineSummaries, parseDealCard, visibleModules, type DealStatus } from "@asr/core";
 import { KanbanSquare, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, cn, EmptyState, formatMoney, PageHeader } from "@/components/ui";
@@ -26,7 +26,9 @@ export default async function OpportunitiesPage({
   const { pipeline: pipelineParam, status: statusParam } = await searchParams;
   const ctx = await requireModule(subAccountId, "opportunities");
   const manager = canManage(ctx.level);
-  const canReadContacts = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "contacts");
+  const visible = visibleModules(ctx.level, ctx.modules);
+  const canReadContacts = visible.some((m) => m.key === "contacts");
+  const canConverse = visible.some((m) => m.key === "conversations");
   const status = (STATUSES.find((s) => s.key === statusParam)?.key ?? "open") as DealStatus;
 
   const data = await asUser(async (tx) => {
@@ -39,13 +41,14 @@ export default async function OpportunitiesPage({
     ]);
     const contacts = canReadContacts ? (await listContacts(tx, subAccountId, { limit: 500 })).rows : [];
     const dealFields = await listCustomFields(tx, subAccountId, "opportunity");
-    return { pipelines, pipeline, board, openBoard: openBoard ?? board, contacts, dealFields };
+    const prefs = await getPreferences(tx, ctx.userId);
+    return { pipelines, pipeline, board, openBoard: openBoard ?? board, contacts, dealFields, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
   });
 
   if (!data) {
     return <EmptyState icon={KanbanSquare} title="No pipelines yet">An admin can create one.</EmptyState>;
   }
-  const { pipelines, pipeline, board, openBoard, contacts, dealFields } = data;
+  const { pipelines, pipeline, board, openBoard, contacts, dealFields, cardFields } = data;
   const total = board.reduce((sum, s) => sum + s.total, 0);
   const count = board.reduce((n, s) => n + s.opportunities.length, 0);
   const contactOptions = contacts
@@ -88,6 +91,8 @@ export default async function OpportunitiesPage({
         stages={board}
         contacts={contactOptions}
         dealFields={dealFields}
+        cardFields={cardFields}
+        access={{ conversations: canConverse, contacts: canReadContacts }}
         toolbar={
           <>
         <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label="Deal status">

@@ -923,3 +923,14 @@ describe("whatsapp templates", () => {
     expect(await t.admin.select({ id: whatsappTemplates.id }).from(whatsappTemplates)).toHaveLength(1); // users can't delete
   });
 });
+
+describe("user preferences", () => {
+  it("each person reads and writes only their own settings", async () => {
+    const { userPreferences } = await import("../src/schema");
+    await as(ids.clientUser, (tx) => tx.insert(userPreferences).values({ userId: ids.clientUser, prefs: { theme: "dark" } }));
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(userPreferences).values({ userId: ids.ownerA, prefs: {} })))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.select().from(userPreferences))).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.update(userPreferences).set({ prefs: {} }).where(eq(userPreferences.userId, ids.clientUser)).returning({ id: userPreferences.userId }))).toEqual([]);
+    expect((await as(ids.clientUser, (tx) => tx.select().from(userPreferences)))[0]!.prefs).toEqual({ theme: "dark" });
+  });
+});
