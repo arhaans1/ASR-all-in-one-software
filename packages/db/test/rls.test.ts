@@ -934,3 +934,29 @@ describe("user preferences", () => {
     expect((await as(ids.clientUser, (tx) => tx.select().from(userPreferences)))[0]!.prefs).toEqual({ theme: "dark" });
   });
 });
+
+describe("meta ads", () => {
+  it("agency owners save the agency token; links follow the account's admins; tokens are never readable", async () => {
+    const { metaConnections, metaAdLinks, subAccountMembers } = await import("../src/schema");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaConnections).values({ agencyId: ids.agencyA, encryptedToken: "v1.x", tokenHint: "abcd" })))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.insert(metaConnections).values({ agencyId: ids.agencyA, encryptedToken: "v1.agency", tokenHint: "abcd" }));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select encrypted_token from meta_connections`)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select({ a: metaConnections.agencyId }).from(metaConnections))).toEqual([]);
+
+    // The client's admin links an account with their own token; plain users can't.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(metaAdLinks).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, adAccountId: "act_12345" })))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.insert(metaAdLinks).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, encryptedToken: "v1.client", tokenHint: "wxyz" }));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select encrypted_token from meta_ad_links`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdLinks).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, adAccountId: "bad" })))).toBeDefined();
+
+    // Credentials: the client's own token wins; only people with the module get them.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select * from app.get_meta_credentials(${ids.subA1})`)))).toBe("42501");
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "meta_ads"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect((await as(ids.clientUser, (tx) => tx.execute<{ encrypted_token: string; source: string }>(sql`select * from app.get_meta_credentials(${ids.subA1})`)))[0]).toMatchObject({ encrypted_token: "v1.client", source: "client" });
+    await as(ids.clientAdmin, (tx) => tx.update(metaAdLinks).set({ encryptedToken: null }).where(eq(metaAdLinks.subAccountId, ids.subA1)));
+    expect((await as(ids.clientUser, (tx) => tx.execute<{ encrypted_token: string; source: string }>(sql`select * from app.get_meta_credentials(${ids.subA1})`)))[0]).toMatchObject({ encrypted_token: "v1.agency", source: "agency" });
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.get_agency_meta_credentials(${ids.agencyA})`)))).toBe("42501");
+    expect((await as(ids.ownerA, (tx) => tx.execute<{ encrypted_token: string }>(sql`select * from app.get_agency_meta_credentials(${ids.agencyA})`)))[0]!.encrypted_token).toBe("v1.agency");
+  });
+});
