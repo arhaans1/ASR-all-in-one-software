@@ -1,6 +1,8 @@
 "use server";
 
 import {
+  canManage,
+  openRouterAuthUrl,
   aiPromptInput,
   createApiToken,
   revokeApiToken,
@@ -25,7 +27,9 @@ import {
   type SectionType,
   type StoredSection,
 } from "@asr/core";
+import { createHash, randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule, requireSubAccount } from "@/lib/session";
@@ -186,4 +190,14 @@ export async function revokeMcpKeyAction(subAccountId: string, tokenId: string, 
     await asUser((tx) => revokeApiToken(tx, subAccountId, tokenId));
     revalidatePath(`${base(subAccountId)}/ai-settings`);
   });
+}
+
+/** One-click "Connect with OpenRouter" (PKCE): remembers the verifier in a short-lived cookie, then sends the person to approve. */
+export async function connectOpenRouterAction(subAccountId: string) {
+  const ctx = await requireSubAccount(subAccountId);
+  if (!canManage(ctx.level)) throw new Error("Only admins can manage AI keys.");
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  (await cookies()).set("asr_or_pkce", `${subAccountId}.${verifier}`, { httpOnly: true, secure: true, sameSite: "lax", maxAge: 600, path: "/api/openrouter" });
+  redirect(openRouterAuthUrl(`${await requestOrigin()}/api/openrouter/callback`, challenge));
 }

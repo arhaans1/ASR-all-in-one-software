@@ -168,7 +168,14 @@ export function createAiClient(credential: AiCredential): AiClient {
     };
   }
 
-  const client = new OpenAI({ apiKey, timeout: 240_000, maxRetries: 1, ...(provider === "xai" ? { baseURL: "https://api.x.ai/v1" } : {}) });
+  const client = new OpenAI({
+    apiKey,
+    timeout: 240_000,
+    maxRetries: 1,
+    ...(provider === "xai" ? { baseURL: "https://api.x.ai/v1" } : {}),
+    // OpenRouter speaks the OpenAI API; usage is billed to the client's OpenRouter credits.
+    ...(provider === "openrouter" ? { baseURL: "https://openrouter.ai/api/v1", defaultHeaders: { "X-Title": "ASR All-in-One" } } : {}),
+  });
   return {
     provider,
     model,
@@ -196,4 +203,29 @@ export function createAiClient(credential: AiCredential): AiClient {
       }
     },
   };
+}
+
+// ── OpenRouter one-click connect (OAuth PKCE; free, no app registration) ──────────────────
+
+/** Where to send the person to approve: OpenRouter then returns to callbackUrl with ?code=. */
+export function openRouterAuthUrl(callbackUrl: string, codeChallenge: string) {
+  return `https://openrouter.ai/auth?${new URLSearchParams({ callback_url: callbackUrl, code_challenge: codeChallenge, code_challenge_method: "S256" })}`;
+}
+
+/** Exchanges the code for a key the person controls (their own OpenRouter credits pay for usage). */
+export async function exchangeOpenRouterCode(code: string, codeVerifier: string, f: typeof fetch = fetch): Promise<string> {
+  let res: Response;
+  try {
+    res = await f("https://openrouter.ai/api/v1/auth/keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, code_verifier: codeVerifier, code_challenge_method: "S256" }),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw new UserFacingError("Couldn't reach OpenRouter. Try again in a minute.");
+  }
+  const json = (await res.json().catch(() => ({}))) as { key?: string; error?: { message?: string } | string };
+  if (!res.ok || !json.key) throw new UserFacingError(`OpenRouter didn't give a key: ${typeof json.error === "string" ? json.error : (json.error?.message ?? res.status)}`);
+  return json.key;
 }

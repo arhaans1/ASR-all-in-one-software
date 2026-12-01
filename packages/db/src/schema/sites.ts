@@ -38,7 +38,7 @@ export const aiCredentials = pgTable(
       foreignColumns: [subAccounts.id, subAccounts.agencyId],
     }).onDelete("cascade"),
     unique("ai_credentials_provider_key").on(t.subAccountId, t.provider),
-    check("ai_credentials_provider_check", sql`${t.provider} in ('anthropic', 'openai', 'xai')`),
+    check("ai_credentials_provider_check", sql`${t.provider} in ('anthropic', 'openai', 'xai', 'openrouter')`),
   ],
 );
 
