@@ -21,8 +21,24 @@
   color-scheme: light;
 }
 
+/* Dark: the person's choice (data-theme on <html>, set from their saved setting), else the device's. */
+:root[data-theme="dark"] {
+  --canvas: #09090b;
+  --surface: #111113;
+  --surface-muted: #1a1a1d;
+  --ink: #f4f4f5;
+  --muted: #a1a1aa;
+  --subtle: #71717a;
+  --line: #27272a;
+  --line-strong: #3f3f46;
+  --danger: #f87171;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --shadow-color: 0 0 0;
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --canvas: #09090b;
     --surface: #111113;
     --surface-muted: #1a1a1d;

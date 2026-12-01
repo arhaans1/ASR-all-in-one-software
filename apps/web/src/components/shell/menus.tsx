@@ -3,7 +3,9 @@
 import { Building2, Check, ChevronsUpDown, LayoutGrid, LogOut, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { Avatar } from "../ui/display";
+import type { ThemeChoice } from "@/lib/theme";
 import { DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "../ui/overlay";
+import { ThemeMenuItems } from "./theme-menu";
 
 export type SwitcherData = {
   current: { name: string; subtitle: string; logoUrl?: string | null };
@@ -80,7 +82,7 @@ export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
 }
 
 /** The signed-in user at the bottom of the sidebar, with sign out. */
-export function UserMenu({ name, email, superAdmin }: { name: string; email: string; superAdmin: boolean }) {
+export function UserMenu({ name, email, superAdmin, theme = "system" }: { name: string; email: string; superAdmin: boolean; theme?: ThemeChoice }) {
   return (
     <DropdownMenu
       align="start"
@@ -112,6 +114,8 @@ export function UserMenu({ name, email, superAdmin }: { name: string; email: str
           </Link>
         </DropdownItem>
       ) : null}
+      <DropdownSeparator />
+      <ThemeMenuItems saved={theme} />
       <DropdownSeparator />
       <form action="/auth/signout" method="post">
         <DropdownItem asChild danger>
