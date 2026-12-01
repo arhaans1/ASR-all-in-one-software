@@ -72,7 +72,27 @@ const id = z.string().min(1).max(40);
 export const stepSchema = z.discriminatedUnion("type", [
   z.object({ id, type: z.literal("wait"), amount: z.coerce.number().int().min(1).max(365), unit: z.enum(["minutes", "hours", "days"]) }),
   z.object({ id, type: z.literal("send_email"), subject: z.string().trim().min(1, "Add a subject").max(200), body: z.string().trim().min(1, "Write the email").max(10_000) }),
-  z.object({ id, type: z.literal("send_whatsapp"), body: z.string().trim().min(1, "Write the message").max(4096) }),
+  /**
+   * channel "qr": free text through the linked WhatsApp (QR), any time. channel "api": the official
+   * Cloud API, either an approved template (any time) or free text (only within 24 hours of the
+   * contact's last message). Steps saved before the choice existed are "api" free text.
+   */
+  z
+    .object({
+      id,
+      type: z.literal("send_whatsapp"),
+      channel: z.enum(["qr", "api"]).default("api"),
+      body: z.string().trim().max(4096).default(""),
+      template: z.string().trim().max(512).default(""),
+      language: z.string().trim().max(10).default("en"),
+      params: z.array(z.string().max(500)).max(10).default([]),
+    })
+    .superRefine((s, ctx) => {
+      if (s.channel === "api" && s.template) {
+        if (!/^[a-z0-9_]{1,512}$/.test(s.template)) ctx.addIssue({ code: "custom", path: ["template"], message: "Template names are lowercase with underscores, as approved in Meta" });
+        if (!/^[a-z]{2}(_[A-Z]{2})?$/.test(s.language)) ctx.addIssue({ code: "custom", path: ["language"], message: "Language code like en or en_US" });
+      } else if (!s.body) ctx.addIssue({ code: "custom", path: ["body"], message: "Write the message" });
+    }),
   z.object({
     id,
     type: z.literal("send_whatsapp_template"),
@@ -103,7 +123,7 @@ export function newStep(type: StepType, stepId: string): WorkflowStep {
     case "send_email":
       return { id: stepId, type, subject: "Thanks, {{contact.first_name | there}}!", body: "Hi {{contact.first_name | there}},\n\n" };
     case "send_whatsapp":
-      return { id: stepId, type, body: "Hi {{contact.first_name | there}}! " };
+      return { id: stepId, type, channel: "qr", body: "Hi {{contact.first_name | there}}! ", template: "", language: "en", params: [] };
     case "send_whatsapp_template":
       return { id: stepId, type, template: "", language: "en", params: ["{{contact.first_name}}"] };
     case "add_tag":
@@ -131,7 +151,8 @@ export function describeStep(s: WorkflowStep): string {
     case "send_email":
       return `Email: ${s.subject}`;
     case "send_whatsapp":
-      return `WhatsApp: ${s.body.slice(0, 60)}`;
+      if (s.channel === "qr") return `WhatsApp (QR): ${s.body.slice(0, 60)}`;
+      return s.template ? `WhatsApp template: ${s.template}` : `WhatsApp: ${s.body.slice(0, 60)}`;
     case "send_whatsapp_template":
       return `WhatsApp template: ${s.template || "(choose)"}`;
     case "add_tag":

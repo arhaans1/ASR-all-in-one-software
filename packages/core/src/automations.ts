@@ -211,22 +211,23 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
         case "send_email":
         case "send_whatsapp":
         case "send_whatsapp_template": {
-          const channel = step.type === "send_email" ? "email" : "whatsapp";
+          const channel = step.type === "send_email" ? "email" : step.type === "send_whatsapp" && step.channel === "qr" ? "whatsapp_qr" : "whatsapp";
           const to = channel === "email" ? e.contact.email : e.contact.phone;
           if (channel === "email" && e.contact.unsubscribed) {
             kind = "skipped";
             detail = `${describeStep(step)}: contact unsubscribed from email`;
             break;
           }
-          if (!to || (channel === "whatsapp" && to.replace(/\D/g, "").length < 8)) {
+          if (!to || (channel !== "email" && to.replace(/\D/g, "").length < 8)) {
             kind = "skipped";
             detail = `${describeStep(step)}: contact has no ${channel === "email" ? "email" : "phone number"}`;
             break;
           }
           const subject = step.type === "send_email" ? render(step.subject) : null;
-          const template = step.type === "send_whatsapp_template" ? { name: step.template, language: step.language, params: step.params.map(render) } : undefined;
-          const body = step.type === "send_whatsapp_template" ? `[Template ${step.template}] ${template!.params.join(" · ")}` : render(step.body);
-          const limit = planOf(e.plan)[channel];
+          const tpl = step.type === "send_whatsapp_template" || (step.type === "send_whatsapp" && step.channel === "api" && step.template) ? step : null;
+          const template = tpl ? { name: tpl.template, language: tpl.language, params: tpl.params.map(render) } : undefined;
+          const body = template ? `[Template ${template.name}] ${template.params.join(" · ")}` : render((step as { body: string }).body);
+          const limit = planOf(e.plan)[channel === "email" ? "email" : "whatsapp"];
           const messageId = await run(async (tx) => {
             const [row] = await tx.execute<{ id: string }>(sql`select app.workflow_queue_message(${e.id}, ${channel}, ${subject}, ${body}, ${limit}) as id`);
             return row!.id;
