@@ -1,4 +1,5 @@
 import { webinarRegistrations, withService, withUser, type UserTx } from "@asr/db";
+import { eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -49,7 +50,7 @@ let subAccountId: string;
 const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
 const server = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
 const mails: MailMessage[] = [];
-const transport: TransportFactory = () => ({ verify: async () => {}, sendMail: async (m) => (mails.push(m), { messageId: "<x>" }) });
+const transport: TransportFactory = () => ({ verify: async () => {}, sendMail: async (m) => (mails.push(m), { messageId: `<m${mails.length}@test>` }) });
 
 beforeAll(async () => {
   t = await createTestDb();
@@ -163,9 +164,14 @@ describe("room moments", () => {
   });
   it("words reminders for the viewer's time zone and for attended vs missed", () => {
     const r = { kind: "24h" as const, first_name: "Riya", title: "Masterclass", session_at: "2026-12-08T13:30:00Z", timezone: "Asia/Kolkata", attended: false, viewer_timezone: "America/New_York" };
-    expect(reminderEmail(r, "https://x/w/room/t").body).toContain("8:30");
-    expect(reminderEmail({ ...r, kind: "replay" }, null).subject).toBe("Sorry we missed you: Masterclass");
-    expect(reminderEmail({ ...r, kind: "replay", attended: true }, null).subject).toBe("The replay: Masterclass");
+    expect(reminderEmail(r, "https://x/w/room/t")!.body).toContain("8:30");
+    expect(reminderEmail({ ...r, kind: "replay" }, null)!.subject).toBe("Sorry we missed you: Masterclass");
+    expect(reminderEmail({ ...r, kind: "replay", attended: true }, null)!.subject).toBe("The replay: Masterclass");
+    // Custom wording with merge fields, and reminders that are turned off.
+    const settings = { "1h": { enabled: true, subject: "{{first_name}}, {{webinar}} in an hour!", body: "Join: {{link}}" }, "15m": { enabled: false, subject: "", body: "" } };
+    expect(reminderEmail({ ...r, kind: "1h", settings }, "https://x/l")).toEqual({ subject: "Riya, Masterclass in an hour!", body: "Join: https://x/l" });
+    expect(reminderEmail({ ...r, kind: "15m", settings }, "https://x/l")).toBeNull();
+    expect(reminderEmail({ ...r, kind: "24h", settings }, "https://x/l")!.subject).toBe("Tomorrow: Masterclass"); // default kept
   });
 });
 
@@ -281,5 +287,47 @@ describe("live webinars (host console)", () => {
     const copy = (await as(owner, (tx) => gw(tx, subAccountId, copyId)))!;
     expect(copy).toMatchObject({ kind: "evergreen", status: "draft", title: "Live Q&A (replay)", videoUrl: "https://youtube.com/live/abcdefghijk" });
     expect((copy.interactions as { type: string }[]).length).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe("webinar automations and funnel", () => {
+  it("starts 'missed' automations for no-shows and 'offer clicked' automations, and fills the funnel", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const id = await as(owner, (tx) => createWebinar(tx, scope, "Funnel class"));
+    await as(owner, (tx) =>
+      updateWebinar(tx, subAccountId, id, {
+        title: "Funnel class", description: "", kind: "evergreen", status: "published", videoUrl: "https://youtu.be/dQw4w9WgXcQ", durationMinutes: 30, timezone: "Asia/Kolkata", startsAt: null, dailyTimes: [],
+        schedule: { weekdays: [], specificDates: [], blackoutDates: [], justInTime: { enabled: false, everyMinutes: 15 }, instantWatch: true, sessionsShown: 6 },
+        reminders: { replay_missed: { enabled: false, subject: "", body: "" } },
+        replayHours: 24, tags: [],
+      }),
+    );
+    const missedWf = await as(owner, (tx) => createWorkflow(tx, scope, "No-show follow-up"));
+    await as(owner, (tx) => saveWorkflow(tx, subAccountId, missedWf, { name: "No-show follow-up", trigger: { type: "webinar_missed", webinarId: id }, steps: [{ id: "a", type: "add_tag", tag: "no-show" }] }));
+    await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, missedWf, "active"));
+    const clickWf = await as(owner, (tx) => createWorkflow(tx, scope, "Hot lead"));
+    await as(owner, (tx) => saveWorkflow(tx, subAccountId, clickWf, { name: "Hot lead", trigger: { type: "webinar_offer_clicked", webinarId: null }, steps: [{ id: "a", type: "add_tag", tag: "hot" }] }));
+    await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, clickWf, "active"));
+    const reg = (name: string, email: string) => server((tx) => registerForWebinar(tx, id, { name, email, phone: "", sessionAt: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString() }, "https://app.test"));
+    const came = await reg("Came Along", "came@example.com");
+    await reg("No Show", "noshow@example.com");
+    for (const o of [30, 60, 1000]) await server((tx) => trackWebinar(tx, came, "seen", o));
+    await server((tx) => trackWebinar(tx, came, "offer"));
+    // The session ends.
+    await t.admin.update(webinarRegistrations).set({ sessionAt: new Date(Date.now() - 40 * 60_000) }).where(eq(webinarRegistrations.webinarId, id));
+    const before = mails.length;
+    await runWebinarReminders(server, { transport });
+    expect(mails.slice(before).map((m) => m.subject).filter((x) => String(x).includes("Funnel class"))).toEqual(["The replay: Funnel class"]); // the missed replay email is turned off
+    await runDueWorkflows(server);
+    expect((await as(owner, (tx) => workflowProgress(tx, missedWf))).totals).toEqual({ completed: 1 });
+    expect((await as(owner, (tx) => workflowProgress(tx, clickWf))).totals).toEqual({ completed: 1 });
+    // Running again doesn't mark anyone twice.
+    await runWebinarReminders(server, { transport });
+    await runDueWorkflows(server);
+    expect((await as(owner, (tx) => workflowProgress(tx, missedWf))).totals).toEqual({ completed: 1 });
+    const a = (await as(owner, (tx) => webinarAnalytics(tx, subAccountId, id)))!;
+    expect(a.funnel.map((f) => f.value)).toEqual([2, 1, 1, 1]);
+    expect(a.sessions).toHaveLength(1);
+    expect(a.sessions[0]).toMatchObject({ registered: 2, attended: 1, clicked: 1 });
   });
 });

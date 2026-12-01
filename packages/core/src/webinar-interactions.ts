@@ -156,3 +156,40 @@ export function spotsLeft(offer: OfferMoment, second: number): number | null {
   const floor = Math.max(1, Math.round(offer.spots / 3));
   return Math.max(floor, offer.spots - Math.floor((open / 900) * (offer.spots - floor)));
 }
+
+// ── Reminder emails ────────────────────────────────────────────────────────────────────
+
+export const REMINDER_KINDS = [
+  { key: "confirmation", label: "Confirmation", when: "Right after they register" },
+  { key: "24h", label: "24 hours before", when: "A day before the session" },
+  { key: "1h", label: "1 hour before", when: "An hour before" },
+  { key: "15m", label: "15 minutes before", when: "15 minutes before" },
+  { key: "start", label: "We're live", when: "When the session starts" },
+  { key: "replay_attended", label: "Replay (attended)", when: "After the session, to people who came" },
+  { key: "replay_missed", label: "Replay (missed)", when: "After the session, to people who didn't come" },
+] as const;
+export type ReminderKey = (typeof REMINDER_KINDS)[number]["key"];
+export type ReminderSetting = { enabled: boolean; subject: string; body: string };
+
+/** Merge fields: {{first_name}}, {{webinar}}, {{date_time}} (in their time zone), {{link}} (their room link). */
+export const REMINDER_DEFAULTS: Record<ReminderKey, { subject: string; body: string }> = {
+  confirmation: { subject: "You're registered: {{webinar}}", body: "Hi {{first_name}},\n\nYou're registered for \"{{webinar}}\" on {{date_time}}.\n\nYour link to join:\n{{link}}\n\nSee you there!" },
+  "24h": { subject: "Tomorrow: {{webinar}}", body: "Hi {{first_name}},\n\nA reminder that \"{{webinar}}\" is tomorrow, {{date_time}}.\n\nYour link to join:\n{{link}}" },
+  "1h": { subject: "Starting in 1 hour: {{webinar}}", body: "Hi {{first_name}},\n\n\"{{webinar}}\" starts in about an hour ({{date_time}}).\n\nYour link to join:\n{{link}}" },
+  "15m": { subject: "Starting in 15 minutes: {{webinar}}", body: "Hi {{first_name}},\n\nWe start in 15 minutes. Grab a notebook and join a few minutes early.\n\nYour link to join:\n{{link}}" },
+  start: { subject: "We're live: {{webinar}}", body: "Hi {{first_name}},\n\nWe're starting now!\n\nYour link to join:\n{{link}}" },
+  replay_attended: { subject: "The replay: {{webinar}}", body: "Hi {{first_name}},\n\nThank you for joining \"{{webinar}}\". The replay is up for a limited time if you'd like to watch any part again.\n\n{{link}}" },
+  replay_missed: { subject: "Sorry we missed you: {{webinar}}", body: "Hi {{first_name}},\n\nWe missed you at \"{{webinar}}\". The good news: the replay is up for a limited time.\n\nWatch it here:\n{{link}}" },
+};
+
+export function parseReminderSettings(raw: unknown): Record<ReminderKey, ReminderSetting> {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, Partial<ReminderSetting> | undefined>;
+  return Object.fromEntries(
+    REMINDER_KINDS.map(({ key }) => {
+      const v = r[key] ?? {};
+      return [key, { enabled: v.enabled !== false, subject: typeof v.subject === "string" && v.subject.trim() ? v.subject.slice(0, 200) : REMINDER_DEFAULTS[key].subject, body: typeof v.body === "string" && v.body.trim() ? v.body.slice(0, 5000) : REMINDER_DEFAULTS[key].body }];
+    }),
+  ) as Record<ReminderKey, ReminderSetting>;
+}
+
+export const fillReminder = (text: string, fields: Record<"first_name" | "webinar" | "date_time" | "link", string>) => text.replace(/\{\{\s*(first_name|webinar|date_time|link)\s*\}\}/g, (_, k: keyof typeof fields) => fields[k]);

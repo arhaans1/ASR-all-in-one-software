@@ -1,6 +1,6 @@
 "use client";
 
-import { formatClock, newMomentId, parseChatScript, parseClock, simulatedAttendees, type Interaction, type RoomSettings } from "@asr/core/webinar-interactions";
+import { formatClock, newMomentId, parseChatScript, parseClock, REMINDER_DEFAULTS, REMINDER_KINDS, simulatedAttendees, type Interaction, type ReminderKey, type ReminderSetting, type RoomSettings } from "@asr/core/webinar-interactions";
 import { sessionOptions, type WebinarSchedule } from "@asr/core/webinar-schedule";
 import { BarChart3, FileText, Loader2, Megaphone, MessageSquare, Plus, ShoppingCart, Trash2, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -26,6 +26,7 @@ export type EditorWebinar = {
   replayHours: number;
   tags: string[];
   hasPassword: boolean;
+  reminders: Record<ReminderKey, ReminderSetting>;
 };
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -66,7 +67,10 @@ export function WebinarEditor({ initial, tab, onSave }: { initial: EditorWebinar
   return (
     <div className="space-y-6 pb-20">
       {tab === "setup" ? (
-        <Setup w={w} set={set} setSchedule={setSchedule} setRoom={setRoom} password={password} setPassword={(p) => { setPassword(p); setDirty(true); }} />
+        <>
+          <Setup w={w} set={set} setSchedule={setSchedule} setRoom={setRoom} password={password} setPassword={(p) => { setPassword(p); setDirty(true); }} />
+          <Reminders value={w.reminders} onChange={(reminders) => set({ reminders })} />
+        </>
       ) : (
         <Moments w={w} setItems={(interactions) => set({ interactions })} />
       )}
@@ -611,4 +615,41 @@ function MomentForm({ item, onChange, durationSeconds }: { item: Interaction; on
         </div>
       );
   }
+}
+
+// ── Reminder emails ──────────────────────────────────────────────────────────────────────
+
+function Reminders({ value, onChange }: { value: Record<ReminderKey, ReminderSetting>; onChange: (v: Record<ReminderKey, ReminderSetting>) => void }) {
+  const [open, setOpen] = useState<ReminderKey | null>(null);
+  const set = (k: ReminderKey, patch: Partial<ReminderSetting>) => onChange({ ...value, [k]: { ...value[k], ...patch } });
+  return (
+    <Card>
+      <CardHeader title="Reminder emails" description="Sent from your connected email account, with times in each person's own time zone. Merge fields: {{first_name}}, {{webinar}}, {{date_time}}, {{link}}." />
+      <ul className="divide-y divide-line">
+        {REMINDER_KINDS.map((k) => {
+          const v = value[k.key];
+          const expanded = open === k.key;
+          return (
+            <li key={k.key} className="px-5 py-3">
+              <div className="flex items-center gap-3">
+                <input type="checkbox" checked={v.enabled} onChange={(e) => set(k.key, { enabled: e.target.checked })} aria-label={`Send: ${k.label}`} className="accent-[var(--brand)]" />
+                <div className="min-w-0 flex-1">
+                  <p className={cn("text-sm font-medium", v.enabled ? "text-ink" : "text-muted line-through")}>{k.label}</p>
+                  <p className="truncate text-xs text-muted">{k.when} · {v.subject}</p>
+                </div>
+                <Button size="sm" variant="ghost" onClick={() => setOpen(expanded ? null : k.key)}>{expanded ? "Done" : "Edit"}</Button>
+              </div>
+              {expanded ? (
+                <div className="mt-3 space-y-2">
+                  <Input value={v.subject} aria-label={`${k.label} subject`} onChange={(e) => set(k.key, { subject: e.target.value })} />
+                  <Textarea rows={6} value={v.body} aria-label={`${k.label} text`} onChange={(e) => set(k.key, { body: e.target.value })} />
+                  <button type="button" className="text-xs text-brand hover:underline" onClick={() => set(k.key, { ...REMINDER_DEFAULTS[k.key] })}>Reset to the default wording</button>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
 }

@@ -1,4 +1,4 @@
-import { canManage, getWebinar, listQuestions, listRegistrations, parseRoomSettings, webinarAnalytics, webinarMoments } from "@asr/core";
+import { canManage, getWebinar, listQuestions, listRegistrations, parseReminderSettings, parseRoomSettings, webinarAnalytics, webinarMoments } from "@asr/core";
 import { cleanSchedule } from "@asr/core/webinar-schedule";
 import { formatClock } from "@asr/core/webinar-interactions";
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -63,6 +63,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
     replayHours: w.replayHours,
     tags: w.tags,
     hasPassword: Boolean(w.passwordHash),
+    reminders: parseReminderSettings(w.reminders),
   };
 
   return (
@@ -162,6 +163,41 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
         )
       ) : tab === "analytics" ? (
         <div className="space-y-6">
+          <div className="flex justify-end">
+            <a href={`${base}/export`} className={buttonClass("secondary", "sm")}>Download registrants (CSV)</a>
+          </div>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Card>
+              <CardHeader title="Funnel" description="Past sessions: from registering to clicking the offer." />
+              <CardBody>
+                <RankedBars rows={a.funnel.map((f, i) => ({ label: f.label, value: f.value, note: i > 0 && a.funnel[0]!.value ? `${Math.round((f.value / a.funnel[0]!.value) * 100)}%` : undefined }))} format={(v) => String(v)} />
+              </CardBody>
+            </Card>
+            <Card>
+              <CardHeader title="Sessions" description={a.live ? `Live chat: ${a.live.chat} messages · ${a.live.questions} questions` : "The latest sessions."} />
+              {a.sessions.length === 0 ? (
+                <CardBody><p className="text-sm text-muted">No sessions yet.</p></CardBody>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className={table.table}>
+                    <thead className={table.head}>
+                      <tr><th className={table.th}>Session</th><th className={table.th}>Registered</th><th className={table.th}>Attended</th><th className={table.th}>Offer clicks</th></tr>
+                    </thead>
+                    <tbody>
+                      {a.sessions.map((x) => (
+                        <tr key={x.at.toISOString()} className={table.row}>
+                          <td className={`${table.td} text-muted`}>{TIME.format(x.at)}</td>
+                          <td className={`${table.td} tabular-nums`}>{x.registered}</td>
+                          <td className={`${table.td} tabular-nums`}>{x.attended} <span className="text-xs text-muted">({x.registered ? Math.round((x.attended / x.registered) * 100) : 0}%)</span></td>
+                          <td className={`${table.td} tabular-nums`}>{x.clicked}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          </div>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatTile label="Registrations" value={String(a.registrations)} hint={`${a.upcoming} upcoming`} />
             <StatTile label="Show-up rate" value={a.showRate === null ? "—" : `${a.showRate}%`} hint={`${a.attended} of ${a.pastRegistrations} attended`} />

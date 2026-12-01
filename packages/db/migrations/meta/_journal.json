@@ -372,6 +372,20 @@
       "when": 1796107612221,
       "tag": "0052_youtube_live_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796108269508,
+      "tag": "0053_webinar_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796108270267,
+      "tag": "0054_webinar_reminders_fns",
+      "breakpoints": true
     }
   ]
 }

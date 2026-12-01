@@ -1,4 +1,4 @@
-import { contacts, webinarPollVotes, webinarQuestions, webinarRegistrations, webinars, type UserTx } from "@asr/db";
+import { contacts, webinarLiveMessages, webinarPollVotes, webinarQuestions, webinarRegistrations, webinars, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -6,7 +6,7 @@ import { deliverMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
-import { interactionsInput, parseInteractions, parseRoomSettings, roomSettings, type Interaction, type PollMoment, type RoomSettings } from "./webinar-interactions";
+import { fillReminder, interactionsInput, parseInteractions, parseReminderSettings, parseRoomSettings, REMINDER_KINDS, roomSettings, type Interaction, type PollMoment, type ReminderKey, type RoomSettings } from "./webinar-interactions";
 import { parseLiveState, replicaMoments, type LiveState } from "./webinar-live-state";
 import { cleanSchedule, isValidSession, type WebinarSchedule, type WebinarTiming } from "./webinar-schedule";
 
@@ -78,6 +78,10 @@ export const webinarInput = z
     schedule: scheduleInput,
     room: roomSettings.default(roomSettings.parse({})),
     interactions: interactionsInput.default([]),
+    reminders: z
+      .record(z.string(), z.object({ enabled: z.boolean(), subject: z.string().trim().max(200), body: z.string().max(5000) }))
+      .refine((r) => Object.keys(r).every((k) => REMINDER_KINDS.some((x) => x.key === k)), "Unknown reminder")
+      .optional(),
     /** "keep" the current password, "set" a new one, or "clear" it. */
     passwordMode: z.enum(["keep", "set", "clear"]).default("keep"),
     password: z.string().max(100).default(""),
@@ -122,6 +126,7 @@ export async function updateWebinar(tx: UserTx, subAccountId: string, id: string
       schedule: cleanSchedule(d.schedule) as Record<string, unknown>,
       room: d.room as Record<string, unknown>,
       interactions: parseInteractions(d.interactions) as unknown as Record<string, unknown>[],
+      ...(d.reminders ? { reminders: parseReminderSettings(d.reminders) as unknown as Record<string, unknown> } : {}),
       // The old single offer is now one of the timed moments.
       offer: null,
       ...(d.passwordMode === "set" ? { passwordHash: hashWebinarPassword(d.password) } : d.passwordMode === "clear" ? { passwordHash: null } : {}),
@@ -152,6 +157,12 @@ export async function listRegistrations(tx: UserTx, webinarId: string) {
       registeredAt: webinarRegistrations.registeredAt,
       attendedAt: webinarRegistrations.attendedAt,
       offerClickedAt: webinarRegistrations.offerClickedAt,
+      handoutClickedAt: webinarRegistrations.handoutClickedAt,
+      replayAt: webinarRegistrations.replayAt,
+      watchSeconds: webinarRegistrations.watchSeconds,
+      maxOffsetSeconds: webinarRegistrations.maxOffsetSeconds,
+      viewerTimezone: webinarRegistrations.viewerTimezone,
+      phone: contacts.phone,
       name: sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), ''), ${contacts.email}, 'Contact')`,
       email: contacts.email,
     })
@@ -371,7 +382,34 @@ export async function webinarAnalytics(tx: UserTx, subAccountId: string, webinar
     byDay.set(day, (byDay.get(day) ?? 0) + 1);
   }
   const polls = parseInteractions(w.interactions).filter((i): i is PollMoment => i.type === "poll");
+  const halfway = (w.durationMinutes * 60) / 2;
+  const sessions = new Map<string, { at: Date; registered: number; attended: number; clicked: number }>();
+  for (const r of regs) {
+    const k = r.sessionAt.toISOString();
+    const e = sessions.get(k) ?? { at: r.sessionAt, registered: 0, attended: 0, clicked: 0 };
+    e.registered += 1;
+    if (r.attendedAt) e.attended += 1;
+    if (r.offerClickedAt) e.clicked += 1;
+    sessions.set(k, e);
+  }
+  const live =
+    w.kind === "live"
+      ? (
+          await tx
+            .select({ chat: sql<number>`count(*) filter (where kind = 'chat')::int`, questions: sql<number>`count(*) filter (where kind = 'question')::int` })
+            .from(webinarLiveMessages)
+            .where(eq(webinarLiveMessages.webinarId, webinarId))
+        )[0] ?? { chat: 0, questions: 0 }
+      : null;
   return {
+    funnel: [
+      { label: "Registered", value: past.length },
+      { label: "Attended", value: attended.length },
+      { label: "Watched half", value: attended.filter((r) => r.maxOffsetSeconds >= halfway).length },
+      { label: "Clicked the offer", value: past.filter((r) => r.offerClickedAt).length },
+    ],
+    sessions: [...sessions.values()].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 15),
+    live,
     registrations: regs.length,
     upcoming: regs.length - past.length,
     pastRegistrations: past.length,
@@ -390,47 +428,39 @@ export async function webinarAnalytics(tx: UserTx, subAccountId: string, webinar
   };
 }
 
-type Due = { registration_id: string; sub_account_id: string; contact_id: string; kind: "confirmation" | "24h" | "1h" | "15m" | "start" | "replay"; email: string; first_name: string | null; title: string; session_at: string | Date; timezone: string; origin: string | null; attended: boolean; viewer_timezone: string | null };
+type Due = { registration_id: string; sub_account_id: string; contact_id: string; kind: "confirmation" | "24h" | "1h" | "15m" | "start" | "replay"; email: string; first_name: string | null; title: string; session_at: string | Date; timezone: string; origin: string | null; attended: boolean; viewer_timezone: string | null; settings: unknown };
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
-/** Email text for each reminder (confirmation, 24 h, 1 h, 15 min, starting now, replay). */
-export function reminderEmail(r: Pick<Due, "kind" | "first_name" | "title" | "session_at" | "timezone" | "attended" | "viewer_timezone">, link: string | null) {
+/** Email text for a reminder in the viewer's time zone, from the webinar's settings (null: turned off). */
+export function reminderEmail(r: Pick<Due, "kind" | "first_name" | "title" | "session_at" | "timezone" | "attended" | "viewer_timezone"> & { settings?: unknown }, link: string | null) {
   const tz = r.viewer_timezone || r.timezone;
+  const fmt = (zone: string) => new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeStyle: "short", timeZone: zone }).format(new Date(r.session_at));
   let when: string;
   try {
-    when = new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeStyle: "short", timeZone: tz }).format(new Date(r.session_at));
+    when = fmt(tz);
   } catch {
-    when = new Intl.DateTimeFormat("en-IN", { dateStyle: "full", timeStyle: "short", timeZone: r.timezone }).format(new Date(r.session_at));
+    when = fmt(r.timezone);
   }
-  const hi = `Hi ${r.first_name || "there"},`;
-  const join = link ? `\n\nYour link to join:\n${link}` : "";
-  switch (r.kind) {
-    case "confirmation":
-      return { subject: `You're registered: ${r.title}`, body: `${hi}\n\nYou're registered for "${r.title}" on ${when}.${join}\n\nSee you there!` };
-    case "24h":
-      return { subject: `Tomorrow: ${r.title}`, body: `${hi}\n\nA reminder that "${r.title}" is tomorrow, ${when}.${join}` };
-    case "1h":
-      return { subject: `Starting in 1 hour: ${r.title}`, body: `${hi}\n\n"${r.title}" starts in about an hour (${when}).${join}` };
-    case "15m":
-      return { subject: `Starting in 15 minutes: ${r.title}`, body: `${hi}\n\nWe start in 15 minutes. Grab a notebook and join a few minutes early.${join}` };
-    case "start":
-      return { subject: `We're live: ${r.title}`, body: `${hi}\n\nWe're starting now!${join}` };
-    case "replay":
-      return r.attended
-        ? { subject: `The replay: ${r.title}`, body: `${hi}\n\nThank you for joining "${r.title}". The replay is up for a limited time if you'd like to watch any part again.${link ? `\n\n${link}` : ""}` }
-        : { subject: `Sorry we missed you: ${r.title}`, body: `${hi}\n\nWe missed you at "${r.title}". The good news: the replay is up for a limited time.${link ? `\n\nWatch it here:\n${link}` : ""}` };
-  }
+  const key: ReminderKey = r.kind === "replay" ? (r.attended ? "replay_attended" : "replay_missed") : r.kind;
+  const setting = parseReminderSettings(r.settings)[key];
+  if (!setting.enabled) return null;
+  const fields = { first_name: r.first_name || "there", webinar: r.title, date_time: when, link: link ?? "" };
+  return { subject: fillReminder(setting.subject, fields), body: fillReminder(setting.body, fields).replace(/\n{3,}/g, "\n\n").trim() };
 }
 
 /** Sends due reminder emails from the client's email account. */
 export async function runWebinarReminders(run: Runner, deps: { transport?: TransportFactory } = {}) {
+  // No-shows first: they start "Missed a webinar" automations.
+  await run((tx) => tx.execute(sql`select app.webinar_mark_missed(200)`));
   const due = await run((tx) => tx.execute<Due>(sql`select * from app.webinar_due_reminders(100)`));
   let sent = 0;
   for (const r of due) {
     const link = r.origin ? `${r.origin}/w/room/${roomToken(r.registration_id)}` : null;
-    const { subject, body } = reminderEmail(r, link);
+    const email = reminderEmail(r, link);
     await run(async (tx) => {
       await tx.execute(sql`select app.webinar_mark_reminder(${r.registration_id}, ${r.kind})`);
+      if (!email) return; // turned off for this webinar
+      const { subject, body } = email;
       const [m] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${r.sub_account_id}, ${r.contact_id}, ${subject}, ${body}) as id`);
       if (m?.id) {
         await deliverMessage(tx, { messageId: m.id, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body }, deps);
