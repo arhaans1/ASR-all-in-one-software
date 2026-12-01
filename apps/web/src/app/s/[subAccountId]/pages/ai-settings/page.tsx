@@ -85,7 +85,7 @@ export default async function AiSettingsPage({ params }: { params: Promise<{ sub
       <Card className="mt-8">
         <CardHeader
           title="Build pages from your own AI app (MCP)"
-          description="Use Claude, ChatGPT, Grok or any app that supports MCP connectors, with your own subscription. It can read your brand details and create and edit pages here; nothing goes live until you publish."
+          description="Recommended: connect Claude, ChatGPT or Grok with sign-in (account menu → Connected AI apps) to use every feature as yourself. The keys below are the older option: one client account, pages only."
           actions={
             <FormDialog
               trigger="New connection"

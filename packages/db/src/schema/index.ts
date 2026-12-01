@@ -11,3 +11,4 @@ export * from "./community";
 export * from "./webinars";
 export * from "./projects";
 export * from "./meta-ads";
+export * from "./oauth";

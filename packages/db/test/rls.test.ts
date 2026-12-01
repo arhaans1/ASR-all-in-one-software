@@ -960,3 +960,31 @@ describe("meta ads", () => {
     expect((await as(ids.ownerA, (tx) => tx.execute<{ encrypted_token: string }>(sql`select * from app.get_agency_meta_credentials(${ids.agencyA})`)))[0]!.encrypted_token).toBe("v1.agency");
   });
 });
+
+describe("oauth (MCP connector)", () => {
+  it("people see and revoke only their own app approvals; codes and tokens only via the functions", async () => {
+    const { oauthClients, oauthCodes, oauthTokens } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(oauthClients).values({ id: "mcp_x", name: "x", redirectUris: ["https://a.example/cb"] })))).toBe("42501");
+    await service((tx) => tx.execute(sql`select app.oauth_register_client('mcp_rls', null, 'App', array['https://a.example/cb'])`));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.select().from(oauthClients)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.oauth_register_client('mcp_y', null, 'x', array['https://a.example/cb'])`)))).toBe("42501");
+    // Approving creates a code only for the signed-in person and a registered redirect.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.oauth_create_code('h1', 'mcp_rls', 'https://evil.example/cb', ${"a".repeat(43)}, 'mcp', null)`)))).toBe("22023");
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.oauth_create_code('h1', 'mcp_rls', 'https://a.example/cb', ${"a".repeat(43)}, 'mcp', null)`));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.select().from(oauthCodes)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.oauth_take_code('h1', 'mcp_rls', 'https://a.example/cb')`)))).toBe("42501");
+    const [code] = await service((tx) => tx.execute<{ user_id: string }>(sql`select * from app.oauth_take_code('h1', 'mcp_rls', 'https://a.example/cb')`));
+    expect(code!.user_id).toBe(ids.ownerA);
+    expect(await service((tx) => tx.execute(sql`select * from app.oauth_take_code('h1', 'mcp_rls', 'https://a.example/cb')`))).toHaveLength(0); // once only
+    await service((tx) => tx.execute(sql`select app.oauth_issue_tokens('mcp_rls', ${ids.ownerA}::uuid, 'ah', 'rh', now() + interval '1 hour', now() + interval '30 days', 'mcp')`));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select access_hash from oauth_tokens`)))).toBe("42501");
+    expect((await as(ids.ownerA, (tx) => tx.select({ id: oauthTokens.id }).from(oauthTokens))).length).toBe(1);
+    expect(await as(ids.ownerB, (tx) => tx.select({ id: oauthTokens.id }).from(oauthTokens))).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.oauth_resolve_token('ah')`)))).toBe("42501");
+    expect((await service((tx) => tx.execute<{ user_id: string }>(sql`select * from app.oauth_resolve_token('ah')`)))[0]!.user_id).toBe(ids.ownerA);
+    expect(await as(ids.ownerB, (tx) => tx.update(oauthTokens).set({ revokedAt: new Date() }).returning({ id: oauthTokens.id }))).toEqual([]);
+    await as(ids.ownerA, (tx) => tx.update(oauthTokens).set({ revokedAt: new Date() }));
+    expect(await service((tx) => tx.execute(sql`select * from app.oauth_resolve_token('ah')`))).toHaveLength(0);
+  });
+});

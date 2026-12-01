@@ -13,7 +13,8 @@ designs where usage (AI, sending) is billed to the client.
 - Module permissions use the keys in `packages/core/src/modules.ts`; the same strings appear in
   the RLS policies (`app.has_module(sub_account_id, '<key>')`).
 - Claims passed to `withUser` must come from a verified Supabase token (`auth.getClaims()`), or, for
-  the MCP endpoint only, from an access key resolved by `app.resolve_api_token()` (`resolveApiToken`).
+  the MCP endpoint only, from an access key resolved by `app.resolve_api_token()` (`resolveApiToken`) or an
+  OAuth access token resolved by `app.oauth_resolve_token()` (`resolveOAuthToken`).
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `resolve_api_token`, `resolve_domain`, `get_public_form`,
   `submit_form`, `get_public_calendar`, `calendar_busy`, `book_appointment`); never grant `anon` table rows.
@@ -25,6 +26,8 @@ designs where usage (AI, sending) is billed to the client.
   `get_messaging_channel`, `set_message_status`, `update_message_status`, `record_inbound_message`, `set_channel_error`,
   the WhatsApp (QR) worker (`wa_auth_read`, `wa_auth_write`, `wa_auth_clear`, `wa_qr_channels`, `wa_qr_set_state`),
   WhatsApp templates (`wa_template_submitted`, `wa_template_status`, `wa_template_sync`),
+  the OAuth server for the MCP connector (`oauth_register_client`, `oauth_client_secret`, `oauth_take_code`, `oauth_issue_tokens`,
+  `oauth_refresh`, `oauth_resolve_token`, `oauth_revoke`),
   the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`) and broadcasts
   (`claim_broadcast_batch`, `broadcast_queue_message`, `finish_broadcast_recipient`, `unsubscribe_contact`), and the
   student portal (`student_*`, `community_*`, `queue_system_email`, `workflow_grant_*`), webinars (`get_public_webinar`, `register_webinar`,

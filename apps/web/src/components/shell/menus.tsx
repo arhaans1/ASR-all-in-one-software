@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Check, ChevronsUpDown, LayoutGrid, LogOut, ShieldCheck } from "lucide-react";
+import { Bot, Building2, Check, ChevronsUpDown, LayoutGrid, LogOut, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { Avatar } from "../ui/display";
 import type { ThemeChoice } from "@/lib/theme";
