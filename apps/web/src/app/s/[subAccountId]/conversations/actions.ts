@@ -1,7 +1,14 @@
 "use server";
 
 import {
+  canManage,
   connectEmailChannel,
+  createWhatsAppQrChannel,
+  UserFacingError,
+  whatsAppQrChannelId,
+  whatsappQrConfigured,
+  workerClient,
+  type WorkerSession,
   connectWhatsAppChannel,
   deliverMessage,
   disconnectChannel,
@@ -13,13 +20,14 @@ import {
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
+import QRCode from "qrcode";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
 const path = (sub: string) => `/s/${sub}/conversations`;
 
-export async function sendMessageAction(subAccountId: string, conversationId: string, data: { channel: "email" | "whatsapp" | "note"; subject?: string; body: string }): Promise<DataResult<"sent" | "failed" | "noted">> {
+export async function sendMessageAction(subAccountId: string, conversationId: string, data: { channel: "email" | "whatsapp" | "whatsapp_qr" | "note"; subject?: string; body: string }): Promise<DataResult<"sent" | "failed" | "noted">> {
   return runDataAction(async () => {
     const ctx = await requireModule(subAccountId, "conversations");
     const queued = await asUser((tx) => queueMessage(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, conversationId, data));
@@ -86,6 +94,50 @@ export async function disconnectChannelAction(subAccountId: string, kind: Channe
   return runAction(async () => {
     await requireModule(subAccountId, "conversations");
     await asUser((tx) => disconnectChannel(tx, subAccountId, kind));
+    revalidatePath(`${path(subAccountId)}/channels`);
+  });
+}
+
+// ── WhatsApp (QR) ───────────────────────────────────────────────────────────────────────
+
+export type QrView = WorkerSession & { qrImage: string | null };
+
+async function qrView(s: WorkerSession): Promise<QrView> {
+  return { ...s, qrImage: s.qr ? await QRCode.toDataURL(s.qr, { margin: 1, width: 280, errorCorrectionLevel: "L" }) : null };
+}
+
+async function requireChannelAdmin(subAccountId: string) {
+  const ctx = await requireModule(subAccountId, "conversations");
+  if (!canManage(ctx.level)) throw new UserFacingError("Only admins can connect channels.");
+  return ctx;
+}
+
+/** Creates the channel if needed and asks the worker for a QR (or the linked number). */
+export async function linkWhatsAppQrAction(subAccountId: string): Promise<DataResult<QrView>> {
+  return runDataAction(async () => {
+    const ctx = await requireChannelAdmin(subAccountId);
+    const id = await asUser((tx) => createWhatsAppQrChannel(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }));
+    const view = await qrView(await workerClient().start(id));
+    if (view.status === "connected") revalidatePath(`${path(subAccountId)}/channels`);
+    return view;
+  });
+}
+
+export async function whatsAppQrStatusAction(subAccountId: string): Promise<DataResult<QrView>> {
+  return runDataAction(async () => {
+    await requireChannelAdmin(subAccountId);
+    const id = await asUser((tx) => whatsAppQrChannelId(tx, subAccountId));
+    if (!id) return { status: "disconnected", qr: null, phone: null, error: null, qrImage: null } satisfies QrView;
+    return qrView(await workerClient().status(id));
+  });
+}
+
+export async function unlinkWhatsAppQrAction(subAccountId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireChannelAdmin(subAccountId);
+    const id = await asUser((tx) => whatsAppQrChannelId(tx, subAccountId));
+    if (id && whatsappQrConfigured()) await workerClient().logout(id).catch(() => {}); // the worker may be down; forget it here anyway
+    await asUser((tx) => disconnectChannel(tx, subAccountId, "whatsapp_qr"));
     revalidatePath(`${path(subAccountId)}/channels`);
   });
 }

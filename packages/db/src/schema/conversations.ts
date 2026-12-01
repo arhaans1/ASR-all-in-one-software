@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
@@ -40,7 +40,7 @@ export const messagingChannels = pgTable(
   (t) => [
     foreignKey({ name: "messaging_channels_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("messaging_channels_kind_key").on(t.subAccountId, t.kind),
-    check("messaging_channels_kind_check", sql`${t.kind} in ('email', 'whatsapp')`),
+    check("messaging_channels_kind_check", sql`${t.kind} in ('email', 'whatsapp', 'whatsapp_qr')`),
   ],
 );
 
@@ -91,8 +91,30 @@ export const messages = pgTable(
     foreignKey({ name: "messages_conversation_fk", columns: [t.conversationId, t.subAccountId], foreignColumns: [conversations.id, conversations.subAccountId] }).onDelete("cascade"),
     unique("messages_provider_id_key").on(t.channel, t.providerMessageId),
     check("messages_direction_check", sql`${t.direction} in ('inbound', 'outbound', 'note')`),
-    check("messages_channel_check", sql`${t.channel} in ('email', 'whatsapp', 'note')`),
+    check("messages_channel_check", sql`${t.channel} in ('email', 'whatsapp', 'whatsapp_qr', 'note')`),
     check("messages_status_check", sql`${t.status} in ('queued', 'sent', 'delivered', 'read', 'failed', 'received')`),
     index("messages_conversation_idx").on(t.conversationId, t.createdAt),
+  ],
+);
+
+/**
+ * WhatsApp (QR) login sessions, kept by the always-on worker (apps/worker): the WhatsApp Web
+ * credentials and signal keys for each QR channel, encrypted with APP_ENCRYPTION_KEY. Only the
+ * server (app_service) reads or writes them, through app.wa_auth_* functions.
+ */
+export const whatsappQrAuth = pgTable(
+  "whatsapp_qr_auth",
+  {
+    ...tenantColumns,
+    channelId: uuid("channel_id")
+      .notNull()
+      .references(() => messagingChannels.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    encryptedValue: text("encrypted_value").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.channelId, t.key] }),
+    foreignKey({ name: "whatsapp_qr_auth_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
   ],
 );

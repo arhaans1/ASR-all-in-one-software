@@ -36,8 +36,17 @@ function StatusIcon({ status }: { status: string }) {
 export function Thread({ subAccountId, conversation: c, channels, backHref }: { subAccountId: string; conversation: Conv; channels: string[]; backHref: string }) {
   const router = useRouter();
   const whatsappOpen = !!c.lastInboundWhatsappAt && Date.now() - new Date(c.lastInboundWhatsappAt).getTime() < 24 * 3_600_000;
-  const defaultChannel = whatsappOpen && channels.includes("whatsapp") && c.phone ? "whatsapp" : channels.includes("email") && c.email ? "email" : "note";
-  const [channel, setChannel] = useState<"email" | "whatsapp" | "note">(defaultChannel);
+  type Send = "email" | "whatsapp" | "whatsapp_qr" | "note";
+  const lastChannel = c.messages.filter((m) => m.channel !== "note").at(-1)?.channel;
+  const defaultChannel: Send =
+    channels.includes("whatsapp_qr") && c.phone && (lastChannel === "whatsapp_qr" || !(whatsappOpen && channels.includes("whatsapp")))
+      ? "whatsapp_qr"
+      : whatsappOpen && channels.includes("whatsapp") && c.phone
+        ? "whatsapp"
+        : channels.includes("email") && c.email
+          ? "email"
+          : "note";
+  const [channel, setChannel] = useState<Send>(defaultChannel);
   const [body, setBody] = useState("");
   const [subject, setSubject] = useState("");
   const [pending, start] = useTransition();
@@ -101,7 +110,7 @@ export function Thread({ subAccountId, conversation: c, channels, backHref }: { 
                 {m.subject ? <p className="font-semibold">{m.subject}</p> : null}
                 <p className="whitespace-pre-wrap break-words">{m.body}</p>
                 <p className={cn("mt-1 flex items-center justify-end gap-1 text-[11px]", mine && m.direction !== "note" ? "text-white/75" : "text-muted")}>
-                  {m.channel !== "note" ? <span className="capitalize">{m.channel === "whatsapp" ? "WhatsApp" : "Email"} ·</span> : null}
+                  {m.channel !== "note" ? <span className="capitalize">{m.channel === "whatsapp" ? "WhatsApp" : m.channel === "whatsapp_qr" ? "WhatsApp (QR)" : "Email"} ·</span> : null}
                   {m.sentByName && mine ? <span>{m.sentByName} ·</span> : null}
                   {TIME.format(new Date(m.createdAt))}
                   {m.direction === "outbound" ? <StatusIcon status={m.status} /> : null}
@@ -121,7 +130,8 @@ export function Thread({ subAccountId, conversation: c, channels, backHref }: { 
         }}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={channel} onChange={(e) => setChannel(e.target.value as "email")} aria-label="Send as" className="h-8 w-auto text-xs">
+          <Select value={channel} onChange={(e) => setChannel(e.target.value as Send)} aria-label="Send as" className="h-8 w-auto text-xs">
+            {channels.includes("whatsapp_qr") ? <option value="whatsapp_qr" disabled={!c.phone}>WhatsApp (QR)</option> : null}
             {channels.includes("whatsapp") ? <option value="whatsapp" disabled={!c.phone}>WhatsApp{!whatsappOpen ? " (24h window closed)" : ""}</option> : null}
             {channels.includes("email") ? <option value="email" disabled={!c.email}>Email</option> : null}
             <option value="note">Internal note</option>

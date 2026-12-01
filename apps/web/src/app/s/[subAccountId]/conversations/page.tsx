@@ -19,6 +19,11 @@ function when(d: Date) {
   return new Intl.DateTimeFormat("en-IN", sameDay ? { hour: "numeric", minute: "2-digit" } : { day: "numeric", month: "short" }).format(d);
 }
 
+const qrUsable = (ch: { address: string; settings: unknown }) => {
+  const status = (ch.settings as { status?: string } | null)?.status;
+  return status === "connected" || (status === "connecting" && ch.address.startsWith("+"));
+};
+
 export default async function ConversationsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ c?: string; f?: string; q?: string }> }) {
   const { subAccountId } = await params;
   const { c, f = "open", q } = await searchParams;
@@ -27,7 +32,8 @@ export default async function ConversationsPage({ params, searchParams }: { para
   const { list, thread, channels } = await asUser(async (tx) => ({
     list: await listConversations(tx, subAccountId, { status: filter, q }),
     thread: c && /^[0-9a-f-]{36}$/i.test(c) ? await getConversation(tx, subAccountId, c) : null,
-    channels: (await listChannels(tx, subAccountId)).map((ch) => ch.kind),
+    // A QR channel counts once a phone has been linked (it may be reconnecting).
+    channels: (await listChannels(tx, subAccountId)).filter((ch) => ch.kind !== "whatsapp_qr" || qrUsable(ch)).map((ch) => ch.kind),
   }));
   const base = `/s/${subAccountId}/conversations`;
   const href = (extra: Record<string, string | undefined>) => {

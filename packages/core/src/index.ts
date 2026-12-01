@@ -48,3 +48,4 @@ export * from "./webinar-interactions";
 export * from "./webinar-live-state";
 export * from "./webinar-live";
 export * from "./youtube";
+export * from "./whatsapp-qr";

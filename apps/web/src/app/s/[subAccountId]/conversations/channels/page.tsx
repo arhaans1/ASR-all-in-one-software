@@ -1,4 +1,4 @@
-import { canManage, listChannels } from "@asr/core";
+import { canManage, listChannels, whatsappQrConfigured } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,7 +8,8 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Field, PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
-import { connectEmailAction, connectWhatsAppAction, disconnectChannelAction } from "../actions";
+import { connectEmailAction, connectWhatsAppAction, disconnectChannelAction, unlinkWhatsAppQrAction } from "../actions";
+import { WhatsAppQrLink } from "./whatsapp-qr";
 
 export const metadata = { title: "Channels" };
 
@@ -19,6 +20,9 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
   const channels = await asUser((tx) => listChannels(tx, subAccountId));
   const email = channels.find((c) => c.kind === "email");
   const wa = channels.find((c) => c.kind === "whatsapp");
+  const qr = channels.find((c) => c.kind === "whatsapp_qr");
+  const qrStatus = (qr?.settings as { status?: string } | null)?.status ?? null;
+  const qrLinked = qrStatus === "connected";
   const origin = await requestOrigin();
 
   return (
@@ -89,6 +93,30 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
                 </ActionForm>
               ) : null}
             </div>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="WhatsApp (QR)"
+            description={qrLinked ? `Linked to ${qr!.address}` : "Link your normal WhatsApp or WhatsApp Business app by scanning a QR code, like WhatsApp Web. No Meta account or per-message fees."}
+            actions={qr ? <Badge tone={qrLinked ? (qr.lastError ? "warning" : "success") : "neutral"}>{qrLinked ? (qr.lastError ? "Reconnecting" : "Linked") : "Not linked"}</Badge> : null}
+          />
+          <CardBody className="space-y-3 text-sm">
+            {qr?.lastError ? <p className={qrLinked ? "text-warning" : "text-danger"}>{qr.lastError}</p> : null}
+            {!whatsappQrConfigured() ? (
+              <p className="text-muted">Not available yet: the WhatsApp worker server isn&apos;t set up for this app.</p>
+            ) : qrLinked ? (
+              <p className="text-muted">Messages to and from this number show in Conversations. Keep the phone connected to the internet at least every couple of weeks, or WhatsApp unlinks it.</p>
+            ) : (
+              <WhatsAppQrLink subAccountId={subAccountId} relink={Boolean(qr)} />
+            )}
+            <p className="text-xs text-muted">Unofficial: WhatsApp may restrict numbers that send bulk or unsolicited messages. Use it for replies and messages people expect.</p>
+            {qr ? (
+              <ActionForm action={unlinkWhatsAppQrAction.bind(null, subAccountId)}>
+                <SubmitButton variant="ghost" size="sm" className="text-danger">{qrLinked ? "Unlink" : "Remove"}</SubmitButton>
+              </ActionForm>
+            ) : null}
           </CardBody>
         </Card>
       </div>

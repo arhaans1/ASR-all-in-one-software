@@ -877,3 +877,27 @@ describe("youtube connections", () => {
     expect(await as(ids.ownerB, (tx) => tx.select({ id: youtubeConnections.id }).from(youtubeConnections))).toEqual([]);
   });
 });
+
+describe("whatsapp (QR) logins", () => {
+  it("nobody reads or writes the WhatsApp login through the API; only the worker's server functions do", async () => {
+    const { messagingChannels, whatsappQrAuth } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [ch] = await as(ids.clientAdmin, (tx) => tx.insert(messagingChannels).values({ ...base, kind: "whatsapp_qr", address: "Not linked yet", encryptedSecret: "v1.x", settings: { status: "connecting" } }).returning({ id: messagingChannels.id }));
+    await service((tx) => tx.execute(sql`select app.wa_auth_write(${ch!.id}, '{"creds":"v1.c","pre-key-1":"v1.k"}'::jsonb)`));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.select().from(whatsappQrAuth)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(whatsappQrAuth).values({ ...base, channelId: ch!.id, key: "creds", encryptedValue: "v1.fake" })))).toBe("42501");
+    for (const call of [sql`select * from app.wa_auth_read(${ch!.id}, array['creds'])`, sql`select app.wa_qr_set_state(${ch!.id}, 'connected', '+91', null)`, sql`select * from app.wa_qr_channels()`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(call)))).toBe("42501");
+    }
+    const read = () => service((tx) => tx.execute<{ key: string }>(sql`select key from app.wa_auth_read(${ch!.id}, array['creds','pre-key-1','pre-key-2']) order by key`));
+    expect((await read()).map((r) => r.key)).toEqual(["creds", "pre-key-1"]);
+    await service((tx) => tx.execute(sql`select app.wa_auth_write(${ch!.id}, '{"pre-key-1":null}'::jsonb)`));
+    expect((await read()).map((r) => r.key)).toEqual(["creds"]);
+    await service((tx) => tx.execute(sql`select app.wa_qr_set_state(${ch!.id}, 'connected', '+919800000000', null)`));
+    expect((await service((tx) => tx.execute<{ id: string; status: string }>(sql`select * from app.wa_qr_channels()`))).find((r) => r.id === ch!.id)?.status).toBe("connected");
+    // Removing the channel removes the login.
+    await as(ids.clientAdmin, (tx) => tx.delete(messagingChannels).where(eq(messagingChannels.id, ch!.id)));
+    expect(await t.admin.select().from(whatsappQrAuth)).toEqual([]);
+  });
+});
