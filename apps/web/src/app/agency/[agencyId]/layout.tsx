@@ -2,6 +2,9 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavSection } from "@/components/shell/icons";
 import { requireAgency } from "@/lib/session";
+import { appMetadata } from "@/lib/pwa";
+
+export const metadata = appMetadata;
 
 const ROLE_LABEL = { owner: "Agency owner", staff: "Agency staff", platform_admin: "Super admin" };
 

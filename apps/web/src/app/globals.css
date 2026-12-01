@@ -90,3 +90,20 @@ body {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
+
+/* A grid with no column count set (e.g. "grid lg:grid-cols-2" on a phone) gets one column that can shrink,
+   so long text or a wide table inside can't push the page sideways. Any grid-cols-* utility still wins. */
+@layer components {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* iPhones zoom the page when a field under 16px is focused; use 16px text in fields on small screens. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
