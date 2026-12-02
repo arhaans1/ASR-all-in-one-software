@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, unique, uuid } from "drizzle-orm/pg-core";
+import { check, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, unique, uuid } from "drizzle-orm/pg-core";
+import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -20,6 +21,8 @@ export const workflows = pgTable(
     status: text("status").notNull().default("draft"),
     trigger: jsonb("trigger").$type<Record<string, unknown>>().notNull().default({}),
     steps: jsonb("steps").$type<Record<string, unknown>[]>().notNull().default([]),
+    /** Date reminders: the local date this workflow last looked for matching contacts (once a day). */
+    dateCheckedOn: date("date_checked_on"),
     /** Goals that end a contact's run early: [{ type: "appointment_booked" | "order_paid" | "replied" | "tag_added", tag? }] */
     exitOn: jsonb("exit_on").$type<Record<string, unknown>[]>().notNull().default([]),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
@@ -79,5 +82,48 @@ export const workflowEvents = pgTable(
     foreignKey({ name: "workflow_events_workflow_fk", columns: [t.workflowId, t.subAccountId], foreignColumns: [workflows.id, workflows.subAccountId] }).onDelete("cascade"),
     index("workflow_events_workflow_idx").on(t.workflowId, t.createdAt.desc()),
     index("workflow_events_contact_idx").on(t.contactId, t.createdAt.desc()),
+  ],
+);
+
+/**
+ * A trigger link: a tracked link for messages ({{trigger_link.<slug>}}). Each contact gets their own
+ * signed copy; a click is recorded, starts "Trigger link clicked" workflows and goes to the
+ * destination.
+ */
+export const triggerLinks = pgTable(
+  "trigger_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    destinationUrl: text("destination_url").notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "trigger_links_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("trigger_links_slug_key").on(t.subAccountId, t.slug),
+    unique("trigger_links_id_sub_account_key").on(t.id, t.subAccountId),
+    check("trigger_links_slug_check", sql`${t.slug} ~ '^[a-z0-9][a-z0-9-]{0,48}$'`),
+  ],
+);
+
+export const triggerLinkClicks = pgTable(
+  "trigger_link_clicks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    linkId: uuid("link_id").notNull(),
+    contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    clickedAt: timestamp("clicked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "trigger_link_clicks_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "trigger_link_clicks_link_fk", columns: [t.linkId, t.subAccountId], foreignColumns: [triggerLinks.id, triggerLinks.subAccountId] }).onDelete("cascade"),
+    index("trigger_link_clicks_link_idx").on(t.linkId, t.clickedAt),
   ],
 );

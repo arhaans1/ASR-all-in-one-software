@@ -32,6 +32,7 @@ export * from "./calendar-reminders";
 export * from "./platform-email";
 export * from "./zoom";
 export * from "./webhook-out";
+export * from "./trigger-links";
 export * from "./conversations";
 export * from "./messaging-providers";
 export * from "./automations";

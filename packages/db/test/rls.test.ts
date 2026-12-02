@@ -579,6 +579,26 @@ describe("calendars", () => {
     }
   });
 
+  it("trigger links: managers create them, the team reads clicks, only the server records clicks", async () => {
+    const { triggerLinks, triggerLinkClicks } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const link = { agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Book", slug: "book-rls", destinationUrl: "https://example.com/book" };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(triggerLinks).values(link)))).toBe("42501"); // no automations module
+    const [l] = await as(ids.clientAdmin, (tx) => tx.insert(triggerLinks).values(link).returning());
+    expect(await as(ids.ownerB, (tx) => tx.select().from(triggerLinks))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(triggerLinks))).toEqual([]);
+    expect(await anon((tx) => tx.select().from(triggerLinks))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(triggerLinkClicks).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, linkId: l!.id })))).toBe("42501");
+    for (const q of [sql`select app.trigger_link_click(${l!.id}, null)`, sql`select * from app.trigger_links_for(${ids.subA1})`, sql`select app.run_date_triggers()`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    const [r] = await service((tx) => tx.execute<{ url: string }>(sql`select app.trigger_link_click(${l!.id}, null) as url`));
+    expect(r!.url).toBe("https://example.com/book");
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(triggerLinkClicks))).toHaveLength(1);
+  });
+
   it("automation branch checks run only on the server", async () => {
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
     const q = sql`select app.workflow_check(gen_random_uuid(), 'has_email', '', '', '')`;

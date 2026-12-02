@@ -1,4 +1,4 @@
-import { canManage, getWorkflow, listCalendars, listChannels, listTemplates, templateChoice, listCommunities, listWebinars, listCourses, listForms, listPipelineSummaries, listProducts, listStages, workflowProgress } from "@asr/core";
+import { canManage, getWorkflow, listCustomFields, listTriggerLinks, listCalendars, listChannels, listTemplates, templateChoice, listCommunities, listWebinars, listCourses, listForms, listPipelineSummaries, listProducts, listStages, workflowProgress } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -26,6 +26,8 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
       webinars: await listWebinars(tx, subAccountId).catch(() => []),
       channels: await listChannels(tx, subAccountId).catch(() => []),
       templates: (await listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => [])).map(templateChoice),
+      links: await listTriggerLinks(tx, subAccountId).catch(() => []),
+      dateFields: (await listCustomFields(tx, subAccountId).catch(() => [])).filter((f) => f.type === "date"),
       pipelines: await Promise.all(pipelines.map(async (p) => ({ id: p.id, name: p.name, stages: await listStages(tx, subAccountId, p.id) }))),
     };
   });
@@ -50,6 +52,8 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
           courses: data.courses.map((c) => ({ id: c.id, name: c.title })),
           communities: data.communities.map((c) => ({ id: c.id, name: c.name })),
           webinars: data.webinars.map((w) => ({ id: w.id, name: w.title })),
+          links: data.links.map((l) => ({ id: l.id, name: `${l.name} ({{trigger_link.${l.slug}}})` })),
+          dateFields: data.dateFields.map((f) => ({ id: f.key, name: f.label })),
           whatsapp: data.channels.flatMap((c) => (c.kind === "whatsapp_qr" ? ["qr" as const] : c.kind === "whatsapp" ? ["api" as const] : [])),
           pipelines: data.pipelines.map((p) => ({ id: p.id, name: p.name, stages: p.stages.map((s) => ({ id: s.id, name: s.name })) })),
         }}
