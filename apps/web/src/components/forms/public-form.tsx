@@ -2,7 +2,8 @@
 
 import { visibleFields, type FormField, type FormValues } from "@asr/core/form-schema";
 import { CheckCircle2, Loader2 } from "lucide-react";
-import { useState, type CSSProperties, type FormEvent } from "react";
+import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { cn } from "../ui/cn";
 
 export type PublicFormData = {
@@ -32,7 +33,22 @@ function captureMeta(): Record<string, string> {
  * A form as visitors see it, on a hosted link, an embed or inside a page. `preview` disables
  * submitting (used in the builder and the page editor).
  */
-export function PublicForm({ form, preview = false, color }: { form: PublicFormData; preview?: boolean; color?: string }) {
+export function PublicForm({ form, preview = false, color, defaultCountry, onSuccess }: { form: PublicFormData; preview?: boolean; color?: string; defaultCountry?: CountryCode; onSuccess?: () => void }) {
+  // Phone fields default to the visitor's country (from the hosting header), else India.
+  const [country, setCountry] = useState<CountryCode>(defaultCountry ?? "IN");
+  useEffect(() => {
+    if (defaultCountry || preview || !form.fields.some((f) => f.kind === "phone")) return;
+    let off = false;
+    fetch("/api/geo")
+      .then((r) => r.json())
+      .then((j: { country?: string }) => {
+        if (!off && isCountryCode(j.country)) setCountry(j.country as CountryCode);
+      })
+      .catch(() => {});
+    return () => {
+      off = true;
+    };
+  }, [defaultCountry, preview, form.fields]);
   const [values, setValues] = useState<FormValues>(() => {
     const init: FormValues = {};
     if (typeof window !== "undefined") {
@@ -74,6 +90,7 @@ export function PublicForm({ form, preview = false, color }: { form: PublicFormD
       });
       const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null };
       if (res.ok) {
+        onSuccess?.();
         if (body.redirectUrl) {
           try {
             (window.top ?? window).location.href = body.redirectUrl; // leave an embedding iframe too
@@ -97,7 +114,16 @@ export function PublicForm({ form, preview = false, color }: { form: PublicFormD
       {/* Spam trap: humans never see or fill this. */}
       <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
       {shown.map((f) => (
-        <FieldInput key={f.id} field={f} value={values[f.id]} error={errors[f.id]} onChange={(v) => set(f.id, v)} defs={form.customDefs} />
+        <FieldInput
+          key={f.id}
+          field={f}
+          value={values[f.id]}
+          error={errors[f.id]}
+          onChange={(v) => set(f.id, v)}
+          defs={form.customDefs}
+          country={(values[`${f.id}__country`] as CountryCode | undefined) ?? country}
+          onCountry={(c) => set(`${f.id}__country`, c)}
+        />
       ))}
       {failure ? <p className="text-sm text-red-600" role="alert">{failure}</p> : null}
       <button
@@ -121,14 +147,19 @@ function FieldInput({
   error,
   onChange,
   defs,
+  country = "IN",
+  onCountry,
 }: {
   field: FormField;
   value: FormValues[string];
   error?: string;
   onChange: (v: string | string[]) => void;
   defs: PublicFormData["customDefs"];
+  country?: CountryCode;
+  onCountry?: (c: CountryCode) => void;
 }) {
   const id = `ff-${f.id}`;
+  if (f.kind === "phone") return <PhoneField id={id} field={f} value={Array.isArray(value) ? "" : (value ?? "")} error={error} onChange={onChange} country={country} onCountry={onCountry ?? (() => {})} />;
   if (f.kind === "hidden") return null;
   if (f.kind === "heading") return <p className="text-[15px] whitespace-pre-line opacity-80">{f.label}</p>;
   const str = Array.isArray(value) ? "" : (value ?? "");
@@ -222,6 +253,77 @@ function FieldInput({
         />
       )}
       {err}
+    </div>
+  );
+}
+
+let COUNTRIES: ReturnType<typeof countryOptions> | null = null;
+
+/** Country (flag + dial code, India first) and the number as people type it; checked as they leave the field. */
+function PhoneField({ id, field: f, value, error, onChange, country, onCountry }: { id: string; field: FormField; value: string; error?: string; onChange: (v: string) => void; country: CountryCode; onCountry: (c: CountryCode) => void }) {
+  // The full list (names from the browser's Intl) is built after mount, so server and browser HTML match.
+  const [options, setOptions] = useState<ReturnType<typeof countryOptions> | null>(null);
+  useEffect(() => setOptions((COUNTRIES ??= countryOptions())), []);
+  const [hint, setHint] = useState<string | null>(null);
+  const dial = `+${getCountryCallingCode(country)}`;
+  const message = error ?? hint;
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium">
+        {f.label}
+        {f.required ? <span className="ml-0.5 text-red-500">*</span> : null}
+      </label>
+      <div className="flex gap-2">
+        <select
+          aria-label="Country"
+          value={country}
+          onChange={(e) => {
+            onCountry(e.target.value as CountryCode);
+            setHint(null);
+          }}
+          className={cn(inputCls, "w-[7.5rem] shrink-0 px-2")}
+        >
+          {options ? (
+            options.map((o) => (
+              <option key={o.code} value={o.code}>
+                {o.label.split(" ")[0]} {o.dial} {o.label.slice(o.label.indexOf(" ") + 1)}
+              </option>
+            ))
+          ) : (
+            <option value={country}>
+              {country} {dial}
+            </option>
+          )}
+        </select>
+        <input
+          id={id}
+          name={f.id}
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel-national"
+          required={f.required}
+          aria-invalid={!!message}
+          aria-describedby={message ? `${id}-err` : undefined}
+          value={value}
+          placeholder={f.placeholder ?? (country === "IN" ? "98765 43210" : `Number without ${dial}`)}
+          onChange={(e) => {
+            onChange(e.target.value);
+            if (hint) setHint(null);
+          }}
+          onBlur={() => {
+            if (!value.trim()) return;
+            const r = normalizePhone(value, country);
+            setHint(r.ok ? null : r.error);
+            if (r.ok && r.country !== country) onCountry(r.country);
+          }}
+          className={inputCls}
+        />
+      </div>
+      {message ? (
+        <p id={`${id}-err`} className="mt-1 text-sm text-red-600">
+          {message}
+        </p>
+      ) : null}
     </div>
   );
 }

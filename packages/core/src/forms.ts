@@ -1,3 +1,4 @@
+import { DEFAULT_COUNTRY, isCountryCode, normalizePhone, type CountryCode } from "./phone";
 import { formSubmissions, forms, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -186,10 +187,18 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
         if (!EMAIL.test(str)) errors[f.id] = "Enter a valid email address.";
         else contact.email = str.toLowerCase();
         break;
-      case "phone":
-        if (str.replace(/\D/g, "").length < 7) errors[f.id] = "Enter a valid phone number.";
-        else contact.phone = str;
+      case "phone": {
+        // The visitor picks a country (India by default) and types their number; we store +<code><number>.
+        const country = raw[`${f.id}__country`];
+        const r = normalizePhone(str, isCountryCode(country) ? (String(country).toUpperCase() as CountryCode) : DEFAULT_COUNTRY);
+        if (!r.ok) errors[f.id] = r.error;
+        else {
+          contact.phone = r.e164;
+          answers.push({ label, value: r.e164 });
+          continue;
+        }
         break;
+      }
       case "first_name":
         contact.first_name = str;
         break;

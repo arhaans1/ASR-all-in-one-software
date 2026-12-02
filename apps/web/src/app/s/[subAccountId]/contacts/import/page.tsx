@@ -1,7 +1,9 @@
-import { listCustomFields } from "@asr/core";
+import { canManage, listCustomFields } from "@asr/core";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { normalizePhonesAction } from "../actions";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
-import { PageHeader } from "@/components/ui";
+import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { ImportWizard } from "./import-wizard";
 
@@ -18,6 +20,21 @@ export default async function ImportPage({ params }: { params: Promise<{ subAcco
       </Link>
       <PageHeader title="Import contacts" description={`Bring contacts into ${ctx.subAccount.name} from a spreadsheet.`} />
       <ImportWizard subAccountId={subAccountId} customFields={fields.map((f) => ({ key: f.key, label: f.label }))} />
+      {canManage(ctx.level) ? (
+        <Card className="mt-8">
+          <CardHeader title="Fix phone number formats" description="Numbers saved without a country code (like 98765 43210) are changed to +91 98765 43210 so WhatsApp works. Numbers that already start with + are never changed." />
+          <CardBody className="flex flex-wrap gap-2">
+            <ActionForm action={normalizePhonesAction.bind(null, subAccountId)}>
+              <input type="hidden" name="mode" value="check" />
+              <SubmitButton variant="secondary">Check first</SubmitButton>
+            </ActionForm>
+            <ActionForm action={normalizePhonesAction.bind(null, subAccountId)}>
+              <input type="hidden" name="mode" value="apply" />
+              <SubmitButton>Fix numbers</SubmitButton>
+            </ActionForm>
+          </CardBody>
+        </Card>
+      ) : null}
     </div>
   );
 }

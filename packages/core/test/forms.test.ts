@@ -18,6 +18,7 @@ import {
   newField,
   saveForm,
   setFormStatus,
+  normalizeContactPhones,
   submitForm,
   visibleFields,
   availableSlots,
@@ -133,6 +134,42 @@ describe("forms", () => {
     expect(rows[0]!.tags.sort()).toEqual(["consult", "vip"]);
     await as(owner, (tx) => setFormStatus(tx, subAccountId, formId, "paused"));
     await expect(visitor((tx) => submitForm(tx, formId, { name: "X", email: "x@example.com", insured: "No", ok: "yes" }, {}))).rejects.toThrow("isn't accepting");
+  });
+
+  it("stores phone numbers as +<country code><number>: India by default, another country when picked", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const fid = await as(owner, (tx) => createForm(tx, scope, "Callback"));
+    await as(owner, (tx) => setFormStatus(tx, subAccountId, fid, "active"));
+    const err = await visitor((tx) => submitForm(tx, fid, { f1: "Neha", f2: "neha@example.com", f3: "5876543210" }, {})).catch((e) => e);
+    expect(err).toBeInstanceOf(FormValidationError);
+    expect(err.fieldErrors.f3).toContain("Indian mobile");
+    await visitor((tx) => submitForm(tx, fid, { f1: "Neha", f2: "neha@example.com", f3: "098765 43210" }, {}));
+    await visitor((tx) => submitForm(tx, fid, { f1: "Sam", f2: "sam@example.com", f3: "(201) 555-0123", f3__country: "US" }, {}));
+    const neha = (await as(owner, (tx) => listContacts(tx, subAccountId, { q: "neha" }))).rows[0]!;
+    const sam = (await as(owner, (tx) => listContacts(tx, subAccountId, { q: "sam" }))).rows[0]!;
+    expect(neha.phone).toBe("+919876543210");
+    expect(sam.phone).toBe("+12015550123");
+    const subs = await as(owner, (tx) => listSubmissions(tx, subAccountId, fid));
+    expect(subs.flatMap((x) => x.answers.filter((a: { label: string }) => a.label === "Phone").map((a: { value: string }) => a.value)).sort()).toEqual(["+12015550123", "+919876543210"]);
+  });
+
+  it("one-off clean-up: old numbers without a country code become +91…, others are left alone", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const { contacts } = await import("@asr/db");
+    const ids = await Promise.all(
+      ["098765 11111", "+1 201 555 0199", "12345"].map(async (phone, i) => {
+        const id = (await as(owner, (tx) => createContact(tx, scope, { firstName: `Old${i}` }))).id;
+        await t.admin.update(contacts).set({ phone }).where((await import("drizzle-orm")).eq(contacts.id, id));
+        return id;
+      }),
+    );
+    const dry = await as(owner, (tx) => normalizeContactPhones(tx, subAccountId, { apply: false }));
+    expect(dry).toMatchObject({ changed: 1, sample: [{ from: "098765 11111", to: "+919876511111" }] });
+    await as(owner, (tx) => normalizeContactPhones(tx, subAccountId, { apply: true }));
+    const after = await Promise.all(ids.map(async (id) => (await as(owner, (tx) => getContact(tx, subAccountId, id)))!.phone));
+    expect(after).toEqual(["+919876511111", "+1 201 555 0199", "12345"]);
+    // New contacts typed without a code are saved as +91 too.
+    expect((await as(owner, (tx) => createContact(tx, scope, { firstName: "New", phone: "98765 22222" }))).phone).toBe("+919876522222");
   });
 });
 

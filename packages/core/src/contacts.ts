@@ -3,6 +3,7 @@ import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isUniqueViolation, UserFacingError } from "./errors";
 import { assertWithinLimit } from "./plans";
+import { normalizeStoredPhone } from "./phone";
 
 const optionalText = (max: number) =>
   z
@@ -23,7 +24,8 @@ export const contactInput = z
       .transform((v) => (v === "" ? null : v))
       .pipe(z.email("Enter a valid email").nullable())
       .nullish(),
-    phone: optionalText(30),
+    // Saved as +<country code><number> when it's a valid Indian mobile typed without the code.
+    phone: optionalText(30).transform((v) => (v ? (normalizeStoredPhone(v) ?? v) : v)),
     companyName: optionalText(200),
     source: optionalText(100),
     tags: z.array(z.string().trim().min(1).max(50)).max(50).default([]),
@@ -260,4 +262,22 @@ export function toCsv(rows: (string | number | boolean | null | undefined)[][]):
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return rows.map((r) => r.map(cell).join(",")).join("\r\n");
+}
+
+/**
+ * One-off clean-up: contact numbers saved without a country code become +91… (or the given
+ * country) when valid. Numbers that already have a +code, or don't parse, are left alone. Runs as
+ * the user (RLS). `apply: false` only counts.
+ */
+export async function normalizeContactPhones(tx: UserTx, subAccountId: string, opts: { apply: boolean; country?: import("./phone").CountryCode }) {
+  const rows = await tx
+    .select({ id: contacts.id, phone: contacts.phone })
+    .from(contacts)
+    .where(and(eq(contacts.subAccountId, subAccountId), sql`${contacts.phone} is not null and ${contacts.phone} not like '+%'`));
+  const changes = rows.flatMap((r) => {
+    const next = normalizeStoredPhone(r.phone, opts.country);
+    return next ? [{ id: r.id, from: r.phone!, to: next }] : [];
+  });
+  if (opts.apply) for (const c of changes) await tx.update(contacts).set({ phone: c.to }).where(and(eq(contacts.subAccountId, subAccountId), eq(contacts.id, c.id)));
+  return { checked: rows.length, changed: changes.length, left: rows.length - changes.length, sample: changes.slice(0, 5) };
 }

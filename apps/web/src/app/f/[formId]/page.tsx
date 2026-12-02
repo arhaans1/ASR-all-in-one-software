@@ -1,3 +1,5 @@
+import { countryFromHeader } from "@asr/core/phone";
+import { headers } from "next/headers";
 import { getPublicForm } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
 import type { Metadata } from "next";
@@ -28,7 +30,7 @@ export default async function HostedForm({ params, searchParams }: { params: Pro
             <h1 className="mt-1 text-2xl font-bold tracking-tight">{form.name}</h1>
           </div>
         ) : null}
-        <PublicForm form={toClientForm(form)} color={form.branding.primaryColor} />
+        <PublicForm form={toClientForm(form)} color={form.branding.primaryColor} defaultCountry={countryFromHeader((await headers()).get("x-vercel-ip-country"))} />
       </div>
     </main>
   );

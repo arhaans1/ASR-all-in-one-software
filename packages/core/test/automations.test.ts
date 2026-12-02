@@ -207,7 +207,7 @@ describe("Send WhatsApp: QR or API", () => {
       expect(await runDueWorkflows(run, { transport, fetch: fetchAll })).toMatchObject({ claimed: 1, completed: 1 });
 
       // Through the worker, to the submitter's phone, with the merge field filled.
-      expect(workerCalls).toEqual([{ url: `http://worker.test/sessions/${qrId}/send`, auth: `Bearer ${"s".repeat(32)}`, body: { to: "+91 98765 43210", text: "Thank you for your enquiry, Rohan!" } /* the worker keeps the digits */ }]);
+      expect(workerCalls).toEqual([{ url: `http://worker.test/sessions/${qrId}/send`, auth: `Bearer ${"s".repeat(32)}`, body: { to: "+919876543210", text: "Thank you for your enquiry, Rohan!" } /* stored as +<code><number> */ }]);
       // The API step sent the approved template through Meta.
       expect(waBodies.at(-1)).toMatchObject({ type: "template", to: "919876543210", template: { name: "enquiry_followup", components: [{ parameters: [{ text: "Rohan" }] }] } });
       const [conv] = await as(owner, (tx) => listConversations(tx, subAccountId, { q: "rohan" }));
