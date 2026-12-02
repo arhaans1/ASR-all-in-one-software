@@ -134,6 +134,10 @@ describe("skills", () => {
     const s = readSkillFolder(dir);
     expect(s).toMatchObject({ slug: "cam-image-ad-copywriting", kind: "copy", systemPrompt: "Write ads.", dependsOn: ["cam-persuasion-playbook"], references: [{ path: "references/angles.md", content: "Angles" }] });
     expect(s.assets.map((a) => a.path)).toEqual(["assets/layout.png"]);
+    // The shared playbook's own folder is named persuasion-playbook; it imports as cam-persuasion-playbook.
+    const pb = mkdtempSync(join(tmpdir(), "skill-"));
+    writeFileSync(join(pb, "SKILL.md"), '---\nname: "persuasion-playbook"\n---\nThe playbook.');
+    expect(readSkillFolder(pb)).toMatchObject({ slug: "cam-persuasion-playbook", kind: "copy", dependsOn: [] });
   });
 });
 
