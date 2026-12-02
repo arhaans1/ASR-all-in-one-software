@@ -47,7 +47,16 @@ export default async function FunnelPage({ params }: { params: Promise<{ subAcco
             {f.merge.event_start ? <span className="text-muted">· {f.merge.event_start}</span> : null}
           </span>
         }
-        actions={admin ? <PublishButton subAccountId={subAccountId} funnelId={f.id} published={f.status === "published"} /> : null}
+        actions={
+          <span className="flex items-center gap-2">
+            {f.type === "cam" ? (
+              <Link href={`${base}/project-studio?funnel=${f.id}`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:border-brand">
+                Generate pages with AI
+              </Link>
+            ) : null}
+            {admin ? <PublishButton subAccountId={subAccountId} funnelId={f.id} published={f.status === "published"} /> : null}
+          </span>
+        }
       />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">

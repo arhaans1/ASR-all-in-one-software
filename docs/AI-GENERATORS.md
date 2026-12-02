@@ -4,8 +4,8 @@ Project Studio generators create CAM sales pages, product mockups, LMS banners a
 inside a client account. The agency team runs them; only the agency owner edits skills. Every call
 is logged with its real cost, and each client account can have a monthly cap.
 
-Built in four PRs: **A** providers, keys, prices, usage, caps (this file covers A); **B** skills, the
-job queue, copy and page generators; **C** image generators and the media library; **D** budgets
+Built in four PRs: **A** providers, keys, prices, usage, caps; **B** skills, the job queue, copy and
+page generators; **C** image generators and the media library; **D** budgets
 dashboard. Later sections are filled in as they land.
 
 ## Who can do what
@@ -83,7 +83,105 @@ There's a monthly cap (USD) per client account. Months follow India time. An emp
 - `getSpend(tx, { agencyId, subAccountId? }, month?)`: totals by client account, person, project and
   model. Also served as JSON at `GET /api/ai/spend?agency=<id>&sub=<id>&month=YYYY-MM`.
 
-## Not in PR A
+## Skills (PR B, `ai_skills`)
 
-Skills and their import script, the job queue, generators, the media library, vision QA, the Batch
-path and the dashboard. A server-only usage function for background (batch) jobs comes with PR C.
+A skill is a system prompt plus text reference files, versioned.
+
+- **Defaults and overrides:** the platform's defaults have no agency. An agency's own versions
+  override them, and only its owner edits them (`ai_skills.manage`, owner-only). Agency → AI settings →
+  **AI skills** saves a new version; reference files and dependencies carry over.
+- **Old versions stay**, so jobs are reproducible: a job records the skill version it used.
+- **Dependencies:** `depends_on` pulls other skills' text in. Both copy skills use
+  `cam-persuasion-playbook`.
+- **Cached prefix:** the skill body and the reference files (and its dependencies') are sent as the
+  cached prefix on every call.
+- **Binary assets** (layout references and the like) live in Storage at `ai-skills/{slug}/v{n}/...`.
+
+### Importing a skill version
+
+```
+DATABASE_URL=… pnpm --filter @asr/core exec tsx scripts/import-ai-skills.ts <folder> [--agency <agency id>]
+```
+
+`<folder>` is one skill folder (`SKILL.md` with `name:` in its front matter, plus `references/` and
+`assets/`), or a folder of them. Each import adds a new version. Without `--agency`, the skills become
+the platform defaults. Assets upload to Storage when `SUPABASE_URL` and `SUPABASE_SECRET_KEY` are set.
+
+The six skill slugs: `cam-persuasion-playbook`, `cam-sales-page-copywriting`,
+`cam-image-ad-copywriting`, `ghl-sales-page`, `cam-digital-product-mockup-creator`,
+`cam-image-ad-designer`. No skill text ships in the repo; the PM supplies the approved pack.
+
+## CAM inputs
+
+There's one "CAM inputs" document per funnel (Project Studio → Generators → CAM inputs). It's
+pre-filled from the funnel's settings (price, WhatsApp group, host) and editable.
+
+**Fields:**
+- course name, unique mechanism (UM) name, price (₹699 default);
+- guarantee;
+- module titles (exact, in order), bonus titles;
+- origin story, credentials with hard numbers;
+- testimonials;
+- buyer notes, next programme;
+- VSL URL, WhatsApp and course/community login links;
+- logo, brand colours, fonts, coach photos.
+
+**Missing required fields** stop a job before it starts, with a checklist. Nothing is invented. The
+four standard inclusions (Community Access, Weekly Calls With the Coach, Mobile App Access, the
+Complimentary 1:1 Assessment Call) are always added. They get no product box and no LMS banner.
+
+## Jobs (`ai_jobs`) and the runner
+
+**Statuses:** queued, running, needs_review, revising, completed, failed, cancelled.
+
+**Starting a job:** `app.enqueue_ai_job` checks `project_studio.generate`, the budget, the skill, and
+(for page builds) that the funnel's sales copy is **approved**.
+
+**The runner:**
+- It's `/api/ai/jobs/run`: up to 4 minutes, `CRON_SECRET`, kicked by the minute tick and right after
+  a job starts.
+- It works as `app_service` through `app.ai_jobs_claim`, `app.ai_job_context`,
+  `app.ai_job_record_usage` (charged to whoever started the job) and the save, write and finish
+  functions.
+- Each step is one model call, and progress is saved in `state` after it.
+- A stalled job (no progress for 15 minutes) is picked up again.
+- At the budget cap the job stops with a clear error.
+
+**Revise** takes free-text feedback and re-runs from the last accepted copy, not from scratch.
+
+| Generator | Steps | Output |
+|---|---|---|
+| Sales page copy | Sonnet draft (skill and playbook in the cached prefix), Sonnet score against the playbook's hard gates, then up to 2 rewrites until the score is 90+ (otherwise it shows the score and the weak sections) | A `sales_page_copy` document: structured `data` (headline, subhead, checkpoints, NO line, sections, modules, bonuses, value stack, FAQ, pricing, guarantee, CTA) plus a readable view |
+| Image ad copy | Same loop, 5 concepts by default | An `ad_copy` document: per concept, on-image copy, primary text and 2 to 3 Meta headlines (structured for the image-ad designer in PR C) |
+| Sales and thank-you pages | Opus builds the sales page, then the thank-you page, on our section types, from the **approved** copy only (`app.ai_job_approved_doc`, frozen at approval) | The CAM funnel's `sales` and `welcome` pages are updated **as drafts** (`app.ai_job_write_page` never touches `published_content`). Every sales-page button opens the funnel's opt-in popup. The thank-you page has the WhatsApp and course-login buttons and a value-stack recap |
+
+House style is enforced in code too: no em dashes (`noEmDashes`), and fourth-grade direct-response
+copy with no invented claims (in every prompt).
+
+## Documents, versions, review
+
+- Generated copy is a Project Studio item that the client reviews on the P6 rails.
+- Every change keeps the previous version (`studio_item_versions`, by trigger). Editors restore any
+  version from the item page.
+- Send-for-review freezes the content **and** the structured data. Page builds read only the frozen,
+  approved data.
+
+## Skipped (and why)
+
+These skill steps are skipped, or replaced by in-app equivalents:
+
+| Skill step | Instead |
+|---|---|
+| Drive intake and upload | Project files (CAM inputs, documents, media library) |
+| GHL form-embed parser and image-replace guides | Our popup form and media library |
+| House-style Word docs | The structured document plus readable view |
+| `cutout.py` / rembg, `make_vsl_thumbnail.py` | The image provider's edit endpoint, or a user-supplied transparent PNG |
+| Headless-browser QA | The page editor preview |
+| Branded legal pages | The app's privacy and terms pages are linked |
+
+## Not yet
+
+- Image generators, the media library, vision QA and the Batch path (PR C).
+- The budgets dashboard (PR D).
+- "AI rewrite this section".
+- Nurture sequences, and Drive import via Google Picker.
