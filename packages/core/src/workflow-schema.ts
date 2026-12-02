@@ -68,12 +68,15 @@ export const STOP_CONDITIONS = {
 
 export const STEP_TYPES = {
   wait: "Wait",
+  wait_event: "Wait until event time",
   send_email: "Send email",
   send_whatsapp: "Send WhatsApp message",
   send_whatsapp_template: "Send WhatsApp template",
   add_tag: "Add tag",
   remove_tag: "Remove tag",
   create_opportunity: "Create deal",
+  move_opportunity: "Move deal to stage",
+  notify_team: "Notify team",
   grant_course: "Give course access",
   grant_community: "Give community access",
   stop_if: "Stop if…",
@@ -143,6 +146,41 @@ const simpleSteps = [
     stageId: z.string().min(1, "Choose a stage"),
     title: z.string().trim().min(1, "Name the deal").max(200),
     value: z.coerce.number().min(0).max(1e12),
+  }),
+  /**
+   * Waits until a time relative to the contact's event: their webinar session, their next
+   * appointment, a date saved in a custom value (e.g. a funnel's event start) or a fixed date.
+   * If that time has already passed: skip just this wait, or also skip the messages that follow
+   * until the next wait (so a late registrant doesn't get "1 day to go" after the event).
+   */
+  z.object({
+    id,
+    type: z.literal("wait_event"),
+    amount: z.coerce.number().int().min(0).max(365).default(0),
+    unit: z.enum(["minutes", "hours", "days"]).default("hours"),
+    when: z.enum(["before", "after"]).default("before"),
+    source: z.enum(["webinar", "appointment", "custom_value", "date"]).default("webinar"),
+    /** webinar / appointment: optional webinar or calendar id (empty = latest); custom_value: its key; date: an ISO date-time. */
+    ref: z.string().trim().max(200).default(""),
+    ifPassed: z.enum(["skip", "skip_messages"]).default("skip_messages"),
+  }),
+  /** Moves the contact's deal in this pipeline to a stage (creates the deal if they have none there). */
+  z.object({
+    id,
+    type: z.literal("move_opportunity"),
+    pipelineId: z.string().min(1, "Choose a pipeline"),
+    stageId: z.string().min(1, "Choose a stage"),
+    createIfMissing: z.boolean().default(true),
+    title: z.string().trim().max(200).default("{{contact.name}}"),
+  }),
+  /** Emails the account's admins (or listed addresses) with merge fields, e.g. "New hot lead". */
+  z.object({
+    id,
+    type: z.literal("notify_team"),
+    to: z.enum(["admins", "emails"]).default("admins"),
+    emails: z.string().trim().max(1000).default(""),
+    subject: z.string().trim().min(1, "Add a subject").max(200),
+    body: z.string().trim().min(1, "Write the message").max(5000),
   }),
   z.object({ id, type: z.literal("grant_course"), courseId: z.string().min(1, "Choose a course") }),
   z.object({ id, type: z.literal("grant_community"), communityId: z.string().min(1, "Choose a community") }),
@@ -240,6 +278,12 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, tag: "" };
     case "create_opportunity":
       return { id: stepId, type, pipelineId: "", stageId: "", title: "{{contact.name}}", value: 0 };
+    case "wait_event":
+      return { id: stepId, type, amount: 1, unit: "days", when: "before", source: "webinar", ref: "", ifPassed: "skip_messages" };
+    case "move_opportunity":
+      return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}" };
+    case "notify_team":
+      return { id: stepId, type, to: "admins", emails: "", subject: "New lead: {{contact.name}}", body: "{{contact.name}} ({{contact.phone}}, {{contact.email}}) just took a step in your funnel." };
     case "grant_course":
       return { id: stepId, type, courseId: "" };
     case "grant_community":
@@ -272,6 +316,15 @@ export function describeStep(s: WorkflowStep): string {
       return `Remove tag “${s.tag}”`;
     case "create_opportunity":
       return `Create deal “${s.title}”`;
+    case "wait_event": {
+      const what = s.source === "webinar" ? "the webinar" : s.source === "appointment" ? "the appointment" : s.source === "custom_value" ? `{{custom_values.${s.ref || "…"}}}` : s.ref || "the date";
+      const span = s.amount ? `${s.amount} ${s.amount === 1 ? s.unit.replace(/s$/, "") : s.unit} ${s.when} ` : "";
+      return `Wait until ${span}${s.amount ? "" : "the start of "}${what}`;
+    }
+    case "move_opportunity":
+      return "Move deal to a stage";
+    case "notify_team":
+      return `Notify team: ${s.subject}`;
     case "grant_course":
       return "Give course access";
     case "grant_community":

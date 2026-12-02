@@ -502,6 +502,96 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
           <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. Booked, paid and replied count since they entered. Comparisons ignore capitals.</p>
         </div>
       );
+    case "wait_event":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="w-20"><Label htmlFor={f("amt")}>Time</Label><Input id={f("amt")} type="number" min={0} max={365} value={s.amount} disabled={disabled} onChange={(e) => onChange({ amount: Math.max(0, Number(e.target.value) || 0) })} /></div>
+            <Select aria-label="Unit" className="w-28" value={s.unit} disabled={disabled} onChange={(e) => onChange({ unit: e.target.value as "hours" })}>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </Select>
+            <Select aria-label="Before or after" className="w-28" value={s.when} disabled={disabled} onChange={(e) => onChange({ when: e.target.value as "before" })}>
+              <option value="before">before</option>
+              <option value="after">after</option>
+            </Select>
+            <Select aria-label="Event" className="w-56" value={s.source} disabled={disabled} onChange={(e) => onChange({ source: e.target.value as "webinar", ref: "" })}>
+              <option value="webinar">their webinar session</option>
+              <option value="appointment">their next appointment</option>
+              <option value="custom_value">a date in a custom value</option>
+              <option value="date">a fixed date and time</option>
+            </Select>
+          </div>
+          {s.source === "webinar" || s.source === "appointment" ? (
+            <div>
+              <Label>{s.source === "webinar" ? "Webinar" : "Calendar"}</Label>
+              <Select value={s.ref} disabled={disabled} onChange={(e) => onChange({ ref: e.target.value })}>
+                <option value="">{s.source === "webinar" ? "The webinar they registered for last" : "Any calendar"}</option>
+                {(s.source === "webinar" ? options.webinars : options.calendars).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </Select>
+            </div>
+          ) : null}
+          {s.source === "custom_value" ? (
+            <div><Label htmlFor={f("cv")} hint="its value must be a date-time like 2026-12-20T19:00+05:30">Custom value key</Label><Input id={f("cv")} value={s.ref} disabled={disabled} placeholder="funnel_event_start" onChange={(e) => onChange({ ref: e.target.value.trim().toLowerCase() })} /></div>
+          ) : null}
+          {s.source === "date" ? (
+            <div><Label htmlFor={f("dt")}>Event date and time</Label><Input id={f("dt")} type="datetime-local" value={s.ref ? s.ref.slice(0, 16) : ""} disabled={disabled} onChange={(e) => onChange({ ref: e.target.value ? new Date(e.target.value).toISOString() : "" })} /></div>
+          ) : null}
+          <div>
+            <Label htmlFor={f("past")}>If that time has already passed</Label>
+            <Select id={f("past")} value={s.ifPassed} disabled={disabled} onChange={(e) => onChange({ ifPassed: e.target.value as "skip" })}>
+              <option value="skip_messages">Skip this wait and the messages after it, up to the next wait</option>
+              <option value="skip">Skip just this wait and carry on</option>
+            </Select>
+          </div>
+          <p className="text-xs text-muted">Set the time to 0 to wait until the event starts.</p>
+        </div>
+      );
+    case "move_opportunity": {
+      const pipeline = options.pipelines.find((p) => p.id === s.pipelineId);
+      return (
+        <div className={cn(box, "grid gap-3 sm:grid-cols-2")}>
+          <div>
+            <Label>Pipeline</Label>
+            <Select value={s.pipelineId} disabled={disabled} onChange={(e) => onChange({ pipelineId: e.target.value, stageId: options.pipelines.find((p) => p.id === e.target.value)?.stages[0]?.id ?? "" })}>
+              <option value="">Choose…</option>
+              {options.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          </div>
+          <div>
+            <Label>Move to stage</Label>
+            <Select value={s.stageId} disabled={disabled || !pipeline} onChange={(e) => onChange({ stageId: e.target.value })}>
+              <option value="">Choose…</option>
+              {pipeline?.stages.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+            </Select>
+          </div>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" checked={s.createIfMissing} disabled={disabled} onChange={(e) => onChange({ createIfMissing: e.target.checked })} />
+            Create the deal if they don't have one in this pipeline
+          </label>
+          {s.createIfMissing ? <div className="sm:col-span-2"><Label htmlFor={f("t")}>New deal name</Label><Input id={f("t")} value={s.title} disabled={disabled} onChange={(e) => onChange({ title: e.target.value })} /></div> : null}
+        </div>
+      );
+    }
+    case "notify_team":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-56">
+              <Label htmlFor={f("to")}>Send to</Label>
+              <Select id={f("to")} value={s.to} disabled={disabled} onChange={(e) => onChange({ to: e.target.value as "admins" })}>
+                <option value="admins">The account's admins</option>
+                <option value="emails">These email addresses</option>
+              </Select>
+            </div>
+            {s.to === "emails" ? <div className="min-w-60 flex-1"><Label htmlFor={f("em")}>Emails</Label><Input id={f("em")} value={s.emails} disabled={disabled} placeholder="sales@yourclinic.in, owner@yourclinic.in" onChange={(e) => onChange({ emails: e.target.value })} /></div> : null}
+          </div>
+          <div><Label htmlFor={f("sub")}>Subject</Label><Input id={f("sub")} value={s.subject} disabled={disabled} onChange={(e) => onChange({ subject: e.target.value })} /></div>
+          <div><Label htmlFor={f("body")}>Message</Label><Textarea id={f("body")} rows={3} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} /></div>
+          <p className="text-xs text-muted">An email to your team with a link to the contact. Merge fields work.</p>
+        </div>
+      );
     case "create_opportunity": {
       const pipeline = options.pipelines.find((p) => p.id === s.pipelineId);
       return (
