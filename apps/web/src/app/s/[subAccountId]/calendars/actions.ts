@@ -9,6 +9,7 @@ import {
   setCalendarStatus,
   updateCalendar,
   updateCalendarNotifications,
+  saveCalendarTeam,
   type AppointmentStatus,
   type CalendarInput,
 } from "@asr/core";
@@ -82,6 +83,15 @@ export async function saveNotificationsAction(subAccountId: string, calendarId: 
   return runDataAction(async () => {
     await requireModule(subAccountId, "calendars");
     await asUser((tx) => updateCalendarNotifications(tx, subAccountId, calendarId, data));
+    revalidatePath(`${base(subAccountId)}/${calendarId}`);
+    return null;
+  });
+}
+
+export async function saveCalendarTeamAction(subAccountId: string, calendarId: string, data: unknown): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "calendars");
+    await asUser((tx) => saveCalendarTeam(tx, { agencyId: ctx.agency.id, subAccountId }, calendarId, data as never));
     revalidatePath(`${base(subAccountId)}/${calendarId}`);
     return null;
   });

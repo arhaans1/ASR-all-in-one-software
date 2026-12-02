@@ -1,6 +1,6 @@
 "use client";
 
-import { availableSlots, type AvailabilitySettings } from "@asr/core/availability";
+import { availableSlots, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
 import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { cn } from "../ui/cn";
@@ -13,8 +13,10 @@ export type BookingCalendarData = AvailabilitySettings & {
   location: string | null;
   confirmationMessage: string | null;
   status: string;
-  /** Booked times as [startISO, endISO]. */
+  /** Booked times as [startISO, endISO] (on a team calendar: times that block everyone). */
   busy: [string, string][];
+  /** Round-robin team calendar: each member's hours and busy times (opaque ids, no names). */
+  team?: { id: string; weeklyHours: WeeklyHours; busy: [string, string][] }[];
 };
 
 const inputCls =
@@ -42,7 +44,9 @@ export function BookingWidget({
 }) {
   const viewerTz = useViewerTimeZone(calendar.timezone);
   const days = useMemo(() => {
-    const busy = calendar.busy.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
+    const toBusy = (list: [string, string][]) => list.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
+    const busy = toBusy(calendar.busy);
+    if (calendar.team?.length) return [...teamAvailableSlots(calendar, calendar.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) })), busy).entries()];
     return [...availableSlots(calendar, busy).entries()];
   }, [calendar]);
   const [day, setDay] = useState(0);

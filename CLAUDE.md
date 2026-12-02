@@ -17,7 +17,8 @@ designs where usage (AI, sending) is billed to the client.
   OAuth access token resolved by `app.oauth_resolve_token()` (`resolveOAuthToken`).
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `resolve_api_token`, `resolve_domain`, `get_public_form`,
-  `submit_form`, `get_public_calendar`, `calendar_busy`, `book_appointment`); never grant `anon` table rows.
+  `submit_form`, `get_public_calendar`, `calendar_busy`, `book_appointment`, `calendar_team_busy`,
+  `book_team_appointment`); never grant `anon` table rows.
 - Trusted server steps (reading clients' encrypted payment keys, recording checkouts, applying
   payment/billing events after a verified webhook or provider check) use `withService` (role
   `app_service`, which only the app's own database login can assume): `get_checkout`,

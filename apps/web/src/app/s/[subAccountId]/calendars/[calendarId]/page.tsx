@@ -1,4 +1,4 @@
-import { canManage, getCalendar, getCalendarConnection, listAppointments, listChannels, listTemplates, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
+import { canManage, getCalendar, getCalendarConnection, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listTemplates, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
 import { CalendarSyncCard } from "@/components/calendar-sync-card";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -9,6 +9,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { CalendarSettings } from "./calendar-settings";
 import { NotificationsCard } from "./notifications-card";
+import { TeamCard } from "./team-card";
 
 export const metadata = { title: "Calendar settings" };
 
@@ -28,11 +29,13 @@ export default async function CalendarPage({ params, searchParams }: { params: P
     if (!cal) return null;
     const upcoming = await listAppointments(tx, subAccountId, { calendarId, from: new Date(Date.now() - 86_400_000), to: new Date(Date.now() + 90 * 86_400_000) });
     const channels = await listChannels(tx, subAccountId).catch(() => []);
+    const members = await listCalendarMembers(tx, calendarId);
+    const candidates = await listHostCandidates(tx, subAccountId);
     const templates = (await listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => [])).map(templateChoice);
-    return { cal, upcoming, channels, templates, connection: await getCalendarConnection(tx, subAccountId, calendarId) };
+    return { cal, upcoming, channels, templates, members, candidates, connection: await getCalendarConnection(tx, subAccountId, calendarId) };
   });
   if (!data) notFound();
-  const { cal, upcoming, connection, channels, templates } = data;
+  const { cal, upcoming, connection, channels, templates, members, candidates } = data;
   const available = (["google", "microsoft"] as SyncProvider[]).filter((p) => oauthApp(p));
   return (
     <>
@@ -61,6 +64,14 @@ export default async function CalendarPage({ params, searchParams }: { params: P
           tags: cal.tags,
           blockedTags: cal.blockedTags,
         }}
+      />
+      <TeamCard
+        key={`t-${cal.updatedAt.toISOString()}`}
+        subAccountId={subAccountId}
+        calendarId={cal.id}
+        calendarHours={cal.weeklyHours}
+        candidates={candidates}
+        initial={{ kind: cal.kind, distribution: cal.distribution, members: members.map((m) => ({ userId: m.userId, name: m.name || m.email || "Team member", priority: m.priority, weeklyHours: m.weeklyHours ?? null })) }}
       />
       <NotificationsCard
         key={`n-${cal.updatedAt.toISOString()}`}

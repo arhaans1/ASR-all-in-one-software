@@ -26,8 +26,9 @@ export async function rescheduleBookingAction(token: string, startsAt: string): 
     if (!appt) throw new Error("bad token");
     const cal = await loadBookingCalendar(appt.calendarId);
     if (!cal) throw new Error("calendar gone");
-    const busy = cal.busy.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
-    const { id } = await withService(db, (tx) => rescheduleManagedAppointment(tx, token, startsAt, cal, busy, appt));
+    const toBusy = (list: [string, string][]) => list.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
+    const team = cal.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) }));
+    const { id } = await withService(db, (tx) => rescheduleManagedAppointment(tx, token, startsAt, cal, toBusy(cal.busy), appt, team));
     await withService(db, (tx) => pushAppointment(tx, id, fetch, { moved: true }));
     revalidatePath(`/book/manage/${token}`);
     return null;

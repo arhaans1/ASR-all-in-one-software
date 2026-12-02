@@ -21,7 +21,8 @@ export default async function ManageBookingPage({ params }: { params: Promise<{ 
     const cal = await loadBookingCalendar(appt.calendarId);
     // Leave the booking's own time out of the busy list so the times around it stay open.
     const own = [appt.startsAt.toISOString(), appt.endsAt.toISOString()].join("|");
-    if (cal) calendar = { ...cal, busy: cal.busy.filter(([s, e]) => `${new Date(s).toISOString()}|${new Date(e).toISOString()}` !== own) };
+    const notOwn = (list: [string, string][]) => list.filter(([s, e]) => `${new Date(s).toISOString()}|${new Date(e).toISOString()}` !== own);
+    if (cal) calendar = { ...cal, busy: notOwn(cal.busy), team: cal.team.map((m) => ({ ...m, busy: notOwn(m.busy) })) };
   }
   const color = appt.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(appt.branding.primaryColor) ? appt.branding.primaryColor : "#4f46e5";
   return (
