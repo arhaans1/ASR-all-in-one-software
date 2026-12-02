@@ -1,0 +1,173 @@
+"use client";
+
+import { WEEKDAYS, type WeeklyHours } from "@asr/core/availability";
+import { Check, Loader2, Trash2, Users } from "lucide-react";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select } from "@/components/ui";
+import { saveCalendarTeamAction } from "../actions";
+
+type Member = { userId: string; name: string; priority: number; weeklyHours: WeeklyHours | null };
+type Candidate = { userId: string; name: string; email: string };
+
+const DAY = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+const PRIORITY = { 1: "High", 2: "Medium", 3: "Low" } as const;
+
+/** One person, or a round-robin team that shares the bookings (GHL-style). */
+export function TeamCard({
+  subAccountId,
+  calendarId,
+  initial,
+  candidates,
+  calendarHours,
+}: {
+  subAccountId: string;
+  calendarId: string;
+  initial: { kind: string; distribution: string; members: Member[] };
+  candidates: Candidate[];
+  calendarHours: WeeklyHours;
+}) {
+  const [kind, setKind] = useState(initial.kind === "round_robin" ? "round_robin" : "single");
+  const [distribution, setDistribution] = useState(initial.distribution === "equal" ? "equal" : "availability");
+  const [members, setMembers] = useState(initial.members);
+  const [dirty, setDirty] = useState(false);
+  const [pending, start] = useTransition();
+  const touch = () => setDirty(true);
+  const update = (userId: string, patch: Partial<Member>) => {
+    setMembers((list) => list.map((m) => (m.userId === userId ? { ...m, ...patch } : m)));
+    touch();
+  };
+  const available = candidates.filter((c) => !members.some((m) => m.userId === c.userId));
+  const save = () =>
+    start(async () => {
+      const r = await saveCalendarTeamAction(subAccountId, calendarId, {
+        kind,
+        distribution,
+        members: members.map((m) => ({ userId: m.userId, priority: m.priority, weeklyHours: m.weeklyHours })),
+      });
+      if (!r.ok) return void toast.error(r.error);
+      setDirty(false);
+      toast.success("Team saved.");
+    });
+
+  return (
+    <Card className="mt-6">
+      <CardHeader
+        title="Who takes these bookings"
+        description="One person, or a team that shares bookings round robin. A team member is busy whenever they have a booking on any calendar."
+        actions={
+          <div className="flex items-center gap-2">
+            {kind === "round_robin" ? <Badge tone="brand">Round robin · {members.length}</Badge> : null}
+            <Button size="sm" onClick={save} disabled={pending || !dirty}>
+              {pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save" : "Saved"}
+            </Button>
+          </div>
+        }
+      />
+      <CardBody className="space-y-5 text-sm">
+        <div className="flex flex-wrap gap-4">
+          {[
+            ["single", "One person (this calendar's hours)"],
+            ["round_robin", "Round robin: share bookings among a team"],
+          ].map(([value, label]) => (
+            <label key={value} className="flex items-center gap-2 text-ink">
+              <input type="radio" name="cal-kind" className="accent-brand" checked={kind === value} onChange={() => (setKind(value!), touch())} />
+              {label}
+            </label>
+          ))}
+        </div>
+
+        {kind === "round_robin" ? (
+          <>
+            <div className="max-w-md">
+              <Label htmlFor="rr-dist">Who gets the next booking</Label>
+              <Select id="rr-dist" value={distribution} onChange={(e) => (setDistribution(e.target.value), touch())}>
+                <option value="availability">Optimize for availability: highest priority who&apos;s free, then whoever was booked least recently</option>
+                <option value="equal">Equal distribution: whoever has had the fewest bookings in the last 30 days</option>
+              </Select>
+            </div>
+
+            <ul className="divide-y divide-line rounded-xl border border-line">
+              {members.length === 0 ? <li className="px-4 py-3 text-muted">No one yet. Add team members below.</li> : null}
+              {members.map((m) => (
+                <li key={m.userId} className="space-y-3 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Users className="size-4 text-muted" />
+                    <span className="min-w-0 flex-1 font-medium text-ink">{m.name}</span>
+                    <label className="flex items-center gap-1.5 text-xs text-muted">
+                      Priority
+                      <Select aria-label={`${m.name} priority`} value={m.priority} onChange={(e) => update(m.userId, { priority: Number(e.target.value) })} className="h-8 w-28 text-xs">
+                        {Object.entries(PRIORITY).map(([v, l]) => (
+                          <option key={v} value={v}>{l}</option>
+                        ))}
+                      </Select>
+                    </label>
+                    <label className="flex items-center gap-1.5 text-xs text-muted">
+                      <input type="checkbox" className="accent-brand" checked={m.weeklyHours !== null} onChange={(e) => update(m.userId, { weeklyHours: e.target.checked ? structuredClone(calendarHours) : null })} />
+                      Own hours
+                    </label>
+                    <button type="button" aria-label={`Remove ${m.name}`} onClick={() => (setMembers((l) => l.filter((x) => x.userId !== m.userId)), touch())} className="rounded p-1 text-muted hover:text-danger">
+                      <Trash2 className="size-4" />
+                    </button>
+                  </div>
+                  {m.weeklyHours ? (
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                      {WEEKDAYS.map((d) => {
+                        const r = m.weeklyHours![d]?.[0];
+                        return (
+                          <div key={d} className="flex items-center gap-1.5">
+                            <label className="flex w-14 items-center gap-1 text-xs text-ink">
+                              <input
+                                type="checkbox"
+                                className="accent-brand"
+                                checked={!!r}
+                                aria-label={`${m.name} works ${DAY[d]}`}
+                                onChange={(e) => update(m.userId, { weeklyHours: { ...m.weeklyHours, [d]: e.target.checked ? [{ start: "10:00", end: "18:00" }] : [] } })}
+                              />
+                              {DAY[d]}
+                            </label>
+                            {r ? (
+                              <>
+                                <Input type="time" value={r.start} aria-label={`${m.name} ${DAY[d]} from`} className="h-8 w-24 px-1.5 text-xs" onChange={(e) => update(m.userId, { weeklyHours: { ...m.weeklyHours, [d]: [{ ...r, start: e.target.value }] } })} />
+                                <Input type="time" value={r.end} aria-label={`${m.name} ${DAY[d]} until`} className="h-8 w-24 px-1.5 text-xs" onChange={(e) => update(m.userId, { weeklyHours: { ...m.weeklyHours, [d]: [{ ...r, end: e.target.value }] } })} />
+                              </>
+                            ) : (
+                              <span className="text-xs text-muted">Off</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+
+            {available.length ? (
+              <div className="max-w-sm">
+                <Label htmlFor="rr-add">Add a team member</Label>
+                <Select
+                  id="rr-add"
+                  value=""
+                  onChange={(e) => {
+                    const c = candidates.find((x) => x.userId === e.target.value);
+                    if (!c) return;
+                    setMembers((l) => [...l, { userId: c.userId, name: c.name, priority: 2, weeklyHours: null }]);
+                    touch();
+                  }}
+                >
+                  <option value="">Choose…</option>
+                  {available.map((c) => (
+                    <option key={c.userId} value={c.userId}>{c.name}{c.email && c.email !== c.name ? ` (${c.email})` : ""}</option>
+                  ))}
+                </Select>
+              </div>
+            ) : (
+              <p className="text-xs text-muted">Everyone on this client&apos;s team and the agency team is added. Invite more people under Team.</p>
+            )}
+          </>
+        ) : null}
+      </CardBody>
+    </Card>
+  );
+}

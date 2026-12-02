@@ -370,7 +370,7 @@ describe("pages and AI keys", () => {
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
     expect(callable.map((r) => r.name)).toEqual([
-      "book_appointment", "calendar_busy", "get_public_calendar", "get_public_form",
+      "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_public_calendar", "get_public_form",
       "get_published_page", "resolve_api_token", "resolve_domain", "submit_form",
     ]);
   });
@@ -498,6 +498,42 @@ describe("calendars", () => {
     expect((await as(ids.clientAdmin, (tx) => tx.select().from(appointments))).length).toBe(2);
     // The database itself blocks overlapping bookings made by the team, too.
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(appointments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, calendarId: cal!.id, startsAt: tomorrow10, endsAt: new Date(tomorrow10.getTime() + 600_000) })))).toBe("23P01");
+  });
+
+  it("round-robin teams: managers set them (only people on the client's or agency's team), visitors book through the function", async () => {
+    const { calendars, calendarMembers, appointments } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const [cal] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(calendars).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Team consult", kind: "round_robin", minNoticeMinutes: 0 }).returning(),
+    );
+    const member = (userId: string) => ({ agencyId: ids.agencyA, subAccountId: ids.subA1, calendarId: cal!.id, userId });
+    // Client users (no manage rights) can't add members; nobody can add a person from another agency.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(calendarMembers).values(member(ids.clientUser))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(calendarMembers).values(member(ids.ownerB))))).toBe("42501");
+    const [m] = await as(ids.clientAdmin, (tx) => tx.insert(calendarMembers).values(member(ids.ownerA)).returning());
+    await as(ids.clientAdmin, (tx) => tx.insert(calendarMembers).values(member(ids.clientAdmin)));
+    expect(await as(ids.ownerB, (tx) => tx.select().from(calendarMembers))).toEqual([]);
+    expect(await anon((tx) => tx.select().from(calendarMembers))).toEqual([]);
+
+    // Visitors see opaque member ids and book through the function; the pick itself isn't callable.
+    const pub = await anon((tx) => tx.execute<{ kind: string; members: { id: string }[] }>(sql`select kind, members from app.get_public_calendar(${cal!.id})`));
+    expect(pub[0]!.kind).toBe("round_robin");
+    expect(pub[0]!.members.map((x) => x.id).sort()).toEqual([m!.id, expect.any(String)].sort());
+    expect(JSON.stringify(pub[0]!.members)).not.toContain(ids.ownerA);
+    const at = new Date(Date.now() + 2 * 86_400_000);
+    at.setUTCHours(10, 0, 0, 0);
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.pick_calendar_member(${cal!.id}, now(), now(), '{}', null, null)`)))).toBe("42501");
+    // (The anon role can't read calendar_members, so the app passes the ids it got from get_public_calendar.)
+    const ids2 = pub[0]!.members.map((x) => x.id);
+    const book2 = (who: string) =>
+      anon((tx) => tx.execute(sql`select app.book_team_appointment(${cal!.id}, ${at.toISOString()}::timestamptz, ${JSON.stringify({ email: who })}::jsonb, '', array[${sql.join(ids2.map((id) => sql`${id}::uuid`), sql`, `)}]::uuid[])`));
+    await book2("one@example.com");
+    await book2("two@example.com"); // the second member takes the same time
+    expect(await pgError(book2("three@example.com"))).toBe("23P01");
+    const booked = await t.admin.select().from(appointments).where(eq(appointments.calendarId, cal!.id));
+    expect(new Set(booked.map((b) => b.assignedUserId)).size).toBe(2);
+    const busy = await anon((tx) => tx.execute(sql`select * from app.calendar_team_busy(${cal!.id}, now(), now() + interval '7 days')`));
+    expect(Object.keys(busy[0]!)).toEqual(["member_id", "starts_at", "ends_at"]);
   });
 
   it("booking messages and the visitor's cancel / reschedule run only on the server (after the app checks the signed link)", async () => {

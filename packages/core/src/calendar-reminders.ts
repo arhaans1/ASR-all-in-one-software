@@ -9,9 +9,9 @@
 import type { UserTx } from "@asr/db";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { isSlotOpen, type Busy } from "./availability";
+import { isSlotOpen, membersFreeAt, type Busy, type TeamMember } from "./availability";
 import { fillBooking, formatBookingTime, notificationsOn, parseNotifications, type CalendarNotifications, type NotificationTemplate } from "./calendar-notifications";
-import type { PublicCalendar } from "./calendars";
+import { pgUuidArray, type PublicCalendar } from "./calendars";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { UserFacingError } from "./errors";
 import { planOf } from "./plans";
@@ -186,14 +186,28 @@ export async function cancelManagedAppointment(tx: UserTx, token: string) {
  * Moves the booking. `calendar` and `busy` come from the public booking data (bookings plus the
  * connected calendar's busy times); the booking's own time is left out so nearby slots stay open.
  */
-export async function rescheduleManagedAppointment(tx: UserTx, token: string, startsAt: string, calendar: PublicCalendar, busy: Busy[], own: { startsAt: Date; endsAt: Date }) {
+export async function rescheduleManagedAppointment(
+  tx: UserTx,
+  token: string,
+  startsAt: string,
+  calendar: PublicCalendar,
+  busy: Busy[],
+  own: { startsAt: Date; endsAt: Date },
+  team: TeamMember[] = [],
+) {
   const id = verifyManageToken(token);
   if (!id) throw new UserFacingError("This link isn't valid.");
   const start = new Date(startsAt);
   if (Number.isNaN(start.getTime())) throw new UserFacingError("Pick a time.");
-  const others = busy.filter((b) => !(b.start.getTime() === own.startsAt.getTime() && b.end.getTime() === own.endsAt.getTime()));
-  if (!isSlotOpen(calendar, others, start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
-  const [r] = await tx.execute<{ result: string }>(sql`select app.reschedule_appointment_public(${id}::uuid, ${start.toISOString()}::timestamptz) as result`);
+  const notOwn = (list: Busy[]) => list.filter((b) => !(b.start.getTime() === own.startsAt.getTime() && b.end.getTime() === own.endsAt.getTime()));
+  let members: string[] | null = null;
+  if (calendar.kind === "round_robin") {
+    members = membersFreeAt(calendar, team.map((m) => ({ ...m, busy: notOwn(m.busy) })), notOwn(busy), start);
+    if (!members.length) throw new UserFacingError("That time isn't available any more. Please pick another.");
+  } else if (!isSlotOpen(calendar, notOwn(busy), start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
+  const [r] = await tx.execute<{ result: string }>(
+    sql`select app.reschedule_appointment_public(${id}::uuid, ${start.toISOString()}::timestamptz, ${members ? pgUuidArray(members) : sql`null::uuid[]`}) as result`,
+  );
   if (r?.result !== "ok") throw new UserFacingError(MANAGE_ERRORS[r?.result ?? "gone"] ?? MANAGE_ERRORS.gone!);
   return { id, start };
 }

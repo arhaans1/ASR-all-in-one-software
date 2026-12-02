@@ -40,6 +40,10 @@ export const calendars = pgTable(
     status: text("status").notNull().default("active"),
     /** Confirmation and reminder messages, and the visitor's cancel / reschedule link (parsed by @asr/core calendar-notifications). */
     notifications: jsonb("notifications").$type<Record<string, unknown>>().notNull().default({}),
+    /** "single": one person's calendar. "round_robin": bookings are shared out among calendar_members. */
+    kind: text("kind").notNull().default("single"),
+    /** Round robin: "availability" (priority, then whoever was booked least recently) or "equal" (fewest bookings in 30 days). */
+    distribution: text("distribution").notNull().default("availability"),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -51,6 +55,8 @@ export const calendars = pgTable(
     }).onDelete("cascade"),
     unique("calendars_id_sub_account_key").on(t.id, t.subAccountId),
     check("calendars_status_check", sql`${t.status} in ('active', 'paused')`),
+    check("calendars_kind_check", sql`${t.kind} in ('single', 'round_robin')`),
+    check("calendars_distribution_check", sql`${t.distribution} in ('availability', 'equal')`),
     check(
       "calendars_numbers_check",
       sql`${t.durationMinutes} between 5 and 480 and ${t.slotIntervalMinutes} between 5 and 480 and ${t.bufferMinutes} between 0 and 240
@@ -76,6 +82,8 @@ export const appointments = pgTable(
     source: text("source").notNull().default("team"),
     /** The event created for this appointment in the connected Google / Outlook calendar. */
     externalEventId: text("external_event_id"),
+    /** Round robin: the team member this booking went to. */
+    assignedUserId: uuid("assigned_user_id").references(() => profiles.id, { onDelete: "set null" }),
     /** Messages already sent for this booking ("confirmation", "r:1440", …); cleared when it moves. */
     remindersSent: text("reminders_sent").array().notNull().default(sql`'{}'::text[]`),
     /** The site the visitor booked on, for their manage link. */
@@ -96,6 +104,7 @@ export const appointments = pgTable(
     index("appointments_calendar_time_idx").on(t.calendarId, t.startsAt),
     index("appointments_sub_account_time_idx").on(t.subAccountId, t.startsAt),
     index("appointments_contact_idx").on(t.contactId),
+    index("appointments_assigned_time_idx").on(t.assignedUserId, t.startsAt),
   ],
 );
 
@@ -125,5 +134,31 @@ export const calendarConnections = pgTable(
     foreignKey({ name: "calendar_connections_calendar_fk", columns: [t.calendarId, t.subAccountId], foreignColumns: [calendars.id, calendars.subAccountId] }).onDelete("cascade"),
     unique("calendar_connections_calendar_key").on(t.calendarId),
     check("calendar_connections_provider_check", sql`${t.provider} in ('google', 'microsoft')`),
+  ],
+);
+
+/**
+ * A team member on a round-robin calendar. `weeklyHours` null means the calendar's own hours.
+ * Priority 1 (high) to 3 (low) decides who gets a booking when several are free.
+ */
+export const calendarMembers = pgTable(
+  "calendar_members",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    calendarId: uuid("calendar_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    priority: integer("priority").notNull().default(2),
+    weeklyHours: jsonb("weekly_hours").$type<WeeklyHours>(),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "calendar_members_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "calendar_members_calendar_fk", columns: [t.calendarId, t.subAccountId], foreignColumns: [calendars.id, calendars.subAccountId] }).onDelete("cascade"),
+    unique("calendar_members_calendar_user_key").on(t.calendarId, t.userId),
+    check("calendar_members_priority_check", sql`${t.priority} between 1 and 3`),
+    index("calendar_members_user_idx").on(t.userId),
   ],
 );

@@ -115,3 +115,28 @@ export const DEFAULT_WEEKLY_HOURS: WeeklyHours = {
   fri: [{ start: "10:00", end: "18:00" }],
   sat: [{ start: "10:00", end: "14:00" }],
 };
+
+// ── Round-robin team calendars ──────────────────────────────────────────────────────────
+
+/** One member of a team calendar: their hours (the calendar's unless they have their own) and busy times. */
+export type TeamMember = { id: string; weeklyHours: WeeklyHours; busy: Busy[] };
+
+/** Members free at `start` (their hours, their bookings and the calendar-wide busy times). */
+export function membersFreeAt(cal: AvailabilitySettings, members: TeamMember[], sharedBusy: Busy[], start: Date, now = new Date()): string[] {
+  return members.filter((m) => isSlotOpen({ ...cal, weeklyHours: m.weeklyHours }, [...sharedBusy, ...m.busy], start, now)).map((m) => m.id);
+}
+
+/** Open slots on a team calendar: a time is open when at least one member is free then. */
+export function teamAvailableSlots(cal: AvailabilitySettings, members: TeamMember[], sharedBusy: Busy[], now = new Date(), days?: number): Map<string, Date[]> {
+  const out = new Map<string, Map<number, Date>>();
+  for (const m of members) {
+    for (const [ymd, slots] of availableSlots({ ...cal, weeklyHours: m.weeklyHours }, [...sharedBusy, ...m.busy], now, days)) {
+      const day = out.get(ymd) ?? new Map<number, Date>();
+      for (const s of slots) day.set(s.getTime(), s);
+      out.set(ymd, day);
+    }
+  }
+  return new Map(
+    [...out.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([ymd, day]) => [ymd, [...day.values()].sort((a, b) => a.getTime() - b.getTime())]),
+  );
+}

@@ -1,7 +1,7 @@
-import { appointments, calendars, contacts, type UserTx } from "@asr/db";
-import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
+import { agencyMembers, appointments, calendarMembers, calendars, contacts, profiles, subAccountMembers, subAccounts, type UserTx } from "@asr/db";
+import { and, asc, eq, gte, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { DEFAULT_WEEKLY_HOURS, isSlotOpen, WEEKDAYS, type AvailabilitySettings, type Busy } from "./availability";
+import { DEFAULT_WEEKLY_HOURS, isSlotOpen, membersFreeAt, WEEKDAYS, type AvailabilitySettings, type Busy, type TeamMember, type WeeklyHours } from "./availability";
 import { calendarNotifications } from "./calendar-notifications";
 import { isPermissionDenied, UserFacingError } from "./errors";
 
@@ -149,6 +149,8 @@ export async function listAppointments(tx: UserTx, subAccountId: string, range: 
       contactName: sql<string | null>`nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), '')`,
       contactEmail: contacts.email,
       contactPhone: contacts.phone,
+      assignedUserId: appointments.assignedUserId,
+      assignedName: sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = appointments.assigned_user_id)`,
     })
     .from(appointments)
     .innerJoin(calendars, eq(calendars.id, appointments.calendarId))
@@ -174,6 +176,9 @@ export async function setAppointmentStatus(tx: UserTx, subAccountId: string, app
 
 export type PublicCalendar = AvailabilitySettings & {
   id: string;
+  /** "round_robin": shared out among `members` (opaque ids and hours only). */
+  kind: "single" | "round_robin";
+  members: { id: string; weeklyHours: WeeklyHours }[];
   subAccountId: string;
   name: string;
   description: string | null;
@@ -208,7 +213,24 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     status: r.status as string,
     businessName: r.business_name as string,
     branding: (r.branding as PublicCalendar["branding"]) ?? {},
+    kind: r.kind === "round_robin" ? "round_robin" : "single",
+    members: Array.isArray(r.members) ? (r.members as { id: string; weeklyHours: WeeklyHours | null }[]).map((m) => ({ id: m.id, weeklyHours: m.weeklyHours ?? {} })) : [],
   };
+}
+
+/** Each team member's busy times (their booked appointments on any calendar), by member id. */
+export async function getTeamBusy(tx: UserTx, calendarId: string, from: Date, to: Date): Promise<Map<string, Busy[]>> {
+  const rows = await tx.execute<{ member_id: string; starts_at: string | Date; ends_at: string | Date }>(
+    sql`select * from app.calendar_team_busy(${calendarId}, ${from.toISOString()}::timestamptz, ${to.toISOString()}::timestamptz)`,
+  );
+  const out = new Map<string, Busy[]>();
+  for (const r of rows) out.set(r.member_id, [...(out.get(r.member_id) ?? []), { start: new Date(r.starts_at), end: new Date(r.ends_at) }]);
+  return out;
+}
+
+/** The team of a round-robin calendar with each member's busy times. */
+export function teamMembers(cal: Pick<PublicCalendar, "members">, busy: Map<string, Busy[]>): TeamMember[] {
+  return cal.members.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: busy.get(m.id) ?? [] }));
 }
 
 export async function getBusyTimes(tx: UserTx, calendarId: string, from: Date, to: Date): Promise<Busy[]> {
@@ -232,13 +254,25 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
   const cal = await getPublicCalendar(tx, calendarId);
   if (!cal || cal.status !== "active") throw new UserFacingError("This calendar isn't taking bookings right now.");
   const start = new Date(data.startsAt);
-  const busy = await getBusyTimes(tx, calendarId, new Date(start.getTime() - 86_400_000), new Date(start.getTime() + 86_400_000));
-  if (!isSlotOpen(cal, [...busy, ...extraBusy], start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
+  const from = new Date(start.getTime() - 86_400_000);
+  const to = new Date(start.getTime() + 86_400_000);
+  // Team calendar: the members free at this time; the database picks one of them.
+  let freeMembers: string[] | null = null;
+  if (cal.kind === "round_robin") {
+    freeMembers = membersFreeAt(cal, teamMembers(cal, await getTeamBusy(tx, calendarId, from, to)), extraBusy, start);
+    if (!freeMembers.length) throw new UserFacingError("That time isn't available any more. Please pick another.");
+  } else {
+    const busy = await getBusyTimes(tx, calendarId, from, to);
+    if (!isSlotOpen(cal, [...busy, ...extraBusy], start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
+  }
   const [first, ...rest] = data.name.split(/\s+/);
+  const contact = JSON.stringify({ first_name: first, last_name: rest.join(" "), email: data.email, phone: data.phone });
   let appointmentId: string;
   try {
     const [row] = await tx.execute<{ id: string }>(
-      sql`select app.book_appointment(${calendarId}, ${start.toISOString()}::timestamptz, ${JSON.stringify({ first_name: first, last_name: rest.join(" "), email: data.email, phone: data.phone })}::jsonb, ${data.notes}) as id`,
+      freeMembers
+        ? sql`select app.book_team_appointment(${calendarId}, ${start.toISOString()}::timestamptz, ${contact}::jsonb, ${data.notes}, ${pgUuidArray(freeMembers)}) as id`
+        : sql`select app.book_appointment(${calendarId}, ${start.toISOString()}::timestamptz, ${contact}::jsonb, ${data.notes}) as id`,
     );
     appointmentId = row!.id;
   } catch (error) {
@@ -249,4 +283,81 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     throw error;
   }
   return { calendar: cal, start, appointmentId };
+}
+
+const pgUuidArray = (ids: string[]) => sql`array[${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}]::uuid[]`;
+export { pgUuidArray };
+
+// ── Round-robin team ────────────────────────────────────────────────────────────────────
+
+export const calendarTeamInput = z.object({
+  kind: z.enum(["single", "round_robin"]),
+  distribution: z.enum(["availability", "equal"]).default("availability"),
+  members: z
+    .array(
+      z.object({
+        userId: z.uuid(),
+        priority: z.coerce.number().int().min(1).max(3).default(2),
+        weeklyHours: weeklyHoursSchema.nullable().default(null),
+      }),
+    )
+    .max(50),
+}).superRefine((v, ctx) => {
+  if (v.kind === "round_robin" && v.members.length === 0) ctx.addIssue({ code: "custom", message: "Add at least one team member for round robin" });
+  if (new Set(v.members.map((m) => m.userId)).size !== v.members.length) ctx.addIssue({ code: "custom", message: "Each person can be added once" });
+});
+
+/** People who can host bookings on a client's calendars: the client team and the agency team. */
+export async function listHostCandidates(tx: UserTx, subAccountId: string) {
+  const client = await tx
+    .select({ userId: subAccountMembers.userId, name: profiles.fullName, email: profiles.email })
+    .from(subAccountMembers)
+    .innerJoin(profiles, eq(profiles.id, subAccountMembers.userId))
+    .where(eq(subAccountMembers.subAccountId, subAccountId));
+  const agency = await tx
+    .select({ userId: agencyMembers.userId, name: profiles.fullName, email: profiles.email })
+    .from(agencyMembers)
+    .innerJoin(subAccounts, eq(subAccounts.agencyId, agencyMembers.agencyId))
+    .innerJoin(profiles, eq(profiles.id, agencyMembers.userId))
+    .where(eq(subAccounts.id, subAccountId))
+    .catch(() => []);
+  const seen = new Map<string, { userId: string; name: string; email: string }>();
+  for (const p of [...client, ...agency]) if (!seen.has(p.userId)) seen.set(p.userId, { userId: p.userId, name: p.name || p.email || "Team member", email: p.email ?? "" });
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function listCalendarMembers(tx: UserTx, calendarId: string) {
+  return tx
+    .select({ id: calendarMembers.id, userId: calendarMembers.userId, priority: calendarMembers.priority, weeklyHours: calendarMembers.weeklyHours, name: profiles.fullName, email: profiles.email })
+    .from(calendarMembers)
+    .innerJoin(profiles, eq(profiles.id, calendarMembers.userId))
+    .where(eq(calendarMembers.calendarId, calendarId))
+    .orderBy(asc(calendarMembers.priority), asc(calendarMembers.createdAt));
+}
+
+/** Saves a calendar's type, how bookings are shared out, and its team (replacing the old team). */
+export async function saveCalendarTeam(tx: UserTx, scope: { agencyId: string; subAccountId: string }, calendarId: string, input: z.input<typeof calendarTeamInput>) {
+  const d = calendarTeamInput.parse(input);
+  try {
+    const rows = await tx
+      .update(calendars)
+      .set({ kind: d.kind, distribution: d.distribution })
+      .where(and(eq(calendars.subAccountId, scope.subAccountId), eq(calendars.id, calendarId)))
+      .returning({ id: calendars.id });
+    if (!rows.length) throw new UserFacingError("Only admins can change calendar settings.");
+    const keep = d.members.map((m) => m.userId);
+    await tx
+      .delete(calendarMembers)
+      .where(and(eq(calendarMembers.calendarId, calendarId), keep.length ? notInArray(calendarMembers.userId, keep) : undefined));
+    for (const m of d.members) {
+      await tx
+        .insert(calendarMembers)
+        .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, calendarId, userId: m.userId, priority: m.priority, weeklyHours: m.weeklyHours })
+        .onConflictDoUpdate({ target: [calendarMembers.calendarId, calendarMembers.userId], set: { priority: m.priority, weeklyHours: m.weeklyHours } });
+    }
+  } catch (error) {
+    if (error instanceof UserFacingError) throw error;
+    if (isPermissionDenied(error)) throw new UserFacingError("Team members must be on this client's team or the agency's team.");
+    throw error;
+  }
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import { externalBusy, getBusyTimes, getPublicCalendar, getPublicForm, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
+import { externalBusy, getBusyTimes, getPublicCalendar, getPublicForm, getTeamBusy, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
@@ -21,17 +21,25 @@ export function toClientForm(f: PublicForm): PublicFormData {
 }
 
 /** A calendar with its busy times, ready for the booking widget (no visitor details included). */
-export async function loadBookingCalendar(calendarId: string): Promise<(BookingCalendarData & { subAccountId: string; businessName: string; branding: PublicCalendar["branding"] }) | null> {
+export async function loadBookingCalendar(calendarId: string): Promise<(PublicCalendar & { busy: [string, string][]; team: NonNullable<BookingCalendarData["team"]> }) | null> {
   const until = (days: number) => new Date(Date.now() + (days + 2) * 86_400_000);
   const loaded = await withAnon(getDatabase(), async (tx) => {
     const cal = await getPublicCalendar(tx, calendarId);
     if (!cal) return null;
-    return { cal, busy: await getBusyTimes(tx, cal.id, new Date(), until(cal.maxDaysAhead)) };
+    const end = until(cal.maxDaysAhead);
+    // A team calendar's bookings only block the member they went to; a one-person calendar's block it all.
+    if (cal.kind === "round_robin") return { cal, busy: [], team: teamMembers(cal, await getTeamBusy(tx, cal.id, new Date(), end)) };
+    return { cal, busy: await getBusyTimes(tx, cal.id, new Date(), end), team: [] };
   });
   if (!loaded) return null;
   // Busy times in a connected Google / Outlook calendar (empty when not connected or on error).
   const external = await withService(getDatabase(), (tx) => externalBusy(tx, calendarId, new Date(), until(loaded.cal.maxDaysAhead)));
-  return { ...loaded.cal, busy: [...loaded.busy, ...external].map((b) => [b.start.toISOString(), b.end.toISOString()] as [string, string]) };
+  const iso = (list: Busy[]) => list.map((b) => [b.start.toISOString(), b.end.toISOString()] as [string, string]);
+  return {
+    ...loaded.cal,
+    busy: iso([...loaded.busy, ...external]),
+    team: loaded.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: iso(m.busy) })),
+  };
 }
 
 /** Calendars a page shows (only the page's own client's). */

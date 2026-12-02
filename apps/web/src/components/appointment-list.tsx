@@ -38,6 +38,7 @@ export function AppointmentList({ rows, subAccountId, showContact = true }: { ro
                     ) : null}
                     <p className="truncate text-xs text-muted">
                       {a.calendarName}
+                      {a.assignedName ? ` · with ${a.assignedName}` : ""}
                       {a.notes ? ` · ${a.notes}` : ""}
                     </p>
                   </div>

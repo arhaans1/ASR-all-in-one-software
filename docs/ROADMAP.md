@@ -49,7 +49,8 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Google / Outlook calendar sync: admins connect a booking calendar to their Google or Microsoft account; busy times there block slots, bookings are added as events and removed when cancelled; problems shown on the calendar page; off until the OAuth app settings are added
 - [x] Booking messages: per-calendar confirmation and up to three reminders by email (client's own account) and/or WhatsApp (QR number, or approved API templates), editable text with merge fields; off until the calendar turns them on
 - [x] Visitor manage link: signed cancel / reschedule page (in every message and after booking), cutoff hours and on/off per calendar; moves update the Google/Outlook event, cancellations remove it; contact notes record both
-- [ ] Calendars later: moving events in Google/Outlook moves the appointment, round-robin team calendars, paid bookings
+- [x] Round-robin team calendars: client or agency team members with priority and their own hours; "optimize for availability" or "equal distribution"; a member is busy whenever they have a booking on any calendar; the visitor's reschedule keeps the same person when free
+- [ ] Calendars later: per-user Google/Zoom connections with Meet/Zoom links, moving events in Google/Outlook moves the appointment, paid bookings
 - [x] Client payments: clients connect their own Razorpay or Stripe (keys checked, stored encrypted, money goes straight to them); products with one-time prices; hosted checkout link; orders confirmed only by the provider (status check on return + signed webhooks, idempotent); buyers become tagged contacts with a note; orders and revenue per product
 - [x] Agency billing: agency owners subscribe to Starter / Pro through ASR's Razorpay or Stripe (hosted checkout), plan follows signed webhooks (past due keeps the plan, cancelled drops to Free), cancel at period end; off until the PLATFORM_* settings are added
 - [ ] Payments later: subscriptions/instalments for client products, coupons, order bumps, refunds from the app, invoices/GST
@@ -96,7 +97,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 ### Next, in priority order (💰 money · 🧑 Arhaan's input · 🌐 needs crm.asrmediapro.com)
 1. ~~MCP tools for projects~~ (done)
 2. ~~Importer~~: dropped (the app starts fresh)
-3. Calendars: ~~reminders (email/WhatsApp), visitor reschedule/cancel links~~ (done), round-robin, two-way moves
+3. Calendars: ~~reminders, visitor reschedule/cancel links, round-robin~~ (done); per-user Google connection with Meet links; Zoom links (aggregator: awaiting OK on pricing); two-way moves
 4. Automations: if/else branches, outbound webhook action, trigger links, date-based triggers
 5. Conversations: inbound email (client's mailbox), assignment, attachments. SMS: on hold (email + WhatsApp only for now)
 6. Rich HTML email builder for broadcasts and automations
