@@ -117,7 +117,7 @@ describe("starter templates", () => {
       const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
       expect(f.steps.length, type).toBeGreaterThan(1);
       expect(f.workflows.length, type).toBe(FUNNEL_TEMPLATES[type]!.workflows.length);
-      expect(f.checklist.some((c) => c.todo), type).toBe(true);
+      expect(f.checklist.some((c) => c.todo), type).toBe(!FUNNEL_TEMPLATES[type]!.ready);
       const [wf] = await t.admin.select().from(workflows).where(eq(workflows.id, f.workflows[0]!.id));
       expect(z.array(stepSchema).safeParse(wf!.steps).success, type).toBe(true);
     }

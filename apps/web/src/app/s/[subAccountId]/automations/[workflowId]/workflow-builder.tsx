@@ -155,8 +155,10 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     setTrigger(
       type === "form_submitted"
         ? { type, formId: null }
-        : type === "appointment_booked"
+        : type === "appointment_booked" || type === "appointment_no_show" || type === "appointment_completed"
           ? { type, calendarId: null }
+          : type === "module_completed"
+            ? { type, courseId: null, moduleNumber: null }
           : type === "order_paid"
             ? { type, productId: null }
             : type === "tag_added"
@@ -207,7 +209,29 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 </Select>
               </div>
               {trigger.type === "form_submitted" ? refSelect("Form", trigger.formId, options.forms, (v) => setTrigger({ ...trigger, formId: v }), "Any form") : null}
-              {trigger.type === "appointment_booked" ? refSelect("Calendar", trigger.calendarId, options.calendars, (v) => setTrigger({ ...trigger, calendarId: v }), "Any calendar") : null}
+              {trigger.type === "appointment_booked" || trigger.type === "appointment_no_show" || trigger.type === "appointment_completed"
+                ? refSelect("Calendar", trigger.calendarId, options.calendars, (v) => setTrigger({ ...trigger, calendarId: v }), "Any calendar")
+                : null}
+              {trigger.type === "module_completed" ? (
+                <>
+                  {refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any course")}
+                  <div>
+                    <Label htmlFor="trigger-module" hint="1 = the first module; empty = any module">Module number</Label>
+                    <Input
+                      id="trigger-module"
+                      type="number"
+                      min={1}
+                      max={100}
+                      className="w-28"
+                      value={trigger.moduleNumber ?? ""}
+                      onChange={(e) => {
+                        setTrigger({ ...trigger, moduleNumber: e.target.value ? Math.max(1, Math.min(100, Math.round(Number(e.target.value)))) : null });
+                        touch();
+                      }}
+                    />
+                  </div>
+                </>
+              ) : null}
               {trigger.type === "order_paid" ? refSelect("Product", trigger.productId, options.products, (v) => setTrigger({ ...trigger, productId: v }), "Any product") : null}
               {"webinarId" in trigger ? refSelect("Webinar", trigger.webinarId, options.webinars, (v) => setTrigger({ ...trigger, webinarId: v } as typeof trigger), "Any webinar") : null}
               {trigger.type === "trigger_link_clicked" ? refSelect("Link", trigger.linkId, options.links, (v) => setTrigger({ ...trigger, linkId: v }), "Any trigger link") : null}

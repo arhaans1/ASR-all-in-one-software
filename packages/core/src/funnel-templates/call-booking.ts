@@ -136,9 +136,10 @@ function callFunnel(v: Variant): FunnelTemplate {
         build: (ctx) => {
           const book = pageUrl(ctx, "booking");
           return {
-          trigger: { type: "tag_added", tag: t.noShow },
+          trigger: { type: "appointment_no_show", calendarId: ctx.settings.calendarId || null },
           exitOn: [{ type: "appointment_booked" }],
           steps: [
+            tag("w3-tag", t.noShow),
             ...move(ctx, "w3-deal", "no_show", false),
             wait("w3-wait-5m", 5, "minutes"),
             ...whatsappQr(ctx.settings, "w3-5m-wa", `${hi} we missed you on the call. Want to pick a new time? ${book}`),
@@ -152,9 +153,10 @@ function callFunnel(v: Variant): FunnelTemplate {
         key: "done",
         name: "W4 Call done: follow-up",
         build: (ctx) => ({
-          trigger: { type: "tag_added", tag: t.done },
+          trigger: { type: "appointment_completed", calendarId: ctx.settings.calendarId || null },
           exitOn: STOP_PAID,
           steps: [
+            tag("w4-tag", t.done),
             ...move(ctx, "w4-deal", "done", false),
             ...emailSeries("w4-f", [24, 72, 168], (n) => `[Follow-up ${n}] Next steps`, (n) => `${hi}\n\n[Follow-up ${n} after the call.] Start here: {{funnel.offer_link}}`),
           ],
@@ -172,8 +174,8 @@ function callFunnel(v: Variant): FunnelTemplate {
       { key: "disqualify", label: "Set who is not a fit (disqualify rules)", detail: "Forms → Application → Disqualify, e.g. the lowest revenue range. Nothing is disqualified until you set it." },
       { key: "reminders", label: "Turn on the calendar's own reminders (2 h and 30 min before)", detail: "Calendars → reminders, so they aren't duplicated here." },
       { key: "offer", label: "Add the payment link (offer link) for after the call", done: s.offerLink !== "" },
-      { key: "no_show_trigger", label: "Mark no-shows and finished calls with the tags " + `${t.noShow} / ${t.done}`, detail: "Calendars don't report no-shows yet.", todo: true },
-      { key: "multi_step", label: "Two-step application (save step 1 before the questions)", detail: "Waits for multi-step forms.", todo: true },
+      { key: "no_show_trigger", label: "After each call, mark it Completed or No-show", detail: "Calendars → Appointments. That starts W4 (call done) or W3 (no-show) and tags the contact." },
+      { key: "multi_step", label: "Two-step application (save step 1 before the questions)", detail: "Forms can have steps now (add a \"New step\" field); saving the lead after step 1, before the questions, is still to do.", todo: true },
       { key: "copy", label: "Replace the placeholder copy", detail: "Pages: [square brackets]. Messages: [EDIT]." },
       { key: "publish", label: "Publish the funnel" },
     ],
