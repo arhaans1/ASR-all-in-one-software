@@ -1241,3 +1241,32 @@ describe("funnels", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.workflow_register_webinar(gen_random_uuid(), gen_random_uuid(), now())`)))).toBe("42501");
   });
 });
+
+describe("onboarding tables (hierarchy phase 4)", () => {
+  it("snapshots, onboardings and upgrade requests are read-only and stay inside their agency", async () => {
+    const { snapshots, clientOnboardings, upgradeRequests } = await import("../src/schema");
+    const [snap] = await t.admin.insert(snapshots).values({ agencyId: ids.agencyA, name: "Starter", contents: {} }).returning();
+    await t.admin.insert(clientOnboardings).values({ agencyId: ids.agencyA, source: "manual", sourceRef: "x", status: "created", subAccountId: ids.subA1 });
+    await t.admin.insert(upgradeRequests).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, featureKey: "meta_ads", requestedBy: ids.clientAdmin });
+    for (const table of [snapshots, clientOnboardings, upgradeRequests]) {
+      expect(await as(ids.ownerA, (tx) => tx.select().from(table))).toHaveLength(1);
+      expect(await as(ids.ownerB, (tx) => tx.select().from(table))).toEqual([]);
+      expect(await withAnon(t.admin, (tx) => tx.select().from(table))).toEqual([]);
+    }
+    // Client members see only the upgrade requests they made, never the agency's snapshots or onboardings.
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(upgradeRequests))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(upgradeRequests))).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(snapshots))).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(clientOnboardings))).toEqual([]);
+    // Writes only through the checked functions.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(snapshots).values({ agencyId: ids.agencyA, name: "Direct", contents: {} })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(clientOnboardings).set({ status: "failed" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(upgradeRequests).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, featureKey: "contacts" })))).toBe("42501");
+    // agency_id and sub_account_id can't disagree.
+    expect(await pgError(t.admin.insert(upgradeRequests).values({ agencyId: ids.agencyB, subAccountId: ids.subA1, featureKey: "meta_ads" }))).toBe("23503");
+    // The trusted onboarding helpers aren't callable by people or visitors.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.onboarding_issue_invite(gen_random_uuid(), 'x')`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.apply_snapshot_internal(${snap!.id}::uuid, ${ids.subA2}::uuid, null)`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.onboard_client(${ids.agencyA}::uuid, 'X Co', null, 'client', null, null, null, null, null)`)))).toBe("42501");
+  });
+});

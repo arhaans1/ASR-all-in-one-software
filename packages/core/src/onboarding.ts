@@ -1,0 +1,141 @@
+import { type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { guarded } from "./permissions";
+import { newInviteToken } from "./team";
+
+/**
+ * Hierarchy phase 4: onboarding. Manual (agency staff), from a snapshot, and after a paid checkout
+ * of a product tagged with a client plan. Every path creates the client account, applies its plan,
+ * loads the snapshot (given, or the plan's) and invites the owner as Account owner. All checks run
+ * in the database (app.onboard_client and friends). See docs/HIERARCHY.md.
+ */
+
+// ── Snapshots (v1) ──────────────────────────────────────────────────────────────────────
+export const SNAPSHOT_CATEGORIES = [
+  { key: "custom_fields", label: "Custom fields" },
+  { key: "custom_values", label: "Custom values" },
+  { key: "pipelines", label: "Pipelines and stages" },
+  { key: "forms", label: "Forms" },
+  { key: "pages", label: "Pages (as unpublished drafts)", needs: ["forms"] },
+  { key: "workflows", label: "Automations (as drafts)", needs: ["forms", "pipelines", "custom_fields"] },
+  { key: "funnels", label: "Funnels (as drafts, with their pages, forms and automations)", needs: ["pages", "forms", "workflows", "pipelines", "custom_values", "custom_fields"] },
+] as const;
+export type SnapshotCategory = (typeof SNAPSHOT_CATEGORIES)[number]["key"];
+const categoryKeys = SNAPSHOT_CATEGORIES.map((c) => c.key) as [SnapshotCategory, ...SnapshotCategory[]];
+
+export const snapshotInput = z.object({
+  name: z.string().trim().min(1, "Name the snapshot").max(80),
+  description: z.string().trim().max(500).optional(),
+  sourceSubAccountId: z.uuid("Pick a client account"),
+  categories: z.array(z.enum(categoryKeys)).min(1, "Pick at least one thing to copy"),
+});
+
+export async function listSnapshots(tx: UserTx, agencyId: string) {
+  return tx.execute<{ id: string; name: string; description: string | null; source_name: string | null; counts: Record<string, number>; created_at: string; plans: number }>(sql`
+    select s.id, s.name, s.description, sa.name as source_name, s.counts, s.created_at,
+      (select count(*)::int from public.plans p where p.snapshot_id = s.id) as plans
+    from public.snapshots s left join public.sub_accounts sa on sa.id = s.source_sub_account_id
+    where s.agency_id = ${agencyId}::uuid order by s.created_at desc`);
+}
+
+export const captureSnapshot = (tx: UserTx, agencyId: string, input: z.input<typeof snapshotInput>) => {
+  const d = snapshotInput.parse(input);
+  return guarded(async () =>
+    (await tx.execute<{ id: string }>(sql`select app.capture_snapshot(${agencyId}::uuid, ${d.name}, ${d.description ?? null}, ${d.sourceSubAccountId}::uuid, ${`{${d.categories.join(",")}}`}::text[]) as id`))[0]!.id,
+  );
+};
+export const deleteSnapshot = (tx: UserTx, snapshotId: string) => guarded(async () => void (await tx.execute(sql`select app.delete_snapshot(${snapshotId}::uuid)`)));
+export const setPlanSnapshot = (tx: UserTx, planId: string, snapshotId: string | null) =>
+  guarded(async () => void (await tx.execute(sql`select app.set_plan_snapshot(${planId}::uuid, ${snapshotId}::uuid)`)));
+
+// ── Onboarding ──────────────────────────────────────────────────────────────────────────
+const optionalId = z.preprocess((v) => (v === "" ? null : v), z.uuid().nullable().default(null));
+export const onboardInput = z.object({
+  name: z.string().trim().min(2, "Name is too short").max(100),
+  kind: z.enum(["client", "internal"]).default("client"),
+  timezone: z.string().trim().min(1).max(60).default("Asia/Kolkata"),
+  planId: optionalId,
+  snapshotId: optionalId,
+  ownerEmail: z.preprocess((v) => (v === "" ? null : v), z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")).nullable().default(null)),
+  ownerName: z.string().trim().max(100).optional(),
+});
+
+export type OnboardResult = { status: "created" | "duplicate" | "failed"; subAccountId: string | null; invitationId: string | null; token: string | null };
+
+/** Agency staff create a client (or internal) account and invite its owner. The token is for the invite link (shown once). */
+export async function onboardClient(tx: UserTx, agencyId: string, input: z.input<typeof onboardInput>): Promise<OnboardResult> {
+  const d = onboardInput.parse(input);
+  const invite = d.ownerEmail ? newInviteToken() : null;
+  const r = await guarded(async () =>
+    (await tx.execute<{ r: { status: OnboardResult["status"]; sub_account_id?: string; invitation_id?: string } }>(sql`
+      select app.onboard_client(${agencyId}::uuid, ${d.name}, ${d.timezone}, ${d.kind}, ${d.planId}::uuid, ${d.snapshotId}::uuid,
+        ${d.ownerEmail}, ${d.ownerName ?? null}, ${invite?.hash ?? null}) as r`))[0]!.r,
+  );
+  return { status: r.status, subAccountId: r.sub_account_id ?? null, invitationId: r.invitation_id ?? null, token: r.invitation_id ? (invite?.token ?? null) : null };
+}
+
+/**
+ * After a paid checkout (trusted, app_service): if the order created a client account, issue its
+ * owner's invitation once. Returns what the invitation email needs, or null.
+ */
+export async function issueCheckoutInvite(tx: UserTx, orderId: string) {
+  const invite = newInviteToken();
+  const [row] = await tx.execute<{ email: string; owner_name: string | null; account_name: string; agency_name: string }>(
+    sql`select * from app.onboarding_issue_invite(${orderId}::uuid, ${invite.hash})`,
+  );
+  return row ? { email: row.email, ownerName: row.owner_name, accountName: row.account_name, agencyName: row.agency_name, token: invite.token } : null;
+}
+
+export type OnboardingRow = {
+  id: string;
+  source: "manual" | "snapshot" | "checkout";
+  status: "created" | "duplicate" | "failed";
+  owner_email: string | null;
+  owner_name: string | null;
+  note: string | null;
+  sub_account_id: string | null;
+  sub_account_name: string | null;
+  plan_name: string | null;
+  invitation_id: string | null;
+  invitation_accepted: boolean;
+  created_at: string;
+};
+
+/** Recent onboardings, and the ones that need attention (duplicate or failed, not dismissed). */
+export async function listOnboardings(tx: UserTx, agencyId: string) {
+  const rows = await tx.execute<OnboardingRow & { resolved_at: string | null }>(sql`
+    select o.id, o.source, o.status, o.owner_email, o.owner_name, o.note, o.sub_account_id, s.name as sub_account_name, p.name as plan_name,
+      o.invitation_id, (i.accepted_at is not null) as invitation_accepted, o.created_at, o.resolved_at
+    from public.client_onboardings o
+    left join public.sub_accounts s on s.id = o.sub_account_id
+    left join public.plans p on p.id = o.plan_id
+    left join public.invitations i on i.id = o.invitation_id
+    where o.agency_id = ${agencyId}::uuid order by o.created_at desc limit 100`);
+  return {
+    attention: rows.filter((r) => r.status !== "created" && !r.resolved_at),
+    recent: rows.filter((r) => r.status === "created").slice(0, 20),
+  };
+}
+export const resolveOnboarding = (tx: UserTx, id: string) => guarded(async () => void (await tx.execute(sql`select app.resolve_onboarding(${id}::uuid)`)));
+
+// ── Request upgrade (locked features) ─────────────────────────────────────────────────────
+export const requestUpgrade = (tx: UserTx, subAccountId: string, feature: string) =>
+  guarded(async () => (await tx.execute<{ id: string }>(sql`select app.request_upgrade(${subAccountId}::uuid, ${feature}) as id`))[0]!.id);
+
+export async function listUpgradeRequests(tx: UserTx, agencyId: string) {
+  return tx.execute<{ id: string; sub_account_id: string; sub_account_name: string; feature_key: string; feature_label: string; requested_by_name: string | null; created_at: string }>(sql`
+    select r.id, r.sub_account_id, s.name as sub_account_name, r.feature_key, f.label as feature_label,
+      coalesce(pr.full_name, pr.email) as requested_by_name, r.created_at
+    from public.upgrade_requests r
+    join public.sub_accounts s on s.id = r.sub_account_id
+    join public.features f on f.key = r.feature_key
+    left join public.profiles pr on pr.id = r.requested_by
+    where r.agency_id = ${agencyId}::uuid and r.resolved_at is null order by r.created_at desc`);
+}
+export async function hasRequestedUpgrade(tx: UserTx, subAccountId: string, feature: string) {
+  const [r] = await tx.execute<{ ok: boolean }>(sql`
+    select exists (select 1 from public.upgrade_requests where sub_account_id = ${subAccountId}::uuid and feature_key = ${feature} and resolved_at is null) as ok`);
+  return !!r?.ok;
+}
+export const resolveUpgradeRequest = (tx: UserTx, id: string) => guarded(async () => void (await tx.execute(sql`select app.resolve_upgrade_request(${id}::uuid)`)));

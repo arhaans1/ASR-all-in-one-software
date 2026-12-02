@@ -2,6 +2,12 @@
 
 import {
   assignStaff,
+  captureSnapshot,
+  deleteSnapshot,
+  requestUpgrade,
+  resolveOnboarding,
+  resolveUpgradeRequest,
+  setPlanSnapshot,
   copyMembershipPermissions,
   createRole,
   deleteClientPlan,
@@ -177,6 +183,61 @@ export async function setSubAccountFeatureAction(agencyId: string, subAccountId:
     await requireAgency(agencyId);
     await asUser((tx) => setSubAccountFeature(tx, subAccountId, feature, state));
     revalidatePath(`/agency/${agencyId}/features`);
+    return null;
+  });
+}
+
+// ── Onboarding (phase 4) ────────────────────────────────────────────────────────────────────
+export async function captureSnapshotAction(agencyId: string, input: { name: string; description?: string; sourceSubAccountId: string; categories: string[] }): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    const id = await asUser((tx) => captureSnapshot(tx, agencyId, input as never));
+    revalidatePath(`/agency/${agencyId}/snapshots`);
+    return id;
+  });
+}
+
+export async function deleteSnapshotAction(agencyId: string, snapshotId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => deleteSnapshot(tx, snapshotId));
+    revalidatePath(`/agency/${agencyId}/snapshots`);
+    return null;
+  });
+}
+
+export async function setPlanSnapshotAction(agencyId: string, planId: string, snapshotId: string | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => setPlanSnapshot(tx, planId, snapshotId));
+    revalidatePath(`/agency/${agencyId}/features`);
+    return null;
+  });
+}
+
+export async function resolveOnboardingAction(agencyId: string, id: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => resolveOnboarding(tx, id));
+    revalidatePath(`/agency/${agencyId}`);
+    return null;
+  });
+}
+
+export async function resolveUpgradeRequestAction(agencyId: string, id: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => resolveUpgradeRequest(tx, id));
+    revalidatePath(`/agency/${agencyId}`);
+    return null;
+  });
+}
+
+export async function requestUpgradeAction(subAccountId: string, feature: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireSubAccount(subAccountId);
+    await asUser((tx) => requestUpgrade(tx, subAccountId, feature));
+    revalidatePath(`/s/${subAccountId}/upgrade`);
     return null;
   });
 }

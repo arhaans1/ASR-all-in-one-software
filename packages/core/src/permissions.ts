@@ -11,7 +11,7 @@ import { SUPERADMIN_ONLY_KEYS, type DataScope, type FeatureState } from "./permi
  */
 
 /** Turns the database's refusals into messages for the person. */
-async function guarded<T>(run: () => Promise<T>): Promise<T> {
+export async function guarded<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
@@ -236,8 +236,8 @@ export async function agencyEntitlements(tx: UserTx, agencyId: string) {
 
 /** The agency's client plans with their feature states, and which client accounts use each. */
 export async function listClientPlans(tx: UserTx, agencyId: string) {
-  const plans = await tx.execute<{ id: string; name: string; price: number; currency: string; interval: string; accounts: number }>(sql`
-    select p.id, p.name, p.price, p.currency, p.interval, (select count(*)::int from public.sub_accounts s where s.plan_id = p.id) as accounts
+  const plans = await tx.execute<{ id: string; name: string; price: number; currency: string; interval: string; accounts: number; snapshot_id: string | null }>(sql`
+    select p.id, p.name, p.price, p.currency, p.interval, p.snapshot_id, (select count(*)::int from public.sub_accounts s where s.plan_id = p.id) as accounts
     from public.plans p where p.agency_id = ${agencyId}::uuid and p.level = 'sub_account' order by p.price, p.name`);
   const feats = plans.length
     ? await tx.execute<{ plan_id: string; feature_key: string; state: FeatureState }>(sql`select plan_id, feature_key, state from public.plan_features where plan_id in ${sql`(${sql.join(plans.map((p) => sql`${p.id}::uuid`), sql`, `)})`}`)

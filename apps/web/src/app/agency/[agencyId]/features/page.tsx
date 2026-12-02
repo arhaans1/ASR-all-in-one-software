@@ -1,4 +1,4 @@
-import { agencyEntitlements, isPlatformOwner, listClientPlans, listSubAccountPlans } from "@asr/core";
+import { agencyEntitlements, isPlatformOwner, listClientPlans, listSnapshots, listSubAccountPlans } from "@asr/core";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
 import { FeaturesManager } from "./features-manager";
@@ -13,6 +13,7 @@ export default async function FeaturesPage({ params }: { params: Promise<{ agenc
     plans: await listClientPlans(tx, agencyId),
     accounts: await listSubAccountPlans(tx, agencyId),
     platformOwner: await isPlatformOwner(tx),
+    snapshots: (await listSnapshots(tx, agencyId)).map((s) => ({ id: s.id, name: s.name })),
   }));
   return (
     <>

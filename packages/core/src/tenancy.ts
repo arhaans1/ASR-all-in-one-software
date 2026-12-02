@@ -100,7 +100,7 @@ export async function getWorkspaces(tx: UserTx, userId: string): Promise<Workspa
 }
 
 export type SubAccountAccess = {
-  subAccount: { id: string; name: string; timezone: string };
+  subAccount: { id: string; name: string; timezone: string; kind: "client" | "internal" };
   agency: { id: string; name: string; branding: Record<string, unknown> };
   level: SubAccountRoleLevel;
   /** Modules they can open ("<module>.view"). */
@@ -122,6 +122,7 @@ export async function getSubAccountAccess(
       id: subAccounts.id,
       name: subAccounts.name,
       timezone: subAccounts.timezone,
+      kind: subAccounts.kind,
       agencyId: agencies.id,
       agencyName: agencies.name,
       branding: agencies.branding,
@@ -151,7 +152,7 @@ export async function getSubAccountAccess(
   else return null;
 
   return {
-    subAccount: { id: row.id, name: row.name, timezone: row.timezone },
+    subAccount: { id: row.id, name: row.name, timezone: row.timezone, kind: row.kind as "client" | "internal" },
     agency: { id: row.agencyId, name: row.agencyName, branding: row.branding },
     level,
     modules: MODULES.filter((m) => (level === "platform_admin" ? features[m.key] !== "hidden" && features[m.key] !== "locked" : permissions.includes(`${m.key}.view`))).map((m) => m.key),

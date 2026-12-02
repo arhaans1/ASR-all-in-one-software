@@ -17,7 +17,7 @@ the model is built for many agencies.
 | 1 | Catalog, system roles, memberships (backfilled), `app.can` / `app.in_scope`, this doc | Done |
 | 2 | Permission settings UI, agency custom roles, assigned client accounts, data scope enforced on contacts, notes, deals, conversations, messages, appointments; memberships become the source of access | Done |
 | 3 | Plans and feature gating (enabled / locked / hidden) joins the ceiling | Done |
-| 4 | Onboarding: manual, from a snapshot, after checkout | |
+| 4 | Onboarding: manual, from a snapshot, after checkout | Done |
 | 5 | Log in as (impersonation), platform support grants, audit with the real actor | |
 | 6 | Project Studio scoping and review rails (guest review links) | |
 
@@ -244,6 +244,73 @@ changes. Options above the entitlement are disabled.
 reminders) don't check feature states yet; a locked feature's existing automations keep running.
 Checkout for client plans comes with onboarding (phase 4).
 
+## Phase 4: onboarding
+
+Every path runs `app.onboard_client_internal`, which:
+
+1. creates a `kind = 'client'` (or `'internal'`) account on the chosen client plan, so the plan's
+   features apply at once;
+2. loads the snapshot: the one picked, else the plan's (`plans.snapshot_id`);
+3. adds the starter pipeline if the snapshot brought none;
+4. invites the owner on the existing invitation flow (Google, password or magic link). Accepting
+   gives the **Account owner** role (`invitations.membership_role = 'sub_owner'`);
+5. records a `client_onboardings` row.
+
+| Path | How |
+|---|---|
+| Manual | Agency → Client accounts → **New client account**: name, client or own workspace, time zone, plan, snapshot, owner's email and name (`app.onboard_client`; needs `sub_accounts.create`, checks the agency's account limit) |
+| From a snapshot | The same form with a snapshot picked |
+| After checkout | In the agency's own (**internal**) account, a product can **sell a client plan** (`products.saas_plan_id`; only people with `saas_plans.manage`, only in internal accounts). When its order becomes paid on a **live** payment account (`test_mode = 0`), the `onboard_on_order_paid` trigger creates the account. The webhook or return page then issues the owner's invitation once (`app.onboarding_issue_invite`) and emails it. |
+
+**Checkout is idempotent.** The trigger only fires when an order turns paid, and
+`client_onboardings` is unique on (agency, source, order id), so webhook retries and the return page
+change nothing.
+
+**Nothing happens** for unpaid, failed or test-mode orders, or for products that don't sell a plan:
+those buyers become contacts as before.
+
+**Flagged instead of created:**
+- A buyer whose email is already a user in the agency, or who was already onboarded: `duplicate`.
+- An agency at its account limit: `failed`, while the payment still counts.
+
+These show under **Needs attention** on Client accounts until dismissed.
+
+**Request upgrade:** a locked feature's page has a button (`app.request_upgrade`, once per feature
+until resolved). The agency sees it under Needs attention. Client self-upgrade comes later.
+Converting an existing account to a plan: Agency → Plans & features → client accounts.
+
+### Snapshots (v1)
+
+Agency → **Snapshots** captures, from one client account:
+- custom fields and values;
+- pipelines and stages;
+- forms;
+- pages;
+- funnels and their steps;
+- automations.
+
+Picking an item brings what it depends on: a funnel brings its pages, forms, automations, pipelines,
+fields and values.
+
+The snapshot is a frozen copy (`snapshots.contents`, max 5 MB). Loading it into a new account
+(`app.apply_snapshot_internal`):
+- gives every copied row a fresh id, and references between copied items follow (the id is swapped
+  everywhere in the copy, including inside page and workflow JSON);
+- unpublishes pages;
+- sets automations and funnels to draft.
+
+**Never copied:** contacts, conversations, payments, orders, connected accounts, domains, calendars,
+courses, webinars, products, WhatsApp templates.
+
+**v1 gaps:**
+- Snapshots load only into a new account.
+- Push-updates to accounts made from a snapshot aren't supported.
+- Copied automations and pages that point at things that aren't copied keep pointing at the template
+  account's items, so re-pick them before switching on. These include calendars, products, courses,
+  templates and assigned users.
+- There's no per-account brand kit yet: the agency's branding applies to all its accounts.
+- Invite links use `APP_URL`, not a white-label domain.
+
 ## Tables
 
 | Table | Purpose |
@@ -257,9 +324,10 @@ Checkout for client plans comes with onboarding (phase 4).
 | `profiles.kind` | staff or customer |
 | `teams`, `team_members`, `contact_assignees` | Teams and extra people on a contact (phase 2) |
 | `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |
+| `snapshots`, `client_onboardings`, `upgrade_requests`, `plans.snapshot_id`, `products.saas_plan_id`, `invitations.membership_role` | Onboarding (phase 4) |
 
 **Later phases:** `effective_permissions` (a cache; `app.can` computes inline until it's needed),
-`portal_accounts`, snapshots, support grants,
+`portal_accounts`, support grants,
 impersonation sessions, review requests, guest links, comments and approvals.
 
 ## Rules for new code

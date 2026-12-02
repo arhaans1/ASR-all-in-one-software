@@ -43,6 +43,7 @@ export async function createProductAction(subAccountId: string, _: ActionState, 
         redirectUrl: formText(form, "redirectUrl") || null,
         courseId: formText(form, "courseId") || null,
         communityId: formText(form, "communityId") || null,
+        ...(form.has("saasPlanId") ? { saasPlanId: formText(form, "saasPlanId") || null } : {}),
       }),
     );
     revalidatePath(path(subAccountId));

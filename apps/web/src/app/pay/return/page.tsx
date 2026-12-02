@@ -2,6 +2,7 @@ import { confirmOrder, formatMoney } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { CheckCircle2, Clock } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
+import { inviteOnboardedOwner } from "@/lib/checkout-onboarding";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Payment", robots: { index: false } };
@@ -9,7 +10,7 @@ export const metadata = { title: "Payment", robots: { index: false } };
 /** Where buyers land after the provider's payment page. Confirms with the provider first. */
 export default async function PaymentReturn({ searchParams }: { searchParams: Promise<{ order?: string }> }) {
   const { order } = await searchParams;
-  const result = order ? await withService(getDatabase(), (tx) => confirmOrder(tx, order)) : null;
+  const result = order ? await withService(getDatabase(), (tx) => confirmOrder(tx, order, fetch, inviteOnboardedOwner(tx))) : null;
   if (!result) notFound();
   if (result.redirectUrl) redirect(result.redirectUrl);
   const paid = result.status === "paid";

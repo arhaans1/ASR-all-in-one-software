@@ -12,6 +12,12 @@ const hashToken = (token: string) => createHash("sha256").update(token).digest("
 const newToken = () => randomBytes(32).toString("base64url");
 const expiry = () => new Date(Date.now() + INVITE_VALID_DAYS * 86_400_000);
 
+/** A fresh invitation link token and the hash the database stores (accept_invitation hashes the same way). */
+export function newInviteToken(): { token: string; hash: string } {
+  const token = newToken();
+  return { token, hash: hashToken(token) };
+}
+
 const email = z.string().trim().toLowerCase().pipe(z.email("Enter a valid email"));
 const modules = z.array(z.enum(MODULE_KEYS)).max(MODULE_KEYS.length).default([]);
 

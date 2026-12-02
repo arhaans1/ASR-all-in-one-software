@@ -1,4 +1,5 @@
 import {
+  Layers,
   Filter,
   Target,
   Braces,
@@ -56,6 +57,7 @@ export const NAV_ICONS = {
   projects: FolderKanban,
   onboarding: Rocket,
   meta_ads: Target,
+  snapshots: Layers,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;
