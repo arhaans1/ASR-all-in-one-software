@@ -14,8 +14,8 @@ the model is built for many agencies.
 
 | Phase | What | State |
 |---|---|---|
-| 1 | Catalog, system roles, memberships (backfilled), `app.can` / `app.in_scope`, this doc | This PR |
-| 2 | Permission settings UI, agency custom roles, data scope enforced on contacts, deals, conversations, calendars, tasks, dashboards; policies switch to `app.can` | Next |
+| 1 | Catalog, system roles, memberships (backfilled), `app.can` / `app.in_scope`, this doc | Done |
+| 2 | Permission settings UI, agency custom roles, assigned client accounts, data scope enforced on contacts, notes, deals, conversations, messages, appointments; memberships become the source of access | Done |
 | 3 | Plans and feature gating (enabled / locked / hidden) joins the ceiling | |
 | 4 | Onboarding: manual, from a snapshot, after checkout | |
 | 5 | Log in as (impersonation), platform support grants, audit with the real actor | |
@@ -140,6 +140,64 @@ In phase 1 the existing policies still use `has_module()` / `can_manage_sub_acco
 `packages/core/test/hierarchy.test.ts` checks that `app.can(sub, '<module>.view')` equals
 `has_module(sub, module)` for every team member, client account and module, so phase 2 can switch
 policies to `app.can(...) AND app.in_scope(...)` module by module, safely.
+
+## Phase 2: memberships are the source of access
+
+The existing helpers now read memberships, so every existing policy follows `app.can` and the
+roles. Platform admins keep their access until phase 5.
+
+| Helper | Now means |
+|---|---|
+| `has_module(sub, module)` | `app.can(sub, module || '.view')` |
+| `can_manage_sub_account(sub)` | `app.can(sub, 'settings.edit')` |
+| `is_agency_member(agency)` | An active agency-wide membership |
+| `is_agency_owner(agency)` | `app.can_agency(agency, 'billing.manage')` |
+| `is_sub_account_member(sub)` / `is_sub_account_admin(sub)` / `has_sub_account_in_agency(agency)` | From sub-account memberships |
+
+The app's own access (`getSubAccountAccess`, `getAgencyAccess`, `getWorkspaces`) is resolved from
+memberships and `app.my_permissions`. Menus show the modules a person can open.
+
+### Data scope
+
+Scope is enforced in policies on contacts, contact notes, deals, conversations, messages and
+appointments, so dashboards and reports are filtered too. A record is in scope for:
+
+| Scope | Records |
+|---|---|
+| `all` | Everything |
+| `assigned` | Records whose people include the user: a contact's owner (`contacts.owner_user_id`, which now defaults to whoever creates it) and assignees (`contact_assignees`); a deal's owner; a conversation's or appointment's assignee. A record also follows its contact's people. |
+| `team` | Records whose people include someone on one of the user's teams (`teams`, `team_members`; there's no teams UI yet) |
+
+Adding a record needs only the module.
+
+### Permission settings (checked SQL functions; no direct writes to memberships or roles)
+
+| Function | What |
+|---|---|
+| `app.set_membership(id, role, scope, status)` | Role, data scope, active or suspended |
+| `app.set_membership_override(id, key, allow\|deny\|null)` | One exception |
+| `app.copy_membership_permissions(from, to)` | Role, scope and exceptions |
+| `app.assign_staff(agency, user, sub, role\|null)` | Agency staff in assigned client accounts (Manager, Staff, custom agency roles) |
+| `app.set_agency_wide(agency, user, role\|null)` | Every client account, or assigned ones only |
+| `app.create_role` (clone), `app.update_role`, `app.set_role_permission`, `app.delete_role` (only when unused) | Agency custom roles; edits apply to everyone who holds the role |
+| `app.set_agency_superadmin_key(agency, key, on)` | **Platform owner only** (`platform_admins.role = 'owner'`) |
+
+Rules enforced in the database:
+- You manage people where you hold `team.manage` (agency) or `users.manage_users` (that account).
+- Never your own membership.
+- Never someone who outranks you, or a role above your own rank.
+- An allow (or a key in a custom role) only for a key you hold yourself.
+- Super-admin-only keys only after the platform owner switched them on for the agency.
+- System roles can't be edited.
+
+### Screens
+
+| Screen | What |
+|---|---|
+| Client account → Team | **Permissions** per person: role, records they see, status, every module and key (role default / allow / deny), copy from someone. Assigned agency staff are listed too. |
+| Agency → Roles | System roles (view) and custom roles (clone, rename, edit the matrix, delete), plus the super-admin-only list (switchable by the platform owner only) |
+| Agency → Team | **Client accounts** per person: every account with one agency role, or only the accounts you choose, each with its own role |
+| Contact page | **Owner** picker |
 
 ## Tables
 

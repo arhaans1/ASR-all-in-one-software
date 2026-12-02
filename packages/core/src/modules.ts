@@ -36,8 +36,9 @@ export function canManage(level: SubAccountRoleLevel): boolean {
 }
 
 /** Modules to show in the menu for this user. Only built modules appear. */
+/** Modules to show: the ones they can open (platform admins see all until support grants arrive). */
 export function visibleModules(level: SubAccountRoleLevel, granted: readonly string[]) {
-  return MODULES.filter((m) => m.available && (canManage(level) || granted.includes(m.key)));
+  return MODULES.filter((m) => m.available && (level === "platform_admin" || granted.includes(m.key)));
 }
 
 /** URL segment for a module inside /s/[subAccountId]/ (module keys are stable DB names). */

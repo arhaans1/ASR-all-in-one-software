@@ -1,18 +1,20 @@
 import {
   agencies,
   agencyMembers,
+  memberships,
   pipelineStages,
   pipelines,
   profiles,
+  roles,
   subAccountMembers,
   subAccounts,
   type UserTx,
 } from "@asr/db";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isUniqueViolation, UserFacingError } from "./errors";
 import { assertWithinLimit } from "./plans";
-import type { SubAccountRoleLevel } from "./modules";
+import { MODULES, type SubAccountRoleLevel } from "./modules";
 
 export const createAgencyInput = z.object({
   name: z.string().trim().min(2, "Agency name is too short").max(100),
@@ -79,11 +81,13 @@ export type Workspaces = {
 
 /** Everything the signed-in user can open. Row-level security does the filtering. */
 export async function getWorkspaces(tx: UserTx, userId: string): Promise<Workspaces> {
+  // Agencies where they work across every client account (an agency-wide membership).
   const myAgencies = await tx
-    .select({ id: agencies.id, name: agencies.name, slug: agencies.slug, role: agencyMembers.role })
-    .from(agencyMembers)
-    .innerJoin(agencies, eq(agencies.id, agencyMembers.agencyId))
-    .where(eq(agencyMembers.userId, userId))
+    .select({ id: agencies.id, name: agencies.name, slug: agencies.slug, roleKey: roles.key })
+    .from(memberships)
+    .innerJoin(agencies, eq(agencies.id, memberships.agencyId))
+    .innerJoin(roles, eq(roles.id, memberships.roleId))
+    .where(and(eq(memberships.userId, userId), isNull(memberships.subAccountId), eq(memberships.status, "active")))
     .orderBy(asc(agencies.name));
 
   const subs = await tx
@@ -92,17 +96,20 @@ export async function getWorkspaces(tx: UserTx, userId: string): Promise<Workspa
     .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
     .orderBy(asc(agencies.name), asc(subAccounts.name));
 
-  return { agencies: myAgencies, subAccounts: subs };
+  return { agencies: myAgencies.map(({ roleKey, ...a }) => ({ ...a, role: roleKey === "agency_owner" ? ("owner" as const) : ("staff" as const) })), subAccounts: subs };
 }
 
 export type SubAccountAccess = {
   subAccount: { id: string; name: string; timezone: string };
   agency: { id: string; name: string; branding: Record<string, unknown> };
   level: SubAccountRoleLevel;
+  /** Modules they can open ("<module>.view"). */
   modules: string[];
+  /** Every permission key they hold here (app.my_permissions), for buttons and menus. */
+  permissions: string[];
 };
 
-/** What this user may do inside one sub-account, or null if they can't open it. */
+/** What this user may do inside one sub-account (from their memberships), or null if they can't open it. */
 export async function getSubAccountAccess(
   tx: UserTx,
   userId: string,
@@ -122,32 +129,28 @@ export async function getSubAccountAccess(
     .where(eq(subAccounts.id, subAccountId));
   if (!row) return null;
 
-  const [agencyRole] = await tx
-    .select({ role: agencyMembers.role })
-    .from(agencyMembers)
-    .where(and(eq(agencyMembers.agencyId, row.agencyId), eq(agencyMembers.userId, userId)));
+  const mine = await tx
+    .select({ subAccountId: memberships.subAccountId, roleKey: roles.key })
+    .from(memberships)
+    .innerJoin(roles, eq(roles.id, memberships.roleId))
+    .where(and(eq(memberships.userId, userId), eq(memberships.agencyId, row.agencyId), eq(memberships.status, "active")));
+  const agencyWide = mine.find((m) => m.subAccountId === null);
+  const here = mine.find((m) => m.subAccountId === subAccountId);
+  const permissions = (await tx.execute<{ key: string }>(sql`select app.my_permissions(${subAccountId}::uuid) as key`)).map((r) => r.key);
+  const manage = permissions.includes("settings.edit");
 
   let level: SubAccountRoleLevel;
-  let modules: string[] = [];
-  if (agencyRole) {
-    level = agencyRole.role === "owner" ? "agency_owner" : "agency_staff";
-  } else if (await isPlatformAdmin(tx)) {
-    level = "platform_admin";
-  } else {
-    const [member] = await tx
-      .select({ role: subAccountMembers.role, modules: subAccountMembers.modules })
-      .from(subAccountMembers)
-      .where(and(eq(subAccountMembers.subAccountId, subAccountId), eq(subAccountMembers.userId, userId)));
-    if (!member) return null;
-    level = member.role;
-    modules = member.modules;
-  }
+  if (agencyWide) level = agencyWide.roleKey === "agency_owner" ? "agency_owner" : manage ? "agency_staff" : "user";
+  else if (await isPlatformAdmin(tx)) level = "platform_admin";
+  else if (here) level = manage ? "admin" : "user";
+  else return null;
 
   return {
     subAccount: { id: row.id, name: row.name, timezone: row.timezone },
     agency: { id: row.agencyId, name: row.agencyName, branding: row.branding },
     level,
-    modules,
+    modules: MODULES.filter((m) => permissions.includes(`${m.key}.view`)).map((m) => m.key),
+    permissions,
   };
 }
 
@@ -159,9 +162,11 @@ export async function isPlatformAdmin(tx: UserTx): Promise<boolean> {
 export type AgencyAccess = {
   agency: { id: string; name: string; slug: string; branding: Record<string, unknown> };
   role: "owner" | "staff" | "platform_admin";
+  /** Agency-level permission keys they hold (app.can_agency). */
+  permissions: string[];
 };
 
-/** The user's role in an agency (platform admins count as owners), or null. */
+/** The user's role in an agency, from their agency-wide membership (platform admins count as owners), or null. */
 export async function getAgencyAccess(tx: UserTx, userId: string, agencyId: string): Promise<AgencyAccess | null> {
   const [agency] = await tx
     .select({ id: agencies.id, name: agencies.name, slug: agencies.slug, branding: agencies.branding })
@@ -169,11 +174,13 @@ export async function getAgencyAccess(tx: UserTx, userId: string, agencyId: stri
     .where(eq(agencies.id, agencyId));
   if (!agency) return null;
   const [member] = await tx
-    .select({ role: agencyMembers.role })
-    .from(agencyMembers)
-    .where(and(eq(agencyMembers.agencyId, agencyId), eq(agencyMembers.userId, userId)));
-  if (member) return { agency, role: member.role };
-  if (await isPlatformAdmin(tx)) return { agency, role: "platform_admin" };
+    .select({ roleKey: roles.key })
+    .from(memberships)
+    .innerJoin(roles, eq(roles.id, memberships.roleId))
+    .where(and(eq(memberships.agencyId, agencyId), eq(memberships.userId, userId), isNull(memberships.subAccountId), eq(memberships.status, "active")));
+  const permissions = (await tx.execute<{ key: string }>(sql`select p.key from public.permissions p where p.level = 'agency' and app.can_agency(${agencyId}::uuid, p.key) order by p.key`)).map((r) => r.key);
+  if (member) return { agency, role: member.roleKey === "agency_owner" ? "owner" : "staff", permissions };
+  if (await isPlatformAdmin(tx)) return { agency, role: "platform_admin", permissions };
   return null; // e.g. a sub-account user can read the agency's branding but has no agency role
 }
 

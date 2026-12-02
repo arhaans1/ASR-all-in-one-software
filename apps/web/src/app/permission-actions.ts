@@ -1,0 +1,119 @@
+"use server";
+
+import {
+  assignStaff,
+  copyMembershipPermissions,
+  createRole,
+  deleteRole,
+  renameRole,
+  setAgencySuperadminKey,
+  setAgencyWide,
+  setContactOwner,
+  setMembership,
+  setMembershipOverride,
+  setRolePermission,
+} from "@asr/core";
+import { revalidatePath } from "next/cache";
+import { runDataAction, type DataResult } from "@/lib/actions";
+import { asUser, requireAgency, requireModule, requireSubAccount } from "@/lib/session";
+
+/**
+ * Permission settings. Every check happens in the database (app.set_membership and friends): who
+ * may change whom, no role above your own, no permission you don't hold, super-admin-only keys only
+ * once the platform owner switched them on. These actions only sign the person in and refresh.
+ */
+
+export async function setMembershipAction(subAccountId: string | null, agencyId: string, membershipId: string, input: { roleId: string; dataScope: "all" | "team" | "assigned"; status: "active" | "suspended" }): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    if (subAccountId) await requireSubAccount(subAccountId);
+    else await requireAgency(agencyId);
+    await asUser((tx) => setMembership(tx, membershipId, input));
+    revalidatePath(subAccountId ? `/s/${subAccountId}/team` : `/agency/${agencyId}/team`);
+    return null;
+  });
+}
+
+export async function setOverrideAction(subAccountId: string | null, agencyId: string, membershipId: string, key: string, effect: "allow" | "deny" | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    if (subAccountId) await requireSubAccount(subAccountId);
+    else await requireAgency(agencyId);
+    await asUser((tx) => setMembershipOverride(tx, membershipId, key, effect));
+    revalidatePath(subAccountId ? `/s/${subAccountId}/team` : `/agency/${agencyId}/team`);
+    return null;
+  });
+}
+
+export async function copyPermissionsAction(subAccountId: string, fromMembershipId: string, toMembershipId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireSubAccount(subAccountId);
+    await asUser((tx) => copyMembershipPermissions(tx, fromMembershipId, toMembershipId));
+    revalidatePath(`/s/${subAccountId}/team`);
+    return null;
+  });
+}
+
+export async function createRoleAction(agencyId: string, name: string, cloneFrom: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    const id = await asUser((tx) => createRole(tx, agencyId, name, cloneFrom));
+    revalidatePath(`/agency/${agencyId}/roles`);
+    return id;
+  });
+}
+
+export async function renameRoleAction(agencyId: string, roleId: string, name: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => renameRole(tx, roleId, name));
+    revalidatePath(`/agency/${agencyId}/roles`);
+    return null;
+  });
+}
+
+export async function setRolePermissionAction(agencyId: string, roleId: string, key: string, on: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => setRolePermission(tx, roleId, key, on));
+    revalidatePath(`/agency/${agencyId}/roles`);
+    return null;
+  });
+}
+
+export async function deleteRoleAction(agencyId: string, roleId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => deleteRole(tx, roleId));
+    revalidatePath(`/agency/${agencyId}/roles`);
+    return null;
+  });
+}
+
+export async function setSuperadminKeyAction(agencyId: string, key: string, on: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => setAgencySuperadminKey(tx, agencyId, key, on));
+    revalidatePath(`/agency/${agencyId}/roles`);
+    return null;
+  });
+}
+
+export async function setStaffAccessAction(agencyId: string, userId: string, input: { agencyWideRoleId: string | null; assigned: { subAccountId: string; roleId: string | null }[] }): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser(async (tx) => {
+      for (const a of input.assigned) await assignStaff(tx, agencyId, userId, a.subAccountId, a.roleId);
+      await setAgencyWide(tx, agencyId, userId, input.agencyWideRoleId);
+    });
+    revalidatePath(`/agency/${agencyId}/team`);
+    return null;
+  });
+}
+
+export async function setContactOwnerAction(subAccountId: string, contactId: string, userId: string | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    await asUser((tx) => setContactOwner(tx, subAccountId, contactId, userId));
+    revalidatePath(`/s/${subAccountId}/contacts/${contactId}`);
+    return null;
+  });
+}

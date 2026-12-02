@@ -8,6 +8,7 @@ import {
   listCustomFields,
   listNotes,
   visibleModules,
+  listAccountPeople,
 } from "@asr/core";
 import { ActivityFeed } from "@/components/activity-feed";
 import { openConversationAction } from "../../conversations/actions";
@@ -18,6 +19,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Avatar, Badge, Card, CardBody, CardHeader, formatDate, formatMoney, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
+import { OwnerPicker } from "@/components/permissions/owner-picker";
 import { addNoteAction, deleteContactAction, updateContactAction } from "../actions";
 import { ContactFields } from "../contact-fields";
 
@@ -41,10 +43,11 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
       : [];
     // RLS returns history only to managers (agency staff, client admins); others get [].
     const history = canManage(ctx.level) ? await listAuditLog(tx, { agencyId: ctx.agency.id, entityId: contactId }, { limit: 20 }) : [];
-    return { contact, notes, deals, fields, history, appts };
+    const people = await listAccountPeople(tx, ctx.agency.id, subAccountId);
+    return { contact, notes, deals, fields, history, appts, people };
   });
   if (!data) notFound();
-  const { contact: c, notes, deals, fields, history, appts } = data;
+  const { contact: c, notes, deals, fields, history, appts, people } = data;
   const name = contactDisplayName(c);
 
   return (
@@ -106,6 +109,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
         <Card className="h-fit">
           <CardHeader title="Details" description={`Added ${formatDate(c.createdAt)}${c.source ? ` · from ${c.source}` : ""}`} />
           <CardBody>
+            <OwnerPicker subAccountId={subAccountId} contactId={contactId} ownerUserId={c.ownerUserId ?? null} people={people} disabled={!(ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit"))} />
             <ActionForm action={updateContactAction.bind(null, subAccountId, contactId)} className="space-y-4" successMessage="Contact saved.">
               <ContactFields values={c} customFields={fields} />
               <div className="flex justify-end border-t border-line pt-4">
