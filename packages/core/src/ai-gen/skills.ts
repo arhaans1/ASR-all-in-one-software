@@ -20,6 +20,9 @@ export const SKILL_DEFS: Record<string, { title: string; kind: "copy" | "page_bu
   "cam-image-ad-designer": { title: "CAM image ad designer", kind: "image", jobType: "image", dependsOn: [] },
 };
 
+/** Names a skill may carry in its SKILL.md front matter that map to a library slug. */
+export const SKILL_ALIASES: Record<string, string> = { "persuasion-playbook": "cam-persuasion-playbook" };
+
 export type SkillSummary = { id: string; slug: string; title: string; kind: string; version: number; agency_id: string | null; created_at: string; references: number; overridden: boolean };
 
 /** The version in force per skill for this agency (its own latest, else the platform's). */
@@ -64,7 +67,8 @@ export function readSkillFolder(dir: string) {
   const raw = readFileSync(join(dir, "SKILL.md"), "utf8");
   const fm = /^---\n([\s\S]*?)\n---\n?/.exec(raw);
   const meta = Object.fromEntries((fm?.[1] ?? "").split("\n").map((l) => l.split(/:\s*/, 2)).filter((p) => p.length === 2).map(([k, v]) => [k!.trim(), v!.trim().replace(/^["']|["']$/g, "")]));
-  const slug = String(meta.name ?? "").trim();
+  const name = String(meta.name ?? "").trim();
+  const slug = SKILL_ALIASES[name] ?? name;
   const def = SKILL_DEFS[slug];
   if (!def) throw new Error(`Unknown skill "${slug}". Known: ${Object.keys(SKILL_DEFS).join(", ")}`);
   const files = (sub: string) => {

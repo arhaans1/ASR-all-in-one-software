@@ -109,7 +109,16 @@ the platform defaults. Assets upload to Storage when `SUPABASE_URL` and `SUPABAS
 
 The six skill slugs: `cam-persuasion-playbook`, `cam-sales-page-copywriting`,
 `cam-image-ad-copywriting`, `ghl-sales-page`, `cam-digital-product-mockup-creator`,
-`cam-image-ad-designer`. No skill text ships in the repo; the PM supplies the approved pack.
+`cam-image-ad-designer`. No skill text ships in the repo. A skill whose front matter says
+`name: persuasion-playbook` imports as `cam-persuasion-playbook`.
+
+**Imported in prod (2 Dec 2026), platform defaults v1:**
+- `cam-persuasion-playbook`, `cam-sales-page-copywriting`, `cam-image-ad-copywriting`, `ghl-sales-page`
+  and `cam-digital-product-mockup-creator`, from the org's synced skill pack.
+- The text was checked against the source files with sha256.
+- Binary assets (icons, the GHL HTML template) were not uploaded; the runner doesn't use them.
+- `cam-image-ad-designer` isn't in the pack yet, so Meta image ads stay unavailable until it's
+  imported. Mockups and banners work, as do the copy and page generators.
 
 ## CAM inputs
 
