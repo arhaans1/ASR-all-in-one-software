@@ -58,7 +58,7 @@ export function ManageBooking({ token, appt, calendar, color }: { token: string;
         ) : null}
         {appt.meetingUrl && !cancelled ? (
           <a href={appt.meetingUrl} target="_blank" rel="noopener noreferrer" className="mt-3 flex w-fit items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
-            <Video className="size-4" /> Join with Google Meet
+            <Video className="size-4" /> {/zoom\.us\//.test(appt.meetingUrl ?? "") ? "Join Zoom meeting" : "Join with Google Meet"}
           </a>
         ) : null}
       </div>

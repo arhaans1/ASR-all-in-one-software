@@ -561,6 +561,24 @@ describe("calendars", () => {
     expect(viaFn[0]!.encrypted_refresh_token).toBe("sealed-r");
   });
 
+  it("a person's Zoom connection is theirs alone; meeting details are written only by the server", async () => {
+    const { userMeetingConnections } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const row = (userId: string) => ({ userId, provider: "zoom", externalAccountId: "ca_1", externalUserId: `asr-${userId}` });
+    await as(ids.clientAdmin, (tx) => tx.insert(userMeetingConnections).values(row(ids.clientAdmin)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(userMeetingConnections).values(row(ids.ownerA))))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.select().from(userMeetingConnections))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(userMeetingConnections)))).toBe("42501");
+    for (const q of [
+      sql`select * from app.get_user_meeting_connection(${ids.clientAdmin}, 'zoom')`,
+      sql`select app.set_appointment_meeting(gen_random_uuid(), 'zoom', '1', 'https://zoom.us/j/1', null)`,
+      sql`select * from app.calendar_zoom_hosts(gen_random_uuid())`,
+    ]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+  });
+
   it("booking messages and the visitor's cancel / reschedule run only on the server (after the app checks the signed link)", async () => {
     const { appointments } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

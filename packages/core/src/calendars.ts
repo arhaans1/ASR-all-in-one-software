@@ -42,7 +42,7 @@ export const calendarInput = z.object({
   confirmationMessage: z.string().trim().max(1000).nullable(),
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
   blockedTags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
-  meetingLink: z.string().default("none").pipe(z.enum(["none", "google_meet"], "Choose a meeting link option")),
+  meetingLink: z.string().default("none").pipe(z.enum(["none", "google_meet", "zoom"], "Choose a meeting link option")),
 });
 export type CalendarInput = z.infer<typeof calendarInput>;
 
@@ -151,6 +151,8 @@ export async function listAppointments(tx: UserTx, subAccountId: string, range: 
       contactEmail: contacts.email,
       contactPhone: contacts.phone,
       assignedUserId: appointments.assignedUserId,
+      meetingProvider: appointments.meetingProvider,
+      meetingHostUserId: appointments.meetingHostUserId,
       assignedName: sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = appointments.assigned_user_id)`,
     })
     .from(appointments)
@@ -369,4 +371,11 @@ export async function saveCalendarTeam(tx: UserTx, scope: { agencyId: string; su
     if (isPermissionDenied(error)) throw new UserFacingError("Team members must be on this client's team or the agency's team.");
     throw error;
   }
+}
+
+/** Whether the signed-in person can see this booking (row-level security decides). */
+export async function canSeeAppointment(tx: UserTx, subAccountId: string, appointmentId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(appointmentId)) return false;
+  const [row] = await tx.select({ id: appointments.id }).from(appointments).where(and(eq(appointments.subAccountId, subAccountId), eq(appointments.id, appointmentId)));
+  return !!row;
 }

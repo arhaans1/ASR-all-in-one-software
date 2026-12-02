@@ -74,7 +74,7 @@ export function BookingWidget({
         {calendar.location ? <p className="text-sm opacity-70">{calendar.location}</p> : null}
         {meetingUrl ? (
           <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
-            <Video className="size-4" /> Join with Google Meet
+            <Video className="size-4" /> {/zoom\.us\//.test(meetingUrl ?? "") ? "Join Zoom meeting" : "Join with Google Meet"}
           </a>
         ) : null}
         {calendar.confirmationMessage ? <p className="text-sm whitespace-pre-line opacity-80">{calendar.confirmationMessage}</p> : null}

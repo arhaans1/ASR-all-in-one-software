@@ -153,7 +153,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
             <Card>
               <CardHeader title="Appointments" />
               <CardBody>
-                <AppointmentList rows={appts} subAccountId={subAccountId} showContact={false} />
+                <AppointmentList rows={appts} subAccountId={subAccountId} showContact={false} viewerId={ctx.userId} />
               </CardBody>
             </Card>
           ) : null}

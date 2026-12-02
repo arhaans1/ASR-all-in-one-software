@@ -27,7 +27,7 @@ type Settings = {
   confirmationMessage: string | null;
   tags: string[];
   blockedTags: string[];
-  meetingLink: "none" | "google_meet";
+  meetingLink: "none" | "google_meet" | "zoom";
 };
 
 export function CalendarSettings({
@@ -37,6 +37,7 @@ export function CalendarSettings({
   status: initialStatus,
   bookingUrl,
   meetNote,
+  zoomNote,
 }: {
   subAccountId: string;
   calendarId: string;
@@ -45,6 +46,7 @@ export function CalendarSettings({
   bookingUrl: string;
   /** Shown under the meeting link choice, e.g. who still needs to connect Google. */
   meetNote: string | null;
+  zoomNote: string | null;
 }) {
   const [s, setS] = useState(initial);
   const [status, setStatus] = useState(initialStatus);
@@ -189,11 +191,14 @@ export function CalendarSettings({
                 <Select id="meet" value={s.meetingLink} onChange={(e) => set("meetingLink", e.target.value as Settings["meetingLink"])}>
                   <option value="none">No automatic meeting link</option>
                   <option value="google_meet">Google Meet link for every booking</option>
+                  <option value="zoom">Zoom link for every booking</option>
                 </Select>
                 <p className="mt-1 text-xs text-muted">
                   {s.meetingLink === "google_meet"
                     ? (meetNote ?? "The link is made in the host's Google Calendar and added to the event, the booking confirmation page and messages ({{meeting_link}}).")
-                    : "Zoom links are coming later."}
+                    : s.meetingLink === "zoom"
+                      ? (zoomNote ?? "The meeting is made in the host's own Zoom account; the join link goes on the confirmation page, in messages ({{meeting_link}}) and the calendar event. Only the host sees the start link.")
+                      : "Hosts connect Google or Zoom under Account → Your calendar."}
                 </p>
               </div>
               <div>
