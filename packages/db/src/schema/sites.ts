@@ -174,6 +174,8 @@ export const formSubmissions = pgTable(
     disqualified: boolean("disqualified").notNull().default(false),
     /** Page, referrer and UTM parameters. */
     meta: jsonb("meta").$type<Record<string, string>>().notNull().default({}),
+    /** When the form's team notification was sent (or claimed for sending). */
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

@@ -1,4 +1,4 @@
-import { subAccountMembers, withAnon, withUser, type UserTx } from "@asr/db";
+import { subAccountMembers, withAnon, withService, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -27,6 +27,9 @@ import {
   getCalendar,
   getPublicCalendar,
   updateCalendar,
+  formSteps,
+  missingInStep,
+  runFormNotifications,
 } from "../src";
 
 let t: TestDb;
@@ -174,3 +177,49 @@ describe("forms", () => {
 });
 
 void subAccountMembers;
+
+describe("multi-step forms and team notifications", () => {
+  it("splits a form into steps at each break (show-if still applies) and checks each step's required fields", () => {
+    const fields = [
+      { ...newField("first_name", "name"), required: true },
+      { ...newField("email", "email"), required: true },
+      { ...newField("page_break", "b1"), label: "About your visit" },
+      { ...newField("radio", "insured"), label: "Insured?", options: ["Yes", "No"], required: true },
+      { ...newField("text", "insurer"), label: "Insurer", required: true, showIf: { fieldId: "insured", equals: "Yes" } },
+      { ...newField("page_break", "b2"), label: "" },
+      { ...newField("consent", "ok"), required: true },
+    ];
+    const steps = formSteps(fields, { insured: "Yes" });
+    expect(steps.map((st) => [st.title, st.fields.map((f) => f.id)])).toEqual([
+      [null, ["name", "email"]],
+      ["About your visit", ["insured", "insurer"]],
+      [null, ["ok"]],
+    ]);
+    expect(formSteps(fields, { insured: "No" })[1]!.fields.map((f) => f.id)).toEqual(["insured"]);
+    expect(missingInStep(steps[0]!, { name: "Asha" })).toEqual(["email"]);
+    expect(missingInStep(steps[2]!, { ok: "no" })).toEqual(["ok"]);
+    expect(formSteps([{ ...newField("email", "e") }], {})).toHaveLength(1);
+  });
+
+  it("emails each new response to the chosen team members (only people who can work in the account), once; visitors never see who", async () => {
+    const outsider = await t.createUser("outsider@example.com");
+    const fid = await as(owner, (tx) => createForm(tx, { agencyId, subAccountId, userId: owner }, "Callback request"));
+    const form = (await as(owner, (tx) => getForm(tx, subAccountId, fid)))!;
+    const fields = [{ ...newField("first_name", "name"), required: true }, { ...newField("page_break", "b") }, { ...newField("email", "email"), required: true }];
+    await expect(as(owner, (tx) => saveForm(tx, subAccountId, fid, { name: "Callback request", fields, settings: { ...form.settings, notify: { userIds: [outsider] } } }))).rejects.toThrow(/team/);
+    await as(owner, (tx) => saveForm(tx, subAccountId, fid, { name: "Callback request", fields, settings: { ...form.settings, notify: { userIds: [owner] } } }));
+    expect((await visitor((tx) => getPublicForm(tx, fid)))!.settings.notify.userIds).toEqual([]);
+
+    await visitor((tx) => submitForm(tx, fid, { name: "Kiran", email: "kiran@example.com" }, {}));
+    const sent: { to: string; subject: string; text: string }[] = [];
+    const run = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
+    expect(await runFormNotifications(run, { send: async (m) => void sent.push(m), origin: "https://app.test" })).toEqual({ responses: 1, sent: 1 });
+    expect(sent[0]).toMatchObject({ to: "owner@example.com", subject: "New response: Callback request (Smile Dental)" });
+    expect(sent[0]!.text).toContain("First name: Kiran");
+    expect(sent[0]!.text).toMatch(/Open it: https:\/\/app\.test\/s\/.+\/contacts\//);
+    // Each response once; forms without recipients aren't touched.
+    expect(await runFormNotifications(run, { send: async (m) => void sent.push(m), origin: null })).toEqual({ responses: 0, sent: 0 });
+    // People can't call the runner's function.
+    await expect(as(owner, (tx) => tx.execute(`select * from app.form_notifications_due(5)` as never))).rejects.toThrow();
+  });
+});

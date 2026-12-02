@@ -1,4 +1,4 @@
-import { getForm, listCustomFields } from "@asr/core";
+import { getForm, listCustomFields, listHostCandidates } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -12,7 +12,11 @@ export default async function FormBuilderPage({ params }: { params: Promise<{ su
   const { subAccountId, formId } = await params;
   const ctx = await requireModule(subAccountId, "funnels");
   if (!/^[0-9a-f-]{36}$/i.test(formId)) notFound();
-  const { form, defs } = await asUser(async (tx) => ({ form: await getForm(tx, subAccountId, formId), defs: await listCustomFields(tx, subAccountId, "contact").catch(() => []) }));
+  const { form, defs, team } = await asUser(async (tx) => ({
+    form: await getForm(tx, subAccountId, formId),
+    defs: await listCustomFields(tx, subAccountId, "contact").catch(() => []),
+    team: await listHostCandidates(tx, subAccountId).catch(() => []),
+  }));
   if (!form) notFound();
   return (
     <>
@@ -26,6 +30,7 @@ export default async function FormBuilderPage({ params }: { params: Promise<{ su
         customDefs={defs.map((d) => ({ key: d.key, label: d.label, type: d.type, options: d.options, placeholder: d.placeholder }))}
         shareUrl={`${await requestOrigin()}/f/${form.id}`}
         brandColor={(ctx.agency.branding.primaryColor as string | undefined) ?? "#4f46e5"}
+        team={team}
       />
     </>
   );

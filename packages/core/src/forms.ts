@@ -87,7 +87,7 @@ export const saveFormInput = z
     const ids = new Set<string>();
     v.fields.forEach((f, i) => {
       if (ids.has(f.id)) ctx.addIssue({ code: "custom", message: "Two fields have the same id", path: ["fields", i] });
-      if (f.kind !== "heading" && !f.label) ctx.addIssue({ code: "custom", message: `Field ${i + 1} needs a label`, path: ["fields", i] });
+      if (f.kind !== "heading" && f.kind !== "page_break" && !f.label) ctx.addIssue({ code: "custom", message: `Field ${i + 1} needs a label`, path: ["fields", i] });
       if (f.kind === "custom" && !f.customFieldKey) ctx.addIssue({ code: "custom", message: `Choose which custom field "${f.label}" fills`, path: ["fields", i] });
       if (["select", "radio", "checkboxes"].includes(f.kind) && f.options.length === 0) ctx.addIssue({ code: "custom", message: `"${f.label}" needs at least one choice`, path: ["fields", i] });
       if (f.showIf && !ids.has(f.showIf.fieldId)) ctx.addIssue({ code: "custom", message: `"${f.label}" can only depend on a field above it`, path: ["fields", i] });
@@ -107,6 +107,14 @@ export const saveFormInput = z
 
 export async function saveForm(tx: UserTx, subAccountId: string, formId: string, input: z.input<typeof saveFormInput>) {
   const data = saveFormInput.parse(input);
+  if (data.settings.notify.userIds.length) {
+    // Only people who can work in this client account can be notified.
+    const ok = await tx.execute<{ id: string }>(
+      sql`select u.id from unnest(${`{${data.settings.notify.userIds.join(",")}}`}::uuid[]) u(id) where app.can_host_for(${subAccountId}::uuid, u.id)`,
+    );
+    const allowed = new Set(ok.map((r) => r.id));
+    if (data.settings.notify.userIds.some((id) => !allowed.has(id))) throw new UserFacingError("Only people on this account's team or the agency team can be notified.");
+  }
   await tx
     .update(forms)
     .set({ name: data.name, fields: data.fields, settings: data.settings })
@@ -158,8 +166,11 @@ export async function getPublicForm(tx: UserTx, formId: string): Promise<PublicF
   }>(sql`select * from app.get_public_form(${formId})`);
   const r = rows[0];
   if (!r) return null;
+  const record = toRecord({ id: r.id, name: r.name, status: r.status, fields: r.fields as Record<string, unknown>[], settings: r.settings, updatedAt: new Date() } as typeof forms.$inferSelect);
   return {
-    ...toRecord({ id: r.id, name: r.name, status: r.status, fields: r.fields as Record<string, unknown>[], settings: r.settings, updatedAt: new Date() } as typeof forms.$inferSelect),
+    ...record,
+    // Who gets notified is internal: never sent to visitors.
+    settings: { ...record.settings, notify: { userIds: [] } },
     subAccountId: r.sub_account_id,
     businessName: r.business_name,
     branding: r.branding ?? {},
@@ -185,7 +196,7 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
   const text = (v: FormValues[string]) => (Array.isArray(v) ? v.join(", ") : (v ?? "")).trim().slice(0, 5000);
 
   for (const f of visibleFields(form.fields, raw)) {
-    if (f.kind === "heading") continue;
+    if (f.kind === "heading" || f.kind === "page_break") continue;
     const value = raw[f.id];
     const str = text(value);
     const label = f.label || f.kind;
@@ -272,3 +283,54 @@ export async function submitForm(tx: UserTx, formId: string, raw: FormValues, me
 }
 
 export const newFieldId = () => randomUUID().slice(0, 8);
+
+// ── Team notifications (runner, withService) ────────────────────────────────────────────
+
+type DueNotification = {
+  submission_id: string;
+  sub_account_id: string;
+  form_id: string;
+  form_name: string;
+  account_name: string;
+  contact_id: string | null;
+  answers: { label: string; value: string }[];
+  disqualified: boolean;
+  created_at: string | Date;
+  recipients: string[];
+};
+
+/** The email a team member gets for one new response. */
+export function formNotificationEmail(n: Pick<DueNotification, "form_name" | "account_name" | "answers" | "disqualified" | "sub_account_id" | "contact_id" | "form_id">, origin: string | null) {
+  const lines = n.answers.map((a) => `${a.label}: ${a.value}`);
+  const link = origin ? (n.contact_id ? `${origin}/s/${n.sub_account_id}/contacts/${n.contact_id}` : `${origin}/s/${n.sub_account_id}/forms/${n.form_id}`) : null;
+  const text = [
+    `New response to "${n.form_name}" in ${n.account_name}${n.disqualified ? " (disqualified by an answer)" : ""}.`,
+    "",
+    ...(lines.length ? lines : ["(No answers)"]),
+    ...(link ? ["", `Open it: ${link}`] : []),
+  ].join("\n");
+  return { subject: `New response: ${n.form_name} (${n.account_name})`.slice(0, 200), text };
+}
+
+/** Emails the chosen team members about new responses (each response once). */
+export async function runFormNotifications(
+  run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  opts: { limit?: number; send?: (m: { to: string; subject: string; text: string }) => Promise<unknown>; origin?: string | null } = {},
+) {
+  const send = opts.send ?? ((m: { to: string; subject: string; text: string }) => import("./platform-email").then((pe) => pe.sendPlatformEmail(m)));
+  const origin = opts.origin === undefined ? (await import("./trigger-links")).appOrigin() : opts.origin;
+  const due = await run((tx) => tx.execute<DueNotification>(sql`select * from app.form_notifications_due(${opts.limit ?? 50}::int)`));
+  let sent = 0;
+  for (const n of due) {
+    const email = formNotificationEmail(n, origin);
+    for (const to of n.recipients ?? []) {
+      try {
+        await send({ to, ...email });
+        sent++;
+      } catch (error) {
+        console.error("form notification failed", n.submission_id, error);
+      }
+    }
+  }
+  return { responses: due.length, sent };
+}
