@@ -1,0 +1,188 @@
+"use client";
+
+import { videoEmbed } from "@asr/core/course-video";
+import { POPUP_HREF, safeHref, timeLeft, type PagePopup } from "@asr/core/page-schema";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { PlayCircle, X } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { PublicForm, type PublicFormData } from "../forms/public-form";
+import { cn } from "../ui/cn";
+
+/** Opens the page's popup form (no-op when the page has none). */
+export const PopupContext = createContext<{ open: () => void; enabled: boolean }>({ open: () => {}, enabled: false });
+export const usePopup = () => useContext(PopupContext);
+
+/**
+ * A page's popup form. Any link to "#popup" opens it: a centred dialog on desktop and a bottom
+ * sheet on phones. Radix handles the focus trap, Esc to close, scroll lock and returning focus.
+ * Submitting follows the form's own settings (tags, then its redirect, e.g. to the next funnel step).
+ */
+export function PopupProvider({ popup, form, color, editing, children }: { popup: PagePopup | null | undefined; form: PublicFormData | undefined; color: string; editing: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const enabled = Boolean(popup && form) && !editing;
+
+  // Plain links to "#popup" (e.g. inside text) open it too, as does arriving on "…#popup".
+  useEffect(() => {
+    if (!enabled) return;
+    if (window.location.hash === POPUP_HREF) setOpen(true);
+    const onClick = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      if (a?.getAttribute("href") === POPUP_HREF) {
+        e.preventDefault();
+        setOpen(true);
+      }
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [enabled]);
+
+  return (
+    <PopupContext.Provider value={{ open: () => setOpen(true), enabled }}>
+      {children}
+      {enabled ? (
+        <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-[2px] animate-in" />
+            <DialogPrimitive.Content
+              aria-describedby={popup!.subheading ? "popup-sub" : undefined}
+              className={cn(
+                "fixed z-[61] overflow-y-auto bg-white text-[#0b0b10] shadow-2xl outline-none",
+                // Phones: a bottom sheet. Desktop: a centred dialog.
+                "inset-x-0 bottom-0 max-h-[92dvh] rounded-t-3xl px-5 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] animate-slide-up",
+                "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:max-h-[90vh] sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-7",
+              )}
+            >
+              <div aria-hidden className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-black/15 sm:hidden" />
+              <DialogPrimitive.Close aria-label="Close" className="absolute top-3 right-3 rounded-full p-2 text-black/50 hover:bg-black/5 hover:text-black">
+                <X className="size-5" />
+              </DialogPrimitive.Close>
+              <DialogPrimitive.Title className="pr-8 text-xl font-bold tracking-tight">{popup!.heading || "Your details"}</DialogPrimitive.Title>
+              {popup!.subheading ? (
+                <DialogPrimitive.Description id="popup-sub" className="mt-1 text-sm text-black/60">
+                  {popup!.subheading}
+                </DialogPrimitive.Description>
+              ) : null}
+              <div className="mt-5">
+                <PublicForm form={form!} color={color} />
+              </div>
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+      ) : null}
+    </PopupContext.Provider>
+  );
+}
+
+/**
+ * A video (unlisted YouTube works) in a clean frame. The optional button appears once the video
+ * has played N seconds (YouTube reports its time to the page), or after N seconds on the page for
+ * other players.
+ */
+export function VideoBlock({ url, editing, delay, children }: { url: string; editing: boolean; delay: number; children: (visible: boolean) => ReactNode }) {
+  const embed = videoEmbed(url);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const wait = Math.max(0, Math.min(36_000, Math.floor(delay) || 0));
+  const [shown, setShown] = useState(wait === 0);
+  const youtube = embed?.kind === "iframe" && embed.provider === "YouTube";
+
+  useEffect(() => {
+    if (editing || shown || !embed) return;
+    if (!youtube) {
+      const t = setTimeout(() => setShown(true), wait * 1000);
+      return () => clearTimeout(t);
+    }
+    // YouTube's player posts its current time once we say we're listening.
+    const listen = () => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: "asr-video" }), "*");
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow || typeof e.data !== "string") return;
+      try {
+        const d = JSON.parse(e.data) as { event?: string; info?: { currentTime?: number } };
+        if (d.event === "infoDelivery" && (d.info?.currentTime ?? 0) >= wait) setShown(true);
+      } catch {
+        /* not the player's message */
+      }
+    };
+    window.addEventListener("message", onMessage);
+    const el = frame.current;
+    el?.addEventListener("load", listen);
+    const again = setInterval(listen, 3000); // in case the first one was too early
+    return () => {
+      window.removeEventListener("message", onMessage);
+      el?.removeEventListener("load", listen);
+      clearInterval(again);
+    };
+  }, [editing, shown, embed, youtube, wait]);
+
+  let player: ReactNode;
+  if (!embed) {
+    player = editing ? (
+      <div className="flex aspect-video w-full items-center justify-center rounded-2xl border-2 border-dashed border-current/20 bg-current/5 text-sm opacity-60">
+        <PlayCircle className="mr-2 size-5" /> Add a YouTube (unlisted is fine), Vimeo or Loom link in section settings
+      </div>
+    ) : null;
+  } else if (embed.kind === "iframe") {
+    const src = youtube ? `${embed.src}&modestbranding=1&playsinline=1&enablejsapi=1` : embed.src;
+    player = (
+      <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-xl ring-1 ring-current/10">
+        <iframe
+          ref={frame}
+          src={src}
+          title="Video"
+          className={cn("absolute inset-0 size-full", editing && "pointer-events-none")}
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          allowFullScreen
+          loading="lazy"
+          referrerPolicy="strict-origin-when-cross-origin"
+        />
+      </div>
+    );
+  } else if (embed.kind === "video") {
+    player = <video src={embed.src} controls playsInline className="aspect-video w-full rounded-2xl bg-black shadow-xl" />;
+  } else {
+    player = (
+      <a href={safeHref(embed.href) ?? "#"} target="_blank" rel="noopener noreferrer" className="flex aspect-video w-full items-center justify-center rounded-2xl bg-black text-white">
+        <PlayCircle className="mr-2 size-6" /> Watch the video
+      </a>
+    );
+  }
+  return (
+    <>
+      {player}
+      {children(shown || editing)}
+    </>
+  );
+}
+
+/** Counts down to a date-time; shows the "time's up" text once it has passed. */
+export function Countdown({ endsAt, expiredText, editing }: { endsAt: string; expiredText: string; editing: boolean }) {
+  // Rendered on the server without seconds ticking; the browser takes over after hydration.
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const left = timeLeft(endsAt, now ?? Date.parse(endsAt) - 1);
+  if (!left) {
+    return editing ? <p className="text-sm opacity-60">Set the end date and time in section settings.</p> : null;
+  }
+  if (left.done && now !== null) return <p className="text-xl font-semibold">{expiredText}</p>;
+  const parts: [number, string][] = [
+    [left.days, "Days"],
+    [left.hours, "Hours"],
+    [left.minutes, "Minutes"],
+    [left.seconds, "Seconds"],
+  ];
+  return (
+    <div className="flex justify-center gap-3 sm:gap-4" role="timer" aria-live="off">
+      {parts.map(([n, label]) => (
+        <div key={label} className="w-[4.5rem] rounded-2xl bg-current/[0.05] px-2 py-3 ring-1 ring-current/10 sm:w-24 sm:py-4">
+          <p className="text-3xl font-extrabold tabular-nums sm:text-4xl" suppressHydrationWarning>
+            {now === null ? "--" : String(n).padStart(2, "0")}
+          </p>
+          <p className="mt-1 text-[11px] font-medium tracking-wide uppercase opacity-60">{label}</p>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { safeHref, safeImageUrl, type PageContent, type StoredSection } from "@asr/core/page-schema";
+import { POPUP_HREF, safeHref, safeImageUrl, type PageContent, type StoredSection } from "@asr/core/page-schema";
 import {
   Award, Calendar, Check, Clock, Heart, ImageIcon, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap,
   type LucideIcon,
@@ -10,6 +10,7 @@ import { BookingWidget, type BookingCalendarData } from "../booking/booking-widg
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
+import { Countdown, PopupProvider, usePopup, VideoBlock } from "./page-extras";
 
 const ICON: Record<string, LucideIcon> = {
   check: Check, star: Star, zap: Zap, shield: Shield, heart: Heart, clock: Clock, phone: Phone, "map-pin": MapPin,
@@ -28,12 +29,25 @@ function onColor(hex: string) {
 
 function Button({ label, href, path, labelKey, variant = "primary" }: { label: string | null; href: string | null; path: (string | number)[]; labelKey: string; variant?: "primary" | "ghost" }) {
   const editing = useEditing();
+  const popup = usePopup();
   if (!label && !editing) return null;
   const cls = cn(
     "inline-flex items-center justify-center rounded-full px-6 py-3 text-sm font-semibold transition-transform hover:-translate-y-0.5",
     variant === "primary" ? "bg-[var(--p)] text-[var(--on-p)] shadow-lg shadow-[var(--p)]/25" : "ring-1 ring-current/20 hover:ring-current/40",
   );
   const text = <T value={label} path={[...path, labelKey]} optional={variant === "ghost"} placeholder="Button text" />;
+  // "#popup" opens the page's popup form; without one it goes to the last section instead.
+  if (!editing && href?.trim() === POPUP_HREF) {
+    return popup.enabled ? (
+      <button type="button" className={cls} onClick={popup.open}>
+        {text}
+      </button>
+    ) : (
+      <a className={cls} href="#contact">
+        {text}
+      </a>
+    );
+  }
   const safe = safeHref(href);
   if (editing || !safe) return <span className={cls}>{text}</span>;
   return (
@@ -278,6 +292,40 @@ function SectionBody({ s }: { s: StoredSection }) {
           </div>
         </section>
       );
+    case "video":
+      return (
+        <section className="py-16 sm:py-20">
+          <div className={cn(wrap, "max-w-4xl")}>
+            <div className="mb-8 text-center">
+              <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "text-balance")} />
+              <T as="p" value={s.subheading} path={["subheading"]} optional className="mt-3 text-lg opacity-70" />
+            </div>
+            <VideoBlock url={s.videoUrl} editing={editing} delay={s.ctaDelaySeconds}>
+              {(visible) =>
+                s.ctaLabel !== null && visible ? (
+                  <div className="mt-8 flex justify-center animate-slide-up">
+                    <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+                  </div>
+                ) : null
+              }
+            </VideoBlock>
+          </div>
+        </section>
+      );
+    case "countdown":
+      return (
+        <section className="py-14">
+          <div className={cn(wrap, "max-w-3xl text-center")}>
+            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
+            <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} />
+            {s.ctaLabel !== null ? (
+              <div className="mt-8 flex justify-center">
+                <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+              </div>
+            ) : null}
+          </div>
+        </section>
+      );
     case "cta":
       return (
         <section className="py-20">
@@ -319,6 +367,7 @@ export function PageRenderer({
   } as CSSProperties;
   return (
     <FormsContext.Provider value={{ forms, calendars, color: p }}>
+    <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined}>
     <div
       style={style}
       className={cn(
@@ -345,6 +394,7 @@ export function PageRenderer({
         © {new Date().getFullYear()} {businessName}
       </footer>
     </div>
+    </PopupProvider>
     </FormsContext.Provider>
   );
 }

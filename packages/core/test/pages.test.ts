@@ -1,8 +1,14 @@
 import { platformAdmins, subAccountMembers, withAnon, withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  addPopupForm,
   blankSection,
+  getForm,
+  parsePageContent,
+  submitForm,
+  timeLeft,
   createAgency,
   createAiClient,
   createCustomValue,
@@ -156,6 +162,47 @@ describe("AI page building", () => {
 
     const other = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "No key yet" }));
     await expect(as(owner, (tx) => prepareAiRequest(tx, { agencyId, subAccountId: other }))).rejects.toThrow("Add your AI key");
+  });
+});
+
+describe("popup form, video and countdown", () => {
+  it("creates the opt-in popup for a page; the form tags, normalises the phone and keeps UTM", async () => {
+    const { id: pageId } = await as(builder, (tx) => createPage(tx, { agencyId, subAccountId, userId: builder }, { title: "Free class", slug: "free-class", content: emptyPage() }));
+    const formId = await as(builder, (tx) => addPopupForm(tx, { agencyId, subAccountId, userId: builder }, pageId));
+    const page = await as(builder, (tx) => getPage(tx, subAccountId, pageId));
+    expect(page!.content.popup).toEqual({ formId, heading: "Reserve your spot", subheading: "Enter your details below." });
+    const form = await as(builder, (tx) => getForm(tx, subAccountId, formId));
+    expect(form!.name).toBe("Free class popup");
+    expect(form!.fields.map((f) => [f.kind, f.required])).toEqual([
+      ["first_name", true], ["phone", true], ["email", true], ["consent", true],
+      ["hidden", false], ["hidden", false], ["hidden", false], ["hidden", false],
+    ]);
+    // The funnel sets tags and the thank-you redirect on the form; a visitor submits from the popup.
+    await t.admin.execute(sql`update forms set settings = settings || '{"tags":["fn-fw-registered"],"redirectUrl":"https://example.com/thanks"}'::jsonb where id = ${formId}::uuid`);
+    const missing = await withAnon(t.admin, (tx) => submitForm(tx, formId, { name: "Asha", phone: "98765 43210", email: "asha@example.com" }, {})).catch((e: Error) => e);
+    expect(missing).toBeInstanceOf(Error); // consent is required
+    const res = await withAnon(t.admin, (tx) =>
+      submitForm(tx, formId, { name: "Asha", phone: "98765 43210", email: "asha@example.com", consent: "yes", utm_source: "meta" }, { utm_source: "meta" }),
+    );
+    expect(res).toMatchObject({ redirectUrl: "https://example.com/thanks" });
+    const [contact] = (await t.admin.execute(sql`select phone, tags from contacts where email = 'asha@example.com'`)) as unknown as { phone: string; tags: string[] }[];
+    expect(contact).toMatchObject({ phone: "+919876543210", tags: expect.arrayContaining(["fn-fw-registered"]) });
+  });
+
+  it("parses older pages without a popup, and the new video and countdown sections", () => {
+    const old = { theme: { primaryColor: "#123456", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [{ ...blankSection("cta"), id: "a" }] };
+    expect(parsePageContent(old).popup).toBeUndefined();
+    const withNew = parsePageContent({ ...old, popup: null, sections: [{ ...blankSection("video"), id: "v" }, { ...blankSection("countdown"), id: "c" }] });
+    expect(withNew.sections.map((s) => s.type)).toEqual(["video", "countdown"]);
+    expect(blankSection("video")).toMatchObject({ ctaHref: "#popup", ctaDelaySeconds: 0, videoUrl: "" });
+  });
+
+  it("counts down to a date-time", () => {
+    const now = Date.parse("2026-03-14T10:00:00+05:30");
+    expect(timeLeft("2026-03-15T12:30:05+05:30", now)).toEqual({ days: 1, hours: 2, minutes: 30, seconds: 5, done: false });
+    expect(timeLeft("2026-03-14T09:00:00+05:30", now)).toMatchObject({ days: 0, seconds: 0, done: true });
+    expect(timeLeft("", now)).toBeNull();
+    expect(timeLeft("next tuesday", now)).toBeNull();
   });
 });
 
