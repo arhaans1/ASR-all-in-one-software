@@ -1,10 +1,19 @@
 import type { FunnelKind } from "../funnel-settings";
+import { longFormCall, vslCall } from "./call-booking";
+import { cam } from "./cam";
 import { freeWebinar } from "./free-webinar";
+import { leadMagnet } from "./lead-magnet";
+import { paidWebinar } from "./paid-webinar";
 import type { FunnelTemplate } from "./types";
 
 export type { ChecklistItem, FunnelTemplate, TemplateContext, TemplateIds, WhatsAppTemplateSpec } from "./types";
 
-/** Templates by funnel type. Types not listed yet show as "coming next" in the picker. */
+/** Templates by funnel type. `ready: false` ones are scaffolds: their unfinished parts are "to do" checklist items. */
 export const TEMPLATES: Partial<Record<FunnelKind, FunnelTemplate>> = {
   free_webinar: freeWebinar,
+  paid_webinar: paidWebinar,
+  long_form_call: longFormCall,
+  vsl_call: vslCall,
+  cam,
+  lead_magnet: leadMagnet,
 };

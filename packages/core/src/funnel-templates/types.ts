@@ -29,8 +29,12 @@ export type TemplateForm = {
   submitLabel: string;
   successMessage: string;
   tags: string[];
-  /** After submitting, go to this page step (e.g. the thank-you page). */
+  /** After submitting, go to this page step (e.g. the thank-you page)… */
   redirectStep?: string;
+  /** …or to the link in this setting, e.g. the checkout (kept in sync when settings change). */
+  redirectSetting?: "offerLink" | "upsellLink" | "resourceLink";
+  /** Disqualified answers go to this page step. The rules themselves are left for the user to set. */
+  disqualifyStep?: string;
 };
 
 export type TemplateStep = {

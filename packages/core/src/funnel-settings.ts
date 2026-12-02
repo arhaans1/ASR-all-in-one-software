@@ -51,6 +51,12 @@ export const funnelSettingsSchema = z.object({
   /** Display price, e.g. "₹699". */
   price: z.string().trim().max(40).default(""),
   calendarId: z.string().trim().max(64).default(""),
+  /** Paid webinar: the order bump and the one-time VIP upgrade on the thank-you page. */
+  orderBumpPrice: z.string().trim().max(40).default(""),
+  upsellPrice: z.string().trim().max(40).default(""),
+  upsellLink: link,
+  /** Lead magnet: the guide or video people get. */
+  resourceLink: link,
   whatsappChannel: z.enum(["qr", "api", "none"]).default("qr"),
 });
 export type FunnelSettings = z.infer<typeof funnelSettingsSchema>;
@@ -127,6 +133,10 @@ export function funnelMergeFields(name: string, settings: FunnelSettings, roomLi
     host_name: settings.hostName,
     offer_link: settings.offerLink,
     price: settings.price,
+    order_bump_price: settings.orderBumpPrice,
+    upsell_price: settings.upsellPrice,
+    upsell_link: settings.upsellLink,
+    resource_link: settings.resourceLink,
     calendar_link: valid ? addToCalendarLink(title, valid, settings.durationMinutes, settings.room === "in_app" ? "Your joining link is in your email and WhatsApp." : settings.joinLink) : "",
   };
 }

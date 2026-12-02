@@ -11,7 +11,7 @@ import { createFunnelAction } from "./actions";
 import { EventTimeField } from "./funnel-fields";
 
 /** "Create funnel": pick a type, name it, and set the basics. Everything is created as a draft. */
-export function CreateFunnel({ subAccountId, available, defaultStart }: { subAccountId: string; available: FunnelKind[]; defaultStart: string }) {
+export function CreateFunnel({ subAccountId, available, scaffolds = [], defaultStart }: { subAccountId: string; available: FunnelKind[]; scaffolds?: FunnelKind[]; defaultStart: string }) {
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<FunnelKind>("free_webinar");
   const [name, setName] = useState("");
@@ -62,7 +62,7 @@ export function CreateFunnel({ subAccountId, available, defaultStart }: { subAcc
                 >
                   <span className="flex items-center justify-between gap-2 text-sm font-semibold text-ink">
                     {FUNNEL_KINDS[k].label}
-                    {on ? <Check className="size-4 text-brand" /> : !ready ? <span className="text-[11px] font-medium text-muted">Coming next</span> : null}
+                    {on ? <Check className="size-4 text-brand" /> : !ready ? <span className="text-[11px] font-medium text-muted">Coming next</span> : scaffolds.includes(k) ? <span className="text-[11px] font-medium text-warning">Starter</span> : null}
                   </span>
                   <span className="mt-1 block text-xs text-muted">{FUNNEL_KINDS[k].description}</span>
                 </button>
@@ -100,6 +100,9 @@ export function CreateFunnel({ subAccountId, available, defaultStart }: { subAcc
               </div>
               <p className="text-xs text-muted">Email reminders go out too. You can change all of this later in the funnel&apos;s settings.</p>
             </>
+          ) : null}
+          {scaffolds.includes(type) ? (
+            <p className="rounded-lg bg-warning/10 p-3 text-xs text-ink">This is a starter template: the pages, form, automations and pipeline are set up, and the parts still to build are marked &ldquo;to do&rdquo; in its checklist.</p>
           ) : null}
           {error ? (
             <p className="text-sm text-danger" role="alert">

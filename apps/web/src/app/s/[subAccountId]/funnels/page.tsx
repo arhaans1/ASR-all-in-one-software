@@ -13,7 +13,8 @@ export default async function FunnelsPage({ params }: { params: Promise<{ subAcc
   const list = await asUser((tx) => listFunnels(tx, subAccountId));
   const admin = canManage(ctx.level);
   const available = Object.keys(FUNNEL_TEMPLATES) as FunnelKind[];
-  const create = admin ? <CreateFunnel subAccountId={subAccountId} available={available} defaultStart={nextEventStart()} /> : null;
+  const scaffolds = available.filter((k) => !FUNNEL_TEMPLATES[k]?.ready);
+  const create = admin ? <CreateFunnel subAccountId={subAccountId} available={available} scaffolds={scaffolds} defaultStart={nextEventStart()} /> : null;
   return (
     <>
       <PageHeader title="Funnels" description="Pick a funnel type and get its pages, form, automations and pipeline set up for you, as drafts with a checklist." actions={create} />
