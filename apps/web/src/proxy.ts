@@ -43,7 +43,7 @@ export async function proxy(request: NextRequest) {
   // Published pages, forms and booking pages are public; the MCP endpoint authenticates with its own access
   // keys or OAuth tokens, and the OAuth endpoints and discovery documents are public by design.
   const p = request.nextUrl.pathname;
-  if (/^\/(p|f|u|w|l|book|pay|learn|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
+  if (/^\/(p|f|u|w|l|book|pay|learn|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

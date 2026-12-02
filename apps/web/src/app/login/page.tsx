@@ -2,7 +2,8 @@ import { CheckCircle2, Mail } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { cn, Field } from "@/components/ui";
-import { signIn, signUp } from "./actions";
+import { signIn, signInWithGoogle, signUp } from "./actions";
+import { GoogleButton } from "@/components/google-button";
 import { appMetadata } from "@/lib/pwa";
 
 export const metadata = { ...appMetadata, title: "Sign in" };
@@ -70,9 +71,17 @@ export default async function LoginPage({
           ) : null}
           {error ? (
             <p role="alert" className="mt-6 rounded-lg bg-danger/10 px-3 py-2.5 text-sm text-danger">
-              That sign-in link is invalid or has expired. Please sign in again.
+              {error === "google" ? "Google sign-in didn't work. Please try again." : "That sign-in link is invalid or has expired. Please sign in again."}
             </p>
           ) : null}
+
+          <form action={signInWithGoogle} className="mt-6">
+            <input type="hidden" name="next" value={next} />
+            <GoogleButton />
+          </form>
+          <div className="mt-6 flex items-center gap-3 text-xs text-muted">
+            <span className="h-px flex-1 bg-line" /> or with email <span className="h-px flex-1 bg-line" />
+          </div>
 
           <div className="mt-6 grid grid-cols-2 rounded-lg bg-surface-muted p-1 text-sm font-medium">
             {(["signin", "signup"] as const).map((m) => (
@@ -106,6 +115,11 @@ export default async function LoginPage({
               <SubmitButton className="w-full">Sign in</SubmitButton>
             </ActionForm>
           )}
+          <p className="mt-10 text-center text-xs text-muted">
+            <Link href="/privacy" className="hover:text-ink hover:underline">Privacy policy</Link>
+            <span className="mx-2">·</span>
+            <Link href="/terms" className="hover:text-ink hover:underline">Terms of service</Link>
+          </p>
         </div>
       </section>
     </main>
