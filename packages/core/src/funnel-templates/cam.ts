@@ -5,7 +5,7 @@ import type { FunnelTemplate } from "./types";
 /**
  * CAM (scaffold): course sales page (₹699 by default) → opt-in popup → checkout → welcome page.
  * Buyers get onboarding emails; the assessment call unlocks after module 3 with a 3-day window to
- * book (until "module completed" exists as a trigger, the unlock waits a set number of days after
+ * book (it starts when the student completes module 3 of their course; previously the unlock waited a set number of days after
  * purchase and the checklist says so). Then assessment → booking → thank-you, with call follow-ups.
  */
 
@@ -21,7 +21,7 @@ const ASSESSMENT_FIELDS: FormField[] = [
 
 export const cam: FunnelTemplate = {
   type: "cam",
-  ready: false,
+  ready: true,
   defaults: () => ({ timezone: "Asia/Kolkata", whatsappChannel: "qr", price: "₹699" }),
   tags: Object.values(TAG),
   pipeline: {
@@ -123,11 +123,10 @@ export const cam: FunnelTemplate = {
       build: (ctx) => {
         const assessment = pageUrl(ctx, "assessment");
         return {
-          trigger: { type: "order_paid", productId: ctx.settings.offerProductId || null },
+          // Starts when the student finishes every lesson in module 3 (pick the course in the trigger).
+          trigger: { type: "module_completed", courseId: null, moduleNumber: 3 },
           exitOn: [{ type: "appointment_booked" }],
           steps: [
-            // Until "module completed" is a trigger: unlock a set time after purchase (see the checklist).
-            wait("w3-wait-unlock", 7, "days"),
             tag("w3-tag", TAG.unlocked),
             ...move(ctx, "w3-deal", "unlocked", false),
             email("w3-d0", "Your personal assessment call is unlocked", `${hi}\n\nYou've unlocked a personal assessment call. Book it in the next 3 days: ${assessment}`),
@@ -155,17 +154,17 @@ export const cam: FunnelTemplate = {
       key: "no_show",
       name: "W5 No-show: rebook",
       build: (ctx) => ({
-        trigger: { type: "tag_added", tag: TAG.noShow },
+        trigger: { type: "appointment_no_show", calendarId: ctx.settings.calendarId || null },
         exitOn: [{ type: "appointment_booked" }],
-        steps: [...move(ctx, "w5-deal", "no_show", false), wait("w5-wait-5m", 5, "minutes"), email("w5-5m", "We missed you", `${hi}\n\nPick a new time: ${pageUrl(ctx, "booking")}`), ...emailSeries("w5-r", [24, 72], (n) => `[Rebook ${n}]`, (n) => `${hi}\n\n[Rebook reminder ${n}.] ${pageUrl(ctx, "booking")}`)],
+        steps: [tag("w5-tag", TAG.noShow), ...move(ctx, "w5-deal", "no_show", false), wait("w5-wait-5m", 5, "minutes"), email("w5-5m", "We missed you", `${hi}\n\nPick a new time: ${pageUrl(ctx, "booking")}`), ...emailSeries("w5-r", [24, 72], (n) => `[Rebook ${n}]`, (n) => `${hi}\n\n[Rebook reminder ${n}.] ${pageUrl(ctx, "booking")}`)],
       }),
     },
     {
       key: "done",
       name: "W6 Call done: follow-up",
       build: (ctx) => ({
-        trigger: { type: "tag_added", tag: TAG.done },
-        steps: [...move(ctx, "w6-deal", "done", false), ...emailSeries("w6-f", [24, 72, 168], (n) => `[Follow-up ${n}] Next steps`, (n) => `${hi}\n\n[Follow-up ${n}: the next programme.]`)],
+        trigger: { type: "appointment_completed", calendarId: ctx.settings.calendarId || null },
+        steps: [tag("w6-tag", TAG.done), ...move(ctx, "w6-deal", "done", false), ...emailSeries("w6-f", [24, 72, 168], (n) => `[Follow-up ${n}] Next steps`, (n) => `${hi}\n\n[Follow-up ${n}: the next programme.]`)],
       }),
     },
   ],
@@ -176,8 +175,8 @@ export const cam: FunnelTemplate = {
     { key: "assessment", label: "Write the assessment questions", detail: "Forms → Personal assessment. The questions and answers are placeholders." },
     { key: "calendar", label: "Pick the booking calendar in settings", done: s.calendarId !== "" },
     { key: "group", label: "Add the WhatsApp group link", done: s.whatsappGroupLink !== "" },
-    { key: "unlock", label: "Unlock the assessment when module 3 is completed", detail: "For now W3 waits 7 days after purchase; change the wait to suit.", todo: true },
-    { key: "no_show_trigger", label: `Mark no-shows and finished calls with ${TAG.noShow} / ${TAG.done}`, todo: true },
+    { key: "unlock", label: "Pick your course in W3's trigger (module 3 completed)", detail: "W3 starts when a student finishes every lesson in module 3. Left on \"Any course\", module 3 of any course counts." },
+    { key: "no_show_trigger", label: "After each assessment call, mark it Completed or No-show", detail: "Calendars → Appointments. That starts W6 (call done) or W5 (no-show) and tags the contact." },
     { key: "copy", label: "Replace the placeholder copy", detail: "Pages: [square brackets]. Messages: [EDIT]." },
     { key: "publish", label: "Publish the funnel" },
   ],

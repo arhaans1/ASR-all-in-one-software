@@ -6,7 +6,10 @@ import { z } from "zod";
 export const TRIGGER_TYPES = {
   form_submitted: "Form submitted",
   appointment_booked: "Appointment booked",
+  appointment_no_show: "Appointment marked no-show",
+  appointment_completed: "Appointment completed (call done)",
   order_paid: "Payment received",
+  module_completed: "Course module completed",
   contact_created: "Contact created",
   tag_added: "Tag added",
   webinar_registered: "Registered for a webinar",
@@ -21,6 +24,10 @@ export type TriggerType = keyof typeof TRIGGER_TYPES;
 export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("form_submitted"), formId: z.string().nullable() }),
   z.object({ type: z.literal("appointment_booked"), calendarId: z.string().nullable() }),
+  z.object({ type: z.literal("appointment_no_show"), calendarId: z.string().nullable() }),
+  z.object({ type: z.literal("appointment_completed"), calendarId: z.string().nullable() }),
+  /** Every lesson in the module done. `moduleNumber` 1 = the course's first module; null = any module. */
+  z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable() }),
   z.object({ type: z.literal("contact_created") }),
   z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
