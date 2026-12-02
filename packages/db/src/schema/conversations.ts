@@ -67,6 +67,7 @@ export const conversations = pgTable(
     unique("conversations_id_sub_account_key").on(t.id, t.subAccountId),
     check("conversations_status_check", sql`${t.status} in ('open', 'closed')`),
     index("conversations_inbox_idx").on(t.subAccountId, t.lastMessageAt.desc()),
+    index("conversations_assignee_idx").on(t.subAccountId, t.assignedUserId, t.lastMessageAt.desc()),
   ],
 );
 

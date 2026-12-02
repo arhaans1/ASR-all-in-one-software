@@ -1,5 +1,5 @@
 import { contacts, conversations, messages, messagingChannels, profiles, whatsappTemplates, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
@@ -123,11 +123,19 @@ export async function disconnectChannel(tx: UserTx, subAccountId: string, kind: 
 
 // ── Inbox ───────────────────────────────────────────────────────────────────────────────
 
+const assigneeName = sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = ${conversations.assignedUserId})`;
 const contactName = sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), ''), ${contacts.email}, ${contacts.phone}, 'Unknown')`;
 
-export async function listConversations(tx: UserTx, subAccountId: string, opts: { q?: string; status?: "open" | "closed" | "unread" } = {}) {
+export type ConversationFilter = "open" | "closed" | "unread" | "mine" | "unassigned";
+
+/** Inbox list. "mine" and "unassigned" are open threads assigned to the given user / to nobody. */
+export async function listConversations(tx: UserTx, subAccountId: string, opts: { q?: string; status?: ConversationFilter; userId?: string } = {}) {
   const where = [eq(conversations.subAccountId, subAccountId)];
   if (opts.status === "unread") where.push(sql`${conversations.unreadCount} > 0`);
+  else if (opts.status === "mine") {
+    if (!opts.userId) throw new UserFacingError("Sign in to see your conversations.");
+    where.push(eq(conversations.status, "open"), eq(conversations.assignedUserId, opts.userId));
+  } else if (opts.status === "unassigned") where.push(eq(conversations.status, "open"), isNull(conversations.assignedUserId));
   else if (opts.status) where.push(eq(conversations.status, opts.status));
   if (opts.q?.trim()) {
     const like = `%${opts.q.trim().replace(/[%_\\]/g, "\\$&")}%`;
@@ -142,6 +150,8 @@ export async function listConversations(tx: UserTx, subAccountId: string, opts: 
       unreadCount: conversations.unreadCount,
       lastMessageAt: conversations.lastMessageAt,
       lastMessagePreview: conversations.lastMessagePreview,
+      assignedUserId: conversations.assignedUserId,
+      assignedName: assigneeName,
     })
     .from(conversations)
     .innerJoin(contacts, eq(contacts.id, conversations.contactId))
@@ -158,6 +168,8 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       status: conversations.status,
       unreadCount: conversations.unreadCount,
       lastInboundWhatsappAt: conversations.lastInboundWhatsappAt,
+      assignedUserId: conversations.assignedUserId,
+      assignedName: assigneeName,
       name: contactName,
       email: contacts.email,
       phone: contacts.phone,
@@ -194,6 +206,22 @@ export async function openConversation(tx: UserTx, scope: Omit<Scope, "userId">,
     .onConflictDoUpdate({ target: conversations.contactId, set: { updatedAt: sql`${conversations.updatedAt}` } })
     .returning({ id: conversations.id });
   return row!.id;
+}
+
+/** Assigns a thread to a team member who works in this account (null = unassigned). */
+export async function assignConversation(tx: UserTx, subAccountId: string, conversationId: string, userId: string | null) {
+  let rows: { id: string }[];
+  try {
+    rows = await tx
+      .update(conversations)
+      .set({ assignedUserId: userId })
+      .where(and(eq(conversations.subAccountId, subAccountId), eq(conversations.id, conversationId)))
+      .returning({ id: conversations.id });
+  } catch (error) {
+    if ((error as { cause?: { code?: string } }).cause?.code === "23514") throw new UserFacingError("That person doesn't work in this account.");
+    throw error;
+  }
+  if (!rows.length) throw new UserFacingError("Conversation not found.");
 }
 
 export async function markConversationRead(tx: UserTx, subAccountId: string, conversationId: string) {

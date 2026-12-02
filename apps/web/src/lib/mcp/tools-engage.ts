@@ -2,6 +2,7 @@ import "server-only";
 import {
   APPOINTMENT_STATUSES,
   bookAppointment,
+  assignConversation,
   deliverMessage,
   getCalendar,
   getConversation,
@@ -73,11 +74,11 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   // ── Conversations ──
   tool(
     "list_conversations",
-    "Inbox threads (email, WhatsApp, notes), newest first. Filter by open, closed or unread, or search.",
-    { ...subArg, status: z.enum(["open", "closed", "unread"]).optional(), query: z.string().max(200).optional() },
+    "Inbox threads (email, WhatsApp, notes), newest first, with who each is assigned to. Filter by open, closed, unread, mine (open and assigned to the signed-in user) or unassigned, or search.",
+    { ...subArg, status: z.enum(["open", "closed", "unread", "mine", "unassigned"]).optional(), query: z.string().max(200).optional() },
     async ({ sub_account_id, status, query }) => {
       const a = await ctx.account(sub_account_id);
-      return ctx.as((tx) => listConversations(tx, a.scope.subAccountId, { status, q: query }));
+      return ctx.as((tx) => listConversations(tx, a.scope.subAccountId, { status, q: query, userId: a.scope.userId }));
     },
     { readOnly: true },
   );
@@ -115,6 +116,17 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as((tx) => setConversationStatus(tx, a.scope.subAccountId, conversation_id, status));
     return { ok: true };
   });
+
+  tool(
+    "assign_conversation",
+    "Assign a thread to a team member of the account (ids from list_team, or agency staff), or unassign it with user_id null.",
+    { ...subArg, conversation_id: z.uuid(), user_id: z.uuid().nullable() },
+    async ({ sub_account_id, conversation_id, user_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => assignConversation(tx, a.scope.subAccountId, conversation_id, user_id));
+      return { ok: true };
+    },
+  );
 
   tool("list_broadcasts", "Email and WhatsApp broadcasts with their delivery counts.", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);

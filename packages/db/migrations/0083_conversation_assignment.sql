@@ -1,0 +1,1 @@
+CREATE INDEX "conversations_assignee_idx" ON "conversations" USING btree ("sub_account_id","assigned_user_id","last_message_at" DESC NULLS LAST);
