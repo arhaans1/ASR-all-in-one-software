@@ -1,7 +1,7 @@
 "use client";
 
-import { describeStep, EXIT_GOALS, isWebinarTrigger, newStep, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, type ExitGoal, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
-import { ArrowDown, ArrowUp, Check, Loader2, Plus, Trash2, Zap } from "lucide-react";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, describeStep, EXIT_GOALS, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
+import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -20,6 +20,21 @@ type Progress = {
   recent: { id: string; kind: string; detail: string | null; createdAt: string; contactId: string; contactName: string; enrollmentId: string }[];
 };
 const newId = () => Math.random().toString(16).slice(2, 10);
+
+/** Which list a step lives in: the top level, or one branch of an If / else. */
+type ListKey = { parent: null } | { parent: string; branch: "yes" | "no" };
+function editList(steps: WorkflowStep[], key: ListKey, f: (list: WorkflowStep[]) => WorkflowStep[]): WorkflowStep[] {
+  if (key.parent === null) return f(steps);
+  const { parent, branch } = key;
+  return steps.map((s) => (s.type === "if_else" && s.id === parent ? { ...s, [branch]: f(s[branch]) as SimpleStep[] } : s));
+}
+function updateDeep(steps: WorkflowStep[], id: string, patch: Partial<WorkflowStep>): WorkflowStep[] {
+  return steps.map((s) => {
+    if (s.id === id) return { ...s, ...patch } as WorkflowStep;
+    if (s.type === "if_else") return { ...s, yes: updateDeep(s.yes, id, patch) as SimpleStep[], no: updateDeep(s.no, id, patch) as SimpleStep[] };
+    return s;
+  });
+}
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const KIND_TONE: Record<string, "success" | "warning" | "danger" | "neutral" | "brand"> = { goal: "success", stopped: "neutral", completed: "success", failed: "danger", send_failed: "warning", skipped: "warning", waiting: "brand", cancelled: "neutral" };
 
@@ -35,16 +50,84 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   const [pending, start] = useTransition();
   const touch = () => setDirty(true);
   const update = (id: string, patch: Partial<WorkflowStep>) => {
-    setSteps((s) => s.map((x) => (x.id === id ? ({ ...x, ...patch } as WorkflowStep) : x)));
+    setSteps((s) => updateDeep(s, id, patch));
     touch();
   };
-  const move = (i: number, d: -1 | 1) => {
-    const next = [...steps];
-    const [x] = next.splice(i, 1);
-    next.splice(i + d, 0, x!);
-    setSteps(next);
+  const move = (key: ListKey, i: number, d: -1 | 1) => {
+    setSteps((all) =>
+      editList(all, key, (list) => {
+        const next = [...list];
+        const [x] = next.splice(i, 1);
+        next.splice(i + d, 0, x!);
+        return next;
+      }),
+    );
     touch();
   };
+  const remove = (key: ListKey, id: string) => {
+    setSteps((all) => editList(all, key, (list) => list.filter((x) => x.id !== id)));
+    touch();
+  };
+  const add = (key: ListKey, type: StepType) => {
+    let st = key.parent === null ? newStep(type, newId()) : newSimpleStep(type as Exclude<StepType, "if_else">, newId());
+    if (st.type === "send_whatsapp" && options.whatsapp.includes("api") && !options.whatsapp.includes("qr")) st = { ...st, channel: "api" };
+    setSteps((all) => editList(all, key, (list) => [...list, st]));
+    setOpen(st.id);
+    touch();
+  };
+  // Who is waiting after each Wait step (positions in the saved workflow's program).
+  const positions = programPositions(workflow.steps);
+  const waitingAfter = (id: string) => {
+    const pos = positions.get(id);
+    return pos === undefined ? 0 : (progress.perStep[pos + 1] ?? 0);
+  };
+
+  const renderList = (key: ListKey, list: WorkflowStep[], prefix: string): React.ReactNode => (
+    <>
+      {list.map((s, i) => (
+        <Card key={s.id} className={cn(open === s.id && "ring-2 ring-brand/40", s.type === "if_else" && "border-brand/30")}>
+          <div className="flex items-center gap-2 px-5 py-3">
+            <span className="flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-brand/10 px-1.5 text-xs font-semibold text-brand">{s.type === "if_else" ? <GitBranch className="size-3.5" /> : `${prefix}${i + 1}`}</span>
+            <button type="button" onClick={() => setOpen(open === s.id ? null : s.id)} className="min-w-0 flex-1 text-left">
+              <p className="truncate text-sm font-medium text-ink">{describeStep(s)}</p>
+              <p className="text-xs text-muted">{STEP_TYPES[s.type]}{s.type === "wait" && waitingAfter(s.id) ? ` · ${waitingAfter(s.id)} waiting here` : ""}</p>
+            </button>
+            {canEdit ? (
+              <>
+                <IconBtn label="Move up" disabled={i === 0} onClick={() => move(key, i, -1)}><ArrowUp /></IconBtn>
+                <IconBtn label="Move down" disabled={i === list.length - 1} onClick={() => move(key, i, 1)}><ArrowDown /></IconBtn>
+                <IconBtn label="Remove step" onClick={() => remove(key, s.id)}><Trash2 /></IconBtn>
+              </>
+            ) : null}
+          </div>
+          {open === s.id ? <StepEditor step={s} options={options} disabled={!canEdit} onChange={(p) => update(s.id, p)} /> : null}
+          {s.type === "if_else" ? (
+            <div className="grid gap-3 border-t border-line p-3 md:grid-cols-2">
+              {(["yes", "no"] as const).map((branch) => (
+                <div key={branch} className="space-y-2 rounded-xl bg-surface-muted/60 p-2">
+                  <p className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{branch === "yes" ? "Yes" : "No"}</p>
+                  {renderList({ parent: s.id, branch }, s[branch], `${branch === "yes" ? "Y" : "N"}`)}
+                  {s[branch].length === 0 ? <p className="px-1 text-xs text-muted">{branch === "yes" ? "Nothing: carry on below." : "Nothing: carry on below."}</p> : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </Card>
+      ))}
+      {canEdit ? (
+        <DropdownMenu trigger={<Button variant="secondary" size={key.parent === null ? "md" : "sm"} className="w-full"><Plus /> Add step{key.parent === null ? "" : key.branch === "yes" ? " (yes)" : " (no)"}</Button>}>
+          {(Object.keys(STEP_TYPES) as StepType[])
+            .filter((k) => k !== "send_whatsapp_template") // now part of "Send WhatsApp message" (WhatsApp API → template)
+            .filter((k) => key.parent === null || k !== "if_else") // one level of branching
+            .map((k) => (
+              <DropdownItem key={k} onSelect={() => add(key, k)}>
+                {STEP_TYPES[k]}
+              </DropdownItem>
+            ))}
+        </DropdownMenu>
+      ) : null}
+    </>
+  );
   const save = () =>
     start(async () => {
       const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
@@ -118,45 +201,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             </CardBody>
           </Card>
 
-          {steps.map((s, i) => (
-            <Card key={s.id} className={cn(open === s.id && "ring-2 ring-brand/40")}>
-              <div className="flex items-center gap-2 px-5 py-3">
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-brand/10 text-xs font-semibold text-brand">{i + 1}</span>
-                <button type="button" onClick={() => setOpen(open === s.id ? null : s.id)} className="min-w-0 flex-1 text-left">
-                  <p className="truncate text-sm font-medium text-ink">{describeStep(s)}</p>
-                  <p className="text-xs text-muted">{STEP_TYPES[s.type]}{progress.perStep[i + 1] && s.type === "wait" ? ` · ${progress.perStep[i + 1]} waiting here` : ""}</p>
-                </button>
-                {canEdit ? (
-                  <>
-                    <IconBtn label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></IconBtn>
-                    <IconBtn label="Move down" disabled={i === steps.length - 1} onClick={() => move(i, 1)}><ArrowDown /></IconBtn>
-                    <IconBtn label="Remove step" onClick={() => { setSteps(steps.filter((x) => x.id !== s.id)); touch(); }}><Trash2 /></IconBtn>
-                  </>
-                ) : null}
-              </div>
-              {open === s.id ? <StepEditor step={s} options={options} disabled={!canEdit} onChange={(p) => update(s.id, p)} /> : null}
-            </Card>
-          ))}
-          {canEdit ? (
-            <DropdownMenu trigger={<Button variant="secondary" className="w-full"><Plus /> Add step</Button>}>
-              {(Object.keys(STEP_TYPES) as StepType[])
-                .filter((k) => k !== "send_whatsapp_template") // now part of "Send WhatsApp message" (WhatsApp API → template)
-                .map((k) => (
-                  <DropdownItem
-                    key={k}
-                    onSelect={() => {
-                      let st = newStep(k, newId());
-                      if (st.type === "send_whatsapp" && options.whatsapp.includes("api") && !options.whatsapp.includes("qr")) st = { ...st, channel: "api" };
-                      setSteps([...steps, st]);
-                      setOpen(st.id);
-                      touch();
-                    }}
-                  >
-                    {STEP_TYPES[k]}
-                  </DropdownItem>
-                ))}
-            </DropdownMenu>
-          ) : null}
+          {renderList({ parent: null }, steps, "")}
           <Card>
             <CardHeader title="Stop early when…" description="End a contact's run as soon as they take action, so they don't get the rest of the sequence." />
             <CardBody className="space-y-2 text-sm">
@@ -356,6 +401,38 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
             </Select>
           </div>
           <p className="text-xs text-muted">The contact can then sign in to the student portal with their email.</p>
+        </div>
+      );
+    case "webhook":
+      return (
+        <div className={box}>
+          <div><Label htmlFor={f("url")}>Send to (https address)</Label><Input id={f("url")} value={s.url} disabled={disabled} placeholder="https://hooks.zapier.com/hooks/catch/…" onChange={(e) => onChange({ url: e.target.value.trim() })} /></div>
+          <div className="max-w-sm"><Label htmlFor={f("secret")} hint="optional">Signing secret</Label><Input id={f("secret")} value={s.secret} disabled={disabled} autoComplete="off" onChange={(e) => onChange({ secret: e.target.value })} /></div>
+          <p className="text-xs text-muted">
+            POSTs JSON with the contact (name, email, phone, company, tags, custom fields) to Zapier, Make, n8n or your own server. With a secret, each request carries
+            <code className="mx-1 rounded bg-surface px-1">X-ASR-Signature: sha256=HMAC(secret, timestamp.body)</code> and <code className="rounded bg-surface px-1">X-ASR-Timestamp</code>. If it fails, the workflow carries on and the activity log says why.
+          </p>
+        </div>
+      );
+    case "if_else":
+      return (
+        <div className={cn(box, "flex flex-wrap items-end gap-3")}>
+          <div>
+            <Label htmlFor={f("cond")}>If</Label>
+            <Select id={f("cond")} value={s.condition} disabled={disabled} onChange={(e) => onChange({ condition: e.target.value as BranchCondition })}>
+              {Object.entries(BRANCH_CONDITIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </Select>
+          </div>
+          {s.condition === "has_tag" || s.condition === "missing_tag" ? <div><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} /></div> : null}
+          {s.condition === "field_equals" || s.condition === "field_not_empty" ? (
+            <div>
+              <Label htmlFor={f("field")} hint="or a custom field key">Field</Label>
+              <Input id={f("field")} list={f("fields")} value={s.field} disabled={disabled} placeholder="e.g. source" onChange={(e) => onChange({ field: e.target.value.trim() })} />
+              <datalist id={f("fields")}>{Object.entries(BRANCH_FIELDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</datalist>
+            </div>
+          ) : null}
+          {s.condition === "field_equals" ? <div><Label htmlFor={f("val")}>Equals</Label><Input id={f("val")} value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
+          <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. Booked, paid and replied count since they entered. Comparisons ignore capitals.</p>
         </div>
       );
     case "create_opportunity": {

@@ -65,11 +65,29 @@ export const STEP_TYPES = {
   grant_course: "Give course access",
   grant_community: "Give community access",
   stop_if: "Stop if…",
+  if_else: "If / else",
+  webhook: "Send webhook",
 } as const;
 export type StepType = keyof typeof STEP_TYPES;
 
+/** What an If / else step can check (tags and goals since the contact entered, contact fields). */
+export const BRANCH_CONDITIONS = {
+  has_tag: "they have the tag",
+  missing_tag: "they don't have the tag",
+  booked: "they've booked an appointment",
+  paid: "they've paid",
+  replied: "they've replied",
+  has_email: "they have an email address",
+  has_phone: "they have a phone number",
+  field_equals: "a field equals",
+  field_not_empty: "a field is filled in",
+} as const;
+export type BranchCondition = keyof typeof BRANCH_CONDITIONS;
+/** Standard contact fields an If / else can compare (custom fields use their key). */
+export const BRANCH_FIELDS = { first_name: "First name", last_name: "Last name", email: "Email", phone: "Phone", company_name: "Company", source: "Source" } as const;
+
 const id = z.string().min(1).max(40);
-export const stepSchema = z.discriminatedUnion("type", [
+const simpleSteps = [
   z.object({ id, type: z.literal("wait"), amount: z.coerce.number().int().min(1).max(365), unit: z.enum(["minutes", "hours", "days"]) }),
   z.object({ id, type: z.literal("send_email"), subject: z.string().trim().min(1, "Add a subject").max(200), body: z.string().trim().min(1, "Write the email").max(10_000) }),
   /**
@@ -116,10 +134,85 @@ export const stepSchema = z.discriminatedUnion("type", [
   z.object({ id, type: z.literal("grant_course"), courseId: z.string().min(1, "Choose a course") }),
   z.object({ id, type: z.literal("grant_community"), communityId: z.string().min(1, "Choose a community") }),
   z.object({ id, type: z.literal("stop_if"), condition: z.enum(["booked", "paid", "replied", "has_tag", "missing_tag"]), tag: z.string().trim().max(50) }),
-]);
+  /** POSTs the contact (JSON) to another system, e.g. Zapier, Make or your own server. HTTPS only. */
+  z.object({
+    id,
+    type: z.literal("webhook"),
+    url: z
+      .string()
+      .trim()
+      .max(2000)
+      .refine((v) => v === "" || /^https:\/\/[^\s/?#]+\.[^\s/?#]+/i.test(v), "Use a full https:// address"),
+    /** Optional: signs the body (X-ASR-Signature: sha256=HMAC) so the receiver can check it came from us. */
+    secret: z.string().max(200).default(""),
+  }),
+] as const;
+
+/** Steps that can go inside an If / else branch (everything except another If / else). */
+export const simpleStepSchema = z.discriminatedUnion("type", simpleSteps);
+export type SimpleStep = z.infer<typeof simpleStepSchema>;
+
+const ifElseStep = z.object({
+  id,
+  type: z.literal("if_else"),
+  condition: z.enum(Object.keys(BRANCH_CONDITIONS) as [BranchCondition, ...BranchCondition[]]),
+  tag: z.string().trim().max(50).default(""),
+  field: z.string().trim().max(60).default(""),
+  value: z.string().trim().max(200).default(""),
+  yes: z.array(simpleStepSchema).max(25).default([]),
+  no: z.array(simpleStepSchema).max(25).default([]),
+});
+
+export const stepSchema = z.discriminatedUnion("type", [...simpleSteps, ifElseStep]);
 export type WorkflowStep = z.infer<typeof stepSchema>;
+export type IfElseStep = z.infer<typeof ifElseStep>;
+
+/** Every step, including those inside If / else branches (for validation and lookups). */
+export function allSteps(steps: WorkflowStep[]): WorkflowStep[] {
+  return steps.flatMap((s) => (s.type === "if_else" ? [s, ...s.yes, ...s.no] : [s]));
+}
+
+/**
+ * The flat program the runner walks (an enrollment's current_step is a position in it):
+ * an If / else becomes a test that falls through to its "yes" steps or jumps to its "no" steps,
+ * and the end of "yes" jumps past "no".
+ */
+export type ProgramOp = { op: "run"; step: SimpleStep } | { op: "if"; step: IfElseStep; elseAt: number } | { op: "goto"; to: number };
+export function compileWorkflow(steps: WorkflowStep[]): ProgramOp[] {
+  const out: ProgramOp[] = [];
+  for (const s of steps) {
+    if (s.type !== "if_else") {
+      out.push({ op: "run", step: s });
+      continue;
+    }
+    const test: ProgramOp & { op: "if" } = { op: "if", step: s, elseAt: -1 };
+    out.push(test);
+    for (const y of s.yes) out.push({ op: "run", step: y });
+    const skip: ProgramOp & { op: "goto" } = { op: "goto", to: -1 };
+    out.push(skip);
+    test.elseAt = out.length;
+    for (const n of s.no) out.push({ op: "run", step: n });
+    skip.to = out.length;
+  }
+  return out;
+}
+
+/** Program position of each step (by id), so the builder can show who is waiting where. */
+export function programPositions(steps: WorkflowStep[]): Map<string, number> {
+  const map = new Map<string, number>();
+  compileWorkflow(steps).forEach((op, i) => {
+    if (op.op !== "goto") map.set(op.step.id, i);
+  });
+  return map;
+}
 
 export function newStep(type: StepType, stepId: string): WorkflowStep {
+  if (type === "if_else") return { id: stepId, type, condition: "has_tag", tag: "", field: "", value: "", yes: [], no: [] };
+  if (type === "webhook") return { id: stepId, type, url: "", secret: "" };
+  return newSimpleStep(type, stepId);
+}
+
+export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string): SimpleStep {
   switch (type) {
     case "wait":
       return { id: stepId, type, amount: 1, unit: "days" };
@@ -140,6 +233,8 @@ export function newStep(type: StepType, stepId: string): WorkflowStep {
       return { id: stepId, type, communityId: "" };
     case "stop_if":
       return { id: stepId, type, condition: "booked", tag: "" };
+    case "webhook":
+      return { id: stepId, type, url: "", secret: "" };
   }
 }
 
@@ -170,5 +265,18 @@ export function describeStep(s: WorkflowStep): string {
       return "Give community access";
     case "stop_if":
       return `Stop if ${STOP_CONDITIONS[s.condition]}${s.condition.endsWith("tag") ? ` “${s.tag}”` : ""}`;
+    case "webhook":
+      return s.url ? `Webhook: ${s.url.replace(/^https:\/\//, "").slice(0, 60)}` : "Webhook (add the address)";
+    case "if_else": {
+      const what =
+        s.condition === "has_tag" || s.condition === "missing_tag"
+          ? `${BRANCH_CONDITIONS[s.condition]} “${s.tag}”`
+          : s.condition === "field_equals"
+            ? `${s.field || "a field"} is “${s.value}”`
+            : s.condition === "field_not_empty"
+              ? `${s.field || "a field"} is filled in`
+              : BRANCH_CONDITIONS[s.condition];
+      return `If ${what}`;
+    }
   }
 }

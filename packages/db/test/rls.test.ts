@@ -579,6 +579,13 @@ describe("calendars", () => {
     }
   });
 
+  it("automation branch checks run only on the server", async () => {
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const q = sql`select app.workflow_check(gen_random_uuid(), 'has_email', '', '', '')`;
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+  });
+
   it("booking messages and the visitor's cancel / reschedule run only on the server (after the app checks the signed link)", async () => {
     const { appointments } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

@@ -6,7 +6,8 @@ import { deliverMessage, type QueuedMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { planOf } from "./plans";
-import { describeStep, exitGoalSchema, stepSchema, triggerSchema, waitMs, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
+import { allSteps, compileWorkflow, describeStep, exitGoalSchema, stepSchema, triggerSchema, waitMs, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
+import { sendWebhook, type Lookup } from "./webhook-out";
 import type { TransportFactory } from "./messaging-providers";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
@@ -15,11 +16,16 @@ export const workflowInput = z
   .object({ name: z.string().trim().min(1, "Name the workflow").max(120), trigger: triggerSchema, steps: z.array(stepSchema).max(50), exitOn: z.array(exitGoalSchema).max(10).default([]) })
   .superRefine((v, ctx) => {
     const ids = new Set<string>();
-    v.steps.forEach((s, i) => {
-      if (ids.has(s.id)) ctx.addIssue({ code: "custom", message: "Two steps have the same id", path: ["steps", i] });
-      if (s.type === "stop_if" && s.condition.endsWith("tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Stop if” step", path: ["steps", i] });
+    allSteps(v.steps).forEach((s) => {
+      if (ids.has(s.id)) ctx.addIssue({ code: "custom", message: "Two steps have the same id", path: ["steps"] });
+      if (s.type === "stop_if" && s.condition.endsWith("tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Stop if” step", path: ["steps"] });
+      if (s.type === "if_else") {
+        if ((s.condition === "has_tag" || s.condition === "missing_tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “If / else” step", path: ["steps"] });
+        if ((s.condition === "field_equals" || s.condition === "field_not_empty") && !s.field) ctx.addIssue({ code: "custom", message: "Choose the field for the “If / else” step", path: ["steps"] });
+      }
       ids.add(s.id);
     });
+    if (allSteps(v.steps).length > 120) ctx.addIssue({ code: "custom", message: "That's too many steps for one workflow", path: ["steps"] });
   });
 
 export async function listWorkflows(tx: UserTx, subAccountId: string) {
@@ -76,7 +82,9 @@ export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workfl
     const wf = await getWorkflow(tx, subAccountId, workflowId);
     if (!wf) throw new UserFacingError("Workflow not found.");
     if (wf.steps.length === 0) throw new UserFacingError("Add at least one step before turning it on.");
-    const bad = wf.steps.find((s) => !stepSchema.safeParse(s).success || (s.type === "send_whatsapp_template" && !s.template) || ((s.type === "add_tag" || s.type === "remove_tag") && !s.tag));
+    const bad = allSteps(wf.steps).find(
+      (s) => !stepSchema.safeParse(s).success || (s.type === "send_whatsapp_template" && !s.template) || ((s.type === "add_tag" || s.type === "remove_tag") && !s.tag) || (s.type === "webhook" && !s.url),
+    );
     if (bad) throw new UserFacingError(`Finish the step “${describeStep(bad)}” first.`);
   }
   await tx.update(workflows).set({ status }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
@@ -142,7 +150,7 @@ type Claimed = {
   custom_values: Record<string, string>;
 };
 
-export type RunDeps = { fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date };
+export type RunDeps = { fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup };
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
 function mergeContext(e: Claimed): MergeContext {
@@ -159,18 +167,37 @@ const MAX_STEPS_PER_RUN = 25;
 
 /** Runs one claimed enrollment until it waits, finishes or fails. */
 async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"waiting" | "completed" | "failed"> {
-  const steps = z.array(stepSchema).catch([]).parse(e.steps);
+  const program = compileWorkflow(z.array(stepSchema).catch([]).parse(e.steps));
   const ctx = mergeContext(e);
   const render = (t: string) => renderTemplate(t, ctx);
   const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
     run((tx) => tx.execute(sql`select app.advance_enrollment(${e.id}, ${step}, ${status}, ${nextRun?.toISOString() ?? null}::timestamptz, ${error}, ${kind}, ${detail})`));
   let i = e.current_step;
   for (let n = 0; n < MAX_STEPS_PER_RUN; n++) {
-    const step = steps[i];
-    if (!step) {
+    const op = program[i];
+    if (!op) {
       await advance(i, "completed", null, null, "completed", "Finished the workflow");
       return "completed";
     }
+    if (op.op === "goto") {
+      i = op.to; // end of a "yes" branch: skip the "no" steps
+      continue;
+    }
+    if (op.op === "if") {
+      const b = op.step;
+      try {
+        const [row] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.workflow_check(${e.id}, ${b.condition}, ${render(b.tag).trim()}, ${b.field}, ${render(b.value).trim()}) as ok`));
+        const yes = row?.ok === true;
+        i = yes ? i + 1 : op.elseAt;
+        await advance(i, "active", null, null, "step", `${describeStep(b)}: ${yes ? "yes" : "no"}`);
+      } catch (error) {
+        console.error("workflow branch failed", error);
+        await advance(i, "failed", null, "Couldn't check the condition", "failed", `${describeStep(b)}: couldn't check`);
+        return "failed";
+      }
+      continue;
+    }
+    const step = op.step;
     try {
       let kind = "step";
       let detail = describeStep(step);
@@ -200,6 +227,32 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
           }
           kind = "step";
           detail = `${describeStep(step)}: no, continuing`;
+          break;
+        }
+        case "webhook": {
+          const c = e.contact;
+          const payload = {
+            event: "workflow.webhook",
+            workflow_id: e.workflow_id,
+            step_id: step.id,
+            sent_at: (deps.now?.() ?? new Date()).toISOString(),
+            location: { id: e.sub_account_id, name: e.location_name },
+            contact: {
+              id: e.contact_id,
+              first_name: c.first_name,
+              last_name: c.last_name,
+              email: c.email,
+              phone: c.phone,
+              company_name: c.company_name,
+              tags: c.tags ?? [],
+              custom_fields: c.custom_fields ?? {},
+            },
+          };
+          const res = await sendWebhook(step.url, payload, step.secret, { fetch: deps.fetch, lookup: deps.lookup, now: deps.now });
+          if (!res.ok) {
+            kind = "send_failed";
+            detail = `${describeStep(step)}: ${res.error}`;
+          } else detail = `${describeStep(step)}: delivered (${res.status})`;
           break;
         }
         case "grant_community": {

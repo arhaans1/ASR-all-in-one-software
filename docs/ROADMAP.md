@@ -101,7 +101,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 1. ~~MCP tools for projects~~ (done)
 2. ~~Importer~~: dropped (the app starts fresh)
 3. Calendars: ~~reminders, reschedule/cancel links, round-robin, own Google connection with Meet links, Zoom links~~ (done); two-way moves
-4. Automations: if/else branches, outbound webhook action, trigger links, date-based triggers
+4. Automations: ~~if/else branches, outbound webhook action~~ (done); trigger links, date-based triggers
 5. Conversations: inbound email (client's mailbox), assignment, attachments. SMS: on hold (email + WhatsApp only for now)
 6. Rich HTML email builder for broadcasts and automations
 7. Forms: file upload, multi-step, team notifications, CAPTCHA
