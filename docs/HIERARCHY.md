@@ -292,7 +292,8 @@ Agency → **Snapshots** captures, from one client account:
 Picking an item brings what it depends on: a funnel brings its pages, forms, automations, pipelines,
 fields and values.
 
-The snapshot is a frozen copy (`snapshots.contents`, max 5 MB). Loading it into a new account
+The snapshot is a frozen copy (`snapshots.contents`, max 5 MB). Deleting one is a soft delete
+(`deleted_at`): it disappears from lists, plans stop loading it, and its name is free again. Loading it into a new account
 (`app.apply_snapshot_internal`):
 - gives every copied row a fresh id, and references between copied items follow (the id is swapped
   everywhere in the copy, including inside page and workflow JSON);
