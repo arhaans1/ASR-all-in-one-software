@@ -1,4 +1,4 @@
-import { getCamInputs, listFunnels, listJobs, listStudioItems } from "@asr/core";
+import { getCamInputs, getRouting, listFunnels, listJobs, listStudioItems } from "@asr/core";
 import { PenTool } from "lucide-react";
 import Link from "next/link";
 import { Badge, Card, EmptyState, formatDate, PageHeader } from "@/components/ui";
@@ -14,10 +14,16 @@ export default async function ProjectStudioPage({ params, searchParams }: { para
   const ctx = await requireModule(subAccountId, "project_studio");
   const has = (k: string) => ctx.level === "platform_admin" || ctx.permissions.includes(`project_studio.${k}`);
   const wanted = (await searchParams).funnel;
-  const { items, funnels, jobs, cam } = await asUser(async (tx) => {
+  const { items, funnels, jobs, cam, imageProvider } = await asUser(async (tx) => {
     const funnels = await listFunnels(tx, subAccountId).catch(() => []);
     const funnelId = funnels.find((f) => f.id === wanted)?.id ?? funnels.find((f) => f.type === "cam")?.id ?? null;
-    return { items: (await listStudioItems(tx, subAccountId)).filter((i) => i.itemType !== "cam_brief"), funnels, jobs: await listJobs(tx, subAccountId), cam: { funnelId, ...(await getCamInputs(tx, subAccountId, funnelId)) } };
+    return {
+      items: (await listStudioItems(tx, subAccountId)).filter((i) => i.itemType !== "cam_brief"),
+      funnels,
+      jobs: await listJobs(tx, subAccountId),
+      cam: { funnelId, ...(await getCamInputs(tx, subAccountId, funnelId)) },
+      imageProvider: (await getRouting(tx, ctx.agency.id)).image.provider,
+    };
   });
   const canEdit = ctx.permissions.includes("project_studio.edit") || ctx.level === "platform_admin";
   const add = canEdit ? <NewStudioItem subAccountId={subAccountId} /> : null;
@@ -29,9 +35,10 @@ export default async function ProjectStudioPage({ params, searchParams }: { para
         funnels={funnels.map((f) => ({ id: f.id, name: f.name, type: f.type }))}
         funnelId={cam.funnelId}
         inputs={cam.inputs}
-        jobs={jobs.map((j) => ({ id: j.id, kind: j.kind, status: j.status, costUsd: j.costUsd, itemId: j.itemId, error: j.error, createdAt: j.createdAt.toISOString() }))}
+        jobs={jobs.map((j) => ({ id: j.id, kind: j.kind, status: j.status, costUsd: j.costUsd, itemId: j.itemId, funnelId: j.funnelId, error: j.error, createdAt: j.createdAt.toISOString() }))}
         canGenerate={has("generate")}
         canEdit={has("edit")}
+        imageProvider={imageProvider}
       />
       {items.length === 0 ? (
         <EmptyState icon={PenTool} title="Nothing here yet" action={add}>

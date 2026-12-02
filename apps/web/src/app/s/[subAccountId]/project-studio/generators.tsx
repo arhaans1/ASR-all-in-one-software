@@ -1,7 +1,7 @@
 "use client";
 
 import type { CamInputs, JobKind } from "@asr/core";
-import { FileText, LayoutTemplate, Megaphone, Settings2, Sparkles } from "lucide-react";
+import { Boxes, FileText, Image as ImageIcon, Images, LayoutTemplate, Megaphone, MonitorPlay, Settings2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -10,8 +10,15 @@ import { saveCamInputsAction, startJobAction } from "@/app/generator-actions";
 import { Badge, Button, Card, Input, Label, Select, Textarea } from "@/components/ui";
 import { Sheet } from "@/components/ui/overlay";
 
-type Job = { id: string; kind: string; status: string; costUsd: string; itemId: string | null; error: string | null; createdAt: string };
-const KIND: Record<JobKind, { label: string; icon: typeof FileText; help: string }> = {
+type Job = { id: string; kind: string; status: string; costUsd: string; itemId: string | null; funnelId: string | null; error: string | null; createdAt: string };
+type CopyKind = "sales_copy" | "ad_copy" | "page_build";
+type ImgKind = "mockups" | "lms_banners" | "image_ads";
+const IMAGE: Record<ImgKind, { label: string; icon: typeof FileText; help: string }> = {
+  mockups: { label: "Product mockups", icon: Boxes, help: "A 3D box per module and bonus, then the mega bundle. Saved to Product Boxes." },
+  lms_banners: { label: "LMS banners", icon: MonitorPlay, help: "1280x720 banners for the course, each module and bonus, in the mockups' style. Needs the mockups first." },
+  image_ads: { label: "Meta image ads", icon: ImageIcon, help: "Every approved ad concept in 1:1, 4:5 and 9:16, recomposed for each size. Needs approved ad copy." },
+};
+const KIND: Record<CopyKind, { label: string; icon: typeof FileText; help: string }> = {
   sales_copy: { label: "Sales page copy", icon: FileText, help: "Long-form CAM letter, scored against the playbook (90+ or it shows what's weak)." },
   ad_copy: { label: "Image ad copy", icon: Megaphone, help: "5 buying-angle concepts: on-image copy, caption, Meta headlines." },
   page_build: { label: "Build sales + thank-you pages", icon: LayoutTemplate, help: "From the APPROVED sales copy, into this funnel's draft pages. Never publishes." },
@@ -19,7 +26,27 @@ const KIND: Record<JobKind, { label: string; icon: typeof FileText; help: string
 const TONE: Record<string, "neutral" | "warning" | "success" | "danger"> = { queued: "neutral", running: "warning", revising: "warning", needs_review: "success", completed: "success", failed: "danger", cancelled: "neutral" };
 const lines = (v: string) => v.split("\n").map((x) => x.trim()).filter(Boolean);
 
-export function Generators({ subAccountId, funnels, funnelId, inputs, jobs, canGenerate, canEdit }: { subAccountId: string; funnels: { id: string; name: string; type: string }[]; funnelId: string | null; inputs: CamInputs; jobs: Job[]; canGenerate: boolean; canEdit: boolean }) {
+const ALL_LABELS: Record<string, string> = { ...Object.fromEntries(Object.entries(KIND).map(([k, v]) => [k, v.label])), ...Object.fromEntries(Object.entries(IMAGE).map(([k, v]) => [k, v.label])) };
+
+export function Generators({
+  subAccountId,
+  funnels,
+  funnelId,
+  inputs,
+  jobs,
+  canGenerate,
+  canEdit,
+  imageProvider,
+}: {
+  subAccountId: string;
+  funnels: { id: string; name: string; type: string }[];
+  funnelId: string | null;
+  inputs: CamInputs;
+  jobs: Job[];
+  canGenerate: boolean;
+  canEdit: boolean;
+  imageProvider: string;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, start] = useTransition();
   const router = useRouter();
@@ -74,9 +101,9 @@ export function Generators({ subAccountId, funnels, funnelId, inputs, jobs, canG
       setOpen(false);
       router.refresh();
     });
-  const run = (kind: JobKind) =>
+  const run = (kind: JobKind, batch = false) =>
     start(async () => {
-      const res = await startJobAction(subAccountId, kind, funnelId);
+      const res = await startJobAction(subAccountId, kind, funnelId, { batch });
       if (!res.ok) return void toast.error(res.error);
       toast.success("Started. It runs in the background; this list updates as it goes.");
       router.push(`/s/${subAccountId}/project-studio/jobs/${res.data}`);
@@ -110,7 +137,7 @@ export function Generators({ subAccountId, funnels, funnelId, inputs, jobs, canG
       </div>
       {canGenerate ? (
         <div className="grid gap-3 p-5 md:grid-cols-3">
-          {(Object.keys(KIND) as JobKind[]).map((k) => {
+          {(Object.keys(KIND) as CopyKind[]).map((k) => {
             const K = KIND[k];
             return (
               <button key={k} type="button" disabled={busy || (k === "page_build" && !funnelId)} onClick={() => run(k)} className="rounded-lg border border-line p-4 text-left transition hover:border-brand disabled:opacity-50">
@@ -121,6 +148,41 @@ export function Generators({ subAccountId, funnels, funnelId, inputs, jobs, canG
             );
           })}
         </div>
+      ) : null}
+      {canGenerate ? (
+        <div className="border-t border-line p-5">
+          <p className="mb-3 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase">
+            <Images className="size-4" /> Images
+          </p>
+          <div className="grid gap-3 md:grid-cols-3">
+            {(Object.keys(IMAGE) as ImgKind[]).map((k) => {
+              const K = IMAGE[k];
+              const needsMockups = k === "lms_banners" && !jobs.some((j) => j.kind === "mockups" && j.funnelId === funnelId && (j.status === "needs_review" || j.status === "completed"));
+              const off = busy || !funnelId || needsMockups;
+              return (
+                <div key={k} className={`rounded-lg border border-line p-4 ${off ? "opacity-60" : ""}`}>
+                  <K.icon className="size-5 text-brand" />
+                  <p className="mt-2 text-sm font-semibold text-ink">{K.label}</p>
+                  <p className="mt-1 text-xs text-muted">{K.help}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button size="sm" disabled={off} onClick={() => run(k)}>
+                      Draft now
+                    </Button>
+                    <Button size="sm" variant="secondary" disabled={off || imageProvider !== "openai"} title={imageProvider !== "openai" ? "Batch needs OpenAI as the image provider (Agency → AI settings)" : undefined} onClick={() => run(k, true)}>
+                      Batch, cheaper, later
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="mt-3 text-xs text-muted">
+            Drafts are made at medium quality and checked by AI (title, logo, consistency, artifacts). Approve the ones you like to re-render them at high quality. Batch is half price and returns within 24 hours.{" "}
+            <Link href={`/s/${subAccountId}/media`} className="text-brand hover:underline">
+              Open the media library
+            </Link>
+          </p>
+        </div>
       ) : (
         <p className="px-5 py-3 text-sm text-muted">Running generators needs the &quot;Generate with AI&quot; permission (the platform owner switches it on for the agency).</p>
       )}
@@ -129,7 +191,7 @@ export function Generators({ subAccountId, funnels, funnelId, inputs, jobs, canG
           {jobs.slice(0, 8).map((j) => (
             <li key={j.id} className="flex items-center justify-between gap-3 px-5 py-2 text-sm">
               <Link href={`/s/${subAccountId}/project-studio/jobs/${j.id}`} className="font-medium text-ink hover:underline">
-                {KIND[j.kind as JobKind]?.label ?? j.kind}
+                {ALL_LABELS[j.kind] ?? j.kind}
               </Link>
               <span className="flex items-center gap-2 text-xs text-muted">
                 ${Number(j.costUsd).toFixed(2)} <Badge tone={TONE[j.status] ?? "neutral"}>{j.status.replace("_", " ")}</Badge>

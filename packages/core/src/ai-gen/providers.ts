@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { agencyAiKeys, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
-import OpenAI from "openai";
+import OpenAI, { toFile } from "openai";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "../ai";
 import { UserFacingError } from "../errors";
@@ -172,6 +172,8 @@ export type TextRequest = {
   cachedSystem?: string[];
   system?: string;
   prompt: string;
+  /** Images to look at (vision QA), sent before the prompt. */
+  images?: { b64: string; mime: string }[];
   maxTokens?: number;
 };
 export type TextResult = { text: string; usage: Usage };
@@ -185,7 +187,7 @@ export async function generateText(req: TextRequest, deps: { anthropic?: (key: s
       ...cached.map((text, i) => ({ type: "text" as const, text, ...(i === cached.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {}) })),
       ...(req.system ? [{ type: "text" as const, text: req.system }] : []),
     ];
-    const res = await client.messages.create({ model: req.model, max_tokens: req.maxTokens ?? 16000, system, messages: [{ role: "user", content: req.prompt }] });
+    const res = await client.messages.create({ model: req.model, max_tokens: req.maxTokens ?? 16000, system, messages: [{ role: "user", content: userContent(req) }] });
     if (res.stop_reason === "refusal") throw new UserFacingError("Claude declined this request.");
     const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
     return {
@@ -203,7 +205,11 @@ export async function generateText(req: TextRequest, deps: { anthropic?: (key: s
   const res = await client.chat.completions.create({
     model: req.model,
     max_completion_tokens: req.maxTokens ?? 16000,
-    messages: [{ role: "system", content: [...(req.cachedSystem ?? []), req.system ?? ""].filter(Boolean).join("\n\n") }, { role: "user", content: req.prompt }],
+    messages: [{ role: "system", content: [...(req.cachedSystem ?? []), req.system ?? ""].filter(Boolean).join("\n\n") }, {
+        role: "user",
+        content: req.images?.length ? [...req.images.map((i) => ({ type: "image_url" as const, image_url: { url: `data:${i.mime};base64,${i.b64}` } })), { type: "text" as const, text: req.prompt }] : req.prompt,
+      },
+    ],
   });
   const cachedTokens = (res.usage as { prompt_tokens_details?: { cached_tokens?: number } } | undefined)?.prompt_tokens_details?.cached_tokens ?? 0;
   return {
@@ -212,23 +218,68 @@ export async function generateText(req: TextRequest, deps: { anthropic?: (key: s
   };
 }
 
-export type ImageRequest = { provider: "xai" | "openai"; model: string; apiKey: string; prompt: string; size?: string; quality?: "low" | "medium" | "high" };
+function userContent(req: TextRequest): string | Anthropic.ContentBlockParam[] {
+  if (!req.images?.length) return req.prompt;
+  return [
+    ...req.images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mime as "image/png", data: i.b64 } })),
+    { type: "text" as const, text: req.prompt },
+  ];
+}
+
+export type ImageRequest = {
+  provider: "xai" | "openai";
+  model: string;
+  apiKey: string;
+  prompt: string;
+  /** OpenAI: WIDTHxHEIGHT. */
+  size?: string;
+  /** xAI: e.g. "16:9". */
+  aspectRatio?: string;
+  quality?: "low" | "medium" | "high";
+  /** Reference images (logo, the accepted master, coach photos): uses the edit endpoint. */
+  references?: { data: Buffer; mime: string }[];
+};
 export type ImageResult = { b64: string; usage: Usage };
 
-/** One image (OpenAI-compatible images endpoint; xAI and OpenAI both serve it). */
-export async function generateImage(req: ImageRequest, deps: { openai?: (key: string, baseURL?: string) => OpenAI } = {}): Promise<ImageResult> {
-  const baseURL = req.provider === "xai" ? "https://api.x.ai/v1" : undefined;
-  const client = deps.openai ? deps.openai(req.apiKey, baseURL) : new OpenAI({ apiKey: req.apiKey, baseURL, timeout: 300_000, maxRetries: 1 });
+/**
+ * One image. OpenAI: images.generate, or images.edit with up to 16 reference images (high input
+ * fidelity, so a coach's face and the logo stay true). xAI: the images endpoint with aspect_ratio;
+ * with references, its edit endpoint (JSON with data URLs).
+ */
+export async function generateImage(req: ImageRequest, deps: { openai?: (key: string, baseURL?: string) => OpenAI; fetch?: typeof fetch } = {}): Promise<ImageResult> {
   const quality = req.quality ?? "medium";
-  const res = await client.images.generate({
-    model: req.model,
-    prompt: req.prompt,
-    n: 1,
-    ...(req.size ? { size: req.size as "1024x1024" } : {}),
-    ...(req.provider === "openai" ? { quality } : {}),
-    response_format: req.provider === "xai" ? "b64_json" : undefined,
-  } as OpenAI.Images.ImageGenerateParams);
-  const b64 = (res as OpenAI.Images.ImagesResponse).data?.[0]?.b64_json;
+  const refs = (req.references ?? []).slice(0, 16);
+  let b64: string | undefined;
+  if (req.provider === "xai" && refs.length) {
+    const f = deps.fetch ?? fetch;
+    const urls = refs.map((r) => ({ type: "image_url", url: `data:${r.mime};base64,${r.data.toString("base64")}` }));
+    const res = await f("https://api.x.ai/v1/images/edits", {
+      method: "POST",
+      headers: { authorization: `Bearer ${req.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: req.model, prompt: req.prompt, n: 1, response_format: "b64_json", ...(urls.length === 1 ? { image: urls[0] } : { images: urls }), ...(req.aspectRatio ? { aspect_ratio: req.aspectRatio } : {}) }),
+      signal: AbortSignal.timeout(300_000),
+    });
+    if (!res.ok) throw new UserFacingError(`The image provider refused the request (${res.status}): ${(await res.text()).slice(0, 200)}`);
+    b64 = ((await res.json()) as { data?: { b64_json?: string }[] }).data?.[0]?.b64_json;
+  } else {
+    const baseURL = req.provider === "xai" ? "https://api.x.ai/v1" : undefined;
+    const client = deps.openai ? deps.openai(req.apiKey, baseURL) : new OpenAI({ apiKey: req.apiKey, baseURL, timeout: 300_000, maxRetries: 1 });
+    const common = { model: req.model, prompt: req.prompt, n: 1 };
+    const res =
+      req.provider === "openai" && refs.length
+        ? await client.images.edit({
+            ...common,
+            image: await Promise.all(refs.map((r, i) => toFile(r.data, `ref-${i}.${r.mime.split("/")[1] ?? "png"}`, { type: r.mime }))),
+            input_fidelity: "high",
+            quality,
+            ...(req.size ? { size: req.size } : {}),
+          } as OpenAI.Images.ImageEditParamsNonStreaming)
+        : await client.images.generate({
+            ...common,
+            ...(req.provider === "openai" ? { quality, ...(req.size ? { size: req.size } : {}) } : { response_format: "b64_json", ...(req.aspectRatio ? { aspect_ratio: req.aspectRatio } : {}) }),
+          } as OpenAI.Images.ImageGenerateParamsNonStreaming);
+    b64 = (res as OpenAI.Images.ImagesResponse).data?.[0]?.b64_json;
+  }
   if (!b64) throw new UserFacingError("The image provider returned no image. Try again.");
   return { b64, usage: { imageCount: 1, quality } };
 }

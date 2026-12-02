@@ -1,6 +1,6 @@
 "use server";
 
-import { cancelJob, enqueueJob, getCamInputs, editSkillPrompt, restoreStudioVersion, reviseJob, saveCamInputs, type CamInputs, type JobKind } from "@asr/core";
+import { approveImages, cancelJob, enqueueJob, redoImages, getCamInputs, editSkillPrompt, restoreStudioVersion, reviseJob, saveCamInputs, type CamInputs, type JobKind } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { runDataAction, type DataResult } from "@/lib/actions";
@@ -19,10 +19,10 @@ export async function saveCamInputsAction(subAccountId: string, funnelId: string
   });
 }
 
-export async function startJobAction(subAccountId: string, kind: JobKind, funnelId: string | null): Promise<DataResult<string>> {
+export async function startJobAction(subAccountId: string, kind: JobKind, funnelId: string | null, opts: { batch?: boolean } = {}): Promise<DataResult<string>> {
   return runDataAction(async () => {
     await requireModule(subAccountId, "project_studio");
-    const id = await asUser(async (tx) => enqueueJob(tx, subAccountId, { kind, funnelId, inputs: (await getCamInputs(tx, subAccountId, funnelId)).inputs }));
+    const id = await asUser(async (tx) => enqueueJob(tx, subAccountId, { kind, funnelId, inputs: (await getCamInputs(tx, subAccountId, funnelId)).inputs, batch: opts.batch === true }));
     after(kickAiJobs);
     revalidatePath(studio(subAccountId));
     return id;
@@ -33,6 +33,28 @@ export async function reviseJobAction(subAccountId: string, jobId: string, feedb
   return runDataAction(async () => {
     await requireModule(subAccountId, "project_studio");
     await asUser((tx) => reviseJob(tx, jobId, feedback));
+    after(kickAiJobs);
+    revalidatePath(`${studio(subAccountId)}/jobs/${jobId}`);
+    return null;
+  });
+}
+
+/** Redo the chosen images with an optional note; the others stay as they are. */
+export async function redoImagesAction(subAccountId: string, jobId: string, keys: string[], feedback: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "project_studio");
+    await asUser((tx) => redoImages(tx, jobId, keys, feedback));
+    after(kickAiJobs);
+    revalidatePath(`${studio(subAccountId)}/jobs/${jobId}`);
+    return null;
+  });
+}
+
+/** Approve the chosen images: re-rendered at high quality, replacing the library file (the draft is kept). */
+export async function approveImagesAction(subAccountId: string, jobId: string, keys: string[]): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "project_studio");
+    await asUser((tx) => approveImages(tx, jobId, keys));
     after(kickAiJobs);
     revalidatePath(`${studio(subAccountId)}/jobs/${jobId}`);
     return null;

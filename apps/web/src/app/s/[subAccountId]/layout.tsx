@@ -26,14 +26,17 @@ export default async function SubAccountLayout({
   const { subAccountId } = await params;
   const ctx = await requireSubAccount(subAccountId);
   const base = `/s/${subAccountId}`;
+  const visible = visibleModules(ctx.level, ctx.modules);
+  // The media library follows Project Studio (or Pages & websites when there's no Studio).
+  const mediaAfter = visible.some((m) => m.key === "project_studio") ? "project_studio" : "funnels";
   const sections: NavSection[] = [
     {
       label: "CRM",
-      items: visibleModules(ctx.level, ctx.modules).flatMap((m) => [
+      items: visible.flatMap((m) => [
         {
           href: `${base}/${modulePath(m.key)}`,
           label: m.label,
-          icon: ({ funnels: "pages", contacts: "contacts", calendars: "calendars", payments: "payments", conversations: "conversations", automations: "automations", courses: "courses", community: "community", webinars: "webinars", reporting: "reporting", projects: "projects", onboarding: "onboarding", meta_ads: "meta_ads" } as Record<string, NavIcon>)[m.key] ?? ("opportunities" as NavIcon),
+          icon: ({ funnels: "pages", contacts: "contacts", calendars: "calendars", payments: "payments", conversations: "conversations", automations: "automations", courses: "courses", community: "community", webinars: "webinars", reporting: "reporting", projects: "projects", onboarding: "onboarding", meta_ads: "meta_ads", project_studio: "project_studio" } as Record<string, NavIcon>)[m.key] ?? ("opportunities" as NavIcon),
         },
         // Forms live under the same "Pages & websites" permission.
         ...(m.key === "funnels"
@@ -44,6 +47,7 @@ export default async function SubAccountLayout({
           : []),
         // Email broadcasts live under the Conversations permission.
         ...(m.key === "conversations" ? [{ href: `${base}/broadcasts`, label: "Broadcasts", icon: "broadcasts" as NavIcon }] : []),
+        ...(m.key === mediaAfter ? [{ href: `${base}/media`, label: "Media library", icon: "media" as NavIcon }] : []),
       ]),
     },
   ];
