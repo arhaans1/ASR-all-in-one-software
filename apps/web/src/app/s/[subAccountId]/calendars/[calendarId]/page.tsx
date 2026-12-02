@@ -1,4 +1,4 @@
-import { canManage, getCalendar, getCalendarConnection, hostCalendarStatus, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listTemplates, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
+import { calendarZoomHosts, canManage, getCalendar, getCalendarConnection, hostCalendarStatus, zoomConfigured, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listTemplates, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
 import { CalendarSyncCard } from "@/components/calendar-sync-card";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -39,7 +39,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
   const { cal, upcoming, connection, channels, templates, members, candidates } = data;
   const available = (["google", "microsoft"] as SyncProvider[]).filter((p) => oauthApp(p));
   // Google Meet needs a Google calendar to make the event in: the calendar's own, or each host's.
-  const hosts = await withService(getDatabase(), (tx) => hostCalendarStatus(tx, cal.id));
+  const [hosts, zoomHosts] = await withService(getDatabase(), (tx) => Promise.all([hostCalendarStatus(tx, cal.id), calendarZoomHosts(tx, cal.id)]));
   const googleHosts = new Set(hosts.filter((h) => h.provider === "google").map((h) => h.userId));
   const hostIds = cal.kind === "round_robin" ? members.map((m) => m.userId) : cal.ownerUserId ? [cal.ownerUserId] : [];
   const missing = connection?.provider === "google" ? [] : hostIds.filter((id) => !googleHosts.has(id));
@@ -49,6 +49,14 @@ export default async function CalendarPage({ params, searchParams }: { params: P
     : missing.length
       ? `No link until ${missing.map(nameOf).join(", ")} connect${missing.length === 1 ? "s" : ""} Google under Account → Your calendar (or connect this calendar to Google below).`
       : null;
+  const zoomMissing = hostIds.filter((id) => !zoomHosts.includes(id));
+  const zoomNote = !zoomConfigured()
+    ? "Zoom isn't switched on yet (ASR needs to add its Composio key), so no Zoom links can be made yet."
+    : !hostIds.length
+      ? "Choose a host (or round-robin team) first; meetings are made in the host's own Zoom account."
+      : zoomMissing.length
+        ? `No Zoom link until ${zoomMissing.map(nameOf).join(", ")} connect${zoomMissing.length === 1 ? "s" : ""} Zoom under Account → Your calendar.`
+        : null;
   return (
     <>
       <Link href={`/s/${subAccountId}/calendars`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
@@ -61,6 +69,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
         status={cal.status}
         bookingUrl={`${await requestOrigin()}/book/${cal.id}`}
         meetNote={meetNote}
+        zoomNote={zoomNote}
         initial={{
           name: cal.name,
           description: cal.description,
@@ -76,7 +85,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
           confirmationMessage: cal.confirmationMessage,
           tags: cal.tags,
           blockedTags: cal.blockedTags,
-          meetingLink: cal.meetingLink === "google_meet" ? "google_meet" : "none",
+          meetingLink: cal.meetingLink === "google_meet" || cal.meetingLink === "zoom" ? cal.meetingLink : "none",
         }}
       />
       <TeamCard
@@ -98,7 +107,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
       <CalendarSyncCard subAccountId={subAccountId} calendarId={cal.id} connection={connection} available={available} notice={sync ? NOTICES[sync] : undefined} />
       <Card className="mt-6">
         <CardHeader title="Appointments" description="Next 90 days on this calendar." />
-        <CardBody>{upcoming.length ? <AppointmentList rows={upcoming} subAccountId={subAccountId} /> : <p className="text-sm text-muted">Nothing booked yet.</p>}</CardBody>
+        <CardBody>{upcoming.length ? <AppointmentList rows={upcoming} subAccountId={subAccountId} viewerId={ctx.userId} /> : <p className="text-sm text-muted">Nothing booked yet.</p>}</CardBody>
       </Card>
     </>
   );

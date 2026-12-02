@@ -30,6 +30,7 @@ export * from "./calendar-sync";
 export * from "./calendar-notifications";
 export * from "./calendar-reminders";
 export * from "./platform-email";
+export * from "./zoom";
 export * from "./conversations";
 export * from "./messaging-providers";
 export * from "./automations";

@@ -36,7 +36,7 @@ export default async function CalendarsPage({ params }: { params: Promise<{ subA
           <Card>
             <CardHeader title="Upcoming appointments" description="The next 30 days." />
             <CardBody>
-              {upcoming.length ? <AppointmentList rows={upcoming} subAccountId={subAccountId} /> : <p className="text-sm text-muted">Nothing booked yet.</p>}
+              {upcoming.length ? <AppointmentList rows={upcoming} subAccountId={subAccountId} viewerId={ctx.userId} /> : <p className="text-sm text-muted">Nothing booked yet.</p>}
             </CardBody>
           </Card>
           <div className="space-y-3">

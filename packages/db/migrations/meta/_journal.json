@@ -533,6 +533,20 @@
       "when": 1796185163507,
       "tag": "0075_wa_worker_role",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796185769956,
+      "tag": "0076_zoom",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796185770885,
+      "tag": "0077_zoom_fns",
+      "breakpoints": true
     }
   ]
 }

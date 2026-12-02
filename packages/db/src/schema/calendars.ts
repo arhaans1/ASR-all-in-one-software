@@ -59,7 +59,7 @@ export const calendars = pgTable(
     check("calendars_status_check", sql`${t.status} in ('active', 'paused')`),
     check("calendars_kind_check", sql`${t.kind} in ('single', 'round_robin')`),
     check("calendars_distribution_check", sql`${t.distribution} in ('availability', 'equal')`),
-    check("calendars_meeting_link_check", sql`${t.meetingLink} in ('none', 'google_meet')`),
+    check("calendars_meeting_link_check", sql`${t.meetingLink} in ('none', 'google_meet', 'zoom')`),
     check(
       "calendars_numbers_check",
       sql`${t.durationMinutes} between 5 and 480 and ${t.slotIntervalMinutes} between 5 and 480 and ${t.bufferMinutes} between 0 and 240
@@ -87,8 +87,13 @@ export const appointments = pgTable(
     externalEventId: text("external_event_id"),
     /** Round robin: the team member this booking went to. */
     assignedUserId: uuid("assigned_user_id").references(() => profiles.id, { onDelete: "set null" }),
-    /** The Google Meet (or other) link made for this booking. */
+    /** The Google Meet or Zoom join link made for this booking. */
     meetingUrl: text("meeting_url"),
+    /** "zoom": a Zoom meeting was made for this booking (id kept as text; Zoom ids exceed 32 bits). */
+    meetingProvider: text("meeting_provider"),
+    meetingExternalId: text("meeting_external_id"),
+    /** Only this person may start the Zoom meeting (the start link is fetched fresh, never stored). */
+    meetingHostUserId: uuid("meeting_host_user_id").references(() => profiles.id, { onDelete: "set null" }),
     /** Whose own calendar holds the external event (null: the booking calendar's connection). */
     externalOwnerUserId: uuid("external_owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
     /** Messages already sent for this booking ("confirmation", "r:1440", …); cleared when it moves. */
@@ -194,5 +199,31 @@ export const userCalendarConnections = pgTable(
   (t) => [
     unique("user_calendar_connections_user_key").on(t.userId),
     check("user_calendar_connections_provider_check", sql`${t.provider} in ('google', 'microsoft')`),
+  ],
+);
+
+/**
+ * A person's own video-meeting account (Zoom), connected through Composio's managed Zoom app.
+ * `externalAccountId` is Composio's connected account; `externalUserId` the id we gave Composio
+ * for this person. No tokens are stored here (Composio keeps them).
+ */
+export const userMeetingConnections = pgTable(
+  "user_meeting_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    externalAccountId: text("external_account_id").notNull(),
+    externalUserId: text("external_user_id").notNull(),
+    status: text("status").notNull().default("pending"),
+    lastError: text("last_error"),
+    ...timestamps,
+  },
+  (t) => [
+    unique("user_meeting_connections_user_provider_key").on(t.userId, t.provider),
+    check("user_meeting_connections_provider_check", sql`${t.provider} in ('zoom')`),
+    check("user_meeting_connections_status_check", sql`${t.status} in ('pending', 'active')`),
   ],
 );

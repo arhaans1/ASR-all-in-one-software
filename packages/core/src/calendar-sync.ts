@@ -4,6 +4,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { decryptSecret, encryptSecret } from "./ai";
 import type { Busy } from "./availability";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { syncZoomMeeting } from "./zoom";
 
 /**
  * Two-way sync between a booking calendar and a Google or Microsoft (Outlook) calendar:
@@ -281,6 +282,10 @@ type SyncAppt = {
   meeting_link: string;
   meeting_url: string | null;
   external_owner_user_id: string | null;
+  meeting_provider: string | null;
+  meeting_external_id: string | null;
+  meeting_host_user_id: string | null;
+  timezone: string;
 };
 
 /** Google's Meet link from an event (hangoutLink, or the video entry point). */
@@ -299,6 +304,10 @@ export function meetLinkOf(event: { hangoutLink?: string; conferenceData?: { ent
 export async function pushAppointment(tx: UserTx, appointmentId: string, f: typeof fetch = fetch, opts: { moved?: boolean } = {}): Promise<"created" | "moved" | "removed" | "unchanged"> {
   const [a] = await tx.execute<SyncAppt>(sql`select * from app.get_appointment_for_sync(${appointmentId})`);
   if (!a) return "unchanged";
+  // Zoom first (in the host's own Zoom account), so a new calendar event can carry its link.
+  const zoomUrl = await syncZoomMeeting(tx, a, !!opts.moved, f);
+  if (zoomUrl !== null || a.meeting_provider === "zoom") a.meeting_url = zoomUrl;
+  const keepUrl = a.meeting_link === "zoom" || a.meeting_provider === "zoom" ? a.meeting_url : null;
   // The event lives where it was made; a new one goes to the calendar's connection, else the host's.
   const conn = a.external_event_id
     ? a.external_owner_user_id
@@ -318,7 +327,7 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
 
     if (a.status === "booked" && !a.external_event_id) {
       const who = a.contact_name ?? a.contact_email ?? a.contact_phone ?? "a visitor";
-      const description = [`Booked through ${a.calendar_name}.`, a.contact_email && `Email: ${a.contact_email}`, a.contact_phone && `Phone: ${a.contact_phone}`, a.notes && `Notes: ${a.notes}`]
+      const description = [`Booked through ${a.calendar_name}.`, keepUrl && `Join Zoom: ${keepUrl}`, a.contact_email && `Email: ${a.contact_email}`, a.contact_phone && `Phone: ${a.contact_phone}`, a.notes && `Notes: ${a.notes}`]
         .filter(Boolean)
         .join("\n");
       let id: string | undefined;
@@ -331,7 +340,7 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
           body: JSON.stringify({
             summary: `${a.calendar_name}: ${who}`,
             description,
-            location: a.location ?? undefined,
+            location: keepUrl ?? a.location ?? undefined,
             start: { dateTime: start },
             end: { dateTime: end },
             ...(wantMeet ? { conferenceData: { createRequest: { requestId: a.id, conferenceSolutionKey: { type: "hangoutsMeet" } } } } : {}),
@@ -350,13 +359,13 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
             body: { contentType: "text", content: description },
             start: { dateTime: start.replace("Z", ""), timeZone: "UTC" },
             end: { dateTime: end.replace("Z", ""), timeZone: "UTC" },
-            ...(a.location ? { location: { displayName: a.location } } : {}),
+            ...(keepUrl ?? a.location ? { location: { displayName: keepUrl ?? a.location } } : {}),
           }),
         });
         if (!res.ok) throw new Error(`Microsoft returned ${res.status}`);
         id = ((await res.json()) as { id?: string }).id;
       }
-      if (id) await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${id}, ${conn.userId}::uuid, ${meet})`);
+      if (id) await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${id}, ${conn.userId}::uuid, ${meet ?? keepUrl})`);
       await noteResult(tx, conn, null);
       return "created";
     }
@@ -373,7 +382,7 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
       });
       if (res.status === 404 || res.status === 410) {
         // Deleted over there: add it again at the new time.
-        await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${null}, ${null}::uuid, ${null})`);
+        await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${null}, ${null}::uuid, ${keepUrl})`);
         return pushAppointment(tx, appointmentId, f);
       }
       if (!res.ok) throw new Error(`Calendar returned ${res.status}`);

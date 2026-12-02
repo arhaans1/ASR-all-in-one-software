@@ -52,7 +52,8 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Round-robin team calendars: client or agency team members with priority and their own hours; "optimize for availability" or "equal distribution"; a member is busy whenever they have a booking on any calendar; the visitor's reschedule keeps the same person when free
 - [x] Your calendar: each person connects their own Google or Outlook calendar once (Account → Your calendar); it blocks their busy times on every calendar they host (round-robin members too) and gets their bookings; a one-person calendar has a chosen host
 - [x] Google Meet links: calendars set to "Google Meet" get a Meet link per booking in the host's Google Calendar event, the confirmation page, the manage page and messages ({{meeting_link}}); setup and Google verification checklist in docs/GOOGLE_OAUTH.md
-- [ ] Calendars later: Zoom links (provider: 🧑 owner choosing), moving events in Google/Outlook moves the appointment, paid bookings
+- [x] Zoom links: people connect Zoom (Account → Your calendar) through Composio's managed Zoom app (free tier; consent screen names Composio); calendars set to Zoom get a meeting in the host's own Zoom per booking (moved and deleted with it); join link in messages, pages and the calendar event; only the host can start it (start link fetched fresh)
+- [ ] Calendars later: moving events in Google/Outlook moves the appointment, paid bookings
 - [x] Client payments: clients connect their own Razorpay or Stripe (keys checked, stored encrypted, money goes straight to them); products with one-time prices; hosted checkout link; orders confirmed only by the provider (status check on return + signed webhooks, idempotent); buyers become tagged contacts with a note; orders and revenue per product
 - [x] Agency billing: agency owners subscribe to Starter / Pro through ASR's Razorpay or Stripe (hosted checkout), plan follows signed webhooks (past due keeps the plan, cancelled drops to Free), cancel at period end; off until the PLATFORM_* settings are added
 - [ ] Payments later: subscriptions/instalments for client products, coupons, order bumps, refunds from the app, invoices/GST
@@ -99,7 +100,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 ### Next, in priority order (💰 money · 🧑 Arhaan's input · 🌐 needs crm.asrmediapro.com)
 1. ~~MCP tools for projects~~ (done)
 2. ~~Importer~~: dropped (the app starts fresh)
-3. Calendars: ~~reminders, reschedule/cancel links, round-robin, own Google connection with Meet links~~ (done); Zoom links (🧑 owner picks the provider); two-way moves
+3. Calendars: ~~reminders, reschedule/cancel links, round-robin, own Google connection with Meet links, Zoom links~~ (done); two-way moves
 4. Automations: if/else branches, outbound webhook action, trigger links, date-based triggers
 5. Conversations: inbound email (client's mailbox), assignment, attachments. SMS: on hold (email + WhatsApp only for now)
 6. Rich HTML email builder for broadcasts and automations

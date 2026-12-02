@@ -1,5 +1,7 @@
 import type { listAppointments } from "@asr/core";
 import Link from "next/link";
+import { Video } from "lucide-react";
+import { startZoomAction } from "@/app/zoom-actions";
 import { AppointmentActions } from "./appointment-actions";
 import { Badge } from "./ui";
 
@@ -8,7 +10,8 @@ const TONE = { booked: "brand", completed: "success", no_show: "warning", cancel
 const LABEL = { booked: "Booked", completed: "Completed", no_show: "No-show", cancelled: "Cancelled" } as const;
 
 /** Appointments grouped by day (in each calendar's time zone). */
-export function AppointmentList({ rows, subAccountId, showContact = true }: { rows: Row[]; subAccountId: string; showContact?: boolean }) {
+/** `viewerId`: the signed-in person; the Zoom "Start" button shows only on bookings they host. */
+export function AppointmentList({ rows, subAccountId, showContact = true, viewerId }: { rows: Row[]; subAccountId: string; showContact?: boolean; viewerId?: string }) {
   const groups = new Map<string, Row[]>();
   for (const r of rows) {
     const day = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: r.timezone }).format(r.startsAt);
@@ -42,6 +45,13 @@ export function AppointmentList({ rows, subAccountId, showContact = true }: { ro
                       {a.notes ? ` · ${a.notes}` : ""}
                     </p>
                   </div>
+                  {a.meetingProvider === "zoom" && viewerId && a.meetingHostUserId === viewerId && a.status === "booked" ? (
+                    <form action={startZoomAction.bind(null, subAccountId, a.id)} target="_blank">
+                      <button type="submit" className="inline-flex h-7 items-center gap-1 rounded-md bg-brand px-2.5 text-xs font-semibold text-white hover:opacity-90">
+                        <Video className="size-3.5" /> Start Zoom
+                      </button>
+                    </form>
+                  ) : null}
                   <Badge tone={TONE[status] ?? "neutral"}>{LABEL[status] ?? a.status}</Badge>
                   <AppointmentActions subAccountId={subAccountId} appointmentId={a.id} status={a.status} />
                 </li>
