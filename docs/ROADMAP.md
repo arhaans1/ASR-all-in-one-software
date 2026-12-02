@@ -90,15 +90,15 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 - [x] Client onboarding view: the client signs in (client-account user with "Client onboarding"), ticks their steps with guides (agency Meta Business ID and welcome video in Settings), sees the road to launch, phases and an updates inbox with a daily 10am nudge
 - [x] Meta Ads dashboards (agency's system-user token, or the client's own; read-only; free API)
 - [x] Team task boards (personal, hand tasks to colleagues, project tasks assigned to you), team-only chat per client with unread counts, quick notes per client
-- [ ] MCP tools for projects
-- [ ] Import the old app's clients, tasks and settings (run by Arhaan)
+- [x] MCP tools for projects
+- ~~Import the old app's data~~: not needed (Arhaan: the app starts fresh with new accounts)
 
 ### Next, in priority order (💰 money · 🧑 Arhaan's input · 🌐 needs crm.asrmediapro.com)
 1. ~~MCP tools for projects~~ (done)
-2. Importer for the old app's data (running it on live data: 🧑)
+2. ~~Importer~~: dropped (the app starts fresh)
 3. Calendars: ~~reminders (email/WhatsApp), visitor reschedule/cancel links~~ (done), round-robin, two-way moves
 4. Automations: if/else branches, outbound webhook action, trigger links, date-based triggers
-5. Conversations: inbound email (client's mailbox), assignment, attachments, SMS on the client's own Twilio/MSG91 (provider: 🧑)
+5. Conversations: inbound email (client's mailbox), assignment, attachments. SMS: on hold (email + WhatsApp only for now)
 6. Rich HTML email builder for broadcasts and automations
 7. Forms: file upload, multi-step, team notifications, CAPTCHA
 8. Funnels: multi-step funnels (upsell/downsell), A/B tests, template library
@@ -107,9 +107,9 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 11. Courses: quizzes, certificates, comments, bundles, video upload (client's Bunny)
 12. Community: profiles, notifications, events, leaderboard, image uploads
 13. Reputation: review requests
-14. 🌐 Supabase Site URL switch; MCP connector for outside apps; Google OAuth verification (YouTube, Calendar); Resend sending domain
+14. ~~crm.asrmediapro.com as the main address; platform email through Resend~~ (done); Google OAuth verification (YouTube, Calendar, Meet)
 15. 🧑🌐 WhatsApp QR worker go-live (Oracle signup, `wa.` DNS)
-16. 🧑 Sentry (free tier signup); visibility hierarchy (super admin / agency / sub-account) discussion
+16. Sentry error tracking (built; on once the DSN is added); 🧑 visibility hierarchy (super admin / agency / sub-account) discussion
 17. 🌐 Custom app domain per agency with white-label login
 
 ### Later (agreed to postpone)
