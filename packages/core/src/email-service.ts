@@ -15,6 +15,7 @@ import { sendPlatformEmail } from "./platform-email";
 import { domainDnsRecords, mailFromFor, sesApi, sesConfig, SesError, sharedEmailDomain, textToHtml, type SesDnsRecord, type SesApi } from "./ses";
 import { isSnsUrl, parseSnsMessage, verifySnsMessage } from "./sns";
 import type { MailAttachment } from "./attachments";
+import { renderEmailHtml, type EmailDesign } from "./email-design";
 import { appOrigin } from "./trigger-links";
 import { unsubscribeUrls } from "./unsubscribe-links";
 
@@ -239,6 +240,8 @@ export type EmailToSend = {
   test?: boolean;
   /** Files (bytes) to attach. */
   attachments?: MailAttachment[];
+  /** A designed email, merge tags already filled: sent as HTML (with `body` as the text version). */
+  design?: EmailDesign;
 };
 
 export type EmailDeps = { ses?: SesApi | null; transport?: TransportFactory };
@@ -264,12 +267,15 @@ const quoteName = (name: string) => `"${name.replace(/["\\\r\n]/g, "").slice(0, 
 
 /** The footer and headers marketing email must carry (CAN-SPAM, Gmail/Yahoo bulk-sender rules). */
 export function marketingCompliance(body: string, opts: { origin: string | null; contactId: string; postalAddress: string | null; businessName: string }) {
-  if (!opts.origin) return { body, headers: {} as Record<string, string> };
+  if (!opts.origin) return { body, headers: {} as Record<string, string>, footerHtml: undefined as string | undefined };
   const links = unsubscribeUrls(opts.origin, opts.contactId);
-  const footer = [`—`, opts.postalAddress ? `${opts.businessName}, ${opts.postalAddress.replace(/\s*\n\s*/g, ", ")}` : opts.businessName, `Don't want these emails? Unsubscribe: ${links.page}`].join("\n");
+  const who = opts.postalAddress ? `${opts.businessName}, ${opts.postalAddress.replace(/\s*\n\s*/g, ", ")}` : opts.businessName;
+  const footer = [`—`, who, `Don't want these emails? Unsubscribe: ${links.page}`].join("\n");
+  const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   return {
     body: `${body.trimEnd()}\n\n${footer}`,
     headers: { "List-Unsubscribe": `<${links.oneClick}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+    footerHtml: `${esc(who)}<br>Don't want these emails? <a href="${esc(links.page)}" style="color:#8a8a93;text-decoration:underline">Unsubscribe</a>`,
   };
 }
 
@@ -284,18 +290,22 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   const subject = m.subject || (m.test ? `Test email from ${s.business_name}` : "");
   let body = m.body;
   let headers = { ...(m.headers ?? {}) };
+  let footerHtml: string | undefined;
   if (m.marketing) {
     const c = marketingCompliance(body, { origin: m.marketing.origin ?? appOrigin(), contactId: m.marketing.contactId, postalAddress: s.physical_address, businessName: s.business_name });
     body = c.body;
     headers = { ...headers, ...c.headers };
+    footerHtml = c.footerHtml;
   }
+  // Designed emails go out as their own HTML; plain ones get simple HTML (for open/click tracking).
+  const html = m.design ? renderEmailHtml(m.design, (x) => x, { subject, footerHtml }) : null;
 
   if (s.provider === "custom_smtp") {
     const [ch] = await tx.execute<ChannelRow>(sql`select * from app.get_messaging_channel(null, ${m.subAccountId}::uuid, 'email')`);
     if (!ch) return { ok: false, error: "Connect your email account under Conversations → Channels, or switch to the built-in email service." };
     const from = ch.display_name ? `${quoteName(ch.display_name)} <${ch.address}>` : ch.address;
     try {
-      const info = await (deps.transport ?? smtpTransport)(ch.settings as unknown as SmtpSettings, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, subject, text: body, headers, attachments: m.attachments });
+      const info = await (deps.transport ?? smtpTransport)(ch.settings as unknown as SmtpSettings, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, subject, text: body, ...(html ? { html } : {}), headers, attachments: m.attachments });
       return { ok: true, providerId: info.messageId ?? null, via: "custom_smtp", from: ch.address };
     } catch (error) {
       return { ok: false, error: friendly(error, "the mail server") };
@@ -315,7 +325,7 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
       replyTo: s.reply_to,
       subject,
       text: body,
-      html: textToHtml(body),
+      html: html ?? textToHtml(body),
       headers,
       attachments: m.attachments,
       tags: { sub_account_id: m.subAccountId, agency_id: s.agency_id, kind: m.test ? "test" : m.marketing ? "marketing" : "transactional" },

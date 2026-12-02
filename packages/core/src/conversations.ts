@@ -21,6 +21,7 @@ import {
   type TransportFactory,
 } from "./messaging-providers";
 import { assertWithinMeter, recordUsage } from "./plans";
+import type { EmailDesign } from "./email-design";
 import { attachmentListInput, type MailAttachment, type MediaLink, type MessageAttachment } from "./attachments";
 import { builtinEmailReady, deliverEmail, getEmailSettings, setEmailProvider, type EmailDeps } from "./email-service";
 
@@ -279,6 +280,8 @@ export type QueuedMessage = {
   files?: MailAttachment[];
   /** WhatsApp API: short-lived links to the files. */
   media?: MediaLink[];
+  /** Email only: a designed email (merge tags filled), sent as HTML. */
+  design?: EmailDesign;
 };
 
 const WHATSAPP_WINDOW_MS = 24 * 3_600_000;
@@ -353,7 +356,7 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
       await tx.execute(sql`select app.set_message_status(${m.messageId}, 'failed', null, ${"Couldn't read the attached files. Try again."})`);
       return "failed";
     }
-    const r = await deliverEmail(tx, { messageId: m.messageId, subAccountId: m.subAccountId, to: m.to, subject: m.subject ?? "", body: m.body, headers: m.headers, marketing: m.marketing, attachments: m.files }, deps);
+    const r = await deliverEmail(tx, { messageId: m.messageId, subAccountId: m.subAccountId, to: m.to, subject: m.subject ?? "", body: m.body, headers: m.headers, marketing: m.marketing, attachments: m.files, design: m.design }, deps);
     await tx.execute(sql`select app.set_message_status(${m.messageId}, ${r.ok ? "sent" : "failed"}, ${r.ok ? r.providerId : null}, ${r.ok ? null : r.error})`);
     return r.ok ? "sent" : "failed";
   }

@@ -624,6 +624,20 @@
       "when": 1796208750703,
       "tag": "0088_message_attachments_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796217450786,
+      "tag": "0089_email_design",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796217452204,
+      "tag": "0090_email_design_fns",
+      "breakpoints": true
     }
   ]
 }

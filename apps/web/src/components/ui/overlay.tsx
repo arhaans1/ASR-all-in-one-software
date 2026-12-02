@@ -15,6 +15,7 @@ export function Dialog({
   open,
   onOpenChange,
   wide,
+  extraWide,
 }: {
   trigger?: ReactNode;
   title: ReactNode;
@@ -23,6 +24,8 @@ export function Dialog({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   wide?: boolean;
+  /** Full-width editors (e.g. the email designer). */
+  extraWide?: boolean;
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -32,7 +35,7 @@ export function Dialog({
         <DialogPrimitive.Content
           className={cn(
             "fixed top-1/2 left-1/2 z-50 max-h-[90vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-lg animate-in",
-            wide ? "max-w-2xl" : "max-w-md",
+            extraWide ? "max-w-6xl" : wide ? "max-w-2xl" : "max-w-md",
           )}
         >
           <div className="mb-5 flex items-start justify-between gap-4">

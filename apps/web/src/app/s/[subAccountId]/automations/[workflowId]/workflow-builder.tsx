@@ -10,6 +10,8 @@ import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import type { TemplateChoice } from "@asr/core";
 import { TemplatePicker } from "@/components/whatsapp/template-picker";
+import { EmailDesigner } from "@/components/email-designer";
+import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 
 type Opt = { id: string; name: string };
@@ -342,8 +344,22 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
       return (
         <div className={box}>
           <div><Label htmlFor={f("sub")}>Subject</Label><Input id={f("sub")} value={s.subject} disabled={disabled} onChange={(e) => onChange({ subject: e.target.value })} /></div>
-          <div><Label htmlFor={f("body")}>Email</Label><Textarea id={f("body")} rows={6} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} /></div>
-          <p className="text-xs text-muted">Sent from the email account connected under Conversations → Channels.</p>
+          {s.design ? (
+            <div className="rounded-lg bg-surface-muted p-3 text-sm">
+              <p className="font-medium text-ink">Designed email · {s.design.blocks.length} blocks</p>
+              <p className="mt-0.5 line-clamp-2 text-xs text-muted">{s.body}</p>
+              <div className="mt-2 flex gap-2">
+                <EmailDesignDialog step={s} disabled={disabled} onChange={onChange} />
+                <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => onChange({ design: null })}>Use plain text</Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div><Label htmlFor={f("body")}>Email</Label><Textarea id={f("body")} rows={6} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} /></div>
+              <EmailDesignDialog step={s} disabled={disabled} onChange={onChange} />
+            </>
+          )}
+          <p className="text-xs text-muted">Sent with your email service (Conversations → Channels → Email services). Your postal address and an unsubscribe link are added automatically.</p>
         </div>
       );
     case "send_whatsapp": {
@@ -510,4 +526,37 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
       );
     }
   }
+}
+
+/** Opens the email designer for a "Send email" step (keeps the text version in `body`). */
+function EmailDesignDialog({ step, disabled, onChange }: { step: Extract<SimpleStep, { type: "send_email" }>; disabled?: boolean; onChange: (p: Partial<SimpleStep>) => void }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<EmailDesign>(step.design ?? { ...emptyEmailDesign(), blocks: step.body.trim() ? [{ id: "t0", type: "text", text: step.body.trim(), align: "left" }] : emptyEmailDesign().blocks });
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (o) setDraft(step.design ?? { ...emptyEmailDesign(), blocks: step.body.trim() ? [{ id: "t0", type: "text", text: step.body.trim(), align: "left" }] : emptyEmailDesign().blocks });
+        setOpen(o);
+      }}
+      extraWide
+      title="Design email"
+      description={`Subject: ${step.subject}`}
+      trigger={<Button type="button" size="sm" variant="secondary" disabled={disabled}>{step.design ? "Edit design" : "Design email…"}</Button>}
+    >
+      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} />
+      <div className="mt-4 flex justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+        <Button
+          type="button"
+          onClick={() => {
+            onChange({ design: draft, body: renderEmailText(draft) || "(designed email)" } as Partial<SimpleStep>);
+            setOpen(false);
+          }}
+        >
+          Use this design
+        </Button>
+      </div>
+    </Dialog>
+  );
 }

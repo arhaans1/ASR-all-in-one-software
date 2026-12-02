@@ -1,3 +1,4 @@
+import { emailDesignSchema } from "./email-design";
 import { z } from "zod";
 
 /** Browser-safe workflow definitions: triggers and steps. */
@@ -100,7 +101,8 @@ export const BRANCH_FIELDS = { first_name: "First name", last_name: "Last name",
 const id = z.string().min(1).max(40);
 const simpleSteps = [
   z.object({ id, type: z.literal("wait"), amount: z.coerce.number().int().min(1).max(365), unit: z.enum(["minutes", "hours", "days"]) }),
-  z.object({ id, type: z.literal("send_email"), subject: z.string().trim().min(1, "Add a subject").max(200), body: z.string().trim().min(1, "Write the email").max(10_000) }),
+  /** `design`: a designed (HTML) email; `body` then holds its text version. */
+  z.object({ id, type: z.literal("send_email"), subject: z.string().trim().min(1, "Add a subject").max(200), body: z.string().trim().min(1, "Write the email").max(10_000), design: emailDesignSchema.nullable().optional() }),
   /**
    * channel "qr": free text through the linked WhatsApp (QR), any time. channel "api": the official
    * Cloud API, either an approved template (any time) or free text (only within 24 hours of the

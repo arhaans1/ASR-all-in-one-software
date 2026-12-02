@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
+import { fillDesign, renderEmailText } from "./email-design";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { planOf } from "./plans";
@@ -294,14 +295,16 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
                 urlButtons: "urlButtons" in tpl ? tpl.urlButtons.map((b) => ({ index: b.index, param: render(b.param) })) : [],
               }
             : undefined;
-          const body = template ? `[Template ${template.name}] ${template.params.join(" · ")}` : render((step as { body: string }).body);
+          // Designed emails: merge tags filled per contact, text version stored on the message.
+          const design = step.type === "send_email" && step.design ? fillDesign(step.design, render) : undefined;
+          const body = template ? `[Template ${template.name}] ${template.params.join(" · ")}` : design ? renderEmailText(design) : render((step as { body: string }).body);
           const limit = planOf(e.plan)[channel === "email" ? "email" : "whatsapp"];
           const messageId = await run(async (tx) => {
             const [row] = await tx.execute<{ id: string }>(sql`select app.workflow_queue_message(${e.id}, ${channel}, ${subject}, ${body}, ${limit}) as id`);
             return row!.id;
           });
           // Automation emails are marketing: unsubscribe footer, postal address and one-click headers.
-          const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template, ...(channel === "email" ? { marketing: { contactId: e.contact_id, origin } } : {}) };
+          const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template, ...(channel === "email" ? { marketing: { contactId: e.contact_id, origin }, design } : {}) };
           const result = await run((tx) => deliverMessage(tx, q, deps));
           if (result === "failed") {
             kind = "send_failed";

@@ -104,7 +104,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 3. Calendars: ~~reminders, reschedule/cancel links, round-robin, own Google connection with Meet links, Zoom links~~ (done); two-way moves
 4. ~~Automations: if/else branches, outbound webhook action, trigger links, date-based triggers~~ (done)
 5. ~~Conversations: assignment, inbound email (client's mailbox over IMAP), attachments~~ (done; WhatsApp QR files later). SMS: on hold (email + WhatsApp only for now)
-6. Rich HTML email builder for broadcasts and automations
+6. ~~Rich HTML email builder for broadcasts and automations~~ (done: block designer; templates library and image uploads later)
 7. Forms: file upload, multi-step, team notifications, CAPTCHA
 8. Funnels: multi-step funnels (upsell/downsell), A/B tests, template library
 9. Payments: subscriptions, coupons, order bumps, refunds, GST invoices
