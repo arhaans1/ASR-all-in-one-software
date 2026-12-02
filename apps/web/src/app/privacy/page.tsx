@@ -1,0 +1,100 @@
+import { LegalPage } from "@/components/legal/legal-page";
+
+export const metadata = { title: "Privacy policy · ASR All-in-One", description: "How ASR Media Pro handles data in ASR All-in-One, including Google user data." };
+
+export default function PrivacyPage() {
+  return (
+    <LegalPage title="Privacy policy" updated="2 December 2026">
+      <p>
+        ASR All-in-One (“the app”, at crm.asrmediapro.com) is a customer relationship management platform operated by ASR Media Pro, Mumbai, India (“we”, “us”). This policy explains what we collect, how we use it,
+        and the choices you have. Contact: <a href="mailto:asrmediapro@gmail.com">asrmediapro@gmail.com</a>.
+      </p>
+
+      <h2>Who uses the app</h2>
+      <p>
+        Agencies and their client businesses use the app to manage contacts, conversations, calendars, payments, courses and websites. Their customers (for example people who book an appointment, fill in a form or
+        join a course) interact with pages the businesses publish. Each business is the controller of its customers’ data; we process it on the business’s behalf.
+      </p>
+
+      <h2>Information we collect</h2>
+      <ul>
+        <li>Account information: name, email address and password (or your Google sign-in), and your role in an agency or client business.</li>
+        <li>Business data you add: contacts, messages, appointments, forms and submissions, files, course content and settings.</li>
+        <li>Connected services you choose to link (Google, Zoom, WhatsApp, payment providers, email): the access tokens needed to act for you, stored encrypted.</li>
+        <li>Technical data: log and error information (for example browser type and pages visited) used to keep the service secure and working.</li>
+      </ul>
+
+      <h2>Google user data</h2>
+      <p>When you connect a Google account, the app asks only for the access it needs, and uses it only for the feature you turned on:</p>
+      <ul>
+        <li>
+          <strong>Sign in with Google</strong> (openid, email, profile): to identify you and sign you in. We read your name, email address and profile picture; we do not access anything else in your account. On
+          course portals, the email is matched to the student’s enrolment to let them in.
+        </li>
+        <li>
+          <strong>Google Calendar</strong> (calendar.events, calendar.freebusy): to read your free/busy times so booking pages don’t offer slots when you’re busy, and to create, update and delete the events for
+          appointments booked through the app (including Google Meet links when you choose them). We don’t read the details of your other events.
+        </li>
+        <li>
+          <strong>YouTube</strong> (youtube.force-ssl): to create and manage live broadcasts and streams for webinars you schedule in the app, and to read their status. We don’t upload, delete or change your other
+          videos.
+        </li>
+      </ul>
+      <p>
+        ASR All-in-One’s use and transfer of information received from Google APIs adheres to the{" "}
+        <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer">
+          Google API Services User Data Policy
+        </a>
+        , including the Limited Use requirements. Specifically:
+      </p>
+      <ul>
+        <li>We use Google user data only to provide and improve the features described above, which you can see and control in the app.</li>
+        <li>We do not sell Google user data, use it for advertising, or use it to build user profiles for others.</li>
+        <li>We do not transfer it to third parties, except as needed to provide the feature, to comply with law, or as part of a merger with notice to you.</li>
+        <li>No humans read your Google data, unless you ask us to for support, it’s needed for security or to comply with law.</li>
+        <li>We do not use Google user data to train AI or machine-learning models.</li>
+      </ul>
+      <p>
+        Tokens from Google are stored encrypted. You can disconnect Google at any time in the app (Your calendar, Webinars) or at{" "}
+        <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">
+          myaccount.google.com/permissions
+        </a>
+        ; we then stop using the access and delete the tokens.
+      </p>
+
+      <h2>How we use information</h2>
+      <ul>
+        <li>To provide the app: storing data, sending the emails and messages you ask it to send, syncing calendars, running automations.</li>
+        <li>To secure the service, prevent abuse, and fix problems.</li>
+        <li>To contact you about your account and important changes.</li>
+      </ul>
+      <p>We do not sell personal information.</p>
+
+      <h2>Service providers</h2>
+      <p>
+        We use trusted providers to run the app, under agreements that protect your data: Supabase (database and storage), Vercel (hosting), Amazon Web Services (email delivery), Resend (account emails), Sentry
+        (error reports, without personal data where possible), and the services you connect yourself (such as Google, Zoom, WhatsApp/Meta and payment providers).
+      </p>
+
+      <h2>Data retention and deletion</h2>
+      <p>
+        We keep data while the account is active. A business can delete its contacts and content at any time. To delete your account or ask what we hold about you, email{" "}
+        <a href="mailto:asrmediapro@gmail.com">asrmediapro@gmail.com</a>; we respond within 30 days. Backups are deleted on a rolling basis.
+      </p>
+
+      <h2>Security</h2>
+      <p>Data is encrypted in transit; secrets and connected-account tokens are encrypted at rest; each business’s data is separated with database row-level security.</p>
+
+      <h2>Children</h2>
+      <p>The app is not intended for children under 13 and we do not knowingly collect their information.</p>
+
+      <h2>Changes</h2>
+      <p>We will post updates here and change the date above. Significant changes will be notified in the app or by email.</p>
+
+      <h2>Contact</h2>
+      <p>
+        ASR Media Pro, Mumbai, India · <a href="mailto:asrmediapro@gmail.com">asrmediapro@gmail.com</a>
+      </p>
+    </LegalPage>
+  );
+}

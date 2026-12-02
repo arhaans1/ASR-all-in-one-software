@@ -26,6 +26,7 @@ links come with the host's own Google account.
 6. **Clients → Create client → Web application**, with these authorized redirect URIs:
    - `https://crm.asrmediapro.com/api/calendar-oauth/google/callback`
    - `https://crm.asrmediapro.com/api/youtube-oauth/callback`
+   - `https://crm.asrmediapro.com/api/learn-oauth/google/callback` (students: "Continue with Google" on course portals)
    - (optional, for testing) `https://asr-all-in-one.vercel.app/api/calendar-oauth/google/callback`
 7. Put the client ID and secret in Vercel as `GOOGLE_OAUTH_CLIENT_ID` and
    `GOOGLE_OAUTH_CLIENT_SECRET` (YouTube uses the same pair), and redeploy.
@@ -58,3 +59,14 @@ Submit from **Google Auth Platform → Verification center**.
   `hangoutsMeet`) in the host's own calendar. No separate Meet API or paid Workspace plan is
   needed; a free Gmail account works.
 - Zoom links are on hold until the owner picks a provider.
+
+## Sign in with Google
+
+- **Dashboard** (`/login`): Supabase's Google provider (Supabase → Auth → Providers → Google, same
+  client; redirect URI `https://<project>.supabase.co/auth/v1/callback` on the Google client; the
+  app's `/auth/confirm` exchanges the code). Invitations keep working through `?next=`.
+- **Student portal** (`/learn/<account>`): the app's own OpenID sign-in (scope `openid email`),
+  callback `/api/learn-oauth/google/callback` on the main app address. The verified Google email
+  must belong to an active course student or community member of that account; the visitor then
+  gets the usual student session on the portal's own address (also on custom domains).
+- Public pages for verification: `/privacy` and `/terms`, linked from both sign-in pages.
