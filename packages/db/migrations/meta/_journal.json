@@ -743,6 +743,20 @@
       "when": 1796242431154,
       "tag": "0105_hierarchy_studio_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796244301467,
+      "tag": "0106_ai_gen_providers",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1796244303359,
+      "tag": "0107_ai_gen_providers_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -81,3 +81,4 @@ export * from "./permissions";
 export * from "./onboarding";
 export * from "./support";
 export * from "./studio";
+export * from "./ai-gen";

@@ -1,0 +1,38 @@
+import { getRouting, getSpend, listAgencyAiKeys, listPrices, listSubAccounts } from "@asr/core";
+import { notFound } from "next/navigation";
+import { PageHeader } from "@/components/ui";
+import { asUser, requireAgency } from "@/lib/session";
+import { AiSettings } from "./ai-settings";
+
+export const metadata = { title: "AI settings" };
+
+export default async function AgencyAiPage({ params }: { params: Promise<{ agencyId: string }> }) {
+  const { agencyId } = await params;
+  const ctx = await requireAgency(agencyId);
+  if (!(ctx.role === "platform_admin" || ctx.permissions.includes("ai_settings.manage"))) notFound();
+  const data = await asUser(async (tx) => ({
+    keys: await listAgencyAiKeys(tx, agencyId),
+    routing: await getRouting(tx, agencyId),
+    prices: await listPrices(tx, agencyId),
+    spend: await getSpend(tx, { agencyId }),
+    subs: await listSubAccounts(tx, agencyId),
+  }));
+  return (
+    <>
+      <PageHeader
+        title="AI settings"
+        description="Your agency's AI provider keys (client accounts use them; providers bill you directly), which model each job uses, prices, and monthly caps per client account."
+      />
+      <AiSettings
+        agencyId={agencyId}
+        keys={data.keys.map((k) => ({ provider: k.provider, keyHint: k.keyHint }))}
+        routing={data.routing}
+        prices={data.prices.map((p) => ({ provider: p.provider, model: p.model, version: p.version, overridden: p.overridden, input: Number(p.input_per_mtok), output: Number(p.output_per_mtok), cacheRead: Number(p.cache_read_per_mtok), cacheWrite: Number(p.cache_write_per_mtok), perImage: p.per_image, batch: Number(p.batch_multiplier) }))}
+        accounts={data.subs.map((s) => {
+          const row = data.spend.bySubAccount.find((r) => r.sub_account_id === s.id);
+          return { id: s.id, name: s.name, spend: row?.cost ?? 0, cap: row?.cap ?? null };
+        })}
+      />
+    </>
+  );
+}

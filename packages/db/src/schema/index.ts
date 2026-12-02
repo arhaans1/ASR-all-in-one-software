@@ -17,3 +17,4 @@ export * from "./email";
 export * from "./funnels";
 export * from "./hierarchy";
 export * from "./studio";
+export * from "./ai-gen";
