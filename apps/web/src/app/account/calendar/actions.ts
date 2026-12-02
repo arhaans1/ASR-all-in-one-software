@@ -1,0 +1,15 @@
+"use server";
+
+import { disconnectMyCalendar } from "@asr/core";
+import { revalidatePath } from "next/cache";
+import { runAction, type ActionState } from "@/lib/actions";
+import { asUser, requireUser } from "@/lib/session";
+
+export async function disconnectMyCalendarAction(_: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const user = await requireUser();
+    await asUser((tx) => disconnectMyCalendar(tx, user.sub));
+    revalidatePath("/account/calendar");
+    return { message: "Disconnected." };
+  });
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, CalendarX, Loader2, MapPin } from "lucide-react";
+import { CalendarClock, CalendarX, Loader2, MapPin, Video } from "lucide-react";
 import { useState } from "react";
 import { BookingWidget, type BookingCalendarData } from "@/components/booking/booking-widget";
 import { useViewerTimeZone } from "@/components/booking/viewer-time-zone";
@@ -12,6 +12,7 @@ type Appt = {
   startsAt: string;
   timezone: string;
   location: string | null;
+  meetingUrl: string | null;
   status: string;
   past: boolean;
   canCancel: boolean;
@@ -54,6 +55,11 @@ export function ManageBooking({ token, appt, calendar, color }: { token: string;
           <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-black/60">
             <MapPin className="size-4" /> {appt.location}
           </p>
+        ) : null}
+        {appt.meetingUrl && !cancelled ? (
+          <a href={appt.meetingUrl} target="_blank" rel="noopener noreferrer" className="mt-3 flex w-fit items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
+            <Video className="size-4" /> Join with Google Meet
+          </a>
         ) : null}
       </div>
 

@@ -1,4 +1,4 @@
-import { canManage, getCalendar, getCalendarConnection, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listTemplates, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
+import { canManage, getCalendar, getCalendarConnection, hostCalendarStatus, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listTemplates, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
 import { CalendarSyncCard } from "@/components/calendar-sync-card";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { AppointmentList } from "@/components/appointment-list";
 import { Card, CardBody, CardHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
+import { getDatabase, withService } from "@asr/db";
 import { asUser, requireModule } from "@/lib/session";
 import { CalendarSettings } from "./calendar-settings";
 import { NotificationsCard } from "./notifications-card";
@@ -37,6 +38,17 @@ export default async function CalendarPage({ params, searchParams }: { params: P
   if (!data) notFound();
   const { cal, upcoming, connection, channels, templates, members, candidates } = data;
   const available = (["google", "microsoft"] as SyncProvider[]).filter((p) => oauthApp(p));
+  // Google Meet needs a Google calendar to make the event in: the calendar's own, or each host's.
+  const hosts = await withService(getDatabase(), (tx) => hostCalendarStatus(tx, cal.id));
+  const googleHosts = new Set(hosts.filter((h) => h.provider === "google").map((h) => h.userId));
+  const hostIds = cal.kind === "round_robin" ? members.map((m) => m.userId) : cal.ownerUserId ? [cal.ownerUserId] : [];
+  const missing = connection?.provider === "google" ? [] : hostIds.filter((id) => !googleHosts.has(id));
+  const nameOf = (id: string) => candidates.find((c) => c.userId === id)?.name ?? "the host";
+  const meetNote = !oauthApp("google")
+    ? "Google sign-in isn't switched on yet (ASR needs to add its Google OAuth app), so no links can be made yet."
+    : missing.length
+      ? `No link until ${missing.map(nameOf).join(", ")} connect${missing.length === 1 ? "s" : ""} Google under Account → Your calendar (or connect this calendar to Google below).`
+      : null;
   return (
     <>
       <Link href={`/s/${subAccountId}/calendars`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
@@ -48,6 +60,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
         calendarId={cal.id}
         status={cal.status}
         bookingUrl={`${await requestOrigin()}/book/${cal.id}`}
+        meetNote={meetNote}
         initial={{
           name: cal.name,
           description: cal.description,
@@ -63,6 +76,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
           confirmationMessage: cal.confirmationMessage,
           tags: cal.tags,
           blockedTags: cal.blockedTags,
+          meetingLink: cal.meetingLink === "google_meet" ? "google_meet" : "none",
         }}
       />
       <TeamCard
@@ -71,7 +85,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
         calendarId={cal.id}
         calendarHours={cal.weeklyHours}
         candidates={candidates}
-        initial={{ kind: cal.kind, distribution: cal.distribution, members: members.map((m) => ({ userId: m.userId, name: m.name || m.email || "Team member", priority: m.priority, weeklyHours: m.weeklyHours ?? null })) }}
+        initial={{ kind: cal.kind, distribution: cal.distribution, ownerUserId: cal.ownerUserId, members: members.map((m) => ({ userId: m.userId, name: m.name || m.email || "Team member", priority: m.priority, weeklyHours: m.weeklyHours ?? null })) }}
       />
       <NotificationsCard
         key={`n-${cal.updatedAt.toISOString()}`}

@@ -23,7 +23,8 @@ designs where usage (AI, sending) is billed to the client.
   payment/billing events after a verified webhook or provider check) use `withService` (role
   `app_service`, which only the app's own database login can assume): `get_checkout`,
   `create_order`, `get_order`, `get_webhook_secret`, `mark_order_paid`, `apply_billing_event`,
-  `get_calendar_connection`, `save_calendar_tokens`, `get_appointment_for_sync`, `set_appointment_external_event`,
+  `get_calendar_connection`, `save_calendar_tokens`, `get_appointment_for_sync`, `set_appointment_external_event`, `set_appointment_sync`,
+  people's own calendars (`get_user_calendar_connection`, `save_user_calendar_tokens`, `calendar_host_connections`),
   `get_messaging_channel`, `set_message_status`, `update_message_status`, `record_inbound_message`, `set_channel_error`,
   the WhatsApp (QR) worker (`wa_auth_read`, `wa_auth_write`, `wa_auth_clear`, `wa_qr_channels`, `wa_qr_set_state`),
   WhatsApp templates (`wa_template_submitted`, `wa_template_status`, `wa_template_sync`),

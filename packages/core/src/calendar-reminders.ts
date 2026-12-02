@@ -61,17 +61,25 @@ type Due = {
   notifications: unknown;
   business_name: string;
   plan: string | null;
+  meeting_url: string | null;
+  host_name: string | null;
 };
 
 /** The messages one due item turns into (pure; exported for tests). */
-export function bookingMessages(r: Pick<Due, "kind" | "email" | "phone" | "first_name" | "unsubscribed" | "calendar_name" | "starts_at" | "timezone" | "location" | "business_name" | "appointment_id" | "origin"> & { notifications: CalendarNotifications }) {
+export function bookingMessages(
+  r: Pick<Due, "kind" | "email" | "phone" | "first_name" | "unsubscribed" | "calendar_name" | "starts_at" | "timezone" | "location" | "business_name" | "appointment_id" | "origin"> &
+    Partial<Pick<Due, "meeting_url" | "host_name">> & { notifications: CalendarNotifications },
+) {
   const n = r.notifications;
   const confirmation = r.kind === "confirmation";
   const fields = {
     first_name: r.first_name || "there",
     calendar: r.calendar_name,
     date_time: formatBookingTime(r.starts_at, r.timezone),
-    location: r.location ?? "",
+    // {{location}} also carries the meeting link, so the default texts include it.
+    location: [r.location, r.meeting_url && `Join online: ${r.meeting_url}`].filter(Boolean).join("\n"),
+    meeting_link: r.meeting_url ?? "",
+    host_name: r.host_name ?? "",
     manage_link: r.origin && (n.allowCancel || n.allowReschedule) ? manageUrl(r.origin, r.appointment_id) : "",
     business: r.business_name,
   };
@@ -129,6 +137,7 @@ export type ManagedAppointment = {
   calendarActive: boolean;
   timezone: string;
   location: string | null;
+  meetingUrl: string | null;
   businessName: string;
   branding: { primaryColor?: string; logoUrl?: string };
   canCancel: boolean;
@@ -158,6 +167,7 @@ export async function getManagedAppointment(tx: UserTx, token: string): Promise<
     calendarActive: r.calendar_status === "active",
     timezone: r.timezone as string,
     location: (r.location as string | null) ?? null,
+    meetingUrl: typeof r.meeting_url === "string" && r.meeting_url.startsWith("https://") ? r.meeting_url : null,
     businessName: r.business_name as string,
     branding: (r.branding as ManagedAppointment["branding"]) ?? {},
     canCancel: booked && !late && n.allowCancel,

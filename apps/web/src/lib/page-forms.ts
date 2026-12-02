@@ -1,5 +1,5 @@
 import "server-only";
-import { externalBusy, getBusyTimes, getPublicCalendar, getPublicForm, getTeamBusy, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
+import { externalBusy, getBusyTimes, getPublicCalendar, getPublicForm, getTeamBusy, memberExternalBusy, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
@@ -32,13 +32,18 @@ export async function loadBookingCalendar(calendarId: string): Promise<(PublicCa
     return { cal, busy: await getBusyTimes(tx, cal.id, new Date(), end), team: [] };
   });
   if (!loaded) return null;
-  // Busy times in a connected Google / Outlook calendar (empty when not connected or on error).
-  const external = await withService(getDatabase(), (tx) => externalBusy(tx, calendarId, new Date(), until(loaded.cal.maxDaysAhead)));
+  // Busy times in connected Google / Outlook calendars (the calendar's own and the hosts'; empty
+  // when not connected or on error).
+  const end = until(loaded.cal.maxDaysAhead);
+  const [external, members] = await Promise.all([
+    withService(getDatabase(), (tx) => externalBusy(tx, calendarId, new Date(), end)),
+    loaded.team.length ? withService(getDatabase(), (tx) => memberExternalBusy(tx, calendarId, new Date(), end)) : new Map<string, Busy[]>(),
+  ]);
   const iso = (list: Busy[]) => list.map((b) => [b.start.toISOString(), b.end.toISOString()] as [string, string]);
   return {
     ...loaded.cal,
     busy: iso([...loaded.busy, ...external]),
-    team: loaded.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: iso(m.busy) })),
+    team: loaded.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: iso([...m.busy, ...(members.get(m.id) ?? [])]) })),
   };
 }
 

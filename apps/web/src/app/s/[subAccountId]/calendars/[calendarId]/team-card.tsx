@@ -23,13 +23,14 @@ export function TeamCard({
 }: {
   subAccountId: string;
   calendarId: string;
-  initial: { kind: string; distribution: string; members: Member[] };
+  initial: { kind: string; distribution: string; members: Member[]; ownerUserId: string | null };
   candidates: Candidate[];
   calendarHours: WeeklyHours;
 }) {
   const [kind, setKind] = useState(initial.kind === "round_robin" ? "round_robin" : "single");
   const [distribution, setDistribution] = useState(initial.distribution === "equal" ? "equal" : "availability");
   const [members, setMembers] = useState(initial.members);
+  const [owner, setOwner] = useState(initial.ownerUserId ?? "");
   const [dirty, setDirty] = useState(false);
   const [pending, start] = useTransition();
   const touch = () => setDirty(true);
@@ -43,6 +44,7 @@ export function TeamCard({
       const r = await saveCalendarTeamAction(subAccountId, calendarId, {
         kind,
         distribution,
+        ownerUserId: owner || null,
         members: members.map((m) => ({ userId: m.userId, priority: m.priority, weeklyHours: m.weeklyHours })),
       });
       if (!r.ok) return void toast.error(r.error);
@@ -76,6 +78,19 @@ export function TeamCard({
             </label>
           ))}
         </div>
+
+        {kind === "single" ? (
+          <div className="max-w-sm">
+            <Label htmlFor="cal-owner">Host</Label>
+            <Select id="cal-owner" value={owner} onChange={(e) => (setOwner(e.target.value), touch())}>
+              <option value="">No one in particular</option>
+              {candidates.map((c) => (
+                <option key={c.userId} value={c.userId}>{c.name}</option>
+              ))}
+            </Select>
+            <p className="mt-1 text-xs text-muted">Their own Google calendar (Account → Your calendar) blocks busy times and gets the bookings, with Meet links.</p>
+          </div>
+        ) : null}
 
         {kind === "round_robin" ? (
           <>

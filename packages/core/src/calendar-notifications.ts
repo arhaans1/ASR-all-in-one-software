@@ -57,15 +57,17 @@ export const BOOKING_MERGE_FIELDS = [
   { tag: "{{calendar}}", label: "Calendar name" },
   { tag: "{{date_time}}", label: "Date and time" },
   { tag: "{{location}}", label: "Location" },
+  { tag: "{{meeting_link}}", label: "Google Meet link" },
+  { tag: "{{host_name}}", label: "Who they're meeting" },
   { tag: "{{manage_link}}", label: "Cancel / reschedule link" },
   { tag: "{{business}}", label: "Business name" },
 ];
 
-export type BookingFields = { first_name: string; calendar: string; date_time: string; location: string; manage_link: string; business: string };
+export type BookingFields = { first_name: string; calendar: string; date_time: string; location: string; manage_link: string; business: string; meeting_link?: string; host_name?: string };
 
 /** Fills {{field}} (and {{contact.first_name}}) and tidies the blank lines empty fields leave. */
 export function fillBooking(text: string, f: BookingFields) {
-  const values: Record<string, string> = { ...f, "contact.first_name": f.first_name };
+  const values: Record<string, string> = { meeting_link: "", host_name: "", ...f, "contact.first_name": f.first_name };
   return text
     .replace(/\{\{\s*([a-z_.]+)\s*\}\}/g, (m, k: string) => values[k] ?? m)
     .replace(/[ \t]+\n/g, "\n")
