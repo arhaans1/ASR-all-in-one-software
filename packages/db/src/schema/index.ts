@@ -14,3 +14,4 @@ export * from "./meta-ads";
 export * from "./oauth";
 export * from "./team-workspace";
 export * from "./email";
+export * from "./funnels";

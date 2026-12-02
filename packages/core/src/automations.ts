@@ -12,6 +12,10 @@ import { allSteps, compileWorkflow, describeStep, exitGoalSchema, stepSchema, tr
 import { sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
+import { ymdInZone, zonedTimeToUtc } from "./availability";
+import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
+import { roomToken } from "./webinars";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
@@ -179,6 +183,14 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
   // {{trigger_link.<slug>}}: this contact's own tracked link (loaded only when a step uses one).
   const links = JSON.stringify(e.steps).includes("trigger_link.") ? await run((tx) => loadTriggerLinks(tx, e.sub_account_id)).catch(() => new Map<string, string>()) : new Map<string, string>();
   const origin = appOrigin();
+  // {{funnel.*}}: the settings of the funnel this workflow belongs to (and the contact's own room link).
+  const loadFunnel = async () => {
+    const [row] = await run((tx) => tx.execute<{ f: { name: string; settings: unknown; registration_id: string | null } | null }>(sql`select app.workflow_funnel(${e.id}) as f`));
+    const f = row?.f;
+    (ctx as Record<string, unknown>).funnel = f ? funnelMergeFields(f.name, parseFunnelSettings(f.settings), f.registration_id && origin ? `${origin}/w/room/${roomToken(f.registration_id)}` : null) : {};
+  };
+  const usesFunnel = JSON.stringify(e.steps).includes("funnel.");
+  if (usesFunnel) await loadFunnel().catch((error) => console.error("funnel merge fields", error));
   const render = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx);
   const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
     run((tx) => tx.execute(sql`select app.advance_enrollment(${e.id}, ${step}, ${status}, ${nextRun?.toISOString() ?? null}::timestamptz, ${error}, ${kind}, ${detail})`));
@@ -227,8 +239,21 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
         case "wait_event": {
           const [row] = await run((tx) => tx.execute<{ at: string | Date | null }>(sql`select app.workflow_event_time(${e.id}, ${step.source}, ${step.ref}) as at`));
           const event = row?.at ? new Date(row.at) : null;
-          const offset = waitMs({ id: step.id, type: "wait", amount: step.amount, unit: step.unit }) * (step.when === "before" ? -1 : 1);
-          const at = event ? new Date(event.getTime() + offset) : null;
+          let at: Date | null = null;
+          if (event && step.when === "day_of") {
+            // At a set time on the event's day (in the step's time zone), only if that's before the event.
+            let tz = step.timezone;
+            try {
+              new Intl.DateTimeFormat("en-IN", { timeZone: tz });
+            } catch {
+              tz = "Asia/Kolkata";
+            }
+            const t = zonedTimeToUtc(ymdInZone(event, tz), step.time, tz);
+            at = t.getTime() < event.getTime() ? t : null;
+          } else if (event) {
+            const offset = waitMs({ id: step.id, type: "wait", amount: step.amount, unit: step.unit }) * (step.when === "before" ? -1 : 1);
+            at = new Date(event.getTime() + offset);
+          }
           if (!at || at.getTime() <= now().getTime() + 30_000) {
             skipMessages = step.ifPassed === "skip_messages";
             kind = "skipped";
@@ -313,6 +338,23 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
             kind = "send_failed";
             detail = `${describeStep(step)}: ${res.error}`;
           } else detail = `${describeStep(step)}: delivered (${res.status})`;
+          break;
+        }
+        case "register_webinar": {
+          const [row] = await run((tx) => tx.execute<{ w: { kind: string; starts_at: string | null; daily_times: string[]; timezone: string; duration_minutes: number; schedule: unknown } | null }>(sql`select app.workflow_webinar(${e.id}, ${step.webinarId}::uuid) as w`));
+          const w = row?.w;
+          const session = w
+            ? upcomingSessions({ kind: w.kind, startsAt: w.starts_at, dailyTimes: w.daily_times ?? [], timezone: w.timezone, durationMinutes: w.duration_minutes, schedule: cleanSchedule(w.schedule) }, now(), 1)[0]
+            : undefined;
+          if (!session) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: ${w ? "no upcoming session" : "webinar not found"}`;
+            break;
+          }
+          const [reg] = await run((tx) => tx.execute<{ id: string | null }>(sql`select app.workflow_register_webinar(${e.id}, ${step.webinarId}::uuid, ${session.toISOString()}::timestamptz) as id`));
+          detail = `${describeStep(step)}: ${reg?.id ? `registered for ${session.toISOString().slice(0, 16).replace("T", " ")} UTC` : "couldn't register"}`;
+          // Their room link is known now.
+          if (reg?.id && usesFunnel) await loadFunnel().catch(() => {});
           break;
         }
         case "grant_community": {

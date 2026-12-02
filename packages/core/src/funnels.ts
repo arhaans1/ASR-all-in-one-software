@@ -1,0 +1,381 @@
+import { customValues, forms, funnelSteps, funnels, pages, pipelineStages, pipelines, webinars, workflows, type FunnelAssets, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { getWorkflow, saveWorkflow, setWorkflowStatus } from "./automations";
+import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { createForm, setFormStatus } from "./forms";
+import { TEMPLATES } from "./funnel-templates";
+import type { ChecklistItem, FunnelTemplate, TemplateContext, TemplateIds } from "./funnel-templates/types";
+import {
+  FUNNEL_CUSTOM_VALUES,
+  FUNNEL_KINDS,
+  funnelMergeFields,
+  funnelSettingsSchema,
+  isFunnelKind,
+  parseFunnelSettings,
+  PLACEHOLDER,
+  type FunnelSettings,
+  type FunnelKind,
+} from "./funnel-settings";
+import type { PageContent } from "./page-schema";
+import { createPage, publishPage, unpublishPage, withIds } from "./pages";
+import { createPipeline } from "./pipelines";
+import { getAgencyUsage, type PlanKey } from "./plans";
+import { slugify } from "./tenancy";
+import { createWebinar } from "./webinars";
+import { REMINDER_KINDS } from "./webinar-interactions";
+
+type Scope = { agencyId: string; subAccountId: string; userId: string };
+
+/** Funnels per client account, by plan (null = unlimited). */
+export const FUNNEL_LIMITS: Record<PlanKey, number | null> = { free: 3, starter: 25, pro: 100, unlimited: null };
+
+const ADMIN_ONLY = "Only admins can create and change funnels (they create automations and custom values).";
+
+export async function listFunnels(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({ id: funnels.id, name: funnels.name, type: funnels.type, status: funnels.status, settings: funnels.settings, createdAt: funnels.createdAt, publishedAt: funnels.publishedAt })
+    .from(funnels)
+    .where(eq(funnels.subAccountId, subAccountId))
+    .orderBy(desc(funnels.createdAt));
+}
+
+export type FunnelDetail = Awaited<ReturnType<typeof getFunnel>>;
+
+/** A funnel with its steps, what it created, and its setup checklist. */
+export async function getFunnel(tx: UserTx, subAccountId: string, funnelId: string) {
+  const [f] = await tx.select().from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  if (!f) return null;
+  const settings = parseFunnelSettings(f.settings);
+  const assets = f.assets ?? {};
+  const steps = await tx
+    .select({ id: funnelSteps.id, key: funnelSteps.key, name: funnelSteps.name, kind: funnelSteps.kind, position: funnelSteps.position, pageId: funnelSteps.pageId, refId: funnelSteps.refId, url: funnelSteps.url, slug: pages.slug, publishedAt: pages.publishedAt })
+    .from(funnelSteps)
+    .leftJoin(pages, eq(pages.id, funnelSteps.pageId))
+    .where(eq(funnelSteps.funnelId, f.id))
+    .orderBy(asc(funnelSteps.position));
+  const formIds = assets.formIds ?? [];
+  const workflowIds = assets.workflowIds ?? [];
+  const [formRows, workflowRows, pipelineRows, webinarRows] = await Promise.all([
+    formIds.length ? tx.select({ id: forms.id, name: forms.name, status: forms.status }).from(forms).where(inArray(forms.id, formIds)) : [],
+    workflowIds.length ? tx.select({ id: workflows.id, name: workflows.name, status: workflows.status }).from(workflows).where(inArray(workflows.id, workflowIds)).catch(() => []) : [],
+    assets.pipelineId ? tx.select({ id: pipelines.id, name: pipelines.name }).from(pipelines).where(eq(pipelines.id, assets.pipelineId)).catch(() => []) : [],
+    assets.webinarId ? tx.select({ id: webinars.id, title: webinars.title, status: webinars.status }).from(webinars).where(eq(webinars.id, assets.webinarId)).catch(() => []) : [],
+  ]);
+  const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
+  const checklist: (ChecklistItem & { done: boolean; manual: boolean })[] = (template?.checklist({ settings, webinarId: assets.webinarId ?? null }) ?? []).map((item) => {
+    if (item.key === "publish") return { ...item, done: f.status === "published", manual: false };
+    return { ...item, manual: item.done === undefined && !item.todo, done: item.done ?? (f.checklist ?? {})[item.key] === true };
+  });
+  return {
+    id: f.id,
+    name: f.name,
+    type: f.type as FunnelKind,
+    status: f.status as "draft" | "published",
+    publishedAt: f.publishedAt,
+    settings,
+    assets,
+    steps,
+    forms: formRows,
+    workflows: workflowRows.sort((a, b) => workflowIds.indexOf(a.id) - workflowIds.indexOf(b.id)),
+    pipeline: pipelineRows[0] ?? null,
+    webinar: webinarRows[0] ?? null,
+    tags: assets.tags ?? [],
+    checklist,
+    whatsappTemplates: settings.whatsappChannel === "api" ? (template?.whatsappTemplates ?? []) : [],
+    merge: funnelMergeFields(f.name, settings),
+  };
+}
+
+function rethrow(error: unknown): never {
+  if (isPermissionDenied(error)) throw new UserFacingError(ADMIN_ONLY);
+  if (isUniqueViolation(error)) throw new UserFacingError("A funnel with that name already exists.");
+  throw error;
+}
+
+async function uniqueFunnelName(tx: UserTx, subAccountId: string, base: string) {
+  const taken = new Set((await tx.select({ name: funnels.name }).from(funnels).where(eq(funnels.subAccountId, subAccountId))).map((r) => r.name.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let i = 2; ; i++) if (!taken.has(`${base} (${i})`.toLowerCase())) return `${base} (${i})`;
+}
+
+async function uniqueSlug(tx: UserTx, subAccountId: string, base: string) {
+  const rows = await tx.select({ slug: pages.slug }).from(pages).where(eq(pages.subAccountId, subAccountId));
+  const taken = new Set(rows.map((r) => r.slug));
+  const clean = base.slice(0, 60).replace(/-+$/, "") || "funnel";
+  if (!taken.has(clean)) return clean;
+  for (let i = 2; ; i++) if (!taken.has(`${clean}-${i}`)) return `${clean}-${i}`;
+}
+
+/** Writes the funnel's links to the standard custom values ({{custom_values.whatsapp_group_link}} …). */
+async function writeCustomValues(tx: UserTx, scope: Omit<Scope, "userId">, name: string, settings: FunnelSettings) {
+  const merge = funnelMergeFields(name, settings);
+  for (const cv of FUNNEL_CUSTOM_VALUES) {
+    const value = merge[cv.field] ?? "";
+    const [existing] = await tx.select({ id: customValues.id }).from(customValues).where(and(eq(customValues.subAccountId, scope.subAccountId), eq(customValues.key, cv.key)));
+    if (existing) await tx.update(customValues).set({ value }).where(eq(customValues.id, existing.id));
+    else await tx.insert(customValues).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, key: cv.key, name: cv.name, value, folder: "Funnels" });
+  }
+}
+
+/** The linked webinar follows the funnel: time, length, offer and host. Its own reminder emails stay off. */
+async function syncWebinar(tx: UserTx, webinarId: string, name: string, s: FunnelSettings) {
+  const reminders = Object.fromEntries(REMINDER_KINDS.map(({ key }) => [key, { enabled: false }]));
+  const [w] = await tx.select({ room: webinars.room }).from(webinars).where(eq(webinars.id, webinarId));
+  if (!w) return;
+  await tx
+    .update(webinars)
+    .set({
+      title: (s.eventTitle || name).slice(0, 200),
+      kind: "live",
+      startsAt: s.eventStart ? new Date(s.eventStart) : null,
+      timezone: s.timezone,
+      durationMinutes: s.durationMinutes,
+      offer: s.offerLink ? { label: "Get the offer", url: s.offerLink, atMinute: Math.max(1, s.durationMinutes - 15) } : null,
+      reminders,
+      room: { ...(w.room ?? {}), ...(s.hostName ? { hostName: s.hostName } : {}) },
+    })
+    .where(eq(webinars.id, webinarId));
+}
+
+async function createLinkedWebinar(tx: UserTx, scope: Scope, name: string, s: FunnelSettings) {
+  const id = await createWebinar(tx, scope, (s.eventTitle || name).slice(0, 200));
+  await syncWebinar(tx, id, name, s);
+  return id;
+}
+
+function templateFor(type: string): FunnelTemplate {
+  const t = isFunnelKind(type) ? TEMPLATES[type] : undefined;
+  if (!t) throw new UserFacingError(`The ${isFunnelKind(type) ? FUNNEL_KINDS[type].label : type} template is coming next. Pick Free webinar for now.`);
+  return t;
+}
+
+export const createFunnelInput = z.object({
+  type: z.string().refine(isFunnelKind, "Pick a funnel type"),
+  name: z.string().trim().min(1, "Name the funnel").max(80),
+  settings: funnelSettingsSchema.partial().default({}),
+});
+
+/**
+ * Creates a funnel from its template in one transaction (the caller's): pipeline and stages, the
+ * linked webinar, forms, pages, automations, steps and custom values, all as drafts. Names are
+ * made unique ("Name (2)"). Nothing sends until the funnel is published.
+ */
+export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input: z.input<typeof createFunnelInput>, now = new Date()) {
+  const d = createFunnelInput.parse(input);
+  const template = templateFor(d.type);
+  try {
+    const usage = await getAgencyUsage(tx, scope.agencyId);
+    const limit = FUNNEL_LIMITS[usage.plan];
+    if (limit !== null) {
+      const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`count(*)::int` }).from(funnels).where(eq(funnels.subAccountId, scope.subAccountId));
+      if (n >= limit) throw new UserFacingError(`Your plan allows ${limit} funnels per client account. Ask your platform admin to upgrade.`);
+    }
+    const name = await uniqueFunnelName(tx, scope.subAccountId, d.name);
+    const settings = parseFunnelSettings({ ...template.defaults(now), ...d.settings });
+    const [row] = await tx
+      .insert(funnels)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name, type: template.type, settings, createdBy: scope.userId })
+      .returning({ id: funnels.id });
+    const funnelId = row!.id;
+    const base = { agencyId: scope.agencyId, subAccountId: scope.subAccountId };
+
+    // Pipeline and stages.
+    const ids: TemplateIds = { subAccountId: scope.subAccountId, pipelineId: null, stages: {}, webinarId: null, forms: {}, pagePaths: {} };
+    if (template.pipeline) {
+      ids.pipelineId = await createPipeline(tx, base, { name, stages: template.pipeline.stages.map((s) => s.name) });
+      const stages = await tx.select({ id: pipelineStages.id, position: pipelineStages.position }).from(pipelineStages).where(eq(pipelineStages.pipelineId, ids.pipelineId)).orderBy(asc(pipelineStages.position));
+      template.pipeline.stages.forEach((s, i) => {
+        if (stages[i]) ids.stages[s.key] = stages[i]!.id;
+      });
+    }
+    // The webinar (our own room only), with its built-in reminders off: the funnel's automations send them.
+    if (template.webinar && settings.room === "in_app") ids.webinarId = await createLinkedWebinar(tx, scope, name, settings);
+
+    // Forms (paused until the funnel is published).
+    for (const f of template.forms) {
+      const id = await createForm(tx, scope, `${name}: ${f.name}`.slice(0, 120), { fields: f.fields, settings: { submitLabel: f.submitLabel, successMessage: f.successMessage, tags: f.tags } });
+      await setFormStatus(tx, scope.subAccountId, id, "paused");
+      ids.forms[f.key] = id;
+    }
+
+    // Pages (drafts).
+    const ctx: TemplateContext = { funnelName: name, settings, ids };
+    const funnelSlug = slugify(name).slice(0, 50) || "funnel";
+    const pageIds: Record<string, string> = {};
+    for (const step of template.steps) {
+      if (step.kind !== "page" || !step.page) continue;
+      const p = step.page(ctx);
+      const slug = await uniqueSlug(tx, scope.subAccountId, step.slugSuffix ? `${funnelSlug}-${step.slugSuffix}` : funnelSlug);
+      const popupForm = p.popupForm ? ids.forms[p.popupForm] : undefined;
+      const content: PageContent = {
+        theme: { primaryColor: "#4f46e5", style: "light", font: "sans", ...p.theme },
+        seo: { title: settings.eventTitle || name, description: "" },
+        sections: withIds(p.sections),
+        popup: popupForm ? { formId: popupForm, heading: p.popup?.heading ?? "Your details", subheading: p.popup?.subheading ?? null } : null,
+      };
+      const created = await createPage(tx, scope, { title: `${name}: ${p.title}`.slice(0, 120), slug, content });
+      pageIds[step.key] = created.id;
+      ids.pagePaths[step.key] = `/p/${scope.subAccountId}/${created.slug}`;
+    }
+    // Forms go to their next step after submitting (e.g. the thank-you page).
+    for (const f of template.forms) {
+      const path = f.redirectStep ? ids.pagePaths[f.redirectStep] : undefined;
+      if (path) await tx.update(forms).set({ settings: sql`${forms.settings} || ${JSON.stringify({ redirectUrl: path })}::jsonb` }).where(eq(forms.id, ids.forms[f.key]!));
+    }
+
+    // Automations (drafts).
+    const wfIds: Record<string, string> = {};
+    for (const wf of template.workflows) {
+      const built = wf.build(ctx);
+      const [w] = await tx
+        .insert(workflows)
+        .values({ ...base, name: `${name}: ${wf.name}`.slice(0, 120), trigger: built.trigger, steps: built.steps, exitOn: built.exitOn ?? [], createdBy: scope.userId })
+        .returning({ id: workflows.id });
+      wfIds[wf.key] = w!.id;
+    }
+
+    // Steps, in order.
+    let position = 0;
+    for (const step of template.steps) {
+      const refId = step.kind === "webinar" ? ids.webinarId : null;
+      await tx.insert(funnelSteps).values({ ...base, funnelId, position: position++, key: step.key, name: step.name, kind: step.kind, pageId: pageIds[step.key] ?? null, refId, url: step.url ?? null });
+    }
+
+    await writeCustomValues(tx, base, name, settings);
+    const assets: FunnelAssets = {
+      formIds: Object.values(ids.forms),
+      forms: ids.forms,
+      workflowIds: Object.values(wfIds),
+      workflows: wfIds,
+      pipelineId: ids.pipelineId,
+      stageIds: ids.stages,
+      webinarId: ids.webinarId,
+      tags: template.tags,
+      customValueKeys: FUNNEL_CUSTOM_VALUES.map((c) => c.key),
+    };
+    await tx.update(funnels).set({ assets }).where(eq(funnels.id, funnelId));
+    return { id: funnelId, name };
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/** Rebuilds the template's automations from the current settings (draft funnels only). */
+async function rebuildWorkflows(tx: UserTx, subAccountId: string, funnelId: string, template: FunnelTemplate, name: string, settings: FunnelSettings, assets: FunnelAssets) {
+  const funnelPages = await tx.select({ key: funnelSteps.key, slug: pages.slug }).from(funnelSteps).innerJoin(pages, eq(pages.id, funnelSteps.pageId)).where(eq(funnelSteps.funnelId, funnelId));
+  const ids: TemplateIds = {
+    subAccountId,
+    pipelineId: assets.pipelineId ?? null,
+    stages: assets.stageIds ?? {},
+    webinarId: assets.webinarId ?? null,
+    forms: assets.forms ?? {},
+    pagePaths: Object.fromEntries(funnelPages.map((p) => [p.key, `/p/${subAccountId}/${p.slug}`])),
+  };
+  for (const wf of template.workflows) {
+    const id = assets.workflows?.[wf.key];
+    if (!id) continue;
+    const built = wf.build({ funnelName: name, settings, ids });
+    await saveWorkflow(tx, subAccountId, id, { name: `${name}: ${wf.name}`.slice(0, 120), trigger: built.trigger, steps: built.steps, exitOn: built.exitOn ?? [] });
+  }
+}
+
+/**
+ * Saves the funnel's settings: the linked webinar follows, and the custom values are rewritten.
+ * Changing the room or the WhatsApp channel rebuilds the automations (only while it's a draft).
+ */
+export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: string, input: z.input<typeof funnelSettingsSchema>) {
+  const next = funnelSettingsSchema.parse(input);
+  try {
+    const [f] = await tx.select().from(funnels).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId)));
+    if (!f) throw new UserFacingError("That funnel no longer exists.");
+    const prev = parseFunnelSettings(f.settings);
+    const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
+    const assets: FunnelAssets = { ...(f.assets ?? {}) };
+    const structural = prev.room !== next.room || prev.whatsappChannel !== next.whatsappChannel;
+    if (structural && f.status === "published") throw new UserFacingError("Unpublish the funnel first to change the webinar room or the WhatsApp channel (its automations are rebuilt).");
+    if (template?.webinar && next.room === "in_app" && !assets.webinarId) assets.webinarId = await createLinkedWebinar(tx, scope, f.name, next);
+    else if (assets.webinarId) await syncWebinar(tx, assets.webinarId, f.name, next);
+    const rows = await tx.update(funnels).set({ settings: next, assets }).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
+    if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
+    if (assets.webinarId && assets.webinarId !== f.assets?.webinarId) await tx.update(funnelSteps).set({ refId: assets.webinarId }).where(and(eq(funnelSteps.funnelId, funnelId), eq(funnelSteps.kind, "webinar")));
+    if (template && (structural || assets.webinarId !== f.assets?.webinarId)) await rebuildWorkflows(tx, scope.subAccountId, funnelId, template, f.name, next, assets);
+    await writeCustomValues(tx, scope, f.name, next);
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+export async function setFunnelChecklistItem(tx: UserTx, subAccountId: string, funnelId: string, key: string, done: boolean) {
+  const k = z.string().regex(/^[a-z0-9_]{1,40}$/).parse(key);
+  try {
+    await tx
+      .update(funnels)
+      .set({ checklist: sql`${funnels.checklist} || ${JSON.stringify({ [k]: done })}::jsonb` })
+      .where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/** Where placeholder copy ([EDIT]) is still left in the funnel's automations. */
+export async function funnelPlaceholders(tx: UserTx, subAccountId: string, workflowIds: string[]) {
+  const left: string[] = [];
+  for (const id of workflowIds) {
+    const wf = await getWorkflow(tx, subAccountId, id);
+    if (!wf) continue;
+    const n = JSON.stringify(wf.steps).split(PLACEHOLDER).length - 1;
+    if (n > 0) left.push(`${wf.name} (${n} ${n === 1 ? "message" : "messages"})`);
+  }
+  return left;
+}
+
+/**
+ * Switches the whole funnel on: publishes its pages, turns on its forms and automations, and opens
+ * the linked webinar. Refuses while placeholder copy is left unless `allowPlaceholders`.
+ */
+export async function publishFunnel(tx: UserTx, subAccountId: string, funnelId: string, opts: { allowPlaceholders?: boolean } = {}) {
+  const f = await getFunnel(tx, subAccountId, funnelId);
+  if (!f) throw new UserFacingError("That funnel no longer exists.");
+  try {
+    if (f.webinar || f.type.includes("webinar")) {
+      if (!f.settings.eventStart || Date.parse(f.settings.eventStart) <= Date.now()) throw new UserFacingError("Set a webinar date and time in the future first (funnel settings).");
+    }
+    if (f.settings.room !== "in_app" && f.type.includes("webinar") && !f.settings.joinLink) throw new UserFacingError(`Add the ${f.settings.room === "zoom" ? "Zoom" : "Google Meet"} link first (funnel settings).`);
+    if (!opts.allowPlaceholders) {
+      const left = await funnelPlaceholders(tx, subAccountId, f.assets.workflowIds ?? []);
+      if (left.length) throw new UserFacingError(`Some messages still have placeholder copy marked ${PLACEHOLDER}: ${left.join("; ")}. Edit them, or confirm you want to publish anyway.`);
+    }
+    for (const s of f.steps) if (s.pageId) await publishPage(tx, subAccountId, s.pageId);
+    for (const id of f.assets.formIds ?? []) await setFormStatus(tx, subAccountId, id, "active");
+    for (const id of f.assets.workflowIds ?? []) await setWorkflowStatus(tx, subAccountId, id, "active");
+    if (f.assets.webinarId) await tx.update(webinars).set({ status: "published" }).where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, f.assets.webinarId)));
+    await tx.update(funnels).set({ status: "published", publishedAt: new Date() }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/** Takes the funnel offline: pages unpublished, forms and automations paused. People already registered keep their webinar room link. */
+export async function unpublishFunnel(tx: UserTx, subAccountId: string, funnelId: string) {
+  const f = await getFunnel(tx, subAccountId, funnelId);
+  if (!f) throw new UserFacingError("That funnel no longer exists.");
+  try {
+    for (const s of f.steps) if (s.pageId) await unpublishPage(tx, subAccountId, s.pageId);
+    for (const id of f.assets.formIds ?? []) await setFormStatus(tx, subAccountId, id, "paused");
+    for (const id of f.assets.workflowIds ?? []) await setWorkflowStatus(tx, subAccountId, id, "paused");
+    await tx.update(funnels).set({ status: "draft" }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  } catch (error) {
+    rethrow(error);
+  }
+}
+
+/** Deletes the funnel record. Its pages, forms, automations, pipeline and webinar stay (delete those separately). */
+export async function deleteFunnel(tx: UserTx, subAccountId: string, funnelId: string) {
+  try {
+    const rows = await tx.delete(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
+    if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
+  } catch (error) {
+    rethrow(error);
+  }
+}

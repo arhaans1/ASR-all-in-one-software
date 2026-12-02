@@ -20,7 +20,7 @@ designs where usage (AI, sending) is billed to the client.
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `resolve_api_token`, `resolve_domain`, `get_public_form`,
   `submit_form`, `get_public_calendar`, `calendar_busy`, `book_appointment`, `calendar_team_busy`,
-  `book_team_appointment`); never grant `anon` table rows.
+  `book_team_appointment`, `published_page_values`); never grant `anon` table rows.
 - Trusted server steps (reading clients' encrypted payment keys, recording checkouts, applying
   payment/billing events after a verified webhook or provider check) use `withService` (role
   `app_service`, which only the app's own database login can assume): `get_checkout`,
@@ -38,7 +38,7 @@ designs where usage (AI, sending) is billed to the client.
   `oauth_refresh`, `oauth_resolve_token`, `oauth_revoke`),
   booking messages and the visitor's manage link (`appointment_due_reminders`, `appointment_mark_reminder`, `appointment_queue_message`,
   `appointment_set_origin`, `public_appointment`, `cancel_appointment_public`, `reschedule_appointment_public`, after checking the signed link),
-  the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`) and broadcasts
+  the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`, including the funnel helpers `workflow_funnel`, `workflow_webinar`, `workflow_register_webinar`) and broadcasts
   (`claim_broadcast_batch`, `broadcast_queue_message`, `finish_broadcast_recipient`, `unsubscribe_contact`), and the
   student portal (`student_*`, `community_*`, `queue_system_email`, `workflow_grant_*`), webinars (`get_public_webinar`, `register_webinar`,
   `webinar_room`, `webinar_track`, `webinar_vote`, `webinar_ask`, `webinar_my_questions`, `webinar_live_feed`, `webinar_live_post`, `webinar_due_reminders`, `webinar_mark_reminder`) after checking the signed student session.

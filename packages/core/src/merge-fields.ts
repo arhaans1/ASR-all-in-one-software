@@ -12,6 +12,8 @@ export type MergeContext = {
   location?: Record<string, string | undefined>;
   agency?: Record<string, string | undefined>;
   user?: Record<string, string | undefined>;
+  /** {{funnel.*}}: the funnel's settings (see funnel-settings). */
+  funnel?: Record<string, string | undefined>;
   /** Defaults to the current time. */
   now?: Date;
 };

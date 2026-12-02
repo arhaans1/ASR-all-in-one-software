@@ -14,13 +14,6 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { createSupabaseServerClient } from "./supabase/server";
 
-/** Verified claims of the signed-in user, or null when signed out. Cached per request. */
-export const getUserClaims = cache(async (): Promise<UserClaims | null> => {
-  const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.auth.getClaims();
-  return data?.claims?.sub ? (data.claims as UserClaims) : null;
-});
-
 /** Verified claims of the signed-in user, or a redirect to /login. Cached per request. */
 export const requireUser = cache(async (): Promise<UserClaims> => {
   const supabase = await createSupabaseServerClient();

@@ -5,8 +5,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
 import { Card, CardBody, EmptyState, Field, PageHeader } from "@/components/ui";
-import { PublicHome } from "@/components/public-home";
-import { agencySignupAllowed, asUser, getUserClaims, isSuperAdmin } from "@/lib/session";
+import { agencySignupAllowed, asUser, isSuperAdmin, requireUser } from "@/lib/session";
 import { createAgencyAction } from "./actions";
 import { appMetadata } from "@/lib/pwa";
 
@@ -29,8 +28,7 @@ function Tile({ href, title, subtitle, icon }: { href: string; title: string; su
 
 /** Workspace chooser: the agencies and client accounts this user can open. */
 export default async function HomePage() {
-  const user = await getUserClaims();
-  if (!user) return <PublicHome />;
+  const user = await requireUser();
   const [ws, superAdmin, profile] = await Promise.all([
     asUser((tx) => getWorkspaces(tx, user.sub)),
     isSuperAdmin(),

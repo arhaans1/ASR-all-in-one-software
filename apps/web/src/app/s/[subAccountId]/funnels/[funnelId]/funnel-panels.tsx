@@ -1,0 +1,176 @@
+"use client";
+
+import { ROOM_KINDS, WHATSAPP_CHANNELS, type FunnelSettings } from "@asr/core/funnel-settings";
+import { CheckCircle2, Circle, Globe, Loader2, PauseCircle, Wrench } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { Button, Input, Label, Select } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
+import { Dialog } from "@/components/ui/overlay";
+import { publishFunnelAction, saveFunnelSettingsAction, setChecklistItemAction } from "../actions";
+import { EventTimeField } from "../funnel-fields";
+
+export function FunnelSettingsForm({ subAccountId, funnelId, initial, webinar, canEdit, published }: { subAccountId: string; funnelId: string; initial: FunnelSettings; webinar: boolean; canEdit: boolean; published: boolean }) {
+  const [s, setS] = useState(initial);
+  const [busy, start] = useTransition();
+  const router = useRouter();
+  const set = <K extends keyof FunnelSettings>(k: K, v: FunnelSettings[K]) => setS((x) => ({ ...x, [k]: v }));
+  const text = (k: keyof FunnelSettings, label: string, placeholder?: string, hint?: string) => (
+    <div>
+      <Label htmlFor={`fs-${k}`}>{label}</Label>
+      <Input id={`fs-${k}`} value={String(s[k] ?? "")} onChange={(e) => set(k, e.target.value as never)} placeholder={placeholder} disabled={!canEdit} />
+      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
+    </div>
+  );
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const res = await saveFunnelSettingsAction(subAccountId, funnelId, s);
+          if (!res.ok) return void toast.error(res.error);
+          toast.success("Funnel settings saved.");
+          router.refresh();
+        });
+      }}
+    >
+      {text("eventTitle", "Event title", "Defaults to the funnel name", "Used as {{funnel.event_title}} in pages and messages.")}
+      {webinar ? (
+        <>
+          <EventTimeField value={s.eventStart} timezone={s.timezone} onChange={(v, tz) => setS((x) => ({ ...x, eventStart: v, timezone: tz }))} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="fs-duration">Length (minutes)</Label>
+              <Input id="fs-duration" type="number" min={5} max={600} value={s.durationMinutes} onChange={(e) => set("durationMinutes", Number(e.target.value) || 60)} disabled={!canEdit} />
+            </div>
+            <div>
+              <Label htmlFor="fs-room">Webinar room</Label>
+              <Select id="fs-room" value={s.room} onChange={(e) => set("room", e.target.value as FunnelSettings["room"])} disabled={!canEdit || published}>
+                {Object.entries(ROOM_KINDS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          {s.room !== "in_app" ? text("joinLink", s.room === "zoom" ? "Zoom link" : "Google Meet link", "https://…") : null}
+          {text("replayLink", "Replay link", "https://…", s.room === "in_app" ? "Optional: our room shows the replay itself." : "Where people watch the recording.")}
+        </>
+      ) : null}
+      {text("whatsappGroupLink", "WhatsApp group link", "https://chat.whatsapp.com/…")}
+      {text("hostName", "Host name", "e.g. Dr. Asha Mehta")}
+      {text("offerLink", "Offer link", "https://…", "The page people go to for your paid offer.")}
+      {text("price", "Price shown", "e.g. ₹4,999")}
+      <div>
+        <Label htmlFor="fs-channel">Reminders on WhatsApp</Label>
+        <Select id="fs-channel" value={s.whatsappChannel} onChange={(e) => set("whatsappChannel", e.target.value as FunnelSettings["whatsappChannel"])} disabled={!canEdit || published}>
+          {Object.entries(WHATSAPP_CHANNELS).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </Select>
+        <p className="mt-1 text-xs text-muted">
+          {published ? "Unpublish to change the room or the WhatsApp channel." : "Changing the room or the WhatsApp channel rebuilds the funnel's automations (your edits to them are replaced)."}
+        </p>
+      </div>
+      {canEdit ? (
+        <div className="flex justify-end">
+          <Button type="submit" disabled={busy}>
+            {busy ? <Loader2 className="animate-spin" /> : null} Save settings
+          </Button>
+        </div>
+      ) : null}
+    </form>
+  );
+}
+
+type Item = { key: string; label: string; detail?: string; done: boolean; manual: boolean; todo?: boolean };
+
+export function Checklist({ subAccountId, funnelId, items, canEdit }: { subAccountId: string; funnelId: string; items: Item[]; canEdit: boolean }) {
+  const [busy, start] = useTransition();
+  const router = useRouter();
+  const done = items.filter((i) => i.done).length;
+  return (
+    <div>
+      <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-surface-muted" aria-hidden>
+        <div className="h-full rounded-full bg-success transition-all" style={{ width: `${Math.round((done / Math.max(1, items.length)) * 100)}%` }} />
+      </div>
+      <p className="mb-3 text-xs text-muted">
+        {done} of {items.length} done
+      </p>
+      <ul className="space-y-2.5">
+        {items.map((i) => (
+          <li key={i.key} className="flex gap-2.5">
+            <button
+              type="button"
+              disabled={!i.manual || !canEdit || busy}
+              onClick={() =>
+                start(async () => {
+                  const res = await setChecklistItemAction(subAccountId, funnelId, i.key, !i.done);
+                  if (!res.ok) toast.error(res.error);
+                  router.refresh();
+                })
+              }
+              aria-label={i.manual ? (i.done ? `Mark "${i.label}" as not done` : `Mark "${i.label}" as done`) : undefined}
+              className={cn("mt-0.5 shrink-0", i.manual && canEdit ? "cursor-pointer" : "cursor-default")}
+            >
+              {i.todo ? <Wrench className="size-4 text-warning" /> : i.done ? <CheckCircle2 className="size-4 text-success" /> : <Circle className="size-4 text-subtle" />}
+            </button>
+            <span className="min-w-0">
+              <span className={cn("block text-sm", i.done ? "text-muted line-through decoration-subtle" : "text-ink")}>
+                {i.label}
+                {i.todo ? <span className="ml-1.5 text-xs font-medium text-warning">To do in the template</span> : null}
+              </span>
+              {i.detail ? <span className="block text-xs text-muted">{i.detail}</span> : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function PublishButton({ subAccountId, funnelId, published }: { subAccountId: string; funnelId: string; published: boolean }) {
+  const [busy, start] = useTransition();
+  const [placeholders, setPlaceholders] = useState<string | null>(null);
+  const router = useRouter();
+  const run = (on: boolean, allowPlaceholders = false) =>
+    start(async () => {
+      const res = await publishFunnelAction(subAccountId, funnelId, on, allowPlaceholders);
+      if (!res.ok) {
+        if (res.error.includes("placeholder copy")) return void setPlaceholders(res.error);
+        return void toast.error(res.error);
+      }
+      setPlaceholders(null);
+      toast.success(on ? "Your funnel is live: pages published, form and automations on." : "Funnel unpublished: pages offline, automations paused.");
+      router.refresh();
+    });
+  return (
+    <>
+      {published ? (
+        <Button variant="secondary" onClick={() => run(false)} disabled={busy}>
+          {busy ? <Loader2 className="animate-spin" /> : <PauseCircle />} Unpublish
+        </Button>
+      ) : (
+        <Button onClick={() => run(true)} disabled={busy}>
+          {busy ? <Loader2 className="animate-spin" /> : <Globe />} Publish funnel
+        </Button>
+      )}
+      <Dialog open={placeholders !== null} onOpenChange={(o) => !o && setPlaceholders(null)} title="Placeholder copy is still in your messages" description="These would go out exactly as written.">
+        <p className="text-sm text-muted">{placeholders}</p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setPlaceholders(null)}>
+            I&apos;ll edit them first
+          </Button>
+          <Button variant="danger" onClick={() => run(true, true)} disabled={busy}>
+            Publish anyway
+          </Button>
+        </div>
+      </Dialog>
+    </>
+  );
+}

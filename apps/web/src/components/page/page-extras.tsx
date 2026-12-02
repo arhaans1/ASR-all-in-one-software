@@ -184,6 +184,7 @@ export function Countdown({ endsAt, expiredText, editing }: { endsAt: string; ex
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+  if (editing && endsAt.includes("{{")) return <p className="text-sm opacity-60">Counts down to {endsAt.replace(/[{}]/g, "").trim()} (filled in on the live page).</p>;
   const left = timeLeft(endsAt, now ?? Date.parse(endsAt) - 1);
   if (!left) {
     return editing ? <p className="text-sm opacity-60">Set the end date and time in section settings.</p> : null;
