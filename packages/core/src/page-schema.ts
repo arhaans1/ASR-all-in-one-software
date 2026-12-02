@@ -110,6 +110,25 @@ export const bookingSection = z.object({
   calendarId: z.string().nullable().describe("Id of one of the business's booking calendars (from the list you're given), or null"),
 });
 
+export const videoSection = z.object({
+  type: z.literal("video"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  videoUrl: z.string().describe('YouTube (unlisted is fine), Vimeo or Loom link, or "" if the user gave none (never invent links)'),
+  ctaLabel: z.string().nullable().describe("Button under the video, or null for none"),
+  ctaHref: href,
+  ctaDelaySeconds: z.number().int().describe("Show the button only after this many seconds of the video (0 = straight away)"),
+});
+
+export const countdownSection = z.object({
+  type: z.literal("countdown"),
+  heading: z.string().nullable(),
+  endsAt: z.string().describe('When it ends: an ISO date-time like "2026-03-14T19:00:00+05:30", or "" if unknown'),
+  expiredText: z.string().describe("Shown once the time has passed"),
+  ctaLabel: z.string().nullable(),
+  ctaHref: href,
+});
+
 export const SECTION_SCHEMAS = [
   heroSection,
   featuresSection,
@@ -122,6 +141,8 @@ export const SECTION_SCHEMAS = [
   ctaSection,
   formSection,
   bookingSection,
+  videoSection,
+  countdownSection,
 ] as const;
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
@@ -141,6 +162,8 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   cta: "Call to action",
   form: "Form",
   booking: "Booking calendar",
+  video: "Video",
+  countdown: "Countdown",
 };
 
 export const themeSchema = z.object({
@@ -165,16 +188,30 @@ export const aiSectionSchema = z.object({ section: sectionSchema });
 
 /** A stored section: the same fields plus a stable id for editing. */
 export type StoredSection = Section & { id: string };
+
+/** The link that opens a page's popup form from any button. */
+export const POPUP_HREF = "#popup";
+
+/** A page's popup form: buttons linking to "#popup" open it (a dialog on desktop, a bottom sheet on phones). */
+export const popupSchema = z.object({
+  formId: z.string().max(64).nullable(),
+  heading: z.string().max(200).nullable(),
+  subheading: z.string().max(500).nullable(),
+});
+export type PagePopup = z.infer<typeof popupSchema>;
+
 export type PageContent = {
   theme: z.infer<typeof themeSchema>;
   seo: z.infer<typeof seoSchema>;
   sections: StoredSection[];
+  popup?: PagePopup | null;
 };
 
 export const pageContentSchema = z.object({
   theme: themeSchema,
   seo: seoSchema,
   sections: z.array(z.intersection(sectionSchema, z.object({ id: z.string().min(1).max(64) }))).max(40),
+  popup: popupSchema.nullable().optional(),
 });
 
 export function parsePageContent(value: unknown): PageContent {
@@ -237,5 +274,17 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Get in touch", subheading: "Leave your details and we'll call you back.", formId: null };
     case "booking":
       return { type, heading: "Book a time", subheading: "Pick a slot that suits you.", calendarId: null };
+    case "video":
+      return { type, heading: "Watch this first", subheading: null, videoUrl: "", ctaLabel: "Book your call", ctaHref: POPUP_HREF, ctaDelaySeconds: 0 };
+    case "countdown":
+      return { type, heading: "Starts in", endsAt: new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3 * 86_400_000).toISOString(), expiredText: "It's started! Join now.", ctaLabel: "Save my seat", ctaHref: POPUP_HREF };
   }
+}
+
+/** Days, hours, minutes and seconds left until a date-time (all 0 once passed; null if unreadable). */
+export function timeLeft(endsAt: string, now = Date.now()): { days: number; hours: number; minutes: number; seconds: number; done: boolean } | null {
+  const t = Date.parse(endsAt.trim());
+  if (!endsAt.trim() || Number.isNaN(t)) return null;
+  const left = Math.max(0, Math.floor((t - now) / 1000));
+  return { days: Math.floor(left / 86_400), hours: Math.floor((left % 86_400) / 3600), minutes: Math.floor((left % 3600) / 60), seconds: left % 60, done: left === 0 };
 }

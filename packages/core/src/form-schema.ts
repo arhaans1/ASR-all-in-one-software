@@ -100,6 +100,15 @@ export const DEFAULT_FIELDS: FormField[] = [
   { ...newField("textarea", "f4"), label: "How can we help?" },
 ];
 
+/** The usual popup / funnel opt-in form: name, phone, email, consent, plus hidden UTM fields from the link. */
+export const POPUP_FORM_FIELDS: FormField[] = [
+  { ...newField("first_name", "name"), label: "Name", placeholder: "Your name", required: true },
+  { ...newField("phone", "phone"), label: "WhatsApp number", required: true },
+  { ...newField("email", "email"), placeholder: "you@example.com", required: true },
+  { ...newField("consent", "consent"), label: "I agree to receive updates about this by WhatsApp, SMS and email.", required: true },
+  ...(["utm_source", "utm_medium", "utm_campaign", "utm_content"] as const).map((param) => ({ ...newField("hidden", param), label: param, param })),
+];
+
 export type FormValues = Record<string, string | string[] | undefined>;
 
 /** Fields the visitor currently sees (show-if rules applied, in order). */

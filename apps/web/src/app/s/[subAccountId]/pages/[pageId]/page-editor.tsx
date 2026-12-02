@@ -1,9 +1,11 @@
 "use client";
 
-import { blankSection, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
+import { blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
-  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Globe, Loader2, MoreHorizontal, Plus, Settings2, Sparkles, Trash2,
+  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Globe, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Sparkles, Trash2,
 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { EditContext, type FieldPath } from "@/components/page/editable";
@@ -14,7 +16,7 @@ import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { deletePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction } from "../actions";
+import { addPopupFormAction, deletePageAction, newSectionAction, publishPageAction, rewriteSectionAction, savePageAction, updatePageDetailsAction } from "../actions";
 import { SectionSettings } from "./section-settings";
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
@@ -64,6 +66,9 @@ export function PageEditor({
   const [rewriteFor, setRewriteFor] = useState<string | null>(null);
   const [addAt, setAddAt] = useState<number | null>(null);
   const [details, setDetails] = useState(false);
+  const [popupOpen, setPopupOpen] = useState(false);
+  const [creatingPopup, startCreatingPopup] = useTransition();
+  const router = useRouter();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [aiBusy, startAi] = useTransition();
   const [publishing, startPublish] = useTransition();
@@ -195,6 +200,9 @@ export function PageEditor({
             <DropdownItem onSelect={() => setDetails(true)}>
               <Settings2 /> Page details & SEO
             </DropdownItem>
+            <DropdownItem onSelect={() => setPopupOpen(true)}>
+              <PanelTop /> Popup form
+            </DropdownItem>
             {live.at ? (
               <DropdownItem onSelect={() => publish(false)}>
                 <Globe /> Unpublish
@@ -285,6 +293,72 @@ export function PageEditor({
             <Textarea id="seo-desc" rows={2} value={content.seo.description} onChange={(e) => change({ ...content, seo: { ...content.seo, description: e.target.value } })} />
           </div>
           <p className="text-xs text-muted">Search details save automatically with the page.</p>
+        </div>
+      </Dialog>
+
+      <Dialog open={popupOpen} onOpenChange={setPopupOpen} title="Popup form" description={`Buttons linking to ${POPUP_HREF} open this form: a dialog on computers, a sheet from the bottom on phones.`}>
+        <div className="space-y-4">
+          <div>
+            <Label htmlFor="popup-form">Form</Label>
+            <Select
+              id="popup-form"
+              value={content.popup?.formId ?? ""}
+              onChange={(e) => {
+                const formId = e.target.value || null;
+                change({ ...content, popup: formId ? { heading: "Reserve your spot", subheading: null, ...content.popup, formId } : null });
+              }}
+            >
+              <option value="">No popup</option>
+              {formOptions.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 text-xs text-muted">
+              Tags and where visitors go after submitting (e.g. the thank-you page) are set on the form itself.
+              {content.popup?.formId ? (
+                <>
+                  {" "}
+                  <Link href={`/s/${subAccountId}/forms/${content.popup.formId}`} className="font-medium text-brand hover:underline">
+                    Edit this form
+                  </Link>
+                </>
+              ) : null}
+            </p>
+          </div>
+          {content.popup?.formId ? (
+            <>
+              <div>
+                <Label htmlFor="popup-heading">Heading</Label>
+                <Input id="popup-heading" value={content.popup.heading ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, heading: e.target.value || null } })} />
+              </div>
+              <div>
+                <Label htmlFor="popup-sub">Text under the heading</Label>
+                <Input id="popup-sub" value={content.popup.subheading ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, subheading: e.target.value || null } })} />
+              </div>
+              {!sections.some((s) => ("ctaHref" in s && s.ctaHref === POPUP_HREF) || (s.type === "pricing" && s.plans.some((p) => p.ctaHref === POPUP_HREF))) ? (
+                <p className="rounded-lg bg-surface-muted p-3 text-xs text-muted">No button opens it yet. Set a button&apos;s link to {POPUP_HREF} in its section settings.</p>
+              ) : null}
+            </>
+          ) : (
+            <Button
+              variant="secondary"
+              disabled={creatingPopup}
+              onClick={() =>
+                startCreatingPopup(async () => {
+                  if (save !== "saved" && !(await flush())) return;
+                  const res = await addPopupFormAction(subAccountId, pageId);
+                  if (!res.ok) return void toast.error(res.error);
+                  toast.success("Popup form created: name, WhatsApp number, email and consent.");
+                  setPopupOpen(false);
+                  router.refresh();
+                })
+              }
+            >
+              {creatingPopup ? <Loader2 className="animate-spin" /> : <Plus />} Create a popup form for me
+            </Button>
+          )}
         </div>
       </Dialog>
 

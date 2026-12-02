@@ -1,7 +1,9 @@
 "use client";
 
-import { ICONS, type StoredSection } from "@asr/core/page-schema";
+import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
+import { ICONS, POPUP_HREF, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { Button, Input, Label, Select } from "@/components/ui";
 
 type Obj = Record<string, unknown>;
@@ -81,6 +83,65 @@ function FieldEditor({ name, value, onChange, nullable }: { name: string; value:
         ) : null}
       </div>
       <Input value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
+      {name.endsWith("Href") ? <p className="mt-1 text-xs text-muted">Use {POPUP_HREF} to open the page&apos;s popup form.</p> : null}
+    </div>
+  );
+}
+
+const ZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York", "America/Los_Angeles", "Australia/Sydney", "UTC"];
+
+/** "YYYY-MM-DDTHH:mm" of an instant in a time zone (for a datetime-local input). */
+function localInZone(iso: string, tz: string): string {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "";
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+  return `${ymdInZone(d, tz)}T${time}`;
+}
+
+function DateTimeInZone({ value, onChange }: { value: string; onChange: (iso: string) => void }) {
+  const [tz, setTz] = useState("Asia/Kolkata");
+  return (
+    <div>
+      <Label>Ends at</Label>
+      <div className="flex gap-2">
+        <Input
+          type="datetime-local"
+          value={localInZone(value, tz)}
+          onChange={(e) => {
+            const [ymd, hhmm] = e.target.value.split("T");
+            if (ymd && hhmm) onChange(zonedTimeToUtc(ymd, hhmm, tz).toISOString());
+          }}
+        />
+        <Select aria-label="Time zone" value={tz} onChange={(e) => setTz(e.target.value)} className="w-auto">
+          {ZONES.map((z) => (
+            <option key={z} value={z}>
+              {z.replace("_", " ")}
+            </option>
+          ))}
+        </Select>
+      </div>
+    </div>
+  );
+}
+
+function OptionalButton({ label, href, onLabel, onHref }: { label: string | null; href: string; onLabel: (v: string | null) => void; onHref: (v: string) => void }) {
+  if (label === null) {
+    return (
+      <button type="button" onClick={() => onLabel("Continue")} className="text-left text-sm font-medium text-brand hover:underline">
+        + Add a button
+      </button>
+    );
+  }
+  return (
+    <div className="space-y-3 rounded-lg border border-line p-3">
+      <div className="flex items-center justify-between">
+        <Label>Button text</Label>
+        <button type="button" onClick={() => onLabel(null)} className="text-xs text-muted hover:text-danger">
+          Remove button
+        </button>
+      </div>
+      <Input value={label} onChange={(e) => onLabel(e.target.value)} />
+      <FieldEditor name="ctaHref" value={href} nullable={false} onChange={(v) => onHref(String(v))} />
     </div>
   );
 }
@@ -90,6 +151,9 @@ function fieldsOf(obj: Obj, onChange: (key: string, v: unknown) => void) {
     .filter(([k, v]) => k !== "id" && k !== "type" && !Array.isArray(v) && (FORM_ONLY.has(k) || OPTIONAL_TEXT.has(k) || typeof v === "boolean"))
     .map(([k, v]) => <FieldEditor key={k} name={k} value={v} nullable={OPTIONAL_TEXT.has(k) || k === "imageUrl" || k === "secondaryCtaHref"} onChange={(nv) => onChange(k, nv)} />);
 }
+
+/** The button link is edited with its button (video, countdown). */
+const withoutLink = ({ ctaHref: _, ...rest }: Obj) => rest;
 
 /** Links, images, layout and list items for one section. Text itself is edited on the page. */
 export function SectionSettings({
@@ -140,6 +204,39 @@ export function SectionSettings({
           <p className="mt-1 text-xs text-muted">Create and edit forms under Forms. Changes to a form show on every page that uses it.</p>
         </div>
         {fieldsOf(s, set)}
+      </div>
+    );
+  }
+  if (section.type === "video") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label>Video link</Label>
+          <Input value={section.videoUrl} onChange={(e) => set("videoUrl", e.target.value)} placeholder="https://youtu.be/…" />
+          <p className="mt-1 text-xs text-muted">YouTube (unlisted works and stays private to people with the page), Vimeo or Loom.</p>
+        </div>
+        <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
+        {section.ctaLabel !== null ? (
+          <div>
+            <Label>Show the button after (seconds of video)</Label>
+            <Input type="number" min={0} max={36000} value={section.ctaDelaySeconds} onChange={(e) => set("ctaDelaySeconds", Math.max(0, Math.min(36000, Number(e.target.value) || 0)))} />
+            <p className="mt-1 text-xs text-muted">0 shows it straight away. For YouTube this counts video time; for other players, time on the page.</p>
+          </div>
+        ) : null}
+        {fieldsOf(withoutLink(s), set)}
+      </div>
+    );
+  }
+  if (section.type === "countdown") {
+    return (
+      <div className="space-y-5">
+        <DateTimeInZone value={section.endsAt} onChange={(v) => set("endsAt", v)} />
+        <div>
+          <Label>When time is up, show</Label>
+          <Input value={section.expiredText} onChange={(e) => set("expiredText", e.target.value)} />
+        </div>
+        <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
+        {fieldsOf(withoutLink(s), set)}
       </div>
     );
   }

@@ -3,6 +3,8 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { POPUP_FORM_FIELDS } from "./form-schema";
+import { createForm } from "./forms";
 import { blankSection, parsePageContent, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 
@@ -89,6 +91,22 @@ export async function savePageContent(tx: UserTx, subAccountId: string, pageId: 
     .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
     .returning({ id: pages.id });
   if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
+}
+
+/**
+ * Creates the usual opt-in form (name, phone, email, consent, UTM) as this page's popup, so
+ * buttons linking to "#popup" open it. Returns the new form's id.
+ */
+export async function addPopupForm(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, pageId: string) {
+  const page = await getPage(tx, scope.subAccountId, pageId);
+  if (!page) throw new UserFacingError("That page no longer exists.");
+  const formId = await createForm(tx, scope, `${page.title.slice(0, 100)} popup`, {
+    fields: POPUP_FORM_FIELDS,
+    settings: { submitLabel: "Continue", successMessage: "Thank you! You're in." },
+  });
+  const popup = { formId, heading: page.content.popup?.heading ?? "Reserve your spot", subheading: page.content.popup?.subheading ?? "Enter your details below." };
+  await savePageContent(tx, scope.subAccountId, pageId, { ...page.content, popup });
+  return formId;
 }
 
 export async function updatePageDetails(tx: UserTx, subAccountId: string, pageId: string, input: { title: string; slug: string }) {

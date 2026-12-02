@@ -56,11 +56,23 @@ export async function getForm(tx: UserTx, subAccountId: string, formId: string):
   return row ? toRecord(row) : null;
 }
 
-export async function createForm(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, name: string) {
+export async function createForm(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string; userId: string },
+  name: string,
+  initial: { fields?: FormField[]; settings?: Partial<FormSettings> } = {},
+) {
   try {
     const [row] = await tx
       .insert(forms)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: nameInput.parse(name), fields: DEFAULT_FIELDS, settings: DEFAULT_FORM_SETTINGS, createdBy: scope.userId })
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        name: nameInput.parse(name),
+        fields: initial.fields ?? DEFAULT_FIELDS,
+        settings: { ...DEFAULT_FORM_SETTINGS, ...initial.settings },
+        createdBy: scope.userId,
+      })
       .returning({ id: forms.id });
     return row!.id;
   } catch (error) {

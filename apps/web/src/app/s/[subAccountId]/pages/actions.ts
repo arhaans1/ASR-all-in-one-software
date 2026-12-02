@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  addPopupForm,
   canManage,
   openRouterAuthUrl,
   aiPromptInput,
@@ -89,6 +90,16 @@ export async function savePageAction(subAccountId: string, pageId: string, conte
     await scopeFor(subAccountId);
     await asUser((tx) => savePageContent(tx, subAccountId, pageId, content));
     return null;
+  });
+}
+
+/** Creates the usual opt-in form as the page's popup (buttons linking to "#popup" open it). */
+export async function addPopupFormAction(subAccountId: string, pageId: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const formId = await asUser((tx) => addPopupForm(tx, scope, pageId));
+    revalidatePath(`${base(subAccountId)}/${pageId}`);
+    return formId;
   });
 }
 
