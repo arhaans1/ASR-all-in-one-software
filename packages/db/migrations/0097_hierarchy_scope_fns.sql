@@ -113,62 +113,34 @@ REVOKE ALL ON FUNCTION app.scope_allows(uuid, uuid[]), app.contact_users(uuid), 
 GRANT EXECUTE ON FUNCTION app.contact_in_scope(uuid, uuid), app.record_in_scope(uuid, uuid, uuid), app.conversation_in_scope(uuid) TO authenticated;
 --> statement-breakpoint
 
--- Scoped policies (adding a record needs only the module; the creator owns new contacts).
-DROP POLICY contacts_all ON public.contacts;
+-- Scoped policies, altered in place (same names): reading, changing and deleting need the record in
+-- scope; adding one needs only the module (the creator owns new contacts).
+ALTER POLICY contacts_all ON public.contacts
+  USING (app.has_module(sub_account_id, 'contacts') AND app.contact_in_scope(sub_account_id, id))
+  WITH CHECK (app.has_module(sub_account_id, 'contacts'));
 --> statement-breakpoint
-CREATE POLICY contacts_select ON public.contacts FOR SELECT TO authenticated USING (app.has_module(sub_account_id, 'contacts') AND app.contact_in_scope(sub_account_id, id));
---> statement-breakpoint
-CREATE POLICY contacts_insert ON public.contacts FOR INSERT TO authenticated WITH CHECK (app.has_module(sub_account_id, 'contacts'));
---> statement-breakpoint
-CREATE POLICY contacts_update ON public.contacts FOR UPDATE TO authenticated USING (app.has_module(sub_account_id, 'contacts') AND app.contact_in_scope(sub_account_id, id)) WITH CHECK (app.has_module(sub_account_id, 'contacts'));
---> statement-breakpoint
-CREATE POLICY contacts_delete ON public.contacts FOR DELETE TO authenticated USING (app.has_module(sub_account_id, 'contacts') AND app.contact_in_scope(sub_account_id, id));
---> statement-breakpoint
-DROP POLICY contact_notes_all ON public.contact_notes;
---> statement-breakpoint
-CREATE POLICY contact_notes_all ON public.contact_notes FOR ALL TO authenticated
+ALTER POLICY contact_notes_all ON public.contact_notes
   USING (app.has_module(sub_account_id, 'contacts') AND app.contact_in_scope(sub_account_id, contact_id))
   WITH CHECK (app.has_module(sub_account_id, 'contacts') AND app.contact_in_scope(sub_account_id, contact_id));
 --> statement-breakpoint
-DROP POLICY opportunities_all ON public.opportunities;
+ALTER POLICY opportunities_all ON public.opportunities
+  USING (app.has_module(sub_account_id, 'opportunities') AND app.record_in_scope(sub_account_id, owner_user_id, contact_id))
+  WITH CHECK (app.has_module(sub_account_id, 'opportunities'));
 --> statement-breakpoint
-CREATE POLICY opportunities_select ON public.opportunities FOR SELECT TO authenticated USING (app.has_module(sub_account_id, 'opportunities') AND app.record_in_scope(sub_account_id, owner_user_id, contact_id));
+ALTER POLICY conversations_rw ON public.conversations
+  USING (app.has_module(sub_account_id, 'conversations') AND app.record_in_scope(sub_account_id, assigned_user_id, contact_id))
+  WITH CHECK (app.has_module(sub_account_id, 'conversations'));
 --> statement-breakpoint
-CREATE POLICY opportunities_insert ON public.opportunities FOR INSERT TO authenticated WITH CHECK (app.has_module(sub_account_id, 'opportunities'));
+ALTER POLICY messages_select ON public.messages
+  USING (app.has_module(sub_account_id, 'conversations') AND app.conversation_in_scope(conversation_id));
 --> statement-breakpoint
-CREATE POLICY opportunities_update ON public.opportunities FOR UPDATE TO authenticated USING (app.has_module(sub_account_id, 'opportunities') AND app.record_in_scope(sub_account_id, owner_user_id, contact_id)) WITH CHECK (app.has_module(sub_account_id, 'opportunities'));
---> statement-breakpoint
-CREATE POLICY opportunities_delete ON public.opportunities FOR DELETE TO authenticated USING (app.has_module(sub_account_id, 'opportunities') AND app.record_in_scope(sub_account_id, owner_user_id, contact_id));
---> statement-breakpoint
-DROP POLICY conversations_rw ON public.conversations;
---> statement-breakpoint
-CREATE POLICY conversations_select ON public.conversations FOR SELECT TO authenticated USING (app.has_module(sub_account_id, 'conversations') AND app.record_in_scope(sub_account_id, assigned_user_id, contact_id));
---> statement-breakpoint
-CREATE POLICY conversations_insert ON public.conversations FOR INSERT TO authenticated WITH CHECK (app.has_module(sub_account_id, 'conversations'));
---> statement-breakpoint
-CREATE POLICY conversations_update ON public.conversations FOR UPDATE TO authenticated USING (app.has_module(sub_account_id, 'conversations') AND app.record_in_scope(sub_account_id, assigned_user_id, contact_id)) WITH CHECK (app.has_module(sub_account_id, 'conversations'));
---> statement-breakpoint
-CREATE POLICY conversations_delete ON public.conversations FOR DELETE TO authenticated USING (app.has_module(sub_account_id, 'conversations') AND app.record_in_scope(sub_account_id, assigned_user_id, contact_id));
---> statement-breakpoint
-DROP POLICY messages_select ON public.messages;
---> statement-breakpoint
-CREATE POLICY messages_select ON public.messages FOR SELECT TO authenticated USING (app.has_module(sub_account_id, 'conversations') AND app.conversation_in_scope(conversation_id));
---> statement-breakpoint
-DROP POLICY messages_insert ON public.messages;
---> statement-breakpoint
-CREATE POLICY messages_insert ON public.messages FOR INSERT TO authenticated
+ALTER POLICY messages_insert ON public.messages
   WITH CHECK (app.has_module(sub_account_id, 'conversations') AND app.conversation_in_scope(conversation_id) AND direction IN ('outbound', 'note') AND sent_by = auth.uid()
     AND status IN ('queued', 'sent'));
 --> statement-breakpoint
-DROP POLICY appointments_all ON public.appointments;
---> statement-breakpoint
-CREATE POLICY appointments_select ON public.appointments FOR SELECT TO authenticated USING (app.has_module(sub_account_id, 'calendars') AND app.record_in_scope(sub_account_id, assigned_user_id, contact_id));
---> statement-breakpoint
-CREATE POLICY appointments_insert ON public.appointments FOR INSERT TO authenticated WITH CHECK (app.has_module(sub_account_id, 'calendars'));
---> statement-breakpoint
-CREATE POLICY appointments_update ON public.appointments FOR UPDATE TO authenticated USING (app.has_module(sub_account_id, 'calendars') AND app.record_in_scope(sub_account_id, assigned_user_id, contact_id)) WITH CHECK (app.has_module(sub_account_id, 'calendars'));
---> statement-breakpoint
-CREATE POLICY appointments_delete ON public.appointments FOR DELETE TO authenticated USING (app.has_module(sub_account_id, 'calendars') AND app.record_in_scope(sub_account_id, assigned_user_id, contact_id));
+ALTER POLICY appointments_all ON public.appointments
+  USING (app.has_module(sub_account_id, 'calendars') AND app.record_in_scope(sub_account_id, assigned_user_id, contact_id))
+  WITH CHECK (app.has_module(sub_account_id, 'calendars'));
 --> statement-breakpoint
 
 -- ── New tables: teams, team members, contact assignees ─────────────────────────────────
