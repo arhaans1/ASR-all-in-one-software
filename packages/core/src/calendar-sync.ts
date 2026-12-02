@@ -410,3 +410,78 @@ export async function hostCalendarStatus(tx: UserTx, calendarId: string): Promis
   const rows = await hostConnections(tx, calendarId).catch(() => [] as HostConnRow[]);
   return rows.map((r) => ({ userId: r.user_id, provider: r.provider }));
 }
+
+// ── Two-way moves ───────────────────────────────────────────────────────────────────────
+
+/** An external event's current time, or why it can't be read ("deleted", "all_day"). */
+export type ExternalEventTime = { start: Date; end: Date } | "deleted" | "all_day";
+
+async function readExternalEvent(conn: Conn, token: string, eventId: string, f: typeof fetch): Promise<ExternalEventTime> {
+  if (conn.provider === "google") {
+    const res = await f(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (res.status === 404 || res.status === 410) return "deleted";
+    if (!res.ok) throw new Error(`Google returned ${res.status}`);
+    const e = (await res.json()) as { status?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } };
+    if (e.status === "cancelled") return "deleted";
+    if (!e.start?.dateTime || !e.end?.dateTime) return "all_day";
+    return { start: new Date(e.start.dateTime), end: new Date(e.end.dateTime) };
+  }
+  const res = await f(`https://graph.microsoft.com/v1.0/me/events/${encodeURIComponent(eventId)}?$select=start,end,isCancelled,isAllDay`, {
+    headers: { Authorization: `Bearer ${token}`, Prefer: 'outlook.timezone="UTC"' },
+  });
+  if (res.status === 404 || res.status === 410) return "deleted";
+  if (!res.ok) throw new Error(`Microsoft returned ${res.status}`);
+  const e = (await res.json()) as { isCancelled?: boolean; isAllDay?: boolean; start?: { dateTime?: string }; end?: { dateTime?: string } };
+  if (e.isCancelled) return "deleted";
+  if (e.isAllDay || !e.start?.dateTime || !e.end?.dateTime) return "all_day";
+  const utc = (s: string) => new Date(`${s.replace(/Z$/, "")}Z`);
+  return { start: utc(e.start.dateTime), end: utc(e.end.dateTime) };
+}
+
+/**
+ * Checks one synced booking's event and, when the host moved it in their own calendar, moves the
+ * booking (a contact note records it; reminders restart, so the visitor gets the new time; a Zoom
+ * meeting moves with it). A deleted or all-day event leaves the booking alone. Never throws.
+ */
+export async function pullExternalMove(tx: UserTx, appointmentId: string, f: typeof fetch = fetch): Promise<"moved" | "unchanged" | "conflict" | "skipped"> {
+  const [a] = await tx.execute<SyncAppt>(sql`select * from app.get_appointment_for_sync(${appointmentId})`);
+  if (!a || a.status !== "booked" || !a.external_event_id) return "skipped";
+  const conn = a.external_owner_user_id ? await userConnection(tx, a.external_owner_user_id) : await calendarConnection(tx, a.calendar_id);
+  if (!conn) return "skipped";
+  try {
+    const token = await accessToken(tx, conn, f);
+    const ev = await readExternalEvent(conn, token, a.external_event_id, f);
+    if (ev === "deleted" || ev === "all_day") return "skipped";
+    const same = Math.abs(ev.start.getTime() - new Date(a.starts_at).getTime()) < 1000 && Math.abs(ev.end.getTime() - new Date(a.ends_at).getTime()) < 1000;
+    if (same) return "unchanged";
+    const [r] = await tx.execute<{ result: string }>(
+      sql`select app.apply_external_move(${a.id}::uuid, ${ev.start.toISOString()}::timestamptz, ${ev.end.toISOString()}::timestamptz, ${conn.provider}) as result`,
+    );
+    if (r?.result === "taken") return "conflict";
+    if (r?.result !== "ok") return "unchanged";
+    // A Zoom meeting follows the new time (the calendar event already has it).
+    if (a.meeting_provider === "zoom") await pushAppointment(tx, a.id, f, { moved: true });
+    return "moved";
+  } catch (error) {
+    console.error("calendar move check failed", error);
+    await noteResult(tx, conn, errorText(error)).catch(() => {});
+    return "skipped";
+  }
+}
+
+/** Runner: checks the next due synced bookings (each at most every 10 minutes) for moves made over there. */
+export async function runExternalMoves(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deadline?: number; fetch?: typeof fetch } = {}) {
+  const f = opts.fetch ?? fetch;
+  const total = { checked: 0, moved: 0, conflicts: 0 };
+  // Don't claim bookings this run has no time to check (a claim waits 10 minutes before the next).
+  if (opts.deadline && Date.now() > opts.deadline - 5_000) return total;
+  const ids = await run((tx) => tx.execute<{ id: string }>(sql`select id from app.appointments_external_due(${opts.limit ?? 25}::int) as id`));
+  for (const { id } of ids) {
+    if (opts.deadline && Date.now() > opts.deadline) break;
+    const r = await run((tx) => pullExternalMove(tx, id, f)).catch((error) => (console.error("calendar move check failed", id, error), "skipped" as const));
+    total.checked++;
+    if (r === "moved") total.moved++;
+    if (r === "conflict") total.conflicts++;
+  }
+  return total;
+}

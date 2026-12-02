@@ -1,5 +1,5 @@
 import { appointments, subAccountMembers, withAnon, withService, withUser, type UserTx } from "@asr/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -34,6 +34,7 @@ import {
   saveCalendarTeam,
   saveMyCalendarConnection,
   disconnectMyCalendar,
+  runExternalMoves,
 } from "../src";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
@@ -219,5 +220,83 @@ describe("your own calendar and Google Meet links", () => {
     expect((await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!.ownerUserId).toBe(asha);
     await as(asha, (tx) => disconnectMyCalendar(tx, asha));
     expect(await as(asha, (tx) => getMyCalendarConnection(tx, asha))).toBeNull();
+  });
+});
+
+describe("two-way moves", () => {
+  /** A Google whose event "gevt_mv" currently sits at `at` (or was deleted). */
+  function movableGoogle(at: () => { start: string; end: string } | "deleted") {
+    const calls: { url: string; method: string }[] = [];
+    const f = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method ?? "GET" });
+      if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "fresh", expires_in: 3600 });
+      if (url.includes("freeBusy")) return Response.json({ calendars: { primary: { busy: [] } } });
+      if (/\/events(\?|$)/.test(url) && init?.method === "POST") return Response.json({ id: "gevt_mv" });
+      if (url.includes("/events/gevt_mv") && (init?.method ?? "GET") === "GET") {
+        const t = at();
+        return t === "deleted" ? new Response("gone", { status: 410 }) : Response.json({ id: "gevt_mv", status: "confirmed", start: { dateTime: t.start }, end: { dateTime: t.end } });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+    return { calls, f };
+  }
+  const iso = (d: Date) => d.toISOString();
+  const plus = (d: Date, mins: number) => new Date(d.getTime() + mins * 60_000);
+
+  it("a move in the host's Google Calendar moves the booking, notes it on the contact and restarts reminders; conflicts and deletions leave it", async () => {
+    const tokens = { refreshToken: "refresh_mv", accessToken: "a", expiresAt: new Date(0), email: "dr.mehta@gmail.com" };
+    await as(owner, (tx) => saveCalendarConnection(tx, { agencyId, subAccountId, calendarId, userId: owner }, "google", tokens));
+    const cal = (await visitor((tx) => getPublicCalendar(tx, calendarId)))!;
+    const slots = [...availableSlots(cal, []).values()].flat();
+    const original = slots[20]!;
+    const target = slots[40]!;
+    let eventAt: { start: string; end: string } | "deleted" = { start: iso(original), end: iso(plus(original, 30)) };
+    const g = movableGoogle(() => eventAt);
+    const { appointmentId } = await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: iso(original), name: "Ravi Kumar", email: "ravi@example.com", phone: "", notes: "" }, []));
+    expect(await server((tx) => pushAppointment(tx, appointmentId, g.f))).toBe("created");
+    await t.admin.update(appointments).set({ remindersSent: ["confirmation"] }).where(eq(appointments.id, appointmentId));
+
+    // Unchanged over there: nothing happens.
+    expect(await server((tx) => runExternalMoves((fn) => withService(t.admin, fn), { fetch: g.f }))).toMatchObject({ checked: 1, moved: 0 });
+    // Checked at most every 10 minutes.
+    expect(await runExternalMoves((fn) => withService(t.admin, fn), { fetch: g.f })).toMatchObject({ checked: 0 });
+
+    // The host drags it to a new time (and makes it 45 minutes).
+    eventAt = { start: iso(target), end: iso(plus(target, 45)) };
+    await t.admin.execute(sql`update appointments set external_checked_at = null`);
+    expect(await runExternalMoves((fn) => withService(t.admin, fn), { fetch: g.f })).toMatchObject({ checked: 1, moved: 1 });
+    const [moved] = await t.admin.select().from(appointments).where(eq(appointments.id, appointmentId));
+    expect(moved!.startsAt.getTime()).toBe(target.getTime());
+    expect(moved!.endsAt.getTime()).toBe(plus(target, 45).getTime());
+    expect(moved!.remindersSent).toEqual([]); // the visitor gets a fresh confirmation with the new time
+    expect(moved!.rescheduledAt).not.toBeNull();
+    const [note] = await t.admin.execute<{ body: string }>(sql`select body from contact_notes where contact_id = ${moved!.contactId} order by created_at desc limit 1`);
+    expect(note!.body).toMatch(/^Moved "Consult" from .* in the host's Google Calendar\.$/);
+    // The check timestamp alone doesn't fill the audit log.
+    const audits = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_id = ${appointmentId} and action = 'update' and metadata -> 'changed' = '["external_checked_at"]'::jsonb`);
+    expect(audits[0]!.n).toBe(0);
+
+    // Moved onto another booking: the booking stays and the contact gets a note.
+    const other = slots[60]!;
+    await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: iso(other), name: "Anita", email: "anita@example.com", phone: "", notes: "" }, []));
+    eventAt = { start: iso(other), end: iso(plus(other, 30)) };
+    await t.admin.execute(sql`update appointments set external_checked_at = null`);
+    expect(await runExternalMoves((fn) => withService(t.admin, fn), { fetch: g.f })).toMatchObject({ moved: 0, conflicts: 1 });
+    const [stayed] = await t.admin.select().from(appointments).where(eq(appointments.id, appointmentId));
+    expect(stayed!.startsAt.getTime()).toBe(target.getTime());
+    const [warn] = await t.admin.execute<{ body: string }>(sql`select body from contact_notes where contact_id = ${moved!.contactId} order by created_at desc limit 1`);
+    expect(warn!.body).toContain("overlaps another booking, so the booking stayed");
+
+    // Deleted over there, or moved into the past: left alone.
+    eventAt = "deleted";
+    await t.admin.execute(sql`update appointments set external_checked_at = null`);
+    expect(await runExternalMoves((fn) => withService(t.admin, fn), { fetch: g.f })).toMatchObject({ moved: 0, conflicts: 0 });
+    eventAt = { start: iso(plus(new Date(), -120)), end: iso(plus(new Date(), -90)) };
+    await t.admin.execute(sql`update appointments set external_checked_at = null`);
+    expect(await runExternalMoves((fn) => withService(t.admin, fn), { fetch: g.f })).toMatchObject({ moved: 0 });
+    expect((await t.admin.select().from(appointments).where(eq(appointments.id, appointmentId)))[0]!.startsAt.getTime()).toBe(target.getTime());
+
+    // People can't call the runner's functions.
+    await expect(as(owner, (tx) => tx.execute(sql`select app.apply_external_move(${appointmentId}::uuid, now() + interval '1 day', now() + interval '25 hours', 'google')`))).rejects.toThrow();
   });
 });
