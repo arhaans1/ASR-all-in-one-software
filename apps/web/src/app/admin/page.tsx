@@ -1,12 +1,12 @@
 import { listAllAgencies, PLAN_KEYS, PLANS } from "@asr/core";
-import { ActionForm, AutoSubmitSelect } from "@/components/action-form";
+import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
 import { Badge, Card, Field, formatDate, inputClass, PageHeader, table } from "@/components/ui";
 import { asUser, requireSuperAdmin } from "@/lib/session";
-import { createAgencyWithOwnerAction, setAgencyPlanAction } from "./actions";
+import { createAgencyWithOwnerAction, sendTestEmailAction, setAgencyPlanAction } from "./actions";
 
 export const metadata = { title: "Super admin" };
 
@@ -25,6 +25,10 @@ export default async function AdminPage() {
         title="All agencies"
         description="Every agency on the platform."
         actions={
+          <div className="flex flex-wrap items-start gap-2">
+          <ActionForm action={sendTestEmailAction}>
+            <SubmitButton variant="secondary">Send test email</SubmitButton>
+          </ActionForm>
           <FormDialog
             trigger="New agency"
             title="New agency"
@@ -43,6 +47,7 @@ export default async function AdminPage() {
             />
             <Field label="Owner's email" name="ownerEmail" type="email" required />
           </FormDialog>
+          </div>
         }
       />
       <div className="mb-6 grid gap-4 sm:grid-cols-3">

@@ -5,7 +5,7 @@ import { CopyLink } from "@/components/copy-link";
 import { homeSections } from "@/components/shell/home-sections";
 import { AppShell } from "@/components/shell/app-shell";
 import { Card, CardBody, CardHeader, EmptyState, PageHeader } from "@/components/ui";
-import { requestOrigin } from "@/lib/actions";
+import { appUrl } from "@/lib/app-url";
 import { asUser, requireUser } from "@/lib/session";
 import { disconnectAppAction } from "./actions";
 
@@ -16,7 +16,7 @@ const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", 
 export default async function ConnectedAppsPage() {
   await requireUser();
   const [apps, superAdmin] = await asUser(async (tx) => [await listMyOAuthApps(tx), await isPlatformAdmin(tx)] as const);
-  const origin = await requestOrigin();
+  const origin = await appUrl();
   return (
     <AppShell sections={homeSections(superAdmin)} current={{ name: "ASR All-in-One", subtitle: "Your account" }}>
       <PageHeader title="Connected AI apps" description="AI assistants you've allowed to work in ASR All-in-One as you. They can do only what your role allows." />
