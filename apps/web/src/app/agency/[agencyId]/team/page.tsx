@@ -34,7 +34,7 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
             >
               <Field label="Email" name="email" type="email" required autoFocus placeholder="name@company.com" />
               <SelectField label="Role" name="role" defaultValue="staff">
-                <option value="staff">Staff: works in every client account</option>
+                <option value="staff">Admin: works in every client account</option>
                 <option value="owner">Owner: also manages the agency and team</option>
               </SelectField>
             </FormDialog>
@@ -72,7 +72,7 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                     <ActionForm action={setAgencyRoleAction.bind(null, agencyId, m.userId)}>
                       <AutoSubmitSelect name="role" defaultValue={m.role} aria-label="Role" className={`${inputClass} h-8 w-28 py-1 text-xs`}>
                         <option value="owner">Owner</option>
-                        <option value="staff">Staff</option>
+                        <option value="staff">Admin</option>
                       </AutoSubmitSelect>
                     </ActionForm>
                   ) : (

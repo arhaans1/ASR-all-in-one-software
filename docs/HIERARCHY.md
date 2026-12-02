@@ -1,0 +1,166 @@
+# Hierarchy, roles and permissions
+
+**Platform (ASR) › Agency › Sub-account › staff with roles › end customers.** ASR Media Pro is agency #1;
+the model is built for many agencies.
+
+| Level | What it is |
+|---|---|
+| Platform | ASR: plans, entitlements, support grants, audit. Platform staff are rows in `platform_admins` (`role`: owner, admin, support). |
+| Agency | A tenant: its staff, client accounts, snapshots, client plans, white-label, AI settings. |
+| Sub-account | `kind = 'client'` (a client business: CRM, funnels, automations, Project Studio) or `kind = 'internal'` (the agency's own workspace). `status`: active or suspended. |
+| End customers | Contacts, students and community members. `profiles.kind = 'customer'`, portal access only, **never a staff membership**, so every staff policy fails closed for them. |
+
+## Building in phases
+
+| Phase | What | State |
+|---|---|---|
+| 1 | Catalog, system roles, memberships (backfilled), `app.can` / `app.in_scope`, this doc | This PR |
+| 2 | Permission settings UI, agency custom roles, data scope enforced on contacts, deals, conversations, calendars, tasks, dashboards; policies switch to `app.can` | Next |
+| 3 | Plans and feature gating (enabled / locked / hidden) joins the ceiling | |
+| 4 | Onboarding: manual, from a snapshot, after checkout | |
+| 5 | Log in as (impersonation), platform support grants, audit with the real actor | |
+| 6 | Project Studio scoping and review rails (guest review links) | |
+
+## The catalog (`packages/core/src/permissions-catalog.ts`)
+
+One TS const is the source for the database seed and the UI. `permissions(key, module, level,
+label, is_sensitive, superadmin_only)` is seeded from it.
+`pnpm --filter @asr/core exec tsx scripts/permissions-seed.ts` prints the SQL for a migration, and a
+test checks that the database matches.
+
+- Keys are `<module>.<action>`. **`<module>.view` is the module's toggle**: every other key of the
+  module also needs it.
+- Sub-account modules use the names the existing policies already use (`modules.ts`), plus
+  `dashboard`, `media`, `settings`, `users` and `project_studio`. The brief's names map to them as
+  follows:
+  - sites and forms → `funnels`
+  - workflows → `automations`
+  - marketing (broadcasts) → `conversations`
+  - memberships → `courses`
+  - communities → `community`
+- Agency keys: `sub_accounts.*`, `team.manage`, `snapshots.manage`, `saas_plans.manage`,
+  `white_label.manage`, `billing.manage`, `ai_settings.manage`, `api.write_tokens`, `tenant.*`.
+- Platform keys: `platform.agencies`, `platform.plans`, `platform.superadmin_keys`, `platform.support`.
+- **Sensitive keys** (delete, export, refund, billing, integrations, team management…) are off for
+  members and staff unless granted.
+
+### Super-admin-only keys
+
+Only the **platform owner** can switch these on for an agency (`agency_superadmin_keys`). Until then
+`app.can` returns false for everyone in that agency, whatever their role or overrides. Once on:
+
+- agency owner and admin roles carry them;
+- client roles never include them by default; they are given one person at a time.
+
+| Key | What |
+|---|---|
+| `project_studio.generate` | Clients generate with AI |
+| `project_studio.edit_copy` | Clients edit copy in review |
+| `users.impersonate` | Log in as a team member |
+| `funnels.custom_code` | Custom JS/CSS on pages |
+| `funnels.domains` | Custom domains |
+| `conversations.whatsapp_qr` | Unofficial WhatsApp (QR) |
+| `api.write_tokens` | Agency MCP/API write tokens |
+| `sub_accounts.transfer` | Cross-agency transfer |
+| `tenant.export`, `tenant.hard_delete` | Export or permanently delete tenant data |
+
+## System roles (seeded; not deletable; agencies clone them into custom roles)
+
+| Role | Level | Grants |
+|---|---|---|
+| Platform owner | platform | All platform keys (Arhaan) |
+| Platform admin | platform | Agencies and plans; **no tenant data without a grant** |
+| Platform support | platform | Tenant access only while a grant is active (phase 5) |
+| Agency owner | agency | Everything in the agency and its client accounts (billing, white-label, transfer) |
+| Agency admin | agency | All client accounts, users, snapshots and plans; not billing, white-label, transfer or tenant export/delete |
+| Agency manager | agency | Admin in the client accounts they're assigned to; impersonation only if granted |
+| Agency staff | agency | Assigned client accounts, non-sensitive module rights |
+| Account owner | sub-account | The client's primary login: everything, including billing |
+| Account admin | sub-account | Everything except billing |
+| Team member | sub-account | Dashboard only; modules come one by one (membership overrides) |
+| Client reviewer | sub-account | Project Studio view, comment and approve; reports read-only; no CRM |
+
+Custom roles (phase 2) are `roles` rows with an `agency_id`, cloned from a system role and edited.
+Edits apply to everyone who holds the role.
+
+## Memberships
+
+`memberships(user_id, agency_id, sub_account_id, role_id, data_scope, status)`:
+
+- **Agency-wide when `sub_account_id` is null** (agency owners and admins). Assigned staff get one
+  row per client account.
+- `membership_overrides(membership_id, permission_key, effect)` adds `allow` or `deny` for one key.
+  Deny wins.
+- `data_scope` (`all` | `team` | `assigned`) is independent of the role and applies to admins too.
+  Assigned covers the user's own contacts, deals and appointments, and those contacts'
+  conversations.
+
+### Phase 1 backfill and sync
+
+The existing team tables stay the source of truth in phase 1, so invites, sign-in (password, magic
+link, Google) and sessions are untouched. Triggers on `agency_members` and `sub_account_members`
+keep `memberships` in step, and the migration ran them once for everyone already on a team.
+
+| Today | Membership |
+|---|---|
+| Agency owner | Agency owner (agency-wide) |
+| Agency staff (they manage every client account today) | **Agency admin** (agency-wide); the UI label is now "Admin" |
+| Sub-account admin | Account admin |
+| Sub-account user with modules | Team member, plus `allow` overrides for every non-sensitive key of each module |
+
+A custom role set later is kept when the legacy row changes. From phase 2, permission settings write
+memberships directly.
+
+## `app.can(sub_account_id, permission_key)`
+
+```
+allowed = key exists
+       && (not superadmin_only || switched on for the agency)
+       && some active membership covering the sub-account (agency-wide or this one) grants it
+              (role has it or override allows, and no override denies)
+       && (key is "<module>.view" || they can open the module)
+       -- phase 3 adds: platform feature on && agency entitled && sub-account feature enabled
+then rows are filtered by app.in_scope(sub_account_id, module, owner_user_id)
+```
+
+- **`app.can_agency(agency_id, key)`** answers agency-level keys, from agency-wide memberships only.
+- **`app.data_scope(sub_account_id)`** returns the widest scope among the user's memberships.
+- **`app.in_scope(sub_account_id, module, owner_user_id)`** is true for `all`, or when the record is
+  the user's own. `team` fails closed until teams exist (phase 2).
+- **`app.my_permissions(sub_account_id)`** lists the keys, for menus and buttons.
+- All of these are SECURITY DEFINER functions granted to `authenticated` only. Visitors can't call
+  them.
+- **Platform staff have no bypass in `app.can`.** The legacy helpers (`is_agency_member` and friends)
+  still let platform admins through, so today's access is unchanged. Phase 5 replaces that with
+  time-limited support grants.
+
+### Dual-run
+
+In phase 1 the existing policies still use `has_module()` / `can_manage_sub_account()`.
+`packages/core/test/hierarchy.test.ts` checks that `app.can(sub, '<module>.view')` equals
+`has_module(sub, module)` for every team member, client account and module, so phase 2 can switch
+policies to `app.can(...) AND app.in_scope(...)` module by module, safely.
+
+## Tables
+
+| Table | Purpose |
+|---|---|
+| `permissions` | The catalog (seeded) |
+| `roles`, `role_permissions` | System roles (seeded) and agency custom roles |
+| `memberships`, `membership_overrides` | Who has which role where, data scope, allow/deny exceptions |
+| `agency_superadmin_keys` | Super-admin-only keys the platform owner switched on per agency |
+| `platform_admins.role` | Platform owner / admin / support (existing table, new column; existing rows are owners) |
+| `sub_accounts.kind`, `sub_accounts.status` | client or internal; active or suspended |
+| `profiles.kind` | staff or customer |
+
+**Later phases:** `effective_permissions` (a cache; `app.can` computes inline until it's needed),
+`teams`, `contact_assignees`, features and plans, `portal_accounts`, snapshots, support grants,
+impersonation sessions, review requests, guest links, comments and approvals.
+
+## Rules for new code
+
+- **Tenant data:** check with `app.can(sub_account_id, '<module>.<action>')` in policies (from phase 2)
+  and in server code.
+- **New modules or actions:** add them to `permissions-catalog.ts` and paste a fresh seed into a
+  migration. Never invent a role list somewhere else; Project Studio generators use this catalog too.
+- **Customers** get portal accounts, never memberships.
