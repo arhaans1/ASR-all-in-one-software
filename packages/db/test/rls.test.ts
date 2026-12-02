@@ -1330,3 +1330,29 @@ describe("Project Studio tables (hierarchy phase 6)", () => {
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.review_comment(${review}::uuid, 'hi', null)`)))).toBe("42501");
   });
 });
+
+describe("AI generator tables (PR A)", () => {
+  it("keys stay secret, usage and budgets stay inside their agency, and nothing is written directly", async () => {
+    const { agencyAiKeys, aiUsageEvents, aiBudgets, aiPriceBook, agencyAiRouting } = await import("../src/schema");
+    await t.admin.insert(agencyAiKeys).values({ agencyId: ids.agencyA, provider: "anthropic", encryptedKey: "v1.sealed", keyHint: "abcd" });
+    await t.admin.insert(aiUsageEvents).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, jobType: "copy", provider: "anthropic", model: "claude-sonnet-5-5", costUsd: "0.5" });
+    await t.admin.insert(aiBudgets).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, monthlyCapUsd: "10" });
+    // The encrypted key column is never readable; the hint is, for the agency only.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.select().from(agencyAiKeys)))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.select({ hint: agencyAiKeys.keyHint }).from(agencyAiKeys))).toEqual([{ hint: "abcd" }]);
+    expect(await as(ids.ownerB, (tx) => tx.select({ hint: agencyAiKeys.keyHint }).from(agencyAiKeys))).toEqual([]);
+    for (const table of [aiUsageEvents, aiBudgets]) {
+      expect(await as(ids.ownerA, (tx) => tx.select().from(table))).toHaveLength(1);
+      expect(await as(ids.ownerB, (tx) => tx.select().from(table))).toEqual([]);
+      expect(await withAnon(t.admin, (tx) => tx.select().from(table))).toEqual([]);
+    }
+    // The platform price book is readable by signed-in people; nobody writes it directly.
+    expect((await as(ids.ownerB, (tx) => tx.select().from(aiPriceBook))).length).toBeGreaterThan(0);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(aiPriceBook).values({ provider: "openai", model: "x" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(aiUsageEvents).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, jobType: "copy", provider: "anthropic", model: "m", costUsd: "0" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencyAiRouting).values({ agencyId: ids.agencyA, jobType: "copy", provider: "openai", model: "gpt-5" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(aiBudgets).set({ monthlyCapUsd: "999" })))).toBe("42501");
+    // agency_id and sub_account_id can't disagree.
+    expect(await pgError(t.admin.insert(aiUsageEvents).values({ agencyId: ids.agencyB, subAccountId: ids.subA1, jobType: "copy", provider: "a", model: "m", costUsd: "0" }))).toBe("23503");
+  });
+});

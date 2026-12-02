@@ -9,6 +9,7 @@
     "./merge-fields": "./src/merge-fields.ts",
     "./page-schema": "./src/page-schema.ts",
     "./ai-providers": "./src/ai-providers.ts",
+    "./ai-gen/catalog": "./src/ai-gen/catalog.ts",
     "./domains": "./src/domains.ts",
     "./form-schema": "./src/form-schema.ts",
     "./availability": "./src/availability.ts",

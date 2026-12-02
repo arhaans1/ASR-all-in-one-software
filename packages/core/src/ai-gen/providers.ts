@@ -1,0 +1,234 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { agencyAiKeys, type UserTx } from "@asr/db";
+import { and, eq, sql } from "drizzle-orm";
+import OpenAI from "openai";
+import { z } from "zod";
+import { decryptSecret, encryptSecret } from "../ai";
+import { UserFacingError } from "../errors";
+import { guarded } from "../permissions";
+import { DEFAULT_ROUTING, GEN_PROVIDERS, JOB_TYPES, type GenProvider, type JobType } from "./catalog";
+
+/**
+ * AI generators, PR A (docs/AI-GENERATORS.md): agency provider keys, model routing per job type,
+ * the price book, metered calls (budget check before, usage with real cost after) and spend.
+ */
+
+const ENV_KEY: Record<GenProvider, string> = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", xai: "XAI_API_KEY", openrouter: "OPENROUTER_API_KEY" };
+
+// ── Keys ──────────────────────────────────────────────────────────────────────────────────
+export const agencyKeyInput = z.object({ provider: z.enum(GEN_PROVIDERS), apiKey: z.string().trim().min(10, "Paste the full key").max(500) });
+
+export async function saveAgencyAiKey(tx: UserTx, agencyId: string, input: z.input<typeof agencyKeyInput>) {
+  const d = agencyKeyInput.parse(input);
+  await guarded(() => tx.execute(sql`select app.save_agency_ai_key(${agencyId}::uuid, ${d.provider}, ${encryptSecret(d.apiKey)}, ${d.apiKey.slice(-4)})`));
+}
+export async function removeAgencyAiKey(tx: UserTx, agencyId: string, provider: GenProvider) {
+  const rows = await tx.delete(agencyAiKeys).where(and(eq(agencyAiKeys.agencyId, agencyId), eq(agencyAiKeys.provider, provider))).returning({ id: agencyAiKeys.id });
+  if (!rows.length) throw new UserFacingError("You can't remove that key.");
+}
+export async function listAgencyAiKeys(tx: UserTx, agencyId: string) {
+  return tx
+    .select({ provider: agencyAiKeys.provider, keyHint: agencyAiKeys.keyHint, updatedAt: agencyAiKeys.updatedAt })
+    .from(agencyAiKeys)
+    .where(eq(agencyAiKeys.agencyId, agencyId));
+}
+
+/**
+ * The key a generator uses in this client account: the agency's key, else (for the agency named in
+ * AI_ENV_FALLBACK_AGENCY_ID, i.e. ASR's own) the server's environment key. Null when neither exists.
+ */
+export async function resolveProviderKey(tx: UserTx, subAccountId: string, provider: GenProvider, env: Record<string, string | undefined> = process.env): Promise<string | null> {
+  const [row] = await guarded(() => tx.execute<{ k: string | null }>(sql`select app.get_agency_ai_key(${subAccountId}::uuid, ${provider}) as k`));
+  if (row?.k) return decryptSecret(row.k);
+  const fallbackAgency = env.AI_ENV_FALLBACK_AGENCY_ID;
+  if (!fallbackAgency) return null;
+  const [s] = await tx.execute<{ agency_id: string }>(sql`select agency_id from public.sub_accounts where id = ${subAccountId}::uuid`);
+  return s?.agency_id === fallbackAgency ? env[ENV_KEY[provider]]?.trim() || null : null;
+}
+
+// ── Routing ───────────────────────────────────────────────────────────────────────────────
+export async function getRouting(tx: UserTx, agencyId: string): Promise<Record<JobType, { provider: GenProvider; model: string; custom: boolean }>> {
+  const rows = await tx.execute<{ job_type: JobType; provider: GenProvider; model: string }>(sql`select job_type, provider, model from public.agency_ai_routing where agency_id = ${agencyId}::uuid`);
+  return Object.fromEntries(
+    JOB_TYPES.map((j) => {
+      const r = rows.find((x) => x.job_type === j);
+      return [j, r ? { provider: r.provider, model: r.model, custom: true } : { ...DEFAULT_ROUTING[j], custom: false }];
+    }),
+  ) as Record<JobType, { provider: GenProvider; model: string; custom: boolean }>;
+}
+export const setRouting = (tx: UserTx, agencyId: string, jobType: JobType, provider: GenProvider, model: string) =>
+  guarded(async () => void (await tx.execute(sql`select app.set_ai_routing(${agencyId}::uuid, ${z.enum(JOB_TYPES).parse(jobType)}, ${z.enum(GEN_PROVIDERS).parse(provider)}, ${z.string().trim().min(2).max(100).parse(model)})`)));
+
+// ── Price book ────────────────────────────────────────────────────────────────────────────
+export type PriceRow = { id: string; agency_id: string | null; provider: string; model: string; version: number; input_per_mtok: string; output_per_mtok: string; cache_read_per_mtok: string; cache_write_per_mtok: string; per_image: Record<string, number>; batch_multiplier: string };
+
+/** The price in force per model for this agency (its own latest version, else the platform's). */
+export async function listPrices(tx: UserTx, agencyId: string) {
+  return tx.execute<PriceRow & { overridden: boolean }>(sql`
+    select distinct on (provider, model) *, (agency_id is not null) as overridden from public.ai_price_book
+    where agency_id is null or agency_id = ${agencyId}::uuid
+    order by provider, model, (agency_id is null), version desc`);
+}
+export const priceInput = z.object({
+  provider: z.enum(GEN_PROVIDERS),
+  model: z.string().trim().min(2).max(100),
+  inputPerMtok: z.coerce.number().min(0).max(10_000),
+  outputPerMtok: z.coerce.number().min(0).max(10_000),
+  cacheReadPerMtok: z.coerce.number().min(0).max(10_000).default(0),
+  cacheWritePerMtok: z.coerce.number().min(0).max(10_000).default(0),
+  perImage: z.record(z.string(), z.coerce.number().min(0).max(100)).default({}),
+  batchMultiplier: z.coerce.number().min(0).max(1).default(1),
+});
+/** Adds a new price version for one model (agency override; old usage keeps the price it was charged at). */
+export function setPrice(tx: UserTx, agencyId: string | null, input: z.input<typeof priceInput>) {
+  const d = priceInput.parse(input);
+  return guarded(async () =>
+    (await tx.execute<{ id: string }>(sql`select app.set_ai_price(${agencyId}::uuid, ${d.provider}, ${d.model}, ${d.inputPerMtok}, ${d.outputPerMtok}, ${d.cacheReadPerMtok},
+      ${d.cacheWritePerMtok}, ${JSON.stringify(d.perImage)}::jsonb, ${d.batchMultiplier}) as id`))[0]!.id,
+  );
+}
+
+// ── Budgets ───────────────────────────────────────────────────────────────────────────────
+export type BudgetStatus = { spend: number; cap: number | null; pct: number | null; warn: boolean; blocked: boolean };
+export async function budgetStatus(tx: UserTx, subAccountId: string): Promise<BudgetStatus> {
+  const [r] = await guarded(() => tx.execute<{ spend: string; cap: string | null; pct: string | null; warn: boolean; blocked: boolean }>(sql`select * from app.ai_budget_status(${subAccountId}::uuid)`));
+  return { spend: Number(r!.spend), cap: r!.cap === null ? null : Number(r!.cap), pct: r!.pct === null ? null : Number(r!.pct), warn: r!.warn, blocked: r!.blocked };
+}
+export const setBudget = (tx: UserTx, subAccountId: string, capUsd: number | null) =>
+  guarded(async () => void (await tx.execute(sql`select app.set_ai_budget(${subAccountId}::uuid, ${capUsd === null ? null : z.number().min(0).max(1_000_000).parse(capUsd)}::numeric)`)));
+
+/** Before a job: throws a clear error once the month's cap is reached. */
+export async function checkBudget(tx: UserTx, subAccountId: string) {
+  try {
+    await tx.transaction((sp) => sp.execute(sql`select app.ai_check_budget(${subAccountId}::uuid)`));
+  } catch (error) {
+    const cause = ((error as { cause?: { code?: string; message?: string } }).cause ?? error) as { code?: string; message?: string };
+    if (cause.code === "53400" && cause.message) throw new UserFacingError(cause.message);
+    if (cause.code === "42501") throw new UserFacingError("You don't have permission to do that.");
+    throw error;
+  }
+}
+
+export type Usage = { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number; imageCount?: number; quality?: string; batch?: boolean };
+export type UsageContext = { subAccountId: string; jobType: JobType; provider: GenProvider; model: string; jobId?: string | null; projectId?: string | null };
+export type RecordedUsage = { cost: number; spend: number; cap: number | null; warnNow: boolean; priced: boolean };
+
+/** After each AI call: logs it at the price in force; warnNow is true the first time this month spend passes 80%. */
+export async function recordGenUsage(tx: UserTx, ctx: UsageContext, u: Usage): Promise<RecordedUsage> {
+  const [r] = await guarded(() =>
+    tx.execute<{ r: { cost: number; spend: number; cap: number | null; warn_now: boolean; priced: boolean } }>(sql`select app.record_ai_usage(${ctx.subAccountId}::uuid, ${ctx.jobId ?? null}::uuid,
+      ${ctx.projectId ?? null}::uuid, ${ctx.jobType}, ${ctx.provider}, ${ctx.model}, ${u.inputTokens ?? 0}::int, ${u.outputTokens ?? 0}::int, ${u.cacheReadTokens ?? 0}::int,
+      ${u.cacheWriteTokens ?? 0}::int, ${u.imageCount ?? 0}::int, ${u.quality ?? null}, ${u.batch ?? false}) as r`),
+  );
+  const v = r!.r;
+  return { cost: Number(v.cost), spend: Number(v.spend), cap: v.cap === null ? null : Number(v.cap), warnNow: v.warn_now, priced: v.priced };
+}
+
+/** Owners to email when a budget passes 80%. */
+export const budgetRecipients = (tx: UserTx, subAccountId: string) =>
+  tx.execute<{ email: string; account_name: string }>(sql`select * from app.ai_budget_recipients(${subAccountId}::uuid)`);
+
+/**
+ * One metered AI call: budget check, the call, usage with its cost. onWarn runs once a month when
+ * the account passes 80% of its cap (the app emails the owners and shows the banner).
+ */
+export async function metered<T extends { usage: Usage }>(tx: UserTx, ctx: UsageContext, call: () => Promise<T>, onWarn?: (r: RecordedUsage) => Promise<void>): Promise<T & { recorded: RecordedUsage }> {
+  await checkBudget(tx, ctx.subAccountId);
+  const out = await call();
+  const recorded = await recordGenUsage(tx, ctx, out.usage);
+  if (recorded.warnNow && onWarn) await onWarn(recorded).catch((e) => console.error("budget warning failed", e));
+  return { ...out, recorded };
+}
+
+// ── Spend ─────────────────────────────────────────────────────────────────────────────────
+/** Month-to-date spend (India time), for an agency (every client account) or one client account. */
+export async function getSpend(tx: UserTx, scope: { agencyId: string; subAccountId?: string }, month?: string) {
+  const m = month && /^\d{4}-\d{2}$/.test(month) ? month : null;
+  const where = sql`e.agency_id = ${scope.agencyId}::uuid ${scope.subAccountId ? sql`and e.sub_account_id = ${scope.subAccountId}::uuid` : sql``}
+    and e.created_at >= (${m ? sql`(${m} || '-01')::timestamp` : sql`date_trunc('month', now() at time zone 'Asia/Kolkata')`}) at time zone 'Asia/Kolkata'
+    and e.created_at < ((${m ? sql`(${m} || '-01')::timestamp` : sql`date_trunc('month', now() at time zone 'Asia/Kolkata')`}) + interval '1 month') at time zone 'Asia/Kolkata'`;
+  const bySub = await tx.execute<{ sub_account_id: string; name: string; cost: string; calls: number; cap: string | null }>(sql`
+    select e.sub_account_id, s.name, sum(e.cost_usd) as cost, count(*)::int as calls, (select b.monthly_cap_usd from public.ai_budgets b where b.sub_account_id = e.sub_account_id) as cap
+    from public.ai_usage_events e join public.sub_accounts s on s.id = e.sub_account_id where ${where} group by e.sub_account_id, s.name order by 3 desc`);
+  const byUser = await tx.execute<{ user_id: string | null; name: string | null; cost: string; calls: number }>(sql`
+    select e.user_id, coalesce(p.full_name, p.email) as name, sum(e.cost_usd) as cost, count(*)::int as calls
+    from public.ai_usage_events e left join public.profiles p on p.id = e.user_id where ${where} group by e.user_id, p.full_name, p.email order by 3 desc`);
+  const byProject = await tx.execute<{ project_id: string | null; cost: string; calls: number }>(sql`
+    select e.project_id, sum(e.cost_usd) as cost, count(*)::int as calls from public.ai_usage_events e where ${where} group by e.project_id order by 2 desc`);
+  const byModel = await tx.execute<{ provider: string; model: string; job_type: string; cost: string; calls: number; images: number }>(sql`
+    select e.provider, e.model, e.job_type, sum(e.cost_usd) as cost, count(*)::int as calls, sum(e.image_count)::int as images
+    from public.ai_usage_events e where ${where} group by 1, 2, 3 order by 4 desc`);
+  const num = <R extends { cost: string }>(rows: R[]) => rows.map((r) => ({ ...r, cost: Number(r.cost) }));
+  const subs = num(bySub).map((r) => ({ ...r, cap: r.cap === null ? null : Number(r.cap) }));
+  return { total: subs.reduce((a, r) => a + r.cost, 0), bySubAccount: subs, byUser: num(byUser), byProject: num(byProject), byModel: num(byModel) };
+}
+
+// ── Calling models ────────────────────────────────────────────────────────────────────────
+export type TextRequest = {
+  provider: GenProvider;
+  model: string;
+  apiKey: string;
+  /** Long, stable text (skill body, playbook, reference files): sent first and cached (Anthropic prompt caching). */
+  cachedSystem?: string[];
+  system?: string;
+  prompt: string;
+  maxTokens?: number;
+};
+export type TextResult = { text: string; usage: Usage };
+
+/** One text call. Anthropic caches the skill prefix (cache hits bill at 0.05x of input on these models' price). */
+export async function generateText(req: TextRequest, deps: { anthropic?: (key: string) => Anthropic; openai?: (key: string, baseURL?: string) => OpenAI } = {}): Promise<TextResult> {
+  if (req.provider === "anthropic") {
+    const client = deps.anthropic ? deps.anthropic(req.apiKey) : new Anthropic({ apiKey: req.apiKey, timeout: 600_000, maxRetries: 1 });
+    const cached = (req.cachedSystem ?? []).filter(Boolean);
+    const system = [
+      ...cached.map((text, i) => ({ type: "text" as const, text, ...(i === cached.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {}) })),
+      ...(req.system ? [{ type: "text" as const, text: req.system }] : []),
+    ];
+    const res = await client.messages.create({ model: req.model, max_tokens: req.maxTokens ?? 16000, system, messages: [{ role: "user", content: req.prompt }] });
+    if (res.stop_reason === "refusal") throw new UserFacingError("Claude declined this request.");
+    const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+    return {
+      text,
+      usage: {
+        inputTokens: res.usage.input_tokens,
+        outputTokens: res.usage.output_tokens,
+        cacheReadTokens: res.usage.cache_read_input_tokens ?? 0,
+        cacheWriteTokens: res.usage.cache_creation_input_tokens ?? 0,
+      },
+    };
+  }
+  const baseURL = req.provider === "xai" ? "https://api.x.ai/v1" : req.provider === "openrouter" ? "https://openrouter.ai/api/v1" : undefined;
+  const client = deps.openai ? deps.openai(req.apiKey, baseURL) : new OpenAI({ apiKey: req.apiKey, baseURL, timeout: 600_000, maxRetries: 1 });
+  const res = await client.chat.completions.create({
+    model: req.model,
+    max_completion_tokens: req.maxTokens ?? 16000,
+    messages: [{ role: "system", content: [...(req.cachedSystem ?? []), req.system ?? ""].filter(Boolean).join("\n\n") }, { role: "user", content: req.prompt }],
+  });
+  const cachedTokens = (res.usage as { prompt_tokens_details?: { cached_tokens?: number } } | undefined)?.prompt_tokens_details?.cached_tokens ?? 0;
+  return {
+    text: res.choices[0]?.message?.content ?? "",
+    usage: { inputTokens: (res.usage?.prompt_tokens ?? 0) - cachedTokens, outputTokens: res.usage?.completion_tokens ?? 0, cacheReadTokens: cachedTokens },
+  };
+}
+
+export type ImageRequest = { provider: "xai" | "openai"; model: string; apiKey: string; prompt: string; size?: string; quality?: "low" | "medium" | "high" };
+export type ImageResult = { b64: string; usage: Usage };
+
+/** One image (OpenAI-compatible images endpoint; xAI and OpenAI both serve it). */
+export async function generateImage(req: ImageRequest, deps: { openai?: (key: string, baseURL?: string) => OpenAI } = {}): Promise<ImageResult> {
+  const baseURL = req.provider === "xai" ? "https://api.x.ai/v1" : undefined;
+  const client = deps.openai ? deps.openai(req.apiKey, baseURL) : new OpenAI({ apiKey: req.apiKey, baseURL, timeout: 300_000, maxRetries: 1 });
+  const quality = req.quality ?? "medium";
+  const res = await client.images.generate({
+    model: req.model,
+    prompt: req.prompt,
+    n: 1,
+    ...(req.size ? { size: req.size as "1024x1024" } : {}),
+    ...(req.provider === "openai" ? { quality } : {}),
+    response_format: req.provider === "xai" ? "b64_json" : undefined,
+  } as OpenAI.Images.ImageGenerateParams);
+  const b64 = (res as OpenAI.Images.ImagesResponse).data?.[0]?.b64_json;
+  if (!b64) throw new UserFacingError("The image provider returned no image. Try again.");
+  return { b64, usage: { imageCount: 1, quality } };
+}

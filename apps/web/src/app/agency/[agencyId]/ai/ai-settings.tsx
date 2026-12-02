@@ -1,0 +1,190 @@
+"use client";
+
+import { DEFAULT_ROUTING, GEN_PROVIDERS, JOB_LABELS, JOB_TYPES, type GenProvider, type JobType } from "@asr/core/ai-gen/catalog";
+import { KeyRound, Save, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { Badge, Button, Card, Input, Select, table } from "@/components/ui";
+import { removeAiKeyAction, saveAiKeyAction, setBudgetAction, setPriceAction, setRoutingAction } from "./actions";
+
+type Price = { provider: string; model: string; version: number; overridden: boolean; input: number; output: number; cacheRead: number; cacheWrite: number; perImage: Record<string, number>; batch: number };
+const PROVIDER_LABEL: Record<GenProvider, string> = { anthropic: "Anthropic (Claude)", openai: "OpenAI", xai: "xAI (Grok)", openrouter: "OpenRouter (your own key)" };
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agencyId: string; keys: { provider: string; keyHint: string }[]; routing: Record<JobType, { provider: GenProvider; model: string; custom: boolean }>; prices: Price[]; accounts: { id: string; name: string; spend: number; cap: number | null }[] }) {
+  const [busy, start] = useTransition();
+  const router = useRouter();
+  const run = (fn: () => Promise<{ ok: true } | { ok?: false; error: string }>, msg = "Saved.") =>
+    start(async () => {
+      const res = await fn();
+      if (!res.ok) return void toast.error(res.error);
+      toast.success(msg);
+      router.refresh();
+    });
+  return (
+    <div className="space-y-8">
+      <Card>
+        <div className="border-b border-line px-5 py-3">
+          <p className="text-sm font-semibold text-ink">Provider keys</p>
+          <p className="text-xs text-muted">Encrypted when saved; nobody can read them back. Every client account in the agency uses these.</p>
+        </div>
+        <ul className="divide-y divide-line">
+          {GEN_PROVIDERS.map((p) => (
+            <KeyRow key={p} label={PROVIDER_LABEL[p]} hint={keys.find((k) => k.provider === p)?.keyHint} busy={busy} onSave={(k) => run(() => saveAiKeyAction(agencyId, p, k), "Key saved.")} onRemove={() => run(() => removeAiKeyAction(agencyId, p), "Key removed.")} />
+          ))}
+        </ul>
+      </Card>
+
+      <Card>
+        <div className="border-b border-line px-5 py-3">
+          <p className="text-sm font-semibold text-ink">Which model does each job</p>
+        </div>
+        <ul className="divide-y divide-line">
+          {JOB_TYPES.map((j) => (
+            <RoutingRow key={j} label={JOB_LABELS[j]} value={routing[j]} fallback={DEFAULT_ROUTING[j]} busy={busy} onSave={(p, m) => run(() => setRoutingAction(agencyId, j, p, m))} />
+          ))}
+        </ul>
+      </Card>
+
+      <Card>
+        <div className="border-b border-line px-5 py-3">
+          <p className="text-sm font-semibold text-ink">Monthly AI budget per client account</p>
+          <p className="text-xs text-muted">At 80% you get an email and a warning in the app; at 100% new jobs stop until you raise the cap. Leave empty for no cap.</p>
+        </div>
+        <div className={table.wrap + " rounded-none border-0"}>
+          <table className={table.table}>
+            <thead className={table.head}>
+              <tr>
+                <th className={table.th}>Client account</th>
+                <th className={table.th}>This month</th>
+                <th className={table.th}>Cap (USD)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {accounts.map((a) => (
+                <BudgetRow key={a.id} account={a} busy={busy} onSave={(cap) => run(() => setBudgetAction(agencyId, a.id, cap))} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <Card>
+        <div className="border-b border-line px-5 py-3">
+          <p className="text-sm font-semibold text-ink">Prices</p>
+          <p className="text-xs text-muted">Used to log what each call costs. Changing one adds a new version for your agency; past usage keeps the price it was charged at.</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className={table.table}>
+            <thead className={table.head}>
+              <tr>
+                <th className={table.th}>Model</th>
+                <th className={table.th}>Input / output per M tokens</th>
+                <th className={table.th}>Cache read / write</th>
+                <th className={table.th}>Per image (low / medium / high)</th>
+                <th className={table.th}>Batch</th>
+                <th className={table.th} />
+              </tr>
+            </thead>
+            <tbody>
+              {prices.map((p) => (
+                <PriceRow key={`${p.provider}/${p.model}`} price={p} busy={busy} onSave={(v) => run(() => setPriceAction(agencyId, v), "New price version saved.")} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function KeyRow({ label, hint, busy, onSave, onRemove }: { label: string; hint?: string; busy: boolean; onSave: (k: string) => void; onRemove: () => void }) {
+  const [key, setKey] = useState("");
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+      <span className="text-sm text-ink">
+        {label} {hint ? <Badge tone="success">…{hint}</Badge> : <Badge tone="neutral">not set</Badge>}
+      </span>
+      <span className="flex items-center gap-2">
+        <Input type="password" aria-label={`${label} key`} value={key} onChange={(e) => setKey(e.target.value)} placeholder={hint ? "Replace key" : "Paste key"} className="h-8 w-56" />
+        <Button size="sm" disabled={busy || key.trim().length < 10} onClick={() => (onSave(key), setKey(""))}>
+          <KeyRound /> Save
+        </Button>
+        {hint ? (
+          <Button size="sm" variant="ghost" aria-label={`Remove ${label} key`} disabled={busy} onClick={onRemove}>
+            <Trash2 />
+          </Button>
+        ) : null}
+      </span>
+    </li>
+  );
+}
+
+function RoutingRow({ label, value, fallback, busy, onSave }: { label: string; value: { provider: GenProvider; model: string; custom: boolean }; fallback: { provider: GenProvider; model: string }; busy: boolean; onSave: (p: GenProvider, m: string) => void }) {
+  const [provider, setProvider] = useState<GenProvider>(value.provider);
+  const [model, setModel] = useState(value.model);
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+      <span className="text-sm text-ink">
+        {label} {value.custom ? null : <span className="text-xs text-muted">(default: {fallback.model})</span>}
+      </span>
+      <span className="flex items-center gap-2">
+        <Select aria-label={`${label} provider`} className="h-8 w-40 py-0 text-xs" value={provider} onChange={(e) => setProvider(e.target.value as GenProvider)}>
+          {GEN_PROVIDERS.map((p) => (
+            <option key={p} value={p}>
+              {PROVIDER_LABEL[p]}
+            </option>
+          ))}
+        </Select>
+        <Input aria-label={`${label} model`} className="h-8 w-56" value={model} onChange={(e) => setModel(e.target.value)} />
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => onSave(provider, model)}>
+          <Save />
+        </Button>
+      </span>
+    </li>
+  );
+}
+
+function BudgetRow({ account, busy, onSave }: { account: { id: string; name: string; spend: number; cap: number | null }; busy: boolean; onSave: (cap: number | null) => void }) {
+  const [cap, setCap] = useState(account.cap === null ? "" : String(account.cap));
+  const pct = account.cap ? (account.spend / account.cap) * 100 : null;
+  return (
+    <tr className={table.row}>
+      <td className={table.td}>{account.name}</td>
+      <td className={table.td}>
+        {usd(account.spend)} {pct !== null && pct >= 80 ? <Badge tone={pct >= 100 ? "danger" : "warning"}>{pct >= 100 ? "stopped" : `${Math.round(pct)}%`}</Badge> : null}
+      </td>
+      <td className={table.td}>
+        <span className="flex items-center gap-2">
+          <Input aria-label={`Cap for ${account.name}`} type="number" min={0} step="1" className="h-8 w-28" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="No cap" />
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => onSave(cap.trim() === "" ? null : Number(cap))}>
+            <Save />
+          </Button>
+        </span>
+      </td>
+    </tr>
+  );
+}
+
+function PriceRow({ price, busy, onSave }: { price: Price; busy: boolean; onSave: (v: { provider: GenProvider; model: string; inputPerMtok: number; outputPerMtok: number; cacheReadPerMtok: number; cacheWritePerMtok: number; perImage: Record<string, number>; batchMultiplier: number }) => void }) {
+  const [v, setV] = useState({ input: price.input, output: price.output, cacheRead: price.cacheRead, cacheWrite: price.cacheWrite, low: price.perImage.low ?? 0, medium: price.perImage.medium ?? 0, high: price.perImage.high ?? 0, batch: price.batch });
+  const num = (k: keyof typeof v) => <Input aria-label={k} type="number" min={0} step="0.001" className="h-8 w-20" value={v[k]} onChange={(e) => setV({ ...v, [k]: Number(e.target.value) })} />;
+  const image = Object.keys(price.perImage).length > 0;
+  return (
+    <tr className={table.row}>
+      <td className={table.td}>
+        {price.model} <span className="text-xs text-muted">v{price.version}{price.overridden ? " · yours" : ""}</span>
+      </td>
+      <td className={table.td}>{image ? "—" : <span className="flex gap-1">{num("input")}{num("output")}</span>}</td>
+      <td className={table.td}>{image ? "—" : <span className="flex gap-1">{num("cacheRead")}{num("cacheWrite")}</span>}</td>
+      <td className={table.td}>{image ? <span className="flex gap-1">{num("low")}{num("medium")}{num("high")}</span> : "—"}</td>
+      <td className={table.td}>{num("batch")}</td>
+      <td className={table.td}>
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => onSave({ provider: price.provider as GenProvider, model: price.model, inputPerMtok: v.input, outputPerMtok: v.output, cacheReadPerMtok: v.cacheRead, cacheWritePerMtok: v.cacheWrite, perImage: image ? { low: v.low, medium: v.medium, high: v.high } : {}, batchMultiplier: v.batch })}>
+          <Save />
+        </Button>
+      </td>
+    </tr>
+  );
+}
