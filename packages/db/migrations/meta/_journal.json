@@ -785,6 +785,13 @@
       "when": 1796246922836,
       "tag": "0111_ai_gen_images_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1796248968732,
+      "tag": "0112_enable_asr_generate",
+      "breakpoints": true
     }
   ]
 }

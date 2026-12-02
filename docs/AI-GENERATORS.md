@@ -13,7 +13,7 @@ dashboard.
 | Action | Needs |
 |---|---|
 | Save or remove provider keys, change routing, prices, caps | `ai_settings.manage` (agency owner and admin) |
-| Run a generator in a client account | `project_studio.generate` there. It's super-admin-only: the platform owner switches it on for the agency (Agency → Roles), then agency owner and admin roles carry it; clients get it only one person at a time |
+| Run a generator in a client account | `project_studio.generate` there. It's super-admin-only: the platform owner switches it on for the agency (Agency → Roles), then agency owner and admin roles carry it; clients get it only one person at a time. It's already on for ASR's own agency (migration 0112) |
 | See spend | Agency members (every account); people with Project Studio in that account (their account) |
 
 ## Providers and keys (`agency_ai_keys`)
