@@ -40,6 +40,7 @@ export default async function ManageBookingPage({ params }: { params: Promise<{ 
             startsAt: appt.startsAt.toISOString(),
             timezone: appt.timezone,
             location: appt.location,
+            meetingUrl: appt.meetingUrl,
             status: appt.status,
             past: appt.startsAt.getTime() <= Date.now(),
             canCancel: appt.canCancel,

@@ -42,6 +42,7 @@ export const calendarInput = z.object({
   confirmationMessage: z.string().trim().max(1000).nullable(),
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
   blockedTags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
+  meetingLink: z.string().default("none").pipe(z.enum(["none", "google_meet"], "Choose a meeting link option")),
 });
 export type CalendarInput = z.infer<typeof calendarInput>;
 
@@ -249,7 +250,8 @@ export const bookingInput = z.object({
 });
 
 /** Books a slot for a visitor (withAnon). Re-checks the slot against opening hours and bookings. */
-export async function bookAppointment(tx: UserTx, calendarId: string, input: z.input<typeof bookingInput>, extraBusy: Busy[] = []) {
+/** `extraBusy` blocks everyone (connected calendars); `memberBusy` blocks one team member (their own calendar). */
+export async function bookAppointment(tx: UserTx, calendarId: string, input: z.input<typeof bookingInput>, extraBusy: Busy[] = [], memberBusy: Map<string, Busy[]> = new Map()) {
   const data = bookingInput.parse(input);
   const cal = await getPublicCalendar(tx, calendarId);
   if (!cal || cal.status !== "active") throw new UserFacingError("This calendar isn't taking bookings right now.");
@@ -259,7 +261,9 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
   // Team calendar: the members free at this time; the database picks one of them.
   let freeMembers: string[] | null = null;
   if (cal.kind === "round_robin") {
-    freeMembers = membersFreeAt(cal, teamMembers(cal, await getTeamBusy(tx, calendarId, from, to)), extraBusy, start);
+    const booked = await getTeamBusy(tx, calendarId, from, to);
+    for (const [id, list] of memberBusy) booked.set(id, [...(booked.get(id) ?? []), ...list]);
+    freeMembers = membersFreeAt(cal, teamMembers(cal, booked), extraBusy, start);
     if (!freeMembers.length) throw new UserFacingError("That time isn't available any more. Please pick another.");
   } else {
     const busy = await getBusyTimes(tx, calendarId, from, to);
@@ -292,6 +296,8 @@ export { pgUuidArray };
 
 export const calendarTeamInput = z.object({
   kind: z.enum(["single", "round_robin"]),
+  /** One-person calendar: whose calendar it is (their own Google calendar and Meet links are used). */
+  ownerUserId: z.uuid().nullable().optional(),
   distribution: z.enum(["availability", "equal"]).default("availability"),
   members: z
     .array(
@@ -339,9 +345,12 @@ export async function listCalendarMembers(tx: UserTx, calendarId: string) {
 export async function saveCalendarTeam(tx: UserTx, scope: { agencyId: string; subAccountId: string }, calendarId: string, input: z.input<typeof calendarTeamInput>) {
   const d = calendarTeamInput.parse(input);
   try {
+    if (d.ownerUserId && !(await listHostCandidates(tx, scope.subAccountId)).some((c) => c.userId === d.ownerUserId)) {
+      throw new UserFacingError("The host must be on this client's team or the agency's team.");
+    }
     const rows = await tx
       .update(calendars)
-      .set({ kind: d.kind, distribution: d.distribution })
+      .set({ kind: d.kind, distribution: d.distribution, ...(d.ownerUserId !== undefined ? { ownerUserId: d.ownerUserId } : {}) })
       .where(and(eq(calendars.subAccountId, scope.subAccountId), eq(calendars.id, calendarId)))
       .returning({ id: calendars.id });
     if (!rows.length) throw new UserFacingError("Only admins can change calendar settings.");

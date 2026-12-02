@@ -44,6 +44,8 @@ export const calendars = pgTable(
     kind: text("kind").notNull().default("single"),
     /** Round robin: "availability" (priority, then whoever was booked least recently) or "equal" (fewest bookings in 30 days). */
     distribution: text("distribution").notNull().default("availability"),
+    /** "google_meet": each booking gets a Meet link, made in the host's (or the calendar's) Google calendar. */
+    meetingLink: text("meeting_link").notNull().default("none"),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -57,6 +59,7 @@ export const calendars = pgTable(
     check("calendars_status_check", sql`${t.status} in ('active', 'paused')`),
     check("calendars_kind_check", sql`${t.kind} in ('single', 'round_robin')`),
     check("calendars_distribution_check", sql`${t.distribution} in ('availability', 'equal')`),
+    check("calendars_meeting_link_check", sql`${t.meetingLink} in ('none', 'google_meet')`),
     check(
       "calendars_numbers_check",
       sql`${t.durationMinutes} between 5 and 480 and ${t.slotIntervalMinutes} between 5 and 480 and ${t.bufferMinutes} between 0 and 240
@@ -84,6 +87,10 @@ export const appointments = pgTable(
     externalEventId: text("external_event_id"),
     /** Round robin: the team member this booking went to. */
     assignedUserId: uuid("assigned_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    /** The Google Meet (or other) link made for this booking. */
+    meetingUrl: text("meeting_url"),
+    /** Whose own calendar holds the external event (null: the booking calendar's connection). */
+    externalOwnerUserId: uuid("external_owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
     /** Messages already sent for this booking ("confirmation", "r:1440", …); cleared when it moves. */
     remindersSent: text("reminders_sent").array().notNull().default(sql`'{}'::text[]`),
     /** The site the visitor booked on, for their manage link. */
@@ -160,5 +167,32 @@ export const calendarMembers = pgTable(
     unique("calendar_members_calendar_user_key").on(t.calendarId, t.userId),
     check("calendar_members_priority_check", sql`${t.priority} between 1 and 3`),
     index("calendar_members_user_idx").on(t.userId),
+  ],
+);
+
+/**
+ * A person's own Google or Microsoft calendar, connected once and used for every calendar they
+ * host: their busy times block slots, and their bookings (with Meet links) go into it. Tokens are
+ * encrypted by the app and not readable through the API roles.
+ */
+export const userCalendarConnections = pgTable(
+  "user_calendar_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    accountEmail: text("account_email").notNull(),
+    encryptedRefreshToken: text("encrypted_refresh_token").notNull(),
+    encryptedAccessToken: text("encrypted_access_token"),
+    accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    unique("user_calendar_connections_user_key").on(t.userId),
+    check("user_calendar_connections_provider_check", sql`${t.provider} in ('google', 'microsoft')`),
   ],
 );

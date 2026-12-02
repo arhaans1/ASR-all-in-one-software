@@ -536,6 +536,30 @@ describe("calendars", () => {
     expect(Object.keys(busy[0]!)).toEqual(["member_id", "starts_at", "ends_at"]);
   });
 
+  it("a person's own calendar connection: only they see it, never the tokens; the server reads tokens through functions", async () => {
+    const { userCalendarConnections } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const row = (userId: string) => ({ userId, provider: "google", accountEmail: "me@gmail.com", encryptedRefreshToken: "sealed-r", encryptedAccessToken: "sealed-a" });
+    await as(ids.clientAdmin, (tx) => tx.insert(userCalendarConnections).values(row(ids.clientAdmin)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(userCalendarConnections).values(row(ids.ownerA))))).toBe("42501"); // not for someone else
+    const mine = await as(ids.clientAdmin, (tx) => tx.select({ email: userCalendarConnections.accountEmail }).from(userCalendarConnections));
+    expect(mine).toEqual([{ email: "me@gmail.com" }]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.select().from(userCalendarConnections)))).toBe("42501"); // token columns
+    expect(await as(ids.ownerA, (tx) => tx.select({ email: userCalendarConnections.accountEmail }).from(userCalendarConnections))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select({ email: userCalendarConnections.accountEmail }).from(userCalendarConnections)))).toBe("42501");
+    for (const q of [
+      sql`select * from app.get_user_calendar_connection(${ids.clientAdmin})`,
+      sql`select * from app.calendar_host_connections(gen_random_uuid())`,
+      sql`select app.set_appointment_sync(gen_random_uuid(), 'e', null, 'https://meet.google.com/x')`,
+    ]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    const viaFn = await service((tx) => tx.execute<{ encrypted_refresh_token: string }>(sql`select * from app.get_user_calendar_connection(${ids.clientAdmin})`));
+    expect(viaFn[0]!.encrypted_refresh_token).toBe("sealed-r");
+  });
+
   it("booking messages and the visitor's cancel / reschedule run only on the server (after the app checks the signed link)", async () => {
     const { appointments } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

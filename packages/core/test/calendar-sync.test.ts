@@ -1,4 +1,5 @@
-import { withAnon, withService, withUser, type UserTx } from "@asr/db";
+import { appointments, subAccountMembers, withAnon, withService, withUser, type UserTx } from "@asr/db";
+import { eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -22,6 +23,17 @@ import {
   signState,
   updateCalendar,
   verifyState,
+  bookingMessages,
+  getManagedAppointment,
+  getMyCalendarConnection,
+  hostCalendarStatus,
+  manageToken,
+  meetLinkOf,
+  memberExternalBusy,
+  parseNotifications,
+  saveCalendarTeam,
+  saveMyCalendarConnection,
+  disconnectMyCalendar,
 } from "../src";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
@@ -119,5 +131,93 @@ describe("calendar sync", () => {
     expect((await as(owner, (tx) => getCalendarConnection(tx, subAccountId, calendarId)))!.lastError).toContain("Couldn't connect");
     await as(owner, (tx) => disconnectCalendar(tx, subAccountId, calendarId));
     expect(await as(owner, (tx) => getCalendarConnection(tx, subAccountId, calendarId))).toBeNull();
+  });
+});
+
+describe("your own calendar and Google Meet links", () => {
+  const MEET = "https://meet.google.com/abc-defg-hij";
+  function fakeMeetGoogle(busy: { start: string; end: string }[]) {
+    const calls: { url: string; method: string; body: string }[] = [];
+    const f = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method ?? "GET", body: String(init?.body ?? "") });
+      if (url.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "fresh", expires_in: 3600 });
+      if (url.includes("freeBusy")) return Response.json({ calendars: { primary: { busy } } });
+      if (url.includes("/events?conferenceDataVersion=1") && init?.method === "POST") return Response.json({ id: "gevt_meet", hangoutLink: MEET });
+      if (url.includes("/events/gevt_meet") && init?.method === "DELETE") return new Response(null, { status: 204 });
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+    return { calls, f };
+  }
+  const tokens = (email: string) => ({ refreshToken: "r", accessToken: "a", expiresAt: new Date(0), email });
+
+  it("reads the Meet link from an event", () => {
+    expect(meetLinkOf({ hangoutLink: MEET })).toBe(MEET);
+    expect(meetLinkOf({ conferenceData: { entryPoints: [{ entryPointType: "phone", uri: "tel:+1" }, { entryPointType: "video", uri: MEET }] } })).toBe(MEET);
+    expect(meetLinkOf({ hangoutLink: "javascript:alert(1)" })).toBeNull();
+  });
+
+  it("each person connects their own calendar; only they can see it", async () => {
+    await as(owner, (tx) => saveMyCalendarConnection(tx, owner, "google", tokens("owner@gmail.com")));
+    expect(await as(owner, (tx) => getMyCalendarConnection(tx, owner))).toMatchObject({ provider: "google", accountEmail: "owner@gmail.com" });
+    const other = await t.createUser("other@example.com");
+    expect(await as(other, (tx) => getMyCalendarConnection(tx, owner))).toBeNull();
+    await expect(as(other, (tx) => saveMyCalendarConnection(tx, owner, "google", tokens("x@gmail.com")))).rejects.toThrow();
+    expect(await server((tx) => hostCalendarStatus(tx, calendarId))).toEqual([{ userId: owner, provider: "google" }]);
+  });
+
+  it("the host's own calendar blocks slots and gets the booking, with a Meet link in the event, page and messages", async () => {
+    const cal = (await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!;
+    await as(owner, (tx) => updateCalendar(tx, subAccountId, calendarId, { ...cal, meetingLink: "google_meet" }));
+    const pub = (await visitor((tx) => getPublicCalendar(tx, calendarId)))!;
+    const slots = [...availableSlots(pub, []).values()].flat();
+    const busySlot = slots[20]!;
+    const g = fakeMeetGoogle([{ start: busySlot.toISOString(), end: new Date(busySlot.getTime() + 30 * 60_000).toISOString() }]);
+    // No booking-calendar connection any more: the owner's own Google calendar counts.
+    const busy = await server((tx) => externalBusy(tx, calendarId, new Date(), new Date(Date.now() + 7 * 86_400_000), g.f));
+    expect(busy).toHaveLength(1);
+
+    const { appointmentId } = await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: slots[24]!.toISOString(), name: "Neha Joshi", email: "neha@example.com", phone: "", notes: "" }, busy));
+    expect(await server((tx) => pushAppointment(tx, appointmentId, g.f))).toBe("created");
+    const create = g.calls.find((c) => c.method === "POST" && c.url.includes("/events"))!;
+    expect(create.url).toContain("conferenceDataVersion=1");
+    expect(JSON.parse(create.body)).toMatchObject({ conferenceData: { createRequest: { requestId: appointmentId, conferenceSolutionKey: { type: "hangoutsMeet" } } } });
+    const [row] = await t.admin.select().from(appointments).where(eq(appointments.id, appointmentId));
+    expect(row).toMatchObject({ meetingUrl: MEET, externalEventId: "gevt_meet", externalOwnerUserId: owner });
+    expect((await server((tx) => getManagedAppointment(tx, manageToken(appointmentId))))!.meetingUrl).toBe(MEET);
+
+    const [msg] = bookingMessages({
+      kind: "confirmation", email: "neha@example.com", phone: null, first_name: "Neha", unsubscribed: false, calendar_name: "Consult",
+      starts_at: row!.startsAt, timezone: "Asia/Kolkata", location: null, business_name: "Clinic", appointment_id: appointmentId, origin: null,
+      meeting_url: MEET, host_name: "Dr Owner",
+      notifications: parseNotifications({ email: true, confirmBody: "{{location}}\nWith {{host_name}} · {{meeting_link}}" }),
+    });
+    expect(msg!.body).toBe(`Join online: ${MEET}\nWith Dr Owner · ${MEET}`);
+
+    // Cancelled: the event is removed from the host's calendar and the link cleared.
+    await as(owner, (tx) => setAppointmentStatus(tx, subAccountId, appointmentId, "cancelled"));
+    expect(await server((tx) => pushAppointment(tx, appointmentId, g.f))).toBe("removed");
+    expect(g.calls.some((c) => c.method === "DELETE" && c.url.includes("gevt_meet"))).toBe(true);
+    const [after] = await t.admin.select().from(appointments).where(eq(appointments.id, appointmentId));
+    expect(after).toMatchObject({ meetingUrl: null, externalEventId: null });
+  });
+
+  it("round robin: each member's own calendar blocks only them; hosts must be on the team", async () => {
+    const asha = await t.createUser("asha.rr@example.com");
+    await t.admin.insert(subAccountMembers).values({ subAccountId, agencyId, userId: asha, role: "user", modules: ["calendars"] });
+    await as(asha, (tx) => saveMyCalendarConnection(tx, asha, "google", tokens("asha@gmail.com")));
+    await as(owner, (tx) => saveCalendarTeam(tx, { agencyId, subAccountId }, calendarId, { kind: "round_robin", members: [{ userId: asha }, { userId: owner }] }));
+    const at = new Date(Date.now() + 3 * 86_400_000);
+    const g = fakeMeetGoogle([{ start: at.toISOString(), end: new Date(at.getTime() + 3_600_000).toISOString() }]);
+    const byMember = await server((tx) => memberExternalBusy(tx, calendarId, new Date(), new Date(Date.now() + 7 * 86_400_000), g.f));
+    expect([...byMember.values()].map((b) => b.length)).toEqual([1, 1]); // both connected Google
+    // Only the calendar's own connection blocks everyone on a team calendar (none here).
+    expect(await server((tx) => externalBusy(tx, calendarId, new Date(), new Date(Date.now() + 7 * 86_400_000), g.f))).toEqual([]);
+
+    const stranger = await t.createUser("stranger.rr@example.com");
+    await expect(as(owner, (tx) => saveCalendarTeam(tx, { agencyId, subAccountId }, calendarId, { kind: "single", ownerUserId: stranger, members: [] }))).rejects.toThrow("host must be");
+    await as(owner, (tx) => saveCalendarTeam(tx, { agencyId, subAccountId }, calendarId, { kind: "single", ownerUserId: asha, members: [] }));
+    expect((await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!.ownerUserId).toBe(asha);
+    await as(asha, (tx) => disconnectMyCalendar(tx, asha));
+    expect(await as(asha, (tx) => getMyCalendarConnection(tx, asha))).toBeNull();
   });
 });

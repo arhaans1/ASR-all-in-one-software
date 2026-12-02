@@ -1,14 +1,21 @@
 import { authorizeUrl, canManage, getCalendar, oauthApp, signState, type SyncProvider } from "@asr/core";
 import { NextResponse } from "next/server";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, requireUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-/** Starts connecting a booking calendar to Google / Outlook (admins only). */
+/** Starts connecting a booking calendar (admins) or your own calendar (`?for=me`) to Google / Outlook. */
 export async function GET(request: Request, { params }: { params: Promise<{ provider: string }> }) {
   const { provider } = await params;
   const url = new URL(request.url);
+  // Your own calendar (used for every calendar you host).
+  if (url.searchParams.get("for") === "me") {
+    if ((provider !== "google" && provider !== "microsoft") || !oauthApp(provider as SyncProvider)) return new Response("Not found", { status: 404 });
+    const user = await requireUser();
+    const state = signState({ calendarId: "", subAccountId: "", userId: user.sub, target: "user" });
+    return NextResponse.redirect(authorizeUrl(provider as SyncProvider, `${await requestOrigin()}/api/calendar-oauth/${provider}/callback`, state));
+  }
   const calendarId = url.searchParams.get("calendar") ?? "";
   const subAccountId = url.searchParams.get("sub") ?? "";
   if ((provider !== "google" && provider !== "microsoft") || !/^[0-9a-f-]{36}$/i.test(calendarId) || !/^[0-9a-f-]{36}$/i.test(subAccountId)) {

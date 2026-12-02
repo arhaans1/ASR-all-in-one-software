@@ -27,9 +27,25 @@ type Settings = {
   confirmationMessage: string | null;
   tags: string[];
   blockedTags: string[];
+  meetingLink: "none" | "google_meet";
 };
 
-export function CalendarSettings({ subAccountId, calendarId, initial, status: initialStatus, bookingUrl }: { subAccountId: string; calendarId: string; initial: Settings; status: string; bookingUrl: string }) {
+export function CalendarSettings({
+  subAccountId,
+  calendarId,
+  initial,
+  status: initialStatus,
+  bookingUrl,
+  meetNote,
+}: {
+  subAccountId: string;
+  calendarId: string;
+  initial: Settings;
+  status: string;
+  bookingUrl: string;
+  /** Shown under the meeting link choice, e.g. who still needs to connect Google. */
+  meetNote: string | null;
+}) {
   const [s, setS] = useState(initial);
   const [status, setStatus] = useState(initialStatus);
   const [dirty, setDirty] = useState(false);
@@ -167,6 +183,18 @@ export function CalendarSettings({ subAccountId, calendarId, initial, status: in
               <div>
                 <Label htmlFor="loc" hint="address, phone or video link">Location</Label>
                 <Input id="loc" value={s.location ?? ""} onChange={(e) => set("location", e.target.value || null)} placeholder="Google Meet link, clinic address…" />
+              </div>
+              <div>
+                <Label htmlFor="meet">Video meeting</Label>
+                <Select id="meet" value={s.meetingLink} onChange={(e) => set("meetingLink", e.target.value as Settings["meetingLink"])}>
+                  <option value="none">No automatic meeting link</option>
+                  <option value="google_meet">Google Meet link for every booking</option>
+                </Select>
+                <p className="mt-1 text-xs text-muted">
+                  {s.meetingLink === "google_meet"
+                    ? (meetNote ?? "The link is made in the host's Google Calendar and added to the event, the booking confirmation page and messages ({{meeting_link}}).")
+                    : "Zoom links are coming later."}
+                </p>
               </div>
               <div>
                 <Label htmlFor="conf" hint="optional">Message after booking</Label>

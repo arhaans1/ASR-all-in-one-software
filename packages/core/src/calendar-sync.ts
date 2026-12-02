@@ -1,4 +1,4 @@
-import { calendarConnections, type UserTx } from "@asr/db";
+import { calendarConnections, userCalendarConnections, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { decryptSecret, encryptSecret } from "./ai";
@@ -40,7 +40,8 @@ const ENDPOINTS = {
 
 // ── Signed OAuth state (so a callback can't be forged or replayed for another calendar) ──
 
-export type OAuthState = { calendarId: string; subAccountId: string; userId: string; exp: number; n: string };
+/** `target: "user"`: connecting the person's own calendar (no booking calendar). */
+export type OAuthState = { calendarId: string; subAccountId: string; userId: string; target?: "user"; exp: number; n: string };
 
 function stateKey() {
   const raw = process.env.APP_ENCRYPTION_KEY;
@@ -145,18 +146,55 @@ export async function disconnectCalendar(tx: UserTx, subAccountId: string, calen
   await tx.delete(calendarConnections).where(and(eq(calendarConnections.subAccountId, subAccountId), eq(calendarConnections.calendarId, calendarId)));
 }
 
-// ── Server side (withService) ───────────────────────────────────────────────────────────
+// ── A person's own calendar (their own row, through RLS) ───────────────────────────────
 
-type Conn = { id: string; provider: SyncProvider; encrypted_refresh_token: string; encrypted_access_token: string | null; access_expires_at: string | Date | null };
-
-async function connectionFor(tx: UserTx, calendarId: string): Promise<Conn | null> {
-  const [row] = await tx.execute<Conn>(sql`select * from app.get_calendar_connection(${calendarId})`);
+export async function getMyCalendarConnection(tx: UserTx, userId: string) {
+  const [row] = await tx
+    .select({ provider: userCalendarConnections.provider, accountEmail: userCalendarConnections.accountEmail, lastError: userCalendarConnections.lastError, lastSyncedAt: userCalendarConnections.lastSyncedAt })
+    .from(userCalendarConnections)
+    .where(eq(userCalendarConnections.userId, userId));
   return row ?? null;
 }
 
+export async function saveMyCalendarConnection(tx: UserTx, userId: string, provider: SyncProvider, tokens: { refreshToken: string; accessToken: string; expiresAt: Date; email: string }) {
+  const values = {
+    provider,
+    accountEmail: tokens.email,
+    encryptedRefreshToken: encryptSecret(tokens.refreshToken),
+    encryptedAccessToken: encryptSecret(tokens.accessToken),
+    accessExpiresAt: tokens.expiresAt,
+    lastError: null,
+  };
+  await tx.insert(userCalendarConnections).values({ userId, ...values }).onConflictDoUpdate({ target: userCalendarConnections.userId, set: values });
+}
+
+export async function disconnectMyCalendar(tx: UserTx, userId: string) {
+  await tx.delete(userCalendarConnections).where(eq(userCalendarConnections.userId, userId));
+}
+
+// ── Server side (withService) ───────────────────────────────────────────────────────────
+
+type ConnRow = { id: string; provider: SyncProvider; encrypted_refresh_token: string; encrypted_access_token: string | null; access_expires_at: string | Date | null };
+/** A booking calendar's connection, or a person's own (`userId`). */
+type Conn = ConnRow & { userId: string | null };
+
+async function calendarConnection(tx: UserTx, calendarId: string): Promise<Conn | null> {
+  const [row] = await tx.execute<ConnRow>(sql`select * from app.get_calendar_connection(${calendarId})`);
+  return row ? { ...row, userId: null } : null;
+}
+
+async function userConnection(tx: UserTx, userId: string): Promise<Conn | null> {
+  const [row] = await tx.execute<ConnRow>(sql`select * from app.get_user_calendar_connection(${userId}::uuid)`);
+  return row ? { ...row, userId } : null;
+}
+
 async function noteResult(tx: UserTx, conn: Conn, error: string | null, access?: { token: string; expiresAt: Date }) {
+  const token = access ? encryptSecret(access.token) : null;
+  const expires = access?.expiresAt.toISOString() ?? null;
   await tx.execute(
-    sql`select app.save_calendar_tokens(${conn.id}, ${access ? encryptSecret(access.token) : null}, ${access?.expiresAt.toISOString() ?? null}::timestamptz, ${error})`,
+    conn.userId
+      ? sql`select app.save_user_calendar_tokens(${conn.id}, ${token}, ${expires}::timestamptz, ${error})`
+      : sql`select app.save_calendar_tokens(${conn.id}, ${token}, ${expires}::timestamptz, ${error})`,
   );
 }
 
@@ -173,10 +211,8 @@ async function accessToken(tx: UserTx, conn: Conn, f: typeof fetch): Promise<str
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
 
-/** Busy times in the connected calendar. Never throws: on failure the booking page still works. */
-export async function externalBusy(tx: UserTx, calendarId: string, from: Date, to: Date, f: typeof fetch = fetch): Promise<Busy[]> {
-  const conn = await connectionFor(tx, calendarId);
-  if (!conn) return [];
+/** Busy times in one connected calendar. Never throws (problems are noted on the connection). */
+async function busyIn(tx: UserTx, conn: Conn, from: Date, to: Date, f: typeof fetch): Promise<Busy[]> {
   try {
     const token = await accessToken(tx, conn, f);
     let busy: Busy[];
@@ -206,6 +242,28 @@ export async function externalBusy(tx: UserTx, calendarId: string, from: Date, t
   }
 }
 
+type HostConnRow = ConnRow & { member_id: string | null; user_id: string };
+const hostConnections = (tx: UserTx, calendarId: string) => tx.execute<HostConnRow>(sql`select * from app.calendar_host_connections(${calendarId}::uuid)`);
+
+/**
+ * Busy times that block the whole calendar: its own connected calendar, plus (one-person
+ * calendar) the host's own connected calendar. Never throws.
+ */
+export async function externalBusy(tx: UserTx, calendarId: string, from: Date, to: Date, f: typeof fetch = fetch): Promise<Busy[]> {
+  const conns: Conn[] = [];
+  const own = await calendarConnection(tx, calendarId);
+  if (own) conns.push(own);
+  for (const r of await hostConnections(tx, calendarId).catch(() => [] as HostConnRow[])) if (!r.member_id) conns.push({ ...r, userId: r.user_id });
+  return (await Promise.all(conns.map((c) => busyIn(tx, c, from, to, f)))).flat();
+}
+
+/** Round robin: each member's busy times in their own connected calendar, by member id. Never throws. */
+export async function memberExternalBusy(tx: UserTx, calendarId: string, from: Date, to: Date, f: typeof fetch = fetch): Promise<Map<string, Busy[]>> {
+  const rows = (await hostConnections(tx, calendarId).catch(() => [] as HostConnRow[])).filter((r) => r.member_id);
+  const lists = await Promise.all(rows.map((r) => busyIn(tx, { ...r, userId: r.user_id }, from, to, f)));
+  return new Map(rows.map((r, i) => [r.member_id!, lists[i]!]));
+}
+
 type SyncAppt = {
   id: string;
   calendar_id: string;
@@ -219,37 +277,70 @@ type SyncAppt = {
   contact_name: string | null;
   contact_email: string | null;
   contact_phone: string | null;
+  host_user_id: string | null;
+  meeting_link: string;
+  meeting_url: string | null;
+  external_owner_user_id: string | null;
 };
+
+/** Google's Meet link from an event (hangoutLink, or the video entry point). */
+export function meetLinkOf(event: { hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] } }): string | null {
+  const link = event.hangoutLink ?? event.conferenceData?.entryPoints?.find((e) => e.entryPointType === "video")?.uri ?? null;
+  return link && link.startsWith("https://") ? link : null;
+}
 
 /**
  * Brings the external calendar in line with one appointment: creates the event when it's booked
- * and removes it when it's cancelled (completed / no-show keep the event as a record).
- * Never throws; problems are shown on the calendar's settings page.
+ * (in the booking calendar's connected calendar, else the host's own; with a Google Meet link when
+ * the calendar asks for one), moves it when the booking moves, and removes it when cancelled
+ * (completed / no-show keep the event as a record). Never throws; problems are noted on the
+ * connection.
  */
 export async function pushAppointment(tx: UserTx, appointmentId: string, f: typeof fetch = fetch, opts: { moved?: boolean } = {}): Promise<"created" | "moved" | "removed" | "unchanged"> {
   const [a] = await tx.execute<SyncAppt>(sql`select * from app.get_appointment_for_sync(${appointmentId})`);
   if (!a) return "unchanged";
-  const conn = await connectionFor(tx, a.calendar_id);
+  // The event lives where it was made; a new one goes to the calendar's connection, else the host's.
+  const conn = a.external_event_id
+    ? a.external_owner_user_id
+      ? await userConnection(tx, a.external_owner_user_id)
+      : await calendarConnection(tx, a.calendar_id)
+    : ((await calendarConnection(tx, a.calendar_id)) ?? (a.host_user_id ? await userConnection(tx, a.host_user_id) : null));
   if (!conn) return "unchanged";
   try {
     const token = await accessToken(tx, conn, f);
     const auth = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const start = new Date(a.starts_at).toISOString();
+    const end = new Date(a.ends_at).toISOString();
+    const eventUrl = (id: string) =>
+      conn.provider === "google"
+        ? `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}`
+        : `https://graph.microsoft.com/v1.0/me/events/${encodeURIComponent(id)}`;
+
     if (a.status === "booked" && !a.external_event_id) {
       const who = a.contact_name ?? a.contact_email ?? a.contact_phone ?? "a visitor";
       const description = [`Booked through ${a.calendar_name}.`, a.contact_email && `Email: ${a.contact_email}`, a.contact_phone && `Phone: ${a.contact_phone}`, a.notes && `Notes: ${a.notes}`]
         .filter(Boolean)
         .join("\n");
-      const start = new Date(a.starts_at).toISOString();
-      const end = new Date(a.ends_at).toISOString();
       let id: string | undefined;
+      let meet: string | null = null;
       if (conn.provider === "google") {
-        const res = await f("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
+        const wantMeet = a.meeting_link === "google_meet";
+        const res = await f(`https://www.googleapis.com/calendar/v3/calendars/primary/events${wantMeet ? "?conferenceDataVersion=1" : ""}`, {
           method: "POST",
           headers: auth,
-          body: JSON.stringify({ summary: `${a.calendar_name}: ${who}`, description, location: a.location ?? undefined, start: { dateTime: start }, end: { dateTime: end } }),
+          body: JSON.stringify({
+            summary: `${a.calendar_name}: ${who}`,
+            description,
+            location: a.location ?? undefined,
+            start: { dateTime: start },
+            end: { dateTime: end },
+            ...(wantMeet ? { conferenceData: { createRequest: { requestId: a.id, conferenceSolutionKey: { type: "hangoutsMeet" } } } } : {}),
+          }),
         });
         if (!res.ok) throw new Error(`Google returned ${res.status}`);
-        id = ((await res.json()) as { id?: string }).id;
+        const event = (await res.json()) as { id?: string; hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] } };
+        id = event.id;
+        meet = wantMeet ? meetLinkOf(event) : null;
       } else {
         const res = await f("https://graph.microsoft.com/v1.0/me/events", {
           method: "POST",
@@ -265,42 +356,35 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
         if (!res.ok) throw new Error(`Microsoft returned ${res.status}`);
         id = ((await res.json()) as { id?: string }).id;
       }
-      if (id) await tx.execute(sql`select app.set_appointment_external_event(${a.id}, ${id})`);
+      if (id) await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${id}, ${conn.userId}::uuid, ${meet})`);
       await noteResult(tx, conn, null);
       return "created";
     }
+
     if (a.status === "booked" && a.external_event_id && opts.moved) {
-      const start = new Date(a.starts_at).toISOString();
-      const end = new Date(a.ends_at).toISOString();
-      const res =
-        conn.provider === "google"
-          ? await f(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(a.external_event_id)}`, {
-              method: "PATCH",
-              headers: auth,
-              body: JSON.stringify({ start: { dateTime: start }, end: { dateTime: end } }),
-            })
-          : await f(`https://graph.microsoft.com/v1.0/me/events/${encodeURIComponent(a.external_event_id)}`, {
-              method: "PATCH",
-              headers: auth,
-              body: JSON.stringify({ start: { dateTime: start.replace("Z", ""), timeZone: "UTC" }, end: { dateTime: end.replace("Z", ""), timeZone: "UTC" } }),
-            });
+      const res = await f(eventUrl(a.external_event_id), {
+        method: "PATCH",
+        headers: auth,
+        body: JSON.stringify(
+          conn.provider === "google"
+            ? { start: { dateTime: start }, end: { dateTime: end } }
+            : { start: { dateTime: start.replace("Z", ""), timeZone: "UTC" }, end: { dateTime: end.replace("Z", ""), timeZone: "UTC" } },
+        ),
+      });
       if (res.status === 404 || res.status === 410) {
         // Deleted over there: add it again at the new time.
-        await tx.execute(sql`select app.set_appointment_external_event(${a.id}, ${null})`);
+        await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${null}, ${null}::uuid, ${null})`);
         return pushAppointment(tx, appointmentId, f);
       }
       if (!res.ok) throw new Error(`Calendar returned ${res.status}`);
       await noteResult(tx, conn, null);
       return "moved";
     }
+
     if (a.status === "cancelled" && a.external_event_id) {
-      const url =
-        conn.provider === "google"
-          ? `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(a.external_event_id)}`
-          : `https://graph.microsoft.com/v1.0/me/events/${encodeURIComponent(a.external_event_id)}`;
-      const res = await f(url, { method: "DELETE", headers: auth });
+      const res = await f(eventUrl(a.external_event_id), { method: "DELETE", headers: auth });
       if (!res.ok && res.status !== 404 && res.status !== 410) throw new Error(`Calendar returned ${res.status}`);
-      await tx.execute(sql`select app.set_appointment_external_event(${a.id}, ${null})`);
+      await tx.execute(sql`select app.set_appointment_sync(${a.id}::uuid, ${null}, ${null}::uuid, ${null})`);
       await noteResult(tx, conn, null);
       return "removed";
     }
@@ -310,4 +394,10 @@ export async function pushAppointment(tx: UserTx, appointmentId: string, f: type
     await noteResult(tx, conn, errorText(error)).catch(() => {});
     return "unchanged";
   }
+}
+
+/** Which hosts of a calendar have connected their own calendar (service role; no tokens returned). */
+export async function hostCalendarStatus(tx: UserTx, calendarId: string): Promise<{ userId: string; provider: SyncProvider }[]> {
+  const rows = await hostConnections(tx, calendarId).catch(() => [] as HostConnRow[]);
+  return rows.map((r) => ({ userId: r.user_id, provider: r.provider }));
 }

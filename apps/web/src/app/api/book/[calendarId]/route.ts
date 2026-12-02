@@ -1,4 +1,4 @@
-import { bookAppointment, externalBusy, manageUrl, pushAppointment, setAppointmentOrigin, UserFacingError } from "@asr/core";
+import { bookAppointment, externalBusy, getManagedAppointment, manageToken, manageUrl, memberExternalBusy, pushAppointment, setAppointmentOrigin, UserFacingError } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { ZodError } from "zod";
 
@@ -31,9 +31,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
   try {
     const db = getDatabase();
     const start = new Date(String(body.startsAt ?? ""));
-    const extra = Number.isNaN(start.getTime())
-      ? []
-      : await withService(db, (tx) => externalBusy(tx, calendarId, new Date(start.getTime() - 86_400_000), new Date(start.getTime() + 86_400_000)));
+    const around = [new Date(start.getTime() - 86_400_000), new Date(start.getTime() + 86_400_000)] as const;
+    const [extra, memberBusy] = Number.isNaN(start.getTime())
+      ? [[], new Map()]
+      : await withService(db, (tx) => Promise.all([externalBusy(tx, calendarId, ...around), memberExternalBusy(tx, calendarId, ...around)]));
     const { appointmentId } = await withAnon(db, (tx) =>
       bookAppointment(
         tx,
@@ -46,17 +47,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
           notes: String(body.notes ?? ""),
         },
         extra,
+        memberBusy,
       ),
     );
     // Remember the site for the visitor's cancel / reschedule link, and add it to the connected
     // Google / Outlook calendar (neither fails the booking).
     const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
     const origin = `${request.headers.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
-    await withService(db, async (tx) => {
+    const meetingUrl = await withService(db, async (tx) => {
       await setAppointmentOrigin(tx, appointmentId, origin).catch((e) => console.error("origin not saved", e));
-      await pushAppointment(tx, appointmentId);
+      await pushAppointment(tx, appointmentId); // also makes the Google Meet link when the calendar asks for one
+      return (await getManagedAppointment(tx, manageToken(appointmentId)))?.meetingUrl ?? null;
     });
-    return Response.json({ ok: true, manageUrl: manageUrl(origin, appointmentId) });
+    return Response.json({ ok: true, manageUrl: manageUrl(origin, appointmentId), meetingUrl });
   } catch (error) {
     if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 409 });

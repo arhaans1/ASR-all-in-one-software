@@ -1,7 +1,7 @@
 "use client";
 
 import { availableSlots, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
-import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin } from "lucide-react";
+import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin, Video } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { cn } from "../ui/cn";
 import { useViewerTimeZone } from "./viewer-time-zone";
@@ -55,6 +55,7 @@ export function BookingWidget({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Date | null>(null);
   const [manageUrl, setManageUrl] = useState<string | null>(null);
+  const [meetingUrl, setMeetingUrl] = useState<string | null>(null);
   const dayFmt = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: viewerTz });
   const timeFmt = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: viewerTz });
   const fullFmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: viewerTz });
@@ -71,6 +72,11 @@ export function BookingWidget({
           {calendar.name} · {fullFmt.format(done)}
         </p>
         {calendar.location ? <p className="text-sm opacity-70">{calendar.location}</p> : null}
+        {meetingUrl ? (
+          <a href={meetingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
+            <Video className="size-4" /> Join with Google Meet
+          </a>
+        ) : null}
         {calendar.confirmationMessage ? <p className="text-sm whitespace-pre-line opacity-80">{calendar.confirmationMessage}</p> : null}
         <a href={googleLink(calendar, done)} target="_blank" rel="noopener noreferrer" className="mt-2 text-sm font-medium underline" style={{ color }}>
           Add to Google Calendar
@@ -96,8 +102,9 @@ export function BookingWidget({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", hp: fd.get("company_website") ?? "" }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string };
+      const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string };
       if (res.ok) {
+        setMeetingUrl(typeof body.meetingUrl === "string" && body.meetingUrl.startsWith("https://") ? body.meetingUrl : null);
         setManageUrl(typeof body.manageUrl === "string" && body.manageUrl.startsWith("http") ? body.manageUrl : null);
         setDone(slot);
       }
