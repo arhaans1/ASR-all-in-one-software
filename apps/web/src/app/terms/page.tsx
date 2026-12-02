@@ -1,6 +1,6 @@
 import { LegalPage } from "@/components/legal/legal-page";
 
-export const metadata = { title: "Terms of service · ASR All-in-One", description: "The terms for using ASR All-in-One by ASR Media Pro." };
+export const metadata = { title: "Terms of service", description: "The terms for using ASR All-in-One by ASR Media Pro." };
 
 export default function TermsPage() {
   return (

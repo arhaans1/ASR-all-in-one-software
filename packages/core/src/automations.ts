@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
+import { sendPlatformEmail } from "./platform-email";
 import { fillDesign, renderEmailText } from "./email-design";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
@@ -21,6 +22,9 @@ export const workflowInput = z
     allSteps(v.steps).forEach((s) => {
       if (ids.has(s.id)) ctx.addIssue({ code: "custom", message: "Two steps have the same id", path: ["steps"] });
       if (s.type === "stop_if" && s.condition.endsWith("tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Stop if” step", path: ["steps"] });
+      if (s.type === "wait_event" && s.source === "custom_value" && !/^[a-z0-9_]{1,60}$/.test(s.ref)) ctx.addIssue({ code: "custom", message: "Choose the custom value that holds the event time", path: ["steps"] });
+      if (s.type === "wait_event" && s.source === "date" && Number.isNaN(Date.parse(s.ref))) ctx.addIssue({ code: "custom", message: "Enter the event date and time", path: ["steps"] });
+      if (s.type === "notify_team" && s.to === "emails" && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s.emails)) ctx.addIssue({ code: "custom", message: "Add the email addresses to notify", path: ["steps"] });
       if (s.type === "if_else") {
         if ((s.condition === "has_tag" || s.condition === "missing_tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “If / else” step", path: ["steps"] });
         if ((s.condition === "field_equals" || s.condition === "field_not_empty") && !s.field) ctx.addIssue({ code: "custom", message: "Choose the field for the “If / else” step", path: ["steps"] });
@@ -153,7 +157,7 @@ type Claimed = {
   custom_values: Record<string, string>;
 };
 
-export type RunDeps = { fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup };
+export type RunDeps = { fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup; notify?: typeof sendPlatformEmail };
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
 function mergeContext(e: Claimed): MergeContext {
@@ -179,6 +183,10 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
   const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
     run((tx) => tx.execute(sql`select app.advance_enrollment(${e.id}, ${step}, ${status}, ${nextRun?.toISOString() ?? null}::timestamptz, ${error}, ${kind}, ${detail})`));
   let i = e.current_step;
+  // Set when a "Wait until event time" found its time already passed with "skip the messages too":
+  // message steps are skipped until the next wait.
+  let skipMessages = false;
+  const now = () => deps.now?.() ?? new Date();
   for (let n = 0; n < MAX_STEPS_PER_RUN; n++) {
     const op = program[i];
     if (!op) {
@@ -209,11 +217,57 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
       let detail = describeStep(step);
       switch (step.type) {
         case "wait": {
+          skipMessages = false;
           // The runner ticks once a minute, a few ms after :00. Being due 5 s early lets the wait end
           // on the tick at its minute instead of one tick later.
           const at = new Date((deps.now?.() ?? new Date()).getTime() + waitMs(step) - 5_000);
           await advance(i + 1, "active", at, null, "waiting", `${describeStep(step)} (until ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
           return "waiting";
+        }
+        case "wait_event": {
+          const [row] = await run((tx) => tx.execute<{ at: string | Date | null }>(sql`select app.workflow_event_time(${e.id}, ${step.source}, ${step.ref}) as at`));
+          const event = row?.at ? new Date(row.at) : null;
+          const offset = waitMs({ id: step.id, type: "wait", amount: step.amount, unit: step.unit }) * (step.when === "before" ? -1 : 1);
+          const at = event ? new Date(event.getTime() + offset) : null;
+          if (!at || at.getTime() <= now().getTime() + 30_000) {
+            skipMessages = step.ifPassed === "skip_messages";
+            kind = "skipped";
+            detail = `${describeStep(step)}: ${event ? "that time has passed" : "no event time found"}${skipMessages ? ", skipping messages until the next wait" : ""}`;
+            break;
+          }
+          skipMessages = false;
+          const due = new Date(at.getTime() - 5_000);
+          await advance(i + 1, "active", due, null, "waiting", `${describeStep(step)} (until ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
+          return "waiting";
+        }
+        case "move_opportunity": {
+          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_move_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${step.createIfMissing}, ${render(step.title)}) as r`));
+          detail = `${describeStep(step)}: ${row?.r === "created" ? "created the deal" : row?.r === "moved" ? "moved" : "no deal to move"}`;
+          break;
+        }
+        case "notify_team": {
+          if (skipMessages) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: skipped (event time passed)`;
+            break;
+          }
+          const recipients =
+            step.to === "admins"
+              ? (await run((tx) => tx.execute<{ email: string }>(sql`select * from app.workflow_team_emails(${e.id})`))).map((r) => r.email)
+              : step.emails.split(/[\s,;]+/).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)).slice(0, 10);
+          const link = origin ? `\n\nOpen the contact: ${origin}/s/${e.sub_account_id}/contacts/${e.contact_id}` : "";
+          let sent = 0;
+          for (const to of recipients) {
+            try {
+              await (deps.notify ?? sendPlatformEmail)({ to, subject: render(step.subject), text: `${render(step.body)}${link}` });
+              sent += 1;
+            } catch (error) {
+              console.error("notify team failed", error);
+            }
+          }
+          if (!recipients.length || !sent) kind = "send_failed";
+          detail = `${describeStep(step)}: ${sent ? `emailed ${sent}` : recipients.length ? "couldn't send" : "nobody to notify"}`;
+          break;
         }
         case "add_tag":
         case "remove_tag": {
@@ -274,6 +328,20 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
         case "send_whatsapp_template": {
           const channel = step.type === "send_email" ? "email" : step.type === "send_whatsapp" && step.channel === "qr" ? "whatsapp_qr" : "whatsapp";
           const to = channel === "email" ? e.contact.email : e.contact.phone;
+          if (skipMessages) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: skipped (event time passed)`;
+            break;
+          }
+          // No WhatsApp connected: skip the message (the rest of the workflow still runs).
+          if (channel !== "email") {
+            const [ready] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.messaging_channel_ready(${e.sub_account_id}::uuid, ${channel}) as ok`));
+            if (!ready?.ok) {
+              kind = "skipped";
+              detail = `${describeStep(step)}: ${channel === "whatsapp_qr" ? "WhatsApp (QR)" : "WhatsApp"} isn't connected`;
+              break;
+            }
+          }
           if (channel === "email" && e.contact.unsubscribed) {
             kind = "skipped";
             detail = `${describeStep(step)}: contact unsubscribed from email`;
