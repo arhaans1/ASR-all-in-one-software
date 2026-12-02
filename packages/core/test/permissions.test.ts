@@ -226,7 +226,7 @@ describe("assigned client accounts for agency staff", () => {
     expect((await as(u.admin, (tx) => getSubAccountAccess(tx, u.admin, subA)))!.level).toBe("admin");
     const m = (await as(u.member, (tx) => getSubAccountAccess(tx, u.member, subA)))!;
     expect(m.level).toBe("user");
-    expect(m.modules.sort()).toEqual(["calendars", "contacts", "conversations", "opportunities", "payments"]);
+    expect(m.modules.sort()).toEqual(["calendars", "contacts", "conversations", "opportunities", "payments", "project_studio"]);
     expect((await as(u.owner, (tx) => getAgencyAccess(tx, u.owner, agencyId)))).toMatchObject({ role: "owner", permissions: expect.arrayContaining(["billing.manage", "team.manage"]) });
   });
 });

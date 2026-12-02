@@ -80,3 +80,4 @@ export * from "./permissions-catalog";
 export * from "./permissions";
 export * from "./onboarding";
 export * from "./support";
+export * from "./studio";

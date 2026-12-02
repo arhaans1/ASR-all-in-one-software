@@ -1,4 +1,5 @@
 import {
+  PenTool,
   Layers,
   Filter,
   Target,
@@ -58,6 +59,7 @@ export const NAV_ICONS = {
   onboarding: Rocket,
   meta_ads: Target,
   snapshots: Layers,
+  project_studio: PenTool,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;
