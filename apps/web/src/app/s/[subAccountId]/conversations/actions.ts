@@ -2,6 +2,7 @@
 
 import {
   assignConversation,
+  connectImapChannel,
   canManage,
   connectEmailChannel,
   createWhatsAppQrChannel,
@@ -156,4 +157,23 @@ export async function assignConversationAction(subAccountId: string, conversatio
     revalidatePath(path(subAccountId));
     return null;
   }, "assignConversation");
+}
+
+export async function connectImapAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can connect a mailbox.");
+    await asUser((tx) =>
+      connectImapChannel(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, {
+        address: formText(form, "address"),
+        host: formText(form, "host"),
+        port: Number(formText(form, "port") || 993),
+        user: formText(form, "user"),
+        password: String(form.get("password") ?? ""),
+        createContacts: form.get("createContacts") === "on",
+      }),
+    );
+    revalidatePath(`${path(subAccountId)}/channels`);
+    return { message: "Mailbox connected. New replies will show up in Conversations within a few minutes." };
+  }, "connectImap");
 }

@@ -22,7 +22,7 @@ import {
 import { assertWithinMeter, recordUsage } from "./plans";
 import { builtinEmailReady, deliverEmail, getEmailSettings, setEmailProvider, type EmailDeps } from "./email-service";
 
-export type ChannelKind = "email" | "whatsapp" | "whatsapp_qr";
+export type ChannelKind = "email" | "whatsapp" | "whatsapp_qr" | "imap";
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 
 // ── Channels (admins) ─────────────────────────────────────────────────────────────────
