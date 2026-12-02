@@ -1,4 +1,4 @@
-import { runAppointmentReminders, runBroadcasts, runDateTriggers, runDueWorkflows, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
+import { runAppointmentReminders, runBroadcasts, runDateTriggers, runDueWorkflows, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 
@@ -42,7 +42,9 @@ async function tick(request: Request) {
   total.emails += booking.sent;
   // Sending domains waiting for their DNS records (checked with Amazon SES every 10 minutes).
   const domains = await runSendingDomainChecks(run).catch((error) => (console.error("domain checks failed", error), 0));
-  return Response.json({ ...total, domains });
+  // Incoming email from clients' mailboxes (IMAP), while there's time left in this run.
+  const inbox = await runInboxSync(run, { deadline: started + 48_000 }).catch((error) => (console.error("inbox sync failed", error), null));
+  return Response.json({ ...total, domains, inbox });
 }
 
 export const GET = tick;

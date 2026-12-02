@@ -46,7 +46,7 @@ export type WorkflowTrigger = z.infer<typeof triggerSchema>;
 export const EXIT_GOALS = {
   appointment_booked: "They book an appointment",
   order_paid: "They pay",
-  replied: "They reply (WhatsApp)",
+  replied: "They reply (WhatsApp or email)",
   tag_added: "They get a tag",
 } as const;
 export const exitGoalSchema = z.discriminatedUnion("type", [

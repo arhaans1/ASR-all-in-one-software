@@ -8,7 +8,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Field, PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
-import { connectEmailAction, connectWhatsAppAction, disconnectChannelAction, unlinkWhatsAppQrAction } from "../actions";
+import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, unlinkWhatsAppQrAction } from "../actions";
 import { WhatsAppQrLink } from "./whatsapp-qr";
 import { setWabaAction } from "../templates/actions";
 
@@ -22,6 +22,8 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
   const email = channels.find((c) => c.kind === "email");
   const wa = channels.find((c) => c.kind === "whatsapp");
   const qr = channels.find((c) => c.kind === "whatsapp_qr");
+  const imap = channels.find((c) => c.kind === "imap");
+  const imapSync = (imap?.settings as { lastSyncAt?: string; createContacts?: boolean } | undefined) ?? {};
   const qrStatus = (qr?.settings as { status?: string } | null)?.status ?? null;
   const qrLinked = qrStatus === "connected";
   const origin = await requestOrigin();
@@ -59,6 +61,44 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
               </FormDialog>
               {email ? (
                 <ActionForm action={disconnectChannelAction.bind(null, subAccountId, "email")}>
+                  <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
+                </ActionForm>
+              ) : null}
+            </div>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Incoming email (IMAP)"
+            description={imap ? `Reading ${imap.address}` : "Connect the mailbox your contacts reply to, and their emails appear in their conversation. Works with built-in email (set it as your reply-to address) or your own SMTP."}
+            actions={imap ? <Badge tone={imap.lastError ? "warning" : "success"}>{imap.lastError ? "Needs attention" : "Connected"}</Badge> : null}
+          />
+          <CardBody className="space-y-3 text-sm">
+            {imap?.lastError ? <p className="text-danger">Last problem: {imap.lastError}</p> : null}
+            {imap ? (
+              <p className="text-muted">
+                Checked every few minutes{imapSync.lastSyncAt ? ` (last ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(imapSync.lastSyncAt))})` : ""}. {imapSync.createContacts ? "New senders become contacts." : "Only emails from existing contacts are added."} Emails are left unread in your mailbox.
+              </p>
+            ) : (
+              <p className="text-muted">Only new emails from the moment you connect. Newsletters and auto-replies are skipped. Gmail and Zoho need an “app password”.</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <FormDialog trigger={imap ? "Replace" : "Connect mailbox"} triggerVariant={imap ? "secondary" : "primary"} title="Connect a mailbox (IMAP)" description="We sign in to check the details before saving. The password is stored encrypted." action={connectImapAction.bind(null, subAccountId)} submitLabel="Check and save">
+                <Field label="Email address" name="address" type="email" required placeholder="hello@yourclinic.in" />
+                <div className="grid grid-cols-[1fr_100px] gap-3">
+                  <Field label="IMAP server" name="host" required placeholder="imap.gmail.com" />
+                  <Field label="Port" name="port" type="number" defaultValue={993} required />
+                </div>
+                <Field label="Username" name="user" required autoComplete="off" />
+                <Field label="Password / app password" name="password" type="password" required autoComplete="off" />
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="createContacts" className="mt-0.5" />
+                  <span>Also add emails from people who aren't contacts yet (creates contacts)</span>
+                </label>
+              </FormDialog>
+              {imap ? (
+                <ActionForm action={disconnectChannelAction.bind(null, subAccountId, "imap")}>
                   <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
                 </ActionForm>
               ) : null}

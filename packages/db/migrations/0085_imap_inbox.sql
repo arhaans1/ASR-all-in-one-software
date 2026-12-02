@@ -1,0 +1,2 @@
+ALTER TABLE "messaging_channels" DROP CONSTRAINT "messaging_channels_kind_check";--> statement-breakpoint
+ALTER TABLE "messaging_channels" ADD CONSTRAINT "messaging_channels_kind_check" CHECK ("messaging_channels"."kind" in ('email', 'whatsapp', 'whatsapp_qr', 'imap'));

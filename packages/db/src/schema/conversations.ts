@@ -40,7 +40,7 @@ export const messagingChannels = pgTable(
   (t) => [
     foreignKey({ name: "messaging_channels_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("messaging_channels_kind_key").on(t.subAccountId, t.kind),
-    check("messaging_channels_kind_check", sql`${t.kind} in ('email', 'whatsapp', 'whatsapp_qr')`),
+    check("messaging_channels_kind_check", sql`${t.kind} in ('email', 'whatsapp', 'whatsapp_qr', 'imap')`),
   ],
 );
 
