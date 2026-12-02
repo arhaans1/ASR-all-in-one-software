@@ -1,16 +1,13 @@
-import { canManage, listPendingInvitations, listSubAccountTeam } from "@asr/core";
-import { UserPlus, Users } from "lucide-react";
+import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountTeam } from "@asr/core";
+import { MemberPermissions } from "@/components/permissions/member-permissions";
+import { Users } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
-import { ModuleCheckboxes, moduleLabels, PendingInvites, RoleBadge } from "@/components/team";
-import { Avatar, Card, EmptyState, Field, PageHeader, SelectField } from "@/components/ui";
+import { ModuleCheckboxes, PendingInvites } from "@/components/team";
+import { Avatar, Badge, Card, EmptyState, Field, PageHeader, SelectField } from "@/components/ui";
 import { asUser, requireSubAccount } from "@/lib/session";
-import {
-  inviteSubAccountMemberAction,
-  removeSubAccountMemberAction,
-  updateSubAccountMemberAction,
-} from "../../../team-actions";
+import { inviteSubAccountMemberAction, removeSubAccountMemberAction } from "../../../team-actions";
 
 export const metadata = { title: "Team" };
 
@@ -19,10 +16,33 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
   const ctx = await requireSubAccount(subAccountId);
   if (!canManage(ctx.level)) notFound();
 
-  const { team, invites } = await asUser(async (tx) => ({
+  const { team, invites, access, roles, superadmin, platformOwner } = await asUser(async (tx) => ({
     team: await listSubAccountTeam(tx, subAccountId),
     invites: await listPendingInvitations(tx, { agencyId: ctx.agency.id, subAccountId }),
+    access: await listSubAccountAccess(tx, subAccountId),
+    roles: await listRoles(tx, ctx.agency.id),
+    superadmin: await listAgencySuperadminKeys(tx, ctx.agency.id),
+    platformOwner: await isPlatformOwner(tx),
   }));
+  const enabledSuperadmin = superadmin.filter((k) => k.enabled).map((k) => k.key);
+  const legacyIds = new Set(team.map((m) => m.userId));
+  // Agency staff assigned to this account (not on its own team) are listed too.
+  const assignedStaff = access.filter((a) => a.isAgencyRole && !legacyIds.has(a.userId));
+  const permissionsFor = (userId: string) => {
+    const member = access.find((a) => a.userId === userId);
+    if (!member) return null;
+    return (
+      <MemberPermissions
+        subAccountId={subAccountId}
+        agencyId={ctx.agency.id}
+        member={member}
+        roles={roles}
+        others={access.filter((a) => a.membershipId !== member.membershipId && a.isAgencyRole === member.isAgencyRole).map((a) => ({ membershipId: a.membershipId, name: a.name }))}
+        enabledSuperadmin={enabledSuperadmin}
+        actorHolds={platformOwner ? null : ctx.permissions}
+      />
+    );
+  };
 
   const invite = (
     <FormDialog
@@ -66,43 +86,58 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
                       <p className="truncate text-xs text-muted">{m.email}</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <RoleBadge role={m.role} />
-                    {m.role === "user" ? (
-                      <span className="hidden text-xs text-muted sm:inline">{moduleLabels(m.modules).join(", ") || "No modules yet"}</span>
-                    ) : null}
-                  </div>
-                </div>
-                <details className="group mt-3 pl-11">
-                  <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-sm font-medium text-brand">
-                    <UserPlus className="size-3.5" /> Change access
-                  </summary>
-                  <div className="mt-3 flex flex-col gap-3 rounded-lg border border-line bg-surface-muted/40 p-4 sm:flex-row sm:items-end sm:justify-between">
-                    <ActionForm
-                      action={updateSubAccountMemberAction.bind(null, subAccountId, m.userId)}
-                      className="flex-1 space-y-3"
-                      successMessage="Access updated."
-                    >
-                      <SelectField label="Role" name="role" defaultValue={m.role} className="max-w-xs">
-                        <option value="user">Team member</option>
-                        <option value="admin">Admin</option>
-                      </SelectField>
-                      <ModuleCheckboxes selected={m.modules} />
-                      <SubmitButton size="sm">Save access</SubmitButton>
-                    </ActionForm>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <AccessSummary access={access.find((a) => a.userId === m.userId)} />
+                    {permissionsFor(m.userId)}
                     <ActionForm action={removeSubAccountMemberAction.bind(null, subAccountId, m.userId)} successMessage="Removed from the team.">
-                      <SubmitButton variant="danger" size="sm">
-                        Remove from team
+                      <SubmitButton variant="ghost" size="sm">
+                        Remove
                       </SubmitButton>
                     </ActionForm>
                   </div>
-                </details>
+                </div>
               </li>
             ))}
           </ul>
         </Card>
       )}
+      {assignedStaff.length ? (
+        <Card className="mt-6">
+          <div className="border-b border-line px-5 py-3">
+            <p className="text-sm font-semibold text-ink">Agency staff assigned to this account</p>
+            <p className="text-xs text-muted">Set on the agency&apos;s Team page. Their access here can be fine-tuned.</p>
+          </div>
+          <ul className="divide-y divide-line">
+            {assignedStaff.map((a) => (
+              <li key={a.membershipId} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <Avatar name={a.name} />
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-ink">{a.name}</p>
+                    <p className="truncate text-xs text-muted">{a.email}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <AccessSummary access={a} />
+                  {permissionsFor(a.userId)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
       <PendingInvites invites={invites} path={`/s/${subAccountId}/team`} canManage />
     </>
+  );
+}
+
+function AccessSummary({ access }: { access: { roleName: string; dataScope: string; status: string; overrides: unknown[] } | undefined }) {
+  if (!access) return null;
+  return (
+    <span className="flex flex-wrap items-center gap-1.5 text-xs">
+      <Badge tone={access.status === "suspended" ? "danger" : "brand"}>{access.status === "suspended" ? "Suspended" : access.roleName}</Badge>
+      {access.dataScope !== "all" ? <Badge>{access.dataScope === "assigned" ? "Assigned records only" : "Team records only"}</Badge> : null}
+      {access.overrides.length ? <span className="text-muted">{access.overrides.length} exception{access.overrides.length === 1 ? "" : "s"}</span> : null}
+    </span>
   );
 }

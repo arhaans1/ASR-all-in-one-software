@@ -1,4 +1,5 @@
-import { listAgencyTeam, listPendingInvitations } from "@asr/core";
+import { listAgencyStaffAccess, listAgencyTeam, listPendingInvitations, listRoles, listSubAccounts } from "@asr/core";
+import { StaffAccess } from "@/components/permissions/staff-access";
 import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge } from "@/components/team";
@@ -12,16 +13,21 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
   const { agencyId } = await params;
   const ctx = await requireAgency(agencyId);
   const isOwner = ctx.role !== "staff";
-  const { team, invites } = await asUser(async (tx) => ({
+  const canManageTeam = ctx.role === "platform_admin" || ctx.permissions.includes("team.manage");
+  const { team, invites, staff, roles, subs } = await asUser(async (tx) => ({
     team: await listAgencyTeam(tx, agencyId),
     invites: await listPendingInvitations(tx, { agencyId }),
+    staff: await listAgencyStaffAccess(tx, agencyId),
+    roles: (await listRoles(tx, agencyId)).filter((r) => r.level === "agency"),
+    subs: await listSubAccounts(tx, agencyId),
   }));
+  const accessOf = (userId: string) => staff.find((p) => p.userId === userId);
 
   return (
     <>
       <PageHeader
         title="Agency team"
-        description="Owners manage the agency and its team. Staff can work in every client account."
+        description="Owners manage the agency and its team. Admins work in every client account; managers and staff only in the accounts you assign. Roles are on the Roles page."
         actions={
           isOwner ? (
             <FormDialog
@@ -47,6 +53,7 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
             <tr>
               <th className={table.th}>Member</th>
               <th className={table.th}>Role</th>
+              <th className={table.th}>Client accounts</th>
               {isOwner ? <th className={`${table.th} text-right`}>
                 <span className="sr-only">Actions</span>
               </th> : null}
@@ -78,6 +85,21 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                   ) : (
                     <RoleBadge role={m.role} />
                   )}
+                </td>
+                <td className={table.td}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-muted">
+                      {accessOf(m.userId)?.agencyWide ? `All · ${accessOf(m.userId)!.agencyWide!.roleName}` : `${accessOf(m.userId)?.assigned.length ?? 0} assigned`}
+                    </span>
+                    {canManageTeam && m.userId !== ctx.userId ? (
+                      <StaffAccess
+                        agencyId={agencyId}
+                        person={{ userId: m.userId, name: m.name ?? m.email ?? "them", agencyWide: accessOf(m.userId)?.agencyWide ?? null, assigned: accessOf(m.userId)?.assigned ?? [] }}
+                        roles={roles.map((r) => ({ id: r.id, name: r.name }))}
+                        subAccounts={subs.map((s) => ({ id: s.id, name: s.name }))}
+                      />
+                    ) : null}
+                  </div>
                 </td>
                 {isOwner ? (
                   <td className={`${table.td} text-right`}>
