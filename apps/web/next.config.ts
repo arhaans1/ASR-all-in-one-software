@@ -6,8 +6,8 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@asr/core", "@asr/db"],
   poweredByHeader: false,
   experimental: {
-    // Logo uploads go through a server action (logos are capped at 1 MB).
-    serverActions: { bodySizeLimit: "2mb" },
+    // Logo (1 MB) and conversation attachment (10 MB) uploads go through server actions.
+    serverActions: { bodySizeLimit: "11mb" },
   },
 };
 

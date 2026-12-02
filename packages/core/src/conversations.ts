@@ -11,6 +11,7 @@ import {
   ChannelError,
   parseWhatsAppWebhook,
   sendWhatsAppTemplate,
+  sendWhatsAppMedia,
   sendWhatsAppText,
   smtpTransport,
   verifyMetaSignature,
@@ -20,6 +21,7 @@ import {
   type TransportFactory,
 } from "./messaging-providers";
 import { assertWithinMeter, recordUsage } from "./plans";
+import { attachmentListInput, type MailAttachment, type MediaLink, type MessageAttachment } from "./attachments";
 import { builtinEmailReady, deliverEmail, getEmailSettings, setEmailProvider, type EmailDeps } from "./email-service";
 
 export type ChannelKind = "email" | "whatsapp" | "whatsapp_qr" | "imap";
@@ -187,6 +189,7 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       body: messages.body,
       status: messages.status,
       error: messages.error,
+      attachments: messages.attachments,
       createdAt: messages.createdAt,
       sentByName: profiles.fullName,
     })
@@ -242,6 +245,8 @@ export async function setConversationStatus(tx: UserTx, subAccountId: string, co
 
 export const messageInput = z.object({
   channel: z.enum(["email", "whatsapp", "whatsapp_qr", "note"]),
+  /** Files already uploaded to this account's attachments folder. */
+  attachments: z.array(z.object({ path: z.string(), name: z.string(), size: z.number(), type: z.string() })).max(10).default([]),
   subject: z.string().trim().max(200).optional(),
   body: z.string().trim().max(10_000).default(""),
   /** WhatsApp API only: send this approved template (works outside the 24-hour window). */
@@ -268,6 +273,12 @@ export type QueuedMessage = {
   headers?: Record<string, string>;
   /** Email only: marketing mail (broadcasts, automations) gets the unsubscribe footer and one-click headers. */
   marketing?: { contactId: string; origin?: string | null };
+  /** The files saved with the message (paths in Storage). The sender reads them before delivery: */
+  attachments?: MessageAttachment[];
+  /** Email: the files' bytes. */
+  files?: MailAttachment[];
+  /** WhatsApp API: short-lived links to the files. */
+  media?: MediaLink[];
 };
 
 const WHATSAPP_WINDOW_MS = 24 * 3_600_000;
@@ -275,8 +286,11 @@ const WHATSAPP_WINDOW_MS = 24 * 3_600_000;
 /** Saves the message (as the user, under RLS) and checks plan limits. Notes are done here. */
 export async function queueMessage(tx: UserTx, scope: Scope, conversationId: string, input: z.input<typeof messageInput>): Promise<QueuedMessage | null> {
   const d = messageInput.parse(input);
+  const attachments = attachmentListInput(scope.subAccountId).parse(d.attachments);
   if (d.template && d.channel !== "whatsapp") throw new UserFacingError("Templates are for the WhatsApp API channel.");
-  if (!d.template && !d.body) throw new UserFacingError("Write a message");
+  if (attachments.length && d.template) throw new UserFacingError("Send files separately from a template.");
+  if (attachments.length && d.channel === "whatsapp_qr") throw new UserFacingError("Files can't be sent over WhatsApp (QR) yet. Use email or the WhatsApp API.");
+  if (!d.template && !d.body && !attachments.length) throw new UserFacingError("Write a message");
   let template: QueuedMessage["template"];
   if (d.template) {
     const [t] = await tx.select().from(whatsappTemplates).where(and(eq(whatsappTemplates.subAccountId, scope.subAccountId), eq(whatsappTemplates.id, d.template.id)));
@@ -291,7 +305,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   const insert = (status: "queued" | "sent", subject: string | null) =>
     tx
       .insert(messages)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, conversationId, direction: d.channel === "note" ? "note" : "outbound", channel: d.channel, subject, body: d.body, status, sentBy: scope.userId })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, conversationId, direction: d.channel === "note" ? "note" : "outbound", channel: d.channel, subject, body: d.body, status, sentBy: scope.userId, attachments })
       .returning({ id: messages.id });
   if (d.channel === "note") {
     await insert("sent", null);
@@ -322,7 +336,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   await assertWithinMeter(tx, scope.agencyId, meter);
   const [row] = await insert("queued", subject);
   await recordUsage(tx, { agencyId: scope.agencyId, subAccountId: scope.subAccountId, meter, metadata: { message_id: row!.id } });
-  return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body, template };
+  return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body, template, attachments };
 }
 
 type ChannelRow = { id: string; kind: ChannelKind; address: string; display_name: string | null; settings: Record<string, unknown>; encrypted_secret: string; verify_token: string | null; sub_account_id: string };
@@ -335,7 +349,11 @@ async function channelFor(tx: UserTx, opts: { id?: string; subAccountId?: string
 /** Sends a queued message with the client's channel (run withService). Never throws. */
 export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch?: typeof fetch; transport?: TransportFactory; ses?: EmailDeps["ses"] } = {}): Promise<"sent" | "failed"> {
   if (m.channel === "email") {
-    const r = await deliverEmail(tx, { messageId: m.messageId, subAccountId: m.subAccountId, to: m.to, subject: m.subject ?? "", body: m.body, headers: m.headers, marketing: m.marketing }, deps);
+    if (m.attachments?.length && (m.files?.length ?? 0) < m.attachments.length) {
+      await tx.execute(sql`select app.set_message_status(${m.messageId}, 'failed', null, ${"Couldn't read the attached files. Try again."})`);
+      return "failed";
+    }
+    const r = await deliverEmail(tx, { messageId: m.messageId, subAccountId: m.subAccountId, to: m.to, subject: m.subject ?? "", body: m.body, headers: m.headers, marketing: m.marketing, attachments: m.files }, deps);
     await tx.execute(sql`select app.set_message_status(${m.messageId}, ${r.ok ? "sent" : "failed"}, ${r.ok ? r.providerId : null}, ${r.ok ? null : r.error})`);
     return r.ok ? "sent" : "failed";
   }
@@ -352,9 +370,17 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
       return finish("sent", id, null);
     }
     const secret = JSON.parse(decryptSecret(ch.encrypted_secret)) as { accessToken: string };
+    const phoneId = String(ch.settings.phoneNumberId);
+    if (m.attachments?.length) {
+      // One WhatsApp message per file; the text goes with the first as its caption.
+      if ((m.media?.length ?? 0) < m.attachments.length) return finish("failed", null, "Couldn't read the attached files. Try again.");
+      let id = "";
+      for (const [i, file] of m.media!.entries()) id = await sendWhatsAppMedia(phoneId, secret.accessToken, m.to, file, i === 0 ? m.body.slice(0, 1024) : "", deps.fetch);
+      return finish("sent", id, null);
+    }
     const id = m.template
-      ? await sendWhatsAppTemplate(String(ch.settings.phoneNumberId), secret.accessToken, m.to, m.template, deps.fetch)
-      : await sendWhatsAppText(String(ch.settings.phoneNumberId), secret.accessToken, m.to, m.body, deps.fetch);
+      ? await sendWhatsAppTemplate(phoneId, secret.accessToken, m.to, m.template, deps.fetch)
+      : await sendWhatsAppText(phoneId, secret.accessToken, m.to, m.body, deps.fetch);
     return finish("sent", id, null);
   } catch (error) {
     console.error("message delivery failed", error);

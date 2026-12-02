@@ -610,6 +610,20 @@
       "when": 1796207701249,
       "tag": "0086_imap_inbox_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796208749252,
+      "tag": "0087_message_attachments",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796208750703,
+      "tag": "0088_message_attachments_fns",
+      "breakpoints": true
     }
   ]
 }

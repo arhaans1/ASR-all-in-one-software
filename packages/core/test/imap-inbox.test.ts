@@ -65,7 +65,7 @@ describe("parsing replies", () => {
     expect(stripQuotedReply("Ok\nOn Wed, 2 Dec 2026, Smile Dental\n<hello@smile.in> wrote:\n> hi")).toBe("Ok");
     expect(stripQuotedReply("> only quoted")).toBe("> only quoted"); // nothing else: keep it
     const parsed = await parseInboundEmail(mail({ from: '"Asha Rao" <Asha@Example.com>', body: "Can we move it?\r\n\r\nOn Tue, Smile wrote:\r\n> old", id: "a1" }));
-    expect(parsed).toEqual({ from: "asha@example.com", name: "Asha Rao", subject: "Re: Your visit", text: "Can we move it?", messageId: "<a1@mail.test>", automated: false });
+    expect(parsed).toEqual({ from: "asha@example.com", name: "Asha Rao", subject: "Re: Your visit", text: "Can we move it?", messageId: "<a1@mail.test>", automated: false, files: [] });
     expect((await parseInboundEmail(mail({ from: "x@example.com", body: "Out of office", id: "a2", headers: "Auto-Submitted: auto-replied" })))!.automated).toBe(true);
     expect((await parseInboundEmail(mail({ from: "news@shop.com", body: "Sale", id: "a3", headers: "List-Id: <news.shop.com>" })))!.automated).toBe(true);
     expect((await parseInboundEmail(mail({ from: "MAILER-DAEMON@mx.test", body: "Undelivered", id: "a4" })))!.automated).toBe(true);

@@ -1,6 +1,10 @@
 "use server";
 
 import {
+  ATTACHMENT_BUCKET,
+  checkUpload,
+  newAttachmentPath,
+  type MessageAttachment,
   assignConversation,
   connectImapChannel,
   canManage,
@@ -26,17 +30,41 @@ import QRCode from "qrcode";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const path = (sub: string) => `/s/${sub}/conversations`;
 
 export async function sendMessageAction(
   subAccountId: string,
   conversationId: string,
-  data: { channel: "email" | "whatsapp" | "whatsapp_qr" | "note"; subject?: string; body: string; template?: { id: string; params: string[]; header?: string; urlButtons?: { index: number; param: string }[] } },
+  data: {
+    channel: "email" | "whatsapp" | "whatsapp_qr" | "note";
+    subject?: string;
+    body: string;
+    template?: { id: string; params: string[]; header?: string; urlButtons?: { index: number; param: string }[] };
+    attachments?: MessageAttachment[];
+  },
 ): Promise<DataResult<"sent" | "failed" | "noted">> {
   return runDataAction(async () => {
     const ctx = await requireModule(subAccountId, "conversations");
     const queued = await asUser((tx) => queueMessage(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, conversationId, data));
+    if (queued?.attachments?.length) {
+      // Read the files as the signed-in person (storage rules apply): bytes for email, short links for WhatsApp.
+      const storage = (await createSupabaseServerClient()).storage.from(ATTACHMENT_BUCKET);
+      if (queued.channel === "email") {
+        queued.files = [];
+        for (const a of queued.attachments) {
+          const { data: blob } = await storage.download(a.path);
+          if (blob) queued.files.push({ filename: a.name, contentType: a.type, content: Buffer.from(await blob.arrayBuffer()) });
+        }
+      } else {
+        queued.media = [];
+        for (const a of queued.attachments) {
+          const { data: link } = await storage.createSignedUrl(a.path, 3600);
+          if (link?.signedUrl) queued.media.push({ url: link.signedUrl, filename: a.name, contentType: a.type });
+        }
+      }
+    }
     const result = queued ? await withService(getDatabase(), (tx) => deliverMessage(tx, queued)) : "noted";
     revalidatePath(path(subAccountId));
     return result;
@@ -176,4 +204,22 @@ export async function connectImapAction(subAccountId: string, _: ActionState, fo
     revalidatePath(`${path(subAccountId)}/channels`);
     return { message: "Mailbox connected. New replies will show up in Conversations within a few minutes." };
   }, "connectImap");
+}
+
+/** Uploads one file to this account's attachments folder (as the signed-in person). */
+export async function uploadAttachmentAction(subAccountId: string, form: FormData): Promise<DataResult<MessageAttachment>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    const file = form.get("file");
+    if (!(file instanceof File)) throw new UserFacingError("Choose a file.");
+    checkUpload(file);
+    const filePath = newAttachmentPath(subAccountId, file.name);
+    const supabase = await createSupabaseServerClient();
+    const { error } = await supabase.storage.from(ATTACHMENT_BUCKET).upload(filePath, new Uint8Array(await file.arrayBuffer()), { contentType: file.type, upsert: false });
+    if (error) {
+      console.error("attachment upload failed", error.message);
+      throw new UserFacingError("Upload failed. Please try again.");
+    }
+    return { path: filePath, name: file.name.slice(0, 200), size: file.size, type: file.type };
+  }, "uploadAttachment");
 }

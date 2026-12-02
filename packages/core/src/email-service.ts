@@ -14,6 +14,7 @@ import { smtpTransport, type SmtpSettings, type TransportFactory } from "./messa
 import { sendPlatformEmail } from "./platform-email";
 import { domainDnsRecords, mailFromFor, sesApi, sesConfig, SesError, sharedEmailDomain, textToHtml, type SesDnsRecord, type SesApi } from "./ses";
 import { isSnsUrl, parseSnsMessage, verifySnsMessage } from "./sns";
+import type { MailAttachment } from "./attachments";
 import { appOrigin } from "./trigger-links";
 import { unsubscribeUrls } from "./unsubscribe-links";
 
@@ -236,6 +237,8 @@ export type EmailToSend = {
   marketing?: { contactId: string; origin?: string | null };
   /** A test email the admin asked for: allowed before deliverability events are set up. */
   test?: boolean;
+  /** Files (bytes) to attach. */
+  attachments?: MailAttachment[];
 };
 
 export type EmailDeps = { ses?: SesApi | null; transport?: TransportFactory };
@@ -292,7 +295,7 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
     if (!ch) return { ok: false, error: "Connect your email account under Conversations → Channels, or switch to the built-in email service." };
     const from = ch.display_name ? `${quoteName(ch.display_name)} <${ch.address}>` : ch.address;
     try {
-      const info = await (deps.transport ?? smtpTransport)(ch.settings as unknown as SmtpSettings, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, subject, text: body, headers });
+      const info = await (deps.transport ?? smtpTransport)(ch.settings as unknown as SmtpSettings, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, subject, text: body, headers, attachments: m.attachments });
       return { ok: true, providerId: info.messageId ?? null, via: "custom_smtp", from: ch.address };
     } catch (error) {
       return { ok: false, error: friendly(error, "the mail server") };
@@ -314,6 +317,7 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
       text: body,
       html: textToHtml(body),
       headers,
+      attachments: m.attachments,
       tags: { sub_account_id: m.subAccountId, agency_id: s.agency_id, kind: m.test ? "test" : m.marketing ? "marketing" : "transactional" },
       configurationSet: cfg?.configurationSet ?? null,
     });
