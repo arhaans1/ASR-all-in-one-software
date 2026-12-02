@@ -21,6 +21,8 @@ import {
   submitForm,
   unpublishFunnel,
   workflowProgress,
+  ymdInZone,
+  zonedTimeToUtc,
   type MailMessage,
   type TransportFactory,
 } from "../src";
@@ -38,6 +40,8 @@ const scope = () => ({ agencyId, subAccountId, userId: owner });
 const mails: MailMessage[] = [];
 const transport: TransportFactory = () => ({ verify: async () => {}, sendMail: async (m) => (mails.push(m), { messageId: `<${mails.length}@t>` }) });
 const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
+/** 19:00 IST, d days from now (fixed time of day so reminders like "09:00 on the day" are predictable). */
+const at7pm = (d: number) => zonedTimeToUtc(ymdInZone(new Date(Date.now() + d * 86_400_000), "Asia/Kolkata"), "19:00", "Asia/Kolkata").toISOString();
 
 beforeAll(async () => {
   t = await createTestDb();
@@ -83,7 +87,7 @@ describe("free webinar template (data)", () => {
 
 describe("creating, setting up and publishing a free webinar funnel", () => {
   it("creates everything as drafts in one go, with unique names", async () => {
-    const start = inDays(5);
+    const start = at7pm(5);
     const { id, name } = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "free_webinar", name: "March class", settings: { eventStart: start, hostName: "Dr Asha" } }));
     expect(name).toBe("March class");
     const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
@@ -120,7 +124,7 @@ describe("creating, setting up and publishing a free webinar funnel", () => {
   it("settings update the webinar and custom values; switching to Zoom rebuilds the automations; publishing asks about placeholder copy", async () => {
     const id = (await t.admin.execute<{ id: string }>(sql`select id from funnels where name = 'March class'`))[0]!.id;
     const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
-    const later = inDays(6);
+    const later = at7pm(6);
     await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, eventStart: later, whatsappGroupLink: "https://chat.whatsapp.com/abc", offerLink: "https://smile.in/offer" }));
     const [w] = await t.admin.select().from(webinars).where(eq(webinars.id, f.webinar!.id));
     expect(w!.startsAt!.toISOString()).toBe(later);
