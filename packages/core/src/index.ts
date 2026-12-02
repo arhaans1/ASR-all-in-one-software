@@ -78,3 +78,4 @@ export { TEMPLATES as FUNNEL_TEMPLATES } from "./funnel-templates";
 export type { ChecklistItem, FunnelTemplate, WhatsAppTemplateSpec } from "./funnel-templates";
 export * from "./permissions-catalog";
 export * from "./permissions";
+export * from "./onboarding";

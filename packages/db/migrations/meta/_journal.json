@@ -701,6 +701,20 @@
       "when": 1796236474660,
       "tag": "0099_hierarchy_features_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796238727039,
+      "tag": "0100_hierarchy_onboarding",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796238728537,
+      "tag": "0101_hierarchy_onboarding_fns",
+      "breakpoints": true
     }
   ]
 }

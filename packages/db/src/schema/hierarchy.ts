@@ -207,6 +207,8 @@ export const plans = pgTable(
     price: integer("price").notNull().default(0),
     currency: text("currency").notNull().default("INR"),
     interval: text("interval").notNull().default("month"),
+    /** Client plans: the snapshot loaded into accounts created on this plan (checkout, onboarding). */
+    snapshotId: uuid("snapshot_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -266,5 +268,86 @@ export const subAccountFeatures = pgTable(
     primaryKey({ columns: [t.subAccountId, t.featureKey] }),
     foreignKey({ name: "sub_account_features_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     check("sub_account_features_state_check", sql`${t.state} in ('enabled', 'locked', 'hidden')`),
+  ],
+);
+
+/**
+ * Phase 4: snapshots (v1). A frozen copy of selected assets from one client account (custom fields
+ * and values, pipelines, forms, pages, funnels, workflows) that onboarding loads into a new account,
+ * as drafts with fresh ids. Never contacts, conversations, payments or integrations.
+ */
+export const snapshots = pgTable(
+  "snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    sourceSubAccountId: uuid("source_sub_account_id").references(() => subAccounts.id, { onDelete: "set null" }),
+    /** { "<table>": [row, ...] } as captured. */
+    contents: jsonb("contents").$type<Record<string, Record<string, unknown>[]>>().notNull().default({}),
+    counts: jsonb("counts").$type<Record<string, number>>().notNull().default({}),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("snapshots_name_key").on(t.agencyId, t.name), index("snapshots_agency_idx").on(t.agencyId)],
+);
+
+/**
+ * Phase 4: every client account onboarding (manual, from a snapshot, after a paid checkout), so
+ * checkout is idempotent (source + source_ref) and duplicates or failures show on the agency
+ * dashboard instead of creating a second account.
+ */
+export const clientOnboardings = pgTable(
+  "client_onboardings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    subAccountId: uuid("sub_account_id").references(() => subAccounts.id, { onDelete: "set null" }),
+    source: text("source").notNull(),
+    /** Checkout: the order id. Manual: a fresh id. */
+    sourceRef: text("source_ref").notNull(),
+    ownerEmail: text("owner_email"),
+    ownerName: text("owner_name"),
+    planId: uuid("plan_id").references(() => plans.id, { onDelete: "set null" }),
+    snapshotId: uuid("snapshot_id").references(() => snapshots.id, { onDelete: "set null" }),
+    status: text("status").notNull(),
+    note: text("note"),
+    invitationId: uuid("invitation_id"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("client_onboardings_source_key").on(t.agencyId, t.source, t.sourceRef),
+    check("client_onboardings_source_check", sql`${t.source} in ('manual', 'snapshot', 'checkout')`),
+    check("client_onboardings_status_check", sql`${t.status} in ('created', 'duplicate', 'failed')`),
+    index("client_onboardings_agency_idx").on(t.agencyId, t.createdAt.desc()),
+  ],
+);
+
+/** Phase 4: a client asked for a locked feature ("Request upgrade"); shown to the agency. */
+export const upgradeRequests = pgTable(
+  "upgrade_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    featureKey: text("feature_key")
+      .notNull()
+      .references(() => features.key, { onDelete: "cascade" }),
+    requestedBy: uuid("requested_by").references(() => profiles.id, { onDelete: "set null" }),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "upgrade_requests_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("upgrade_requests_agency_idx").on(t.agencyId, t.createdAt.desc()),
   ],
 );

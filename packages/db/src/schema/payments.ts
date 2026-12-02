@@ -57,6 +57,8 @@ export const products = pgTable(
     courseId: uuid("course_id"),
     /** Buying this product gives access to this community. */
     communityId: uuid("community_id"),
+    /** Agency only (internal accounts): buying this creates a client account on this client plan. */
+    saasPlanId: uuid("saas_plan_id"),
     status: text("status").notNull().default("active"),
     ...timestamps,
   },

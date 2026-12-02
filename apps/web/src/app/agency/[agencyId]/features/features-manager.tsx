@@ -10,6 +10,7 @@ import {
   saveClientPlanAction,
   setAgencyFeatureAction,
   setPlanFeatureAction,
+  setPlanSnapshotAction,
   setSubAccountFeatureAction,
   setSubAccountPlanAction,
 } from "@/app/permission-actions";
@@ -17,7 +18,7 @@ import { Badge, Button, Card, Input, Label, Select, table } from "@/components/u
 import { Dialog, Sheet } from "@/components/ui/overlay";
 
 type Entitlement = { key: string; label: string; planState: FeatureState | null; override: FeatureState | null; state: FeatureState };
-type Plan = { id: string; name: string; price: number; currency: string; interval: string; accounts: number; features: Record<string, FeatureState> };
+type Plan = { id: string; name: string; price: number; currency: string; interval: string; accounts: number; snapshot_id: string | null; features: Record<string, FeatureState> };
 type Account = { id: string; name: string; planId: string | null; features: Record<string, FeatureState> };
 
 const TONE: Record<FeatureState, "success" | "warning" | "neutral"> = { enabled: "success", locked: "warning", hidden: "neutral" };
@@ -38,7 +39,7 @@ function StateSelect({ value, max, inherit, onChange, disabled, label }: { value
   );
 }
 
-export function FeaturesManager({ agencyId, entitlements, plans, accounts, platformOwner, canManagePlans }: { agencyId: string; entitlements: Entitlement[]; plans: Plan[]; accounts: Account[]; platformOwner: boolean; canManagePlans: boolean }) {
+export function FeaturesManager({ agencyId, entitlements, plans, accounts, snapshots, platformOwner, canManagePlans }: { agencyId: string; entitlements: Entitlement[]; plans: Plan[]; accounts: Account[]; snapshots: { id: string; name: string }[]; platformOwner: boolean; canManagePlans: boolean }) {
   const [busy, start] = useTransition();
   const router = useRouter();
   const ent = Object.fromEntries(entitlements.map((e) => [e.key, e.state])) as Record<string, FeatureState>;
@@ -90,7 +91,7 @@ export function FeaturesManager({ agencyId, entitlements, plans, accounts, platf
         </div>
       </Card>
 
-      <ClientPlans agencyId={agencyId} plans={plans} ent={ent} canEdit={canManagePlans} busy={busy} run={run} />
+      <ClientPlans agencyId={agencyId} plans={plans} snapshots={snapshots} ent={ent} canEdit={canManagePlans} busy={busy} run={run} />
 
       <Card>
         <div className="border-b border-line px-5 py-3">
@@ -120,7 +121,7 @@ export function FeaturesManager({ agencyId, entitlements, plans, accounts, platf
   );
 }
 
-function ClientPlans({ agencyId, plans, ent, canEdit, busy, run }: { agencyId: string; plans: Plan[]; ent: Record<string, FeatureState>; canEdit: boolean; busy: boolean; run: (fn: () => Promise<{ ok: true } | { ok?: false; error: string }>, done?: string) => void }) {
+function ClientPlans({ agencyId, plans, snapshots, ent, canEdit, busy, run }: { agencyId: string; plans: Plan[]; snapshots: { id: string; name: string }[]; ent: Record<string, FeatureState>; canEdit: boolean; busy: boolean; run: (fn: () => Promise<{ ok: true } | { ok?: false; error: string }>, done?: string) => void }) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [price, setPrice] = useState(0);
@@ -154,6 +155,16 @@ function ClientPlans({ agencyId, plans, ent, canEdit, busy, run }: { agencyId: s
                       {p.currency === "INR" ? "₹" : p.currency + " "}
                       {p.price.toLocaleString("en-IN")} / {p.interval === "one_time" ? "once" : p.interval} · {p.accounts} accounts
                     </span>
+                    {snapshots.length ? (
+                      <Select aria-label={`Snapshot for ${p.name}`} className="mt-1 h-7 w-40 py-0 text-xs font-normal" value={p.snapshot_id ?? ""} disabled={!canEdit || busy} onChange={(e) => run(() => setPlanSnapshotAction(agencyId, p.id, e.target.value || null), "Saved.")}>
+                        <option value="">No snapshot</option>
+                        {snapshots.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            Loads {s.name}
+                          </option>
+                        ))}
+                      </Select>
+                    ) : null}
                     {canEdit ? (
                       <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-normal text-muted hover:text-danger" disabled={busy} onClick={() => run(() => deleteClientPlanAction(agencyId, p.id), "Plan deleted.")}>
                         <Trash2 className="size-3" /> Delete

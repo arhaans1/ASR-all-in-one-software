@@ -153,6 +153,8 @@ export const invitations = pgTable(
     agencyRole: agencyRole("agency_role"),
     subAccountRole: subAccountRole("sub_account_role"),
     modules: text("modules").array().notNull().default(sql`'{}'::text[]`),
+    /** A system role given on accept instead of the legacy one (e.g. "sub_owner" for a new client's owner). */
+    membershipRole: text("membership_role"),
     tokenHash: text("token_hash").notNull().unique(),
     invitedBy: uuid("invited_by").references(() => profiles.id, { onDelete: "set null" }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),

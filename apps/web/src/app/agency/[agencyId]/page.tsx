@@ -1,30 +1,70 @@
-import { listSubAccounts } from "@asr/core";
+import { listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests } from "@asr/core";
 import { ArrowUpRight, Building2 } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
-import { EmptyState, Field, formatDate, PageHeader } from "@/components/ui";
+import { Badge, EmptyState, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
-import { createSubAccountAction } from "../../actions";
+import { onboardClientAction } from "../../actions";
+import { NeedsAttention } from "./attention";
 
 export const metadata = { title: "Client accounts" };
 
 export default async function AgencyClientsPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  await requireAgency(agencyId);
-  const subs = await asUser((tx) => listSubAccounts(tx, agencyId));
+  const ctx = await requireAgency(agencyId);
+  const canCreate = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.create");
+  const { subs, plans, snaps, onboardings, requests } = await asUser(async (tx) => ({
+    subs: await listSubAccounts(tx, agencyId),
+    plans: canCreate ? await listClientPlans(tx, agencyId) : [],
+    snaps: canCreate ? await listSnapshots(tx, agencyId) : [],
+    onboardings: await listOnboardings(tx, agencyId),
+    requests: await listUpgradeRequests(tx, agencyId),
+  }));
+  const pendingOwner = new Map(onboardings.recent.filter((o) => o.invitation_id && !o.invitation_accepted && o.sub_account_id).map((o) => [o.sub_account_id!, o.owner_email]));
 
-  const addButton = (
+  const addButton = canCreate ? (
     <FormDialog
       trigger="New client account"
       title="New client account"
       description="Each client business gets its own workspace with separate contacts, pipelines and team."
-      action={createSubAccountAction.bind(null, agencyId)}
+      action={onboardClientAction.bind(null, agencyId)}
       submitLabel="Create"
     >
       <Field label="Business name" name="name" placeholder="Dr. Mehta Clinic" required minLength={2} autoFocus />
-      <Field label="Time zone" name="timezone" defaultValue="Asia/Kolkata" />
+      <div className="grid grid-cols-2 gap-3">
+        <SelectField label="Kind" name="kind" defaultValue="client">
+          <option value="client">Client business</option>
+          <option value="internal">Our own workspace</option>
+        </SelectField>
+        <Field label="Time zone" name="timezone" defaultValue="Asia/Kolkata" />
+      </div>
+      {plans.length ? (
+        <SelectField label="Plan" name="planId" defaultValue="">
+          <option value="">No plan (everything your agency has)</option>
+          {plans.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </SelectField>
+      ) : null}
+      {snaps.length ? (
+        <SelectField label="Start from a snapshot" name="snapshotId" defaultValue="">
+          <option value="">Blank (or the plan&apos;s snapshot)</option>
+          {snaps.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </SelectField>
+      ) : null}
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Owner's email" name="ownerEmail" type="email" hint="optional" placeholder="owner@clinic.com" />
+        <Field label="Owner's name" name="ownerName" hint="optional" />
+      </div>
+      <p className="text-xs text-muted">The owner gets an invitation email and signs in with Google, a password or a magic link as Account owner.</p>
     </FormDialog>
-  );
+  ) : null;
 
   return (
     <>
@@ -33,6 +73,7 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
         description={`${subs.length} ${subs.length === 1 ? "client" : "clients"} · each has its own CRM, pipelines and team.`}
         actions={addButton}
       />
+      <NeedsAttention agencyId={agencyId} flags={onboardings.attention} requests={requests} />
       {subs.length === 0 ? (
         <EmptyState icon={Building2} title="No client accounts yet" action={addButton}>
           Add your first client business to start managing its contacts and deals.
@@ -53,6 +94,11 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
               </div>
               <p className="mt-4 font-semibold text-ink">{s.name}</p>
               <p className="mt-0.5 text-xs text-muted">Added {formatDate(s.createdAt)}</p>
+              {pendingOwner.has(s.id) ? (
+                <Badge tone="warning" className="mt-2">
+                  Owner invited, not joined yet
+                </Badge>
+              ) : null}
             </Link>
           ))}
         </div>

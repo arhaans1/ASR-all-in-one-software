@@ -1,4 +1,4 @@
-import { canManage, CURRENCIES, formatMoney, listCommunities, listCourses, listOrders, listPaymentAccounts, listProducts, PAYMENT_PROVIDERS } from "@asr/core";
+import { canManage, CURRENCIES, formatMoney, listClientPlans, listCommunities, listCourses, listOrders, listPaymentAccounts, listProducts, PAYMENT_PROVIDERS } from "@asr/core";
 import { CreditCard } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -18,12 +18,14 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const ctx = await requireModule(subAccountId, "payments");
   const manager = canManage(ctx.level);
   const origin = await requestOrigin();
-  const { accounts, items, recent, courseList, communityList } = await asUser(async (tx) => ({
+  const sellsPlans = manager && ctx.subAccount.kind === "internal";
+  const { accounts, items, recent, courseList, communityList, clientPlans } = await asUser(async (tx) => ({
     accounts: manager ? await listPaymentAccounts(tx, subAccountId) : [],
     items: await listProducts(tx, subAccountId),
     recent: await listOrders(tx, subAccountId, { limit: 50 }),
     courseList: manager ? await listCourses(tx, subAccountId).catch(() => []) : [],
     communityList: manager ? await listCommunities(tx, subAccountId).catch(() => []) : [],
+    clientPlans: sellsPlans ? await listClientPlans(tx, ctx.agency.id) : [],
   }));
   const connected = new Set(accounts.map((a) => a.provider));
   const paid = recent.filter((o) => o.status === "paid");
@@ -53,6 +55,12 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         <SelectField label="Gives access to community" name="communityId" defaultValue="">
           <option value="">No community</option>
           {communityList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </SelectField>
+      ) : null}
+      {clientPlans.length ? (
+        <SelectField label="Sells a client plan" name="saasPlanId" defaultValue="">
+          <option value="">No (a normal product)</option>
+          {clientPlans.map((p) => <option key={p.id} value={p.id}>{p.name}: a paid checkout creates a client account on this plan</option>)}
         </SelectField>
       ) : null}
       <Field label="Thank-you message" name="successMessage" hint="optional" />

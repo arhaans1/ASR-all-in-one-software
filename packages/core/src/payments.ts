@@ -93,6 +93,8 @@ export const productInput = z.object({
     .refine((v) => !v || safeHref(v)?.startsWith("http"), "Use a full https:// link"),
   courseId: z.string().uuid().nullable().default(null),
   communityId: z.string().uuid().nullable().default(null),
+  /** Agency only: buying this creates a client account on this client plan (undefined = leave as is). */
+  saasPlanId: z.preprocess((v) => (v === "" ? null : v), z.uuid().nullable().optional()),
 });
 
 const toRow = (d: z.infer<typeof productInput>) => ({
@@ -106,6 +108,7 @@ const toRow = (d: z.infer<typeof productInput>) => ({
   redirectUrl: d.redirectUrl || null,
   courseId: d.courseId,
   communityId: d.communityId,
+  ...(d.saasPlanId !== undefined ? { saasPlanId: d.saasPlanId } : {}),
 });
 
 export async function listProducts(tx: UserTx, subAccountId: string) {
@@ -132,11 +135,13 @@ export async function getProduct(tx: UserTx, subAccountId: string, productId: st
 
 export async function createProduct(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: z.input<typeof productInput>) {
   try {
+    return await saasPlanGuard(async () => {
     const [row] = await tx
       .insert(products)
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, ...toRow(productInput.parse(input)) })
       .returning({ id: products.id });
     return row!.id;
+    });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can add products.");
     throw error;
@@ -144,7 +149,18 @@ export async function createProduct(tx: UserTx, scope: { agencyId: string; subAc
 }
 
 export async function updateProduct(tx: UserTx, subAccountId: string, productId: string, input: z.input<typeof productInput>) {
-  await tx.update(products).set(toRow(productInput.parse(input))).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
+  await saasPlanGuard(() => tx.update(products).set(toRow(productInput.parse(input))).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))));
+}
+
+/** The database refuses a client plan on a product it can't sell (app.check_product_saas_plan); say why. */
+async function saasPlanGuard<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+    throw error;
+  }
 }
 
 export async function setProductStatus(tx: UserTx, subAccountId: string, productId: string, status: "active" | "archived") {
@@ -272,7 +288,7 @@ type OrderRow = {
  * After the visitor returns from checkout: asks the provider whether it was paid (never trusts
  * the return URL alone) and marks the order paid if so.
  */
-export async function confirmOrder(tx: UserTx, orderId: string, f: typeof fetch = fetch) {
+export async function confirmOrder(tx: UserTx, orderId: string, f: typeof fetch = fetch, afterPaid?: (orderId: string) => Promise<void>) {
   if (!/^[0-9a-f-]{36}$/i.test(orderId)) return null;
   const [o] = await tx.execute<OrderRow>(sql`select * from app.get_order(${orderId})`);
   if (!o) return null;
@@ -282,6 +298,7 @@ export async function confirmOrder(tx: UserTx, orderId: string, f: typeof fetch 
     if (res?.paid) {
       await tx.execute(sql`select app.mark_order_paid(${o.sub_account_id}, ${o.provider}, ${o.provider_ref}, ${res.paymentId})`);
       status = "paid";
+      await afterPaid?.(o.id);
     }
   }
   return {
@@ -296,7 +313,7 @@ export async function confirmOrder(tx: UserTx, orderId: string, f: typeof fetch 
 }
 
 /** Webhook from the client's provider account. Returns false if the signature doesn't check out. */
-export async function handlePaymentWebhook(tx: UserTx, provider: ProviderKey, subAccountId: string, rawBody: string, headers: Headers) {
+export async function handlePaymentWebhook(tx: UserTx, provider: ProviderKey, subAccountId: string, rawBody: string, headers: Headers, afterPaid?: (orderId: string) => Promise<void>) {
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) return false;
   const [row] = await tx.execute<{ secret: string | null }>(sql`select app.get_webhook_secret(${subAccountId}, ${provider}) as secret`);
   if (!row?.secret) return false;
@@ -307,7 +324,8 @@ export async function handlePaymentWebhook(tx: UserTx, provider: ProviderKey, su
     return false;
   }
   if (event.kind === "paid") {
-    await tx.execute(sql`select app.mark_order_paid(${subAccountId}, ${provider}, ${event.providerRef}, ${event.paymentId})`);
+    const [paid] = await tx.execute<{ id: string | null }>(sql`select app.mark_order_paid(${subAccountId}, ${provider}, ${event.providerRef}, ${event.paymentId}) as id`);
+    if (paid?.id) await afterPaid?.(paid.id);
   }
   return true;
 }
