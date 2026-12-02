@@ -15,6 +15,8 @@ designs where usage (AI, sending) is billed to the client.
 - Claims passed to `withUser` must come from a verified Supabase token (`auth.getClaims()`), or, for
   the MCP endpoint only, from an access key resolved by `app.resolve_api_token()` (`resolveApiToken`) or an
   OAuth access token resolved by `app.oauth_resolve_token()` (`resolveOAuthToken`).
+- Files in Storage are read and written with the signed-in person's Supabase session (storage RLS applies);
+  `SUPABASE_SECRET_KEY` is used only by background jobs without a user (incoming email attachments).
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `resolve_api_token`, `resolve_domain`, `get_public_form`,
   `submit_form`, `get_public_calendar`, `calendar_busy`, `book_appointment`, `calendar_team_busy`,

@@ -4,7 +4,15 @@ import nodemailer from "nodemailer";
 /** Sending through the client's own accounts: SMTP for email, the WhatsApp Cloud API. */
 
 export type SmtpSettings = { host: string; port: number; secure: boolean; user: string };
-export type MailMessage = { from: string; to: string; subject: string; text: string; replyTo?: string; headers?: Record<string, string> };
+export type MailMessage = {
+  from: string;
+  to: string;
+  subject: string;
+  text: string;
+  replyTo?: string;
+  headers?: Record<string, string>;
+  attachments?: { filename: string; contentType: string; content: Buffer }[];
+};
 export type MailTransport = { sendMail(m: MailMessage): Promise<{ messageId?: string }>; verify(): Promise<unknown> };
 export type TransportFactory = (s: SmtpSettings, password: string) => MailTransport;
 
@@ -24,6 +32,27 @@ export async function sendWhatsAppText(phoneNumberId: string, token: string, to:
   const json = (await res.json().catch(() => ({}))) as { messages?: { id: string }[]; error?: { message?: string } };
   if (!res.ok || !json.messages?.[0]?.id) throw new ChannelError(json.error?.message ?? `WhatsApp returned ${res.status}`);
   return json.messages[0].id;
+}
+
+/** A file by link (image or document) with an optional caption (Cloud API fetches the link). */
+export async function sendWhatsAppMedia(phoneNumberId: string, token: string, to: string, media: { url: string; filename: string; contentType: string }, caption: string, f: typeof fetch = fetch): Promise<string> {
+  const image = /^image\/(png|jpeg)$/.test(media.contentType);
+  const payload = image ? { type: "image", image: { link: media.url, ...(caption ? { caption } : {}) } } : { type: "document", document: { link: media.url, filename: media.filename, ...(caption ? { caption } : {}) } };
+  const res = await f(`${GRAPH}/${encodeURIComponent(phoneNumberId)}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: to.replace(/\D/g, ""), ...payload }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { messages?: { id: string }[]; error?: { message?: string } };
+  if (!res.ok || !json.messages?.[0]?.id) throw new ChannelError(json.error?.message ?? `WhatsApp returned ${res.status}`);
+  return json.messages[0].id;
+}
+
+/** Builds the full MIME message (used to send attachments through SES). */
+export async function buildRawEmail(m: MailMessage): Promise<Buffer> {
+  const t = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" });
+  const info = (await t.sendMail({ from: m.from, to: m.to, replyTo: m.replyTo, subject: m.subject, text: m.text, html: (m as MailMessage & { html?: string }).html, headers: m.headers, attachments: m.attachments })) as unknown as { message: Buffer };
+  return info.message;
 }
 
 /** An approved WhatsApp template (needed outside the 24-hour reply window). */

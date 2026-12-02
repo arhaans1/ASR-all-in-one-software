@@ -44,6 +44,7 @@ export type SesMessage = {
   /** SES message tags (letters, digits, _ and - only). */
   tags?: Record<string, string>;
   configurationSet?: string | null;
+  attachments?: { filename: string; contentType: string; content: Buffer }[];
 };
 
 export type SesIdentity = { verified: boolean; dkimStatus: string; dkimTokens: string[]; mailFromDomain: string | null; mailFromStatus: string | null };
@@ -132,6 +133,21 @@ export function sesApi(cfg: SesConfig, f: typeof fetch = fetch): SesApi {
     },
     async send(m) {
       const headers = Object.entries(m.headers ?? {}).map(([Name, Value]) => ({ Name, Value }));
+      const tags = Object.entries(m.tags ?? {}).map(([Name, Value]) => ({ Name, Value: Value.replace(TAG_VALUE, "_").slice(0, 256) || "_" }));
+      if (m.attachments?.length) {
+        // Files need a full MIME message (Raw content).
+        const { buildRawEmail } = await import("./messaging-providers");
+        const raw = await buildRawEmail({ from: m.from, to: m.to, replyTo: m.replyTo ?? undefined, subject: m.subject, text: m.text, headers: m.headers, attachments: m.attachments, ...(m.html ? { html: m.html } : {}) } as Parameters<typeof buildRawEmail>[0]);
+        const r = await call<{ MessageId: string }>("POST", "/outbound-emails", {
+          FromEmailAddress: m.from,
+          Destination: { ToAddresses: [m.to] },
+          Content: { Raw: { Data: raw.toString("base64") } },
+          EmailTags: tags,
+          ConfigurationSetName: m.configurationSet ?? undefined,
+        });
+        if (!r?.MessageId) throw new SesError("SES didn't return a message id", 502, null);
+        return { messageId: r.MessageId };
+      }
       const r = await call<{ MessageId: string }>("POST", "/outbound-emails", {
         FromEmailAddress: m.from,
         Destination: { ToAddresses: [m.to] },
@@ -143,7 +159,7 @@ export function sesApi(cfg: SesConfig, f: typeof fetch = fetch): SesApi {
             ...(headers.length ? { Headers: headers } : {}),
           },
         },
-        EmailTags: Object.entries(m.tags ?? {}).map(([Name, Value]) => ({ Name, Value: Value.replace(TAG_VALUE, "_").slice(0, 256) || "_" })),
+        EmailTags: tags,
         ConfigurationSetName: m.configurationSet ?? undefined,
       });
       if (!r?.MessageId) throw new SesError("SES didn't return a message id", 502, null);

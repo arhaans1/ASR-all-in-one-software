@@ -11,6 +11,7 @@ import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { isPrivateAddress } from "./webhook-out";
+import { ATTACHMENT_MAX_BYTES, ATTACHMENT_TYPES, ATTACHMENTS_MAX_COUNT, formatBytes, newAttachmentPath, serverStorageConfigured, uploadAttachmentAsServer, type MessageAttachment } from "./attachments";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
@@ -100,7 +101,8 @@ export async function connectImapChannel(tx: UserTx, scope: Scope, input: z.inpu
 
 // ── Parsing ─────────────────────────────────────────────────────────────────────────────
 
-export type InboundEmail = { from: string; name: string | null; subject: string; text: string; messageId: string; automated: boolean };
+export type InboundFile = { filename: string; contentType: string; content: Buffer; size: number };
+export type InboundEmail = { from: string; name: string | null; subject: string; text: string; messageId: string; automated: boolean; files: InboundFile[] };
 
 /** Cuts the quoted history from a reply ("On … wrote:", "-----Original Message-----", "> …"). */
 export function stripQuotedReply(text: string) {
@@ -132,7 +134,11 @@ export async function parseInboundEmail(raw: Buffer | string): Promise<InboundEm
     header("list-id") !== "" ||
     /^(mailer-daemon|postmaster|no-?reply|do-?not-?reply)@/i.test(from.address);
   const text = stripQuotedReply(m.text ?? "").slice(0, 10_000);
-  return { from: from.address.toLowerCase(), name: from.name || null, subject: (m.subject ?? "").slice(0, 200), text, messageId: (m.messageId ?? `${from.address}-${m.date?.getTime() ?? Date.now()}`).slice(0, 250), automated };
+  // Real attachments only (not inline images in signatures).
+  const files = (m.attachments ?? [])
+    .filter((a) => a.contentDisposition !== "inline" && a.filename)
+    .map((a) => ({ filename: a.filename!, contentType: (a.contentType || "application/octet-stream").toLowerCase(), content: a.content, size: a.size ?? a.content.length }));
+  return { from: from.address.toLowerCase(), name: from.name || null, subject: (m.subject ?? "").slice(0, 200), text, messageId: (m.messageId ?? `${from.address}-${m.date?.getTime() ?? Date.now()}`).slice(0, 250), automated, files };
 }
 
 // ── Sync (server side, withService) ─────────────────────────────────────────────────────
@@ -142,7 +148,32 @@ type DueChannel = { id: string; sub_account_id: string; address: string; setting
 export type InboxSyncResult = { mailboxes: number; imported: number; skipped: number; failed: number };
 
 /** Pulls new mail for mailboxes not synced in the last 2 minutes (a few per run, oldest first). */
-export async function runInboxSync(run: Run, deps: { fetcher?: ImapFetcher; lookup?: Lookup; limit?: number; deadline?: number } = {}): Promise<InboxSyncResult> {
+/**
+ * Saves allowed files (images, PDF, Office…, ≤ 10 MB, up to 5) when the server can write to Storage;
+ * anything not saved is listed by name in the message instead.
+ */
+async function storeInboundFiles(subAccountId: string, files: InboundFile[], upload: typeof uploadAttachmentAsServer | undefined) {
+  const attachments: MessageAttachment[] = [];
+  const notes: string[] = [];
+  const canStore = !!upload || serverStorageConfigured();
+  for (const f of files) {
+    const allowed = (ATTACHMENT_TYPES as readonly string[]).includes(f.contentType) && f.size <= ATTACHMENT_MAX_BYTES && attachments.length < ATTACHMENTS_MAX_COUNT;
+    if (canStore && allowed) {
+      const path = newAttachmentPath(subAccountId, f.filename);
+      try {
+        await (upload ?? uploadAttachmentAsServer)(path, f.content, f.contentType);
+        attachments.push({ path, name: f.filename.slice(0, 200), size: f.size, type: f.contentType });
+        continue;
+      } catch (error) {
+        console.error("inbound attachment upload failed", (error as Error).message);
+      }
+    }
+    notes.push(`📎 ${f.filename} (${formatBytes(f.size)}) — open it in your mailbox`);
+  }
+  return { attachments, notes };
+}
+
+export async function runInboxSync(run: Run, deps: { fetcher?: ImapFetcher; lookup?: Lookup; limit?: number; deadline?: number; upload?: typeof uploadAttachmentAsServer } = {}): Promise<InboxSyncResult> {
   const result: InboxSyncResult = { mailboxes: 0, imported: 0, skipped: 0, failed: 0 };
   const due = await run((tx) => tx.execute<DueChannel>(sql`select * from app.imap_channels_due(5)`));
   for (const ch of due) {
@@ -154,13 +185,15 @@ export async function runInboxSync(run: Run, deps: { fetcher?: ImapFetcher; look
       const fetched = await (deps.fetcher ?? imapFetcher)({ host: s.host, port: Number(s.port), user: s.user }, decryptSecret(ch.encrypted_secret), { uidValidity: s.uidValidity ?? null, lastUid: s.lastUid ?? null }, deps.limit ?? 25);
       for (const raw of fetched.messages) {
         const mail = await parseInboundEmail(raw).catch(() => null);
-        if (!mail || mail.automated || mail.from === ch.address.toLowerCase() || !mail.text) {
+        if (!mail || mail.automated || mail.from === ch.address.toLowerCase() || (!mail.text && !mail.files.length)) {
           result.skipped += 1;
           continue;
         }
+        const { attachments, notes } = await storeInboundFiles(ch.sub_account_id, mail.files, deps.upload);
+        const body = [mail.text, ...notes].filter(Boolean).join("\n\n");
         const [row] = await run((tx) =>
           tx.execute<{ id: string | null }>(
-            sql`select app.record_inbound_email(${ch.id}::uuid, ${mail.from}, ${mail.name}, ${mail.subject || null}, ${mail.text}, ${`${ch.id}:${mail.messageId}`}) as id`,
+            sql`select app.record_inbound_email(${ch.id}::uuid, ${mail.from}, ${mail.name}, ${mail.subject || null}, ${body}, ${`${ch.id}:${mail.messageId}`}, ${JSON.stringify(attachments)}::jsonb) as id`,
           ),
         );
         if (row?.id) result.imported += 1;

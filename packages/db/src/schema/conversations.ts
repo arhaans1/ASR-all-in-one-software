@@ -3,6 +3,8 @@ import { check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, ti
 import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
+export type MessageAttachment = { path: string; name: string; size: number; type: string };
+
 const tenantColumns = {
   agencyId: uuid("agency_id").notNull(),
   subAccountId: uuid("sub_account_id").notNull(),
@@ -85,6 +87,8 @@ export const messages = pgTable(
     providerMessageId: text("provider_message_id"),
     error: text("error"),
     sentBy: uuid("sent_by").references(() => profiles.id, { onDelete: "set null" }),
+    /** Files sent with the message: [{ path, name, size, type }] in the private "attachments" bucket (path starts with the sub-account id). */
+    attachments: jsonb("attachments").$type<MessageAttachment[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

@@ -1,17 +1,19 @@
 "use client";
 
-import type { getConversation, TemplateChoice } from "@asr/core";
+import type { getConversation, MessageAttachment, TemplateChoice } from "@asr/core";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
-import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Loader2, Send } from "lucide-react";
+import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Loader2, Paperclip, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
-import { assignConversationAction, markReadAction, sendMessageAction, setConversationStatusAction } from "./actions";
+import { assignConversationAction, markReadAction, sendMessageAction, setConversationStatusAction, uploadAttachmentAction } from "./actions";
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
+const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const fileHref = (path: string) => `/api/attachments/${path.split("/").map(encodeURIComponent).join("/")}`;
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** Refreshes the inbox every 15 seconds while the tab is visible (new WhatsApp messages). */
@@ -70,7 +72,27 @@ export function Thread({
   const [tpl, setTpl] = useState<TemplateValue>(emptyTemplateValue);
   const templateMode = channel === "whatsapp" && (useTemplate || !whatsappOpen);
   const chosen = templates.find((t) => t.name === tpl.name && t.language === tpl.language) ?? null;
-  const canSend = templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !!body.trim();
+  const [files, setFiles] = useState<MessageAttachment[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const canAttach = !templateMode && channel !== "whatsapp_qr";
+  const canSend = templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !uploading && (!!body.trim() || (canAttach && files.length > 0));
+  const upload = async (list: FileList | null) => {
+    if (!list?.length) return;
+    setUploading(true);
+    try {
+      for (const f of Array.from(list).slice(0, 5 - files.length)) {
+        const form = new FormData();
+        form.set("file", f);
+        const res = await uploadAttachmentAction(subAccountId, form);
+        if (!res.ok) toast.error(res.error);
+        else setFiles((prev) => [...prev, res.data]);
+      }
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  };
   const [pending, start] = useTransition();
   const end = useRef<HTMLDivElement>(null);
 
@@ -88,12 +110,13 @@ export function Thread({
         c.id,
         templateMode && chosen
           ? { channel: "whatsapp", body: "", template: { id: chosen.id, params: tpl.params, header: tpl.header, urlButtons: tpl.urlButtons } }
-          : { channel, body, subject: channel === "email" ? subject : undefined },
+          : { channel, body, subject: channel === "email" ? subject : undefined, attachments: canAttach ? files : [] },
       );
       if (!res.ok) return void toast.error(res.error);
       if (res.data === "failed") toast.error("Couldn't send. See the message for details.");
       setBody("");
       setSubject("");
+      setFiles([]);
       setTpl(emptyTemplateValue);
       router.refresh();
     });
@@ -159,7 +182,20 @@ export function Thread({
               >
                 {m.direction === "note" ? <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide opacity-70">Internal note</p> : null}
                 {m.subject ? <p className="font-semibold">{m.subject}</p> : null}
-                <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                {m.body ? <p className="whitespace-pre-wrap break-words">{m.body}</p> : null}
+                {m.attachments?.length ? (
+                  <ul className="mt-1.5 space-y-1">
+                    {m.attachments.map((a) => (
+                      <li key={a.path}>
+                        <a href={fileHref(a.path)} target="_blank" rel="noreferrer" className={cn("inline-flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs underline-offset-2 hover:underline", mine && m.direction !== "note" ? "bg-white/15" : "bg-surface-muted")}>
+                          <Paperclip className="size-3 shrink-0" />
+                          <span className="truncate">{a.name}</span>
+                          <span className="shrink-0 opacity-70">{size(a.size)}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 <p className={cn("mt-1 flex items-center justify-end gap-1 text-[11px]", mine && m.direction !== "note" ? "text-white/75" : "text-muted")}>
                   {m.channel !== "note" ? <span className="capitalize">{m.channel === "whatsapp" ? "WhatsApp" : m.channel === "whatsapp_qr" ? "WhatsApp (QR)" : "Email"} ·</span> : null}
                   {m.sentByName && mine ? <span>{m.sentByName} ·</span> : null}
@@ -205,22 +241,49 @@ export function Thread({
             </Button>
           </div>
         ) : (
+        <>
+        {files.length ? (
+          <ul className="flex flex-wrap gap-1.5">
+            {files.map((f) => (
+              <li key={f.path} className="inline-flex items-center gap-1 rounded-md bg-surface-muted px-2 py-1 text-xs">
+                <Paperclip className="size-3" />
+                <span className="max-w-48 truncate">{f.name}</span>
+                <span className="text-muted">{size(f.size)}</span>
+                <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles((prev) => prev.filter((x) => x.path !== f.path))} className="text-muted hover:text-ink">
+                  <X className="size-3" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <div className="flex items-end gap-2">
+          <input ref={fileInput} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} aria-label="Attach files" />
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!canAttach || uploading || files.length >= 5}
+            onClick={() => fileInput.current?.click()}
+            aria-label="Attach files"
+            title={channel === "whatsapp_qr" ? "Files can't be sent over WhatsApp (QR) yet" : "Attach files (up to 5, 10 MB each)"}
+          >
+            {uploading ? <Loader2 className="animate-spin" /> : <Paperclip />}
+          </Button>
           <Textarea
             value={body}
             onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && body.trim()) send();
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canSend) send();
             }}
             rows={2}
             placeholder={channel === "note" ? "Only your team sees notes…" : "Write a message… (Ctrl+Enter to send)"}
             aria-label="Message"
             className="min-h-[44px] flex-1 resize-y"
           />
-          <Button type="submit" disabled={pending || !body.trim()} aria-label="Send">
+          <Button type="submit" disabled={pending || !canSend} aria-label="Send">
             {pending ? <Loader2 className="animate-spin" /> : <Send />}
           </Button>
         </div>
+        </>
         )}
       </form>
     </>

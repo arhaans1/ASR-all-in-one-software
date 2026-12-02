@@ -43,6 +43,7 @@ export * from "./ses";
 export * from "./sns";
 export * from "./email-service";
 export * from "./imap-inbox";
+export * from "./attachments";
 export * from "./course-video";
 export * from "./courses";
 export * from "./community";
