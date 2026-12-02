@@ -10,7 +10,8 @@ const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
 function isAppHost(host: string) {
   if (!host || host === "localhost" || host === "127.0.0.1" || host.endsWith(".vercel.app")) return true;
   const configured = (process.env.APP_HOSTNAMES ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
-  return configured.includes(host);
+  const main = (process.env.APP_URL ?? "").replace(/^https?:\/\//, "").replace(/[/:].*$/, "").toLowerCase();
+  return configured.includes(host) || (!!main && host === main);
 }
 
 // Small per-instance cache so busy pages don't hit the database on every request.
@@ -42,7 +43,7 @@ export async function proxy(request: NextRequest) {
   // Published pages, forms and booking pages are public; the MCP endpoint authenticates with its own access
   // keys or OAuth tokens, and the OAuth endpoints and discovery documents are public by design.
   const p = request.nextUrl.pathname;
-  if (/^\/(p|f|u|w|book|pay|learn|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/app.webmanifest") return NextResponse.next();
+  if (/^\/(p|f|u|w|book|pay|learn|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/jobs/test-email" || p === "/app.webmanifest") return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

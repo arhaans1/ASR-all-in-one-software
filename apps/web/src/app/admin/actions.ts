@@ -1,9 +1,10 @@
 "use server";
 
-import { adminCreateAgency, inviteToAgency, setAgencyPlan, slugify } from "@asr/core";
+import { adminCreateAgency, INVITE_VALID_DAYS, UserFacingError, invitationEmail, inviteToAgency, sendPlatformEmail, setAgencyPlan, slugify } from "@asr/core";
 import { revalidatePath } from "next/cache";
-import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
-import { asUser, requireSuperAdmin } from "@/lib/session";
+import { formText, runAction, type ActionState } from "@/lib/actions";
+import { appUrl } from "@/lib/app-url";
+import { asUser, requireSuperAdmin, requireUser } from "@/lib/session";
 
 /** Super admin: create an agency and an invite link for its owner, in one step. */
 export async function createAgencyWithOwnerAction(_: ActionState, form: FormData): Promise<ActionState> {
@@ -17,7 +18,13 @@ export async function createAgencyWithOwnerAction(_: ActionState, form: FormData
       return invite.token;
     });
     revalidatePath("/admin");
-    return { link: `${await requestOrigin()}/invite/${token}`, message: `Agency "${name}" created. Send this link to its owner.` };
+    const link = `${await appUrl()}/invite/${token}`;
+    const ownerEmail = formText(form, "ownerEmail").trim().toLowerCase();
+    const sent = await sendPlatformEmail(invitationEmail({ to: ownerEmail, link, teamName: name, invitedBy: "ASR Media Pro", validDays: INVITE_VALID_DAYS })).catch((error) => {
+      console.error("owner invite email failed", error);
+      return null;
+    });
+    return { link, message: sent ? `Agency "${name}" created and the invitation emailed to ${ownerEmail}. The link is also here:` : `Agency "${name}" created. Send this link to its owner.` };
   });
 }
 
@@ -27,5 +34,23 @@ export async function setAgencyPlanAction(agencyId: string, _: ActionState, form
     await requireSuperAdmin();
     await asUser((tx) => setAgencyPlan(tx, agencyId, formText(form, "plan")));
     revalidatePath("/admin");
+  });
+}
+
+/** Super admin: checks platform email (Resend) by sending a test to yourself. */
+export async function sendTestEmailAction(_: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    const user = await requireUser();
+    if (!user.email) throw new UserFacingError("Your account has no email address.");
+    const id = await sendPlatformEmail({
+      to: user.email,
+      subject: "Test email from ASR All-in-One",
+      text: `This is a test of platform email (invitations).\n\nIt was sent through Resend from ${process.env.EMAIL_FROM || "ASR Media Pro <noreply@asrmediapro.com>"}.\n\nApp address: ${await appUrl()}`,
+    }).catch((error: Error) => {
+      throw new UserFacingError(error.message.slice(0, 300));
+    });
+    if (!id) throw new UserFacingError("Platform email isn't set up: add RESEND_API_KEY in Vercel and redeploy.");
+    return { message: `Sent to ${user.email}. Check your inbox (and spam).` };
   });
 }
