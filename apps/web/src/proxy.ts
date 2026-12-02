@@ -43,6 +43,8 @@ export async function proxy(request: NextRequest) {
   // Published pages, forms and booking pages are public; the MCP endpoint authenticates with its own access
   // keys or OAuth tokens, and the OAuth endpoints and discovery documents are public by design.
   const p = request.nextUrl.pathname;
+  // Google's site-verification file must be reachable without signing in.
+  if (/^\/google[0-9a-f]{8,32}\.html$/.test(p)) return NextResponse.next();
   if (/^\/(p|f|u|w|l|book|pay|learn|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/geo" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
@@ -65,11 +67,13 @@ export async function proxy(request: NextRequest) {
   const signedIn = Boolean(data?.claims?.sub);
   const path = request.nextUrl.pathname;
 
-  if (!signedIn && !PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`))) {
+  // "/" is the public homepage for signed-out visitors (Google brand verification needs one); the page
+  // itself shows the workspace chooser once signed in.
+  if (!signedIn && path !== "/" && !PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`))) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     // Keep the query string (e.g. an AI app's /oauth/authorize request) so sign-in returns to it.
-    loginUrl.search = path === "/" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
+    loginUrl.search = `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
     return NextResponse.redirect(loginUrl);
   }
 
