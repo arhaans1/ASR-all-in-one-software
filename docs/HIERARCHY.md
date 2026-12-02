@@ -18,7 +18,7 @@ the model is built for many agencies.
 | 2 | Permission settings UI, agency custom roles, assigned client accounts, data scope enforced on contacts, notes, deals, conversations, messages, appointments; memberships become the source of access | Done |
 | 3 | Plans and feature gating (enabled / locked / hidden) joins the ceiling | Done |
 | 4 | Onboarding: manual, from a snapshot, after checkout | Done |
-| 5 | Log in as (impersonation), platform support grants, audit with the real actor | |
+| 5 | Log in as (impersonation), platform support grants, audit with the real actor | Done |
 | 6 | Project Studio scoping and review rails (guest review links) | |
 
 ## The catalog (`packages/core/src/permissions-catalog.ts`)
@@ -130,9 +130,8 @@ then rows are filtered by app.in_scope(sub_account_id, module, owner_user_id)
 - **`app.my_permissions(sub_account_id)`** lists the keys, for menus and buttons.
 - All of these are SECURITY DEFINER functions granted to `authenticated` only. Visitors can't call
   them.
-- **Platform staff have no bypass in `app.can`.** The legacy helpers (`is_agency_member` and friends)
-  still let platform admins through, so today's access is unchanged. Phase 5 replaces that with
-  time-limited support grants.
+- **Platform staff have no bypass in `app.can`.** Since phase 5 they reach tenant data only through a
+  support grant (below).
 
 ### Dual-run
 
@@ -144,7 +143,7 @@ policies to `app.can(...) AND app.in_scope(...)` module by module, safely.
 ## Phase 2: memberships are the source of access
 
 The existing helpers now read memberships, so every existing policy follows `app.can` and the
-roles. Platform admins keep their access until phase 5.
+roles. (Platform admins kept blanket access until phase 5 replaced it with support grants.)
 
 | Helper | Now means |
 |---|---|
@@ -312,6 +311,53 @@ courses, webinars, products, WhatsApp templates.
 - There's no per-account brand kit yet: the agency's branding applies to all its accounts.
 - Invite links use `APP_URL`, not a white-label domain.
 
+## Phase 5: support grants, log in as, audit
+
+### Support grants (`support_grants`)
+
+Platform staff (`platform_admins`, the owner included) see **no tenant data** without a grant.
+
+- **Who grants:** an agency owner or admin (`team.manage`), on Agency → **Support access**.
+- **What a grant names:** one platform person, the whole agency or one client account, a duration
+  (1 hour to 30 days) and an optional reason.
+- **Extend or revoke:** both are available on that page. Revoking takes effect on the next request.
+- **What a grant gives:** while it's live, the person sees and acts like an agency admin within it,
+  through `app.platform_access(agency, sub)` and `app.platform_sub_access(sub)`. Every helper that used
+  to let platform admins through now uses these.
+- **What stays visible without a grant:** agency names, plans and sizes (`app.platform_agencies()`
+  for the console), the platform's own per-agency settings (entitlements, super-admin keys), and staff
+  profiles.
+- **Platform console:** shows "Your support access" with links.
+
+### Log in as (`impersonation_sessions`)
+
+**Who can start it:** someone holding `users.impersonate`. It's a super-admin-only key the platform
+owner switches on per agency; agency owners and admins then carry it.
+
+**How it starts:** on a client account's Team page, they **log in as** a member of that account who
+ranks below them, through `app.start_impersonation`.
+
+**The session:**
+- lasts an hour, one per person at a time;
+- its id sits in an httpOnly cookie;
+- every request checks it as the real person (`app.resolve_impersonation`), and it ends when it
+  expires or the permission is removed;
+- requests then run as the target, with `imp` in the claims, so they can do exactly what the target
+  can;
+- `withUser` refuses an `imp` that isn't a live session (`app.assert_impersonation`).
+
+**What everyone sees:** a banner on every page reads "You are viewing as X", with an **Exit** button.
+Start, end and expiry are recorded on the session and in the audit log.
+
+### Audit with the real actor
+
+`audit_log.impersonator_user_id` is the real person when a change was made while logged in as
+`actor_user_id` (`app.impersonator_id()` in `app.audit_row()`). Existing rows and readers are
+unchanged.
+
+Agency → **Activity** filters by person, by real person (log in as), by client account, by action,
+and to "log in as" changes only. The feed shows "X (logged in as Y)".
+
 ## Tables
 
 | Table | Purpose |
@@ -326,10 +372,10 @@ courses, webinars, products, WhatsApp templates.
 | `teams`, `team_members`, `contact_assignees` | Teams and extra people on a contact (phase 2) |
 | `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |
 | `snapshots`, `client_onboardings`, `upgrade_requests`, `plans.snapshot_id`, `products.saas_plan_id`, `invitations.membership_role` | Onboarding (phase 4) |
+| `support_grants`, `impersonation_sessions`, `audit_log.impersonator_user_id` | Support access and log in as (phase 5) |
 
 **Later phases:** `effective_permissions` (a cache; `app.can` computes inline until it's needed),
-`portal_accounts`, support grants,
-impersonation sessions, review requests, guest links, comments and approvals.
+`portal_accounts`, review requests, guest links, comments and approvals.
 
 ## Rules for new code
 

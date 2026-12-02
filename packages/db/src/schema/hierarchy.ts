@@ -353,3 +353,63 @@ export const upgradeRequests = pgTable(
     index("upgrade_requests_agency_idx").on(t.agencyId, t.createdAt.desc()),
   ],
 );
+
+/**
+ * Phase 5: "log in as". Someone with users.impersonate works as a lower-ranked user in a client
+ * account for up to an hour. Requests run as the target (they can do only what the target can);
+ * every write is audited with the real person in impersonator_user_id.
+ */
+export const impersonationSessions = pgTable(
+  "impersonation_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    impersonatorUserId: uuid("impersonator_user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    targetUserId: uuid("target_user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    reason: text("reason"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endedReason: text("ended_reason"),
+  },
+  (t) => [
+    foreignKey({ name: "impersonation_sessions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("impersonation_sessions_agency_idx").on(t.agencyId, t.startedAt.desc()),
+  ],
+);
+
+/**
+ * Phase 5: support grants. Platform staff see an agency's (or one client account's) data only
+ * while the agency has granted it: named person, expiry, optional reason, extend, revoke.
+ */
+export const supportGrants = pgTable(
+  "support_grants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    /** null: the whole agency. */
+    subAccountId: uuid("sub_account_id"),
+    platformUserId: uuid("platform_user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    reason: text("reason"),
+    grantedBy: uuid("granted_by").references(() => profiles.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedBy: uuid("revoked_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "support_grants_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("support_grants_agency_idx").on(t.agencyId, t.createdAt.desc()),
+    index("support_grants_user_idx").on(t.platformUserId),
+  ],
+);

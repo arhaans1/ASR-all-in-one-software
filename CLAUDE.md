@@ -17,7 +17,11 @@ designs where usage (AI, sending) is billed to the client.
   `app.in_scope(...)`. Never add a second role list or helper. See `docs/HIERARCHY.md`.
 - Claims passed to `withUser` must come from a verified Supabase token (`auth.getClaims()`), or, for
   the MCP endpoint only, from an access key resolved by `app.resolve_api_token()` (`resolveApiToken`) or an
-  OAuth access token resolved by `app.oauth_resolve_token()` (`resolveOAuthToken`).
+  OAuth access token resolved by `app.oauth_resolve_token()` (`resolveOAuthToken`). "Log in as" is the one
+  exception: the verified user's live session from `app.resolve_impersonation()` swaps `sub` for the person
+  being viewed and adds `imp` (the session id), which `withUser` re-checks with `app.assert_impersonation()`.
+- Platform staff have no blanket access to tenant data: only through an agency's support grant
+  (`app.platform_access` / `app.platform_sub_access`). Never add `OR app.is_platform_admin()` to a tenant policy.
 - Files in Storage are read and written with the signed-in person's Supabase session (storage RLS applies);
   `SUPABASE_SECRET_KEY` is used only by background jobs without a user (incoming email attachments).
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted

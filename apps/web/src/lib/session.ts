@@ -4,24 +4,54 @@ import {
   getSubAccountAccess,
   isModuleKey,
   isPlatformAdmin,
+  resolveImpersonation,
   visibleModules,
+  type ImpersonationState,
   type AgencyAccess,
   type ModuleKey,
   type SubAccountAccess,
 } from "@asr/core";
 import { getDatabase, withUser, type UserClaims, type UserTx } from "@asr/db";
+import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { createSupabaseServerClient } from "./supabase/server";
 
-/** Verified claims of the signed-in user, or a redirect to /login. Cached per request. */
-export const requireUser = cache(async (): Promise<UserClaims> => {
+/** The "log in as" session cookie (the session id; the database decides whether it's live). */
+export const IMPERSONATION_COOKIE = "asr_view_as";
+
+/** Verified claims of the person actually signed in, or a redirect to /login. Cached per request. */
+export const requireRealUser = cache(async (): Promise<UserClaims> => {
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
   if (!claims?.sub) redirect("/login");
   return claims as UserClaims;
 });
+
+/** The live "log in as" session of the signed-in person, if any (checked in the database every request). */
+export const getImpersonation = cache(async (): Promise<ImpersonationState | null> => {
+  const id = (await cookies()).get(IMPERSONATION_COOKIE)?.value;
+  if (!id) return null;
+  const real = await requireRealUser();
+  return withUser(getDatabase(), real, (tx) => resolveImpersonation(tx, id));
+});
+
+/**
+ * Who requests run as: the signed-in person, or, during "log in as", the person they're viewing as
+ * (with the session id in the claims so the database checks it and records the real actor).
+ */
+export const requireUser = cache(async (): Promise<UserClaims> => {
+  const real = await requireRealUser();
+  const imp = await getImpersonation();
+  return imp ? { ...real, sub: imp.targetUserId, email: imp.targetEmail ?? undefined, imp: imp.sessionId, user_metadata: { full_name: imp.targetName } } : real;
+});
+
+/** Run database work as the person actually signed in (starting or ending "log in as"). */
+export async function asRealUser<T>(fn: (tx: UserTx, user: UserClaims) => Promise<T>): Promise<T> {
+  const user = await requireRealUser();
+  return withUser(getDatabase(), user, (tx) => fn(tx, user));
+}
 
 /**
  * Run database work as the signed-in user. Row-level security applies to everything inside,

@@ -190,6 +190,8 @@ export const auditLog = pgTable(
     agencyId: uuid("agency_id"),
     subAccountId: uuid("sub_account_id"),
     actorUserId: uuid("actor_user_id"),
+    /** Set when the change was made while someone was logged in as the actor ("log in as"). */
+    impersonatorUserId: uuid("impersonator_user_id"),
     action: text("action").notNull(),
     entityType: text("entity_type").notNull(),
     entityId: uuid("entity_id"),

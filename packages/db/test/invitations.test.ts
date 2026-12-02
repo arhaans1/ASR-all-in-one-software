@@ -76,11 +76,14 @@ afterAll(async () => {
 });
 
 describe("platform admin", () => {
-  it("sees every agency and its client accounts", async () => {
+  it("sees every agency, but its client accounts only with a support grant (phase 5)", async () => {
     const seen = await as(u.admin, (tx) => tx.select({ id: agencies.id }).from(agencies));
     expect(seen.map((r) => r.id).sort()).toEqual([agencyId, otherAgencyId].sort());
-    const subs = await as(u.admin, (tx) => tx.select().from(subAccounts));
-    expect(subs).toHaveLength(1);
+    expect(await as(u.admin, (tx) => tx.select().from(subAccounts))).toHaveLength(0);
+    const { supportGrants } = await import("../src/schema");
+    const [g] = await t.admin.insert(supportGrants).values({ agencyId, platformUserId: u.admin, expiresAt: new Date(Date.now() + 3_600_000) }).returning();
+    expect(await as(u.admin, (tx) => tx.select().from(subAccounts))).toHaveLength(1);
+    await t.admin.delete(supportGrants).where(eq(supportGrants.id, g!.id));
   });
 
   it("can create an agency without joining it", async () => {

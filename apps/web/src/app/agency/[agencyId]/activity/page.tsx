@@ -1,32 +1,80 @@
-import { listAuditLog } from "@asr/core";
+import { listAuditLog, listAuditPeople, listSubAccounts } from "@asr/core";
 import { ActivityFeed, parseBefore } from "@/components/activity-feed";
-import { Card, CardBody, PageHeader } from "@/components/ui";
+import { Button, Card, CardBody, PageHeader, Select } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
 
 export const metadata = { title: "Activity" };
 const PAGE = 50;
+const uuid = (v?: string) => (v && /^[0-9a-f-]{36}$/i.test(v) ? v : undefined);
+type Filters = { before?: string; actor?: string; impersonator?: string; sub?: string; action?: string; via?: string };
 
-export default async function AgencyActivityPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ agencyId: string }>;
-  searchParams: Promise<{ before?: string }>;
-}) {
+export default async function AgencyActivityPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<Filters> }) {
   const { agencyId } = await params;
   await requireAgency(agencyId);
-  const before = parseBefore((await searchParams).before);
-  const entries = await asUser((tx) => listAuditLog(tx, { agencyId }, { limit: PAGE, before }));
+  const f = await searchParams;
+  const before = parseBefore(f.before);
+  const action = f.action === "insert" || f.action === "update" || f.action === "delete" ? f.action : undefined;
+  const { entries, people, subs } = await asUser(async (tx) => ({
+    entries: await listAuditLog(tx, { agencyId, subAccountId: uuid(f.sub) }, {
+      limit: PAGE,
+      before,
+      actorUserId: uuid(f.actor),
+      impersonatorUserId: uuid(f.impersonator),
+      impersonatedOnly: f.via === "1",
+      action,
+    }),
+    people: await listAuditPeople(tx, agencyId),
+    subs: await listSubAccounts(tx, agencyId),
+  }));
   const last = entries.at(-1);
+  const keep = new URLSearchParams(Object.entries({ actor: f.actor, impersonator: f.impersonator, sub: f.sub, action, via: f.via }).filter((e): e is [string, string] => !!e[1]));
   return (
     <>
-      <PageHeader title="Activity" description="Who changed what across the agency and every client account." />
+      <PageHeader title="Activity" description="Who changed what across the agency and every client account, including changes made while logged in as someone." />
+      <form className="mb-4 flex flex-wrap items-end gap-2" method="get">
+        <Select name="actor" defaultValue={f.actor ?? ""} aria-label="Person" className="w-44">
+          <option value="">Anyone</option>
+          {people.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </Select>
+        <Select name="impersonator" defaultValue={f.impersonator ?? ""} aria-label="Logged in as by" className="w-52">
+          <option value="">Any real person</option>
+          {people.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name} (while logged in as someone)
+            </option>
+          ))}
+        </Select>
+        <Select name="sub" defaultValue={f.sub ?? ""} aria-label="Client account" className="w-44">
+          <option value="">All accounts</option>
+          {subs.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </Select>
+        <Select name="action" defaultValue={action ?? ""} aria-label="Action" className="w-32">
+          <option value="">Any change</option>
+          <option value="insert">Added</option>
+          <option value="update">Updated</option>
+          <option value="delete">Deleted</option>
+        </Select>
+        <label className="flex items-center gap-1.5 text-sm text-ink">
+          <input type="checkbox" name="via" value="1" defaultChecked={f.via === "1"} className="accent-brand" /> Only &quot;log in as&quot;
+        </label>
+        <Button type="submit" size="sm" variant="secondary">
+          Filter
+        </Button>
+      </form>
       <Card>
         <CardBody>
           <ActivityFeed
             entries={entries}
             showClient
-            olderHref={entries.length === PAGE && last ? `/agency/${agencyId}/activity?before=${encodeURIComponent(last.at.toISOString())}` : null}
+            olderHref={entries.length === PAGE && last ? `/agency/${agencyId}/activity?${new URLSearchParams({ ...Object.fromEntries(keep), before: last.at.toISOString() })}` : null}
           />
         </CardBody>
       </Card>

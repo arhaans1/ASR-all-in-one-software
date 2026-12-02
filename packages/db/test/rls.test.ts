@@ -1270,3 +1270,36 @@ describe("onboarding tables (hierarchy phase 4)", () => {
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.onboard_client(${ids.agencyA}::uuid, 'X Co', null, 'client', null, null, null, null, null)`)))).toBe("42501");
   });
 });
+
+describe("support grants and log-in-as sessions (hierarchy phase 5)", () => {
+  it("are read-only, stay inside their agency, and the trusted helpers check the session", async () => {
+    const { supportGrants, impersonationSessions, platformAdmins } = await import("../src/schema");
+    const staffUser = await t.createUser("platform-staff@example.com");
+    await t.admin.insert(platformAdmins).values({ userId: staffUser, role: "support" });
+    await t.admin.insert(supportGrants).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, platformUserId: staffUser, expiresAt: new Date(Date.now() + 3_600_000) });
+    const [s] = await t.admin.insert(impersonationSessions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, impersonatorUserId: ids.ownerA, targetUserId: ids.clientUser, expiresAt: new Date(Date.now() + 3_600_000) }).returning();
+    // The agency and the grantee see the grant; another agency and visitors don't.
+    expect(await as(ids.ownerA, (tx) => tx.select().from(supportGrants))).toHaveLength(1);
+    expect(await as(staffUser, (tx) => tx.select().from(supportGrants))).toHaveLength(1);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(supportGrants))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(supportGrants))).toEqual([]);
+    // The grantee reads only the granted client account.
+    const seen = await as(staffUser, (tx) => tx.select().from(contacts));
+    expect(seen.map((c) => c.firstName)).toContain("Asha");
+    expect(new Set(seen.map((c) => c.subAccountId))).toEqual(new Set([ids.subA1]));
+    // Sessions: the impersonator and the agency's managers; not the person viewed, not another agency.
+    expect(await as(ids.ownerA, (tx) => tx.select().from(impersonationSessions))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(impersonationSessions))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(impersonationSessions))).toEqual([]);
+    // No direct writes; agency_id and sub_account_id can't disagree.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(supportGrants).values({ agencyId: ids.agencyA, platformUserId: staffUser, expiresAt: new Date(Date.now() + 1e6) })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(impersonationSessions).set({ endedAt: new Date() })))).toBe("42501");
+    expect(await pgError(t.admin.insert(supportGrants).values({ agencyId: ids.agencyB, subAccountId: ids.subA1, platformUserId: staffUser, expiresAt: new Date(Date.now() + 1e6) }))).toBe("23503");
+    // Viewing as someone needs the live session: right session works, a forged one is refused.
+    expect(await as(ids.clientUser, (tx) => tx.execute(sql`select 1`))).toBeTruthy();
+    expect(await pgError(withUser(t.admin, { sub: ids.clientUser, imp: "00000000-0000-4000-8000-000000000000" }, (tx) => tx.execute(sql`select 1`)))).toBe("42501");
+    expect(await withUser(t.admin, { sub: ids.clientUser, imp: s!.id }, (tx) => tx.execute(sql`select 1`))).toBeTruthy();
+    expect(await pgError(withUser(t.admin, { sub: ids.clientAdmin, imp: s!.id }, (tx) => tx.execute(sql`select 1`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.start_impersonation(${ids.subA1}::uuid, ${ids.clientUser}::uuid, null)`)))).toBe("42501");
+  });
+});

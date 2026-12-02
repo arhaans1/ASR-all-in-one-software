@@ -9,7 +9,7 @@ import {
   subAccounts,
   type UserTx,
 } from "@asr/db";
-import { and, desc, eq, lt, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 const ENTITY_LABEL: Record<string, string> = {
@@ -26,6 +26,13 @@ const ENTITY_LABEL: Record<string, string> = {
   custom_field_definitions: "custom field",
   custom_values: "custom value",
   platform_admins: "super admin",
+  support_grants: "support access",
+  impersonation_sessions: "log in as session",
+  memberships: "permissions",
+  membership_overrides: "permission exception",
+  roles: "role",
+  snapshots: "snapshot",
+  client_onboardings: "client onboarding",
 };
 
 const VERB: Record<string, string> = { insert: "added", update: "updated", delete: "deleted" };
@@ -48,6 +55,8 @@ export type AuditEntry = {
   id: string;
   at: Date;
   actorName: string | null;
+  /** The real person, when the change was made while logged in as the actor. */
+  impersonatorName: string | null;
   action: string;
   entityType: string;
   entityId: string | null;
@@ -60,6 +69,9 @@ export type AuditEntry = {
 };
 
 const target = alias(profiles, "target_profile");
+const impersonator = alias(profiles, "impersonator_profile");
+
+export type AuditFilters = { actorUserId?: string; impersonatorUserId?: string; impersonatedOnly?: boolean; action?: "insert" | "update" | "delete"; entityType?: string };
 
 /**
  * Recent activity, newest first. Row-level security limits it to what the viewer may see:
@@ -68,12 +80,17 @@ const target = alias(profiles, "target_profile");
 export async function listAuditLog(
   tx: UserTx,
   scope: { agencyId: string; subAccountId?: string; entityId?: string },
-  opts: { limit?: number; before?: Date } = {},
+  opts: { limit?: number; before?: Date } & AuditFilters = {},
 ): Promise<AuditEntry[]> {
   const where: SQL[] = [eq(auditLog.agencyId, scope.agencyId)];
   if (scope.subAccountId) where.push(eq(auditLog.subAccountId, scope.subAccountId));
   if (scope.entityId) where.push(eq(auditLog.entityId, scope.entityId));
   if (opts.before) where.push(lt(auditLog.createdAt, opts.before));
+  if (opts.actorUserId) where.push(eq(auditLog.actorUserId, opts.actorUserId));
+  if (opts.impersonatorUserId) where.push(eq(auditLog.impersonatorUserId, opts.impersonatorUserId));
+  if (opts.impersonatedOnly) where.push(isNotNull(auditLog.impersonatorUserId));
+  if (opts.action) where.push(eq(auditLog.action, opts.action));
+  if (opts.entityType) where.push(eq(auditLog.entityType, opts.entityType));
 
   const rows = await tx
     .select({
@@ -85,6 +102,7 @@ export async function listAuditLog(
       subAccountId: auditLog.subAccountId,
       metadata: auditLog.metadata,
       actorName: sql<string | null>`coalesce(${profiles.fullName}, ${profiles.email})`,
+      impersonatorName: sql<string | null>`coalesce(${impersonator.fullName}, ${impersonator.email})`,
       subAccountName: subAccounts.name,
       contactName: sql<string | null>`nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), '')`,
       contactEmail: contacts.email,
@@ -96,6 +114,7 @@ export async function listAuditLog(
     })
     .from(auditLog)
     .leftJoin(profiles, eq(profiles.id, auditLog.actorUserId))
+    .leftJoin(impersonator, eq(impersonator.id, auditLog.impersonatorUserId))
     .leftJoin(subAccounts, eq(subAccounts.id, auditLog.subAccountId))
     .leftJoin(contacts, and(eq(auditLog.entityType, "contacts"), eq(contacts.id, auditLog.entityId)))
     .leftJoin(opportunities, and(eq(auditLog.entityType, "opportunities"), eq(opportunities.id, auditLog.entityId)))
@@ -116,6 +135,7 @@ export async function listAuditLog(
       id: r.id,
       at: r.at,
       actorName: r.actorName,
+      impersonatorName: r.impersonatorName,
       action: r.action,
       entityType: r.entityType,
       entityId: r.entityId,
@@ -126,4 +146,12 @@ export async function listAuditLog(
       summary: `${VERB[r.action] ?? r.action} ${entity}`,
     };
   });
+}
+
+/** People who appear in an agency's activity (as actor or as the real person behind "log in as"), for filters. */
+export async function listAuditPeople(tx: UserTx, agencyId: string) {
+  return tx.execute<{ id: string; name: string }>(sql`
+    select distinct p.id, coalesce(p.full_name, p.email) as name
+    from ${auditLog} a join ${profiles} p on p.id in (a.actor_user_id, a.impersonator_user_id)
+    where a.agency_id = ${agencyId}::uuid order by 2 limit 200`);
 }

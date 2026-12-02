@@ -1,4 +1,4 @@
-import { agencyMembers, contacts, platformAdmins, subAccountFeatures, subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { agencyMembers, contacts, platformAdmins, subAccountFeatures, subAccountMembers, supportGrants, withUser, type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -150,7 +150,8 @@ describe("agency entitlements (platform owner)", () => {
     expect(await can(u.owner, subs.on, "conversations.whatsapp_qr")).toBe(true);
   });
 
-  it("platform admins don't see hidden or locked modules either", async () => {
+  it("platform admins (with a support grant) don't see hidden or locked modules either", async () => {
+    await t.admin.insert(supportGrants).values({ agencyId, platformUserId: u.platform, expiresAt: new Date(Date.now() + 3_600_000) });
     await as(u.owner, (tx) => setSubAccountFeature(tx, subs.on, "contacts", "locked"));
     expect(await contactNames(u.platform, subs.on)).toEqual([]);
     const access = await as(u.platform, (tx) => getSubAccountAccess(tx, u.platform, subs.on));

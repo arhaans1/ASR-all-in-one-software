@@ -147,7 +147,7 @@ export async function getSubAccountAccess(
 
   let level: SubAccountRoleLevel;
   if (agencyWide) level = agencyWide.roleKey === "agency_owner" ? "agency_owner" : manage ? "agency_staff" : "user";
-  else if (await isPlatformAdmin(tx)) level = "platform_admin";
+  else if ((await tx.execute<{ ok: boolean }>(sql`select app.platform_sub_access(${subAccountId}::uuid) as ok`))[0]?.ok) level = "platform_admin";
   else if (here) level = manage ? "admin" : "user";
   else return null;
 
@@ -201,18 +201,8 @@ export async function listSubAccounts(tx: UserTx, agencyId: string) {
 
 /** Platform admin: every agency with its size. RLS returns nothing for anyone else. */
 export async function listAllAgencies(tx: UserTx) {
-  return tx
-    .select({
-      id: agencies.id,
-      name: agencies.name,
-      slug: agencies.slug,
-      plan: agencies.plan,
-      createdAt: agencies.createdAt,
-      subAccounts: sql<number>`(select count(*)::int from ${subAccounts} s where s.agency_id = agencies.id)`,
-      members: sql<number>`(select count(*)::int from ${agencyMembers} m where m.agency_id = agencies.id)`,
-    })
-    .from(agencies)
-    .orderBy(asc(agencies.name));
+  const rows = await tx.execute<{ id: string; name: string; slug: string; plan: string; created_at: string; sub_accounts: number; members: number }>(sql`select * from app.platform_agencies()`);
+  return rows.map((r) => ({ id: r.id, name: r.name, slug: r.slug, plan: r.plan, createdAt: new Date(r.created_at), subAccounts: r.sub_accounts, members: r.members }));
 }
 
 /** Platform admin: create an agency without joining it (its owner is then invited). */

@@ -1,4 +1,4 @@
-import { platformAdmins, withUser, type UserTx } from "@asr/db";
+import { platformAdmins, supportGrants, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -149,9 +149,12 @@ describe("super admin", () => {
       ["ASR", 1, 2],
       ["Partner Agency", 0, 1],
     ]);
-    expect(await as(u.owner, (tx) => listAllAgencies(tx))).toHaveLength(1); // only their own
+    await expect(as(u.owner, (tx) => listAllAgencies(tx))).rejects.toThrow(); // the platform list is for platform staff
 
     expect(await as(u.admin, (tx) => getAgencyAccess(tx, u.admin, agencyId))).toMatchObject({ role: "platform_admin" });
+    // Tenant data needs a support grant from the agency (phase 5).
+    expect(await as(u.admin, (tx) => getSubAccountAccess(tx, u.admin, subAccountId))).toBeNull();
+    await t.admin.insert(supportGrants).values({ agencyId, platformUserId: u.admin, expiresAt: new Date(Date.now() + 3_600_000) });
     expect(await as(u.admin, (tx) => getSubAccountAccess(tx, u.admin, subAccountId))).toMatchObject({ level: "platform_admin" });
     expect(await as(u.stranger, (tx) => getAgencyAccess(tx, u.stranger, agencyId))).toBeNull();
   });
