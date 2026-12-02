@@ -1,4 +1,4 @@
-import { runAppointmentReminders, runBroadcasts, runDateTriggers, runDueWorkflows, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
+import { runAppointmentReminders, runBroadcasts, runDateTriggers, runDueWorkflows, runExternalMoves, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -40,6 +40,9 @@ async function tick(request: Request) {
   total.emails = b.sent;
   const reminders = await runWebinarReminders(run);
   total.emails += reminders.sent;
+  // Bookings the host moved in their own Google / Outlook calendar move here too (before reminders,
+  // so the visitor's fresh confirmation carries the new time).
+  const moves = await runExternalMoves(run, { limit: 15, deadline: started + 45_000 }).catch((error) => (console.error("calendar move checks failed", error), null));
   // Booking confirmations and reminders (email / WhatsApp).
   const booking = await runAppointmentReminders(run);
   total.emails += booking.sent;
@@ -47,7 +50,7 @@ async function tick(request: Request) {
   const domains = await runSendingDomainChecks(run).catch((error) => (console.error("domain checks failed", error), 0));
   // Incoming email from clients' mailboxes (IMAP), while there's time left in this run.
   const inbox = await runInboxSync(run, { deadline: started + 48_000 }).catch((error) => (console.error("inbox sync failed", error), null));
-  return Response.json({ ...total, domains, inbox });
+  return Response.json({ ...total, domains, inbox, moves });
 }
 
 export const GET = tick;

@@ -52,6 +52,7 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Round-robin team calendars: client or agency team members with priority and their own hours; "optimize for availability" or "equal distribution"; a member is busy whenever they have a booking on any calendar; the visitor's reschedule keeps the same person when free
 - [x] Your calendar: each person connects their own Google or Outlook calendar once (Account → Your calendar); it blocks their busy times on every calendar they host (round-robin members too) and gets their bookings; a one-person calendar has a chosen host
 - [x] Google Meet links: calendars set to "Google Meet" get a Meet link per booking in the host's Google Calendar event, the confirmation page, the manage page and messages ({{meeting_link}}); setup and Google verification checklist in docs/GOOGLE_OAUTH.md
+- [x] Two-way moves: when the host moves a booked event in their Google or Outlook calendar, the booking moves too (checked every 10 minutes for upcoming bookings; a contact note records it, reminders restart so the visitor gets the new time, a Zoom meeting follows). A move onto another booking is refused with a note; deleting the event there leaves the booking as is
 - [x] Zoom links: people connect Zoom (Account → Your calendar) through Composio's managed Zoom app (free tier; consent screen names Composio); calendars set to Zoom get a meeting in the host's own Zoom per booking (moved and deleted with it); join link in messages, pages and the calendar event; only the host can start it (start link fetched fresh)
 - [ ] Calendars later: moving events in Google/Outlook moves the appointment, paid bookings
 - [x] Client payments: clients connect their own Razorpay or Stripe (keys checked, stored encrypted, money goes straight to them); products with one-time prices; hosted checkout link; orders confirmed only by the provider (status check on return + signed webhooks, idempotent); buyers become tagged contacts with a note; orders and revenue per product
@@ -99,10 +100,10 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 - ~~Import the old app's data~~: not needed (Arhaan: the app starts fresh with new accounts)
 
 ### Next, in priority order (💰 money · 🧑 Arhaan's input · 🌐 needs crm.asrmediapro.com)
-0. **Hierarchy, roles and permissions** (docs/HIERARCHY.md), one PR per phase: ~~1 catalog, system roles, memberships, `app.can`; 2 permission settings, agency custom roles, data scope~~ (done); 3 plan and feature gating; 4 onboarding (manual, snapshot, checkout); 5 log in as, support grants, audit; 6 Project Studio review rails. Then Project Studio / AI generators
+0. ~~**Hierarchy, roles and permissions** (docs/HIERARCHY.md), one PR per phase: 1 catalog, system roles, memberships, `app.can`; 2 permission settings, agency custom roles, data scope; 3 plan and feature gating; 4 onboarding (manual, snapshot, checkout); 5 log in as, support grants, audit; 6 Project Studio review rails~~ (done)
 1. ~~MCP tools for projects~~ (done)
 2. ~~Importer~~: dropped (the app starts fresh)
-3. Calendars: ~~reminders, reschedule/cancel links, round-robin, own Google connection with Meet links, Zoom links~~ (done); two-way moves
+3. ~~Calendars: reminders, reschedule/cancel links, round-robin, own Google connection with Meet links, Zoom links, two-way moves~~ (done)
 4. ~~Automations: if/else branches, outbound webhook action, trigger links, date-based triggers~~ (done)
 5. ~~Conversations: assignment, inbound email (client's mailbox over IMAP), attachments~~ (done; WhatsApp QR files later). SMS: on hold (email + WhatsApp only for now)
 6. ~~Rich HTML email builder for broadcasts and automations~~ (done: block designer; templates library and image uploads later)

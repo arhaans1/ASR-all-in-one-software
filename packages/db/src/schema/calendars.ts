@@ -96,6 +96,8 @@ export const appointments = pgTable(
     meetingHostUserId: uuid("meeting_host_user_id").references(() => profiles.id, { onDelete: "set null" }),
     /** Whose own calendar holds the external event (null: the booking calendar's connection). */
     externalOwnerUserId: uuid("external_owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    /** Last time the runner checked the external event for a move made over there (two-way sync). */
+    externalCheckedAt: timestamp("external_checked_at", { withTimezone: true }),
     /** Messages already sent for this booking ("confirmation", "r:1440", …); cleared when it moves. */
     remindersSent: text("reminders_sent").array().notNull().default(sql`'{}'::text[]`),
     /** The site the visitor booked on, for their manage link. */
