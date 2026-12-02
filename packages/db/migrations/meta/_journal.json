@@ -568,6 +568,20 @@
       "when": 1796187821633,
       "tag": "0080_trigger_links_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796203074421,
+      "tag": "0081_ses_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796203075621,
+      "tag": "0082_ses_email_fns",
+      "breakpoints": true
     }
   ]
 }

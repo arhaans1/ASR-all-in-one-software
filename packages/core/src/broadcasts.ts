@@ -1,41 +1,14 @@
 import { broadcastRecipients, broadcasts, contacts, messagingChannels, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { textArray } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
+import { builtinEmailReady, getEmailSettings } from "./email-service";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { appOrigin, fillTriggerLinks, hasTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 import { planOf } from "./plans";
-
-// ── Signed unsubscribe links ───────────────────────────────────────────────────────────
-
-function unsubscribeKey() {
-  const raw = process.env.APP_ENCRYPTION_KEY;
-  if (!raw) throw new Error("APP_ENCRYPTION_KEY is not set");
-  return createHmac("sha256", Buffer.from(raw, "base64")).update("unsubscribe").digest();
-}
-
-export function unsubscribeToken(contactId: string) {
-  return `${contactId}.${createHmac("sha256", unsubscribeKey()).update(contactId).digest("base64url").slice(0, 22)}`;
-}
-
-export function verifyUnsubscribeToken(token: string): string | null {
-  const [id, sig] = token.split(".");
-  if (!id || !sig || !/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const expected = unsubscribeToken(id).split(".")[1]!;
-  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? id : null;
-}
-
-/** Public unsubscribe (withService), after checking the signed link. Returns the business name. */
-export async function unsubscribe(tx: UserTx, token: string): Promise<string | null> {
-  const id = verifyUnsubscribeToken(token);
-  if (!id) return null;
-  const [row] = await tx.execute<{ name: string | null }>(sql`select app.unsubscribe_contact(${id}) as name`);
-  return row?.name ?? null;
-}
 
 // ── Managing broadcasts (RLS) ───────────────────────────────────────────────────────────
 
@@ -106,7 +79,7 @@ export async function audienceSize(tx: UserTx, subAccountId: string, audience: {
     .where(
       and(
         eq(contacts.subAccountId, subAccountId),
-        channel === "email" ? sql`${contacts.email} is not null and ${contacts.unsubscribedAt} is null` : sql`length(regexp_replace(coalesce(${contacts.phone}, ''), '\D', '', 'g')) >= 8`,
+        channel === "email" ? sql`${contacts.email} is not null and ${contacts.unsubscribedAt} is null and ${contacts.emailStatus} = 'ok'` : sql`length(regexp_replace(coalesce(${contacts.phone}, ''), '\D', '', 'g')) >= 8`,
         tags.length ? sql`exists (select 1 from unnest(${contacts.tags}) t where lower(t) = any(${textArray(tags)}))` : undefined,
         exclude.length ? sql`not exists (select 1 from unnest(${contacts.tags}) t where lower(t) = any(${textArray(exclude)}))` : undefined,
       ),
@@ -117,7 +90,9 @@ export async function audienceSize(tx: UserTx, subAccountId: string, audience: {
 export async function startBroadcast(tx: UserTx, subAccountId: string, id: string, origin: string, scheduledAt: Date | null) {
   const [b] = await tx.select({ channel: broadcasts.channel }).from(broadcasts).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id)));
   const kind = b?.channel === "whatsapp" ? "whatsapp" : "email";
-  const [channel] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, kind)));
+  const builtin = kind === "email" && (await getEmailSettings(tx, subAccountId)).provider === "builtin_ses";
+  if (builtin && !builtinEmailReady()) throw new UserFacingError("The built-in email service isn't switched on yet. Connect an email account under Conversations → Channels to send now.");
+  const [channel] = builtin ? [{ id: null }] : await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, kind)));
   if (!channel) throw new UserFacingError(kind === "email" ? "Connect an email account under Conversations → Channels first." : "Connect the WhatsApp API under Conversations → Channels first.");
   if (scheduledAt && scheduledAt.getTime() < Date.now() - 60_000) throw new UserFacingError("Pick a time in the future.");
   try {
@@ -213,16 +188,16 @@ export async function runBroadcasts(run: Runner, deps: { transport?: TransportFa
     }
     try {
       const ctx = ctxFor(r);
-      const link = r.origin ? `${r.origin}/u/${unsubscribeToken(r.contact_id)}` : null;
       const links = await linksFor(r, `${r.subject} ${r.body}`);
       const fill = (x: string) => renderTemplate(fillTriggerLinks(x, links, r.contact_id, r.origin ?? appOrigin()), ctx);
       const subject = fill(r.subject);
-      const body = `${fill(r.body).trimEnd()}${link ? `\n\n—\nDon't want these emails? Unsubscribe: ${link}` : ""}`;
+      const body = fill(r.body).trimEnd();
       const messageId = await run(async (tx) => {
         const [row] = await tx.execute<{ id: string }>(sql`select app.broadcast_queue_message(${r.id}, ${subject}, ${body}, ${planOf(r.plan).email}) as id`);
         return row!.id;
       });
-      const q: QueuedMessage = { messageId, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body, headers: link ? { "List-Unsubscribe": `<${link}>` } : undefined };
+      // The unsubscribe footer, postal address and one-click headers are added when it's sent.
+      const q: QueuedMessage = { messageId, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body, marketing: { contactId: r.contact_id, origin: r.origin ?? appOrigin() } };
       const status = await run((tx) => deliverMessage(tx, q, deps));
       await finish(r.id, status === "sent" ? "sent" : "failed", status === "sent" ? null : "Couldn't send (see the conversation)");
       result[status === "sent" ? "sent" : "failed"] += 1;

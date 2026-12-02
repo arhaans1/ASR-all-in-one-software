@@ -1,6 +1,6 @@
 "use server";
 
-import { cancelAgencySubscription, startAgencySubscription, type PaidPlan } from "@asr/core";
+import { cancelAgencySubscription, resumeEmailSending, startAgencySubscription, type PaidPlan } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
@@ -24,4 +24,14 @@ export async function cancelSubscriptionAction(agencyId: string, _: ActionState)
     revalidatePath(`/agency/${agencyId}/usage`);
     return { message: "Cancellation requested. Your plan stays until the end of the paid period." };
   });
+}
+
+/** Resumes built-in email for a client account after an automatic pause (bounces / complaints). */
+export async function resumeEmailAction(agencyId: string, subAccountId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => resumeEmailSending(tx, subAccountId));
+    revalidatePath(`/agency/${agencyId}/usage`);
+    return { message: "Sending resumed." };
+  }, "resumeEmailSending");
 }

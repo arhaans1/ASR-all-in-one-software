@@ -63,6 +63,7 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Automations: workflows with triggers (form submitted, appointment booked, payment received, contact created, tag added) and steps (wait, email, WhatsApp text or approved template, add/remove tag, create deal) with merge tags; enrollments in Postgres (who is on which step, history, stop per contact); runner at /api/jobs/tick called every minute by Supabase pg_cron + pg_net (free)
 - [x] Email broadcasts: plain-text campaigns to everyone or to tags (with exclusions), live audience count, send now or schedule, sent in batches every minute from the client's own email account, progress and failures, cancel; signed unsubscribe link + List-Unsubscribe header in every email; unsubscribed contacts are skipped by broadcasts and automation emails
 - [x] Sequences: automations end a contact's run early when they book, pay, reply or get a tag (exit goals), and "Stop if" steps check booked / paid / replied / tags mid-sequence
+- [x] Built-in email (Amazon SES): default for every client account, no setup; own sending domains with Easy DKIM (DNS records with copy buttons, Verify button + background checks, status badges, custom MAIL FROM); shared alias <account>@mail.asrmediapro.com with the client's reply-to; every send tagged with the account; SES → SNS events (signature-checked) update delivery/opens/clicks, hard bounces and complaints suppress the address; daily usage per account and an agency table; marketing mail carries postal address, unsubscribe link and one-click List-Unsubscribe headers; automatic pause above 2% bounces / 0.1% complaints with an email to the agency owner; own SMTP remains an option; billing hook ready (email_usage), billing itself later
 - [ ] Conversations later: inbound email, WhatsApp templates (with automations), SMS, assignment, attachments
 
 ### Phase 4 (done)
@@ -118,5 +119,6 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 
 ### Later (agreed to postpone)
 - [ ] Two-factor sign-in (Supabase MFA)
-- [ ] Email delivery via Amazon SES (invitations, sign-up emails) once the product is ready (💰 cents per thousand)
+- [ ] Platform emails (invitations, sign-in) stay on Resend; clients' email uses SES (above)
+- [ ] Built-in email later: agency-level sending domains shared by client accounts, SES tenants per account, billing from email_usage
 - [ ] Paid in-browser live video (LiveKit etc.): on hold (💰)

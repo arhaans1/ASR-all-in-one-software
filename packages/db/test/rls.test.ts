@@ -1156,3 +1156,55 @@ describe("team workspace (boards, team chat, quick notes)", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(teamNotes).values({ agencyId: ids.agencyA, subAccountId: ids.subA1 })))).toBe("42501");
   });
 });
+
+describe("built-in email (SES)", () => {
+  it("admins add and remove domains but only the server sets their status; settings and pauses are guarded; usage is read-only", async () => {
+    const { sendingDomains, emailSettings, emailUsage } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+
+    // Domains: users can't add; admins can't add one that's already "verified"; nobody updates status directly.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(sendingDomains).values({ ...base, domain: "client.example.com" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sendingDomains).values({ ...base, domain: "fake.example.com", status: "verified" })))).toBe("42501");
+    const [dom] = await as(ids.clientAdmin, (tx) => tx.insert(sendingDomains).values({ ...base, domain: "client.example.com" }).returning({ id: sendingDomains.id }));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(sendingDomains).set({ status: "verified" }).where(eq(sendingDomains.id, dom!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.set_sending_domain_status(${dom!.id}, 'verified', null, null)`)))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.execute(sql`select app.set_sending_domain_tokens(${dom!.id}, '{a,b,c}', 'bounce.client.example.com')`));
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.set_sending_domain_tokens(${dom!.id}, '{x}', 'x')`)))).toBe("42501");
+    await service((tx) => tx.execute(sql`select app.set_sending_domain_status(${dom!.id}, 'verified', 'SUCCESS', null)`));
+    expect((await as(ids.clientAdmin, (tx) => tx.select().from(sendingDomains)))[0]).toMatchObject({ status: "verified", dkimTokens: ["a", "b", "c"] });
+    expect(await as(ids.ownerB, (tx) => tx.select().from(sendingDomains))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(sendingDomains))).toEqual([]); // no Conversations module
+    // The same domain can't be claimed by another account.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(sendingDomains).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, domain: "client.example.com" })))).toBe("23505");
+
+    // Settings: created through the function; admins change the sender but not the alias or the pause.
+    const [s] = await as(ids.clientAdmin, (tx) => tx.execute<{ fallback_local: string; provider: string }>(sql`select * from app.email_settings_for(${ids.subA1})`));
+    expect(s).toMatchObject({ provider: "builtin_ses", fallback_local: expect.stringMatching(/^client-one-[0-9a-f]{6}$/) });
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select app.email_settings_for(${ids.subA1})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(emailSettings).values({ ...base, fallbackLocal: "mine" })))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.update(emailSettings).set({ fromLocal: "hello", domainId: dom!.id, physicalAddress: "1 MG Road" }).where(eq(emailSettings.subAccountId, ids.subA1)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(emailSettings).set({ fallbackLocal: "ceo" }).where(eq(emailSettings.subAccountId, ids.subA1))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(emailSettings).set({ pausedAt: null }).where(eq(emailSettings.subAccountId, ids.subA1))))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.update(emailSettings).set({ fromName: "x" }).where(eq(emailSettings.subAccountId, ids.subA1)).returning({ id: emailSettings.subAccountId }))).toEqual([]);
+    // Only agency staff resume a pause.
+    await t.admin.update(emailSettings).set({ pausedAt: new Date(), pauseReason: "test" }).where(eq(emailSettings.subAccountId, ids.subA1));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.resume_email_sending(${ids.subA1})`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.resume_email_sending(${ids.subA1})`)))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.resume_email_sending(${ids.subA1})`));
+    expect((await t.admin.select().from(emailSettings).where(eq(emailSettings.subAccountId, ids.subA1)))[0]).toMatchObject({ pausedAt: null, resumedAt: expect.any(Date) });
+    // Removing the domain clears it from the settings (and only it).
+    await as(ids.clientAdmin, (tx) => tx.delete(sendingDomains).where(eq(sendingDomains.id, dom!.id)));
+    expect((await t.admin.select().from(emailSettings).where(eq(emailSettings.subAccountId, ids.subA1)))[0]).toMatchObject({ domainId: null, subAccountId: ids.subA1 });
+
+    // Usage: written by the server, read by the agency and the account's admins.
+    await service((tx) => tx.execute(sql`select app.email_count_sent(${ids.subA1})`));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(emailUsage).values({ ...base, day: "2026-01-01", sent: 5 })))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.select({ sent: emailUsage.sent }).from(emailUsage))).toEqual([{ sent: 1 }]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ sent: emailUsage.sent }).from(emailUsage))).toEqual([{ sent: 1 }]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(emailUsage))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(emailUsage))).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.email_count_sent(${ids.subA1})`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.ses_event('x', 'Delivery', '{}', null, false)`)))).toBe("42501");
+  });
+});

@@ -31,12 +31,16 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
       <Link href={`/s/${subAccountId}/conversations`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
         <ArrowLeft className="size-4" /> Conversations
       </Link>
-      <PageHeader title="Channels" description="Messages go out from your own accounts, so sending costs (if any) are billed to you by your provider, not by us." />
+      <PageHeader
+        title="Channels"
+        description="Email works out of the box with the built-in email service. WhatsApp goes out from your own accounts."
+        actions={<ButtonLink href={`/s/${subAccountId}/conversations/email`} variant="secondary">Email services</ButtonLink>}
+      />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader
-            title="Email"
-            description={email ? `Sending as ${email.displayName ? `${email.displayName} <${email.address}>` : email.address}` : "Send from your own mailbox or sending service over SMTP (Gmail, Zoho, Outlook, Amazon SES, Brevo…)."}
+            title="Your own email (SMTP)"
+            description={email ? `Sending as ${email.displayName ? `${email.displayName} <${email.address}>` : email.address}` : "Optional: send from your own mailbox or sending service over SMTP (Gmail, Zoho, Outlook, Brevo…) instead of the built-in email service."}
             actions={email ? <Badge tone={email.lastError ? "warning" : "success"}>{email.lastError ? "Needs attention" : "Connected"}</Badge> : null}
           />
           <CardBody className="space-y-3 text-sm">

@@ -76,7 +76,8 @@ describe("broadcasts", () => {
     expect(m).toMatchObject({ to: "anu@example.com", subject: "Diwali smiles, Anu!" });
     expect(m.text).toContain("20% off whitening at Smile Dental.");
     const link = m.text.match(/https:\/\/app\.test\/u\/(\S+)/)![1]!;
-    expect(m.headers?.["List-Unsubscribe"]).toBe(`<https://app.test/u/${link}>`);
+    expect(m.headers?.["List-Unsubscribe"]).toBe(`<https://app.test/api/unsubscribe/${link}>`); // one-click (POST)
+    expect(m.headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
     expect(await as(owner, (tx) => getBroadcast(tx, subAccountId, id))).toMatchObject({ status: "sent", recipients: 1, sentCount: 1 });
 
     expect(await run((tx) => unsubscribe(tx, link))).toBe("Smile Dental");

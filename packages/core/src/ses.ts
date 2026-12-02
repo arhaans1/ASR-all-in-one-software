@@ -1,0 +1,177 @@
+/**
+ * Amazon SES (v2 API) for the built-in email service: domain identities with Easy DKIM, custom
+ * MAIL FROM, and sending. Credentials come from AWS_SES_ACCESS_KEY_ID / AWS_SES_SECRET_ACCESS_KEY /
+ * AWS_SES_REGION (never stored in the database). Requests are signed with SigV4 (aws4fetch).
+ */
+import { AwsClient } from "aws4fetch";
+
+export type SesConfig = { accessKeyId: string; secretAccessKey: string; region: string; configurationSet: string | null };
+
+export function sesConfig(): SesConfig | null {
+  const accessKeyId = process.env.AWS_SES_ACCESS_KEY_ID?.trim();
+  const secretAccessKey = process.env.AWS_SES_SECRET_ACCESS_KEY?.trim();
+  if (!accessKeyId || !secretAccessKey) return null;
+  return {
+    accessKeyId,
+    secretAccessKey,
+    region: process.env.AWS_SES_REGION?.trim() || "ap-south-1",
+    configurationSet: process.env.AWS_SES_CONFIGURATION_SET?.trim() || null,
+  };
+}
+
+/** The shared domain for sub-accounts without their own (an SES-verified domain or a subdomain of one). */
+export const sharedEmailDomain = () => (process.env.EMAIL_SHARED_DOMAIN ?? "mail.asrmediapro.com").trim().toLowerCase();
+
+export class SesError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | null,
+  ) {
+    super(message);
+    this.name = "SesError";
+  }
+}
+
+export type SesMessage = {
+  from: string;
+  to: string;
+  replyTo?: string | null;
+  subject: string;
+  text: string;
+  html?: string | null;
+  headers?: Record<string, string>;
+  /** SES message tags (letters, digits, _ and - only). */
+  tags?: Record<string, string>;
+  configurationSet?: string | null;
+};
+
+export type SesIdentity = { verified: boolean; dkimStatus: string; dkimTokens: string[]; mailFromDomain: string | null; mailFromStatus: string | null };
+
+export type SesApi = {
+  createDomain(domain: string): Promise<{ dkimTokens: string[] }>;
+  setMailFrom(domain: string, mailFromDomain: string): Promise<void>;
+  getDomain(domain: string): Promise<SesIdentity | null>;
+  deleteDomain(domain: string): Promise<void>;
+  send(m: SesMessage): Promise<{ messageId: string }>;
+};
+
+type IdentityResponse = {
+  VerifiedForSendingStatus?: boolean;
+  DkimAttributes?: { Status?: string; Tokens?: string[] };
+  MailFromAttributes?: { MailFromDomain?: string; MailFromDomainStatus?: string };
+};
+
+const TAG_VALUE = /[^A-Za-z0-9_\-.@]/g;
+
+export function sesApi(cfg: SesConfig, f: typeof fetch = fetch): SesApi {
+  const aws = new AwsClient({ accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey, region: cfg.region, service: "ses" });
+  const base = `https://email.${cfg.region}.amazonaws.com/v2/email`;
+
+  async function call<T>(method: string, path: string, body?: unknown): Promise<T | null> {
+    const req = await aws.sign(`${base}${path}`, {
+      method,
+      headers: body === undefined ? {} : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const res = await f(req, { signal: AbortSignal.timeout(15_000) });
+    const text = await res.text();
+    if (!res.ok) {
+      let message = text.slice(0, 300);
+      try {
+        const j = JSON.parse(text) as { message?: string; Message?: string };
+        message = j.message ?? j.Message ?? message;
+      } catch {
+        /* not JSON */
+      }
+      const code = res.headers.get("x-amzn-errortype")?.split(":")[0] ?? null;
+      throw new SesError(message || `SES error ${res.status}`, res.status, code);
+    }
+    return text ? (JSON.parse(text) as T) : null;
+  }
+
+  const enc = encodeURIComponent;
+  return {
+    async createDomain(domain) {
+      try {
+        const r = await call<IdentityResponse>("POST", "/identities", { EmailIdentity: domain });
+        return { dkimTokens: r?.DkimAttributes?.Tokens ?? [] };
+      } catch (error) {
+        // Already in our SES account (e.g. added again after removing it here): reuse it.
+        if (error instanceof SesError && error.code === "AlreadyExistsException") {
+          const r = await call<IdentityResponse>("GET", `/identities/${enc(domain)}`);
+          return { dkimTokens: r?.DkimAttributes?.Tokens ?? [] };
+        }
+        throw error;
+      }
+    },
+    async setMailFrom(domain, mailFromDomain) {
+      await call("PUT", `/identities/${enc(domain)}/mail-from`, { MailFromDomain: mailFromDomain, BehaviorOnMxFailure: "USE_DEFAULT_VALUE" });
+    },
+    async getDomain(domain) {
+      try {
+        const r = await call<IdentityResponse>("GET", `/identities/${enc(domain)}`);
+        return {
+          verified: !!r?.VerifiedForSendingStatus,
+          dkimStatus: r?.DkimAttributes?.Status ?? "NOT_STARTED",
+          dkimTokens: r?.DkimAttributes?.Tokens ?? [],
+          mailFromDomain: r?.MailFromAttributes?.MailFromDomain ?? null,
+          mailFromStatus: r?.MailFromAttributes?.MailFromDomainStatus ?? null,
+        };
+      } catch (error) {
+        if (error instanceof SesError && error.code === "NotFoundException") return null;
+        throw error;
+      }
+    },
+    async deleteDomain(domain) {
+      try {
+        await call("DELETE", `/identities/${enc(domain)}`);
+      } catch (error) {
+        if (!(error instanceof SesError && error.code === "NotFoundException")) throw error;
+      }
+    },
+    async send(m) {
+      const headers = Object.entries(m.headers ?? {}).map(([Name, Value]) => ({ Name, Value }));
+      const r = await call<{ MessageId: string }>("POST", "/outbound-emails", {
+        FromEmailAddress: m.from,
+        Destination: { ToAddresses: [m.to] },
+        ReplyToAddresses: m.replyTo ? [m.replyTo] : undefined,
+        Content: {
+          Simple: {
+            Subject: { Data: m.subject, Charset: "UTF-8" },
+            Body: { Text: { Data: m.text, Charset: "UTF-8" }, ...(m.html ? { Html: { Data: m.html, Charset: "UTF-8" } } : {}) },
+            ...(headers.length ? { Headers: headers } : {}),
+          },
+        },
+        EmailTags: Object.entries(m.tags ?? {}).map(([Name, Value]) => ({ Name, Value: Value.replace(TAG_VALUE, "_").slice(0, 256) || "_" })),
+        ConfigurationSetName: m.configurationSet ?? undefined,
+      });
+      if (!r?.MessageId) throw new SesError("SES didn't return a message id", 502, null);
+      return { messageId: r.MessageId };
+    },
+  };
+}
+
+// ── DNS records to show the client ──────────────────────────────────────────────────────
+
+export type SesDnsRecord = { purpose: string; type: "CNAME" | "MX" | "TXT"; name: string; value: string; required: boolean };
+
+export const mailFromFor = (domain: string) => `bounce.${domain}`;
+
+/** DKIM (required), MAIL FROM MX + SPF (alignment; recommended) and DMARC (recommended). */
+export function domainDnsRecords(domain: string, dkimTokens: string[], region: string, mailFromDomain: string | null = mailFromFor(domain)): SesDnsRecord[] {
+  const records: SesDnsRecord[] = dkimTokens.map((t) => ({ purpose: "DKIM", type: "CNAME", name: `${t}._domainkey.${domain}`, value: `${t}.dkim.amazonses.com`, required: true }));
+  if (mailFromDomain) {
+    records.push({ purpose: "MAIL FROM", type: "MX", name: mailFromDomain, value: `10 feedback-smtp.${region}.amazonses.com`, required: false });
+    records.push({ purpose: "SPF", type: "TXT", name: mailFromDomain, value: "v=spf1 include:amazonses.com ~all", required: false });
+  }
+  records.push({ purpose: "DMARC", type: "TXT", name: `_dmarc.${domain}`, value: "v=DMARC1; p=none;", required: false });
+  return records;
+}
+
+/** Plain-text body as simple HTML (needed for SES open and click tracking). Links become clickable. */
+export function textToHtml(text: string) {
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const linked = esc(text).replace(/\bhttps?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]]/g, (u) => `<a href="${u}">${u}</a>`);
+  return `<!doctype html><html><body style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;color:#111">${linked.replace(/\r?\n/g, "<br>")}</body></html>`;
+}
