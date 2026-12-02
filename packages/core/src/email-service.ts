@@ -1,0 +1,478 @@
+/**
+ * Email services per sub-account. "builtin_ses" (default): Amazon SES on our account, from the
+ * client's verified domain or a shared alias, tagged with the sub-account, with deliverability
+ * events (SES → SNS → /api/email/ses-events). "custom_smtp": the client's own mailbox (Channels).
+ * Platform/system emails (invitations, sign-in) keep using Resend (platform-email.ts).
+ */
+import { emailSettings, emailUsage, messagingChannels, sendingDomains, subAccounts, type UserTx } from "@asr/db";
+import { and, asc, eq, gte, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { z } from "zod";
+import { decryptSecret } from "./ai";
+import { isPermissionDenied, UserFacingError } from "./errors";
+import { smtpTransport, type SmtpSettings, type TransportFactory } from "./messaging-providers";
+import { sendPlatformEmail } from "./platform-email";
+import { domainDnsRecords, mailFromFor, sesApi, sesConfig, SesError, sharedEmailDomain, textToHtml, type SesDnsRecord, type SesApi } from "./ses";
+import { isSnsUrl, parseSnsMessage, verifySnsMessage } from "./sns";
+import { appOrigin } from "./trigger-links";
+import { unsubscribeUrls } from "./unsubscribe-links";
+
+type Scope = { agencyId: string; subAccountId: string; userId: string };
+type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+
+export type EmailProvider = "builtin_ses" | "custom_smtp";
+
+/** The SES client from env, or null when the AWS keys aren't set. */
+export const defaultSes = (): SesApi | null => {
+  const cfg = sesConfig();
+  return cfg ? sesApi(cfg) : null;
+};
+
+/** Built-in sending is on once SES keys and a configuration set (for bounce/complaint events) are set. */
+export const builtinEmailReady = () => !!sesConfig()?.configurationSet;
+
+// ── Settings (as the user, RLS) ─────────────────────────────────────────────────────────
+
+type SettingsRow = {
+  provider: EmailProvider;
+  domain_id: string | null;
+  from_local: string | null;
+  from_name: string | null;
+  reply_to: string | null;
+  physical_address: string | null;
+  fallback_local: string;
+  paused_at: Date | string | null;
+  pause_reason: string | null;
+};
+
+export async function getEmailSettings(tx: UserTx, subAccountId: string) {
+  let row: SettingsRow | undefined;
+  try {
+    [row] = await tx.execute<SettingsRow>(sql`select * from app.email_settings_for(${subAccountId}::uuid)`);
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to email settings here.");
+    throw error;
+  }
+  if (!row) throw new UserFacingError("Account not found.");
+  return {
+    provider: row.provider,
+    domainId: row.domain_id,
+    fromLocal: row.from_local,
+    fromName: row.from_name,
+    replyTo: row.reply_to,
+    physicalAddress: row.physical_address,
+    fallbackAddress: `${row.fallback_local}@${sharedEmailDomain()}`,
+    pausedAt: row.paused_at ? new Date(row.paused_at) : null,
+    pauseReason: row.pause_reason,
+  };
+}
+
+const optional = <T extends z.ZodType>(s: T) => z.union([z.literal(""), s]).default("");
+
+export const emailSettingsInput = z.object({
+  provider: z.enum(["builtin_ses", "custom_smtp"]),
+  domainId: optional(z.string().uuid()),
+  fromLocal: optional(z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9._+-]{0,63}$/, "Use letters, numbers, dots or dashes before the @ (like hello)")),
+  fromName: z.string().trim().max(100).default(""),
+  replyTo: optional(z.email("Enter a valid reply-to address").max(200)),
+  physicalAddress: z.string().trim().max(300).default(""),
+});
+
+export async function saveEmailSettings(tx: UserTx, subAccountId: string, input: z.input<typeof emailSettingsInput>) {
+  const d = emailSettingsInput.parse(input);
+  await getEmailSettings(tx, subAccountId); // creates the row if needed
+  if (d.provider === "custom_smtp") {
+    const [ch] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "email")));
+    if (!ch) throw new UserFacingError("Connect your own email account (SMTP) under Conversations → Channels first.");
+  }
+  if (d.domainId) {
+    const [dom] = await tx.select({ status: sendingDomains.status }).from(sendingDomains).where(and(eq(sendingDomains.subAccountId, subAccountId), eq(sendingDomains.id, d.domainId)));
+    if (!dom) throw new UserFacingError("Pick one of your sending domains.");
+    if (dom.status !== "verified") throw new UserFacingError("That domain isn't verified yet. Add the DNS records, then press Verify.");
+    if (!d.fromLocal) throw new UserFacingError("Enter the part before the @ for your from address (like hello).");
+  }
+  const rows = await tx
+    .update(emailSettings)
+    .set({
+      provider: d.provider,
+      domainId: d.domainId || null,
+      fromLocal: d.domainId ? d.fromLocal : null,
+      fromName: d.fromName || null,
+      replyTo: d.replyTo || null,
+      physicalAddress: d.physicalAddress || null,
+    })
+    .where(eq(emailSettings.subAccountId, subAccountId))
+    .returning({ id: emailSettings.subAccountId });
+  if (!rows.length) throw new UserFacingError("Only admins can change email settings.");
+}
+
+/** Switching SMTP on or off from the Channels page keeps the provider in step. */
+export async function setEmailProvider(tx: UserTx, subAccountId: string, provider: EmailProvider) {
+  await getEmailSettings(tx, subAccountId);
+  await tx.update(emailSettings).set({ provider }).where(eq(emailSettings.subAccountId, subAccountId));
+}
+
+/** Agency staff resume built-in sending after an automatic pause. */
+export async function resumeEmailSending(tx: UserTx, subAccountId: string) {
+  try {
+    await tx.execute(sql`select app.resume_email_sending(${subAccountId}::uuid)`);
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only your agency can resume sending.");
+    throw error;
+  }
+}
+
+// ── Sending domains ─────────────────────────────────────────────────────────────────────
+
+const DOMAIN = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+export function normalizeDomain(raw: string) {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z]+:\/\//, "")
+    .replace(/^[^@]*@/, "")
+    .replace(/[/?#].*$/, "")
+    .replace(/\.$/, "");
+}
+
+export async function listSendingDomains(tx: UserTx, subAccountId: string) {
+  const region = sesConfig()?.region ?? process.env.AWS_SES_REGION ?? "ap-south-1";
+  const rows = await tx.select().from(sendingDomains).where(eq(sendingDomains.subAccountId, subAccountId)).orderBy(asc(sendingDomains.createdAt));
+  return rows.map((d) => ({ ...d, records: domainDnsRecords(d.domain, d.dkimTokens, region, d.mailFromDomain) as SesDnsRecord[] }));
+}
+
+export async function addSendingDomain(tx: UserTx, scope: Scope, rawDomain: string, ses: SesApi | null = defaultSes()) {
+  const domain = normalizeDomain(rawDomain);
+  if (!DOMAIN.test(domain) || domain.length > 253) throw new UserFacingError("Enter a domain like yourclinic.in");
+  const platform = sharedEmailDomain().split(".").slice(-2).join(".");
+  if (domain === platform || domain.endsWith(`.${platform}`)) throw new UserFacingError("That domain belongs to the platform. Use your own domain.");
+  if (!ses) throw new UserFacingError("The built-in email service isn't set up yet.");
+  let id: string;
+  try {
+    const [row] = await tx
+      .insert(sendingDomains)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, domain, createdBy: scope.userId })
+      .returning({ id: sendingDomains.id });
+    id = row!.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can add sending domains.");
+    if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("That domain has already been added (here or in another account).");
+    throw error;
+  }
+  let tokens: string[];
+  try {
+    tokens = (await ses.createDomain(domain)).dkimTokens;
+  } catch (error) {
+    await tx.delete(sendingDomains).where(eq(sendingDomains.id, id));
+    throw new UserFacingError(`Amazon SES couldn't add the domain: ${(error as Error).message.slice(0, 200)}`);
+  }
+  const mailFrom = mailFromFor(domain);
+  try {
+    await ses.setMailFrom(domain, mailFrom);
+  } catch (error) {
+    console.warn("SES mail-from setup failed", (error as Error).message);
+  }
+  await tx.execute(sql`select app.set_sending_domain_tokens(${id}::uuid, ${pgTextArray(tokens)}::text[], ${mailFrom})`);
+  return { id, domain };
+}
+
+const pgTextArray = (a: string[]) => `{${a.map((x) => `"${x.replace(/["\\]/g, "")}"`).join(",")}}`;
+
+export async function removeSendingDomain(tx: UserTx, subAccountId: string, id: string, ses: SesApi | null = defaultSes()) {
+  const rows = await tx.delete(sendingDomains).where(and(eq(sendingDomains.subAccountId, subAccountId), eq(sendingDomains.id, id))).returning({ domain: sendingDomains.domain });
+  if (!rows.length) throw new UserFacingError("Only admins can remove sending domains.");
+  try {
+    await ses?.deleteDomain(rows[0]!.domain);
+  } catch (error) {
+    console.warn("SES identity delete failed", (error as Error).message);
+  }
+}
+
+/** Reads the domain's state from SES and stores it (server side). */
+export async function checkSendingDomain(tx: UserTx, id: string, domain: string, ses: SesApi) {
+  let status: "pending" | "verified" | "failed" = "pending";
+  let mailFrom: string | null = null;
+  let error: string | null = null;
+  try {
+    const identity = await ses.getDomain(domain);
+    if (!identity) {
+      status = "failed";
+      error = "This domain isn't in Amazon SES any more. Remove it and add it again.";
+    } else {
+      mailFrom = identity.mailFromStatus;
+      if (identity.verified && identity.dkimStatus === "SUCCESS") status = "verified";
+      else if (identity.dkimStatus === "FAILED") {
+        status = "failed";
+        error = "The DKIM records weren't found within 72 hours. Check them, then remove and add the domain again.";
+      } else if (identity.dkimStatus === "TEMPORARY_FAILURE") error = "Amazon SES couldn't read the DKIM records just now. It will keep trying.";
+    }
+  } catch (e) {
+    error = e instanceof SesError ? `Amazon SES: ${e.message.slice(0, 200)}` : "Couldn't reach Amazon SES. It will try again.";
+  }
+  await tx.execute(sql`select app.set_sending_domain_status(${id}::uuid, ${status}, ${mailFrom}, ${error})`);
+  return { status, mailFromStatus: mailFrom, error };
+}
+
+/** Background check of domains waiting for DNS (from the jobs tick). */
+export async function runSendingDomainChecks(run: Run, ses: SesApi | null = defaultSes()) {
+  if (!ses) return 0;
+  const due = await run((tx) => tx.execute<{ id: string; domain: string }>(sql`select * from app.sending_domains_to_check(20)`));
+  for (const d of due) await run((tx) => checkSendingDomain(tx, d.id, d.domain, ses));
+  return due.length;
+}
+
+// ── Sending (server side, withService) ──────────────────────────────────────────────────
+
+export type EmailToSend = {
+  /** The messages row this send belongs to (null for a test email). */
+  messageId: string | null;
+  subAccountId: string;
+  to: string;
+  subject: string;
+  body: string;
+  headers?: Record<string, string>;
+  /** Marketing (broadcasts, automation emails): unsubscribe link, postal address and one-click headers. */
+  marketing?: { contactId: string; origin?: string | null };
+  /** A test email the admin asked for: allowed before deliverability events are set up. */
+  test?: boolean;
+};
+
+export type EmailDeps = { ses?: SesApi | null; transport?: TransportFactory };
+
+type SenderRow = {
+  provider: EmailProvider;
+  from_local: string | null;
+  domain: string | null;
+  from_name: string | null;
+  reply_to: string | null;
+  physical_address: string | null;
+  fallback_local: string;
+  paused: boolean;
+  pause_reason: string | null;
+  suppressed: boolean;
+  business_name: string;
+  agency_id: string;
+};
+
+type ChannelRow = { address: string; display_name: string | null; settings: Record<string, unknown>; encrypted_secret: string };
+
+const quoteName = (name: string) => `"${name.replace(/["\\\r\n]/g, "").slice(0, 100)}"`;
+
+/** The footer and headers marketing email must carry (CAN-SPAM, Gmail/Yahoo bulk-sender rules). */
+export function marketingCompliance(body: string, opts: { origin: string | null; contactId: string; postalAddress: string | null; businessName: string }) {
+  if (!opts.origin) return { body, headers: {} as Record<string, string> };
+  const links = unsubscribeUrls(opts.origin, opts.contactId);
+  const footer = [`—`, opts.postalAddress ? `${opts.businessName}, ${opts.postalAddress.replace(/\s*\n\s*/g, ", ")}` : opts.businessName, `Don't want these emails? Unsubscribe: ${links.page}`].join("\n");
+  return {
+    body: `${body.trimEnd()}\n\n${footer}`,
+    headers: { "List-Unsubscribe": `<${links.oneClick}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+  };
+}
+
+export type EmailResult = { ok: true; providerId: string | null; via: EmailProvider; from: string } | { ok: false; error: string };
+
+/** Sends one email for a sub-account with its chosen service. Never throws for delivery problems. */
+export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps = {}): Promise<EmailResult> {
+  const [s] = await tx.execute<SenderRow>(sql`select * from app.email_sender(${m.subAccountId}::uuid, ${m.to})`);
+  if (!s) return { ok: false, error: "Account not found" };
+  if (s.suppressed) return { ok: false, error: "Not sent: this address bounced before or marked your emails as spam." };
+
+  const subject = m.subject || (m.test ? `Test email from ${s.business_name}` : "");
+  let body = m.body;
+  let headers = { ...(m.headers ?? {}) };
+  if (m.marketing) {
+    const c = marketingCompliance(body, { origin: m.marketing.origin ?? appOrigin(), contactId: m.marketing.contactId, postalAddress: s.physical_address, businessName: s.business_name });
+    body = c.body;
+    headers = { ...headers, ...c.headers };
+  }
+
+  if (s.provider === "custom_smtp") {
+    const [ch] = await tx.execute<ChannelRow>(sql`select * from app.get_messaging_channel(null, ${m.subAccountId}::uuid, 'email')`);
+    if (!ch) return { ok: false, error: "Connect your email account under Conversations → Channels, or switch to the built-in email service." };
+    const from = ch.display_name ? `${quoteName(ch.display_name)} <${ch.address}>` : ch.address;
+    try {
+      const info = await (deps.transport ?? smtpTransport)(ch.settings as unknown as SmtpSettings, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, subject, text: body, headers });
+      return { ok: true, providerId: info.messageId ?? null, via: "custom_smtp", from: ch.address };
+    } catch (error) {
+      return { ok: false, error: friendly(error, "the mail server") };
+    }
+  }
+
+  if (s.paused) return { ok: false, error: `Built-in email is paused (${s.pause_reason ?? "deliverability"}). Your agency can resume it.` };
+  const cfg = sesConfig();
+  const ses = deps.ses !== undefined ? deps.ses : cfg ? sesApi(cfg) : null;
+  // Automatic sending needs deliverability events (bounces, complaints) wired up: a configuration set.
+  if (!ses || (deps.ses === undefined && !cfg?.configurationSet && !m.test)) return { ok: false, error: "The built-in email service isn't switched on yet." };
+  const address = s.domain && s.from_local ? `${s.from_local}@${s.domain}` : `${s.fallback_local}@${sharedEmailDomain()}`;
+  try {
+    const r = await ses.send({
+      from: `${quoteName(s.from_name ?? s.business_name)} <${address}>`,
+      to: m.to,
+      replyTo: s.reply_to,
+      subject,
+      text: body,
+      html: textToHtml(body),
+      headers,
+      tags: { sub_account_id: m.subAccountId, agency_id: s.agency_id, kind: m.test ? "test" : m.marketing ? "marketing" : "transactional" },
+      configurationSet: cfg?.configurationSet ?? null,
+    });
+    await tx.execute(sql`select app.email_count_sent(${m.subAccountId}::uuid)`);
+    return { ok: true, providerId: r.messageId, via: "builtin_ses", from: address };
+  } catch (error) {
+    return { ok: false, error: error instanceof SesError ? `Amazon SES: ${error.message.slice(0, 250)}` : friendly(error, "Amazon SES") };
+  }
+}
+
+function friendly(error: unknown, what: string) {
+  console.error("email delivery failed", error);
+  const text = (error as Error).message ?? "";
+  return /fetch failed|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|getaddrinfo|aborted|timeout/i.test(text) ? `Couldn't reach ${what}. Try again in a minute.` : text.slice(0, 300) || "Sending failed";
+}
+
+/** A test email from the settings page (admins; sent with the service as configured). */
+export async function sendTestEmail(run: Run, subAccountId: string, to: string, deps: EmailDeps = {}) {
+  const address = z.email("Enter a valid email address").parse(to.trim());
+  const r = await run((tx) =>
+    deliverEmail(tx, { messageId: null, subAccountId, to: address, subject: "", body: "This is a test from your email settings.\n\nIf you can read this, sending works.", test: true }, deps),
+  );
+  if (!r.ok) throw new UserFacingError(r.error);
+  return r;
+}
+
+// ── Deliverability events (SES → SNS → webhook, withService) ────────────────────────────
+
+type SesEvent = {
+  eventType?: string;
+  notificationType?: string;
+  mail?: { messageId?: string; destination?: string[] };
+  bounce?: { bounceType?: string; bounceSubType?: string; bouncedRecipients?: { emailAddress?: string; diagnosticCode?: string }[] };
+  complaint?: { complainedRecipients?: { emailAddress?: string }[]; complaintFeedbackType?: string };
+  reject?: { reason?: string };
+  failure?: { errorMessage?: string };
+};
+
+type EventResult = { found: boolean; paused?: boolean; reason?: string; sub_account_name?: string; notify?: string[] };
+
+export function snsTopicArns() {
+  return (process.env.AWS_SES_SNS_TOPIC_ARN ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export type SnsOutcome = "invalid" | "confirmed" | "ignored" | "processed";
+
+export async function handleSesNotification(
+  tx: UserTx,
+  raw: string,
+  opts: { topicArns?: string[]; getCert?: (url: string) => Promise<string>; now?: () => Date; fetch?: typeof fetch; notify?: typeof sendPlatformEmail } = {},
+): Promise<SnsOutcome> {
+  const m = parseSnsMessage(raw);
+  const topics = opts.topicArns ?? snsTopicArns();
+  if (!m || !topics.includes(m.TopicArn)) return "invalid";
+  if (!(await verifySnsMessage(m, { getCert: opts.getCert, now: opts.now }))) return "invalid";
+
+  if (m.Type === "SubscriptionConfirmation") {
+    if (!isSnsUrl(m.SubscribeURL)) return "invalid";
+    const res = await (opts.fetch ?? fetch)(m.SubscribeURL!, { redirect: "error", signal: AbortSignal.timeout(10_000) });
+    return res.ok ? "confirmed" : "invalid";
+  }
+  if (m.Type !== "Notification") return "ignored";
+
+  let e: SesEvent;
+  try {
+    e = JSON.parse(m.Message) as SesEvent;
+  } catch {
+    return "ignored";
+  }
+  const type = e.eventType ?? e.notificationType;
+  const messageId = e.mail?.messageId;
+  if (!type || !messageId) return "ignored";
+  let recipients: string[] = e.mail?.destination ?? [];
+  let detail: string | null = null;
+  let hard = false;
+  switch (type) {
+    case "Bounce":
+      recipients = (e.bounce?.bouncedRecipients ?? []).map((r) => r.emailAddress ?? "").filter(Boolean);
+      hard = e.bounce?.bounceType === "Permanent";
+      detail = [e.bounce?.bounceSubType === "OnAccountSuppressionList" ? "on the suppression list" : e.bounce?.bounceSubType, e.bounce?.bouncedRecipients?.[0]?.diagnosticCode]
+        .filter(Boolean)
+        .join(" — ")
+        .slice(0, 300);
+      break;
+    case "Complaint":
+      recipients = (e.complaint?.complainedRecipients ?? []).map((r) => r.emailAddress ?? "").filter(Boolean);
+      detail = e.complaint?.complaintFeedbackType ?? null;
+      break;
+    case "Reject":
+      detail = e.reject?.reason ?? null;
+      break;
+    case "Rendering Failure":
+      detail = e.failure?.errorMessage ?? null;
+      break;
+    case "Delivery":
+    case "Open":
+    case "Click":
+      break;
+    default:
+      return "ignored";
+  }
+  const [row] = await tx.execute<{ r: EventResult }>(
+    sql`select app.ses_event(${messageId}, ${type}, ${pgTextArray(recipients)}::text[], ${detail}, ${hard}) as r`,
+  );
+  const r = row?.r;
+  if (r?.paused) await notifyPaused(r, opts.notify ?? sendPlatformEmail);
+  return "processed";
+}
+
+async function notifyPaused(r: EventResult, send: typeof sendPlatformEmail) {
+  for (const to of r.notify ?? []) {
+    try {
+      await send({
+        to,
+        subject: `Email sending paused for ${r.sub_account_name ?? "a client account"}`,
+        text: `Hi,\n\nWe paused built-in email for ${r.sub_account_name ?? "one of your client accounts"} to protect deliverability:\n\n${r.reason}\n\nCheck the list they're sending to (old or bought lists bounce and get spam complaints), then resume sending from Plan & usage → Built-in email in your agency.\n\nASR Media Pro`,
+      });
+    } catch (error) {
+      console.error("pause notice failed", error);
+    }
+  }
+}
+
+// ── Usage (as the user, RLS) ────────────────────────────────────────────────────────────
+
+export type EmailUsageRow = { subAccountId: string; name: string; sent: number; delivered: number; bounced: number; complained: number; opened: number; clicked: number; pausedAt: Date | null; pauseReason: string | null };
+
+/** This month's built-in email counts per client account (UTC month). */
+export async function emailUsageByAccount(tx: UserTx, filter: { agencyId: string } | { subAccountId: string }, monthStart: Date = startOfUtcMonth()): Promise<EmailUsageRow[]> {
+  const day = monthStart.toISOString().slice(0, 10);
+  const where = "agencyId" in filter ? eq(subAccounts.agencyId, filter.agencyId) : eq(subAccounts.id, filter.subAccountId);
+  const sum = (c: AnyPgColumn) => sql<number>`coalesce(sum(${c}), 0)::int`;
+  const rows = await tx
+    .select({
+      subAccountId: subAccounts.id,
+      name: subAccounts.name,
+      sent: sum(emailUsage.sent),
+      delivered: sum(emailUsage.delivered),
+      bounced: sum(emailUsage.bounced),
+      complained: sum(emailUsage.complained),
+      opened: sum(emailUsage.opened),
+      clicked: sum(emailUsage.clicked),
+      pausedAt: emailSettings.pausedAt,
+      pauseReason: emailSettings.pauseReason,
+    })
+    .from(subAccounts)
+    .leftJoin(emailUsage, and(eq(emailUsage.subAccountId, subAccounts.id), gte(emailUsage.day, day)))
+    .leftJoin(emailSettings, eq(emailSettings.subAccountId, subAccounts.id))
+    .where(where)
+    .groupBy(subAccounts.id, subAccounts.name, emailSettings.pausedAt, emailSettings.pauseReason)
+    .orderBy(asc(subAccounts.name));
+  return rows;
+}
+
+export function startOfUtcMonth(d = new Date()) {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+}
+
+export const rate = (part: number, whole: number) => (whole ? Math.round((part / whole) * 10_000) / 100 : 0);

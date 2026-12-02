@@ -1,11 +1,11 @@
-import { billingConfig, getAgencySubscription, getAgencyUsage, PAID_PLANS, PLAN_KEYS, PLANS, planOf, planPriceLabels } from "@asr/core";
+import { billingConfig, emailUsageByAccount, getAgencySubscription, getAgencyUsage, PAID_PLANS, PLAN_KEYS, PLANS, planOf, planPriceLabels, rate } from "@asr/core";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Check } from "lucide-react";
 import { UsageMeter } from "@/components/usage-meter";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireAgency } from "@/lib/session";
-import { cancelSubscriptionAction, subscribeAction } from "./actions";
+import { cancelSubscriptionAction, resumeEmailAction, subscribeAction } from "./actions";
 
 export const metadata = { title: "Plan & usage" };
 
@@ -15,8 +15,9 @@ export default async function UsagePage({ params }: { params: Promise<{ agencyId
   const { agencyId } = await params;
   const access = await requireAgency(agencyId);
   const canBill = access.role === "owner" || access.role === "platform_admin";
-  const { usage, subscription } = await asUser(async (tx) => ({
+  const { usage, subscription, email } = await asUser(async (tx) => ({
     usage: await getAgencyUsage(tx, agencyId),
+    email: await emailUsageByAccount(tx, { agencyId }),
     subscription: canBill ? await getAgencySubscription(tx, agencyId) : null,
   }));
   const billing = billingConfig() !== null;
@@ -135,6 +136,50 @@ export default async function UsagePage({ params }: { params: Promise<{ agencyId
             : "Only agency owners can change the plan."
           : "To change plans, contact ASR."}
       </p>
+
+      <Card className="mt-8">
+        <CardHeader title={`Built-in email · ${month}`} description="Per client account. Sending pauses automatically above a 2% bounce rate or a 0.1% spam complaint rate (last 30 days, from 200 emails), and you get an email." />
+        <CardBody className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs text-muted">
+              <tr>
+                <th className="py-2 pr-3 font-medium">Client account</th>
+                <th className="py-2 pr-3 text-right font-medium">Sent</th>
+                <th className="py-2 pr-3 text-right font-medium">Delivered</th>
+                <th className="py-2 pr-3 text-right font-medium">Opened</th>
+                <th className="py-2 pr-3 text-right font-medium">Bounce rate</th>
+                <th className="py-2 pr-3 text-right font-medium">Complaint rate</th>
+                <th className="py-2 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {email.map((r) => (
+                <tr key={r.subAccountId} className="border-t border-line">
+                  <td className="py-2 pr-3 text-ink">{r.name}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{r.sent.toLocaleString("en-IN")}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{r.delivered.toLocaleString("en-IN")}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{r.opened.toLocaleString("en-IN")}</td>
+                  <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.bounced, r.sent) > 2 && "text-danger")}>{rate(r.bounced, r.sent)}%</td>
+                  <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.complained, r.sent) > 0.1 && "text-danger")}>{rate(r.complained, r.sent)}%</td>
+                  <td className="py-2">
+                    {r.pausedAt ? (
+                      <div className="flex items-center gap-2">
+                        <Badge tone="danger">Paused</Badge>
+                        <ActionForm action={resumeEmailAction.bind(null, agencyId, r.subAccountId)}>
+                          <SubmitButton size="sm" variant="secondary">Resume</SubmitButton>
+                        </ActionForm>
+                      </div>
+                    ) : (
+                      <Badge tone="success">Active</Badge>
+                    )}
+                    {r.pauseReason ? <p className="mt-1 text-xs text-muted">{r.pauseReason}</p> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </CardBody>
+      </Card>
     </>
   );
 }

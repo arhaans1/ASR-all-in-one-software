@@ -27,6 +27,8 @@ designs where usage (AI, sending) is billed to the client.
   people's own calendars (`get_user_calendar_connection`, `save_user_calendar_tokens`, `calendar_host_connections`),
   Zoom via Composio (`get_user_meeting_connection`, `set_meeting_connection_error`, `calendar_zoom_hosts`, `set_appointment_meeting`),
   `get_messaging_channel`, `set_message_status`, `update_message_status`, `record_inbound_message`, `set_channel_error`,
+  built-in email via Amazon SES (`email_sender`, `email_count_sent`, `ses_event` after checking the SNS signature,
+  `sending_domains_to_check`, `set_sending_domain_status`),
   the WhatsApp (QR) worker (`wa_auth_read`, `wa_auth_write`, `wa_auth_clear`, `wa_qr_channels`, `wa_qr_set_state`),
   WhatsApp templates (`wa_template_submitted`, `wa_template_status`, `wa_template_sync`),
   the OAuth server for the MCP connector (`oauth_register_client`, `oauth_client_secret`, `oauth_take_code`, `oauth_issue_tokens`,

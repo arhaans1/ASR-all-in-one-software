@@ -1,0 +1,303 @@
+import { contacts, emailSettings, emailUsage, messages, withService, withUser, type UserTx } from "@asr/db";
+import { eq, sql } from "drizzle-orm";
+import { createSign, generateKeyPairSync, randomBytes } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  addSendingDomain,
+  checkSendingDomain,
+  connectEmailChannel,
+  createAgency,
+  createContact,
+  createSubAccount,
+  deliverMessage,
+  domainDnsRecords,
+  emailUsageByAccount,
+  getEmailSettings,
+  handleSesNotification,
+  listSendingDomains,
+  marketingCompliance,
+  normalizeDomain,
+  openConversation,
+  queueMessage,
+  removeSendingDomain,
+  resumeEmailSending,
+  saveEmailSettings,
+  sendTestEmail,
+  sesApi,
+  snsStringToSign,
+  textToHtml,
+  verifySnsMessage,
+  type MailMessage,
+  type SesApi,
+  type SesIdentity,
+  type SesMessage,
+  type SnsMessage,
+  type TransportFactory,
+} from "../src";
+
+process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
+process.env.APP_URL = "https://crm.example.test";
+process.env.AWS_SES_ACCESS_KEY_ID = "AKIATEST";
+process.env.AWS_SES_SECRET_ACCESS_KEY = "secret";
+process.env.AWS_SES_REGION = "ap-south-1";
+process.env.AWS_SES_CONFIGURATION_SET = "asr-crm";
+process.env.EMAIL_SHARED_DOMAIN = "mail.asrmediapro.com";
+const TOPIC = "arn:aws:sns:ap-south-1:123456789012:ses-events";
+
+let t: TestDb;
+let owner: string;
+let agencyId: string;
+let subAccountId: string;
+const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
+const run = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
+
+// A fake SES: records sends, and a domain identity whose state the test controls.
+const sent: SesMessage[] = [];
+const deleted: string[] = [];
+let identity: SesIdentity | null = { verified: false, dkimStatus: "PENDING", dkimTokens: ["tok1", "tok2", "tok3"], mailFromDomain: null, mailFromStatus: null };
+const ses: SesApi = {
+  createDomain: async () => ({ dkimTokens: ["tok1", "tok2", "tok3"] }),
+  setMailFrom: async () => {},
+  getDomain: async () => identity,
+  deleteDomain: async (d) => void deleted.push(d),
+  send: async (m) => (sent.push(m), { messageId: `ses-${sent.length}` }),
+};
+
+// SNS signing with a test key (the real one comes from SNS's certificate URL).
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const pem = publicKey.export({ type: "spki", format: "pem" }).toString();
+const getCert = async () => pem;
+function sns(type: SnsMessage["Type"], message: unknown, extra: Partial<SnsMessage> = {}): string {
+  const m: SnsMessage = {
+    Type: type,
+    MessageId: randomBytes(8).toString("hex"),
+    TopicArn: TOPIC,
+    Message: typeof message === "string" ? message : JSON.stringify(message),
+    Timestamp: new Date().toISOString(),
+    SignatureVersion: "2",
+    Signature: "",
+    SigningCertURL: "https://sns.ap-south-1.amazonaws.com/SimpleNotificationService-abc.pem",
+    ...extra,
+  };
+  m.Signature = createSign("RSA-SHA256").update(snsStringToSign(m)).sign(privateKey, "base64");
+  return JSON.stringify(m);
+}
+const event = (raw: string, opts: Parameters<typeof handleSesNotification>[2] = {}) => run((tx) => handleSesNotification(tx, raw, { topicArns: [TOPIC], getCert, ...opts }));
+
+beforeAll(async () => {
+  t = await createTestDb();
+  owner = await t.createUser("owner@example.com");
+  agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+  subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
+});
+
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+describe("SES API client", () => {
+  it("signs requests and sends tags, headers, reply-to and the configuration set", async () => {
+    const calls: Request[] = [];
+    const f = (async (req: Request) => (calls.push(req), new Response(JSON.stringify({ MessageId: "abc" }), { status: 200 }))) as unknown as typeof fetch;
+    const api = sesApi({ accessKeyId: "AKIA", secretAccessKey: "s", region: "ap-south-1", configurationSet: "cs" }, f);
+    expect(await api.send({ from: '"Smile" <hi@smile.in>', to: "a@b.com", replyTo: "desk@smile.in", subject: "Hi", text: "Hello", html: "<p>Hello</p>", headers: { "List-Unsubscribe": "<https://x/u>" }, tags: { sub_account_id: "1111-2222" }, configurationSet: "cs" })).toEqual({ messageId: "abc" });
+    const req = calls[0]!;
+    expect(req.url).toBe("https://email.ap-south-1.amazonaws.com/v2/email/outbound-emails");
+    expect(req.headers.get("authorization")).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIA\/\d{8}\/ap-south-1\/ses\/aws4_request/);
+    const body = await req.json();
+    expect(body).toMatchObject({
+      FromEmailAddress: '"Smile" <hi@smile.in>',
+      Destination: { ToAddresses: ["a@b.com"] },
+      ReplyToAddresses: ["desk@smile.in"],
+      Content: { Simple: { Subject: { Data: "Hi" }, Body: { Text: { Data: "Hello" }, Html: { Data: "<p>Hello</p>" } }, Headers: [{ Name: "List-Unsubscribe", Value: "<https://x/u>" }] } },
+      EmailTags: [{ Name: "sub_account_id", Value: "1111-2222" }],
+      ConfigurationSetName: "cs",
+    });
+    // Errors carry SES's code; an identity that's gone reads as null.
+    const notFound = (async () => new Response(JSON.stringify({ message: "nope" }), { status: 404, headers: { "x-amzn-ErrorType": "NotFoundException:http://x" } })) as unknown as typeof fetch;
+    expect(await sesApi({ accessKeyId: "A", secretAccessKey: "s", region: "ap-south-1", configurationSet: null }, notFound).getDomain("x.com")).toBeNull();
+  });
+
+  it("builds the DNS records and simple HTML", () => {
+    expect(normalizeDomain(" https://WWW.Smile.in/path ")).toBe("www.smile.in");
+    expect(normalizeDomain("hello@smile.in")).toBe("smile.in");
+    const r = domainDnsRecords("smile.in", ["a1"], "ap-south-1", "bounce.smile.in");
+    expect(r).toEqual([
+      { purpose: "DKIM", type: "CNAME", name: "a1._domainkey.smile.in", value: "a1.dkim.amazonses.com", required: true },
+      { purpose: "MAIL FROM", type: "MX", name: "bounce.smile.in", value: "10 feedback-smtp.ap-south-1.amazonses.com", required: false },
+      { purpose: "SPF", type: "TXT", name: "bounce.smile.in", value: "v=spf1 include:amazonses.com ~all", required: false },
+      { purpose: "DMARC", type: "TXT", name: "_dmarc.smile.in", value: "v=DMARC1; p=none;", required: false },
+    ]);
+    expect(textToHtml("Hi <b>\nSee https://x.com/a.")).toContain('Hi &lt;b&gt;<br>See <a href="https://x.com/a">https://x.com/a</a>.');
+  });
+});
+
+describe("SNS signatures", () => {
+  it("accepts SNS-signed messages only", async () => {
+    const good = JSON.parse(sns("Notification", { a: 1 })) as SnsMessage;
+    expect(await verifySnsMessage(good, { getCert })).toBe(true);
+    expect(await verifySnsMessage({ ...good, Message: '{"a":2}' }, { getCert })).toBe(false); // tampered
+    expect(await verifySnsMessage({ ...good, SigningCertURL: "https://evil.example.com/cert.pem" }, { getCert })).toBe(false);
+    expect(await verifySnsMessage({ ...good, SigningCertURL: "http://sns.ap-south-1.amazonaws.com/x.pem" }, { getCert })).toBe(false);
+    expect(await verifySnsMessage(good, { getCert, now: () => new Date(Date.now() + 2 * 86_400_000) })).toBe(false); // too old
+  });
+});
+
+describe("built-in email", () => {
+  const scope = () => ({ agencyId, subAccountId, userId: owner });
+
+  it("sends from the shared alias with the client's reply-to, counts usage, and adds the marketing footer", async () => {
+    const s = await as(owner, (tx) => getEmailSettings(tx, subAccountId));
+    expect(s).toMatchObject({ provider: "builtin_ses", fallbackAddress: expect.stringMatching(/^smile-dental-[0-9a-f]{6}@mail\.asrmediapro\.com$/) });
+    await as(owner, (tx) => saveEmailSettings(tx, subAccountId, { provider: "builtin_ses", fromName: "Smile Dental Clinic", replyTo: "desk@smile.in", physicalAddress: "12 MG Road\nBengaluru 560001" }));
+    await expect(as(owner, (tx) => saveEmailSettings(tx, subAccountId, { provider: "custom_smtp" }))).rejects.toThrow("Connect your own email account");
+
+    const contactId = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Asha", email: "asha@example.com" }))).id;
+    const conv = await as(owner, (tx) => openConversation(tx, scope(), contactId));
+    const q = (await as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "email", subject: "Your visit", body: "See you at 5pm." })))!;
+    expect(await run((tx) => deliverMessage(tx, q, { ses }))).toBe("sent");
+    const m = sent.at(-1)!;
+    expect(m).toMatchObject({ from: `"Smile Dental Clinic" <${s.fallbackAddress}>`, to: "asha@example.com", replyTo: "desk@smile.in", subject: "Your visit", text: "See you at 5pm.", configurationSet: "asr-crm" });
+    expect(m.tags).toMatchObject({ sub_account_id: subAccountId, agency_id: agencyId, kind: "transactional" });
+    expect(m.headers).toEqual({});
+    const [row] = await t.admin.select().from(messages).where(eq(messages.id, q.messageId));
+    expect(row).toMatchObject({ status: "sent", providerMessageId: `ses-${sent.length}` });
+
+    // Marketing: footer with the business name and postal address, and one-click unsubscribe headers.
+    expect(await run((tx) => deliverMessage(tx, { ...q, marketing: { contactId } }, { ses }))).toBe("sent");
+    const mk = sent.at(-1)!;
+    expect(mk.text).toMatch(/See you at 5pm\.\n\n—\nSmile Dental, 12 MG Road, Bengaluru 560001\nDon't want these emails\? Unsubscribe: https:\/\/crm\.example\.test\/u\/\S+$/);
+    expect(mk.headers).toEqual({ "List-Unsubscribe": expect.stringMatching(/^<https:\/\/crm\.example\.test\/api\/unsubscribe\/\S+>$/), "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
+    expect(mk.tags?.kind).toBe("marketing");
+    expect(mk.html).toContain("<a href=");
+    const usage = await as(owner, (tx) => emailUsageByAccount(tx, { agencyId }));
+    expect(usage).toEqual([expect.objectContaining({ name: "Smile Dental", sent: 2, delivered: 0 })]);
+
+    // A test email from the settings page.
+    await run((tx) => tx.execute(sql`select 1`));
+    const r = await sendTestEmail(run, subAccountId, "me@example.com", { ses });
+    expect(r).toMatchObject({ ok: true, via: "builtin_ses" });
+    expect(sent.at(-1)!.tags?.kind).toBe("test");
+    expect(marketingCompliance("x", { origin: null, contactId, postalAddress: null, businessName: "B" })).toEqual({ body: "x", headers: {} });
+  });
+
+  it("verifies a domain with SES and sends from it once verified", async () => {
+    await expect(as(owner, (tx) => addSendingDomain(tx, scope(), "asrmediapro.com", ses))).rejects.toThrow("belongs to the platform");
+    await expect(as(owner, (tx) => addSendingDomain(tx, scope(), "not a domain", ses))).rejects.toThrow("Enter a domain");
+    const { id } = await as(owner, (tx) => addSendingDomain(tx, scope(), "https://Smile.in/", ses));
+    await expect(as(owner, (tx) => addSendingDomain(tx, scope(), "smile.in", ses))).rejects.toThrow("already been added");
+    let [d] = await as(owner, (tx) => listSendingDomains(tx, subAccountId));
+    expect(d).toMatchObject({ domain: "smile.in", status: "pending", dkimTokens: ["tok1", "tok2", "tok3"], mailFromDomain: "bounce.smile.in" });
+    expect(d!.records.map((r) => r.name)).toEqual(["tok1._domainkey.smile.in", "tok2._domainkey.smile.in", "tok3._domainkey.smile.in", "bounce.smile.in", "bounce.smile.in", "_dmarc.smile.in"]);
+    await expect(as(owner, (tx) => saveEmailSettings(tx, subAccountId, { provider: "builtin_ses", domainId: id, fromLocal: "hello" }))).rejects.toThrow("isn't verified yet");
+
+    expect(await run((tx) => checkSendingDomain(tx, id, "smile.in", ses))).toMatchObject({ status: "pending" });
+    identity = { ...identity!, verified: true, dkimStatus: "SUCCESS", mailFromStatus: "SUCCESS" };
+    expect(await run((tx) => checkSendingDomain(tx, id, "smile.in", ses))).toMatchObject({ status: "verified" });
+    [d] = await as(owner, (tx) => listSendingDomains(tx, subAccountId));
+    expect(d).toMatchObject({ status: "verified", mailFromStatus: "SUCCESS", verifiedAt: expect.any(Date) });
+    await expect(as(owner, (tx) => saveEmailSettings(tx, subAccountId, { provider: "builtin_ses", domainId: id }))).rejects.toThrow("part before the @");
+    await as(owner, (tx) => saveEmailSettings(tx, subAccountId, { provider: "builtin_ses", domainId: id, fromLocal: "Hello", fromName: "Smile", replyTo: "", physicalAddress: "12 MG Road" }));
+    await sendTestEmail(run, subAccountId, "me@example.com", { ses });
+    expect(sent.at(-1)).toMatchObject({ from: '"Smile" <hello@smile.in>', replyTo: null });
+
+    // If SES later says it's no longer verified, sending falls back to the shared alias.
+    identity = { ...identity!, verified: false, dkimStatus: "FAILED" };
+    expect(await run((tx) => checkSendingDomain(tx, id, "smile.in", ses))).toMatchObject({ status: "failed" });
+    await sendTestEmail(run, subAccountId, "me@example.com", { ses });
+    expect(sent.at(-1)!.from).toMatch(/<smile-dental-[0-9a-f]{6}@mail\.asrmediapro\.com>$/);
+    await as(owner, (tx) => removeSendingDomain(tx, subAccountId, id, ses));
+    expect(deleted).toEqual(["smile.in"]);
+    expect(await as(owner, (tx) => listSendingDomains(tx, subAccountId))).toEqual([]);
+  });
+
+  it("applies SES events: delivery, opens and clicks, hard bounces and complaints suppress the address", async () => {
+    const mk = async (email: string) => {
+      const contactId = (await as(owner, (tx) => createContact(tx, scope(), { firstName: email.split("@")[0], email }))).id;
+      const conv = await as(owner, (tx) => openConversation(tx, scope(), contactId));
+      const q = (await as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "email", subject: "Hi", body: "Hello" })))!;
+      await run((tx) => deliverMessage(tx, q, { ses }));
+      const [row] = await t.admin.select().from(messages).where(eq(messages.id, q.messageId));
+      return { contactId, q, providerId: row!.providerMessageId! };
+    };
+    const usage = async () => (await t.admin.select().from(emailUsage).where(eq(emailUsage.subAccountId, subAccountId)))[0]!;
+
+    // Untrusted messages are refused.
+    expect(await event(sns("Notification", {}, { TopicArn: "arn:aws:sns:ap-south-1:999:other" }))).toBe("invalid");
+    expect(await event(JSON.stringify({ ...JSON.parse(sns("Notification", { eventType: "Delivery" })), Signature: "AAAA" }))).toBe("invalid");
+    // The subscription is confirmed by visiting SNS's link.
+    const visited: string[] = [];
+    const f = (async (u: string) => (visited.push(u), new Response("ok"))) as unknown as typeof fetch;
+    expect(await event(sns("SubscriptionConfirmation", "confirm", { SubscribeURL: "https://sns.ap-south-1.amazonaws.com/?Action=ConfirmSubscription&Token=x", Token: "x" }), { fetch: f })).toBe("confirmed");
+    expect(visited).toHaveLength(1);
+    expect(await event(sns("SubscriptionConfirmation", "confirm", { SubscribeURL: "https://evil.example.com/", Token: "x" }), { fetch: f })).toBe("invalid");
+
+    const a = await mk("ok@example.com");
+    const before = await usage();
+    const delivery = sns("Notification", { eventType: "Delivery", mail: { messageId: a.providerId, destination: ["ok@example.com"] } });
+    expect(await event(delivery)).toBe("processed");
+    expect(await event(delivery)).toBe("processed"); // SNS may deliver twice: counted once
+    expect((await t.admin.select().from(messages).where(eq(messages.id, a.q.messageId)))[0]!.status).toBe("delivered");
+    await event(sns("Notification", { eventType: "Open", mail: { messageId: a.providerId } }));
+    await event(sns("Notification", { eventType: "Click", mail: { messageId: a.providerId } }));
+    expect(await usage()).toMatchObject({ delivered: before.delivered + 1, opened: before.opened + 1, clicked: before.clicked + 1 });
+    expect((await t.admin.select().from(messages).where(eq(messages.id, a.q.messageId)))[0]!.status).toBe("read");
+
+    // Hard bounce: the message fails, the contact is suppressed and later sends to them are refused.
+    const b = await mk("gone@example.com");
+    await event(sns("Notification", { eventType: "Bounce", mail: { messageId: b.providerId }, bounce: { bounceType: "Permanent", bounceSubType: "General", bouncedRecipients: [{ emailAddress: "Gone@example.com", diagnosticCode: "550 5.1.1 user unknown" }] } }));
+    expect((await t.admin.select().from(messages).where(eq(messages.id, b.q.messageId)))[0]).toMatchObject({ status: "failed", error: "Bounced: General — 550 5.1.1 user unknown" });
+    expect((await t.admin.select().from(contacts).where(eq(contacts.id, b.contactId)))[0]).toMatchObject({ emailStatus: "bounced" });
+    const count = sent.length;
+    expect(await run((tx) => deliverMessage(tx, b.q, { ses }))).toBe("failed");
+    expect(sent.length).toBe(count);
+    expect((await t.admin.select().from(messages).where(eq(messages.id, b.q.messageId)))[0]!.error).toContain("bounced before");
+    // A soft bounce is only noted.
+    const soft = await mk("full@example.com");
+    await event(sns("Notification", { eventType: "Bounce", mail: { messageId: soft.providerId }, bounce: { bounceType: "Transient", bounceSubType: "MailboxFull", bouncedRecipients: [{ emailAddress: "full@example.com" }] } }));
+    expect((await t.admin.select().from(contacts).where(eq(contacts.id, soft.contactId)))[0]).toMatchObject({ emailStatus: "ok" });
+
+    // Complaint: suppressed and unsubscribed.
+    const c = await mk("angry@example.com");
+    await event(sns("Notification", { eventType: "Complaint", mail: { messageId: c.providerId }, complaint: { complainedRecipients: [{ emailAddress: "angry@example.com" }], complaintFeedbackType: "abuse" } }));
+    expect((await t.admin.select().from(contacts).where(eq(contacts.id, c.contactId)))[0]).toMatchObject({ emailStatus: "complained", unsubscribedAt: expect.any(Date) });
+    expect(await usage()).toMatchObject({ bounced: before.bounced + 1, complained: before.complained + 1 });
+    // Unknown messages and other event types are ignored.
+    expect(await event(sns("Notification", { eventType: "Send", mail: { messageId: "x" } }))).toBe("ignored");
+    expect(await event(sns("Notification", { eventType: "Delivery", mail: { messageId: "not-ours" } }))).toBe("processed");
+  });
+
+  it("pauses built-in sending when the bounce rate passes 2% and tells the agency owner; the agency resumes it", async () => {
+    // 200+ sends this month with a bounce rate just at the limit, then one more hard bounce.
+    await t.admin.update(emailUsage).set({ sent: 250, bounced: 5, complained: 0 }).where(eq(emailUsage.subAccountId, subAccountId));
+    const contactId = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "X", email: "x@example.com" }))).id;
+    const conv = await as(owner, (tx) => openConversation(tx, scope(), contactId));
+    const q = (await as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "email", subject: "Hi", body: "Hello" })))!;
+    await run((tx) => deliverMessage(tx, q, { ses }));
+    const [row] = await t.admin.select().from(messages).where(eq(messages.id, q.messageId));
+    const notices: { to: string; subject: string; text: string }[] = [];
+    const notify = async (m: { to: string; subject: string; text: string }) => (notices.push(m), "id");
+    await event(sns("Notification", { eventType: "Bounce", mail: { messageId: row!.providerMessageId }, bounce: { bounceType: "Permanent", bouncedRecipients: [{ emailAddress: "x@example.com" }] } }), { notify });
+    const [st] = await t.admin.select().from(emailSettings).where(eq(emailSettings.subAccountId, subAccountId));
+    expect(st!.pausedAt).toBeInstanceOf(Date);
+    expect(st!.pauseReason).toBe("Bounce rate 2.39% over the last 251 sends (limit 2%)");
+    expect(notices).toEqual([expect.objectContaining({ to: "owner@example.com", subject: "Email sending paused for Smile Dental" })]);
+
+    // Paused: built-in sends are refused (with the reason), and so are test emails.
+    await expect(sendTestEmail(run, subAccountId, "me@example.com", { ses })).rejects.toThrow("Built-in email is paused (Bounce rate 2.39%");
+    // Your own SMTP still works while built-in is paused.
+    const mails: MailMessage[] = [];
+    const transport: TransportFactory = () => ({ verify: async () => {}, sendMail: async (m) => (mails.push(m), { messageId: "<smtp-1@t>" }) });
+    await as(owner, (tx) => connectEmailChannel(tx, scope(), { address: "hi@smile.in", displayName: "Smile", host: "smtp.test", port: 465, user: "u", password: "p" }, transport));
+    expect((await as(owner, (tx) => getEmailSettings(tx, subAccountId))).provider).toBe("custom_smtp");
+    expect(await run((tx) => deliverMessage(tx, q, { ses, transport }))).toBe("failed"); // x@ bounced: suppressed on every service
+    const y = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Y", email: "y@example.com" }))).id;
+    const qy = (await as(owner, async (tx) => queueMessage(tx, scope(), await openConversation(tx, scope(), y), { channel: "email", subject: "Hi", body: "Hello" })))!;
+    expect(await run((tx) => deliverMessage(tx, qy, { ses, transport }))).toBe("sent");
+    expect(mails.at(-1)).toMatchObject({ from: '"Smile" <hi@smile.in>', to: "y@example.com" });
+
+    await as(owner, (tx) => resumeEmailSending(tx, subAccountId));
+    expect((await as(owner, (tx) => getEmailSettings(tx, subAccountId))).pausedAt).toBeNull();
+  });
+});

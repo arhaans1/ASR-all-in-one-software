@@ -1,4 +1,4 @@
-import { runAppointmentReminders, runBroadcasts, runDateTriggers, runDueWorkflows, runWebinarReminders } from "@asr/core";
+import { runAppointmentReminders, runBroadcasts, runDateTriggers, runDueWorkflows, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 
@@ -40,7 +40,9 @@ async function tick(request: Request) {
   // Booking confirmations and reminders (email / WhatsApp).
   const booking = await runAppointmentReminders(run);
   total.emails += booking.sent;
-  return Response.json(total);
+  // Sending domains waiting for their DNS records (checked with Amazon SES every 10 minutes).
+  const domains = await runSendingDomainChecks(run).catch((error) => (console.error("domain checks failed", error), 0));
+  return Response.json({ ...total, domains });
 }
 
 export const GET = tick;

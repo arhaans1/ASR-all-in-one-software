@@ -300,7 +300,8 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
             const [row] = await tx.execute<{ id: string }>(sql`select app.workflow_queue_message(${e.id}, ${channel}, ${subject}, ${body}, ${limit}) as id`);
             return row!.id;
           });
-          const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template };
+          // Automation emails are marketing: unsubscribe footer, postal address and one-click headers.
+          const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template, ...(channel === "email" ? { marketing: { contactId: e.contact_id, origin } } : {}) };
           const result = await run((tx) => deliverMessage(tx, q, deps));
           if (result === "failed") {
             kind = "send_failed";

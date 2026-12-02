@@ -20,6 +20,7 @@ import {
   type TransportFactory,
 } from "./messaging-providers";
 import { assertWithinMeter, recordUsage } from "./plans";
+import { builtinEmailReady, deliverEmail, getEmailSettings, setEmailProvider, type EmailDeps } from "./email-service";
 
 export type ChannelKind = "email" | "whatsapp" | "whatsapp_qr";
 type Scope = { agencyId: string; subAccountId: string; userId: string };
@@ -79,6 +80,8 @@ export async function connectEmailChannel(tx: UserTx, scope: Scope, input: z.inp
     throw new UserFacingError(`Couldn't sign in to the mail server: ${(error as Error).message?.slice(0, 160) ?? "unknown error"}`);
   }
   await saveChannel(tx, scope, "email", { address: d.address.toLowerCase(), displayName: d.displayName || null, settings, encryptedSecret: encryptSecret(d.password), verifyToken: null });
+  // Connecting a mailbox means "send from it" (switch back under Email services).
+  await setEmailProvider(tx, scope.subAccountId, "custom_smtp");
 }
 
 export async function connectWhatsAppChannel(tx: UserTx, scope: Scope, input: z.input<typeof whatsappChannelInput>, f: typeof fetch = fetch) {
@@ -115,6 +118,7 @@ export { checkWhatsAppBusinessAccount };
 
 export async function disconnectChannel(tx: UserTx, subAccountId: string, kind: ChannelKind) {
   await tx.delete(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, kind)));
+  if (kind === "email") await setEmailProvider(tx, subAccountId, "builtin_ses");
 }
 
 // ── Inbox ───────────────────────────────────────────────────────────────────────────────
@@ -232,8 +236,10 @@ export type QueuedMessage = {
   body: string;
   /** WhatsApp only: send this approved template instead of free text. */
   template?: { name: string; language: string; params: string[]; header?: string | null; urlButtons?: { index: number; param: string }[] };
-  /** Email only: extra headers (e.g. List-Unsubscribe). */
+  /** Email only: extra headers. */
   headers?: Record<string, string>;
+  /** Email only: marketing mail (broadcasts, automations) gets the unsubscribe footer and one-click headers. */
+  marketing?: { contactId: string; origin?: string | null };
 };
 
 const WHATSAPP_WINDOW_MS = 24 * 3_600_000;
@@ -263,8 +269,13 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
     await insert("sent", null);
     return null;
   }
-  const [channel] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, scope.subAccountId), eq(messagingChannels.kind, d.channel)));
-  if (!channel) throw new UserFacingError(d.channel === "email" ? "Connect an email account under Conversations → Channels first." : d.channel === "whatsapp_qr" ? "Link WhatsApp (QR) under Conversations → Channels first." : "Connect WhatsApp under Conversations → Channels first.");
+  // Email goes out with the built-in service unless the client chose their own SMTP.
+  const needsChannel = d.channel !== "email" || (await getEmailSettings(tx, scope.subAccountId)).provider === "custom_smtp";
+  if (!needsChannel && !builtinEmailReady()) throw new UserFacingError("The built-in email service isn't switched on yet. Connect an email account under Conversations → Channels to send now.");
+  const [channel] = needsChannel
+    ? await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, scope.subAccountId), eq(messagingChannels.kind, d.channel)))
+    : [{ id: null }];
+  if (!channel) throw new UserFacingError(d.channel === "email" ? "Connect an email account under Conversations → Channels first, or switch to the built-in email service." : d.channel === "whatsapp_qr" ? "Link WhatsApp (QR) under Conversations → Channels first." : "Connect WhatsApp under Conversations → Channels first.");
   let to: string;
   let subject: string | null = null;
   if (d.channel === "email") {
@@ -294,7 +305,12 @@ async function channelFor(tx: UserTx, opts: { id?: string; subAccountId?: string
 }
 
 /** Sends a queued message with the client's channel (run withService). Never throws. */
-export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch?: typeof fetch; transport?: TransportFactory } = {}): Promise<"sent" | "failed"> {
+export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch?: typeof fetch; transport?: TransportFactory; ses?: EmailDeps["ses"] } = {}): Promise<"sent" | "failed"> {
+  if (m.channel === "email") {
+    const r = await deliverEmail(tx, { messageId: m.messageId, subAccountId: m.subAccountId, to: m.to, subject: m.subject ?? "", body: m.body, headers: m.headers, marketing: m.marketing }, deps);
+    await tx.execute(sql`select app.set_message_status(${m.messageId}, ${r.ok ? "sent" : "failed"}, ${r.ok ? r.providerId : null}, ${r.ok ? null : r.error})`);
+    return r.ok ? "sent" : "failed";
+  }
   const ch = await channelFor(tx, { subAccountId: m.subAccountId, kind: m.channel });
   const finish = async (status: "sent" | "failed", providerId: string | null, error: string | null) => {
     await tx.execute(sql`select app.set_message_status(${m.messageId}, ${status}, ${providerId}, ${error})`);
@@ -303,12 +319,6 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
   };
   if (!ch) return finish("failed", null, "Channel not connected");
   try {
-    if (m.channel === "email") {
-      const s = ch.settings as unknown as SmtpSettings;
-      const from = ch.display_name ? `"${ch.display_name.replace(/"/g, "")}" <${ch.address}>` : ch.address;
-      const info = await (deps.transport ?? smtpTransport)(s, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, subject: m.subject ?? "", text: m.body, headers: m.headers });
-      return finish("sent", info.messageId ?? null, null);
-    }
     if (m.channel === "whatsapp_qr") {
       const { id } = await workerClient(deps.fetch).send(ch.id, m.to, m.body);
       return finish("sent", id, null);
@@ -322,7 +332,7 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
     console.error("message delivery failed", error);
     const text = (error as Error).message ?? "";
     const friendly = /fetch failed|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|getaddrinfo/i.test(text)
-      ? `Couldn't reach ${m.channel === "email" ? "the mail server" : "WhatsApp"}. Try again in a minute.`
+      ? "Couldn't reach WhatsApp. Try again in a minute."
       : text.slice(0, 300) || "Sending failed";
     return finish("failed", null, friendly);
   }

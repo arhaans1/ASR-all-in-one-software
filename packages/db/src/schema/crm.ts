@@ -1,5 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import {
+  check,
   customType,
   foreignKey,
   index,
@@ -48,6 +49,9 @@ export const contacts = pgTable(
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
     /** Set when the contact unsubscribes from marketing email (broadcasts and automation emails skip them). */
     unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
+    /** Email deliverability: "bounced" (hard bounce) or "complained" (marked as spam) stop all email to them. */
+    emailStatus: text("email_status").notNull().default("ok"),
+    emailStatusAt: timestamp("email_status_at", { withTimezone: true }),
     /** Full-text search over name, email, phone and company (Postgres first; a search engine later if needed). */
     search: tsvector("search").generatedAlwaysAs(
       (): SQL =>
@@ -62,6 +66,7 @@ export const contacts = pgTable(
       foreignColumns: [subAccounts.id, subAccounts.agencyId],
     }).onDelete("cascade"),
     unique("contacts_id_sub_account_key").on(t.id, t.subAccountId),
+    check("contacts_email_status_check", sql`${t.emailStatus} in ('ok', 'bounced', 'complained')`),
     index("contacts_sub_account_created_idx").on(t.subAccountId, t.createdAt.desc()),
     index("contacts_search_idx").using("gin", t.search),
     index("contacts_tags_idx").using("gin", t.tags),
