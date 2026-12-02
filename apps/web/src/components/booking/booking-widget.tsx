@@ -4,6 +4,7 @@ import { availableSlots, type AvailabilitySettings } from "@asr/core/availabilit
 import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { cn } from "../ui/cn";
+import { useViewerTimeZone } from "./viewer-time-zone";
 
 export type BookingCalendarData = AvailabilitySettings & {
   id: string;
@@ -27,8 +28,19 @@ function googleLink(cal: BookingCalendarData, start: Date) {
 }
 
 /** Pick a day and time, then enter details. Times are shown in the visitor's own time zone. */
-export function BookingWidget({ calendar, preview = false, color = "#4f46e5" }: { calendar: BookingCalendarData; preview?: boolean; color?: string }) {
-  const viewerTz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : calendar.timezone;
+export function BookingWidget({
+  calendar,
+  preview = false,
+  color = "#4f46e5",
+  reschedule,
+}: {
+  calendar: BookingCalendarData;
+  preview?: boolean;
+  color?: string;
+  /** Moving an existing booking: picking a time asks to confirm the move instead of the details form. */
+  reschedule?: (startsAt: string) => Promise<{ ok: true } | { ok?: false; error: string }>;
+}) {
+  const viewerTz = useViewerTimeZone(calendar.timezone);
   const days = useMemo(() => {
     const busy = calendar.busy.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
     return [...availableSlots(calendar, busy).entries()];
@@ -38,6 +50,7 @@ export function BookingWidget({ calendar, preview = false, color = "#4f46e5" }: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Date | null>(null);
+  const [manageUrl, setManageUrl] = useState<string | null>(null);
   const dayFmt = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: viewerTz });
   const timeFmt = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: viewerTz });
   const fullFmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: viewerTz });
@@ -49,7 +62,7 @@ export function BookingWidget({ calendar, preview = false, color = "#4f46e5" }: 
     return (
       <div className="flex flex-col items-center gap-3 rounded-2xl bg-current/[0.04] p-8 text-center" role="status" style={style}>
         <CalendarCheck className="size-10" style={{ color }} />
-        <p className="text-lg font-semibold">You're booked!</p>
+        <p className="text-lg font-semibold">{reschedule ? "Your booking has moved" : "You're booked!"}</p>
         <p className="text-[15px] opacity-80">
           {calendar.name} · {fullFmt.format(done)}
         </p>
@@ -58,6 +71,11 @@ export function BookingWidget({ calendar, preview = false, color = "#4f46e5" }: 
         <a href={googleLink(calendar, done)} target="_blank" rel="noopener noreferrer" className="mt-2 text-sm font-medium underline" style={{ color }}>
           Add to Google Calendar
         </a>
+        {manageUrl ? (
+          <a href={manageUrl} className="text-xs underline opacity-70 hover:opacity-100">
+            Need to change it? Reschedule or cancel
+          </a>
+        ) : null}
       </div>
     );
   }
@@ -74,8 +92,11 @@ export function BookingWidget({ calendar, preview = false, color = "#4f46e5" }: 
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", hp: fd.get("company_website") ?? "" }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      if (res.ok) setDone(slot);
+      const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string };
+      if (res.ok) {
+        setManageUrl(typeof body.manageUrl === "string" && body.manageUrl.startsWith("http") ? body.manageUrl : null);
+        setDone(slot);
+      }
       else setError(body.error ?? "Couldn't book. Please try again.");
     } catch {
       setError("Couldn't book. Check your connection and try again.");
@@ -90,6 +111,35 @@ export function BookingWidget({ calendar, preview = false, color = "#4f46e5" }: 
       {calendar.location ? <span className="inline-flex items-center gap-1.5"><MapPin className="size-4" /> {calendar.location}</span> : null}
     </div>
   );
+
+  if (slot && reschedule) {
+    const move = async () => {
+      if (preview) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const r = await reschedule(slot.toISOString());
+        if (r.ok) setDone(slot);
+        else setError(r.error);
+      } catch {
+        setError("Couldn't move your booking. Check your connection and try again.");
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <div className="space-y-4 text-left" style={style}>
+        <button type="button" onClick={() => setSlot(null)} className="inline-flex items-center gap-1 text-sm opacity-70 hover:opacity-100">
+          <ChevronLeft className="size-4" /> Change time
+        </button>
+        <p className="rounded-xl bg-current/[0.05] px-4 py-3 text-[15px] font-medium">{fullFmt.format(slot)}</p>
+        {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
+        <button type="button" onClick={move} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={{ backgroundColor: color }}>
+          {busy ? <Loader2 className="size-4 animate-spin" /> : null} Move my booking here
+        </button>
+      </div>
+    );
+  }
 
   if (slot) {
     return (

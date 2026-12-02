@@ -28,6 +28,8 @@ designs where usage (AI, sending) is billed to the client.
   WhatsApp templates (`wa_template_submitted`, `wa_template_status`, `wa_template_sync`),
   the OAuth server for the MCP connector (`oauth_register_client`, `oauth_client_secret`, `oauth_take_code`, `oauth_issue_tokens`,
   `oauth_refresh`, `oauth_resolve_token`, `oauth_revoke`),
+  booking messages and the visitor's manage link (`appointment_due_reminders`, `appointment_mark_reminder`, `appointment_queue_message`,
+  `appointment_set_origin`, `public_appointment`, `cancel_appointment_public`, `reschedule_appointment_public`, after checking the signed link),
   the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`) and broadcasts
   (`claim_broadcast_batch`, `broadcast_queue_message`, `finish_broadcast_recipient`, `unsubscribe_contact`), and the
   student portal (`student_*`, `community_*`, `queue_system_email`, `workflow_grant_*`), webinars (`get_public_webinar`, `register_webinar`,

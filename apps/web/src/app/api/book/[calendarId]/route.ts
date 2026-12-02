@@ -1,4 +1,4 @@
-import { bookAppointment, externalBusy, pushAppointment, UserFacingError } from "@asr/core";
+import { bookAppointment, externalBusy, manageUrl, pushAppointment, setAppointmentOrigin, UserFacingError } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { ZodError } from "zod";
 
@@ -48,9 +48,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
         extra,
       ),
     );
-    // Add it to the connected Google / Outlook calendar (never fails the booking).
-    await withService(db, (tx) => pushAppointment(tx, appointmentId));
-    return Response.json({ ok: true });
+    // Remember the site for the visitor's cancel / reschedule link, and add it to the connected
+    // Google / Outlook calendar (neither fails the booking).
+    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
+    const origin = `${request.headers.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
+    await withService(db, async (tx) => {
+      await setAppointmentOrigin(tx, appointmentId, origin).catch((e) => console.error("origin not saved", e));
+      await pushAppointment(tx, appointmentId);
+    });
+    return Response.json({ ok: true, manageUrl: manageUrl(origin, appointmentId) });
   } catch (error) {
     if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 409 });

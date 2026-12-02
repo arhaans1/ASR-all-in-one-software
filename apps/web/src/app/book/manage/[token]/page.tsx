@@ -1,0 +1,52 @@
+import { getManagedAppointment } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { cache } from "react";
+import { loadBookingCalendar } from "@/lib/page-forms";
+import { ManageBooking } from "./manage-booking";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: { absolute: "Your booking" }, robots: { index: false } };
+
+const load = cache((token: string) => withService(getDatabase(), (tx) => getManagedAppointment(tx, token)));
+
+/** The visitor's own page for one booking (linked from their confirmation and reminders). */
+export default async function ManageBookingPage({ params }: { params: Promise<{ token: string }> }) {
+  const { token } = await params;
+  const appt = await load(token);
+  if (!appt) notFound();
+  let calendar = null;
+  if (appt.canReschedule) {
+    const cal = await loadBookingCalendar(appt.calendarId);
+    // Leave the booking's own time out of the busy list so the times around it stay open.
+    const own = [appt.startsAt.toISOString(), appt.endsAt.toISOString()].join("|");
+    if (cal) calendar = { ...cal, busy: cal.busy.filter(([s, e]) => `${new Date(s).toISOString()}|${new Date(e).toISOString()}` !== own) };
+  }
+  const color = appt.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(appt.branding.primaryColor) ? appt.branding.primaryColor : "#4f46e5";
+  return (
+    <main className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10] sm:py-16">
+      <div className="mx-auto w-full max-w-xl rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8">
+        <p className="text-sm text-black/50">{appt.businessName}</p>
+        <h1 className="mt-1 text-2xl font-bold tracking-tight">Your booking</h1>
+        <ManageBooking
+          token={token}
+          color={color}
+          calendar={calendar}
+          appt={{
+            calendarName: appt.calendarName,
+            firstName: appt.firstName,
+            startsAt: appt.startsAt.toISOString(),
+            timezone: appt.timezone,
+            location: appt.location,
+            status: appt.status,
+            past: appt.startsAt.getTime() <= Date.now(),
+            canCancel: appt.canCancel,
+            canReschedule: appt.canReschedule && !!calendar,
+            locked: appt.locked,
+          }}
+        />
+      </div>
+    </main>
+  );
+}
