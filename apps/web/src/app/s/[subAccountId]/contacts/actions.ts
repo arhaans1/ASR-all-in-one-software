@@ -11,6 +11,7 @@ import {
   deleteContact,
   deleteCustomField,
   importContacts,
+  normalizeContactPhones,
   IMPORT_BATCH_MAX,
   listCustomFields,
   parseCustomValues,
@@ -203,4 +204,21 @@ export async function deleteCustomFieldAction(subAccountId: string, fieldId: str
     revalidatePath(fieldsPath(subAccountId));
     return { message: "Field deleted." };
   });
+}
+
+/** One-off: phone numbers saved without a country code become +91… (preview first, then apply). */
+export async function normalizePhonesAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can do this.");
+    const apply = formText(form, "mode") === "apply";
+    const r = await asUser((tx) => normalizeContactPhones(tx, subAccountId, { apply }));
+    if (apply) revalidatePath(`/s/${subAccountId}/contacts`);
+    const example = r.sample[0] ? ` For example ${r.sample[0].from} → ${r.sample[0].to}.` : "";
+    return {
+      message: apply
+        ? `Updated ${r.changed} number${r.changed === 1 ? "" : "s"}.${r.left ? ` ${r.left} couldn't be read and were left as they are.` : ""}`
+        : `${r.changed} of ${r.checked} number${r.checked === 1 ? "" : "s"} without a country code can be fixed.${example}${r.left ? ` ${r.left} can't be read and would be left as they are.` : ""}`,
+    };
+  }, "normalizePhones");
 }

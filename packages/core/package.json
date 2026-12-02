@@ -26,7 +26,8 @@
     "./whatsapp-template-schema": "./src/whatsapp-template-schema.ts",
     "./deal-card": "./src/deal-card.ts",
     "./meta-ads-metrics": "./src/meta-ads-metrics.ts",
-    "./email-design": "./src/email-design.ts"
+    "./email-design": "./src/email-design.ts",
+    "./phone": "./src/phone.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
@@ -38,6 +39,7 @@
     "aws4fetch": "1.0.20",
     "drizzle-orm": "0.45.4",
     "imapflow": "2.12.2",
+    "libphonenumber-js": "1.13.17",
     "mailparser": "3.15.0",
     "nodemailer": "10.6.1",
     "openai": "7.62.0",

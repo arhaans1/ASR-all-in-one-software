@@ -70,7 +70,7 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Courses: modules (drip: unlock N days after enrollment) and lessons with embedded video from the client's own YouTube / Vimeo / Bunny / Loom / Drive, notes and downloads; access manually, on payment (product → course) or by an automation step; student portal with sign-in links sent from the client's email account, progress, locked modules; student list with progress
 - [x] Community: members-only spaces in the student portal with channels (team-only announcements), posts, comments, likes, pinning and moderation; members join manually, on payment (product → community) or by an automation step; members delete their own posts
 - [ ] Community later: member profiles, mentions/notifications, events calendar, leaderboard/levels, image uploads
-- [ ] Courses later: quizzes, certificates, comments, course bundles, upload videos (Bunny Stream on the client's account)
+- [ ] Courses later: quizzes, certificates, comments, course bundles. Videos stay unlisted YouTube links through the wrapped player (no video uploads)
 
 ### Phase 5 (in progress)
 - [x] Webinars: live (client's YouTube Live / Zoom) or evergreen (recording replayed at daily times, in sync per session); registration page with session picker; confirmation, 1-hour and "we're live" emails from the client's email account; room with countdown, synced video, offer button at a set minute; attendance and offer clicks tracked; automation triggers "registered" / "attended"
@@ -105,11 +105,11 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 4. ~~Automations: if/else branches, outbound webhook action, trigger links, date-based triggers~~ (done)
 5. ~~Conversations: assignment, inbound email (client's mailbox over IMAP), attachments~~ (done; WhatsApp QR files later). SMS: on hold (email + WhatsApp only for now)
 6. ~~Rich HTML email builder for broadcasts and automations~~ (done: block designer; templates library and image uploads later)
-7. Forms: file upload, multi-step, team notifications, CAPTCHA
-8. Funnels: multi-step funnels (upsell/downsell), A/B tests, template library
+7. Forms: ~~phone field with country picker (India default, E.164)~~ (done); popup forms on CTAs; file upload, multi-step, team notifications, CAPTCHA
+8. Funnels: funnel types with auto-created pages, forms, automations (free webinar first), then upsell/downsell, A/B tests
 9. Payments: subscriptions, coupons, order bumps, refunds, GST invoices
 10. Contacts: smart lists, duplicate merge, more bulk actions
-11. Courses: quizzes, certificates, comments, bundles, video upload (client's Bunny)
+11. Courses: quizzes, certificates, comments, bundles (videos stay unlisted YouTube)
 12. Community: profiles, notifications, events, leaderboard, image uploads
 13. Reputation: review requests
 14. ~~crm.asrmediapro.com as the main address; platform email through Resend~~ (done); Google OAuth verification (YouTube, Calendar, Meet)
