@@ -9,9 +9,11 @@ import type { TemplateChoice } from "@asr/core";
 import { Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
 import { Dialog } from "@/components/ui/overlay";
+import { EmailDesigner } from "@/components/email-designer";
+import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { deleteBroadcastAction, saveBroadcastAction, startBroadcastAction } from "../actions";
 
-type B = { id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; audience: { tags: string[]; excludeTags: string[] } };
+type B = { id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; design: EmailDesign | null; audience: { tags: string[]; excludeTags: string[] } };
 
 function TagPicker({ label, value, onChange, all }: { label: string; value: string[]; onChange: (v: string[]) => void; all: string[] }) {
   const [draft, setDraft] = useState("");
@@ -113,10 +115,10 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, te
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
           <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save draft" : "Saved"}</Button>
-          <Button size="sm" onClick={() => setConfirmSend(true)} disabled={pending || (b.channel === "email" ? !b.subject.trim() || !b.body.trim() : !b.template?.name)}><Send /> Send…</Button>
+          <Button size="sm" onClick={() => setConfirmSend(true)} disabled={pending || (b.channel === "email" ? !b.subject.trim() || (b.design ? !b.design.blocks.length : !b.body.trim()) : !b.template?.name)}><Send /> Send…</Button>
         </div>
       </div>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
+      <div className={b.design && b.channel === "email" ? "grid gap-6" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]"}>
         <div className="space-y-4">
         {hasWhatsApp || b.channel === "whatsapp" ? (
           <div className="max-w-xs">
@@ -136,11 +138,26 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, te
           </Card>
         ) : (
         <Card>
-          <CardHeader title="Email" description="Plain text. An unsubscribe link is added at the bottom automatically." />
+          <CardHeader
+            title="Email"
+            description="Your business name, postal address and an unsubscribe link are added at the bottom automatically."
+            actions={
+              <div className="flex rounded-lg border border-line p-0.5 text-xs">
+                <button type="button" className={`rounded-md px-2.5 py-1 ${b.design ? "text-muted" : "bg-brand/10 font-medium text-brand"}`} onClick={() => b.design && set({ body: renderEmailText(b.design), design: null })}>Plain text</button>
+                <button type="button" className={`rounded-md px-2.5 py-1 ${b.design ? "bg-brand/10 font-medium text-brand" : "text-muted"}`} onClick={() => !b.design && set({ design: b.body.trim() ? { ...emptyEmailDesign(), blocks: [{ id: "t0", type: "text", text: b.body.trim(), align: "left" }] } : emptyEmailDesign() })}>Designed</button>
+              </div>
+            }
+          />
           <CardBody className="space-y-4">
             <div><Label htmlFor="subj">Subject</Label><Input id="subj" value={b.subject} onChange={(e) => set({ subject: e.target.value })} placeholder="20% off whitening this Diwali, {{contact.first_name | friend}}" /></div>
-            <div><Label htmlFor="body">Message</Label><Textarea id="body" rows={14} value={b.body} onChange={(e) => set({ body: e.target.value })} /></div>
-            <p className="text-xs text-muted">Merge tags: {"{{contact.first_name | there}}"}, {"{{contact.name}}"}, {"{{location.name}}"}, {"{{custom_values.…}}"}</p>
+            {b.design ? (
+              <EmailDesigner value={b.design} onChange={(design) => set({ design })} subject={b.subject} />
+            ) : (
+              <>
+                <div><Label htmlFor="body">Message</Label><Textarea id="body" rows={14} value={b.body} onChange={(e) => set({ body: e.target.value })} /></div>
+                <p className="text-xs text-muted">Merge tags: {"{{contact.first_name | there}}"}, {"{{contact.name}}"}, {"{{location.name}}"}, {"{{custom_values.…}}"}</p>
+              </>
+            )}
           </CardBody>
         </Card>
         )}

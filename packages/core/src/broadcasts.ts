@@ -4,6 +4,7 @@ import { z } from "zod";
 import { textArray } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { builtinEmailReady, getEmailSettings } from "./email-service";
+import { designText, emailDesignSchema, fillDesign, renderEmailText, type EmailDesign } from "./email-design";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { appOrigin, fillTriggerLinks, hasTriggerLinks, loadTriggerLinks } from "./trigger-links";
@@ -27,6 +28,8 @@ export const broadcastInput = z.object({
   template: broadcastTemplate.nullable().default(null),
   subject: z.string().trim().max(200),
   body: z.string().max(20_000),
+  /** Email: a designed (HTML) email; the text version is generated from it. */
+  design: emailDesignSchema.nullable().default(null),
   audience: z.object({ tags: tagList, excludeTags: tagList }),
 });
 export type BroadcastInput = z.infer<typeof broadcastInput>;
@@ -65,6 +68,7 @@ export async function createBroadcast(tx: UserTx, scope: { agencyId: string; sub
 
 export async function saveBroadcast(tx: UserTx, subAccountId: string, id: string, input: z.input<typeof broadcastInput>) {
   const d = broadcastInput.parse(input);
+  if (d.design) d.body = renderEmailText(d.design) || " ";
   const rows = await tx.update(broadcasts).set(d).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id))).returning({ id: broadcasts.id });
   if (rows.length === 0) throw new UserFacingError("This broadcast can't be edited any more.");
 }
@@ -149,6 +153,16 @@ function ctxFor(r: Claimed): MergeContext {
 export async function runBroadcasts(run: Runner, deps: { transport?: TransportFactory; fetch?: typeof fetch } = {}, limit = 60) {
   const batch = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_broadcast_batch(${limit})`));
   const result = { claimed: batch.length, sent: 0, failed: 0, skipped: 0 };
+  // Designed emails: one read for the broadcasts in this batch.
+  const ids = [...new Set(batch.map((r) => r.broadcast_id))];
+  const designs = new Map<string, EmailDesign>();
+  if (ids.length) {
+    const rows = await run((tx) => tx.execute<{ id: string; design: unknown }>(sql`select * from app.broadcast_designs(${`{${ids.join(",")}}`}::uuid[])`));
+    for (const row of rows) {
+      const parsed = emailDesignSchema.safeParse(row.design);
+      if (parsed.success) designs.set(row.id, parsed.data);
+    }
+  }
   const finish = (id: string, status: "sent" | "failed" | "skipped", error: string | null) =>
     run((tx) => tx.execute(sql`select app.finish_broadcast_recipient(${id}, ${status}, ${error})`));
   // {{trigger_link.<slug>}}: each recipient's own tracked link (links loaded once per client account).
@@ -188,16 +202,18 @@ export async function runBroadcasts(run: Runner, deps: { transport?: TransportFa
     }
     try {
       const ctx = ctxFor(r);
-      const links = await linksFor(r, `${r.subject} ${r.body}`);
+      const design = designs.get(r.broadcast_id);
+      const links = await linksFor(r, `${r.subject} ${r.body} ${design ? designText(design) : ""}`);
       const fill = (x: string) => renderTemplate(fillTriggerLinks(x, links, r.contact_id, r.origin ?? appOrigin()), ctx);
       const subject = fill(r.subject);
-      const body = fill(r.body).trimEnd();
+      const filled = design ? fillDesign(design, fill) : undefined;
+      const body = filled ? renderEmailText(filled) : fill(r.body).trimEnd();
       const messageId = await run(async (tx) => {
         const [row] = await tx.execute<{ id: string }>(sql`select app.broadcast_queue_message(${r.id}, ${subject}, ${body}, ${planOf(r.plan).email}) as id`);
         return row!.id;
       });
       // The unsubscribe footer, postal address and one-click headers are added when it's sent.
-      const q: QueuedMessage = { messageId, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body, marketing: { contactId: r.contact_id, origin: r.origin ?? appOrigin() } };
+      const q: QueuedMessage = { messageId, subAccountId: r.sub_account_id, channel: "email", to: r.email, subject, body, marketing: { contactId: r.contact_id, origin: r.origin ?? appOrigin() }, design: filled };
       const status = await run((tx) => deliverMessage(tx, q, deps));
       await finish(r.id, status === "sent" ? "sent" : "failed", status === "sent" ? null : "Couldn't send (see the conversation)");
       result[status === "sent" ? "sent" : "failed"] += 1;

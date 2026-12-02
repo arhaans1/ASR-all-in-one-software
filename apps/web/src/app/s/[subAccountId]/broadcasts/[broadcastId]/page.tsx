@@ -1,3 +1,4 @@
+import { emailDesignSchema } from "@asr/core/email-design";
 import { audienceSize, canManage, getBroadcast, listChannels, listTags, listTemplates, templateChoice } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -39,7 +40,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
     return (
       <>
         {back}
-        <BroadcastEditor subAccountId={subAccountId} broadcast={{ id: b.id, name: b.name, channel: b.channel === "whatsapp" ? "whatsapp" : "email", template: b.template ? { header: "", urlButtons: [], ...b.template } : null, subject: b.subject, body: b.body, audience: b.audience }} tags={data.tags.map((t) => t.tag)} initialSize={data.size} templates={data.templates} hasWhatsApp={data.hasWhatsApp} />
+        <BroadcastEditor subAccountId={subAccountId} broadcast={{ id: b.id, name: b.name, channel: b.channel === "whatsapp" ? "whatsapp" : "email", template: b.template ? { header: "", urlButtons: [], ...b.template } : null, subject: b.subject, body: b.body, design: emailDesignSchema.safeParse(b.design).data ?? null, audience: b.audience }} tags={data.tags.map((t) => t.tag)} initialSize={data.size} templates={data.templates} hasWhatsApp={data.hasWhatsApp} />
       </>
     );
   }

@@ -9,6 +9,7 @@ export type MailMessage = {
   to: string;
   subject: string;
   text: string;
+  html?: string;
   replyTo?: string;
   headers?: Record<string, string>;
   attachments?: { filename: string; contentType: string; content: Buffer }[];
@@ -51,7 +52,7 @@ export async function sendWhatsAppMedia(phoneNumberId: string, token: string, to
 /** Builds the full MIME message (used to send attachments through SES). */
 export async function buildRawEmail(m: MailMessage): Promise<Buffer> {
   const t = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" });
-  const info = (await t.sendMail({ from: m.from, to: m.to, replyTo: m.replyTo, subject: m.subject, text: m.text, html: (m as MailMessage & { html?: string }).html, headers: m.headers, attachments: m.attachments })) as unknown as { message: Buffer };
+  const info = (await t.sendMail({ from: m.from, to: m.to, replyTo: m.replyTo, subject: m.subject, text: m.text, html: m.html, headers: m.headers, attachments: m.attachments })) as unknown as { message: Buffer };
   return info.message;
 }
 
