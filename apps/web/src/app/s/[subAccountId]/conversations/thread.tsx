@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
-import { markReadAction, sendMessageAction, setConversationStatusAction } from "./actions";
+import { assignConversationAction, markReadAction, sendMessageAction, setConversationStatusAction } from "./actions";
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -34,7 +34,23 @@ function StatusIcon({ status }: { status: string }) {
   return <Check className="size-3" aria-label="Sent" />;
 }
 
-export function Thread({ subAccountId, conversation: c, channels, backHref, templates = [] }: { subAccountId: string; conversation: Conv; channels: string[]; backHref: string; templates?: TemplateChoice[] }) {
+export function Thread({
+  subAccountId,
+  conversation: c,
+  channels,
+  backHref,
+  templates = [],
+  team = [],
+  meId,
+}: {
+  subAccountId: string;
+  conversation: Conv;
+  channels: string[];
+  backHref: string;
+  templates?: TemplateChoice[];
+  team?: { userId: string; name: string }[];
+  meId?: string;
+}) {
   const router = useRouter();
   const whatsappOpen = !!c.lastInboundWhatsappAt && Date.now() - new Date(c.lastInboundWhatsappAt).getTime() < 24 * 3_600_000;
   type Send = "email" | "whatsapp" | "whatsapp_qr" | "note";
@@ -92,6 +108,28 @@ export function Thread({ subAccountId, conversation: c, channels, backHref, temp
           <Link href={`/s/${subAccountId}/contacts/${c.contactId}`} className="font-semibold text-ink hover:underline">{c.name}</Link>
           <p className="truncate text-xs text-muted">{[c.phone, c.email].filter(Boolean).join(" · ") || "No phone or email"}</p>
         </div>
+        <Select
+          aria-label="Assigned to"
+          className="h-8 w-auto max-w-44 text-xs"
+          value={c.assignedUserId ?? ""}
+          disabled={pending}
+          onChange={(e) => {
+            const userId = e.target.value || null;
+            start(async () => {
+              const res = await assignConversationAction(subAccountId, c.id, userId);
+              if (!res.ok) toast.error(res.error);
+              else router.refresh();
+            });
+          }}
+        >
+          <option value="">Unassigned</option>
+          {team.map((m) => (
+            <option key={m.userId} value={m.userId}>
+              {m.userId === meId ? `${m.name} (you)` : m.name}
+            </option>
+          ))}
+          {c.assignedUserId && !team.some((m) => m.userId === c.assignedUserId) ? <option value={c.assignedUserId}>{c.assignedName ?? "Former member"}</option> : null}
+        </Select>
         <Button
           size="sm"
           variant="secondary"

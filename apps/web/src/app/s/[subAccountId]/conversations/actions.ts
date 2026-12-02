@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  assignConversation,
   canManage,
   connectEmailChannel,
   createWhatsAppQrChannel,
@@ -145,4 +146,14 @@ export async function unlinkWhatsAppQrAction(subAccountId: string, _: ActionStat
     await asUser((tx) => disconnectChannel(tx, subAccountId, "whatsapp_qr"));
     revalidatePath(`${path(subAccountId)}/channels`);
   });
+}
+
+export async function assignConversationAction(subAccountId: string, conversationId: string, userId: string | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    if (userId !== null && !/^[0-9a-f-]{36}$/i.test(userId)) throw new UserFacingError("Pick a team member.");
+    await asUser((tx) => assignConversation(tx, subAccountId, conversationId, userId));
+    revalidatePath(path(subAccountId));
+    return null;
+  }, "assignConversation");
 }

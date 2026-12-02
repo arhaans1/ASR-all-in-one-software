@@ -4,6 +4,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  assignConversation,
   connectEmailChannel,
   connectWhatsAppChannel,
   createAgency,
@@ -124,5 +125,29 @@ describe("conversations", () => {
     // Outside the 24-hour window, free-form replies are refused.
     await t.admin.execute(`update conversations set last_inbound_whatsapp_at = now() - interval '25 hours'` as never);
     await expect(as(staff, (tx) => queueMessage(tx, { ...scope(), userId: staff }, inboxRow!.id, { channel: "whatsapp", body: "Still there?" }))).rejects.toThrow("24 hours");
+  });
+
+  it("assigns threads to team members; Mine and Unassigned filters; outsiders can't be assigned", async () => {
+    const outsider = await t.createUser("outsider@example.com");
+    const c1 = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Mina", email: "mina@example.com" }))).id;
+    const conv = await as(owner, (tx) => openConversation(tx, scope(), c1));
+    const ids = async (userId: string, status: "mine" | "unassigned") => (await as(userId, (tx) => listConversations(tx, subAccountId, { status, userId }))).map((r) => r.id);
+    expect(await ids(staff, "unassigned")).toContain(conv);
+    expect(await ids(staff, "mine")).not.toContain(conv);
+
+    await as(owner, (tx) => assignConversation(tx, subAccountId, conv, staff));
+    expect(await ids(staff, "mine")).toContain(conv);
+    expect(await ids(staff, "unassigned")).not.toContain(conv);
+    expect(await ids(owner, "mine")).not.toContain(conv);
+    expect(await as(staff, (tx) => getConversation(tx, subAccountId, conv))).toMatchObject({ assignedUserId: staff, assignedName: "staff" });
+    expect((await as(owner, (tx) => listConversations(tx, subAccountId, { status: "open" }))).find((r) => r.id === conv)).toMatchObject({ assignedUserId: staff, assignedName: "staff" });
+
+    // Staff (with Conversations) can reassign, including to the agency owner; nobody outside the account.
+    await as(staff, (tx) => assignConversation(tx, subAccountId, conv, owner));
+    expect(await ids(owner, "mine")).toContain(conv);
+    await expect(as(owner, (tx) => assignConversation(tx, subAccountId, conv, outsider))).rejects.toThrow("doesn't work in this account");
+    await expect(as(outsider, (tx) => assignConversation(tx, subAccountId, conv, outsider))).rejects.toThrow("not found");
+    await as(owner, (tx) => assignConversation(tx, subAccountId, conv, null));
+    expect(await ids(staff, "unassigned")).toContain(conv);
   });
 });

@@ -1,4 +1,4 @@
-import { getConversation, listChannels, listConversations, listTemplates, templateChoice } from "@asr/core";
+import { getConversation, listChannels, listConversations, listHostCandidates, listTemplates, templateChoice } from "@asr/core";
 import { MessageSquareText, MessagesSquare, Settings2 } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
@@ -10,6 +10,8 @@ export const metadata = { title: "Conversations" };
 
 const FILTERS = [
   { key: "open", label: "Open" },
+  { key: "mine", label: "Mine" },
+  { key: "unassigned", label: "Unassigned" },
   { key: "unread", label: "Unread" },
   { key: "closed", label: "Closed" },
 ] as const;
@@ -27,14 +29,15 @@ const qrUsable = (ch: { address: string; settings: unknown }) => {
 export default async function ConversationsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ c?: string; f?: string; q?: string }> }) {
   const { subAccountId } = await params;
   const { c, f = "open", q } = await searchParams;
-  await requireModule(subAccountId, "conversations");
+  const ctx = await requireModule(subAccountId, "conversations");
   const filter = FILTERS.some((x) => x.key === f) ? (f as "open") : "open";
-  const { list, thread, channels, templates } = await asUser(async (tx) => ({
-    list: await listConversations(tx, subAccountId, { status: filter, q }),
+  const { list, thread, channels, templates, team } = await asUser(async (tx) => ({
+    list: await listConversations(tx, subAccountId, { status: filter, q, userId: ctx.userId }),
     thread: c && /^[0-9a-f-]{36}$/i.test(c) ? await getConversation(tx, subAccountId, c) : null,
     // A QR channel counts once a phone has been linked (it may be reconnecting).
     channels: (await listChannels(tx, subAccountId)).filter((ch) => ch.kind !== "whatsapp_qr" || qrUsable(ch)).map((ch) => ch.kind),
     templates: c ? (await listTemplates(tx, subAccountId, { approvedOnly: true })).map(templateChoice) : [],
+    team: c ? (await listHostCandidates(tx, subAccountId)).map((m) => ({ userId: m.userId, name: m.name })) : [],
   }));
   const base = `/s/${subAccountId}/conversations`;
   const href = (extra: Record<string, string | undefined>) => {
@@ -56,9 +59,9 @@ export default async function ConversationsPage({ params, searchParams }: { para
             <input type="hidden" name="f" value={filter} />
             <input name="q" defaultValue={q} placeholder="Search name, phone, message…" aria-label="Search conversations" className="h-9 w-full rounded-lg border border-line bg-surface-muted px-3 text-sm outline-none focus:border-brand" />
           </form>
-          <nav className="flex gap-1 border-b border-line px-3 py-2 text-sm">
+          <nav className="flex flex-wrap gap-0.5 border-b border-line px-2 py-2 text-sm">
             {FILTERS.map((x) => (
-              <Link key={x.key} href={href({ f: x.key, c: undefined })} className={cn("rounded-md px-2.5 py-1", filter === x.key ? "bg-brand/10 font-medium text-brand" : "text-muted hover:text-ink")}>
+              <Link key={x.key} href={href({ f: x.key, c: undefined })} className={cn("rounded-md px-2 py-1", filter === x.key ? "bg-brand/10 font-medium text-brand" : "text-muted hover:text-ink")}>
                 {x.label}
               </Link>
             ))}
@@ -76,6 +79,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
                     <span className="truncate text-xs text-muted">{row.lastMessagePreview ?? "No messages yet"}</span>
                     {row.unreadCount > 0 ? <span className="ml-auto rounded-full bg-brand px-1.5 text-[11px] font-semibold text-white">{row.unreadCount}</span> : null}
                   </div>
+                  {row.assignedName ? <p className="mt-0.5 truncate text-[11px] text-muted">{row.assignedUserId === ctx.userId ? "Assigned to you" : `Assigned to ${row.assignedName}`}</p> : null}
                 </Link>
               </li>
             ))}
@@ -83,7 +87,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         </aside>
         <section className={cn("flex min-w-0 flex-col", !thread && "hidden lg:flex")}>
           {thread ? (
-            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} backHref={href({ c: undefined })} />
+            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} meId={ctx.userId} backHref={href({ c: undefined })} />
           ) : (
             <div className="m-auto p-8">
               <EmptyState icon={MessagesSquare} title={list.length ? "Pick a conversation" : "No conversations yet"}>
