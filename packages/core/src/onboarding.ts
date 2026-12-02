@@ -36,7 +36,7 @@ export async function listSnapshots(tx: UserTx, agencyId: string) {
     select s.id, s.name, s.description, sa.name as source_name, s.counts, s.created_at,
       (select count(*)::int from public.plans p where p.snapshot_id = s.id) as plans
     from public.snapshots s left join public.sub_accounts sa on sa.id = s.source_sub_account_id
-    where s.agency_id = ${agencyId}::uuid order by s.created_at desc`);
+    where s.agency_id = ${agencyId}::uuid and s.deleted_at is null order by s.created_at desc`);
 }
 
 export const captureSnapshot = (tx: UserTx, agencyId: string, input: z.input<typeof snapshotInput>) => {

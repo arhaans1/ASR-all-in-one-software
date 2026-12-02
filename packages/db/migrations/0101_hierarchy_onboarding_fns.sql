@@ -6,6 +6,9 @@ ALTER TABLE public.products ADD CONSTRAINT products_saas_plan_fk FOREIGN KEY (sa
 --> statement-breakpoint
 ALTER TABLE public.plans ADD CONSTRAINT plans_snapshot_fk FOREIGN KEY (snapshot_id) REFERENCES public.snapshots(id) ON DELETE SET NULL;
 --> statement-breakpoint
+-- Deleting a snapshot is a soft delete (kept for the audit trail; hidden everywhere).
+ALTER TABLE public.snapshots ADD COLUMN deleted_at timestamp with time zone;
+--> statement-breakpoint
 ALTER TABLE public.invitations ADD CONSTRAINT invitations_membership_role_check CHECK (membership_role IS NULL OR (membership_role = 'sub_owner' AND sub_account_id IS NOT NULL));
 --> statement-breakpoint
 
@@ -88,7 +91,10 @@ DECLARE v_agency uuid;
 BEGIN
   SELECT agency_id INTO v_agency FROM public.snapshots WHERE id = p_snapshot_id;
   IF v_agency IS NULL OR NOT (app.is_platform_owner() OR app.can_agency(v_agency, 'snapshots.manage')) THEN RAISE EXCEPTION 'not allowed' USING ERRCODE = '42501'; END IF;
-  DELETE FROM public.snapshots WHERE id = p_snapshot_id;
+  UPDATE public.plans SET snapshot_id = NULL WHERE snapshot_id = p_snapshot_id;
+  -- Soft delete; the name is freed for a new snapshot.
+  UPDATE public.snapshots SET deleted_at = now(), name = left(name, 60) || ' (deleted ' || left(id::text, 8) || ')'
+  WHERE id = p_snapshot_id AND deleted_at IS NULL;
 END; $$;
 --> statement-breakpoint
 
@@ -138,7 +144,7 @@ BEGIN
     RAISE EXCEPTION 'pick one of your client plans' USING ERRCODE = '22023';
   END IF;
   v_snap := coalesce(p_snapshot_id, (SELECT snapshot_id FROM public.plans WHERE id = p_plan_id));
-  IF v_snap IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.snapshots WHERE id = v_snap AND agency_id = p_agency_id) THEN RAISE EXCEPTION 'pick one of your snapshots' USING ERRCODE = '22023'; END IF;
+  IF v_snap IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.snapshots WHERE id = v_snap AND agency_id = p_agency_id AND deleted_at IS NULL) THEN RAISE EXCEPTION 'pick one of your snapshots' USING ERRCODE = '22023'; END IF;
   IF v_email IS NOT NULL AND v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN RAISE EXCEPTION 'enter a valid owner email' USING ERRCODE = '22023'; END IF;
 
   -- After checkout, someone already in the agency (or already onboarded) never gets a second account.
@@ -201,7 +207,7 @@ DECLARE p record;
 BEGIN
   SELECT * INTO p FROM public.plans WHERE id = p_plan_id AND level = 'sub_account';
   IF NOT FOUND OR NOT (app.is_platform_owner() OR app.can_agency(p.agency_id, 'saas_plans.manage')) THEN RAISE EXCEPTION 'not allowed' USING ERRCODE = '42501'; END IF;
-  IF p_snapshot_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.snapshots WHERE id = p_snapshot_id AND agency_id = p.agency_id) THEN RAISE EXCEPTION 'pick one of your snapshots' USING ERRCODE = '22023'; END IF;
+  IF p_snapshot_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.snapshots WHERE id = p_snapshot_id AND agency_id = p.agency_id AND deleted_at IS NULL) THEN RAISE EXCEPTION 'pick one of your snapshots' USING ERRCODE = '22023'; END IF;
   UPDATE public.plans SET snapshot_id = p_snapshot_id WHERE id = p_plan_id;
 END; $$;
 --> statement-breakpoint

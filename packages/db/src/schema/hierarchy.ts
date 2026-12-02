@@ -289,6 +289,8 @@ export const snapshots = pgTable(
     /** { "<table>": [row, ...] } as captured. */
     contents: jsonb("contents").$type<Record<string, Record<string, unknown>[]>>().notNull().default({}),
     counts: jsonb("counts").$type<Record<string, number>>().notNull().default({}),
+    /** Deleting is a soft delete (app.delete_snapshot). */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

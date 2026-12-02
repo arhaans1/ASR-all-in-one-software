@@ -6,6 +6,7 @@ import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   captureSnapshot,
   connectPaymentAccount,
+  deleteSnapshot,
   createAgency,
   createProduct,
   createSubAccount,
@@ -269,5 +270,22 @@ describe("agency account limits", () => {
       expect(r!.n).toBe(plan.subAccounts);
     }
     await t.admin.update(agencies).set({ plan: "unlimited" }).where(eq(agencies.id, agencyId));
+  });
+});
+
+describe("deleting a snapshot", () => {
+  it("is a soft delete: hidden, unloaded from plans, unusable, and its name is free again", async () => {
+    const id = await as(u.owner, (tx) => captureSnapshot(tx, agencyId, { name: "Throwaway", sourceSubAccountId: templateSub, categories: ["forms"] }));
+    const plan = await as(u.owner, (tx) => saveClientPlan(tx, agencyId, null, { name: "Temp plan", price: 0, interval: "month" }));
+    await as(u.owner, (tx) => setPlanSnapshot(tx, plan, id));
+    expect(await errorOf(as(u.member, (tx) => deleteSnapshot(tx, id)))).toMatch(/permission/);
+    await as(u.staff, (tx) => deleteSnapshot(tx, id));
+    expect((await as(u.owner, (tx) => listSnapshots(tx, agencyId))).map((s) => s.id)).not.toContain(id);
+    const [row] = await t.admin.select().from(snapshots).where(eq(snapshots.id, id));
+    expect(row!.deletedAt).not.toBeNull();
+    expect((await as(u.owner, (tx) => tx.execute<{ snapshot_id: string | null }>(sql`select snapshot_id from plans where id = ${plan}::uuid`)))[0]!.snapshot_id).toBeNull();
+    expect(await errorOf(as(u.owner, (tx) => onboardClient(tx, agencyId, { name: "From deleted", snapshotId: id })))).toMatch(/pick one of your snapshots/i);
+    expect(await errorOf(as(u.owner, (tx) => setPlanSnapshot(tx, plan, id)))).toMatch(/pick one of your snapshots/i);
+    await as(u.owner, (tx) => captureSnapshot(tx, agencyId, { name: "Throwaway", sourceSubAccountId: templateSub, categories: ["forms"] }));
   });
 });
