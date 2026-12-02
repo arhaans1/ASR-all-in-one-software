@@ -12,6 +12,8 @@ export const TRIGGER_TYPES = {
   webinar_attended: "Attended a webinar",
   webinar_missed: "Missed a webinar (no-show)",
   webinar_offer_clicked: "Clicked a webinar offer",
+  trigger_link_clicked: "Clicked a trigger link",
+  date_reminder: "Date reminder (birthday, renewal…)",
 } as const;
 export type TriggerType = keyof typeof TRIGGER_TYPES;
 
@@ -25,6 +27,15 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("webinar_attended"), webinarId: z.string().nullable() }),
   z.object({ type: z.literal("webinar_missed"), webinarId: z.string().nullable() }),
   z.object({ type: z.literal("webinar_offer_clicked"), webinarId: z.string().nullable() }),
+  z.object({ type: z.literal("trigger_link_clicked"), linkId: z.string().nullable() }),
+  /** Daily from `hour` (client's time zone): contacts whose date field is `offsetDays` away (−1 = the day before); `annual` every year. */
+  z.object({
+    type: z.literal("date_reminder"),
+    field: z.string().trim().regex(/^[a-z0-9_]{0,60}$/, "Choose a date field").default(""),
+    offsetDays: z.coerce.number().int().min(-365).max(365).default(0),
+    annual: z.boolean().default(true),
+    hour: z.coerce.number().int().min(0).max(23).default(9),
+  }),
 ]);
 
 /** Triggers that can be narrowed to one webinar. */

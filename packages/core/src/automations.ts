@@ -8,6 +8,7 @@ import { renderTemplate, type MergeContext } from "./merge-fields";
 import { planOf } from "./plans";
 import { allSteps, compileWorkflow, describeStep, exitGoalSchema, stepSchema, triggerSchema, waitMs, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
 import { sendWebhook, type Lookup } from "./webhook-out";
+import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
@@ -25,7 +26,8 @@ export const workflowInput = z
       }
       ids.add(s.id);
     });
-    if (allSteps(v.steps).length > 120) ctx.addIssue({ code: "custom", message: "That's too many steps for one workflow", path: ["steps"] });
+      if (v.trigger.type === "date_reminder" && !v.trigger.field) ctx.addIssue({ code: "custom", message: "Choose the date field for the reminder", path: ["trigger"] });
+  if (allSteps(v.steps).length > 120) ctx.addIssue({ code: "custom", message: "That's too many steps for one workflow", path: ["steps"] });
   });
 
 export async function listWorkflows(tx: UserTx, subAccountId: string) {
@@ -169,7 +171,10 @@ const MAX_STEPS_PER_RUN = 25;
 async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"waiting" | "completed" | "failed"> {
   const program = compileWorkflow(z.array(stepSchema).catch([]).parse(e.steps));
   const ctx = mergeContext(e);
-  const render = (t: string) => renderTemplate(t, ctx);
+  // {{trigger_link.<slug>}}: this contact's own tracked link (loaded only when a step uses one).
+  const links = JSON.stringify(e.steps).includes("trigger_link.") ? await run((tx) => loadTriggerLinks(tx, e.sub_account_id)).catch(() => new Map<string, string>()) : new Map<string, string>();
+  const origin = appOrigin();
+  const render = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx);
   const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
     run((tx) => tx.execute(sql`select app.advance_enrollment(${e.id}, ${step}, ${status}, ${nextRun?.toISOString() ?? null}::timestamptz, ${error}, ${kind}, ${detail})`));
   let i = e.current_step;

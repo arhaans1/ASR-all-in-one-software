@@ -6,6 +6,7 @@ import { textArray } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
+import { appOrigin, fillTriggerLinks, hasTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 import { planOf } from "./plans";
 
@@ -175,12 +176,21 @@ export async function runBroadcasts(run: Runner, deps: { transport?: TransportFa
   const result = { claimed: batch.length, sent: 0, failed: 0, skipped: 0 };
   const finish = (id: string, status: "sent" | "failed" | "skipped", error: string | null) =>
     run((tx) => tx.execute(sql`select app.finish_broadcast_recipient(${id}, ${status}, ${error})`));
+  // {{trigger_link.<slug>}}: each recipient's own tracked link (links loaded once per client account).
+  const linkCache = new Map<string, Map<string, string>>();
+  const linksFor = async (r: Claimed, text: string) => {
+    if (!hasTriggerLinks(text)) return new Map<string, string>();
+    if (!linkCache.has(r.sub_account_id)) linkCache.set(r.sub_account_id, await run((tx) => loadTriggerLinks(tx, r.sub_account_id)).catch(() => new Map<string, string>()));
+    return linkCache.get(r.sub_account_id)!;
+  };
   for (const r of batch) {
     if (r.channel === "whatsapp") {
       try {
         const ctx = ctxFor(r);
         const t = broadcastTemplate.parse(r.template);
-        const template = { name: t.name, language: t.language, params: t.params.map((p) => renderTemplate(p, ctx)), header: t.header ? renderTemplate(t.header, ctx) : null, urlButtons: t.urlButtons.map((b) => ({ index: b.index, param: renderTemplate(b.param, ctx) })) };
+        const links = await linksFor(r, JSON.stringify(t));
+        const fill = (x: string) => renderTemplate(fillTriggerLinks(x, links, r.contact_id, r.origin ?? appOrigin()), ctx);
+        const template = { name: t.name, language: t.language, params: t.params.map(fill), header: t.header ? fill(t.header) : null, urlButtons: t.urlButtons.map((b) => ({ index: b.index, param: fill(b.param) })) };
         const body = `[Template ${t.name}] ${template.params.join(" · ")}`.trim();
         const messageId = await run(async (tx) => {
           const [row] = await tx.execute<{ id: string }>(sql`select app.broadcast_queue_message(${r.id}, ${""}, ${body}, ${planOf(r.plan).whatsapp}) as id`);
@@ -204,8 +214,10 @@ export async function runBroadcasts(run: Runner, deps: { transport?: TransportFa
     try {
       const ctx = ctxFor(r);
       const link = r.origin ? `${r.origin}/u/${unsubscribeToken(r.contact_id)}` : null;
-      const subject = renderTemplate(r.subject, ctx);
-      const body = `${renderTemplate(r.body, ctx).trimEnd()}${link ? `\n\n—\nDon't want these emails? Unsubscribe: ${link}` : ""}`;
+      const links = await linksFor(r, `${r.subject} ${r.body}`);
+      const fill = (x: string) => renderTemplate(fillTriggerLinks(x, links, r.contact_id, r.origin ?? appOrigin()), ctx);
+      const subject = fill(r.subject);
+      const body = `${fill(r.body).trimEnd()}${link ? `\n\n—\nDon't want these emails? Unsubscribe: ${link}` : ""}`;
       const messageId = await run(async (tx) => {
         const [row] = await tx.execute<{ id: string }>(sql`select app.broadcast_queue_message(${r.id}, ${subject}, ${body}, ${planOf(r.plan).email}) as id`);
         return row!.id;

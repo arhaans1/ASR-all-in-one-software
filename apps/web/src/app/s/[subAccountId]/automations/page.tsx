@@ -20,7 +20,18 @@ export default async function AutomationsPage({ params }: { params: Promise<{ su
   ) : null;
   return (
     <>
-      <PageHeader title="Automations" description="Follow up automatically: when something happens, send messages, wait, tag and create deals." actions={create} />
+      <PageHeader
+        title="Automations"
+        description="Follow up automatically: when something happens, send messages, wait, tag and create deals."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/s/${subAccountId}/automations/links`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:bg-surface-muted">
+              Trigger links
+            </Link>
+            {create}
+          </div>
+        }
+      />
       {list.length === 0 ? (
         <EmptyState icon={Workflow} title="No automations yet" action={create}>
           For example: when the consultation form is submitted, send a thank-you email, wait a day, then a WhatsApp reminder.

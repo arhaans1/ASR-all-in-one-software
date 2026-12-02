@@ -13,7 +13,7 @@ import { TemplatePicker } from "@/components/whatsapp/template-picker";
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 
 type Opt = { id: string; name: string };
-type Options = { subAccountId: string; templates: TemplateChoice[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; pipelines: (Opt & { stages: Opt[] })[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; pipelines: (Opt & { stages: Opt[] })[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -150,7 +150,23 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     });
 
   const setTriggerType = (type: TriggerType) => {
-    setTrigger(type === "form_submitted" ? { type, formId: null } : type === "appointment_booked" ? { type, calendarId: null } : type === "order_paid" ? { type, productId: null } : type === "tag_added" ? { type, tag: "" } : isWebinarTrigger(type) ? { type, webinarId: null } : { type });
+    setTrigger(
+      type === "form_submitted"
+        ? { type, formId: null }
+        : type === "appointment_booked"
+          ? { type, calendarId: null }
+          : type === "order_paid"
+            ? { type, productId: null }
+            : type === "tag_added"
+              ? { type, tag: "" }
+              : type === "trigger_link_clicked"
+                ? { type, linkId: null }
+                : type === "date_reminder"
+                  ? { type, field: options.dateFields[0]?.id ?? "", offsetDays: 0, annual: true, hour: 9 }
+                  : isWebinarTrigger(type)
+                    ? { type, webinarId: null }
+                    : { type },
+    );
     touch();
   };
   const refSelect = (label: string, value: string | null, items: Opt[], set: (v: string | null) => void, any: string) => (
@@ -192,6 +208,41 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               {trigger.type === "appointment_booked" ? refSelect("Calendar", trigger.calendarId, options.calendars, (v) => setTrigger({ ...trigger, calendarId: v }), "Any calendar") : null}
               {trigger.type === "order_paid" ? refSelect("Product", trigger.productId, options.products, (v) => setTrigger({ ...trigger, productId: v }), "Any product") : null}
               {"webinarId" in trigger ? refSelect("Webinar", trigger.webinarId, options.webinars, (v) => setTrigger({ ...trigger, webinarId: v } as typeof trigger), "Any webinar") : null}
+              {trigger.type === "trigger_link_clicked" ? refSelect("Link", trigger.linkId, options.links, (v) => setTrigger({ ...trigger, linkId: v }), "Any trigger link") : null}
+              {trigger.type === "date_reminder" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-date">Date field</Label>
+                    <Select id="trig-date" value={trigger.field} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, field: e.target.value }); touch(); }}>
+                      <option value="">Choose…</option>
+                      {options.dateFields.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                    </Select>
+                    {options.dateFields.length === 0 ? <p className="mt-1 text-xs text-muted">Add a contact custom field of type Date first (Settings → Custom fields).</p> : null}
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <div className="w-24">
+                      <Label htmlFor="trig-days">Days</Label>
+                      <Input id="trig-days" type="number" min={0} max={365} value={Math.abs(trigger.offsetDays)} disabled={!canEdit} onChange={(e) => { const n = Math.min(365, Math.abs(Number(e.target.value) || 0)); setTrigger({ ...trigger, offsetDays: trigger.offsetDays > 0 ? n : -n }); touch(); }} />
+                    </div>
+                    <Select aria-label="Before or after" value={trigger.offsetDays > 0 ? "after" : "before"} disabled={!canEdit} onChange={(e) => { const n = Math.abs(trigger.offsetDays); setTrigger({ ...trigger, offsetDays: e.target.value === "after" ? n : -n }); touch(); }} className="w-56">
+                      <option value="before">before (or on) the date</option>
+                      <option value="after">after the date</option>
+                    </Select>
+                  </div>
+                  <div className="flex items-end gap-4">
+                    <div className="w-36">
+                      <Label htmlFor="trig-hour" hint="client's time">At</Label>
+                      <Select id="trig-hour" value={trigger.hour} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, hour: Number(e.target.value) }); touch(); }}>
+                        {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>)}
+                      </Select>
+                    </div>
+                    <label className="mb-2 flex items-center gap-2 text-sm text-ink">
+                      <input type="checkbox" className="size-4 accent-brand" checked={trigger.annual} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, annual: e.target.checked }); touch(); }} />
+                      Every year (birthdays, anniversaries)
+                    </label>
+                  </div>
+                </>
+              ) : null}
               {trigger.type === "tag_added" ? (
                 <div>
                   <Label htmlFor="trig-tag">Tag</Label>
@@ -224,7 +275,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               </div>
             </CardBody>
           </Card>
-          <p className="px-1 text-xs text-muted">Use merge tags like {"{{contact.first_name | there}}"}, {"{{location.name}}"} or {"{{custom_values.phone}}"} in messages.</p>
+          <p className="px-1 text-xs text-muted">Use merge tags like {"{{contact.first_name | there}}"}, {"{{location.name}}"} or {"{{custom_values.phone}}"} in messages, and {"{{trigger_link.<name>}}"} for a tracked link (Automations → Trigger links).</p>
         </div>
 
         <Card className="h-fit lg:sticky lg:top-6">
