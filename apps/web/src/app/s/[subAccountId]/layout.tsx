@@ -1,4 +1,4 @@
-import { canManage, modulePath, visibleModules } from "@asr/core";
+import { canManage, MODULES, modulePath, visibleModules } from "@asr/core";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavIcon, NavSection } from "@/components/shell/icons";
@@ -47,6 +47,14 @@ export default async function SubAccountLayout({
       ]),
     },
   ];
+  // Modules the plan has locked: listed with an upgrade prompt (hidden ones aren't listed at all).
+  const locked = MODULES.filter((m) => m.available && ctx.features[m.key] === "locked");
+  if (locked.length) {
+    sections.push({
+      label: "Upgrade",
+      items: locked.map((m) => ({ href: `${base}/upgrade?feature=${m.key}`, label: `${m.label} (locked)`, icon: "usage" as NavIcon })),
+    });
+  }
   if (canManage(ctx.level)) {
     sections.push({
       label: "Manage",

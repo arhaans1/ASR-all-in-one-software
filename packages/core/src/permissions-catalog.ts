@@ -182,3 +182,44 @@ export const moduleMemberKeys = (module: string) => subKeys.filter((x) => x.modu
 
 export const DATA_SCOPES = { all: "All records", team: "Their team's records", assigned: "Only records assigned to them" } as const;
 export type DataScope = keyof typeof DATA_SCOPES;
+
+// ── Features (plans and gating; docs/HIERARCHY.md phase 3) ────────────────────────────────
+
+export type FeatureState = "enabled" | "locked" | "hidden";
+export const FEATURE_STATES: Record<FeatureState, string> = { enabled: "On", locked: "Locked (shown with an upgrade prompt)", hidden: "Hidden" };
+/** hidden < locked < enabled: a client account can never be above its agency's entitlement. */
+export const stateRank = (s: FeatureState) => ({ hidden: 0, locked: 1, enabled: 2 })[s];
+
+/**
+ * Features a plan can switch: each gates a module (every "<module>.*" key) or one key. Out of plan:
+ * "hidden" (gone from menus, pages and APIs) or "locked" (shown with an upgrade prompt; nothing runs).
+ */
+export type FeatureDef = { key: string; label: string; gates: string; defaultState: FeatureState };
+export const FEATURES: FeatureDef[] = [
+  { key: "contacts", label: "Contacts", gates: "contacts", defaultState: "enabled" },
+  { key: "opportunities", label: "Opportunities", gates: "opportunities", defaultState: "enabled" },
+  { key: "conversations", label: "Conversations and broadcasts", gates: "conversations", defaultState: "enabled" },
+  { key: "whatsapp_qr", label: "Unofficial WhatsApp (QR)", gates: "conversations.whatsapp_qr", defaultState: "enabled" },
+  { key: "calendars", label: "Calendars", gates: "calendars", defaultState: "enabled" },
+  { key: "funnels", label: "Pages, funnels and forms", gates: "funnels", defaultState: "enabled" },
+  { key: "automations", label: "Automations (workflows)", gates: "automations", defaultState: "enabled" },
+  { key: "payments", label: "Payments", gates: "payments", defaultState: "enabled" },
+  { key: "webinars", label: "Webinars", gates: "webinars", defaultState: "enabled" },
+  { key: "reporting", label: "Reporting", gates: "reporting", defaultState: "enabled" },
+  { key: "courses", label: "Courses (memberships)", gates: "courses", defaultState: "enabled" },
+  { key: "community", label: "Community", gates: "community", defaultState: "enabled" },
+  { key: "meta_ads", label: "Meta Ads", gates: "meta_ads", defaultState: "enabled" },
+  { key: "onboarding", label: "Client onboarding", gates: "onboarding", defaultState: "enabled" },
+  { key: "projects", label: "Projects", gates: "projects", defaultState: "enabled" },
+  { key: "media", label: "Media", gates: "media", defaultState: "enabled" },
+  { key: "project_studio", label: "Project Studio", gates: "project_studio", defaultState: "enabled" },
+];
+export const FEATURE_KEYS = new Set(FEATURES.map((f) => f.key));
+
+/** Platform plans for agencies (ASR → agency): the keys agencies.plan already uses. */
+export const PLATFORM_PLANS = [
+  { key: "free", name: "Free" },
+  { key: "starter", name: "Starter" },
+  { key: "pro", name: "Pro" },
+  { key: "unlimited", name: "Unlimited" },
+] as const;

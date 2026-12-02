@@ -1,0 +1,23 @@
+import { agencyEntitlements, isPlatformOwner, listClientPlans, listSubAccountPlans } from "@asr/core";
+import { PageHeader } from "@/components/ui";
+import { asUser, requireAgency } from "@/lib/session";
+import { FeaturesManager } from "./features-manager";
+
+export const metadata = { title: "Plans & features" };
+
+export default async function FeaturesPage({ params }: { params: Promise<{ agencyId: string }> }) {
+  const { agencyId } = await params;
+  const ctx = await requireAgency(agencyId);
+  const data = await asUser(async (tx) => ({
+    entitlements: await agencyEntitlements(tx, agencyId),
+    plans: await listClientPlans(tx, agencyId),
+    accounts: await listSubAccountPlans(tx, agencyId),
+    platformOwner: await isPlatformOwner(tx),
+  }));
+  return (
+    <>
+      <PageHeader title="Plans & features" description="Out-of-plan features are hidden (gone from menus and pages) or locked (shown with an upgrade prompt). Their pages and data are closed either way." />
+      <FeaturesManager agencyId={agencyId} {...data} canManagePlans={data.platformOwner || ctx.permissions.includes("saas_plans.manage")} />
+    </>
+  );
+}

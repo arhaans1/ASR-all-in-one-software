@@ -1,4 +1,4 @@
-import { PERMISSIONS, SYSTEM_ROLES } from "./permissions-catalog";
+import { FEATURES, PERMISSIONS, PLATFORM_PLANS, SYSTEM_ROLES } from "./permissions-catalog";
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
@@ -27,4 +27,17 @@ INSERT INTO public.role_permissions (role_id, permission_key)
 SELECT r.id, g.permission_key FROM (VALUES
   ${grants}
 ) AS g(role_key, permission_key) JOIN public.roles r ON r.key = g.role_key;`;
+}
+
+/** SQL that makes the features catalog and the platform plans match permissions-catalog.ts (idempotent). */
+export function featureSeedSql(): string {
+  const feats = FEATURES.map((f) => `(${q(f.key)}, ${q(f.label)}, ${q(f.gates)}, ${q(f.defaultState)})`).join(",\n  ");
+  const plans = PLATFORM_PLANS.map((p) => `(${q(p.key)}, 'agency', ${q(p.name)})`).join(",\n  ");
+  return `INSERT INTO public.features (key, label, gates, default_state) VALUES
+  ${feats}
+ON CONFLICT (key) DO UPDATE SET label = excluded.label, gates = excluded.gates, default_state = excluded.default_state;
+--> statement-breakpoint
+INSERT INTO public.plans (key, level, name) VALUES
+  ${plans}
+ON CONFLICT (key) DO UPDATE SET name = excluded.name;`;
 }
