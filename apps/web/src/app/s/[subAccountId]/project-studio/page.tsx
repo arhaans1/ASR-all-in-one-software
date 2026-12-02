@@ -1,7 +1,8 @@
-import { getCamInputs, getRouting, listFunnels, listJobs, listStudioItems } from "@asr/core";
+import { budgetStatus, getCamInputs, getRouting, listFunnels, listJobs, listStudioItems } from "@asr/core";
 import { PenTool } from "lucide-react";
 import Link from "next/link";
-import { Badge, Card, EmptyState, formatDate, PageHeader } from "@/components/ui";
+import { BudgetBanner } from "@/components/ai-spend";
+import { Badge, ButtonLink, Card, EmptyState, formatDate, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { Generators } from "./generators";
 import { NewStudioItem } from "./new-item";
@@ -14,7 +15,7 @@ export default async function ProjectStudioPage({ params, searchParams }: { para
   const ctx = await requireModule(subAccountId, "project_studio");
   const has = (k: string) => ctx.level === "platform_admin" || ctx.permissions.includes(`project_studio.${k}`);
   const wanted = (await searchParams).funnel;
-  const { items, funnels, jobs, cam, imageProvider } = await asUser(async (tx) => {
+  const { items, funnels, jobs, cam, imageProvider, budget } = await asUser(async (tx) => {
     const funnels = await listFunnels(tx, subAccountId).catch(() => []);
     const funnelId = funnels.find((f) => f.id === wanted)?.id ?? funnels.find((f) => f.type === "cam")?.id ?? null;
     return {
@@ -23,13 +24,23 @@ export default async function ProjectStudioPage({ params, searchParams }: { para
       jobs: await listJobs(tx, subAccountId),
       cam: { funnelId, ...(await getCamInputs(tx, subAccountId, funnelId)) },
       imageProvider: (await getRouting(tx, ctx.agency.id)).image.provider,
+      budget: await budgetStatus(tx, subAccountId).catch(() => null),
     };
   });
   const canEdit = ctx.permissions.includes("project_studio.edit") || ctx.level === "platform_admin";
   const add = canEdit ? <NewStudioItem subAccountId={subAccountId} /> : null;
+  const actions = (
+    <div className="flex items-center gap-2">
+      <ButtonLink href={`/s/${subAccountId}/project-studio/spend`} variant="secondary" size="sm">
+        AI spend
+      </ButtonLink>
+      {add}
+    </div>
+  );
   return (
     <>
-      <PageHeader title="Project Studio" description={`Drafts and reviews for ${ctx.subAccount.name}. Send work for review; only approved versions are used to build pages and automations.`} actions={add} />
+      <PageHeader title="Project Studio" description={`Drafts and reviews for ${ctx.subAccount.name}. Send work for review; only approved versions are used to build pages and automations.`} actions={actions} />
+      {budget?.cap != null && budget.warn ? <BudgetBanner items={[{ name: ctx.subAccount.name, spend: budget.spend, cap: budget.cap }]} /> : null}
       <Generators
         subAccountId={subAccountId}
         funnels={funnels.map((f) => ({ id: f.id, name: f.name, type: f.type }))}

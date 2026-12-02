@@ -20,7 +20,12 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
   return (
     <>
       <PageHeader
-        actions={<a href={`/agency/${agencyId}/ai/skills`} className="inline-flex h-9 items-center rounded-lg border border-line px-3 text-sm font-medium text-ink hover:border-brand">AI skills</a>}
+        actions={
+          <div className="flex items-center gap-2">
+            <a href={`/agency/${agencyId}/ai/spend`} className="inline-flex h-9 items-center rounded-lg border border-line px-3 text-sm font-medium text-ink hover:border-brand">AI spend</a>
+            <a href={`/agency/${agencyId}/ai/skills`} className="inline-flex h-9 items-center rounded-lg border border-line px-3 text-sm font-medium text-ink hover:border-brand">AI skills</a>
+          </div>
+        }
         title="AI settings"
         description="Your agency's AI provider keys (client accounts use them; providers bill you directly), which model each job uses, prices, and monthly caps per client account."
       />
