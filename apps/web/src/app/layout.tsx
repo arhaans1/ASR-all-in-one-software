@@ -9,8 +9,6 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: { default: "ASR All-in-One", template: "%s · ASR All-in-One" },
   description: "CRM, pipelines and client workspaces for agencies",
-  // Google Search Console / OAuth brand verification for the app's domain.
-  verification: { google: "5d3TLpawoRF80Zjr4NXrDXZwz5ITilxBSNy16xDiI-I" },
 };
 
 export const viewport: Viewport = {

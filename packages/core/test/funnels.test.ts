@@ -1,0 +1,203 @@
+import { customValues, forms, opportunities, pipelineStages, webinarRegistrations, webinars, withAnon, withService, withUser, workflowEnrollments, workflows, type UserTx } from "@asr/db";
+import { asc, eq, sql } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  connectEmailChannel,
+  createAgency,
+  createSubAccount,
+  FUNNEL_TEMPLATES,
+  funnelMergeFields,
+  getFunnel,
+  getPublishedPage,
+  instantiateFunnelTemplate,
+  parseFunnelSettings,
+  publishFunnel,
+  runDueWorkflows,
+  saveFunnelSettings,
+  setFunnelChecklistItem,
+  stepSchema,
+  submitForm,
+  unpublishFunnel,
+  workflowProgress,
+  type MailMessage,
+  type TransportFactory,
+} from "../src";
+
+process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
+process.env.APP_URL = "https://crm.example.test";
+
+let t: TestDb;
+let owner: string;
+let agencyId: string;
+let subAccountId: string;
+const as = <T>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+const run = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
+const scope = () => ({ agencyId, subAccountId, userId: owner });
+const mails: MailMessage[] = [];
+const transport: TransportFactory = () => ({ verify: async () => {}, sendMail: async (m) => (mails.push(m), { messageId: `<${mails.length}@t>` }) });
+const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
+
+beforeAll(async () => {
+  t = await createTestDb();
+  owner = await t.createUser("owner@example.com");
+  agencyId = await as((tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+  subAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
+  await as((tx) => connectEmailChannel(tx, scope(), { address: "hi@smile.in", displayName: "Smile", host: "smtp.test", port: 465, user: "u", password: "p" }, transport));
+});
+
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+describe("free webinar template (data)", () => {
+  it("every workflow it builds is valid for each room and WhatsApp channel, and the messages are marked as placeholders", () => {
+    const tpl = FUNNEL_TEMPLATES.free_webinar!;
+    for (const room of ["in_app", "zoom"] as const) {
+      for (const whatsappChannel of ["qr", "api", "none"] as const) {
+        const settings = parseFunnelSettings({ eventStart: inDays(5), room, whatsappChannel });
+        const ids = { subAccountId: "s", pipelineId: "p", stages: { registered: "a", attended: "b", no_show: "c", offer_clicked: "d" }, webinarId: room === "in_app" ? "w" : null, forms: { registration: "f" }, pagePaths: {} };
+        for (const wf of tpl.workflows) {
+          const built = wf.build({ funnelName: "X", settings, ids });
+          for (const s of built.steps) expect(stepSchema.safeParse(s).success, `${wf.key} ${s.id}`).toBe(true);
+          const types = built.steps.map((s) => s.type);
+          if (whatsappChannel === "none") expect(types).not.toContain("send_whatsapp");
+          for (const s of built.steps) if (s.type === "send_email") expect(s.body.startsWith("[EDIT]")).toBe(true);
+        }
+        const w1 = tpl.workflows[0]!.build({ funnelName: "X", settings, ids });
+        expect(w1.steps.filter((s) => s.type === "wait_event")).toHaveLength(6); // T-1d, morning, T-3h, T-1h, T-15m, T
+        expect(w1.steps.some((s) => s.type === "register_webinar")).toBe(room === "in_app");
+      }
+    }
+  });
+
+  it("formats the {{funnel.*}} fields in the funnel's time zone", () => {
+    const m = funnelMergeFields("March class", parseFunnelSettings({ eventStart: "2030-03-16T13:30:00Z", timezone: "Asia/Kolkata", hostName: "Dr Asha" }), "https://crm.example.test/w/room/abc");
+    expect(m.event_start).toBe("Saturday, 16 March, 7:00 pm IST");
+    expect(m.event_time).toBe("7:00 pm IST");
+    expect(m.join_link).toBe("https://crm.example.test/w/room/abc");
+    expect(m.calendar_link).toContain("dates=20300316T133000Z%2F20300316T143000Z");
+  });
+});
+
+describe("creating, setting up and publishing a free webinar funnel", () => {
+  it("creates everything as drafts in one go, with unique names", async () => {
+    const start = inDays(5);
+    const { id, name } = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "free_webinar", name: "March class", settings: { eventStart: start, hostName: "Dr Asha" } }));
+    expect(name).toBe("March class");
+    const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    expect(f.status).toBe("draft");
+    expect(f.steps.map((s) => [s.key, s.kind])).toEqual([["registration", "page"], ["thank_you", "page"], ["room", "webinar"], ["offer", "link"]]);
+    expect(f.steps.filter((s) => s.kind === "page").every((s) => s.publishedAt === null)).toBe(true);
+    expect(f.forms).toEqual([expect.objectContaining({ name: "March class: Webinar registration", status: "paused" })]);
+    expect(f.workflows.map((w) => [w.name.replace("March class: ", "").slice(0, 2), w.status])).toEqual([["W1", "draft"], ["W2", "draft"], ["W3", "draft"], ["W4", "draft"]]);
+    const stages = await t.admin.select({ name: pipelineStages.name }).from(pipelineStages).where(eq(pipelineStages.pipelineId, f.pipeline!.id)).orderBy(asc(pipelineStages.position));
+    expect(stages.map((s) => s.name)).toEqual(["Registered", "Attended", "No-show", "Offer clicked", "Booked", "Won", "Lost"]);
+    // The linked webinar follows the funnel and its own reminder emails are off.
+    const [w] = await t.admin.select().from(webinars).where(eq(webinars.id, f.webinar!.id));
+    expect(w).toMatchObject({ kind: "live", status: "draft", timezone: "Asia/Kolkata" });
+    expect(w!.startsAt!.toISOString()).toBe(start);
+    expect(Object.values(w!.reminders as Record<string, { enabled: boolean }>).every((r) => r.enabled === false)).toBe(true);
+    // The form redirects to the thank-you page and tags the registrant.
+    const [form] = await t.admin.select().from(forms).where(eq(forms.id, f.forms[0]!.id));
+    expect(form!.settings).toMatchObject({ tags: ["fn-fw-registered"], redirectUrl: `/p/${subAccountId}/march-class-thank-you` });
+    // Custom values written for {{custom_values.*}}.
+    const cvs = await t.admin.select({ key: customValues.key, value: customValues.value }).from(customValues).where(eq(customValues.subAccountId, subAccountId));
+    expect(cvs).toEqual(expect.arrayContaining([{ key: "host_name", value: "Dr Asha" }, { key: "whatsapp_group_link", value: "" }]));
+    // Checklist: worked out from the settings, ticked by hand, or done by publishing.
+    expect(f.checklist.find((c) => c.key === "event")).toMatchObject({ done: true, manual: false });
+    expect(f.checklist.find((c) => c.key === "group")).toMatchObject({ done: false });
+    await as((tx) => setFunnelChecklistItem(tx, subAccountId, id, "email", true));
+    expect((await as((tx) => getFunnel(tx, subAccountId, id)))!.checklist.find((c) => c.key === "email")).toMatchObject({ done: true, manual: true });
+    // A second funnel with the same name gets "(2)" and its own page addresses.
+    const again = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "free_webinar", name: "March class" }));
+    expect(again.name).toBe("March class (2)");
+    // Templates not built yet say so.
+    await expect(as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "cam", name: "Course" }))).rejects.toThrow(/coming next/);
+  });
+
+  it("settings update the webinar and custom values; switching to Zoom rebuilds the automations; publishing asks about placeholder copy", async () => {
+    const id = (await t.admin.execute<{ id: string }>(sql`select id from funnels where name = 'March class'`))[0]!.id;
+    const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    const later = inDays(6);
+    await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, eventStart: later, whatsappGroupLink: "https://chat.whatsapp.com/abc", offerLink: "https://smile.in/offer" }));
+    const [w] = await t.admin.select().from(webinars).where(eq(webinars.id, f.webinar!.id));
+    expect(w!.startsAt!.toISOString()).toBe(later);
+    expect(w!.offer).toMatchObject({ url: "https://smile.in/offer" });
+    const [cv] = await t.admin.select().from(customValues).where(eq(customValues.key, "whatsapp_group_link"));
+    expect(cv!.value).toBe("https://chat.whatsapp.com/abc");
+
+    // Zoom: no register step, waits use the funnel's time, follow-ups start from tags.
+    await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, eventStart: later, room: "zoom", joinLink: "https://zoom.us/j/1" }));
+    const [w1] = await t.admin.select().from(workflows).where(eq(workflows.id, f.workflows[0]!.id));
+    expect(JSON.stringify(w1!.steps)).not.toContain("register_webinar");
+    expect(JSON.stringify(w1!.steps)).toContain('"source":"funnel"');
+    const [w2] = await t.admin.select().from(workflows).where(eq(workflows.id, f.workflows[1]!.id));
+    expect(w2!.trigger).toEqual({ type: "tag_added", tag: "fn-fw-attended" });
+    // Back to our own room.
+    await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, eventStart: later, room: "in_app", whatsappGroupLink: "https://chat.whatsapp.com/abc", offerLink: "https://smile.in/offer" }));
+
+    await expect(as((tx) => publishFunnel(tx, subAccountId, id))).rejects.toThrow(/placeholder copy/);
+    await as((tx) => publishFunnel(tx, subAccountId, id, { allowPlaceholders: true }));
+    const live = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    expect(live.status).toBe("published");
+    expect(live.forms[0]!.status).toBe("active");
+    expect(live.workflows.every((x) => x.status === "active")).toBe(true);
+    expect(live.webinar!.status).toBe("published");
+    expect(live.checklist.find((c) => c.key === "publish")!.done).toBe(true);
+    // The structure can't change while live.
+    await expect(as((tx) => saveFunnelSettings(tx, scope(), id, { ...live.settings, whatsappChannel: "none" }))).rejects.toThrow(/Unpublish/);
+  });
+
+  it("live pages fill in {{funnel.*}} and {{custom_values.*}}", async () => {
+    const page = (await withAnon(t.admin, (tx) => getPublishedPage(tx, subAccountId, "march-class-thank-you")))!;
+    const hero = page.content.sections[0] as { ctaHref: string; secondaryCtaHref: string; subheading: string };
+    expect(hero.ctaHref).toBe("https://chat.whatsapp.com/abc");
+    expect(hero.secondaryCtaHref).toContain("https://calendar.google.com/calendar/render?action=TEMPLATE");
+    expect(hero.subheading).toMatch(/^The webinar is on \w+day, \d+ \w+, \d+:\d\d (am|pm) IST\./);
+    const reg = (await withAnon(t.admin, (tx) => getPublishedPage(tx, subAccountId, "march-class")))!;
+    const countdown = reg.content.sections.find((s) => s.type === "countdown") as { endsAt: string };
+    expect(Number.isNaN(Date.parse(countdown.endsAt))).toBe(false);
+    expect(reg.content.popup?.formId).toBeTruthy();
+  });
+
+  it("a registration from the popup runs W1: registered for the webinar, deal, confirmation with their own room link, then waits for the reminders", async () => {
+    const id = (await t.admin.execute<{ id: string }>(sql`select id from funnels where name = 'March class'`))[0]!.id;
+    const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    const formId = f.forms[0]!.id;
+    await withAnon(t.admin, (tx) => submitForm(tx, formId, { name: "Neha", phone: "98765 43210", email: "neha@example.com", consent: "yes" }, {}));
+    const before = mails.length;
+    await runDueWorkflows(run, { transport });
+    const sent = mails.slice(before);
+    expect(sent.map((m) => m.subject)).toEqual([`You're registered: March class`]);
+    const text = String(sent[0]!.text);
+    expect(text).toContain("https://chat.whatsapp.com/abc");
+    expect(text).toMatch(/Your joining link: https:\/\/crm\.example\.test\/w\/room\/[0-9a-f-]{36}\.[\w-]{22}/);
+    const [reg] = await t.admin.select().from(webinarRegistrations).where(eq(webinarRegistrations.webinarId, f.webinar!.id));
+    expect(reg!.sessionAt.toISOString()).toBe(f.settings.eventStart);
+    const deals = await t.admin.select().from(opportunities).where(eq(opportunities.pipelineId, f.pipeline!.id));
+    expect(deals).toEqual([expect.objectContaining({ title: "Neha: March class", stageId: f.assets.stageIds!.registered })]);
+    // Waiting until a day before their session; WhatsApp (QR) skipped since it isn't connected.
+    const [enr] = await t.admin.select().from(workflowEnrollments).where(eq(workflowEnrollments.workflowId, f.workflows[0]!.id));
+    expect(Math.abs(enr!.nextRunAt!.getTime() - (Date.parse(f.settings.eventStart) - 86_400_000))).toBeLessThan(10_000);
+    const log = (await as((tx) => workflowProgress(tx, f.workflows[0]!.id))).recent.map((r) => r.detail);
+    expect(log).toEqual(expect.arrayContaining([expect.stringMatching(/^Register for the webinar: registered for/), expect.stringMatching(/WhatsApp \(QR\) isn't connected/)]));
+    // The morning-of reminder waits until 9:00 IST on the day.
+    await t.admin.update(workflowEnrollments).set({ nextRunAt: new Date(Date.now() - 1000) }).where(eq(workflowEnrollments.id, enr!.id));
+    await runDueWorkflows(run, { transport });
+    expect(mails.at(-1)!.subject).toBe("Tomorrow: March class");
+    const [enr2] = await t.admin.select().from(workflowEnrollments).where(eq(workflowEnrollments.id, enr!.id));
+    const ist = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(enr2!.nextRunAt!.getTime() + 5000));
+    expect(ist).toBe("09:00");
+  });
+
+  it("unpublishing pauses it", async () => {
+    const id = (await t.admin.execute<{ id: string }>(sql`select id from funnels where name = 'March class'`))[0]!.id;
+    await as((tx) => unpublishFunnel(tx, subAccountId, id));
+    const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    expect(f.status).toBe("draft");
+    expect(f.workflows.every((x) => x.status === "paused")).toBe(true);
+    expect(await withAnon(t.admin, (tx) => getPublishedPage(tx, subAccountId, "march-class"))).toBeNull();
+  });
+});

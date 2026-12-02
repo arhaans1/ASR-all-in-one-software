@@ -1,0 +1,127 @@
+# Funnels
+
+A funnel is a type (free webinar, paid webinar, long-form call booking, VSL call booking, CAM,
+lead magnet), its **settings** (event time, links, host, price), and everything its **template**
+created: pages, a popup form, automations, a pipeline, a linked webinar, tags and custom values.
+Everything starts as a **draft**: nothing sends until the funnel is published.
+
+| Where | What |
+|---|---|
+| `packages/db/src/schema/funnels.ts` | `funnels` (name, type, status, settings, assets, checklist ticks) and `funnel_steps` (position, kind, page, ref, url) |
+| `packages/core/src/funnel-settings.ts` | Browser-safe: types, the settings schema, `{{funnel.*}}` merge fields |
+| `packages/core/src/funnel-templates/` | One file per template, plus `types.ts` (the format below) and `index.ts` (the registry) |
+| `packages/core/src/funnels.ts` | `instantiateFunnelTemplate`, `saveFunnelSettings`, `publishFunnel`, `unpublishFunnel`, `getFunnel` |
+| `apps/web/src/app/s/[subAccountId]/funnels/` | List, "Create funnel" type picker, funnel page (steps, settings, checklist, publish) |
+| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel` |
+
+## Creating a funnel
+
+`instantiateFunnelTemplate(tx, scope, { type, name, settings })` runs inside the caller's single
+transaction (as the signed-in admin, so RLS applies) and creates, in order:
+
+1. the funnel row (the name is made unique: "March class (2)"), checked against the plan's funnel limit (`FUNNEL_LIMITS`);
+2. the pipeline and its stages;
+3. the linked webinar (our own room only), as a live webinar at the event time with its **built-in reminder emails off**, since the funnel's automations send them;
+4. the forms (paused);
+5. the pages (drafts, with unique slugs: `<funnel>`, `<funnel>-thank-you`, …), wiring the popup form;
+6. the forms' redirect to their next step (e.g. the thank-you page);
+7. the automations (drafts);
+8. the steps, in order;
+9. the custom values `whatsapp_group_link`, `join_link`, `replay_link`, `offer_link` and `host_name`, so `{{custom_values.*}}` tags work. The most recently saved funnel wins: these are per account, while `{{funnel.*}}` is per funnel.
+
+`funnels.assets` records the ids of what was created, so the funnel can publish it all, rebuild its
+automations, and let the runner find "the funnel this workflow belongs to".
+
+## Settings and merge fields
+
+Settings (`funnelSettingsSchema`): `eventTitle`, `eventStart` (ISO, UTC), `timezone` (default
+Asia/Kolkata), `durationMinutes`, `room` (`in_app` | `zoom` | `meet`), `joinLink`, `replayLink`,
+`whatsappGroupLink`, `hostName`, `offerLink`, `offerProductId`, `price`, `calendarId`,
+`whatsappChannel` (`qr` | `api` | `none`).
+
+`{{funnel.*}}` fields (`funnelMergeFields`): `event_title`, `event_start` ("Saturday, 14 March,
+7:00 pm IST"), `event_start_iso`, `event_date`, `event_time`, `timezone`, `join_link` / `room_link`,
+`replay_link`, `whatsapp_group_link`, `host_name`, `offer_link`, `price`, `calendar_link` (Google
+Calendar "add event"), `name`.
+
+- **In automations** they come from the funnel the workflow belongs to. With our own room,
+  `join_link` (and `replay_link` when none is set) is the contact's own signed room link, known
+  once "Register for webinar" has run.
+- **On live pages** (`getPublishedPage`), `{{funnel.*}}` (for a funnel's pages) and
+  `{{custom_values.*}}` are filled in every text and link through `app.published_page_values`,
+  which returns only the custom values the page mentions. Countdowns use
+  `{{funnel.event_start_iso}}`, so changing the date never needs a page edit.
+
+Saving settings updates the linked webinar (time, length, offer button, host) and the custom
+values. Changing the room or the WhatsApp channel **rebuilds the template's automations** (draft
+funnels only; a live funnel must be unpublished first).
+
+## Publishing
+
+`publishFunnel` checks that the event time is set and in the future (and the Zoom or Meet link for
+outside rooms). It refuses while any automation message still contains the placeholder marker
+`[EDIT]`, unless the user confirms (`allowPlaceholders`). Then it publishes the pages, turns on the
+forms and automations, and opens the webinar. `unpublishFunnel` reverses that; people already
+registered keep their room link. Deleting a funnel deletes only the funnel record.
+
+## Template format (`funnel-templates/types.ts`)
+
+```ts
+const template: FunnelTemplate = {
+  type: "free_webinar",
+  ready: true,                       // false = scaffold; unfinished parts are checklist items with todo: true
+  webinar: true,                     // create a linked live webinar when the room is our own
+  defaults: (now) => ({ eventStart: nextEventStart(...), room: "in_app", whatsappChannel: "qr" }),
+  tags: ["fn-fw-registered", ...],
+  pipeline: { stages: [{ key: "registered", name: "Registered" }, ...] },
+  forms: [{ key: "registration", name, fields: POPUP_FORM_FIELDS, submitLabel, successMessage, tags, redirectStep: "thank_you" }],
+  steps: [
+    { key: "registration", name, kind: "page", slugSuffix: "", page: (ctx) => ({ title, sections, popupForm: "registration", popup }) },
+    { key: "room", name, kind: "webinar", url: "{{funnel.join_link}}" },
+    { key: "offer", name, kind: "link", url: "{{funnel.offer_link}}" },
+  ],
+  workflows: [{ key: "registered", name, build: (ctx) => ({ trigger, steps, exitOn }) }],
+  checklist: ({ settings, webinarId }) => [{ key, label, detail, done? }, ...],
+  whatsappTemplates: [{ name, category, body, example }],   // shown when the channel is the official API
+};
+```
+
+- Builders get `ctx = { funnelName, settings, ids }`, where `ids` holds what was already created
+  (`pipelineId`, `stages`, `webinarId`, `forms`, `pagePaths`), keyed by the template's own keys.
+- Page sections are the normal page schema (`page-schema.ts`). Buttons linking to `#popup` open the
+  page's popup form.
+- Workflow steps are the normal automation steps. Funnel templates mostly use:
+  - **Wait until event time** (`wait_event`): before or after, or "on the day of" at a set time; with
+    `source: "webinar"` (the contact's own session) or `"funnel"` (the funnel's event time), and
+    `ifPassed: "skip_messages"` so late registrants don't get stale reminders.
+  - **Register for webinar** (`register_webinar`): the contact gets their own room, and attendance,
+    no-show and offer clicks are tracked.
+  - **Move deal to stage**, **Notify team**, and the WhatsApp and email steps.
+- **WhatsApp by channel.** QR sends free text. The official API sends approved templates only;
+  free text there works only within 24 h of the contact's last message. "None" sends nothing.
+  Messages are skipped, not failed, when the channel isn't connected.
+- **Copy** is plain English with merge-tag fallbacks (`{{contact.first_name | there}}`) and no em
+  dashes. Message bodies start with `[EDIT]`; page placeholders are `[in square brackets]`.
+- Checklist items with `done` are worked out from the settings. Items without it are ticked by
+  hand, and `todo: true` marks parts a scaffold doesn't build yet, so they're never faked.
+
+## Free webinar (reference template)
+
+- **Steps:**
+  1. Registration page: hero with the date, countdown, what you'll learn, host, proof, FAQ, final call to action. Both buttons open the popup.
+  2. Thank-you page: WhatsApp group button (`{{custom_values.whatsapp_group_link}}`), add to calendar, countdown.
+  3. The webinar room and replay: our own room, Zoom or Meet.
+  4. The offer link.
+- **Popup "Webinar registration":** name, WhatsApp number (India default, stored as E.164), email, consent and hidden UTM fields. It tags `fn-fw-registered` and redirects to the thank-you page.
+- **W1, registered** (trigger: the form):
+  - Tag the contact, register them for the webinar (our own room), and create the deal in Registered.
+  - Confirmation by email and WhatsApp.
+  - Reminders at T-1 day, 09:00 on the day, T-3 h (WhatsApp), T-1 h, T-15 min and T. Each is skipped if already past.
+- **W2, attended** (Attended stage): replay and offer at +2 h, then objection (+1 d), proof (+2 d) and closing (+3 d). Stops if they book or pay.
+- **W3, missed** (No-show stage): replay at +1 h, replay expiry at +1 d, softer offer at +3 d. Stops if they book or pay.
+- **W4, offer clicked** (Offer clicked stage): notify the team, WhatsApp at +30 min (QR only), FAQ email at +1 d. Stops if they pay or book.
+- **Zoom and Meet:** attendance isn't tracked, so W2, W3 and W4 start from the tags `fn-fw-attended`, `fn-fw-no-show` and `fn-fw-offer-clicked`. Add them by hand or by import.
+- **Pipeline:** Registered, Attended, No-show, Offer clicked, Booked, Won, Lost.
+- **WhatsApp API templates:** `webinar_registered`, `webinar_reminder_24h`, `webinar_reminder_1h` (also used for the morning, 3 h and 15 min reminders with a "when" parameter), `webinar_live_now` and `webinar_replay`. Their texts appear on the funnel page.
+
+The other five types are listed in the picker as "Coming next" until their templates land.

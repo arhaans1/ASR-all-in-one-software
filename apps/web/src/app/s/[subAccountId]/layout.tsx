@@ -36,7 +36,12 @@ export default async function SubAccountLayout({
           icon: ({ funnels: "pages", contacts: "contacts", calendars: "calendars", payments: "payments", conversations: "conversations", automations: "automations", courses: "courses", community: "community", webinars: "webinars", reporting: "reporting", projects: "projects", onboarding: "onboarding", meta_ads: "meta_ads" } as Record<string, NavIcon>)[m.key] ?? ("opportunities" as NavIcon),
         },
         // Forms live under the same "Pages & websites" permission.
-        ...(m.key === "funnels" ? [{ href: `${base}/forms`, label: "Forms", icon: "forms" as NavIcon }] : []),
+        ...(m.key === "funnels"
+          ? [
+              { href: `${base}/funnels`, label: "Funnels", icon: "funnels" as NavIcon },
+              { href: `${base}/forms`, label: "Forms", icon: "forms" as NavIcon },
+            ]
+          : []),
         // Email broadcasts live under the Conversations permission.
         ...(m.key === "conversations" ? [{ href: `${base}/broadcasts`, label: "Broadcasts", icon: "broadcasts" as NavIcon }] : []),
       ]),

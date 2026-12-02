@@ -7,6 +7,8 @@ import { POPUP_FORM_FIELDS } from "./form-schema";
 import { createForm } from "./forms";
 import { blankSection, parsePageContent, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
+import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { renderTemplate, type MergeContext } from "./merge-fields";
 
 export const withIds = (sections: Section[]): StoredSection[] => sections.map((s) => ({ ...s, id: randomUUID().slice(0, 8) }));
 
@@ -139,6 +141,17 @@ export async function deletePage(tx: UserTx, subAccountId: string, pageId: strin
   await tx.delete(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
 }
 
+/** Fills merge tags in every text of a page (links included); unknown tags become empty. */
+export function fillPageContent(content: PageContent, ctx: MergeContext): PageContent {
+  const fill = (v: unknown): unknown => {
+    if (typeof v === "string") return v.includes("{{") ? renderTemplate(v, ctx) : v;
+    if (Array.isArray(v)) return v.map(fill);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "id" || k === "formId" || k === "calendarId" ? x : fill(x)]));
+    return v;
+  };
+  return fill(content) as PageContent;
+}
+
 export type PublishedPage = {
   id: string;
   title: string;
@@ -161,10 +174,22 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   }>(sql`select * from app.get_published_page(${subAccountId}, ${slug})`);
   const r = rows[0];
   if (!r) return null;
+  let content = parsePageContent(r.content);
+  // {{custom_values.*}}, {{location.name}} and, on a funnel's pages, {{funnel.*}}.
+  if (JSON.stringify(content).includes("{{")) {
+    const [v] = await tx.execute<{ v: { custom_values: Record<string, string>; funnel: { name: string; settings: unknown } | null } | null }>(sql`select app.published_page_values(${r.id}::uuid) as v`);
+    const values = v?.v;
+    const ctx: MergeContext = {
+      custom_values: values?.custom_values ?? {},
+      location: { name: r.sub_account_name },
+      ...(values?.funnel ? { funnel: funnelMergeFields(values.funnel.name, parseFunnelSettings(values.funnel.settings)) } : {}),
+    } as MergeContext;
+    content = fillPageContent(content, ctx);
+  }
   return {
     id: r.id,
     title: r.title,
-    content: parsePageContent(r.content),
+    content,
     publishedAt: new Date(r.published_at),
     businessName: r.sub_account_name,
     branding: r.branding ?? {},

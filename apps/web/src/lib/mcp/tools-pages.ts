@@ -1,5 +1,24 @@
 import "server-only";
-import { aiPageSchema, createPage, getBrandKit, getPage, listPages, publishPage, savePageContent, sectionSchema, SECTION_LABELS, UserFacingError, withIds, type PageContent } from "@asr/core";
+import {
+  aiPageSchema,
+  createPage,
+  FUNNEL_KINDS,
+  FUNNEL_TEMPLATES,
+  funnelSettingsSchema,
+  getBrandKit,
+  getFunnel,
+  getPage,
+  instantiateFunnelTemplate,
+  listFunnels,
+  listPages,
+  publishPage,
+  savePageContent,
+  sectionSchema,
+  SECTION_LABELS,
+  UserFacingError,
+  withIds,
+  type PageContent,
+} from "@asr/core";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -50,7 +69,10 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool("update_page", "Replace a page's whole draft (theme, SEO and all sections). Prefer update_section for small changes.", { ...subArg, page_id: z.uuid(), page: pageBody }, async ({ sub_account_id, page_id, page }) => {
     const a = await ctx.account(sub_account_id);
-    await ctx.as((tx) => savePageContent(tx, a.scope.subAccountId, page_id, { theme: page.theme, seo: page.seo, sections: withIds(page.sections) }));
+    await ctx.as(async (tx) => {
+      const current = await getPage(tx, a.scope.subAccountId, page_id);
+      await savePageContent(tx, a.scope.subAccountId, page_id, { theme: page.theme, seo: page.seo, sections: withIds(page.sections), popup: current?.content.popup ?? null });
+    });
     return { ok: true, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
   });
 
@@ -90,4 +112,61 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true, liveUrl: urls(a.scope.subAccountId).live(page.slug) };
     });
   });
+
+  const funnelUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/funnels/${id}`;
+
+  tool("list_funnel_types", "Funnel types and whether their template is ready. Use with create_funnel_from_template.", {}, async () =>
+    Object.entries(FUNNEL_KINDS).map(([type, t]) => ({ type, label: t.label, description: t.description, ready: type in FUNNEL_TEMPLATES })),
+  { readOnly: true });
+
+  tool(
+    "create_funnel_from_template",
+    "Create a funnel from a template (admins): its pages, popup form, automations, pipeline, linked webinar, custom values and setup checklist, all as drafts. Nothing sends until the user publishes it in the app. Returns the funnel's link.",
+    {
+      ...subArg,
+      type: z.enum(Object.keys(FUNNEL_KINDS) as [string, ...string[]]).describe("Funnel type (see list_funnel_types)"),
+      name: z.string().min(1).max(80).describe("Funnel name, e.g. March masterclass"),
+      settings: funnelSettingsSchema.partial().optional().describe("Optional: eventStart (ISO date-time), timezone (default Asia/Kolkata), room (in_app | zoom | meet), joinLink, whatsappGroupLink, hostName, offerLink, price, whatsappChannel (qr | api | none)"),
+    },
+    async ({ sub_account_id, type, name, settings }) => {
+      const a = await ctx.account(sub_account_id);
+      const created = await ctx.as((tx) => instantiateFunnelTemplate(tx, a.scope, { type, name, settings: settings ?? {} }));
+      const f = await ctx.as((tx) => getFunnel(tx, a.scope.subAccountId, created.id));
+      return {
+        id: created.id,
+        name: created.name,
+        status: "draft",
+        url: funnelUrl(a.scope.subAccountId, created.id),
+        steps: f?.steps.map((s) => ({ name: s.name, kind: s.kind, pageId: s.pageId })),
+        checklist: f?.checklist.map((c) => ({ item: c.label, done: c.done })),
+        next: "Ask the user to open the funnel link, finish the checklist (date, links, copy marked [EDIT]) and publish it there.",
+      };
+    },
+  );
+
+  tool("list_funnels", "Funnels with their type, event time and status.", { ...subArg }, async ({ sub_account_id }) => {
+    const a = await ctx.account(sub_account_id);
+    return (await ctx.as((tx) => listFunnels(tx, a.scope.subAccountId))).map((f) => ({ id: f.id, name: f.name, type: f.type, status: f.status, url: funnelUrl(a.scope.subAccountId, f.id) }));
+  }, { readOnly: true });
+
+  tool("get_funnel", "A funnel's steps, settings, what it created and its setup checklist.", { ...subArg, funnel_id: z.uuid() }, async ({ sub_account_id, funnel_id }) => {
+    const a = await ctx.account(sub_account_id);
+    const f = await ctx.as((tx) => getFunnel(tx, a.scope.subAccountId, funnel_id));
+    if (!f) throw new UserFacingError("No funnel with that id.");
+    return {
+      id: f.id,
+      name: f.name,
+      type: f.type,
+      status: f.status,
+      settings: f.settings,
+      mergeFields: f.merge,
+      steps: f.steps.map((s) => ({ key: s.key, name: s.name, kind: s.kind, pageId: s.pageId, slug: s.slug })),
+      forms: f.forms,
+      automations: f.workflows,
+      pipeline: f.pipeline,
+      webinar: f.webinar,
+      checklist: f.checklist.map((c) => ({ key: c.key, item: c.label, detail: c.detail, done: c.done })),
+      url: funnelUrl(a.scope.subAccountId, f.id),
+    };
+  }, { readOnly: true });
 }

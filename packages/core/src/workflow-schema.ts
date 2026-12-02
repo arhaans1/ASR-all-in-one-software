@@ -69,6 +69,7 @@ export const STOP_CONDITIONS = {
 export const STEP_TYPES = {
   wait: "Wait",
   wait_event: "Wait until event time",
+  register_webinar: "Register for webinar",
   send_email: "Send email",
   send_whatsapp: "Send WhatsApp message",
   send_whatsapp_template: "Send WhatsApp template",
@@ -158,12 +159,18 @@ const simpleSteps = [
     type: z.literal("wait_event"),
     amount: z.coerce.number().int().min(0).max(365).default(0),
     unit: z.enum(["minutes", "hours", "days"]).default("hours"),
-    when: z.enum(["before", "after"]).default("before"),
-    source: z.enum(["webinar", "appointment", "custom_value", "date"]).default("webinar"),
+    /** "day_of": at `time` (in `timezone`) on the day of the event, e.g. a morning-of reminder. */
+    when: z.enum(["before", "after", "day_of"]).default("before"),
+    /** funnel: the event start in the settings of the funnel this workflow belongs to. */
+    source: z.enum(["webinar", "appointment", "custom_value", "date", "funnel"]).default("webinar"),
     /** webinar / appointment: optional webinar or calendar id (empty = latest); custom_value: its key; date: an ISO date-time. */
     ref: z.string().trim().max(200).default(""),
     ifPassed: z.enum(["skip", "skip_messages"]).default("skip_messages"),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 09:00").default("09:00"),
+    timezone: z.string().trim().max(60).default("Asia/Kolkata"),
   }),
+  /** Registers the contact for a webinar's next session (live: its start time), so they get a room link and attendance is tracked. */
+  z.object({ id, type: z.literal("register_webinar"), webinarId: z.string().min(1, "Choose a webinar") }),
   /** Moves the contact's deal in this pipeline to a stage (creates the deal if they have none there). */
   z.object({
     id,
@@ -279,7 +286,9 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
     case "create_opportunity":
       return { id: stepId, type, pipelineId: "", stageId: "", title: "{{contact.name}}", value: 0 };
     case "wait_event":
-      return { id: stepId, type, amount: 1, unit: "days", when: "before", source: "webinar", ref: "", ifPassed: "skip_messages" };
+      return { id: stepId, type, amount: 1, unit: "days", when: "before", source: "webinar", ref: "", ifPassed: "skip_messages", time: "09:00", timezone: "Asia/Kolkata" };
+    case "register_webinar":
+      return { id: stepId, type, webinarId: "" };
     case "move_opportunity":
       return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}" };
     case "notify_team":
@@ -317,12 +326,15 @@ export function describeStep(s: WorkflowStep): string {
     case "create_opportunity":
       return `Create deal “${s.title}”`;
     case "wait_event": {
-      const what = s.source === "webinar" ? "the webinar" : s.source === "appointment" ? "the appointment" : s.source === "custom_value" ? `{{custom_values.${s.ref || "…"}}}` : s.ref || "the date";
+      const what = s.source === "webinar" ? "the webinar" : s.source === "appointment" ? "the appointment" : s.source === "funnel" ? "the funnel's event" : s.source === "custom_value" ? `{{custom_values.${s.ref || "…"}}}` : s.ref || "the date";
+      if (s.when === "day_of") return `Wait until ${s.time} on the day of ${what}`;
       const span = s.amount ? `${s.amount} ${s.amount === 1 ? s.unit.replace(/s$/, "") : s.unit} ${s.when} ` : "";
       return `Wait until ${span}${s.amount ? "" : "the start of "}${what}`;
     }
     case "move_opportunity":
       return "Move deal to a stage";
+    case "register_webinar":
+      return "Register for the webinar";
     case "notify_team":
       return `Notify team: ${s.subject}`;
     case "grant_course":

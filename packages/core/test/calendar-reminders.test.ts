@@ -201,7 +201,9 @@ describe("the visitor's manage link", () => {
 
   it("lets the visitor move the booking to an open time (reminders start over) and cancel it", async () => {
     const { list } = await slots();
-    const at = list.find((s) => s.getTime() > Date.now() + 5 * 86_400_000)!;
+    // A slot whose next hour is open too (late in the day, "an hour later" can fall after closing).
+    const open = new Set(list.map((s) => s.getTime()));
+    const at = list.find((s) => s.getTime() > Date.now() + 5 * 86_400_000 && open.has(s.getTime() + 3_600_000) && open.has(s.getTime() + 15 * 60_000))!;
     const id = await book(at, "Arjun Rao", "arjun@example.com");
     const token = manageToken(id);
     await runAppointmentReminders(server, deps);

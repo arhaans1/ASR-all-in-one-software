@@ -506,22 +506,31 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
       return (
         <div className={cn(box, "space-y-3")}>
           <div className="flex flex-wrap items-end gap-2">
-            <div className="w-20"><Label htmlFor={f("amt")}>Time</Label><Input id={f("amt")} type="number" min={0} max={365} value={s.amount} disabled={disabled} onChange={(e) => onChange({ amount: Math.max(0, Number(e.target.value) || 0) })} /></div>
-            <Select aria-label="Unit" className="w-28" value={s.unit} disabled={disabled} onChange={(e) => onChange({ unit: e.target.value as "hours" })}>
-              <option value="minutes">minutes</option>
-              <option value="hours">hours</option>
-              <option value="days">days</option>
-            </Select>
-            <Select aria-label="Before or after" className="w-28" value={s.when} disabled={disabled} onChange={(e) => onChange({ when: e.target.value as "before" })}>
+            {s.when === "day_of" ? (
+              <div className="w-28"><Label htmlFor={f("tm")}>At</Label><Input id={f("tm")} type="time" value={s.time} disabled={disabled} onChange={(e) => onChange({ time: e.target.value || "09:00" })} /></div>
+            ) : (
+              <>
+                <div className="w-20"><Label htmlFor={f("amt")}>Time</Label><Input id={f("amt")} type="number" min={0} max={365} value={s.amount} disabled={disabled} onChange={(e) => onChange({ amount: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                <Select aria-label="Unit" className="w-28" value={s.unit} disabled={disabled} onChange={(e) => onChange({ unit: e.target.value as "hours" })}>
+                  <option value="minutes">minutes</option>
+                  <option value="hours">hours</option>
+                  <option value="days">days</option>
+                </Select>
+              </>
+            )}
+            <Select aria-label="Before or after" className="w-36" value={s.when} disabled={disabled} onChange={(e) => onChange({ when: e.target.value as "before" })}>
               <option value="before">before</option>
               <option value="after">after</option>
+              <option value="day_of">on the day of</option>
             </Select>
             <Select aria-label="Event" className="w-56" value={s.source} disabled={disabled} onChange={(e) => onChange({ source: e.target.value as "webinar", ref: "" })}>
               <option value="webinar">their webinar session</option>
               <option value="appointment">their next appointment</option>
+              <option value="funnel">the funnel&apos;s event time</option>
               <option value="custom_value">a date in a custom value</option>
               <option value="date">a fixed date and time</option>
             </Select>
+            {s.when === "day_of" ? <Input aria-label="Time zone" className="w-40" value={s.timezone} disabled={disabled} onChange={(e) => onChange({ timezone: e.target.value.trim() })} placeholder="Asia/Kolkata" /> : null}
           </div>
           {s.source === "webinar" || s.source === "appointment" ? (
             <div>
@@ -545,7 +554,18 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
               <option value="skip">Skip just this wait and carry on</option>
             </Select>
           </div>
-          <p className="text-xs text-muted">Set the time to 0 to wait until the event starts.</p>
+          <p className="text-xs text-muted">{s.when === "day_of" ? "Skipped if that time is after the event starts (e.g. a 9:00 reminder for an 8:00 event)." : s.source === "funnel" ? "Uses the event time in the settings of the funnel this automation belongs to." : "Set the time to 0 to wait until the event starts."}</p>
+        </div>
+      );
+    case "register_webinar":
+      return (
+        <div className={box}>
+          <Label>Webinar</Label>
+          <Select value={s.webinarId} disabled={disabled} onChange={(e) => onChange({ webinarId: e.target.value })}>
+            <option value="">Choose a webinar…</option>
+            {options.webinars.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </Select>
+          <p className="mt-1 text-xs text-muted">Registers them for its next session (a live webinar: its start time). They get their own room link ({"{{funnel.join_link}}"} in a funnel) and attendance is tracked.</p>
         </div>
       );
     case "move_opportunity": {

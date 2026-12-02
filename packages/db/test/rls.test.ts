@@ -371,7 +371,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_public_calendar", "get_public_form",
-      "get_published_page", "resolve_api_token", "resolve_domain", "submit_form",
+      "get_published_page", "published_page_values", "resolve_api_token", "resolve_domain", "submit_form",
     ]);
   });
 
@@ -1206,5 +1206,38 @@ describe("built-in email (SES)", () => {
     expect(await as(ids.ownerB, (tx) => tx.select().from(emailUsage))).toEqual([]);
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.email_count_sent(${ids.subA1})`)))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.ses_event('x', 'Delivery', '{}', null, false)`)))).toBe("42501");
+  });
+});
+
+describe("funnels", () => {
+  it("admins manage funnels and steps; users without the module see none; other agencies see nothing; page values only for published pages", async () => {
+    const { funnels, funnelSteps, pages, customValues } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [f] = await as(ids.clientAdmin, (tx) => tx.insert(funnels).values({ ...base, name: "March class", type: "free_webinar", settings: { eventStart: "2030-03-14T13:30:00Z" } }).returning());
+    const [p] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(pages).values({ ...base, title: "Reg", slug: "march-class", content: { sections: [] }, publishedContent: { sections: [{ type: "text", body: "{{custom_values.group_link}} {{funnel.event_start}}" }] } }).returning(),
+    );
+    await as(ids.clientAdmin, (tx) => tx.insert(funnelSteps).values({ ...base, funnelId: f!.id, position: 0, key: "registration", name: "Registration", kind: "page", pageId: p!.id }));
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(funnelSteps))).toHaveLength(1);
+    // A user without the Pages module sees no funnels; another agency sees nothing and can't write.
+    expect(await as(ids.clientUser, (tx) => tx.select().from(funnels))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(funnels))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(funnelSteps))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(funnels).values({ ...base, name: "Sneaky", type: "free_webinar" })))).toBe("42501");
+    // Steps must belong to a funnel of the same client account.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(funnelSteps).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, funnelId: f!.id, position: 0, key: "x", name: "X", kind: "link" })))).toBe("23503");
+    // Funnel names are unique per client account; types are checked.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(funnels).values({ ...base, name: "March class", type: "free_webinar" })))).toBe("23505");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(funnels).values({ ...base, name: "Odd", type: "mlm" })))).toBe("23514");
+    // Visitors get only the custom values the published page mentions, plus its funnel's settings.
+    await as(ids.clientAdmin, (tx) => tx.insert(customValues).values([{ ...base, key: "group_link", name: "Group link", value: "https://chat.whatsapp.com/x" }, { ...base, key: "secret_note", name: "Secret", value: "hidden" }]));
+    const values = async (id: string) => (await withAnon(t.admin, (tx) => tx.execute<{ v: Record<string, unknown> | null }>(sql`select app.published_page_values(${id}::uuid) as v`)))[0]!.v;
+    expect(await values(p!.id)).toMatchObject({ custom_values: { group_link: "https://chat.whatsapp.com/x" }, funnel: { name: "March class", type: "free_webinar" } });
+    expect(JSON.stringify(await values(p!.id))).not.toContain("hidden");
+    await t.admin.update(pages).set({ publishedContent: null }).where(eq(pages.id, p!.id));
+    expect(await values(p!.id)).toBeNull();
+    // The automation helpers are for the server only.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.workflow_funnel(gen_random_uuid())`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.workflow_register_webinar(gen_random_uuid(), gen_random_uuid(), now())`)))).toBe("42501");
   });
 });

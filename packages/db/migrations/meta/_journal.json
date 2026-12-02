@@ -645,6 +645,20 @@
       "when": 1796219758671,
       "tag": "0091_workflow_event_steps",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796221393835,
+      "tag": "0092_funnels",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796221395501,
+      "tag": "0093_funnels_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import {
+  Filter,
   Target,
   Braces,
   Gauge,
@@ -42,6 +43,7 @@ export const NAV_ICONS = {
   usage: Gauge,
   pages: FileText,
   forms: ClipboardList,
+  funnels: Filter,
   calendars: CalendarDays,
   payments: CreditCard,
   conversations: MessagesSquare,
