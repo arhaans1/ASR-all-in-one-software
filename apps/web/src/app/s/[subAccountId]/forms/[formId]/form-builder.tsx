@@ -41,12 +41,14 @@ export function FormBuilder({
   customDefs,
   shareUrl,
   brandColor,
+  team,
 }: {
   subAccountId: string;
   form: { id: string; name: string; status: string; fields: FormField[]; settings: FormSettings };
   customDefs: Def[];
   shareUrl: string;
   brandColor: string;
+  team: { userId: string; name: string; email: string }[];
 }) {
   const [name, setName] = useState(form.name);
   const [fields, setFields] = useState(form.fields);
@@ -143,7 +145,7 @@ export function FormBuilder({
                   ) : null}
                   <DropdownSeparator />
                   <DropdownLabel>Questions</DropdownLabel>
-                  {[...QUESTION_KINDS, "hidden" as const, "heading" as const].map((k) => (
+                  {[...QUESTION_KINDS, "hidden" as const, "heading" as const, "page_break" as const].map((k) => (
                     <DropdownItem key={k} onSelect={() => add(k)}>{FIELD_KIND_LABELS[k]}</DropdownItem>
                   ))}
                 </DropdownMenu>
@@ -180,6 +182,26 @@ export function FormBuilder({
             value={settings.disqualify}
             onChange={(disqualify) => setS({ ...settings, disqualify })}
           />
+
+          <Card>
+            <CardHeader title="Notify the team" description="Each new response is emailed to the people you tick (from this account's team and the agency team)." />
+            <CardBody className="space-y-2">
+              {team.length === 0 ? <p className="text-sm text-muted">No team members yet.</p> : null}
+              {team.map((m) => (
+                <label key={m.userId} className="flex items-center gap-2 text-sm text-ink">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-brand"
+                    checked={settings.notify.userIds.includes(m.userId)}
+                    onChange={(e) =>
+                      setS({ ...settings, notify: { userIds: e.target.checked ? [...settings.notify.userIds, m.userId] : settings.notify.userIds.filter((id) => id !== m.userId) } })
+                    }
+                  />
+                  {m.name} {m.email && m.email !== m.name ? <span className="text-muted">({m.email})</span> : null}
+                </label>
+              ))}
+            </CardBody>
+          </Card>
 
           <Card>
             <CardHeader title="After submitting" />
@@ -286,15 +308,17 @@ function FieldEditor({ field: f, earlier, defs, onChange }: { field: FormField; 
   return (
     <div className="space-y-4 border-t border-line bg-surface-muted/50 px-5 py-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className={cn(f.kind === "heading" && "sm:col-span-2")}>
-          <Label htmlFor={`l-${f.id}`}>{f.kind === "heading" ? "Text" : "Label"}</Label>
+        <div className={cn((f.kind === "heading" || f.kind === "page_break") && "sm:col-span-2")}>
+          <Label htmlFor={`l-${f.id}`} hint={f.kind === "page_break" ? "shown above the next step; optional" : undefined}>
+            {f.kind === "heading" ? "Text" : f.kind === "page_break" ? "Next step's title" : "Label"}
+          </Label>
           {f.kind === "heading" || f.kind === "consent" ? (
             <Textarea id={`l-${f.id}`} rows={2} value={f.label} onChange={(e) => onChange({ label: e.target.value })} />
           ) : (
             <Input id={`l-${f.id}`} value={f.label} onChange={(e) => onChange({ label: e.target.value })} />
           )}
         </div>
-        {f.kind !== "heading" && f.kind !== "consent" && f.kind !== "hidden" && !["radio", "checkboxes"].includes(f.kind) ? (
+        {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "consent" && f.kind !== "hidden" && !["radio", "checkboxes"].includes(f.kind) ? (
           <div>
             <Label htmlFor={`p-${f.id}`} hint="optional">Placeholder</Label>
             <Input id={`p-${f.id}`} value={f.placeholder ?? ""} onChange={(e) => onChange({ placeholder: e.target.value || null })} />
@@ -324,7 +348,7 @@ function FieldEditor({ field: f, earlier, defs, onChange }: { field: FormField; 
           <Textarea id={`o-${f.id}`} rows={3} defaultValue={f.options.join("\n")} onBlur={(e) => onChange({ options: [...new Set(e.target.value.split("\n").map((o) => o.trim()).filter(Boolean))] })} />
         </div>
       ) : null}
-      {f.kind !== "heading" && f.kind !== "hidden" ? (
+      {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "hidden" ? (
         <label className="flex items-center gap-2 text-sm text-ink">
           <input type="checkbox" checked={f.required} onChange={(e) => onChange({ required: e.target.checked })} className="size-4 accent-brand" /> Required
         </label>

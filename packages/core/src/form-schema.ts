@@ -4,7 +4,7 @@ import { z } from "zod";
 
 export const CONTACT_FIELD_KINDS = ["first_name", "last_name", "email", "phone", "company"] as const;
 export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "consent"] as const;
-export const FIELD_KINDS = [...CONTACT_FIELD_KINDS, "custom", ...QUESTION_KINDS, "hidden", "heading"] as const;
+export const FIELD_KINDS = [...CONTACT_FIELD_KINDS, "custom", ...QUESTION_KINDS, "hidden", "heading", "page_break"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
 export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
@@ -24,6 +24,7 @@ export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
   consent: "Consent checkbox",
   hidden: "Hidden (from link)",
   heading: "Text / heading",
+  page_break: "New step (multi-step form)",
 };
 
 export const OPTION_KINDS: FieldKind[] = ["select", "radio", "checkboxes"];
@@ -59,6 +60,12 @@ export const DEFAULT_DISQUALIFY: DisqualifySettings = {
   redirectUrl: null,
 };
 
+export const notifySchema = z.object({
+  /** Team members emailed on every new response (people who can work in this client account). */
+  userIds: z.array(z.string().uuid()).max(20),
+});
+export type NotifySettings = z.infer<typeof notifySchema>;
+
 export const formSettingsSchema = z.object({
   submitLabel: z.string().trim().min(1).max(60),
   successMessage: z.string().trim().max(1000),
@@ -66,6 +73,7 @@ export const formSettingsSchema = z.object({
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
   primaryColor: z.string().nullable(),
   disqualify: disqualifySchema.default(DEFAULT_DISQUALIFY),
+  notify: notifySchema.default({ userIds: [] }),
 });
 export type FormSettings = z.infer<typeof formSettingsSchema>;
 
@@ -76,10 +84,12 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   tags: [],
   primaryColor: null,
   disqualify: DEFAULT_DISQUALIFY,
+  notify: { userIds: [] },
 };
 
 export function newField(kind: FieldKind, id: string): FormField {
-  const label = kind === "heading" ? "A short note for the visitor" : kind === "consent" ? "I agree to be contacted about my enquiry." : FIELD_KIND_LABELS[kind];
+  const label =
+    kind === "heading" ? "A short note for the visitor" : kind === "consent" ? "I agree to be contacted about my enquiry." : kind === "page_break" ? "A few more details" : FIELD_KIND_LABELS[kind];
   return {
     id,
     kind,
@@ -136,4 +146,34 @@ export function isDisqualified(fields: FormField[], disqualify: DisqualifySettin
     const v = values[r.fieldId];
     return Array.isArray(v) ? v.includes(r.equals) : (v ?? "").trim() === r.equals;
   });
+}
+
+/** Kinds that hold no answer (layout only). */
+export const LAYOUT_KINDS: FieldKind[] = ["heading", "page_break"];
+
+export type FormStep = { title: string | null; fields: FormField[] };
+
+/**
+ * The form split into steps at each "New step" break (the break's label titles the step after it).
+ * Show-if rules apply; empty steps are dropped. A form with no breaks is one step.
+ */
+export function formSteps(fields: FormField[], values: FormValues): FormStep[] {
+  const steps: FormStep[] = [{ title: null, fields: [] }];
+  for (const f of visibleFields(fields, values)) {
+    if (f.kind === "page_break") steps.push({ title: f.label.trim() || null, fields: [] });
+    else steps[steps.length - 1]!.fields.push(f);
+  }
+  return steps.filter((st) => st.fields.some((f) => f.kind !== "hidden" && f.kind !== "heading") || st.fields.some((f) => f.kind === "heading"));
+}
+
+/** Required fields left empty in one step (checked before Next; the server checks everything again). */
+export function missingInStep(step: FormStep, values: FormValues): string[] {
+  return step.fields
+    .filter((f) => f.required && !LAYOUT_KINDS.includes(f.kind) && f.kind !== "hidden")
+    .filter((f) => {
+      const v = values[f.id];
+      const str = (Array.isArray(v) ? v.join(", ") : (v ?? "")).trim();
+      return f.kind === "consent" ? str !== "yes" : str === "";
+    })
+    .map((f) => f.id);
 }

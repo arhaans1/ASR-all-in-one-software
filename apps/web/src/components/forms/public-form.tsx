@@ -1,6 +1,6 @@
 "use client";
 
-import { visibleFields, type FormField, type FormValues } from "@asr/core/form-schema";
+import { formSteps, missingInStep, type FormField, type FormValues } from "@asr/core/form-schema";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
@@ -61,6 +61,7 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
   const [message, setMessage] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
   const primary = form.settings.primaryColor && /^#[0-9a-f]{6}$/i.test(form.settings.primaryColor) ? form.settings.primaryColor : (color ?? "#4f46e5");
   const set = (id: string, v: string | string[]) => setValues((s) => ({ ...s, [id]: v }));
 
@@ -99,7 +100,12 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
           }
         }
         else setMessage(body.successMessage || "Thank you!");
-      } else if (body.errors) setErrors(body.errors);
+      } else if (body.errors) {
+        setErrors(body.errors);
+        // Go back to the first step with a problem.
+        const bad = formSteps(form.fields, values).findIndex((st) => st.fields.some((f) => body.errors![f.id]));
+        if (bad >= 0) setStep(bad);
+      }
       else setFailure(body.error ?? "Something went wrong. Please try again.");
     } catch {
       setFailure("Couldn't send. Check your connection and try again.");
@@ -108,12 +114,46 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
     }
   };
 
-  const shown = visibleFields(form.fields, values);
+  const steps = formSteps(form.fields, values);
+  const at = Math.min(step, steps.length - 1);
+  const current = steps[at] ?? { title: null, fields: [] };
+  const last = at >= steps.length - 1;
+  const next = () => {
+    const missing = preview ? [] : missingInStep(current, values);
+    if (missing.length) {
+      setErrors((e) => ({ ...e, ...Object.fromEntries(missing.map((id) => [id, "This field is required."])) }));
+      return;
+    }
+    setStep(at + 1);
+  };
   return (
-    <form onSubmit={onSubmit} noValidate className="space-y-4 text-left" style={{ "--fp": primary } as CSSProperties}>
+    <form
+      onSubmit={(e) => {
+        if (!last) {
+          e.preventDefault();
+          next();
+        } else void onSubmit(e);
+      }}
+      noValidate
+      className="space-y-4 text-left"
+      style={{ "--fp": primary } as CSSProperties}
+    >
       {/* Spam trap: humans never see or fill this. */}
       <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
-      {shown.map((f) => (
+      {steps.length > 1 ? (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs opacity-70">
+            <span>
+              Step {at + 1} of {steps.length}
+            </span>
+            {current.title ? <span className="font-medium">{current.title}</span> : null}
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-current/10" role="progressbar" aria-valuemin={1} aria-valuemax={steps.length} aria-valuenow={at + 1} aria-label="Form progress">
+            <div className="h-full rounded-full transition-all" style={{ width: `${((at + 1) / steps.length) * 100}%`, backgroundColor: primary }} />
+          </div>
+        </div>
+      ) : null}
+      {current.fields.map((f) => (
         <FieldInput
           key={f.id}
           field={f}
@@ -126,15 +166,22 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
         />
       ))}
       {failure ? <p className="text-sm text-red-600" role="alert">{failure}</p> : null}
-      <button
-        type="submit"
-        disabled={busy}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-[15px] font-semibold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60"
-        style={{ backgroundColor: primary }}
-      >
-        {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-        {form.settings.submitLabel}
-      </button>
+      <div className="flex gap-2">
+        {at > 0 ? (
+          <button type="button" onClick={() => setStep(at - 1)} className="rounded-xl border border-current/15 px-4 py-3 text-[15px] font-medium transition hover:bg-current/5">
+            Back
+          </button>
+        ) : null}
+        <button
+          type="submit"
+          disabled={busy}
+          className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-3 text-[15px] font-semibold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60"
+          style={{ backgroundColor: primary }}
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" /> : null}
+          {last ? form.settings.submitLabel : "Next"}
+        </button>
+      </div>
     </form>
   );
 }
