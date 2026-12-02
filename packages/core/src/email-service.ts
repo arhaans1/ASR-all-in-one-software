@@ -370,25 +370,27 @@ export async function handleSesNotification(
 ): Promise<SnsOutcome> {
   const m = parseSnsMessage(raw);
   const topics = opts.topicArns ?? snsTopicArns();
-  if (!m || !topics.includes(m.TopicArn)) return "invalid";
-  if (!(await verifySnsMessage(m, { getCert: opts.getCert, now: opts.now }))) return "invalid";
+  // One line per message (no personal data) so deliverability can be checked in the logs.
+  if (!m) return log("invalid", "not an SNS message");
+  if (!topics.includes(m.TopicArn)) return log("invalid", "topic not allowed");
+  if (!(await verifySnsMessage(m, { getCert: opts.getCert, now: opts.now }))) return log("invalid", "bad signature");
 
   if (m.Type === "SubscriptionConfirmation") {
     if (!isSnsUrl(m.SubscribeURL)) return "invalid";
     const res = await (opts.fetch ?? fetch)(m.SubscribeURL!, { redirect: "error", signal: AbortSignal.timeout(10_000) });
-    return res.ok ? "confirmed" : "invalid";
+    return res.ok ? log("confirmed", "subscription") : log("invalid", `confirmation failed (${res.status})`);
   }
-  if (m.Type !== "Notification") return "ignored";
+  if (m.Type !== "Notification") return log("ignored", m.Type);
 
   let e: SesEvent;
   try {
     e = JSON.parse(m.Message) as SesEvent;
   } catch {
-    return "ignored";
+    return log("ignored", "message isn't JSON");
   }
   const type = e.eventType ?? e.notificationType;
   const messageId = e.mail?.messageId;
-  if (!type || !messageId) return "ignored";
+  if (!type || !messageId) return log("ignored", "not an SES event");
   let recipients: string[] = e.mail?.destination ?? [];
   let detail: string | null = null;
   let hard = false;
@@ -416,14 +418,19 @@ export async function handleSesNotification(
     case "Click":
       break;
     default:
-      return "ignored";
+      return log("ignored", type);
   }
   const [row] = await tx.execute<{ r: EventResult }>(
     sql`select app.ses_event(${messageId}, ${type}, ${pgTextArray(recipients)}::text[], ${detail}, ${hard}) as r`,
   );
   const r = row?.r;
   if (r?.paused) await notifyPaused(r, opts.notify ?? sendPlatformEmail);
-  return "processed";
+  return log("processed", `${type}${hard ? " (hard)" : ""}: ${r?.found ? "message updated" : "no matching message"}${r?.paused ? ", sending paused" : ""}`);
+}
+
+function log<T extends SnsOutcome>(outcome: T, detail: string): T {
+  if (process.env.NODE_ENV !== "test") console.info(`SES event ${outcome}: ${detail}`);
+  return outcome;
 }
 
 async function notifyPaused(r: EventResult, send: typeof sendPlatformEmail) {
