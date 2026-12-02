@@ -1,4 +1,5 @@
 import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountTeam } from "@asr/core";
+import { LogInAs } from "@/components/permissions/log-in-as";
 import { MemberPermissions } from "@/components/permissions/member-permissions";
 import { Users } from "lucide-react";
 import { notFound } from "next/navigation";
@@ -89,6 +90,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
                   <div className="flex flex-wrap items-center gap-2">
                     <AccessSummary access={access.find((a) => a.userId === m.userId)} />
                     {permissionsFor(m.userId)}
+                    {ctx.permissions.includes("users.impersonate") && m.userId !== ctx.userId ? <LogInAs subAccountId={subAccountId} userId={m.userId} name={m.name ?? m.email ?? "them"} /> : null}
                     <ActionForm action={removeSubAccountMemberAction.bind(null, subAccountId, m.userId)} successMessage="Removed from the team.">
                       <SubmitButton variant="ghost" size="sm">
                         Remove

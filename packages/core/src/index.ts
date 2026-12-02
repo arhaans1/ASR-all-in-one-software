@@ -79,3 +79,4 @@ export type { ChecklistItem, FunnelTemplate, WhatsAppTemplateSpec } from "./funn
 export * from "./permissions-catalog";
 export * from "./permissions";
 export * from "./onboarding";
+export * from "./support";

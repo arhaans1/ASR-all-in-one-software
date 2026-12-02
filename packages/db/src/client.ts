@@ -12,6 +12,8 @@ export type UserClaims = {
   sub: string;
   role?: string;
   email?: string;
+  /** "Log in as": the live impersonation session (sub is then the person being viewed as). */
+  imp?: string;
   [key: string]: unknown;
 };
 
@@ -51,6 +53,8 @@ export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: Use
       sql`select set_config('request.jwt.claims', ${JSON.stringify({ ...claims, role: "authenticated" })}, true)`,
     );
     await tx.execute(sql`set local role authenticated`);
+    // An impersonated request only runs while its session is live (checked in the database).
+    if (claims.imp) await tx.execute(sql`select app.assert_impersonation()`);
     return fn(tx);
   });
 }

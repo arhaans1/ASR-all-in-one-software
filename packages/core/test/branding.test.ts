@@ -1,4 +1,4 @@
-import { agencies, agencyMembers, platformAdmins, withUser, type UserTx } from "@asr/db";
+import { agencies, agencyMembers, platformAdmins, supportGrants, withUser, type UserTx } from "@asr/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -42,10 +42,12 @@ describe("agency settings", () => {
     expect((await branding()).branding).toEqual({ primaryColor: "#7c3aed" });
   });
 
-  it("staff can't change settings; super admin can", async () => {
+  it("staff can't change settings; super admin can, with the agency's support grant", async () => {
     await expect(as(staff, (tx) => updateAgencySettings(tx, agencyId, { name: "Hacked", primaryColor: "#000000" }))).rejects.toThrow(
       "Only agency owners",
     );
+    await expect(as(admin, (tx) => updateAgencySettings(tx, agencyId, { name: "ASR Media Pro", primaryColor: "#0f766e" }))).rejects.toThrow();
+    await t.admin.insert(supportGrants).values({ agencyId, platformUserId: admin, expiresAt: new Date(Date.now() + 3_600_000) });
     await as(admin, (tx) => updateAgencySettings(tx, agencyId, { name: "ASR Media Pro", primaryColor: "#0f766e" }));
     expect((await branding()).branding).toMatchObject({ primaryColor: "#0f766e" });
   });

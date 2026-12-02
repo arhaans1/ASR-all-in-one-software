@@ -1,4 +1,4 @@
-import { listAllAgencies, PLAN_KEYS, PLANS } from "@asr/core";
+import { listAllAgencies, mySupportGrants, PLAN_KEYS, PLANS } from "@asr/core";
 import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
@@ -12,7 +12,7 @@ export const metadata = { title: "Super admin" };
 
 export default async function AdminPage() {
   await requireSuperAdmin();
-  const agencies = await asUser((tx) => listAllAgencies(tx));
+  const [agencies, grants] = await asUser(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx)] as const);
   const totals = {
     agencies: agencies.length,
     clients: agencies.reduce((n, a) => n + a.subAccounts, 0),
@@ -50,6 +50,30 @@ export default async function AdminPage() {
           </div>
         }
       />
+      <Card className="mb-6">
+        <div className="border-b border-line px-5 py-3">
+          <p className="text-sm font-semibold text-ink">Your support access</p>
+          <p className="text-xs text-muted">Platform staff see an agency&apos;s data only while it has given you access (Agency → Support access). Agency names and plans stay visible here.</p>
+        </div>
+        {grants.length === 0 ? (
+          <p className="px-5 py-3 text-sm text-muted">No agency has given you access right now.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {grants.map((g) => (
+              <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-sm">
+                <Link href={g.sub_account_id ? `/s/${g.sub_account_id}` : `/agency/${g.agency_id}`} className="font-medium text-ink hover:underline">
+                  {g.agency_name}
+                  {g.sub_account_name ? ` · ${g.sub_account_name}` : " (whole agency)"}
+                </Link>
+                <span className="text-xs text-muted">
+                  until {formatDate(new Date(g.expires_at))}
+                  {g.reason ? ` · ${g.reason}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         {[
           ["Agencies", totals.agencies],

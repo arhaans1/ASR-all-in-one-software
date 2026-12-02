@@ -30,7 +30,7 @@ export function ActivityFeed({
     <div>
       <ol className="space-y-4">
         {entries.map((e) => {
-          const who = e.actorName ?? "System";
+          const who = e.impersonatorName ? `${e.impersonatorName} (logged in as ${e.actorName ?? "someone"})` : (e.actorName ?? "System");
           return (
             <li key={e.id} className="flex gap-3">
               <Avatar name={who} size="sm" />
