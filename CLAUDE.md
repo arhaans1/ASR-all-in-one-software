@@ -23,7 +23,7 @@ designs where usage (AI, sending) is billed to the client.
 - Platform staff have no blanket access to tenant data: only through an agency's support grant
   (`app.platform_access` / `app.platform_sub_access`). Never add `OR app.is_platform_admin()` to a tenant policy.
 - Files in Storage are read and written with the signed-in person's Supabase session (storage RLS applies);
-  `SUPABASE_SECRET_KEY` is used only by background jobs without a user (incoming email attachments).
+  `SUPABASE_SECRET_KEY` is used only by background jobs without a user (incoming email attachments, images the AI generator runner saves to the `media` bucket).
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `resolve_api_token`, `resolve_domain`, `get_public_form`,
   `submit_form`, `get_public_calendar`, `calendar_busy`, `book_appointment`, `calendar_team_busy`,
@@ -46,6 +46,7 @@ designs where usage (AI, sending) is billed to the client.
   `oauth_refresh`, `oauth_resolve_token`, `oauth_revoke`),
   booking messages and the visitor's manage link (`appointment_due_reminders`, `appointment_mark_reminder`, `appointment_queue_message`,
   `appointment_set_origin`, `public_appointment`, `cancel_appointment_public`, `reschedule_appointment_public`, after checking the signed link),
+  the AI generator runner (`ai_jobs_claim`, `ai_job_*`, including `ai_job_wait`, `ai_job_save_asset` and `ai_job_funnel_assets` for images),
   the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`, including the funnel helpers `workflow_funnel`, `workflow_webinar`, `workflow_register_webinar`) and broadcasts
   (`claim_broadcast_batch`, `broadcast_queue_message`, `finish_broadcast_recipient`, `unsubscribe_contact`), and the
   student portal (`student_*`, `community_*`, `queue_system_email`, `workflow_grant_*`), webinars (`get_public_webinar`, `register_webinar`,

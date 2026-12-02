@@ -10,6 +10,7 @@
     "./page-schema": "./src/page-schema.ts",
     "./ai-providers": "./src/ai-providers.ts",
     "./ai-gen/catalog": "./src/ai-gen/catalog.ts",
+    "./media-client": "./src/media-client.ts",
     "./domains": "./src/domains.ts",
     "./form-schema": "./src/form-schema.ts",
     "./availability": "./src/availability.ts",
@@ -46,6 +47,7 @@
     "mailparser": "3.15.0",
     "nodemailer": "10.6.1",
     "openai": "7.62.0",
+    "sharp": "0.35.5",
     "zod": "^4.1.0"
   },
   "devDependencies": {

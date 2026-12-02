@@ -41,7 +41,11 @@ export const camInputsSchema = z.object({
 });
 export type CamInputs = z.infer<typeof camInputsSchema>;
 
-const REQUIRED: Record<"sales_copy" | "ad_copy" | "page_build", { key: keyof CamInputs; label: string }[]> = {
+const IMAGE_REQUIRED: { key: keyof CamInputs; label: string }[] = [
+  { key: "courseName", label: "Course name" },
+  { key: "logoUrl", label: "Logo (a transparent PNG link)" },
+];
+const REQUIRED: Record<"sales_copy" | "ad_copy" | "page_build" | "mockups" | "lms_banners" | "image_ads", { key: keyof CamInputs; label: string }[]> = {
   sales_copy: [
     { key: "courseName", label: "Course name" },
     { key: "umName", label: "Unique mechanism (UM) name" },
@@ -57,6 +61,9 @@ const REQUIRED: Record<"sales_copy" | "ad_copy" | "page_build", { key: keyof Cam
     { key: "price", label: "Price" },
   ],
   page_build: [],
+  mockups: [...IMAGE_REQUIRED, { key: "modules", label: "Exact module titles, in order" }],
+  lms_banners: [...IMAGE_REQUIRED, { key: "modules", label: "Exact module titles, in order" }],
+  image_ads: [...IMAGE_REQUIRED, { key: "price", label: "Price" }],
 };
 
 /** What's missing for this generator (empty: good to go). */

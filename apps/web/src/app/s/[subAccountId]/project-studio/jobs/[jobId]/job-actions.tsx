@@ -8,11 +8,11 @@ import { cancelJobAction, reviseJobAction } from "@/app/generator-actions";
 import { Button, Textarea } from "@/components/ui";
 
 /** Revise (free-text feedback; re-runs from the last accepted point) or cancel. */
-export function JobActions({ subAccountId, jobId, status }: { subAccountId: string; jobId: string; status: string }) {
+export function JobActions({ subAccountId, jobId, status, cancelOnly }: { subAccountId: string; jobId: string; status: string; cancelOnly?: boolean }) {
   const [feedback, setFeedback] = useState("");
   const [busy, start] = useTransition();
   const router = useRouter();
-  const canRevise = ["needs_review", "completed", "failed"].includes(status);
+  const canRevise = !cancelOnly && ["needs_review", "completed", "failed"].includes(status);
   const canCancel = ["queued", "running", "revising", "needs_review"].includes(status);
   return (
     <div className="space-y-2 border-t border-line pt-3">

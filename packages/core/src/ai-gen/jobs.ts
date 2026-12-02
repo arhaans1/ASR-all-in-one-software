@@ -29,21 +29,37 @@ import {
   type SalesCopy,
 } from "./cam";
 import { DEFAULT_ROUTING, type GenProvider, type JobType } from "./catalog";
-import { generateText, type TextRequest, type TextResult, type Usage } from "./providers";
+import { ImageJobStop, isImageKind, MEDIA_FOLDER_LABELS, mediaPublicUrl, openAiBatchClient, runImageJob, serverMediaStorage, sizeFor, type BatchClient, type FunnelAsset, type ImageItem, type ImageKind, type MediaStorage } from "./images";
+import { generateImage, generateText, type ImageRequest, type ImageResult, type TextRequest, type TextResult, type Usage } from "./providers";
+import OpenAI from "openai";
 
-export type JobKind = "sales_copy" | "ad_copy" | "page_build";
-export const JOB_KIND_LABELS: Record<JobKind, string> = { sales_copy: "Sales page copy", ad_copy: "Image ad copy", page_build: "Sales + thank-you pages" };
+export type JobKind = "sales_copy" | "ad_copy" | "page_build" | ImageKind;
+export const JOB_KIND_LABELS: Record<JobKind, string> = {
+  sales_copy: "Sales page copy",
+  ad_copy: "Image ad copy",
+  page_build: "Sales + thank-you pages",
+  mockups: "Product mockups",
+  lms_banners: "LMS banners",
+  image_ads: "Meta image ads",
+};
 
 // ── Signed in ─────────────────────────────────────────────────────────────────────────────
 /** Starts a generator. Missing required inputs stop it here with a checklist (nothing is invented). */
-export async function enqueueJob(tx: UserTx, subAccountId: string, input: { kind: JobKind; funnelId?: string | null; itemId?: string | null; inputs: z.input<typeof camInputsSchema> }) {
+export async function enqueueJob(tx: UserTx, subAccountId: string, input: { kind: JobKind; funnelId?: string | null; itemId?: string | null; inputs: z.input<typeof camInputsSchema>; batch?: boolean }) {
   const inputs = camInputsSchema.parse(input.inputs);
   const missing = missingInputs(input.kind, inputs);
   if (missing.length) throw new UserFacingError(`Fill these in first: ${missing.join(", ")}.`);
+  const payload = isImageKind(input.kind) ? { ...inputs, batch: !!input.batch } : inputs;
   return guarded(async () =>
-    (await tx.execute<{ id: string }>(sql`select app.enqueue_ai_job(${subAccountId}::uuid, ${input.kind}, ${input.funnelId ?? null}::uuid, ${input.itemId ?? null}::uuid, ${JSON.stringify(inputs)}::jsonb) as id`))[0]!.id,
+    (await tx.execute<{ id: string }>(sql`select app.enqueue_ai_job(${subAccountId}::uuid, ${input.kind}, ${input.funnelId ?? null}::uuid, ${input.itemId ?? null}::uuid, ${JSON.stringify(payload)}::jsonb) as id`))[0]!.id,
   );
 }
+/** Redo some images with an optional note (accepted images stay). */
+export const redoImages = (tx: UserTx, jobId: string, keys: string[], feedback: string) =>
+  guarded(async () => void (await tx.execute(sql`select app.redo_ai_images(${jobId}::uuid, ${feedback}, ${`{${keys.map((k) => `"${k.replace(/["\\]/g, "")}"`).join(",")}}`}::text[])`)));
+/** Approve images: they are re-rendered at high quality and replace the library file (the draft is kept). */
+export const approveImages = (tx: UserTx, jobId: string, keys: string[]) =>
+  guarded(async () => void (await tx.execute(sql`select app.approve_ai_images(${jobId}::uuid, ${`{${keys.map((k) => `"${k.replace(/["\\]/g, "")}"`).join(",")}}`}::text[])`)));
 export const reviseJob = (tx: UserTx, jobId: string, feedback: string) => guarded(async () => void (await tx.execute(sql`select app.revise_ai_job(${jobId}::uuid, ${feedback})`)));
 export const cancelJob = (tx: UserTx, jobId: string) => guarded(async () => void (await tx.execute(sql`select app.cancel_ai_job(${jobId}::uuid)`)));
 export async function listJobs(tx: UserTx, subAccountId: string) {
@@ -61,7 +77,7 @@ export async function getJob(tx: UserTx, subAccountId: string, jobId: string) {
 
 // ── The runner (trusted, app_service) ───────────────────────────────────────────────────
 type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
-type Skill = { slug: string; version: number; prompt: string; references: { path: string; content: string }[] };
+type Skill = { slug: string; version: number; prompt: string; references: { path: string; content: string }[]; storage_prefix?: string | null };
 type Ctx = {
   job: { id: string; kind: JobKind; agency_id: string; sub_account_id: string; input: Record<string, unknown>; state: Record<string, unknown>; feedback: string | null; funnel_id: string | null };
   account_name: string;
@@ -73,6 +89,11 @@ type Ctx = {
 };
 export type RunnerDeps = {
   text?: (req: TextRequest) => Promise<TextResult>;
+  image?: (req: ImageRequest) => Promise<ImageResult>;
+  /** Media storage with the server key (images). */
+  storage?: MediaStorage;
+  /** OpenAI Batch for "Batch, cheaper, later" image sets. */
+  batch?: (apiKey: string) => BatchClient;
   env?: Record<string, string | undefined>;
   /** Called when a call pushes the account past 80% of its cap (first time this month). */
   onBudgetWarning?: (info: { subAccountId: string; recipients: string[]; spend: number; cap: number }) => Promise<void>;
@@ -81,19 +102,21 @@ export type RunnerDeps = {
 };
 
 class StopJob extends Error {}
+const STOP = (e: unknown) => e instanceof UserFacingError || e instanceof StopJob || e instanceof ImageJobStop;
 
 /** Claims jobs and runs their steps (one model call per step, progress saved after each) until done or the deadline. */
 export async function runAiJobs(run: Run, deps: RunnerDeps = {}) {
   const deadline = deps.deadline ?? Date.now() + 240_000;
   const done = { claimed: 0, finished: 0, failed: 0 };
-  while (Date.now() < deadline) {
+  // Leave time for at least one step: don't claim a job in the last minute.
+  while (Date.now() < deadline - 60_000) {
     const claimed = await run((tx) => tx.execute<{ id: string }>(sql`select id from app.ai_jobs_claim(2)`));
     if (!claimed.length) break;
     done.claimed += claimed.length;
     for (const { id } of claimed) {
       const r = await runJob(run, id, deps, deadline).catch(async (error) => {
-        const message = error instanceof UserFacingError || error instanceof StopJob ? error.message : "The generator hit an error. Try again, or revise.";
-        if (!(error instanceof UserFacingError || error instanceof StopJob)) console.error("ai job failed", id, error);
+        const message = STOP(error) ? (error as Error).message : "The generator hit an error. Try again, or revise.";
+        if (!STOP(error)) console.error("ai job failed", id, error);
         await run((tx) => tx.execute(sql`select app.ai_job_finish(${id}::uuid, 'failed', null, ${message})`));
         return "failed" as const;
       });
@@ -112,6 +135,11 @@ async function runJob(run: Run, jobId: string, deps: RunnerDeps, deadline: numbe
   const inputs = camInputsSchema.parse(ctx.job.input);
   const call = (jobType: JobType, req: Omit<TextRequest, "provider" | "model" | "apiKey">) => callModel(run, ctx, deps, jobType, req);
 
+  if (isImageKind(ctx.job.kind)) {
+    const r = await runImages(run, ctx, deps, deadline, state, save, inputs);
+    if (r === "paused") await run((tx) => tx.execute(sql`select app.ai_job_requeue(${jobId}::uuid)`));
+    return r === "finished" ? "finished" : "paused";
+  }
   if (state.mode === "revise" && !state.revising) {
     state.revising = true;
     state.step = ctx.job.kind === "page_build" ? "sales" : "rewrite";
@@ -162,10 +190,14 @@ async function runJob(run: Run, jobId: string, deps: RunnerDeps, deadline: numbe
       const approved = (await run((tx) => tx.execute<{ d: { title: string; data: SalesCopy | null; content: unknown } | null }>(sql`select app.ai_job_approved_doc(${jobId}::uuid, 'sales_page_copy') as d`)))[0]!.d;
       if (!approved?.data) throw new StopJob("Approve the sales page copy for this funnel first.");
       const formId = ctx.funnel.assets?.forms?.optin ?? null;
+      const library = await funnelAssets(run, jobId);
+      const images = library.length
+        ? `\n\nImages from the media library (use these exact URLs in hero, image, features and testimonial sections; never invent other image URLs):\n${library.map((a) => `- ${a.role ?? MEDIA_FOLDER_LABELS[a.folder as keyof typeof MEDIA_FOLDER_LABELS] ?? a.folder}: ${a.name}: ${(deps.storage ?? null)?.publicUrl(a.path) ?? mediaPublicUrl(a.path)}`).join("\n")}`
+        : "";
       const feedback = state.revising && ctx.job.feedback ? `\n\nApply this feedback: ${ctx.job.feedback}` : "";
       if (step === "sales") {
         const page = await callJson(call, "page_build", aiPageSchema, {
-          prompt: `Build the SALES page from this approved copy, using our section types only (hero, video, features, stats, testimonials, pricing, faq, text, image, cta, countdown). Structure and behaviour follow the skill's template; copy, colours and images change per client. One offer, one action: every button goes to the popup form. Brand colours: ${inputs.brandColors.join(", ") || "use the agency default"}. Logo: ${inputs.logoUrl || "none"}. VSL (unlisted YouTube, use a video section): ${inputs.vslUrl || "none"}. Coach photos: ${inputs.coachPhotoUrls.join(", ") || "none"}.${feedback}\n\nAPPROVED COPY:\n${JSON.stringify(approved.data)}\n\n${jsonInstruction("our page JSON: {title, theme: {primaryColor, style, font}, seo: {title, description}, sections: [...]}")}`,
+          prompt: `Build the SALES page from this approved copy, using our section types only (hero, video, features, stats, testimonials, pricing, faq, text, image, cta, countdown). Structure and behaviour follow the skill's template; copy, colours and images change per client. One offer, one action: every button goes to the popup form. Brand colours: ${inputs.brandColors.join(", ") || "use the agency default"}. Logo: ${inputs.logoUrl || "none"}. VSL (unlisted YouTube, use a video section): ${inputs.vslUrl || "none"}. Coach photos: ${inputs.coachPhotoUrls.join(", ") || "none"}.${images}${feedback}\n\nAPPROVED COPY:\n${JSON.stringify(approved.data)}\n\n${jsonInstruction("our page JSON: {title, theme: {primaryColor, style, font}, seo: {title, description}, sections: [...]}")}`,
           maxTokens: 32000,
         });
         const content = toDraftPage(page, { popupFormId: formId, popupHeading: `Get ${inputs.courseName || "the course"} for ${inputs.price}`, everyCtaToPopup: true });
@@ -213,17 +245,27 @@ export function toDraftPage(page: z.infer<typeof aiPageSchema>, opts: { popupFor
   };
 }
 
+function apiKeyFor(ctx: Ctx, deps: RunnerDeps, provider: GenProvider) {
+  const sealed = ctx.keys[provider];
+  const env = deps.env ?? process.env;
+  const apiKey = sealed ? decryptSecret(sealed) : env.AI_ENV_FALLBACK_AGENCY_ID === ctx.job.agency_id ? env[{ anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", xai: "XAI_API_KEY", openrouter: "OPENROUTER_API_KEY" }[provider]] : undefined;
+  if (!apiKey) throw new StopJob(`Add your agency's ${provider} key in Agency → AI settings.`);
+  return apiKey;
+}
+
 async function callModel(run: Run, ctx: Ctx, deps: RunnerDeps, jobType: JobType, req: Omit<TextRequest, "provider" | "model" | "apiKey">): Promise<TextResult> {
   const route = ctx.routing[jobType] ?? DEFAULT_ROUTING[jobType];
-  const sealed = ctx.keys[route.provider];
-  const env = deps.env ?? process.env;
-  const apiKey = sealed ? decryptSecret(sealed) : env.AI_ENV_FALLBACK_AGENCY_ID === ctx.job.agency_id ? env[{ anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", xai: "XAI_API_KEY", openrouter: "OPENROUTER_API_KEY" }[route.provider]] : undefined;
-  if (!apiKey) throw new StopJob(`Add your agency's ${route.provider} key in Agency → AI settings.`);
+  const apiKey = apiKeyFor(ctx, deps, route.provider);
   const skills = [ctx.skill!, ...ctx.dependencies];
   // The skill bodies and reference files are the cached prefix (identical across calls and jobs).
   const cachedSystem = skills.map((s) => [`# Skill: ${s.slug} (v${s.version})\n\n${s.prompt}`, ...s.references.map((r) => `## Reference: ${r.path}\n\n${r.content}`)].join("\n\n"));
   const res = await (deps.text ?? generateText)({ ...req, provider: route.provider, model: route.model, apiKey, cachedSystem, system: `${VOICE}\nClient account: ${ctx.account_name}.` });
-  const u: Usage = res.usage;
+  await recordUsage(run, ctx, deps, jobType, route, res.usage);
+  return res;
+}
+
+/** Logs one call against the job (charged to whoever started it); flags the job when the cap is reached. */
+async function recordUsage(run: Run, ctx: Ctx, deps: RunnerDeps, jobType: JobType, route: { provider: string; model: string }, u: Usage) {
   const rec = (
     await run((tx) =>
       tx.execute<{ r: { blocked: boolean; warn_now: boolean; recipients: string[]; spend: number; cap: number } }>(sql`select app.ai_job_record_usage(${ctx.job.id}::uuid, ${jobType}, ${route.provider}, ${route.model},
@@ -232,19 +274,75 @@ async function callModel(run: Run, ctx: Ctx, deps: RunnerDeps, jobType: JobType,
   )[0]!.r;
   if (rec.warn_now && deps.onBudgetWarning) await deps.onBudgetWarning({ subAccountId: ctx.job.sub_account_id, recipients: rec.recipients, spend: Number(rec.spend), cap: Number(rec.cap) }).catch(() => undefined);
   if (rec.blocked) (ctx as { blocked?: boolean }).blocked = true;
-  return res;
 }
 
 /** A JSON answer checked against a schema; one retry with the error if the first answer doesn't fit. */
-async function callJson<T>(call: (j: JobType, r: Omit<TextRequest, "provider" | "model" | "apiKey">) => Promise<TextResult>, jobType: JobType, schema: z.ZodType<T>, req: { prompt: string; maxTokens?: number }): Promise<T> {
+async function callJson<T>(call: (j: JobType, r: Omit<TextRequest, "provider" | "model" | "apiKey">) => Promise<TextResult>, jobType: JobType, schema: z.ZodType<T>, req: { prompt: string; maxTokens?: number; images?: TextRequest["images"] }): Promise<T> {
   let prompt = req.prompt;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await call(jobType, { prompt, maxTokens: req.maxTokens });
+    const res = await call(jobType, { prompt, maxTokens: req.maxTokens, images: req.images });
     const parsed = schema.safeParse(extractJson(res.text));
     if (parsed.success) return parsed.data;
     prompt = `${req.prompt}\n\nYour last answer wasn't valid: ${parsed.error.issues.slice(0, 5).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}. Reply with the JSON object only.`;
   }
   throw new StopJob("The model's answer didn't fit the expected format twice. Try again or revise.");
+}
+
+const funnelAssets = async (run: Run, jobId: string) => (await run((tx) => tx.execute<{ a: FunnelAsset[] }>(sql`select app.ai_job_funnel_assets(${jobId}::uuid) as a`)))[0]!.a;
+
+/** Image jobs: product mockups, LMS banners, Meta image ads (see images.ts). */
+async function runImages(run: Run, ctx: Ctx, deps: RunnerDeps, deadline: number, state: Record<string, unknown>, save: () => Promise<unknown>, inputs: CamInputs) {
+  const jobId = ctx.job.id;
+  const kind = ctx.job.kind as ImageKind;
+  const imageRoute = ctx.routing.image ?? DEFAULT_ROUTING.image;
+  if (imageRoute.provider !== "openai" && imageRoute.provider !== "xai") throw new StopJob("Pick OpenAI or xAI for images in Agency → AI settings.");
+  const call = (jobType: JobType, req: Omit<TextRequest, "provider" | "model" | "apiKey">) => callModel(run, ctx, deps, jobType, req);
+  const batchRequested = ctx.job.input.batch === true;
+  return runImageJob({
+    jobId,
+    kind,
+    subAccountId: ctx.job.sub_account_id,
+    inputs,
+    state,
+    feedback: ctx.job.feedback,
+    deadline,
+    batchRequested,
+    imageRoute,
+    skillPrefix: ctx.skill?.storage_prefix ?? null,
+    storage: deps.storage ?? serverMediaStorage(deps.env ?? process.env),
+    save: async () => void (await save()),
+    blocked: () => !!(ctx as { blocked?: boolean }).blocked,
+    json: (jobType, schema, prompt, images) => callJson(call, jobType, schema, { prompt, images, maxTokens: jobType === "vision_qa" ? 1500 : 16000 }),
+    async image(req) {
+      const apiKey = apiKeyFor(ctx, deps, imageRoute.provider);
+      const res = await (deps.image ?? generateImage)({ provider: imageRoute.provider as "openai", model: imageRoute.model, apiKey, prompt: req.prompt, quality: req.quality, references: req.references, ...sizeFor(imageRoute.provider, imageRoute.model, req.w, req.h) });
+      await recordUsage(run, ctx, deps, "image", imageRoute, res.usage);
+      return Buffer.from(res.b64, "base64");
+    },
+    assets: () => funnelAssets(run, jobId),
+    async approvedAdConcepts() {
+      const d = (await run((tx) => tx.execute<{ d: { data: z.infer<typeof adCopySchema> | null } | null }>(sql`select app.ai_job_approved_doc(${jobId}::uuid, 'ad_copy') as d`)))[0]!.d;
+      return d?.data?.concepts ?? null;
+    },
+    async saveAsset(item: ImageItem, path: string, size: number, hq: boolean) {
+      return (
+        await run((tx) =>
+          tx.execute<{ id: string }>(sql`select app.ai_job_save_asset(${jobId}::uuid, ${item.key}, ${item.folder}, ${`${item.label}: ${item.title}`.slice(0, 200)}, ${path}, 'image/png',
+            ${size}::int, ${item.w}::int, ${item.h}::int, ${hq ? "high" : "medium"}, ${hq}) as id`),
+        )
+      )[0]!.id;
+    },
+    async finish(status, output) {
+      await run((tx) => tx.execute(sql`select app.ai_job_finish(${jobId}::uuid, ${status}, ${JSON.stringify(output)}::jsonb, null)`));
+    },
+    async wait(seconds) {
+      await run((tx) => tx.execute(sql`select app.ai_job_wait(${jobId}::uuid, ${JSON.stringify(state)}::jsonb, ${seconds}::int)`));
+    },
+    batch: batchRequested && imageRoute.provider === "openai" ? (deps.batch ?? ((key: string) => openAiBatchClient(new OpenAI({ apiKey: key, timeout: 120_000, maxRetries: 1 }))))(apiKeyFor(ctx, deps, "openai")) : null,
+    async recordBatchImages(count) {
+      for (let i = 0; i < count; i++) await recordUsage(run, ctx, deps, "image", imageRoute, { imageCount: 1, quality: "medium", batch: true });
+    },
+  });
 }
 
 export function extractJson(text: string): unknown {

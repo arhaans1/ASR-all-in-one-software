@@ -1,14 +1,15 @@
-import { getJob, JOB_KIND_LABELS, type JobKind } from "@asr/core";
+import { getJob, isImageKind, JOB_KIND_LABELS, mediaPublicUrl, type ImageItem, type JobKind } from "@asr/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, CardBody, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
+import { ImageGrid } from "./image-grid";
 import { JobActions } from "./job-actions";
 
 export const metadata = { title: "Generator job" };
 export const dynamic = "force-dynamic";
 
-const STEP: Record<string, string> = { draft: "Writing the draft", score: "Scoring against the playbook", rewrite: "Rewriting the weak parts", save: "Saving", sales: "Building the sales page", thank_you: "Building the thank-you page", done: "Finishing" };
+const STEP: Record<string, string> = { plan: "Planning the images", images: "Making and checking the images", draft: "Writing the draft", score: "Scoring against the playbook", rewrite: "Rewriting the weak parts", save: "Saving", sales: "Building the sales page", thank_you: "Building the thank-you page", done: "Finishing" };
 
 export default async function JobPage({ params }: { params: Promise<{ subAccountId: string; jobId: string }> }) {
   const { subAccountId, jobId } = await params;
@@ -16,7 +17,8 @@ export default async function JobPage({ params }: { params: Promise<{ subAccount
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) notFound();
   const job = await asUser((tx) => getJob(tx, subAccountId, jobId));
   if (!job) notFound();
-  const state = job.state as { step?: string; score?: number };
+  const state = job.state as { step?: string; score?: number; items?: ImageItem[]; batchNote?: string; batches?: unknown[] };
+  const images = isImageKind(job.kind) ? (state.items ?? []) : null;
   const out = job.output as { itemId?: string; score?: number; weakSections?: string[]; notes?: string; salesPageId?: string; thankYouPageId?: string };
   const canGenerate = ctx.level === "platform_admin" || ctx.permissions.includes("project_studio.generate");
   const live = ["queued", "running", "revising"].includes(job.status);
@@ -57,9 +59,29 @@ export default async function JobPage({ params }: { params: Promise<{ subAccount
             </p>
           ) : null}
           {job.feedback ? <p className="text-muted">Last feedback: {job.feedback}</p> : null}
-          {canGenerate ? <JobActions subAccountId={subAccountId} jobId={jobId} status={job.status} /> : null}
+          {state.batches?.length ? <p className="text-muted">Waiting for the batch. Results arrive within 24 hours; this page updates on its own.</p> : null}
+          {state.batchNote ? <p className="text-warning">{state.batchNote}</p> : null}
+          {job.kind === "mockups" && (job.status === "needs_review" || job.status === "completed") && canGenerate ? (
+            <p>
+              <Link className="text-brand hover:underline" href={`/s/${subAccountId}/project-studio${job.funnelId ? `?funnel=${job.funnelId}` : ""}`}>
+                Next: generate LMS banners from these mockups →
+              </Link>
+            </p>
+          ) : null}
+          {canGenerate && !images ? <JobActions subAccountId={subAccountId} jobId={jobId} status={job.status} /> : null}
+          {canGenerate && images ? <JobActions subAccountId={subAccountId} jobId={jobId} status={job.status} cancelOnly /> : null}
         </CardBody>
       </Card>
+      {images ? (
+        <div className="mt-6">
+          <ImageGrid
+            subAccountId={subAccountId}
+            jobId={jobId}
+            canAct={canGenerate && (job.status === "needs_review" || job.status === "completed")}
+            images={images.map((i) => ({ key: i.key, label: i.label, title: i.title, status: i.status, url: i.path ? mediaPublicUrl(i.path) : null, w: i.w, h: i.h, quality: i.quality ?? null, issues: i.issues, hq: !!i.hq }))}
+          />
+        </div>
+      ) : null}
     </>
   );
 }

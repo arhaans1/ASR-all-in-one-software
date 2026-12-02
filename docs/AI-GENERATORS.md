@@ -6,7 +6,7 @@ is logged with its real cost, and each client account can have a monthly cap.
 
 Built in four PRs: **A** providers, keys, prices, usage, caps; **B** skills, the job queue, copy and
 page generators; **C** image generators and the media library; **D** budgets
-dashboard. Later sections are filled in as they land.
+dashboard.
 
 ## Who can do what
 
@@ -152,7 +152,7 @@ Complimentary 1:1 Assessment Call) are always added. They get no product box and
 | Generator | Steps | Output |
 |---|---|---|
 | Sales page copy | Sonnet draft (skill and playbook in the cached prefix), Sonnet score against the playbook's hard gates, then up to 2 rewrites until the score is 90+ (otherwise it shows the score and the weak sections) | A `sales_page_copy` document: structured `data` (headline, subhead, checkpoints, NO line, sections, modules, bonuses, value stack, FAQ, pricing, guarantee, CTA) plus a readable view |
-| Image ad copy | Same loop, 5 concepts by default | An `ad_copy` document: per concept, on-image copy, primary text and 2 to 3 Meta headlines (structured for the image-ad designer in PR C) |
+| Image ad copy | Same loop, 5 concepts by default | An `ad_copy` document: per concept, on-image copy, primary text and 2 to 3 Meta headlines (the image-ad generator reads the approved version) |
 | Sales and thank-you pages | Opus builds the sales page, then the thank-you page, on our section types, from the **approved** copy only (`app.ai_job_approved_doc`, frozen at approval) | The CAM funnel's `sales` and `welcome` pages are updated **as drafts** (`app.ai_job_write_page` never touches `published_content`). Every sales-page button opens the funnel's opt-in popup. The thank-you page has the WhatsApp and course-login buttons and a value-stack recap |
 
 House style is enforced in code too: no em dashes (`noEmDashes`), and fourth-grade direct-response
@@ -165,6 +165,74 @@ copy with no invented claims (in every prompt).
   version from the item page.
 - Send-for-review freezes the content **and** the structured data. Page builds read only the frozen,
   approved data.
+
+## Image generators (PR C)
+
+Three more job kinds run on the same queue: `mockups`, `lms_banners` and `image_ads`. Each needs a
+funnel (the project) and the logo in CAM inputs (a public https link, ideally a transparent PNG).
+
+**What each one makes.** The inventory comes from the inputs, so titles are exact and nothing is
+invented. The four standard inclusions get no box and no banner.
+
+| Generator | Images | Saved to |
+|---|---|---|
+| Product mockups | One portrait 3D box per module and per bonus (1024x1536), then the mega bundle (1536x768, about 2:1: one row of upright boxes on a shared baseline, devices behind, laid out from the skill's layout reference). The first module box is the **master**: every later box is drawn with it and the real logo as references | Product Boxes, roles `module_box:<n>`, `bonus_box:<n>`, `mega_bundle` |
+| LMS banners | Exactly 1280x720: one for the course, one per module and one per bonus. No prices or CTAs. Only after a mockups job for the funnel has finished; drawn in the master box's style | LMS Banners, roles `lms_banner:course`, `lms_banner:module:<n>`, `lms_banner:bonus:<n>` |
+| Meta image ads | Every concept from the **approved** `ad_copy` document, recomposed three times: 1:1 1080x1080, 4:5 1080x1350, 9:16 1080x1920 (headline, price, CTA, logo and face kept out of the top 14% and bottom 35%). The 4:5 and 9:16 versions use the accepted square as a reference; coach photos lock the likeness (with none, no person is shown) | Image Ads, roles `ad:<concept>:<1x1/4x5/9x16>` |
+
+**Steps for each job:**
+1. One planning call (the skill in the cached prefix) writes a shared style and one prompt per image.
+2. Then, one image per step:
+   1. Generate the image (one per API call), with its references.
+   2. Fit it to the exact pixels: Lanczos resize to cover, then centre crop. Never stretched.
+   3. On flat designs (banners and ads), place the **real logo** on top, so it can't be redrawn wrong.
+   4. A cheap Sonnet vision check looks at a small copy of the image, the logo and the master. It
+      checks the exact title and text, the logo, consistency, artifacts and (for 9:16) the safe zones.
+   5. If the check fails, the image is redone with the problems listed (up to 2 repairs). After that
+      it's saved and **flagged** for the user.
+3. Images are saved to the `media` bucket and the library (`app.ai_job_save_asset`). Progress is
+   saved after each image.
+
+**Sizes per provider** (`sizeFor`):
+- GPT Image 2 models take any WIDTHxHEIGHT in multiples of 16, so 4:5 and 1280x720 are asked for
+  natively (for example 1088x1360, then trimmed to 1080x1350).
+- Older OpenAI image models get the nearest standard size.
+- xAI gets the nearest `aspect_ratio` (1:1, 3:4, 4:3, 9:16, 16:9). With reference images, xAI is
+  called on its edit endpoint with data URLs.
+
+**Review on the job page:**
+- Each image shows its size, check result and quality.
+- **Redo selected** (with an optional note) re-runs only those images. Accepted images stay
+  (`app.redo_ai_images`).
+- **Approve: render high quality** re-renders the chosen images at high quality and replaces the
+  library file. The medium draft is kept in `draft_path` (`app.approve_ai_images`).
+- The job is `completed` once every image is high quality.
+
+**Batch, cheaper, later** (OpenAI only, half price via `batch_multiplier`):
+- Masters (the first box, the course banner, each concept's square) run straight away.
+- The rest go to the OpenAI Batch API together: `/v1/images/edits` with the references as URLs, or
+  `/v1/images/generations` when there are none.
+- The job waits (`run_after`, checked every few minutes, `app.ai_job_wait`). When the batch
+  finishes, each image is fitted, checked and saved like the others.
+- If the provider rejects or expires the batch, the remaining images are made straight away and the
+  job page says so.
+
+## Media library (`media_assets`, bucket `media`)
+
+- **Where:** `/s/<account>/media`, in the sidebar after Project Studio. It's open to people with
+  Project Studio or Pages & websites in that account (`app.media_can`).
+- **Folders:** Brand, Product Boxes, LMS Banners, Image Ads, Testimonials, Other.
+- **Each file has:** a name, tags, dimensions, a generated flag, `job_id`, a role and a quality.
+- **Uploads:** PNG, JPEG, WebP or GIF, up to 10 MB. They are written with the person's own session,
+  so Storage RLS applies. People may insert only their own uploads; generated rows come only from
+  the runner.
+- **Archive** hides a file, and it can be brought back. Nothing is deleted.
+- The bucket is public-read, because images appear on published pages. Files live under
+  `<sub_account_id>/<folder>/...`. The runner writes generated files with `SUPABASE_SECRET_KEY` (a
+  background job with no user).
+- **Insert into a page:** every image field in the page editor has a **Library** button.
+- **Generate page** (the page build) gets the funnel's library images (mockups, bundle, Brand and
+  Testimonials folders) as the only image URLs it may use.
 
 ## Skipped (and why)
 
@@ -181,7 +249,6 @@ These skill steps are skipped, or replaced by in-app equivalents:
 
 ## Not yet
 
-- Image generators, the media library, vision QA and the Batch path (PR C).
 - The budgets dashboard (PR D).
 - "AI rewrite this section".
 - Nurture sequences, and Drive import via Google Picker.

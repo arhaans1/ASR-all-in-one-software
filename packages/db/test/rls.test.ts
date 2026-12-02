@@ -1381,3 +1381,29 @@ describe("AI generator tables (PR B)", () => {
     expect(await pgError(t.admin.insert(aiJobs).values({ agencyId: ids.agencyB, subAccountId: ids.subA1, kind: "ad_copy" }))).toBe("23503");
   });
 });
+
+describe("media library (AI generators PR C)", () => {
+  it("is per client account, open to Project Studio or Pages, uploads only (generated rows come from the runner), archived not deleted", async () => {
+    const { mediaAssets } = await import("../src/schema");
+    const path = (sub: string, f: string) => `${sub}/brand/${f}.png`;
+    const upload = (userId: string, sub: string, agency: string, f: string, extra: Record<string, unknown> = {}) =>
+      as(userId, (tx) => tx.insert(mediaAssets).values({ agencyId: agency, subAccountId: sub, folder: "brand", name: f, path: path(sub, f), mime: "image/png", sizeBytes: 10, createdBy: userId, ...extra }).returning({ id: mediaAssets.id }));
+    const [mine] = await upload(ids.ownerA, ids.subA1, ids.agencyA, "logo");
+    expect(await as(ids.ownerA, (tx) => tx.select().from(mediaAssets))).toHaveLength(1);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(mediaAssets))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(mediaAssets))).toEqual([]); // contacts only
+    expect(await withAnon(t.admin, (tx) => tx.select().from(mediaAssets))).toEqual([]);
+    // Not into another agency's account, not as someone else, not flagged as generated, not outside the account's folder.
+    expect(await pgError(upload(ids.ownerB, ids.subA1, ids.agencyA, "x"))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(mediaAssets).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "x", path: path(ids.subA1, "y"), mime: "image/png", createdBy: ids.ownerB })))).toBe("42501");
+    expect(await pgError(upload(ids.ownerA, ids.subA1, ids.agencyA, "gen", { generated: true }))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(mediaAssets).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "x", path: path(ids.subA2, "z"), mime: "image/png", createdBy: ids.ownerA })))).toBe("23514");
+    expect(await pgError(upload(ids.ownerA, ids.subA1, ids.agencyA, "svg", { mime: "image/svg+xml" }))).toBe("23514");
+    // Organise and archive; no deleting, no rewriting what a file is.
+    await as(ids.ownerA, (tx) => tx.update(mediaAssets).set({ name: "Logo", folder: "other", tags: ["logo"], deletedAt: new Date() }).where(eq(mediaAssets.id, mine!.id)));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(mediaAssets).set({ path: path(ids.subA1, "swap") }).where(eq(mediaAssets.id, mine!.id))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(mediaAssets).where(eq(mediaAssets.id, mine!.id))))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.update(mediaAssets).set({ name: "hijack" }).where(eq(mediaAssets.id, mine!.id)).returning())).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.ai_job_save_asset(gen_random_uuid(), 'x', 'other', 'x', 'x', 'image/png', 1, 1, 1, 'medium', false)`)))).toBe("42501");
+  });
+});

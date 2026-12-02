@@ -5,6 +5,7 @@ import { ICONS, POPUP_HREF, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button, Input, Label, Select } from "@/components/ui";
+import { MediaPicker } from "@/components/media-picker";
 
 type Obj = Record<string, unknown>;
 
@@ -82,7 +83,14 @@ function FieldEditor({ name, value, onChange, nullable }: { name: string; value:
           </button>
         ) : null}
       </div>
-      <Input value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
+      {name === "imageUrl" ? (
+        <div className="flex items-center gap-1">
+          <Input value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
+          <MediaPicker onPick={(url) => onChange(url)} />
+        </div>
+      ) : (
+        <Input value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
+      )}
       {name.endsWith("Href") ? <p className="mt-1 text-xs text-muted">Use {POPUP_HREF} to open the page&apos;s popup form.</p> : null}
     </div>
   );

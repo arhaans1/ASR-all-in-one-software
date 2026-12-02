@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
@@ -177,6 +177,8 @@ export const aiJobs = pgTable(
     error: text("error"),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
     attempts: integer("attempts").notNull().default(0),
+    /** Not before this time (a Batch job waiting on the provider). */
+    runAfter: timestamp("run_after", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -185,9 +187,52 @@ export const aiJobs = pgTable(
   },
   (t) => [
     foreignKey({ name: "ai_jobs_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
-    check("ai_jobs_kind_check", sql`${t.kind} in ('sales_copy', 'ad_copy', 'page_build')`),
+    check("ai_jobs_kind_check", sql`${t.kind} in ('sales_copy', 'ad_copy', 'page_build', 'mockups', 'lms_banners', 'image_ads')`),
     check("ai_jobs_status_check", sql`${t.status} in ('queued', 'running', 'needs_review', 'revising', 'completed', 'failed', 'cancelled')`),
     index("ai_jobs_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
     index("ai_jobs_queue_idx").on(t.status, t.updatedAt),
+  ],
+);
+
+/**
+ * The media library: images per client account in folders, uploaded by people or made by the
+ * generators (generated, job_id, role such as module_box:1 or ad:2:4x5). Files live in the public
+ * "media" Storage bucket under "<sub_account_id>/...". Archived, never deleted (deleted_at).
+ */
+export const MEDIA_FOLDERS = ["brand", "product_boxes", "lms_banners", "image_ads", "testimonials", "other"] as const;
+export const mediaAssets = pgTable(
+  "media_assets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    funnelId: uuid("funnel_id"),
+    folder: text("folder").notNull().default("other"),
+    name: text("name").notNull(),
+    path: text("path").notNull(),
+    mime: text("mime").notNull(),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    width: integer("width"),
+    height: integer("height"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    role: text("role"),
+    generated: boolean("generated").notNull().default(false),
+    jobId: uuid("job_id").references(() => aiJobs.id, { onDelete: "set null" }),
+    quality: text("quality"),
+    /** The medium-quality draft kept when an approved image is re-rendered at high quality. */
+    draftPath: text("draft_path"),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "media_assets_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("media_assets_path_key").on(t.path),
+    check("media_assets_folder_check", sql`${t.folder} in ('brand', 'product_boxes', 'lms_banners', 'image_ads', 'testimonials', 'other')`),
+    check("media_assets_path_check", sql`split_part(${t.path}, '/', 1) = ${t.subAccountId}::text`),
+    check("media_assets_mime_check", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp', 'image/gif')`),
+    index("media_assets_sub_account_idx").on(t.subAccountId, t.folder, t.createdAt.desc()),
+    index("media_assets_job_idx").on(t.jobId),
   ],
 );

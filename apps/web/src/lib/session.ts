@@ -83,6 +83,14 @@ export async function requireModule(subAccountId: string, module: ModuleKey): Pr
   return ctx;
 }
 
+/** The media library: open to people with Project Studio or Pages & websites in this account. */
+export async function requireMediaLibrary(subAccountId: string): Promise<SubAccountContext> {
+  const ctx = await requireSubAccount(subAccountId);
+  const open = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "project_studio" || m.key === "funnels");
+  if (!open) notFound();
+  return ctx;
+}
+
 /** Loads the agency and the user's role in it (owner, staff or platform admin); 404s otherwise. */
 export const requireAgency = cache(async (agencyId: string): Promise<AgencyAccess & { userId: string }> => {
   if (!/^[0-9a-f-]{36}$/i.test(agencyId)) notFound();
