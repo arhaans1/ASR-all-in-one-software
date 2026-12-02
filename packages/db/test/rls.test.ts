@@ -1356,3 +1356,28 @@ describe("AI generator tables (PR A)", () => {
     expect(await pgError(t.admin.insert(aiUsageEvents).values({ agencyId: ids.agencyB, subAccountId: ids.subA1, jobType: "copy", provider: "a", model: "m", costUsd: "0" }))).toBe("23503");
   });
 });
+
+describe("AI generator tables (PR B)", () => {
+  it("skills are readable by the agency, jobs and versions need Project Studio, and nothing is written directly", async () => {
+    const { aiSkills, aiJobs, studioItemVersions, studioItems } = await import("../src/schema");
+    await t.admin.insert(aiSkills).values({ slug: "cam-sales-page-copywriting", title: "Sales", kind: "copy", jobType: "copy", systemPrompt: "Platform default sales copy skill." });
+    const [other] = await t.admin.insert(agencies).values({ name: "Other agency", slug: "other-agency-ai" }).returning();
+    await t.admin.insert(aiSkills).values({ agencyId: other!.id, slug: "ghl-sales-page", title: "Theirs", kind: "page_build", jobType: "page_build", systemPrompt: "Another agency's private page build skill." });
+    await t.admin.insert(aiJobs).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "sales_copy" });
+    const [item] = await t.admin.insert(studioItems).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, title: "Doc" }).returning();
+    await t.admin.update(studioItems).set({ title: "Doc v2" }).where(eq(studioItems.id, item!.id)); // the trigger keeps v1
+    // Agency A sees the platform default, not another agency's own skill.
+    expect((await as(ids.ownerA, (tx) => tx.select().from(aiSkills))).map((s) => s.slug)).toEqual(["cam-sales-page-copywriting"]);
+    for (const table of [aiJobs, studioItemVersions]) {
+      expect(await as(ids.ownerA, (tx) => tx.select().from(table))).toHaveLength(1);
+      expect(await as(ids.ownerB, (tx) => tx.select().from(table))).toEqual([]);
+      expect(await as(ids.clientUser, (tx) => tx.select().from(table))).toEqual([]); // no Project Studio module
+      expect(await withAnon(t.admin, (tx) => tx.select().from(table))).toEqual([]);
+    }
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(aiSkills).values({ slug: "x-skill", title: "x", kind: "copy", jobType: "copy", systemPrompt: "x".repeat(40) })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(aiJobs).set({ status: "completed" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(studioItemVersions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, itemId: item!.id, version: 9, title: "x", content: { blocks: [] } })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.ai_jobs_claim(1)`)))).toBe("42501");
+    expect(await pgError(t.admin.insert(aiJobs).values({ agencyId: ids.agencyB, subAccountId: ids.subA1, kind: "ad_copy" }))).toBe("23503");
+  });
+});

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -25,6 +25,10 @@ export const studioItems = pgTable(
     title: text("title").notNull(),
     status: text("status").notNull().default("draft"),
     content: jsonb("content").$type<StudioContent>().notNull().default({ blocks: [] }),
+    /** Structured version of a generated document (e.g. sales_page_copy: headline, modules, faq…); content is its readable view. */
+    data: jsonb("data").$type<Record<string, unknown>>(),
+    /** The funnel (CAM project) this item belongs to, if any. */
+    funnelId: uuid("funnel_id"),
     /** The review whose (frozen) content was approved: what downstream builders use. */
     approvedReviewId: uuid("approved_review_id"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
@@ -40,6 +44,27 @@ export const studioItems = pgTable(
   ],
 );
 
+/** Every saved version of an item (written by a trigger before each change), for history and restore. */
+export const studioItemVersions = pgTable(
+  "studio_item_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    itemId: uuid("item_id").notNull(),
+    version: integer("version").notNull(),
+    title: text("title").notNull(),
+    content: jsonb("content").$type<StudioContent>().notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "studio_item_versions_item_fk", columns: [t.itemId, t.subAccountId], foreignColumns: [studioItems.id, studioItems.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "studio_item_versions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("studio_item_versions_key").on(t.itemId, t.version),
+  ],
+);
+
 /** One send-for-review: the content is frozen here; copy edits in review change this copy only. */
 export const reviewRequests = pgTable(
   "review_requests",
@@ -50,6 +75,8 @@ export const reviewRequests = pgTable(
     itemId: uuid("item_id").notNull(),
     title: text("title").notNull(),
     content: jsonb("content").$type<StudioContent>().notNull(),
+    /** The structured version, frozen with the content (what downstream builders read once approved). */
+    data: jsonb("data").$type<Record<string, unknown>>(),
     status: text("status").notNull().default("in_review"),
     message: text("message"),
     requestedBy: uuid("requested_by").references(() => profiles.id, { onDelete: "set null" }),

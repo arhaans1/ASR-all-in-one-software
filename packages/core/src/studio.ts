@@ -151,3 +151,13 @@ export const guestComment = (tx: UserTx, token: string, password: string | null,
   asGuest(tx, async (tx) => void (await tx.execute(sql`select app.review_guest_comment(${token}, ${password}, ${input.name}, ${input.body}, ${JSON.stringify(reviewAnchor.parse(input.anchor ?? null))}::jsonb)`)));
 export const guestDecide = (tx: UserTx, token: string, password: string | null, input: { name: string; decision: "approved" | "changes_requested"; note?: string }) =>
   asGuest(tx, async (tx) => void (await tx.execute(sql`select app.review_guest_decide(${token}, ${password}, ${input.name}, ${z.enum(["approved", "changes_requested"]).parse(input.decision)}, ${input.note ?? null})`)));
+
+// ── Version history (written by a trigger before each change) ─────────────────────────────
+export async function listStudioVersions(tx: UserTx, itemId: string) {
+  return tx.execute<{ version: number; title: string; created_at: string; author: string | null }>(sql`
+    select v.version, v.title, v.created_at, (select coalesce(p.full_name, p.email) from public.profiles p where p.id = v.created_by) as author
+    from public.studio_item_versions v where v.item_id = ${itemId}::uuid order by v.version desc limit 50`);
+}
+/** Restores an earlier version (the current one is kept as a version too). Needs project_studio.edit. */
+export const restoreStudioVersion = (tx: UserTx, itemId: string, version: number) =>
+  guarded(async () => void (await tx.execute(sql`select app.restore_studio_version(${itemId}::uuid, ${version}::int)`)));

@@ -1,22 +1,38 @@
-import { listStudioItems } from "@asr/core";
+import { getCamInputs, listFunnels, listJobs, listStudioItems } from "@asr/core";
 import { PenTool } from "lucide-react";
 import Link from "next/link";
 import { Badge, Card, EmptyState, formatDate, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
+import { Generators } from "./generators";
 import { NewStudioItem } from "./new-item";
 
 export const metadata = { title: "Project Studio" };
 const STATUS = { draft: ["Draft", "neutral"], in_review: ["In review", "warning"], changes_requested: ["Changes requested", "danger"], approved: ["Approved", "success"] } as const;
 
-export default async function ProjectStudioPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+export default async function ProjectStudioPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ funnel?: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "project_studio");
-  const items = await asUser((tx) => listStudioItems(tx, subAccountId));
+  const has = (k: string) => ctx.level === "platform_admin" || ctx.permissions.includes(`project_studio.${k}`);
+  const wanted = (await searchParams).funnel;
+  const { items, funnels, jobs, cam } = await asUser(async (tx) => {
+    const funnels = await listFunnels(tx, subAccountId).catch(() => []);
+    const funnelId = funnels.find((f) => f.id === wanted)?.id ?? funnels.find((f) => f.type === "cam")?.id ?? null;
+    return { items: (await listStudioItems(tx, subAccountId)).filter((i) => i.itemType !== "cam_brief"), funnels, jobs: await listJobs(tx, subAccountId), cam: { funnelId, ...(await getCamInputs(tx, subAccountId, funnelId)) } };
+  });
   const canEdit = ctx.permissions.includes("project_studio.edit") || ctx.level === "platform_admin";
   const add = canEdit ? <NewStudioItem subAccountId={subAccountId} /> : null;
   return (
     <>
       <PageHeader title="Project Studio" description={`Drafts and reviews for ${ctx.subAccount.name}. Send work for review; only approved versions are used to build pages and automations.`} actions={add} />
+      <Generators
+        subAccountId={subAccountId}
+        funnels={funnels.map((f) => ({ id: f.id, name: f.name, type: f.type }))}
+        funnelId={cam.funnelId}
+        inputs={cam.inputs}
+        jobs={jobs.map((j) => ({ id: j.id, kind: j.kind, status: j.status, costUsd: j.costUsd, itemId: j.itemId, error: j.error, createdAt: j.createdAt.toISOString() }))}
+        canGenerate={has("generate")}
+        canEdit={has("edit")}
+      />
       {items.length === 0 ? (
         <EmptyState icon={PenTool} title="Nothing here yet" action={add}>
           {canEdit ? "Start a draft, then send it to the client for review." : "Work sent for your review will appear here."}

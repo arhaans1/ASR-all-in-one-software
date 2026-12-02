@@ -1,8 +1,9 @@
-import { contentToText, getStudioItem } from "@asr/core";
+import { contentToText, getStudioItem, listStudioVersions } from "@asr/core";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { StudioItemView } from "./item-view";
+import { Versions } from "./versions";
 
 export const metadata = { title: "Project Studio" };
 
@@ -10,7 +11,7 @@ export default async function StudioItemPage({ params }: { params: Promise<{ sub
   const { subAccountId, itemId } = await params;
   const ctx = await requireModule(subAccountId, "project_studio");
   if (!/^[0-9a-f-]{36}$/i.test(itemId)) notFound();
-  const data = await asUser((tx) => getStudioItem(tx, subAccountId, itemId));
+  const [data, versions] = await asUser(async (tx) => [await getStudioItem(tx, subAccountId, itemId), await listStudioVersions(tx, itemId)] as const);
   if (!data) notFound();
   const has = (k: string) => ctx.level === "platform_admin" || ctx.permissions.includes(`project_studio.${k}`);
   return (
@@ -28,6 +29,7 @@ export default async function StudioItemPage({ params }: { params: Promise<{ sub
         links={data.links.map((l) => ({ id: l.id, expiresAt: l.expiresAt.toISOString(), revoked: !!l.revokedAt, hasPassword: l.hasPassword, lastUsedAt: l.lastUsedAt?.toISOString() ?? null }))}
         can={{ edit: has("edit"), send: has("send_for_review"), comment: has("comment"), approve: has("approve"), editCopy: has("edit_copy") || has("edit") }}
       />
+      <Versions subAccountId={subAccountId} itemId={itemId} versions={versions.map((v) => ({ ...v, created_at: String(v.created_at) }))} canRestore={has("edit")} />
     </>
   );
 }

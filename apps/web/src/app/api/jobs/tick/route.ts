@@ -1,6 +1,7 @@
 import { runAppointmentReminders, runBroadcasts, runDateTriggers, runDueWorkflows, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
+import { kickAiJobs } from "@/lib/ai-jobs";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -21,6 +22,8 @@ async function tick(request: Request) {
   const run = <T,>(fn: (tx: UserTx) => Promise<T>) => withService(db, fn);
   // Date reminders (birthdays, renewals…) enroll their contacts first, once a day per workflow.
   await runDateTriggers(run).catch((error) => console.error("date triggers failed", error));
+  // AI generator jobs run in their own, longer request.
+  await kickAiJobs();
   const started = Date.now();
   const total = { claimed: 0, completed: 0, waiting: 0, failed: 0, batches: 0, emails: 0 };
   while (Date.now() - started < 40_000) {

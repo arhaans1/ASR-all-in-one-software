@@ -119,3 +119,75 @@ export const aiBudgets = pgTable(
     check("ai_budgets_cap_check", sql`${t.monthlyCapUsd} is null or ${t.monthlyCapUsd} >= 0`),
   ],
 );
+
+/**
+ * A generator's skill (system prompt + reference files), versioned. agency_id null: the platform's
+ * default; an agency's own row overrides it (only its owner edits: ai_skills.manage). Old versions
+ * stay so in-flight jobs are reproducible. Binary assets live in Storage at ai-skills/{slug}/v{n}/.
+ */
+export const aiSkills = pgTable(
+  "ai_skills",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").references(() => agencies.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    kind: text("kind").notNull(),
+    jobType: text("job_type").notNull(),
+    systemPrompt: text("system_prompt").notNull(),
+    /** Text reference files, in the cached prompt prefix: [{ path, content }]. */
+    references: jsonb("references").$type<{ path: string; content: string }[]>().notNull().default([]),
+    /** Other skills whose text is included too (e.g. the persuasion playbook). */
+    dependsOn: text("depends_on").array().notNull().default(sql`'{}'::text[]`),
+    storagePrefix: text("storage_prefix"),
+    version: integer("version").notNull().default(1),
+    status: text("status").notNull().default("active"),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("ai_skills_version_key").on(t.agencyId, t.slug, t.version).nullsNotDistinct(),
+    check("ai_skills_kind_check", sql`${t.kind} in ('copy', 'page_build', 'image')`),
+    check("ai_skills_status_check", sql`${t.status} in ('active', 'archived')`),
+    check("ai_skills_slug_check", sql`${t.slug} ~ '^[a-z0-9][a-z0-9-]{1,79}$'`),
+    index("ai_skills_slug_idx").on(t.slug),
+  ],
+);
+
+/**
+ * One generator run in a client account. Steps run in the background (the job runner), one model
+ * call at a time, with the progress in `state` so a revision re-runs from the last accepted point.
+ */
+export const aiJobs = pgTable(
+  "ai_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    kind: text("kind").notNull(),
+    status: text("status").notNull().default("queued"),
+    skillId: uuid("skill_id").references(() => aiSkills.id, { onDelete: "set null" }),
+    funnelId: uuid("funnel_id"),
+    /** The Project Studio item this job writes (its copy document). */
+    itemId: uuid("item_id"),
+    input: jsonb("input").$type<Record<string, unknown>>().notNull().default({}),
+    state: jsonb("state").$type<Record<string, unknown>>().notNull().default({}),
+    output: jsonb("output").$type<Record<string, unknown>>().notNull().default({}),
+    feedback: text("feedback"),
+    error: text("error"),
+    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
+    attempts: integer("attempts").notNull().default(0),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "ai_jobs_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("ai_jobs_kind_check", sql`${t.kind} in ('sales_copy', 'ad_copy', 'page_build')`),
+    check("ai_jobs_status_check", sql`${t.status} in ('queued', 'running', 'needs_review', 'revising', 'completed', 'failed', 'cancelled')`),
+    index("ai_jobs_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
+    index("ai_jobs_queue_idx").on(t.status, t.updatedAt),
+  ],
+);

@@ -108,7 +108,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 6. ~~Rich HTML email builder for broadcasts and automations~~ (done: block designer; templates library and image uploads later)
 7. Forms: ~~phone field with country picker (India default, E.164)~~ (done); ~~popup forms on CTAs~~ (done; plus video and countdown page sections); file upload, multi-step, team notifications, CAPTCHA
 8. Funnels: funnel types with auto-created pages, forms, automations (~~free webinar; starter templates for paid webinar, long-form and VSL call booking, CAM, lead magnet~~ done, see docs/FUNNELS.md; their "to do" parts: order bumps, coupons, multi-step forms, no-show and module-completed triggers), then upsell/downsell, A/B tests
-8a. AI CAM generators (docs/AI-GENERATORS.md), in Project Studio inside each client account: (PR A, providers + keys + price book + usage + budget caps, in progress) PR B skill library, job queue, sales-page and image-ad copy, sales/thank-you page build into draft CAM funnel pages; PR C product mockups, LMS banners, Meta image ads, media library, vision QA, Batch; PR D budgets dashboard
+8a. AI CAM generators (docs/AI-GENERATORS.md), in Project Studio inside each client account: (~~PR A providers, keys, price book, usage, budget caps~~ done; PR B in progress) PR B skill library, job queue, sales-page and image-ad copy, sales/thank-you page build into draft CAM funnel pages; PR C product mockups, LMS banners, Meta image ads, media library, vision QA, Batch; PR D budgets dashboard
 9. Payments: subscriptions, coupons, order bumps, refunds, GST invoices
 10. Contacts: smart lists, duplicate merge, more bulk actions
 11. Courses: quizzes, certificates, comments, bundles (videos stay unlisted YouTube)
