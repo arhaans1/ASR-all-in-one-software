@@ -58,6 +58,8 @@ export const profiles = pgTable("profiles", {
     .references(() => authUsers.id, { onDelete: "cascade" }),
   email: text("email"),
   fullName: text("full_name"),
+  /** "staff" logs in to the app; "customer" is an end customer with a portal account only (no memberships). */
+  kind: text("kind").notNull().default("staff"),
   ...timestamps,
 });
 
@@ -85,9 +87,14 @@ export const subAccounts = pgTable(
       .references(() => agencies.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     timezone: text("timezone").notNull().default("Asia/Kolkata"),
+    /** "client": a client business. "internal": the agency's own workspace (later its SaaS billing source). */
+    kind: text("kind").notNull().default("client"),
+    status: text("status").notNull().default("active"),
     ...timestamps,
   },
   (t) => [
+    check("sub_accounts_kind_check", sql`${t.kind} in ('client', 'internal')`),
+    check("sub_accounts_status_check", sql`${t.status} in ('active', 'suspended')`),
     // Target for the composite foreign keys on every tenant table.
     unique("sub_accounts_id_agency_key").on(t.id, t.agencyId),
     index("sub_accounts_agency_idx").on(t.agencyId),
@@ -118,11 +125,12 @@ export const subAccountMembers = pgTable(
   ],
 );
 
-/** Platform super admins: can see and manage every agency. Managed in the database only. */
+/** Platform staff ("owner", "admin", "support"). Managed in the database only. */
 export const platformAdmins = pgTable("platform_admins", {
   userId: uuid("user_id")
     .primaryKey()
     .references(() => profiles.id, { onDelete: "cascade" }),
+  role: text("role").notNull().default("owner"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

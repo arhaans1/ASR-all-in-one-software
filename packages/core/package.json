@@ -28,7 +28,8 @@
     "./meta-ads-metrics": "./src/meta-ads-metrics.ts",
     "./email-design": "./src/email-design.ts",
     "./phone": "./src/phone.ts",
-    "./funnel-settings": "./src/funnel-settings.ts"
+    "./funnel-settings": "./src/funnel-settings.ts",
+    "./permissions-catalog": "./src/permissions-catalog.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

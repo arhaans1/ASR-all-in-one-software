@@ -6,7 +6,7 @@ import { appMetadata } from "@/lib/pwa";
 
 export const metadata = appMetadata;
 
-const ROLE_LABEL = { owner: "Agency owner", staff: "Agency staff", platform_admin: "Super admin" };
+const ROLE_LABEL = { owner: "Agency owner", staff: "Agency admin", platform_admin: "Super admin" };
 
 export default async function AgencyLayout({ children, params }: { children: ReactNode; params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;

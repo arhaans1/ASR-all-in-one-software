@@ -659,6 +659,20 @@
       "when": 1796221395501,
       "tag": "0093_funnels_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796231769556,
+      "tag": "0094_hierarchy",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796231771148,
+      "tag": "0095_hierarchy_fns",
+      "breakpoints": true
     }
   ]
 }

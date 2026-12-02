@@ -14,7 +14,7 @@ type PendingInvite = {
   expired: boolean;
 };
 
-const ROLE_LABEL: Record<string, string> = { owner: "Owner", staff: "Staff", admin: "Admin", user: "Team member" };
+const ROLE_LABEL: Record<string, string> = { owner: "Owner", staff: "Admin", admin: "Admin", user: "Team member" };
 
 export function roleLabel(role: string) {
   return ROLE_LABEL[role] ?? role;

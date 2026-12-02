@@ -1,0 +1,184 @@
+/**
+ * The permission catalog and the system roles: the single source for the database seed
+ * (packages/db/migrations/0094_hierarchy_fns.sql is generated from it by
+ * `pnpm --filter @asr/core exec tsx scripts/permissions-seed.ts`; a test checks they match) and
+ * for the UI. Browser-safe. See docs/HIERARCHY.md.
+ *
+ * Keys are "<module>.<action>". "<module>.view" is the module's on/off toggle: every other key of
+ * a module also needs it. Module names are the ones the row-level security policies already use
+ * (packages/core/src/modules.ts), plus dashboard, media, settings, users and project_studio.
+ */
+
+export type PermissionLevel = "platform" | "agency" | "sub_account";
+export type PermissionDef = {
+  key: string;
+  module: string;
+  level: PermissionLevel;
+  label: string;
+  /** Off by default; only owners get them unless granted. */
+  sensitive?: boolean;
+  /** Only the platform owner can switch these on for an agency; then agency owners can assign them. */
+  superadminOnly?: boolean;
+};
+
+const p = (level: PermissionLevel, module: string, action: string, label: string, flags: { sensitive?: boolean; superadminOnly?: boolean } = {}): PermissionDef => ({
+  key: `${module}.${action}`,
+  module,
+  level,
+  label,
+  ...(flags.sensitive || flags.superadminOnly ? { sensitive: true } : {}),
+  ...(flags.superadminOnly ? { superadminOnly: true } : {}),
+});
+const sub = (module: string, action: string, label: string, flags?: { sensitive?: boolean; superadminOnly?: boolean }) => p("sub_account", module, action, label, flags);
+const agency = (module: string, action: string, label: string, flags?: { sensitive?: boolean; superadminOnly?: boolean }) => p("agency", module, action, label, flags);
+const platform = (module: string, action: string, label: string) => p("platform", module, action, label, { sensitive: true });
+
+/** Sub-account modules, in menu order, with their display names. */
+export const SUB_ACCOUNT_MODULES = {
+  dashboard: "Dashboard",
+  contacts: "Contacts",
+  opportunities: "Opportunities",
+  conversations: "Conversations and broadcasts",
+  calendars: "Calendars",
+  funnels: "Pages, funnels and forms",
+  automations: "Automations",
+  payments: "Payments",
+  webinars: "Webinars",
+  reporting: "Reporting",
+  courses: "Courses (memberships)",
+  community: "Community",
+  meta_ads: "Meta Ads",
+  onboarding: "Client onboarding",
+  projects: "Projects",
+  media: "Media",
+  settings: "Settings",
+  users: "Users",
+  project_studio: "Project Studio",
+} as const;
+export type SubAccountModule = keyof typeof SUB_ACCOUNT_MODULES;
+
+export const PERMISSIONS: PermissionDef[] = [
+  // ── Sub-account ──────────────────────────────────────────────────────────────────────
+  sub("dashboard", "view", "See the dashboard"),
+  sub("contacts", "view", "Open contacts"),
+  sub("contacts", "create", "Add contacts"),
+  sub("contacts", "edit", "Edit contacts"),
+  sub("contacts", "delete", "Delete contacts", { sensitive: true }),
+  sub("contacts", "import", "Import contacts"),
+  sub("contacts", "export", "Export contacts", { sensitive: true }),
+  sub("opportunities", "view", "Open opportunities"),
+  sub("opportunities", "create", "Add deals"),
+  sub("opportunities", "edit", "Edit and move deals"),
+  sub("opportunities", "delete", "Delete deals", { sensitive: true }),
+  sub("conversations", "view", "Open conversations"),
+  sub("conversations", "send", "Send messages"),
+  sub("conversations", "assign", "Assign conversations"),
+  sub("conversations", "broadcast", "Send broadcasts"),
+  sub("conversations", "whatsapp_qr", "Use unofficial WhatsApp (QR)", { superadminOnly: true }),
+  sub("calendars", "view", "Open calendars"),
+  sub("calendars", "book", "Book and move appointments"),
+  sub("calendars", "manage", "Create and change calendars"),
+  sub("funnels", "view", "Open pages, funnels and forms"),
+  sub("funnels", "edit", "Edit pages, funnels and forms"),
+  sub("funnels", "publish", "Publish pages and funnels"),
+  sub("funnels", "delete", "Delete pages, funnels and forms", { sensitive: true }),
+  sub("funnels", "custom_code", "Custom JS/CSS on pages", { superadminOnly: true }),
+  sub("funnels", "domains", "Connect custom domains", { superadminOnly: true }),
+  sub("automations", "view", "Open automations"),
+  sub("automations", "edit", "Edit automations"),
+  sub("automations", "publish", "Turn automations on and off"),
+  sub("payments", "view", "Open payments"),
+  sub("payments", "manage", "Products and payment settings"),
+  sub("payments", "refund", "Refund payments", { sensitive: true }),
+  sub("webinars", "view", "Open webinars"),
+  sub("webinars", "edit", "Edit webinars"),
+  sub("webinars", "publish", "Publish webinars and go live"),
+  sub("reporting", "view", "Open reports"),
+  sub("reporting", "export", "Export reports", { sensitive: true }),
+  sub("courses", "view", "Open courses"),
+  sub("courses", "edit", "Edit courses and give access"),
+  sub("community", "view", "Open the community"),
+  sub("community", "moderate", "Moderate the community"),
+  sub("meta_ads", "view", "Open Meta Ads"),
+  sub("meta_ads", "manage", "Connect and change Meta Ads", { sensitive: true }),
+  sub("onboarding", "view", "Open client onboarding"),
+  sub("onboarding", "manage", "Manage client onboarding"),
+  sub("projects", "view", "Open projects"),
+  sub("projects", "edit", "Edit projects"),
+  sub("media", "view", "Open media"),
+  sub("media", "upload", "Upload media"),
+  sub("media", "delete", "Delete media", { sensitive: true }),
+  sub("settings", "view", "Open settings"),
+  sub("settings", "edit", "Change settings, custom fields and values"),
+  sub("settings", "integrations", "Connect integrations and keys", { sensitive: true }),
+  sub("settings", "billing", "Billing", { sensitive: true }),
+  sub("users", "view", "See the team"),
+  sub("users", "manage_users", "Invite and change team members", { sensitive: true }),
+  sub("users", "impersonate", "Log in as a team member", { superadminOnly: true }),
+  sub("project_studio", "view", "Open Project Studio"),
+  sub("project_studio", "generate", "Generate with AI", { superadminOnly: true }),
+  sub("project_studio", "edit", "Edit drafts"),
+  sub("project_studio", "edit_copy", "Edit copy in review", { superadminOnly: true }),
+  sub("project_studio", "send_for_review", "Send for review"),
+  sub("project_studio", "comment", "Comment"),
+  sub("project_studio", "approve", "Approve or request changes"),
+  // ── Agency ──────────────────────────────────────────────────────────────────────────
+  agency("sub_accounts", "view", "See client accounts"),
+  agency("sub_accounts", "create", "Create client accounts"),
+  agency("sub_accounts", "delete", "Delete client accounts", { sensitive: true }),
+  agency("sub_accounts", "transfer", "Move a client account to another agency", { superadminOnly: true }),
+  agency("team", "manage", "Invite and change agency staff", { sensitive: true }),
+  agency("snapshots", "manage", "Snapshots"),
+  agency("saas_plans", "manage", "Client plans"),
+  agency("white_label", "manage", "White-label branding and domains", { sensitive: true }),
+  agency("billing", "manage", "Agency billing", { sensitive: true }),
+  agency("ai_settings", "manage", "AI settings and keys", { sensitive: true }),
+  agency("api", "write_tokens", "MCP and API write tokens", { superadminOnly: true }),
+  agency("tenant", "export", "Export all agency data", { superadminOnly: true }),
+  agency("tenant", "hard_delete", "Permanently delete agency data", { superadminOnly: true }),
+  // ── Platform ────────────────────────────────────────────────────────────────────────
+  platform("platform", "agencies", "Manage agencies"),
+  platform("platform", "plans", "Manage plans and entitlements"),
+  platform("platform", "superadmin_keys", "Switch on super-admin-only permissions for an agency"),
+  platform("platform", "support", "Support access (only with an agency's grant)"),
+];
+
+export const PERMISSION_KEYS = new Set(PERMISSIONS.map((x) => x.key));
+export const permissionsOf = (level: PermissionLevel) => PERMISSIONS.filter((x) => x.level === level);
+export const SUPERADMIN_ONLY_KEYS = PERMISSIONS.filter((x) => x.superadminOnly).map((x) => x.key);
+
+const subKeys = permissionsOf("sub_account");
+const agencyKeys = permissionsOf("agency");
+const keys = (list: PermissionDef[], keep: (x: PermissionDef) => boolean = () => true) => list.filter(keep).map((x) => x.key);
+
+/** System roles: seeded, not deletable; agencies clone them into custom roles. `rank`: higher can manage lower. */
+export const SYSTEM_ROLES = [
+  { key: "platform_owner", level: "platform", name: "Platform owner", rank: 1000, permissions: keys(permissionsOf("platform")) },
+  { key: "platform_admin", level: "platform", name: "Platform admin", rank: 900, permissions: ["platform.agencies", "platform.plans"] },
+  { key: "platform_support", level: "platform", name: "Platform support", rank: 800, permissions: ["platform.support"] },
+  // Agency roles also carry the sub-account keys they hold in every sub-account they cover.
+  // Super-admin-only keys are included but do nothing until the platform owner switches them on.
+  { key: "agency_owner", level: "agency", name: "Agency owner", rank: 700, permissions: [...keys(agencyKeys), ...keys(subKeys)] },
+  {
+    key: "agency_admin",
+    level: "agency",
+    name: "Agency admin",
+    rank: 600,
+    permissions: [...keys(agencyKeys, (x) => !["billing.manage", "white_label.manage", "sub_accounts.transfer", "tenant.export", "tenant.hard_delete"].includes(x.key)), ...keys(subKeys, (x) => x.key !== "settings.billing")],
+  },
+  { key: "agency_manager", level: "agency", name: "Agency manager", rank: 500, permissions: ["sub_accounts.view", ...keys(subKeys, (x) => !["settings.billing", "users.impersonate"].includes(x.key))] },
+  { key: "agency_staff", level: "agency", name: "Agency staff", rank: 400, permissions: ["sub_accounts.view", ...keys(subKeys, (x) => !x.sensitive && x.module !== "users" && x.module !== "settings")] },
+  // Client-side roles never include super-admin-only keys: once switched on, they're given one by one.
+  { key: "sub_owner", level: "sub_account", name: "Account owner", rank: 300, permissions: keys(subKeys, (x) => !x.superadminOnly) },
+  { key: "sub_admin", level: "sub_account", name: "Account admin", rank: 200, permissions: keys(subKeys, (x) => !x.superadminOnly && x.key !== "settings.billing") },
+  // Members get modules one by one (membership overrides); the role itself only opens the dashboard.
+  { key: "sub_member", level: "sub_account", name: "Team member", rank: 100, permissions: ["dashboard.view"] },
+  { key: "client_reviewer", level: "sub_account", name: "Client reviewer", rank: 50, permissions: ["dashboard.view", "reporting.view", "project_studio.view", "project_studio.comment", "project_studio.approve"] },
+] as const satisfies readonly { key: string; level: PermissionLevel; name: string; rank: number; permissions: readonly string[] }[];
+export type SystemRoleKey = (typeof SYSTEM_ROLES)[number]["key"];
+
+/** The keys a module grants to a "Team member" who has that module (the old per-module access): everything but sensitive keys. */
+export const moduleMemberKeys = (module: string) => subKeys.filter((x) => x.module === module && !x.sensitive).map((x) => x.key);
+
+export const DATA_SCOPES = { all: "All records", team: "Their team's records", assigned: "Only records assigned to them" } as const;
+export type DataScope = keyof typeof DATA_SCOPES;

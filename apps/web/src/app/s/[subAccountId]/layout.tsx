@@ -10,7 +10,7 @@ export const metadata = appMetadata;
 const LEVEL_LABEL = {
   platform_admin: "Super admin",
   agency_owner: "Agency owner",
-  agency_staff: "Agency staff",
+  agency_staff: "Agency admin",
   admin: "Admin",
   user: "Team member",
 };

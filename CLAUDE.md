@@ -12,6 +12,9 @@ designs where usage (AI, sending) is billed to the client.
   `set_updated_at` trigger if it has `updated_at`, and tests in `packages/db/test/rls.test.ts`.
 - Module permissions use the keys in `packages/core/src/modules.ts`; the same strings appear in
   the RLS policies (`app.has_module(sub_account_id, '<key>')`).
+- Roles and permissions: the catalog is `packages/core/src/permissions-catalog.ts` (seeded into
+  `permissions` / `roles`); check access with `app.can(sub_account_id, '<module>.<action>')` and
+  `app.in_scope(...)`. Never add a second role list or helper. See `docs/HIERARCHY.md`.
 - Claims passed to `withUser` must come from a verified Supabase token (`auth.getClaims()`), or, for
   the MCP endpoint only, from an access key resolved by `app.resolve_api_token()` (`resolveApiToken`) or an
   OAuth access token resolved by `app.oauth_resolve_token()` (`resolveOAuthToken`).
