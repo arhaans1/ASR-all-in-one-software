@@ -20,4 +20,6 @@ export default withSentryConfig(nextConfig, {
   silent: !process.env.CI,
   widenClientFileUpload: true,
   telemetry: false,
+  // No tunnel: the browser sends straight to Sentry (a tunnel would route every event through our functions).
+  tunnelRoute: false,
 });
