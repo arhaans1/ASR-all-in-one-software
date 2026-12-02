@@ -371,7 +371,8 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_public_calendar", "get_public_form",
-      "get_published_page", "published_page_values", "resolve_api_token", "resolve_domain", "submit_form",
+      "get_published_page", "published_page_values", "resolve_api_token", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "review_guest_open", "submit_form",
     ]);
   });
 
@@ -1301,5 +1302,31 @@ describe("support grants and log-in-as sessions (hierarchy phase 5)", () => {
     expect(await withUser(t.admin, { sub: ids.clientUser, imp: s!.id }, (tx) => tx.execute(sql`select 1`))).toBeTruthy();
     expect(await pgError(withUser(t.admin, { sub: ids.clientAdmin, imp: s!.id }, (tx) => tx.execute(sql`select 1`)))).toBe("42501");
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.start_impersonation(${ids.subA1}::uuid, ${ids.clientUser}::uuid, null)`)))).toBe("42501");
+  });
+});
+
+describe("Project Studio tables (hierarchy phase 6)", () => {
+  it("need the Project Studio module, stay inside their client account, and change only through the functions", async () => {
+    const { studioItems, reviewRequests, reviewLinks, reviewComments } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [item] = await as(ids.clientAdmin, (tx) => tx.insert(studioItems).values({ ...base, title: "Copy", content: { blocks: [{ type: "text", text: "Hello" }] } }).returning());
+    const review = (await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(sql`select app.send_for_review(${item!.id}::uuid, null) as id`)))[0]!.id;
+    const token = (await as(ids.clientAdmin, (tx) => tx.execute<{ t: string }>(sql`select app.create_review_link(${review}::uuid, null, 14) as t`)))[0]!.t;
+    await as(ids.clientAdmin, (tx) => tx.execute(sql`select app.review_comment(${review}::uuid, 'Looks good', null)`));
+    for (const table of [studioItems, reviewRequests, reviewLinks, reviewComments]) {
+      expect((await as(ids.clientAdmin, (tx) => tx.select().from(table))).length).toBeGreaterThan(0);
+      expect(await as(ids.ownerB, (tx) => tx.select().from(table))).toEqual([]);
+      expect(await withAnon(t.admin, (tx) => tx.select().from(table))).toEqual([]);
+    }
+    // A user without the module sees nothing.
+    expect(await as(ids.clientUser, (tx) => tx.select().from(studioItems))).toEqual([]);
+    // No direct writes to reviews, links or comments; agency_id and sub_account_id can't disagree.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(reviewRequests).set({ status: "approved" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(reviewComments).values({ ...base, reviewRequestId: review, body: "x" })))).toBe("42501");
+    expect(await pgError(t.admin.insert(studioItems).values({ agencyId: ids.agencyB, subAccountId: ids.subA1, title: "x" }))).toBe("23503");
+    // Visitors reach a review only through its token.
+    const opened = (await withAnon(t.admin, (tx) => tx.execute<{ r: { title: string } }>(sql`select app.review_guest_open(${token}, null) as r`)))[0]!.r;
+    expect(opened.title).toBe("Copy");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.review_comment(${review}::uuid, 'hi', null)`)))).toBe("42501");
   });
 });

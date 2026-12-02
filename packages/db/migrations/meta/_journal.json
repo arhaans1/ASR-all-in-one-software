@@ -729,6 +729,20 @@
       "when": 1796241044977,
       "tag": "0103_hierarchy_support_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796242429738,
+      "tag": "0104_hierarchy_studio",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796242431154,
+      "tag": "0105_hierarchy_studio_fns",
+      "breakpoints": true
     }
   ]
 }

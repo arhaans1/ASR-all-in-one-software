@@ -19,7 +19,7 @@ the model is built for many agencies.
 | 3 | Plans and feature gating (enabled / locked / hidden) joins the ceiling | Done |
 | 4 | Onboarding: manual, from a snapshot, after checkout | Done |
 | 5 | Log in as (impersonation), platform support grants, audit with the real actor | Done |
-| 6 | Project Studio scoping and review rails (guest review links) | |
+| 6 | Project Studio scoping and review rails (guest review links) | Done |
 
 ## The catalog (`packages/core/src/permissions-catalog.ts`)
 
@@ -358,6 +358,53 @@ unchanged.
 Agency → **Activity** filters by person, by real person (log in as), by client account, by action,
 and to "log in as" changes only. The feed shows "X (logged in as Y)".
 
+## Phase 6: Project Studio rails
+
+Project Studio is a sub-account module (`project_studio`): staff switch into the client account,
+then open it. There are no cross-account lists. AI generators come later; these are the rails they
+will use.
+
+| Key | Who has it |
+|---|---|
+| `view`, `comment`, `approve` | Client reviewer (system role); staff and admins |
+| `edit`, `send_for_review` | Staff and admins |
+| `generate`, `edit_copy` | Super-admin-only: the platform owner switches them on per agency, then they're given one person at a time |
+
+### Items, reviews, comments
+
+- **`studio_items`:** a document for now (`item_type = 'doc'`, content is text and image blocks).
+  People with `edit` write the draft directly: only title and content, and new items are always
+  drafts.
+- **Send for review** (`app.send_for_review`): freezes the draft into a `review_requests` row
+  (`item_type` + `item_id`, so later pages or docs can hook in) and sets the item to `in_review`.
+  A new round cancels an open one.
+- **Comments** (`review_comments`) anchor to a text range (`{type:"text", block, start, end, quote}`)
+  or an image region (`{type:"region", block, x, y, w, h}` in percent).
+- **Copy edits in review** (`app.review_edit_copy`) change the frozen copy and need `edit_copy` (or
+  `edit`). Without it, reviewers can only comment.
+- **Decisions:** `app.review_decide` moves `in_review` to `approved` or `changes_requested` (needs
+  `approve`). Approving sets `studio_items.approved_review_id`.
+- **Downstream builders use only approved content:** `app.approved_content(item_type, item_id)` /
+  `approvedContent()`. Never read a draft for page or workflow creation.
+
+### No-login review links (`review_links`)
+
+**Making a link:** `app.create_review_link(review, password?, days ≤ 14)` returns the token once;
+only its sha256 is stored. An optional password is salted and hashed.
+
+**Turning it off:** `app.revoke_review_link`. "New link" regenerates.
+
+**What guests can do:** open `/review/<token>` (public), then view, comment and approve or request
+changes, through `app.review_guest_open`, `app.review_guest_comment` and `app.review_guest_decide`
+(granted to `anon`). Every call checks the token and password and acts only on that link's review.
+
+**What guests can't do:** edit, see the CRM, or get a session.
+
+**Errors:** unknown, revoked, expired and wrong-password links each say so clearly.
+
+**Notifying reviewers:** "Send for review" emails reviewers a sign-in link and the no-login link.
+WhatsApp is a share link (wa.me) for now.
+
 ## Tables
 
 | Table | Purpose |
@@ -373,9 +420,10 @@ and to "log in as" changes only. The feed shows "X (logged in as Y)".
 | `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |
 | `snapshots`, `client_onboardings`, `upgrade_requests`, `plans.snapshot_id`, `products.saas_plan_id`, `invitations.membership_role` | Onboarding (phase 4) |
 | `support_grants`, `impersonation_sessions`, `audit_log.impersonator_user_id` | Support access and log in as (phase 5) |
+| `studio_items`, `review_requests`, `review_links`, `review_comments` | Project Studio rails (phase 6) |
 
 **Later phases:** `effective_permissions` (a cache; `app.can` computes inline until it's needed),
-`portal_accounts`, review requests, guest links, comments and approvals.
+`portal_accounts`.
 
 ## Rules for new code
 
