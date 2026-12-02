@@ -106,7 +106,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 5. ~~Conversations: assignment, inbound email (client's mailbox over IMAP), attachments~~ (done; WhatsApp QR files later). SMS: on hold (email + WhatsApp only for now)
 6. ~~Rich HTML email builder for broadcasts and automations~~ (done: block designer; templates library and image uploads later)
 7. Forms: ~~phone field with country picker (India default, E.164)~~ (done); ~~popup forms on CTAs~~ (done; plus video and countdown page sections); file upload, multi-step, team notifications, CAPTCHA
-8. Funnels: funnel types with auto-created pages, forms, automations (~~free webinar first~~ done, see docs/FUNNELS.md; paid webinar, long-form and VSL call booking, CAM, lead magnet next), then upsell/downsell, A/B tests
+8. Funnels: funnel types with auto-created pages, forms, automations (~~free webinar; starter templates for paid webinar, long-form and VSL call booking, CAM, lead magnet~~ done, see docs/FUNNELS.md; their "to do" parts: order bumps, coupons, multi-step forms, no-show and module-completed triggers), then upsell/downsell, A/B tests
 9. Payments: subscriptions, coupons, order bumps, refunds, GST invoices
 10. Contacts: smart lists, duplicate merge, more bulk actions
 11. Courses: quizzes, certificates, comments, bundles (videos stay unlisted YouTube)

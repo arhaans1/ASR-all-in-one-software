@@ -2,6 +2,7 @@ import { customValues, forms, opportunities, pipelineStages, webinarRegistration
 import { asc, eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   connectEmailChannel,
@@ -55,6 +56,30 @@ afterAll(async () => {
   await t?.cleanup();
 });
 
+describe("all templates (data)", () => {
+  it("every workflow each template builds is valid, under 50 steps, with placeholder-marked messages", () => {
+    for (const tpl of Object.values(FUNNEL_TEMPLATES)) {
+      for (const whatsappChannel of ["qr", "api", "none"] as const) {
+        const settings = parseFunnelSettings({ ...tpl!.defaults(new Date()), whatsappChannel });
+        const stages = Object.fromEntries((tpl!.pipeline?.stages ?? []).map((s) => [s.key, `st-${s.key}`]));
+        const ids = { subAccountId: "s", pipelineId: "p", stages, webinarId: tpl!.webinar ? "w" : null, forms: Object.fromEntries(tpl!.forms.map((f) => [f.key, `f-${f.key}`])), pagePaths: { booking: "/p/s/x-book", assessment: "/p/s/x-assessment" } };
+        for (const wf of tpl!.workflows) {
+          const built = wf.build({ funnelName: "X", settings, ids });
+          expect(built.steps.length, `${tpl!.type} ${wf.key}`).toBeLessThanOrEqual(50);
+          expect(new Set(built.steps.map((s) => s.id)).size, `${tpl!.type} ${wf.key} ids`).toBe(built.steps.length);
+          for (const s of built.steps) {
+            expect(stepSchema.safeParse(s).success, `${tpl!.type} ${wf.key} ${s.id}`).toBe(true);
+            if (s.type === "send_email") expect(s.body.startsWith("[EDIT]")).toBe(true);
+          }
+          if (whatsappChannel === "none") expect(built.steps.map((s) => s.type)).not.toContain("send_whatsapp");
+        }
+        for (const step of tpl!.steps) if (step.page) expect(() => step.page!({ funnelName: "X", settings, ids })).not.toThrow();
+      }
+      if (!tpl!.ready) expect(tpl!.checklist({ settings: parseFunnelSettings({}), webinarId: null }).some((c) => c.todo)).toBe(true);
+    }
+  });
+});
+
 describe("free webinar template (data)", () => {
   it("every workflow it builds is valid for each room and WhatsApp channel, and the messages are marked as placeholders", () => {
     const tpl = FUNNEL_TEMPLATES.free_webinar!;
@@ -85,6 +110,36 @@ describe("free webinar template (data)", () => {
   });
 });
 
+describe("starter templates", () => {
+  it("create their pages, forms, automations and pipelines; call funnels send not-a-fit answers to their page; checkout forms follow the checkout link", async () => {
+    for (const [type, name] of [["paid_webinar", "Paid class"], ["long_form_call", "Strategy call"], ["vsl_call", "VSL call"], ["cam", "Course"], ["lead_magnet", "Free guide"]] as const) {
+      const { id } = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type, name }));
+      const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+      expect(f.steps.length, type).toBeGreaterThan(1);
+      expect(f.workflows.length, type).toBe(FUNNEL_TEMPLATES[type]!.workflows.length);
+      expect(f.checklist.some((c) => c.todo), type).toBe(true);
+      const [wf] = await t.admin.select().from(workflows).where(eq(workflows.id, f.workflows[0]!.id));
+      expect(z.array(stepSchema).safeParse(wf!.steps).success, type).toBe(true);
+    }
+    const call = (await t.admin.execute<{ id: string }>(sql`select id from funnels where name = 'Strategy call'`))[0]!.id;
+    const cf = (await as((tx) => getFunnel(tx, subAccountId, call)))!;
+    const [app] = await t.admin.select().from(forms).where(eq(forms.id, cf.forms[0]!.id));
+    expect(app!.settings).toMatchObject({ redirectUrl: `https://crm.example.test/p/${subAccountId}/strategy-call-book`, disqualify: { rules: [], redirectUrl: `https://crm.example.test/p/${subAccountId}/strategy-call-not-a-fit` } });
+    const [w1] = await t.admin.select().from(workflows).where(eq(workflows.id, cf.workflows[0]!.id));
+    expect(JSON.stringify(w1!.steps)).toContain(`https://crm.example.test/p/${subAccountId}/strategy-call-book`);
+    // Paid webinar: the popup goes to the thank-you page until the checkout link is set, then to the checkout.
+    const paid = (await t.admin.execute<{ id: string }>(sql`select id from funnels where name = 'Paid class'`))[0]!.id;
+    const pf = (await as((tx) => getFunnel(tx, subAccountId, paid)))!;
+    expect(pf.settings).toMatchObject({ price: "₹19", orderBumpPrice: "₹199", upsellPrice: "₹999" });
+    const redirect = async () => ((await t.admin.select().from(forms).where(eq(forms.id, pf.forms[0]!.id)))[0]!.settings as { redirectUrl: string }).redirectUrl;
+    expect(await redirect()).toBe(`https://crm.example.test/p/${subAccountId}/paid-class-thank-you`);
+    await as((tx) => saveFunnelSettings(tx, scope(), paid, { ...pf.settings, offerLink: "https://pay.example.com/ticket" }));
+    expect(await redirect()).toBe("https://pay.example.com/ticket");
+    const cam = (await t.admin.execute<{ settings: { price: string } }>(sql`select settings from funnels where name = 'Course'`))[0]!;
+    expect(cam.settings.price).toBe("₹699");
+  });
+});
+
 describe("creating, setting up and publishing a free webinar funnel", () => {
   it("creates everything as drafts in one go, with unique names", async () => {
     const start = at7pm(5);
@@ -105,7 +160,7 @@ describe("creating, setting up and publishing a free webinar funnel", () => {
     expect(Object.values(w!.reminders as Record<string, { enabled: boolean }>).every((r) => r.enabled === false)).toBe(true);
     // The form redirects to the thank-you page and tags the registrant.
     const [form] = await t.admin.select().from(forms).where(eq(forms.id, f.forms[0]!.id));
-    expect(form!.settings).toMatchObject({ tags: ["fn-fw-registered"], redirectUrl: `/p/${subAccountId}/march-class-thank-you` });
+    expect(form!.settings).toMatchObject({ tags: ["fn-fw-registered"], redirectUrl: `https://crm.example.test/p/${subAccountId}/march-class-thank-you` });
     // Custom values written for {{custom_values.*}}.
     const cvs = await t.admin.select({ key: customValues.key, value: customValues.value }).from(customValues).where(eq(customValues.subAccountId, subAccountId));
     expect(cvs).toEqual(expect.arrayContaining([{ key: "host_name", value: "Dr Asha" }, { key: "whatsapp_group_link", value: "" }]));
@@ -117,8 +172,7 @@ describe("creating, setting up and publishing a free webinar funnel", () => {
     // A second funnel with the same name gets "(2)" and its own page addresses.
     const again = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "free_webinar", name: "March class" }));
     expect(again.name).toBe("March class (2)");
-    // Templates not built yet say so.
-    await expect(as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "cam", name: "Course" }))).rejects.toThrow(/coming next/);
+
   });
 
   it("settings update the webinar and custom values; switching to Zoom rebuilds the automations; publishing asks about placeholder copy", async () => {

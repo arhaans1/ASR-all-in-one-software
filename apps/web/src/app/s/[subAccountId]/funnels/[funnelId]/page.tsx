@@ -1,4 +1,4 @@
-import { canManage, FUNNEL_KINDS, getFunnel } from "@asr/core";
+import { canManage, FUNNEL_KINDS, getFunnel, listCalendars, listProducts } from "@asr/core";
 import { ArrowLeft, ExternalLink, FileText, Link2, MonitorPlay, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -24,6 +24,10 @@ export default async function FunnelPage({ params }: { params: Promise<{ subAcco
   const f = await asUser((tx) => getFunnel(tx, subAccountId, funnelId));
   if (!f) notFound();
   const admin = canManage(ctx.level);
+  const [calendars, products] = await Promise.all([
+    asUser((tx) => listCalendars(tx, subAccountId)).catch(() => []),
+    asUser((tx) => listProducts(tx, subAccountId)).catch(() => []),
+  ]);
   const origin = await requestOrigin();
   const base = `/s/${subAccountId}`;
   const webinarType = f.type === "free_webinar" || f.type === "paid_webinar";
@@ -93,7 +97,17 @@ export default async function FunnelPage({ params }: { params: Promise<{ subAcco
           <Card>
             <CardHeader title="Settings" description="Used across the pages and messages as {{funnel.*}}, and saved to the custom values whatsapp_group_link, join_link, replay_link, offer_link and host_name." />
             <CardBody>
-              <FunnelSettingsForm subAccountId={subAccountId} funnelId={f.id} initial={f.settings} webinar={webinarType} canEdit={admin} published={f.status === "published"} />
+              <FunnelSettingsForm
+                subAccountId={subAccountId}
+                funnelId={f.id}
+                type={f.type}
+                initial={f.settings}
+                webinar={webinarType}
+                canEdit={admin}
+                published={f.status === "published"}
+                calendars={calendars.map((c) => ({ id: c.id, name: c.name }))}
+                products={products.map((p) => ({ id: p.id, name: p.name }))}
+              />
             </CardBody>
           </Card>
 

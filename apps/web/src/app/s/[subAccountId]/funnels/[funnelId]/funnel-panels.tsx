@@ -11,11 +11,49 @@ import { Dialog } from "@/components/ui/overlay";
 import { publishFunnelAction, saveFunnelSettingsAction, setChecklistItemAction } from "../actions";
 import { EventTimeField } from "../funnel-fields";
 
-export function FunnelSettingsForm({ subAccountId, funnelId, initial, webinar, canEdit, published }: { subAccountId: string; funnelId: string; initial: FunnelSettings; webinar: boolean; canEdit: boolean; published: boolean }) {
+type Option = { id: string; name: string };
+
+export function FunnelSettingsForm({
+  subAccountId,
+  funnelId,
+  type,
+  initial,
+  webinar,
+  canEdit,
+  published,
+  calendars,
+  products,
+}: {
+  subAccountId: string;
+  funnelId: string;
+  type: string;
+  initial: FunnelSettings;
+  webinar: boolean;
+  canEdit: boolean;
+  published: boolean;
+  calendars: Option[];
+  products: Option[];
+}) {
   const [s, setS] = useState(initial);
   const [busy, start] = useTransition();
   const router = useRouter();
   const set = <K extends keyof FunnelSettings>(k: K, v: FunnelSettings[K]) => setS((x) => ({ ...x, [k]: v }));
+  const calls = type === "long_form_call" || type === "vsl_call" || type === "cam";
+  const sells = type === "paid_webinar" || type === "cam" || calls;
+  const pick = (k: "calendarId" | "offerProductId", label: string, options: Option[], none: string, hint?: string) => (
+    <div>
+      <Label htmlFor={`fs-${k}`}>{label}</Label>
+      <Select id={`fs-${k}`} value={s[k]} onChange={(e) => set(k, e.target.value)} disabled={!canEdit}>
+        <option value="">{none}</option>
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </Select>
+      {hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
+    </div>
+  );
   const text = (k: keyof FunnelSettings, label: string, placeholder?: string, hint?: string) => (
     <div>
       <Label htmlFor={`fs-${k}`}>{label}</Label>
@@ -62,8 +100,18 @@ export function FunnelSettingsForm({ subAccountId, funnelId, initial, webinar, c
       ) : null}
       {text("whatsappGroupLink", "WhatsApp group link", "https://chat.whatsapp.com/…")}
       {text("hostName", "Host name", "e.g. Dr. Asha Mehta")}
-      {text("offerLink", "Offer link", "https://…", "The page people go to for your paid offer.")}
-      {text("price", "Price shown", "e.g. ₹4,999")}
+      {text("offerLink", type === "paid_webinar" || type === "cam" ? "Checkout link" : type === "lead_magnet" ? "Next-step link" : "Offer link", "https://…", type === "paid_webinar" || type === "cam" ? "The popup sends people here after saving their details." : "The page people go to for your paid offer.")}
+      {text("price", "Price shown", "e.g. ₹699")}
+      {sells ? pick("offerProductId", "Product", products, "Any product", "Automations that start on payment only start for this product.") : null}
+      {type === "paid_webinar" ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {text("orderBumpPrice", "Order bump price", "₹199")}
+          {text("upsellPrice", "VIP upgrade price", "₹999")}
+        </div>
+      ) : null}
+      {type === "paid_webinar" ? text("upsellLink", "VIP upgrade link", "https://…", "The one-time offer on the thank-you page.") : null}
+      {type === "lead_magnet" ? text("resourceLink", "Guide or video link", "https://…", "What people get after opting in.") : null}
+      {calls ? pick("calendarId", "Booking calendar", calendars, "Any calendar", "Call reminders and the booking page use this calendar.") : null}
       <div>
         <Label htmlFor="fs-channel">Reminders on WhatsApp</Label>
         <Select id="fs-channel" value={s.whatsappChannel} onChange={(e) => set("whatsappChannel", e.target.value as FunnelSettings["whatsappChannel"])} disabled={!canEdit || published}>

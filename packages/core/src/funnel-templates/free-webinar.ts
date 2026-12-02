@@ -1,7 +1,8 @@
 import { POPUP_FORM_FIELDS } from "../form-schema";
-import { nextEventStart, PLACEHOLDER, type FunnelSettings } from "../funnel-settings";
-import type { ExitGoal, WorkflowStep } from "../workflow-schema";
-import type { FunnelTemplate, TemplateContext } from "./types";
+import { nextEventStart } from "../funnel-settings";
+import type { WorkflowStep } from "../workflow-schema";
+import { email, hi, move, STOP_BOOKED_PAID as STOP, untilEvent, wait, webinarReminders, webinarTrigger, WEBINAR_WA_TEMPLATES, whatsapp } from "./helpers";
+import type { FunnelTemplate } from "./types";
 
 /**
  * Free webinar (the reference template). T = the webinar start.
@@ -16,35 +17,6 @@ import type { FunnelTemplate, TemplateContext } from "./types";
  */
 
 const TAG = { registered: "fn-fw-registered", attended: "fn-fw-attended", noShow: "fn-fw-no-show", offer: "fn-fw-offer-clicked" } as const;
-const STOP: ExitGoal[] = [{ type: "appointment_booked" }, { type: "order_paid" }];
-const hi = "Hi {{contact.first_name | there}},";
-
-/** Steps for the chosen WhatsApp channel: QR sends free text; the official API needs an approved template; "none" sends nothing. */
-function whatsapp(s: FunnelSettings, id: string, text: string, template?: { name: string; params: string[] }): WorkflowStep[] {
-  if (s.whatsappChannel === "none") return [];
-  if (s.whatsappChannel === "qr") return [{ id, type: "send_whatsapp", channel: "qr", body: `${PLACEHOLDER} ${text}`, template: "", language: "en", params: [], header: "", urlButtons: [] }];
-  if (!template) return []; // Free text over the official API only works within 24 h of their last message.
-  return [{ id, type: "send_whatsapp", channel: "api", body: "", template: template.name, language: "en", params: template.params, header: "", urlButtons: [] }];
-}
-
-const email = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "send_email", subject, body: `${PLACEHOLDER} ${body}` });
-
-/** Waits relative to the event: the contact's own session (our room) or the funnel's event time (Zoom / Meet). */
-function untilEvent(ctx: TemplateContext, id: string, amount: number, unit: "minutes" | "hours" | "days"): WorkflowStep {
-  const own = ctx.settings.room === "in_app" && ctx.ids.webinarId;
-  return { id, type: "wait_event", amount, unit, when: "before", source: own ? "webinar" : "funnel", ref: own ? ctx.ids.webinarId! : "", ifPassed: "skip_messages", time: "09:00", timezone: ctx.settings.timezone };
-}
-
-function move(ctx: TemplateContext, id: string, stage: string): WorkflowStep[] {
-  const stageId = ctx.ids.stages[stage];
-  if (!ctx.ids.pipelineId || !stageId) return [];
-  return [{ id, type: "move_opportunity", pipelineId: ctx.ids.pipelineId, stageId, createIfMissing: true, title: "{{contact.name}}: {{funnel.event_title}}" }];
-}
-
-/** In our own room attendance is tracked; with Zoom or Meet the team adds the tag by hand (or by import). */
-function webinarTrigger(ctx: TemplateContext, type: "webinar_attended" | "webinar_missed" | "webinar_offer_clicked", tag: string) {
-  return ctx.settings.room === "in_app" && ctx.ids.webinarId ? ({ type, webinarId: ctx.ids.webinarId } as const) : ({ type: "tag_added", tag } as const);
-}
 
 export const freeWebinar: FunnelTemplate = {
   type: "free_webinar",
@@ -170,38 +142,7 @@ export const freeWebinar: FunnelTemplate = {
               name: "webinar_registered",
               params: ["{{contact.first_name | there}}", "{{funnel.event_title}}", "{{funnel.event_start}}", "{{funnel.whatsapp_group_link}}"],
             }),
-            untilEvent(ctx, "w1-wait-1d", 1, "days"),
-            email("w1-24h", "Tomorrow: {{funnel.event_title}}", `${hi}\n\nA reminder that {{funnel.event_title}} is tomorrow, {{funnel.event_start}}.\n\n${join}`),
-            ...whatsapp(s, "w1-24h-wa", `${hi} {{funnel.event_title}} is tomorrow at {{funnel.event_time}}. See you there!`, {
-              name: "webinar_reminder_24h",
-              params: ["{{contact.first_name | there}}", "{{funnel.event_title}}", "{{funnel.event_time}}"],
-            }),
-            { ...untilEvent(ctx, "w1-wait-morning", 0, "hours"), when: "day_of", time: "09:00" },
-            email("w1-morning", "Today: {{funnel.event_title}}", `${hi}\n\nIt's today! {{funnel.event_title}} starts at {{funnel.event_time}}.\n\n${join}`),
-            ...whatsapp(s, "w1-morning-wa", `${hi} it's today! {{funnel.event_title}} starts at {{funnel.event_time}}.`, {
-              name: "webinar_reminder_1h",
-              params: ["{{contact.first_name | there}}", "{{funnel.event_title}}", "today at {{funnel.event_time}}", "{{funnel.join_link}}"],
-            }),
-            untilEvent(ctx, "w1-wait-3h", 3, "hours"),
-            ...whatsapp(s, "w1-3h-wa", `${hi} {{funnel.event_title}} starts in 3 hours. Keep this link handy: {{funnel.join_link}}`, {
-              name: "webinar_reminder_1h",
-              params: ["{{contact.first_name | there}}", "{{funnel.event_title}}", "in 3 hours", "{{funnel.join_link}}"],
-            }),
-            untilEvent(ctx, "w1-wait-1h", 1, "hours"),
-            email("w1-1h", "Starting in 1 hour: {{funnel.event_title}}", `${hi}\n\nWe start in about an hour.\n\n${join}`),
-            ...whatsapp(s, "w1-1h-wa", `${hi} we start in 1 hour. Join here: {{funnel.join_link}}`, {
-              name: "webinar_reminder_1h",
-              params: ["{{contact.first_name | there}}", "{{funnel.event_title}}", "in 1 hour", "{{funnel.join_link}}"],
-            }),
-            untilEvent(ctx, "w1-wait-15m", 15, "minutes"),
-            ...whatsapp(s, "w1-15m-wa", `${hi} we start in 15 minutes. Join here: {{funnel.join_link}}`, {
-              name: "webinar_reminder_1h",
-              params: ["{{contact.first_name | there}}", "{{funnel.event_title}}", "in 15 minutes", "{{funnel.join_link}}"],
-            }),
-            email("w1-15m", "Starting in 15 minutes", `${hi}\n\nWe start in 15 minutes. Grab a notebook and join a few minutes early.\n\n${join}`),
-            untilEvent(ctx, "w1-wait-live", 0, "minutes"),
-            ...whatsapp(s, "w1-live-wa", `${hi} we're live now! Join here: {{funnel.join_link}}`, { name: "webinar_live_now", params: ["{{contact.first_name | there}}", "{{funnel.join_link}}"] }),
-            email("w1-live", "We're live: {{funnel.event_title}}", `${hi}\n\nWe're starting now!\n\n${join}`),
+            ...webinarReminders(ctx, "w1"),
           ],
         };
       },
@@ -291,11 +232,5 @@ export const freeWebinar: FunnelTemplate = {
       { key: "publish", label: "Publish the funnel", detail: "Publishes the pages, turns on the form and the 4 automations, and opens the webinar." },
     ];
   },
-  whatsappTemplates: [
-    { name: "webinar_registered", category: "UTILITY", body: "Hi {{1}}, you're registered for {{2}} on {{3}}. Join the WhatsApp group for updates: {{4}}", example: ["Asha", "Grow your clinic", "Saturday, 14 March, 7:00 pm IST", "https://chat.whatsapp.com/abc"] },
-    { name: "webinar_reminder_24h", category: "UTILITY", body: "Hi {{1}}, a reminder that {{2}} is tomorrow at {{3}}. See you there!", example: ["Asha", "Grow your clinic", "7:00 pm IST"] },
-    { name: "webinar_reminder_1h", category: "UTILITY", body: "Hi {{1}}, {{2}} starts {{3}}. Join here: {{4}}", example: ["Asha", "Grow your clinic", "in 1 hour", "https://crm.asrmediapro.com/w/room/abc"] },
-    { name: "webinar_live_now", category: "UTILITY", body: "Hi {{1}}, we're live now! Join here: {{2}}", example: ["Asha", "https://crm.asrmediapro.com/w/room/abc"] },
-    { name: "webinar_replay", category: "MARKETING", body: "Hi {{1}}, here's the replay of the webinar, up for a limited time: {{2}}", example: ["Asha", "https://crm.asrmediapro.com/w/room/abc"] },
-  ],
+  whatsappTemplates: WEBINAR_WA_TEMPLATES,
 };
