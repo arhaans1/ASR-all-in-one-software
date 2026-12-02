@@ -107,6 +107,8 @@ export type SubAccountAccess = {
   modules: string[];
   /** Every permission key they hold here (app.my_permissions), for buttons and menus. */
   permissions: string[];
+  /** Each feature's state here: hidden ones are gone, locked ones show with an upgrade prompt. */
+  features: Record<string, "enabled" | "locked" | "hidden">;
 };
 
 /** What this user may do inside one sub-account (from their memberships), or null if they can't open it. */
@@ -137,6 +139,9 @@ export async function getSubAccountAccess(
   const agencyWide = mine.find((m) => m.subAccountId === null);
   const here = mine.find((m) => m.subAccountId === subAccountId);
   const permissions = (await tx.execute<{ key: string }>(sql`select app.my_permissions(${subAccountId}::uuid) as key`)).map((r) => r.key);
+  const features = Object.fromEntries(
+    (await tx.execute<{ feature_key: string; state: "enabled" | "locked" | "hidden" }>(sql`select * from app.sub_account_feature_states(${subAccountId}::uuid)`)).map((r) => [r.feature_key, r.state]),
+  );
   const manage = permissions.includes("settings.edit");
 
   let level: SubAccountRoleLevel;
@@ -149,8 +154,9 @@ export async function getSubAccountAccess(
     subAccount: { id: row.id, name: row.name, timezone: row.timezone },
     agency: { id: row.agencyId, name: row.agencyName, branding: row.branding },
     level,
-    modules: MODULES.filter((m) => permissions.includes(`${m.key}.view`)).map((m) => m.key),
+    modules: MODULES.filter((m) => (level === "platform_admin" ? features[m.key] !== "hidden" && features[m.key] !== "locked" : permissions.includes(`${m.key}.view`))).map((m) => m.key),
     permissions,
+    features,
   };
 }
 

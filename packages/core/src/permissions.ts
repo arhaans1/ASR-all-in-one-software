@@ -2,7 +2,7 @@ import { contactAssignees, contacts, membershipOverrides, memberships, profiles,
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { UserFacingError } from "./errors";
-import { SUPERADMIN_ONLY_KEYS, type DataScope } from "./permissions-catalog";
+import { SUPERADMIN_ONLY_KEYS, type DataScope, type FeatureState } from "./permissions-catalog";
 
 /**
  * Permission settings (docs/HIERARCHY.md): roles, custom roles, memberships, overrides and data
@@ -214,3 +214,58 @@ export async function listAccountPeople(tx: UserTx, agencyId: string, subAccount
     .where(and(eq(memberships.agencyId, agencyId), eq(memberships.status, "active"), or(eq(memberships.subAccountId, subAccountId), isNull(memberships.subAccountId))));
   return rows.map((r) => ({ userId: r.userId, name: r.fullName || r.email || "Unnamed" })).sort((a, b) => a.name.localeCompare(b.name));
 }
+
+// ── Plans and feature gating (phase 3) ───────────────────────────────────────────────────
+
+/** Each feature's state in a client account. */
+export async function featureStates(tx: UserTx, subAccountId: string): Promise<Record<string, FeatureState>> {
+  const rows = await tx.execute<{ feature_key: string; state: FeatureState }>(sql`select * from app.sub_account_feature_states(${subAccountId}::uuid)`);
+  return Object.fromEntries(rows.map((r) => [r.feature_key, r.state]));
+}
+
+/** An agency's entitlements: its platform plan's state, the platform owner's override, and the result. */
+export async function agencyEntitlements(tx: UserTx, agencyId: string) {
+  const rows = await tx.execute<{ key: string; label: string; plan_state: FeatureState | null; override: FeatureState | null; state: FeatureState }>(sql`
+    select f.key, f.label,
+      (select pf.state from public.agencies a join public.plans p on p.key = a.plan and p.level = 'agency' join public.plan_features pf on pf.plan_id = p.id where a.id = ${agencyId}::uuid and pf.feature_key = f.key) as plan_state,
+      (select o.state from public.agency_feature_overrides o where o.agency_id = ${agencyId}::uuid and o.feature_key = f.key) as override,
+      app.agency_feature_state(${agencyId}::uuid, f.key) as state
+    from public.features f order by f.label`);
+  return rows.map((r) => ({ key: r.key, label: r.label, planState: r.plan_state, override: r.override, state: r.state }));
+}
+
+/** The agency's client plans with their feature states, and which client accounts use each. */
+export async function listClientPlans(tx: UserTx, agencyId: string) {
+  const plans = await tx.execute<{ id: string; name: string; price: number; currency: string; interval: string; accounts: number }>(sql`
+    select p.id, p.name, p.price, p.currency, p.interval, (select count(*)::int from public.sub_accounts s where s.plan_id = p.id) as accounts
+    from public.plans p where p.agency_id = ${agencyId}::uuid and p.level = 'sub_account' order by p.price, p.name`);
+  const feats = plans.length
+    ? await tx.execute<{ plan_id: string; feature_key: string; state: FeatureState }>(sql`select plan_id, feature_key, state from public.plan_features where plan_id in ${sql`(${sql.join(plans.map((p) => sql`${p.id}::uuid`), sql`, `)})`}`)
+    : [];
+  return plans.map((p) => ({ ...p, features: Object.fromEntries(feats.filter((f) => f.plan_id === p.id).map((f) => [f.feature_key, f.state])) as Record<string, FeatureState> }));
+}
+
+/** Client accounts with their plan and their own feature settings. */
+export async function listSubAccountPlans(tx: UserTx, agencyId: string) {
+  const subs = await tx.execute<{ id: string; name: string; plan_id: string | null }>(sql`select id, name, plan_id from public.sub_accounts where agency_id = ${agencyId}::uuid order by name`);
+  const own = subs.length
+    ? await tx.execute<{ sub_account_id: string; feature_key: string; state: FeatureState }>(sql`select sub_account_id, feature_key, state from public.sub_account_features where agency_id = ${agencyId}::uuid`)
+    : [];
+  return subs.map((s) => ({ id: s.id, name: s.name, planId: s.plan_id, features: Object.fromEntries(own.filter((o) => o.sub_account_id === s.id).map((o) => [o.feature_key, o.state])) as Record<string, FeatureState> }));
+}
+
+const stateOrNull = z.enum(["enabled", "locked", "hidden"]).nullable();
+export const setAgencyFeature = (tx: UserTx, agencyId: string, feature: string, state: FeatureState | null) =>
+  guarded(async () => void (await tx.execute(sql`select app.set_agency_feature(${agencyId}::uuid, ${feature}, ${stateOrNull.parse(state)})`)));
+export const clientPlanInput = z.object({ name: z.string().trim().min(1, "Name the plan").max(60), price: z.coerce.number().int().min(0).max(100_000_000), currency: z.string().regex(/^[A-Z]{3}$/).default("INR"), interval: z.enum(["month", "year", "one_time"]).default("month") });
+export const saveClientPlan = (tx: UserTx, agencyId: string, planId: string | null, input: z.input<typeof clientPlanInput>) => {
+  const d = clientPlanInput.parse(input);
+  return guarded(async () => (await tx.execute<{ id: string }>(sql`select app.save_client_plan(${agencyId}::uuid, ${planId}::uuid, ${d.name}, ${d.price}::int, ${d.currency}, ${d.interval}) as id`))[0]!.id);
+};
+export const deleteClientPlan = (tx: UserTx, planId: string) => guarded(async () => void (await tx.execute(sql`select app.delete_client_plan(${planId}::uuid)`)));
+export const setPlanFeature = (tx: UserTx, planId: string, feature: string, state: FeatureState | null) =>
+  guarded(async () => void (await tx.execute(sql`select app.set_plan_feature(${planId}::uuid, ${feature}, ${stateOrNull.parse(state)})`)));
+export const setSubAccountPlan = (tx: UserTx, subAccountId: string, planId: string | null) =>
+  guarded(async () => void (await tx.execute(sql`select app.set_sub_account_plan(${subAccountId}::uuid, ${planId}::uuid)`)));
+export const setSubAccountFeature = (tx: UserTx, subAccountId: string, feature: string, state: FeatureState | null) =>
+  guarded(async () => void (await tx.execute(sql`select app.set_sub_account_feature(${subAccountId}::uuid, ${feature}, ${stateOrNull.parse(state)})`)));

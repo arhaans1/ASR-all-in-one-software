@@ -16,7 +16,7 @@ the model is built for many agencies.
 |---|---|---|
 | 1 | Catalog, system roles, memberships (backfilled), `app.can` / `app.in_scope`, this doc | Done |
 | 2 | Permission settings UI, agency custom roles, assigned client accounts, data scope enforced on contacts, notes, deals, conversations, messages, appointments; memberships become the source of access | Done |
-| 3 | Plans and feature gating (enabled / locked / hidden) joins the ceiling | |
+| 3 | Plans and feature gating (enabled / locked / hidden) joins the ceiling | Done |
 | 4 | Onboarding: manual, from a snapshot, after checkout | |
 | 5 | Log in as (impersonation), platform support grants, audit with the real actor | |
 | 6 | Project Studio scoping and review rails (guest review links) | |
@@ -119,7 +119,7 @@ allowed = key exists
        && some active membership covering the sub-account (agency-wide or this one) grants it
               (role has it or override allows, and no override denies)
        && (key is "<module>.view" || they can open the module)
-       -- phase 3 adds: platform feature on && agency entitled && sub-account feature enabled
+       && every feature gating the key is enabled in the sub-account (phase 3)
 then rows are filtered by app.in_scope(sub_account_id, module, owner_user_id)
 ```
 
@@ -199,6 +199,51 @@ Rules enforced in the database:
 | Agency → Team | **Client accounts** per person: every account with one agency role, or only the accounts you choose, each with its own role |
 | Contact page | **Owner** picker |
 
+## Phase 3: plans and feature gating
+
+A **feature** (`features`, seeded from `FEATURES` in the catalog) gates a module (every
+`<module>.*` key) or one key (`whatsapp_qr` gates `conversations.whatsapp_qr`). Each feature is:
+
+| State | What people see |
+|---|---|
+| `enabled` | Works |
+| `locked` | Shown in the menu under **Upgrade**; the page explains it isn't in the plan |
+| `hidden` | Gone from menus and pages |
+
+Locked and hidden both fail `app.can`, so the module's policies close its data and its writes.
+
+### How the state is resolved
+
+```
+agency entitlement = platform owner's override (agency_feature_overrides)
+                  ?? the agency's platform plan (plans.level = 'agency', key = agencies.plan)
+                  ?? features.default_state
+account state      = its own setting (sub_account_features)
+                  ?? its client plan (sub_accounts.plan_id → plan_features)
+                  ?? enabled
+effective          = the lower of the two (hidden < locked < enabled)
+```
+
+The cap is applied when the state is read, so no row below the agency can reveal what the agency
+isn't entitled to. The checked functions also refuse to save such a row.
+
+| Function | Who |
+|---|---|
+| `app.set_agency_feature(agency, feature, state\|null)` | Platform owner |
+| `app.save_client_plan`, `app.delete_client_plan` (only when unused), `app.set_plan_feature` | `saas_plans.manage` (agency owner, admin). Platform plans: platform owner |
+| `app.set_sub_account_plan`, `app.set_sub_account_feature` | `saas_plans.manage` |
+| `app.sub_account_feature_states(sub)` | Anyone in the account (menus) |
+
+Platform admins keep tenant access until phase 5, but not to hidden or locked features.
+
+**Screen:** Agency → **Plans & features**: the agency's entitlements (editable by the platform owner),
+client plans (price, interval and per-feature state), and each client account's plan and one-off
+changes. Options above the entitlement are disabled.
+
+**Not yet gated:** background jobs that run as `app_service` (automations runner, broadcasts,
+reminders) don't check feature states yet; a locked feature's existing automations keep running.
+Checkout for client plans comes with onboarding (phase 4).
+
 ## Tables
 
 | Table | Purpose |
@@ -210,9 +255,11 @@ Rules enforced in the database:
 | `platform_admins.role` | Platform owner / admin / support (existing table, new column; existing rows are owners) |
 | `sub_accounts.kind`, `sub_accounts.status` | client or internal; active or suspended |
 | `profiles.kind` | staff or customer |
+| `teams`, `team_members`, `contact_assignees` | Teams and extra people on a contact (phase 2) |
+| `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |
 
 **Later phases:** `effective_permissions` (a cache; `app.can` computes inline until it's needed),
-`teams`, `contact_assignees`, features and plans, `portal_accounts`, snapshots, support grants,
+`portal_accounts`, snapshots, support grants,
 impersonation sessions, review requests, guest links, comments and approvals.
 
 ## Rules for new code

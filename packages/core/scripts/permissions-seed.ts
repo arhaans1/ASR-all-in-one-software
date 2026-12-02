@@ -1,4 +1,6 @@
-// Prints the catalog seed SQL (paste between the "catalog seed" markers in a new migration).
-import { permissionSeedSql } from "../src/permissions-seed";
+// Prints catalog seed SQL for a migration:
+//   pnpm exec tsx scripts/permissions-seed.ts            → permissions and system roles
+//   pnpm exec tsx scripts/permissions-seed.ts features   → features and platform plans
+import { featureSeedSql, permissionSeedSql } from "../src/permissions-seed";
 
-console.log(permissionSeedSql());
+console.log(process.argv[2] === "features" ? featureSeedSql() : permissionSeedSql());

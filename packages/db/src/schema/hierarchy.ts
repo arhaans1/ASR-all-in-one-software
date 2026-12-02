@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { contacts } from "./crm";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
@@ -177,5 +177,94 @@ export const contactAssignees = pgTable(
     foreignKey({ name: "contact_assignees_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "contact_assignees_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
     index("contact_assignees_user_idx").on(t.userId, t.subAccountId),
+  ],
+);
+
+// ── Plans and features (phase 3) ─────────────────────────────────────────────────────────
+
+/** Features a plan can switch (seeded from @asr/core permissions-catalog FEATURES). */
+export const features = pgTable(
+  "features",
+  {
+    key: text("key").primaryKey(),
+    label: text("label").notNull(),
+    /** The permission module ("contacts") or single key ("conversations.whatsapp_qr") it gates. */
+    gates: text("gates").notNull(),
+    defaultState: text("default_state").notNull().default("enabled"),
+  },
+  (t) => [check("features_state_check", sql`${t.defaultState} in ('enabled', 'locked', 'hidden')`)],
+);
+
+/** Platform plans for agencies (agency_id null, key set) and agencies' plans for their clients. */
+export const plans = pgTable(
+  "plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    key: text("key").unique(),
+    level: text("level").notNull(),
+    agencyId: uuid("agency_id").references(() => agencies.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    price: integer("price").notNull().default(0),
+    currency: text("currency").notNull().default("INR"),
+    interval: text("interval").notNull().default("month"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("plans_level_check", sql`${t.level} in ('agency', 'sub_account')`),
+    check("plans_owner_check", sql`(${t.level} = 'agency' and ${t.agencyId} is null) or (${t.level} = 'sub_account' and ${t.agencyId} is not null)`),
+    check("plans_interval_check", sql`${t.interval} in ('month', 'year', 'one_time')`),
+    index("plans_agency_idx").on(t.agencyId),
+  ],
+);
+
+export const planFeatures = pgTable(
+  "plan_features",
+  {
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => plans.id, { onDelete: "cascade" }),
+    featureKey: text("feature_key")
+      .notNull()
+      .references(() => features.key, { onDelete: "cascade" }),
+    state: text("state").notNull(),
+    limits: jsonb("limits").$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [primaryKey({ columns: [t.planId, t.featureKey] }), check("plan_features_state_check", sql`${t.state} in ('enabled', 'locked', 'hidden')`)],
+);
+
+/** The platform owner's per-agency changes to its entitlements. */
+export const agencyFeatureOverrides = pgTable(
+  "agency_feature_overrides",
+  {
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    featureKey: text("feature_key")
+      .notNull()
+      .references(() => features.key, { onDelete: "cascade" }),
+    state: text("state").notNull(),
+    setBy: uuid("set_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.agencyId, t.featureKey] }), check("agency_feature_overrides_state_check", sql`${t.state} in ('enabled', 'locked', 'hidden')`)],
+);
+
+/** The agency's per-client-account changes (never above the agency's entitlement). */
+export const subAccountFeatures = pgTable(
+  "sub_account_features",
+  {
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    featureKey: text("feature_key")
+      .notNull()
+      .references(() => features.key, { onDelete: "cascade" }),
+    state: text("state").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.subAccountId, t.featureKey] }),
+    foreignKey({ name: "sub_account_features_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("sub_account_features_state_check", sql`${t.state} in ('enabled', 'locked', 'hidden')`),
   ],
 );

@@ -46,6 +46,8 @@ export const requireSubAccount = cache(async (subAccountId: string): Promise<Sub
 /** Like requireSubAccount, but also requires a module permission (hidden modules 404). */
 export async function requireModule(subAccountId: string, module: ModuleKey): Promise<SubAccountContext> {
   const ctx = await requireSubAccount(subAccountId);
+  // Locked by the plan: shown with an upgrade prompt. Hidden or not permitted: not found.
+  if (ctx.features[module] === "locked") redirect(`/s/${subAccountId}/upgrade?feature=${module}`);
   const allowed = visibleModules(ctx.level, ctx.modules).some((m) => m.key === module);
   if (!isModuleKey(module) || !allowed) notFound();
   return ctx;

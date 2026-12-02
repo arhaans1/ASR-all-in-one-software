@@ -4,6 +4,12 @@ import {
   assignStaff,
   copyMembershipPermissions,
   createRole,
+  deleteClientPlan,
+  saveClientPlan,
+  setAgencyFeature,
+  setPlanFeature,
+  setSubAccountFeature,
+  setSubAccountPlan,
   deleteRole,
   renameRole,
   setAgencySuperadminKey,
@@ -114,6 +120,63 @@ export async function setContactOwnerAction(subAccountId: string, contactId: str
     await requireModule(subAccountId, "contacts");
     await asUser((tx) => setContactOwner(tx, subAccountId, contactId, userId));
     revalidatePath(`/s/${subAccountId}/contacts/${contactId}`);
+    return null;
+  });
+}
+
+// ── Plans and features ────────────────────────────────────────────────────────────────────
+type State = "enabled" | "locked" | "hidden" | null;
+
+export async function setAgencyFeatureAction(agencyId: string, feature: string, state: State): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => setAgencyFeature(tx, agencyId, feature, state));
+    revalidatePath(`/agency/${agencyId}/features`);
+    return null;
+  });
+}
+
+export async function saveClientPlanAction(agencyId: string, planId: string | null, input: { name: string; price: number; interval: "month" | "year" | "one_time" }): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    const id = await asUser((tx) => saveClientPlan(tx, agencyId, planId, { ...input, currency: "INR" }));
+    revalidatePath(`/agency/${agencyId}/features`);
+    return id;
+  });
+}
+
+export async function deleteClientPlanAction(agencyId: string, planId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => deleteClientPlan(tx, planId));
+    revalidatePath(`/agency/${agencyId}/features`);
+    return null;
+  });
+}
+
+export async function setPlanFeatureAction(agencyId: string, planId: string, feature: string, state: State): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => setPlanFeature(tx, planId, feature, state));
+    revalidatePath(`/agency/${agencyId}/features`);
+    return null;
+  });
+}
+
+export async function setSubAccountPlanAction(agencyId: string, subAccountId: string, planId: string | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => setSubAccountPlan(tx, subAccountId, planId));
+    revalidatePath(`/agency/${agencyId}/features`);
+    return null;
+  });
+}
+
+export async function setSubAccountFeatureAction(agencyId: string, subAccountId: string, feature: string, state: State): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => setSubAccountFeature(tx, subAccountId, feature, state));
+    revalidatePath(`/agency/${agencyId}/features`);
     return null;
   });
 }

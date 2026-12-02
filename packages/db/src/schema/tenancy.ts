@@ -90,6 +90,8 @@ export const subAccounts = pgTable(
     /** "client": a client business. "internal": the agency's own workspace (later its SaaS billing source). */
     kind: text("kind").notNull().default("client"),
     status: text("status").notNull().default("active"),
+    /** The agency's client plan (plans.level = 'sub_account'), if any. */
+    planId: uuid("plan_id"),
     ...timestamps,
   },
   (t) => [

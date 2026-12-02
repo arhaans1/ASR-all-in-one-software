@@ -687,6 +687,20 @@
       "when": 1796233403899,
       "tag": "0097_hierarchy_scope_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796236472931,
+      "tag": "0098_hierarchy_features",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1796236474660,
+      "tag": "0099_hierarchy_features_fns",
+      "breakpoints": true
     }
   ]
 }
