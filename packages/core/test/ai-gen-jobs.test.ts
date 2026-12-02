@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -138,6 +139,15 @@ describe("skills", () => {
     const pb = mkdtempSync(join(tmpdir(), "skill-"));
     writeFileSync(join(pb, "SKILL.md"), '---\nname: "persuasion-playbook"\n---\nThe playbook.');
     expect(readSkillFolder(pb)).toMatchObject({ slug: "cam-persuasion-playbook", kind: "copy", dependsOn: [] });
+    // The image-ad designer's front matter carries its display name; it imports under its slug.
+    const designer = readSkillFolder(fileURLToPath(new URL("../../../skill-pack/cam-image-ad-designer", import.meta.url)));
+    expect(designer).toMatchObject({ slug: "cam-image-ad-designer", kind: "image", jobType: "image", dependsOn: [] });
+    expect(designer.references.map((r) => r.path)).toEqual([
+      "references/approval-and-drive.md",
+      "references/design-principles.md",
+      "references/generation-and-review.md",
+      "references/production-record.md",
+    ]);
   });
 });
 

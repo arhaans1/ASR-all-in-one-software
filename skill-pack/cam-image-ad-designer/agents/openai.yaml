@@ -1,0 +1,14 @@
+interface:
+  display_name: CAM Image Ad Designer
+  short_description: Design CAM ads and upload after creative approval
+  default_prompt: Use $cam-image-ad-designer to create the pending image ad designs
+    from this client Drive folder and show them here for approval.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

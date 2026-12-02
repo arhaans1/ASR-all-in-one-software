@@ -68,7 +68,9 @@ export function readSkillFolder(dir: string) {
   const fm = /^---\n([\s\S]*?)\n---\n?/.exec(raw);
   const meta = Object.fromEntries((fm?.[1] ?? "").split("\n").map((l) => l.split(/:\s*/, 2)).filter((p) => p.length === 2).map(([k, v]) => [k!.trim(), v!.trim().replace(/^["']|["']$/g, "")]));
   const name = String(meta.name ?? "").trim();
-  const slug = SKILL_ALIASES[name] ?? name;
+  // A display name such as "CAM Image Ad Designer" maps to its slug (cam-image-ad-designer).
+  const asSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const slug = SKILL_ALIASES[name] ?? (SKILL_DEFS[name] ? name : SKILL_DEFS[asSlug] ? asSlug : name);
   const def = SKILL_DEFS[slug];
   if (!def) throw new Error(`Unknown skill "${slug}". Known: ${Object.keys(SKILL_DEFS).join(", ")}`);
   const files = (sub: string) => {
