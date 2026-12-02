@@ -153,14 +153,52 @@ export async function getSpend(tx: UserTx, scope: { agencyId: string; subAccount
   const byUser = await tx.execute<{ user_id: string | null; name: string | null; cost: string; calls: number }>(sql`
     select e.user_id, coalesce(p.full_name, p.email) as name, sum(e.cost_usd) as cost, count(*)::int as calls
     from public.ai_usage_events e left join public.profiles p on p.id = e.user_id where ${where} group by e.user_id, p.full_name, p.email order by 3 desc`);
-  const byProject = await tx.execute<{ project_id: string | null; cost: string; calls: number }>(sql`
-    select e.project_id, sum(e.cost_usd) as cost, count(*)::int as calls from public.ai_usage_events e where ${where} group by e.project_id order by 2 desc`);
+  const byProject = await tx.execute<{ project_id: string | null; name: string | null; sub_account_id: string; account: string; cost: string; calls: number }>(sql`
+    select e.project_id, f.name, e.sub_account_id, s.name as account, sum(e.cost_usd) as cost, count(*)::int as calls
+    from public.ai_usage_events e join public.sub_accounts s on s.id = e.sub_account_id left join public.funnels f on f.id = e.project_id
+    where ${where} group by e.project_id, f.name, e.sub_account_id, s.name order by 5 desc`);
+  const byDay = await tx.execute<{ day: string; cost: string }>(sql`
+    select to_char(e.created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as day, sum(e.cost_usd) as cost from public.ai_usage_events e where ${where} group by 1 order by 1`);
+  const topJobs = await tx.execute<{ job_id: string; kind: string; status: string; sub_account_id: string; account: string; cost: string; calls: number; created_at: string }>(sql`
+    select e.job_id, j.kind, j.status, e.sub_account_id, s.name as account, sum(e.cost_usd) as cost, count(*)::int as calls, min(j.created_at)::text as created_at
+    from public.ai_usage_events e join public.ai_jobs j on j.id = e.job_id join public.sub_accounts s on s.id = e.sub_account_id
+    where ${where} group by e.job_id, j.kind, j.status, e.sub_account_id, s.name order by 6 desc limit 25`);
   const byModel = await tx.execute<{ provider: string; model: string; job_type: string; cost: string; calls: number; images: number }>(sql`
     select e.provider, e.model, e.job_type, sum(e.cost_usd) as cost, count(*)::int as calls, sum(e.image_count)::int as images
     from public.ai_usage_events e where ${where} group by 1, 2, 3 order by 4 desc`);
   const num = <R extends { cost: string }>(rows: R[]) => rows.map((r) => ({ ...r, cost: Number(r.cost) }));
   const subs = num(bySub).map((r) => ({ ...r, cap: r.cap === null ? null : Number(r.cap) }));
-  return { total: subs.reduce((a, r) => a + r.cost, 0), bySubAccount: subs, byUser: num(byUser), byProject: num(byProject), byModel: num(byModel) };
+  return { total: subs.reduce((a, r) => a + r.cost, 0), bySubAccount: subs, byUser: num(byUser), byProject: num(byProject), byModel: num(byModel), byDay: num(byDay), topJobs: num(topJobs) };
+}
+
+/** Every call one job made, with its cost (the job page's breakdown). */
+export async function jobUsage(tx: UserTx, jobId: string) {
+  const rows = await tx.execute<{ job_type: string; provider: string; model: string; input_tokens: number; output_tokens: number; cache_read_tokens: number; images: number; quality: string | null; batch: number; cost: string; created_at: string }>(sql`
+    select job_type, provider, model, input_tokens, output_tokens, cache_read_tokens, image_count as images, quality, batch, cost_usd as cost, created_at::text
+    from public.ai_usage_events where job_id = ${jobId}::uuid order by created_at`);
+  return rows.map((r) => ({ ...r, cost: Number(r.cost) }));
+}
+
+const csvCell = (v: unknown) => {
+  const t = v === null || v === undefined ? "" : String(v);
+  const safe = /^[=+\-@\t\r]/.test(t) ? `'${t}` : t; // no spreadsheet formulas
+  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+/** The month's usage events as CSV (what people may see under row-level security). */
+export async function spendCsv(tx: UserTx, scope: { agencyId: string; subAccountId?: string }, month: string) {
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new UserFacingError("Pick a month.");
+  const rows = await tx.execute<Record<string, unknown>>(sql`
+    select to_char(e.created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') as time_ist, s.name as account, f.name as project, coalesce(p.full_name, p.email) as person,
+      j.kind as job, e.job_type, e.provider, e.model, e.input_tokens, e.output_tokens, e.cache_read_tokens, e.cache_write_tokens, e.image_count, e.quality,
+      (e.batch = 1) as batch, e.cost_usd
+    from public.ai_usage_events e join public.sub_accounts s on s.id = e.sub_account_id left join public.funnels f on f.id = e.project_id
+      left join public.profiles p on p.id = e.user_id left join public.ai_jobs j on j.id = e.job_id
+    where e.agency_id = ${scope.agencyId}::uuid ${scope.subAccountId ? sql`and e.sub_account_id = ${scope.subAccountId}::uuid` : sql``}
+      and e.created_at >= ((${month} || '-01')::timestamp) at time zone 'Asia/Kolkata'
+      and e.created_at < (((${month} || '-01')::timestamp) + interval '1 month') at time zone 'Asia/Kolkata'
+    order by e.created_at`);
+  const head = ["time_ist", "account", "project", "person", "job", "job_type", "provider", "model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "image_count", "quality", "batch", "cost_usd"];
+  return [head.join(","), ...rows.map((r) => head.map((h) => csvCell(r[h])).join(","))].join("\n") + "\n";
 }
 
 // ── Calling models ────────────────────────────────────────────────────────────────────────

@@ -1,7 +1,8 @@
-import { getJob, isImageKind, JOB_KIND_LABELS, mediaPublicUrl, type ImageItem, type JobKind } from "@asr/core";
+import { getJob, isImageKind, JOB_KIND_LABELS, JOB_LABELS, jobUsage, mediaPublicUrl, type ImageItem, type JobKind, type JobType } from "@asr/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Badge, Card, CardBody, PageHeader } from "@/components/ui";
+import { usd } from "@/components/ai-spend";
+import { Badge, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { ImageGrid } from "./image-grid";
 import { JobActions } from "./job-actions";
@@ -15,7 +16,7 @@ export default async function JobPage({ params }: { params: Promise<{ subAccount
   const { subAccountId, jobId } = await params;
   const ctx = await requireModule(subAccountId, "project_studio");
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) notFound();
-  const job = await asUser((tx) => getJob(tx, subAccountId, jobId));
+  const { job, usage } = await asUser(async (tx) => ({ job: await getJob(tx, subAccountId, jobId), usage: await jobUsage(tx, jobId) }));
   if (!job) notFound();
   const state = job.state as { step?: string; score?: number; items?: ImageItem[]; batchNote?: string; batches?: unknown[] };
   const images = isImageKind(job.kind) ? (state.items ?? []) : null;
@@ -72,6 +73,41 @@ export default async function JobPage({ params }: { params: Promise<{ subAccount
           {canGenerate && images ? <JobActions subAccountId={subAccountId} jobId={jobId} status={job.status} cancelOnly /> : null}
         </CardBody>
       </Card>
+      {usage.length ? (
+        <Card className="mt-6 max-w-3xl">
+          <CardHeader title="Cost breakdown" description={`${usage.length} calls · ${usd(usage.reduce((a, r) => a + r.cost, 0))} in total, charged to whoever started the job.`} />
+          <details>
+            <summary className="cursor-pointer px-5 py-3 text-sm text-brand">Show every call</summary>
+            <div className="overflow-x-auto">
+              <table className={table.table}>
+                <thead className={table.head}>
+                  <tr>
+                    <th className={table.th}>Step</th>
+                    <th className={table.th}>Model</th>
+                    <th className={`${table.th} text-right`}>Tokens in / out / cached</th>
+                    <th className={`${table.th} text-right`}>Images</th>
+                    <th className={`${table.th} text-right`}>Cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {usage.map((r, i) => (
+                    <tr key={i} className={table.row}>
+                      <td className={table.td}>{JOB_LABELS[r.job_type as JobType] ?? r.job_type}</td>
+                      <td className={table.td}>
+                        <span className="font-mono text-xs">{r.model}</span>
+                        {r.batch ? <Badge tone="neutral" className="ml-1">Batch</Badge> : null}
+                      </td>
+                      <td className={`${table.td} text-right tabular-nums`}>{r.images ? "" : `${r.input_tokens.toLocaleString("en-IN")} / ${r.output_tokens.toLocaleString("en-IN")} / ${r.cache_read_tokens.toLocaleString("en-IN")}`}</td>
+                      <td className={`${table.td} text-right tabular-nums`}>{r.images ? `${r.images} (${r.quality ?? "medium"})` : ""}</td>
+                      <td className={`${table.td} text-right tabular-nums`}>{usd(r.cost)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </Card>
+      ) : null}
       {images ? (
         <div className="mt-6">
           <ImageGrid

@@ -13,7 +13,7 @@ dashboard.
 | Action | Needs |
 |---|---|
 | Save or remove provider keys, change routing, prices, caps | `ai_settings.manage` (agency owner and admin) |
-| Run a generator in a client account | `project_studio.generate` there. It's super-admin-only: the platform owner switches it on for the agency (Agency → Roles), then agency owner and admin roles carry it; clients get it only one person at a time |
+| Run a generator in a client account | `project_studio.generate` there. It's super-admin-only: the platform owner switches it on for the agency (Agency → Roles), then agency owner and admin roles carry it; clients get it only one person at a time. It's already on for ASR's own agency (migration 0112) |
 | See spend | Agency members (every account); people with Project Studio in that account (their account) |
 
 ## Providers and keys (`agency_ai_keys`)
@@ -234,6 +234,18 @@ invented. The four standard inclusions get no box and no banner.
 - **Generate page** (the page build) gets the funnel's library images (mockups, bundle, Brand and
   Testimonials folders) as the only image URLs it may use.
 
+## Spend dashboard (PR D)
+
+| Screen | Who | Shows |
+|---|---|---|
+| Agency → **AI spend** (`/agency/<id>/ai/spend`) | Agency members | Month to date (pick any of the last 6 months) versus the previous month, calls, images, spend per day, every client account against its cap, by project (funnel), by person, the most expensive jobs and by model |
+| Project Studio → **AI spend** (`/s/<account>/project-studio/spend`) | People with Project Studio in that account | The same for that account, with its budget meter |
+| Job page | People with Project Studio | A cost breakdown: every call with its model, tokens or images, Batch flag and cost |
+
+- **The 80% banner** appears on the agency spend page and on Project Studio. Over 100% it says new jobs are stopped. (The owners' email at 80% is from PR A.)
+- **CSV export** (`/api/ai/spend/csv?agency=&sub=&month=`) has one row per call. Row-level security decides which rows each person gets, and cells that look like spreadsheet formulas are neutralised.
+- **What's charged:** usage is charged to whoever started the job, and every amount uses the price book in force at the time of the call.
+
 ## Skipped (and why)
 
 These skill steps are skipped, or replaced by in-app equivalents:
@@ -249,6 +261,5 @@ These skill steps are skipped, or replaced by in-app equivalents:
 
 ## Not yet
 
-- The budgets dashboard (PR D).
 - "AI rewrite this section".
 - Nurture sequences, and Drive import via Google Picker.
