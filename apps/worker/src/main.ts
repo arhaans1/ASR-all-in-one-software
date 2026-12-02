@@ -14,7 +14,15 @@ const store = dbStore();
 const manager = new SessionManager(store);
 const port = Number(process.env.PORT ?? 8080);
 const server = workerServer(manager, store, secret).listen(port, () => console.log(`[wa] worker listening on :${port}`));
-void manager.resume();
+// Reconnect saved WhatsApp sessions; if the database isn't reachable yet, keep trying instead of crashing.
+const resume = (attempt = 1): void => {
+  manager.resume().catch((error: unknown) => {
+    const wait = Math.min(60, attempt * 10);
+    console.error(`[wa] couldn't load sessions (${(error as Error).message}); retrying in ${wait}s`);
+    setTimeout(() => resume(attempt + 1), wait * 1000);
+  });
+};
+resume();
 
 const stop = async () => {
   console.log("[wa] shutting down");

@@ -518,7 +518,8 @@ describe("calendars", () => {
     // Visitors see opaque member ids and book through the function; the pick itself isn't callable.
     const pub = await anon((tx) => tx.execute<{ kind: string; members: { id: string }[] }>(sql`select kind, members from app.get_public_calendar(${cal!.id})`));
     expect(pub[0]!.kind).toBe("round_robin");
-    expect(pub[0]!.members.map((x) => x.id).sort()).toEqual([m!.id, expect.any(String)].sort());
+    expect(pub[0]!.members).toHaveLength(2);
+    expect(pub[0]!.members.map((x) => x.id)).toContain(m!.id);
     expect(JSON.stringify(pub[0]!.members)).not.toContain(ids.ownerA);
     const at = new Date(Date.now() + 2 * 86_400_000);
     at.setUTCHours(10, 0, 0, 0);

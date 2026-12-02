@@ -1,5 +1,0 @@
-# Caddy gets and renews the HTTPS certificate for WORKER_DOMAIN by itself.
-{$WORKER_DOMAIN} {
-	encode gzip
-	reverse_proxy worker:8080
-}
