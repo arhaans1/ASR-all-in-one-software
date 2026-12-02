@@ -18,18 +18,25 @@ export const usePopup = () => useContext(PopupContext);
  * Submitting follows the form's own settings (tags, then its redirect, e.g. to the next funnel step).
  */
 export function PopupProvider({ popup, form, color, editing, children }: { popup: PagePopup | null | undefined; form: PublicFormData | undefined; color: string; editing: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
   const enabled = Boolean(popup && form) && !editing;
+  // Opened from our own buttons (not a Radix trigger), so remember what to give focus back to.
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const setOpen = (next: boolean) => {
+    if (next) returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setOpenState(next);
+  };
 
   // Plain links to "#popup" (e.g. inside text) open it too, as does arriving on "…#popup".
   useEffect(() => {
     if (!enabled) return;
-    if (window.location.hash === POPUP_HREF) setOpen(true);
+    if (window.location.hash === POPUP_HREF) setOpenState(true);
     const onClick = (e: MouseEvent) => {
       const a = (e.target as Element | null)?.closest?.("a[href]");
       if (a?.getAttribute("href") === POPUP_HREF) {
         e.preventDefault();
-        setOpen(true);
+        returnFocus.current = a as HTMLElement;
+        setOpenState(true);
       }
     };
     document.addEventListener("click", onClick);
@@ -45,6 +52,21 @@ export function PopupProvider({ popup, form, color, editing, children }: { popup
             <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-[2px] animate-in" />
             <DialogPrimitive.Content
               aria-describedby={popup!.subheading ? "popup-sub" : undefined}
+              onOpenAutoFocus={(e) => {
+                // Desktop: straight into the first field. Phones: don't pop the keyboard over the sheet.
+                if (!window.matchMedia("(min-width: 640px)").matches) return;
+                const first = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>("form input:not([type=hidden]):not([tabindex='-1']), form select");
+                if (first) {
+                  e.preventDefault();
+                  first.focus();
+                }
+              }}
+              onCloseAutoFocus={(e) => {
+                if (returnFocus.current?.isConnected) {
+                  e.preventDefault();
+                  returnFocus.current.focus();
+                }
+              }}
               className={cn(
                 "fixed z-[61] overflow-y-auto bg-white text-[#0b0b10] shadow-2xl outline-none",
                 // Phones: a bottom sheet. Desktop: a centred dialog.
