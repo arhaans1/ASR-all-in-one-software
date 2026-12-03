@@ -139,7 +139,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 10. ~~Contacts: smart lists, filters (tags, dates, source, owner, marketing email, custom and tracking fields), bulk actions on every matching contact, assign owner, add to automation, duplicate merge~~ (done, docs/CONTACTS.md)
 11. ~~Courses: quizzes, certificates, comments, bundles~~ (done, docs/COURSES.md; videos stay unlisted YouTube)
 12. Community: ~~profiles, leaderboard, reply emails, events, in-portal notifications, images on team posts, mentions~~ (done, docs/COMMUNITY.md); member image uploads wait for a decision (portal members have no Supabase session, so they can't write to Storage)
-13. ~~Reputation: review requests~~ (done, docs/REPUTATION.md: private rating page, review link for everyone, private feedback); ~~automation step~~ (done: "Ask for a review"); later: bulk requests, reading Google reviews
+13. ~~Reputation: review requests~~ (done, docs/REPUTATION.md: private rating page, review link for everyone, private feedback); ~~automation step~~ (done: "Ask for a review"); ~~bulk requests~~ (done: "Ask for a review" on the contacts list, up to 200 at a time); later: reading Google reviews
 14. ~~crm.asrmediapro.com as the main address; platform email through Resend~~ (done); Google OAuth verification (YouTube, Calendar, Meet)
 15. 🧑🌐 WhatsApp QR worker go-live (Oracle signup, `wa.` DNS)
 16. Sentry error tracking (built; on once the DSN is added); 🧑 visibility hierarchy (super admin / agency / sub-account) discussion

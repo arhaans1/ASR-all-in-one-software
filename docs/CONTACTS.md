@@ -41,6 +41,8 @@ Tick rows (or the header box for the page) to:
 - **Add tag** / **Remove tag**
 - **Assign owner**: a person on the account's team, or clear the owner
 - **Add to automation**: starts an active automation for each contact at its first step, whatever its trigger.
+- **Ask for a review** (Reputation on, `reputation.send`): sends review requests to up to 200 contacts at a time, skipping
+  those asked in the last week or with no address on the channel (docs/REPUTATION.md "Bulk requests").
   Contacts already in a live run of it are skipped. Needs **Edit automations**; goes through
   `app.enroll_contacts_manually()`, which only takes contacts the person can see in that account and logs a
   `workflow_events` row (`enrolled`, detail `manual`) for each.

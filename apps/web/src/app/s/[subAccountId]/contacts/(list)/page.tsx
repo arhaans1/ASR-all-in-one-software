@@ -44,6 +44,7 @@ export default async function ContactsPage({
   const can = (key: string) => ctx.level === "platform_admin" || ctx.permissions.includes(key);
   const canEdit = can("contacts.edit");
   const canMerge = canEdit && can("contacts.delete");
+  const canAskReview = can("reputation.send") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "reputation");
   const canEnroll = can("automations.edit") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "automations");
   const pageNum = Math.max(1, Number.parseInt(page, 10) || 1);
 
@@ -199,6 +200,7 @@ export default async function ContactsPage({
             query={query}
             people={people.map((p) => ({ value: p.userId, label: p.name }))}
             workflows={workflows ? workflows.map((w) => ({ value: w.id, label: w.name })) : null}
+            canAskReview={canAskReview}
             knownTags={tags.map((t) => t.tag)}
             rows={result.rows.map((c) => ({
               id: c.id,

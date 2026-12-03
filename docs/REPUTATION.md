@@ -32,6 +32,23 @@ review link, Reputation is off for the account, the contact was asked in the las
 or the contact has no phone number or email (or unsubscribed from email). Requests sent by an automation have no
 sender (`sent_by` is empty). The runner records them through `app.workflow_review_request` (service only).
 
+## Bulk requests
+
+On the contacts list, tick contacts or open a smart list, choose **Select all matching** if needed, then use **Ask for
+a review** and pick WhatsApp (QR), email or the WhatsApp API.
+
+- Up to 200 contacts at a time. The messages go out straight away, five at a time, and each lands in the contact's
+  conversation.
+- Each contact is tried on its own. These are skipped, and the result says how many:
+  - contacts asked in the last 7 days;
+  - contacts with no phone number or email, or unsubscribed from email;
+  - for the WhatsApp API, contacts outside its 24-hour window.
+- A skipped contact leaves no request behind.
+- Problems that apply to everyone stop the batch before anything is sent: no review link, the channel isn't
+  connected, no "Send review requests" permission, or the plan's message limit.
+- The button shows only when Reputation is on for the account and the person has `reputation.send`.
+- Code: `bulkReviewRequests` in `packages/core/src/reputation.ts` (one savepoint per contact).
+
 ## Permissions
 
 | Key | What it allows |
@@ -55,5 +72,4 @@ Owners, admins and agency roles get all three; team members get them per module 
 
 ## Later
 
-- Bulk requests from a smart list.
 - Reading the reviews themselves from Google Business Profile (needs Google's API approval).
