@@ -1,8 +1,9 @@
-import { getForm, listSubmissions } from "@asr/core";
+import { answerText, getForm, isSignatureValue, listSubmissions } from "@asr/core";
 import { ArrowLeft, Inbox } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
+import { SignatureImage } from "@/components/forms/signature-image";
 import { TrackingSnapshot, trackingSource } from "@/components/tracking-snapshot";
 import { asUser, requireModule } from "@/lib/session";
 
@@ -50,11 +51,14 @@ export default async function SubmissionsPage({ params }: { params: Promise<{ su
                     {TIME.format(r.createdAt)}
                     {r.disqualified ? <Badge tone="warning" className="ml-2">Disqualified</Badge> : null}
                   </td>
-                  {labels.map((l) => (
-                    <td key={l} className={`${table.td} max-w-56 truncate`} title={r.answers.find((a) => a.label === l)?.value}>
-                      {r.answers.find((a) => a.label === l)?.value ?? ""}
-                    </td>
-                  ))}
+                  {labels.map((l) => {
+                    const v = r.answers.find((a) => a.label === l)?.value ?? "";
+                    return (
+                      <td key={l} className={`${table.td} max-w-56 truncate`} title={answerText(v)}>
+                        {isSignatureValue(v) ? <SignatureImage value={v} /> : v}
+                      </td>
+                    );
+                  })}
                   <td className={`${table.td} max-w-48 truncate text-xs text-muted`}>{trackingSource(r.tracking, r.meta)}</td>
                   <td className={`${table.td} align-top`}>
                     <TrackingSnapshot tracking={r.tracking} />

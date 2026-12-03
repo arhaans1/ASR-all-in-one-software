@@ -5,7 +5,7 @@ import type { CustomFieldType } from "./field-types";
 /** Browser-safe form definitions: field kinds, settings and show/hide logic. */
 
 export const CONTACT_FIELD_KINDS = ["first_name", "last_name", "email", "phone", "company"] as const;
-export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "consent"] as const;
+export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "consent", "signature"] as const;
 export const FIELD_KINDS = [...CONTACT_FIELD_KINDS, "custom", ...QUESTION_KINDS, "hidden", "heading", "page_break"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
@@ -24,6 +24,7 @@ export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
   date: "Date",
   number: "Number",
   consent: "Consent checkbox",
+  signature: "Signature (drawn)",
   hidden: "Hidden (from link)",
   heading: "Text / heading",
   page_break: "New step (multi-step form)",

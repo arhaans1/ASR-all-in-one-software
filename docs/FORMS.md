@@ -46,6 +46,18 @@ fields to Ungrouped. The old `folder` text on fields mirrors the group's name fo
 (a trigger keeps the two in step, and writers that only send `folder`, such as fields copied from a
 template, are put in the group of that name); a later release stops writing it.
 
+## Signature fields
+- "Signature (drawn)" is a question kind: the visitor signs in a box with a finger or mouse (Clear starts
+  again). Required signatures need a real drawing (at least three points), not a tap.
+- No file is uploaded or stored (public forms never take files). The strokes are kept as vector data in the
+  response's answer: `signature:v1:` and an SVG path of straight segments in a 600 x 200 box
+  (`M12,40L15,42…`), at most 4800 characters (long drawings are thinned to fit). The server accepts only
+  that shape (`signaturePath` in `packages/core/src/form-signature.ts`).
+- Submissions show the signature as a small image; the contact note, the team notification email and
+  `answerText` say "Signed (drawn signature)" instead of printing the data. "Save answers on the contact"
+  leaves signatures out.
+- Headless forms (`data-asr-form`) accept a signature only as that same encoded value.
+
 ## Save the lead after the first step
 
 For multi-step forms, such as the call funnels' two-step application. In the builder: **Lead
