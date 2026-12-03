@@ -85,6 +85,8 @@ export const products = pgTable(
     instalmentCount: integer("instalment_count"),
     /** A subscription that's cancelled (or instalments that stop early) takes away the course and community. */
     endRevokesAccess: boolean("end_revokes_access").notNull().default(true),
+    /** Subscriptions only: days free before the first charge (one trial per buyer per product). */
+    trialDays: integer("trial_days"),
     /** Razorpay needs a plan per price; made on the first checkout and remade when the price changes. */
     razorpayPlanId: text("razorpay_plan_id"),
     razorpayPlanKey: text("razorpay_plan_key"),
@@ -113,6 +115,7 @@ export const products = pgTable(
         or (${t.billing} = 'subscription' and ${t.billingInterval} is not null and ${t.billingIntervalCount} is not null and ${t.billingInterval} in ('week', 'month', 'year') and ${t.billingIntervalCount} between 1 and 12 and ${t.instalmentCount} is null)
         or (${t.billing} = 'instalments' and ${t.billingInterval} is not null and ${t.billingIntervalCount} is not null and ${t.instalmentCount} is not null and ${t.billingInterval} in ('week', 'month', 'year') and ${t.billingIntervalCount} between 1 and 12 and ${t.instalmentCount} between 2 and 60)`,
     ),
+    check("products_trial_check", sql`${t.trialDays} is null or (${t.billing} = 'subscription' and ${t.trialDays} between 1 and 365)`),
     index("products_sub_account_idx").on(t.subAccountId),
   ],
 );
@@ -147,6 +150,9 @@ export const subscriptions = pgTable(
     totalCount: integer("total_count"),
     paidCount: integer("paid_count").notNull().default(0),
     endRevokesAccess: boolean("end_revokes_access").notNull().default(true),
+    /** The free trial this checkout was given (days), and when it ends (the first charge). */
+    trialDays: integer("trial_days"),
+    trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
     customer: jsonb("customer").$type<{ name?: string; email?: string; phone?: string }>().notNull().default({}),
     currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
     cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
@@ -173,6 +179,7 @@ export const subscriptions = pgTable(
     check("subscriptions_interval_check", sql`${t.interval} in ('week', 'month', 'year') and ${t.intervalCount} between 1 and 12`),
     check("subscriptions_counts_check", sql`${t.paidCount} >= 0 and (${t.totalCount} is null or ${t.totalCount} between 2 and 60)`),
     check("subscriptions_cancel_mode_check", sql`${t.cancelMode} is null or ${t.cancelMode} in ('now', 'period_end')`),
+    check("subscriptions_trial_check", sql`${t.trialDays} is null or ${t.trialDays} between 1 and 365`),
   ],
 );
 

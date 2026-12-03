@@ -11,7 +11,9 @@ import {
   PLANS,
   planOf,
   planPriceLabels,
+  planTrialDays,
   rate,
+  trialEligible,
   stateName,
 } from "@asr/core";
 import Link from "next/link";
@@ -43,6 +45,9 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
   }));
   const billing = billingConfig() !== null;
   const prices = planPriceLabels();
+  // Free trials (PLATFORM_PLAN_TRIALS): one per agency.
+  const trials = canBill && trialEligible(subscription) ? planTrialDays() : {};
+  const inTrial = !!subscription?.trialEndsAt && subscription.trialEndsAt.getTime() > Date.now() && subscription.status === "active";
   const subscribed = subscription && (subscription.status === "active" || subscription.status === "past_due");
   const until = subscription?.currentPeriodEnd ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(subscription.currentPeriodEnd) : null;
   const plan = planOf(usage.plan);
@@ -103,14 +108,16 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
             title="Subscription"
             description={
               subscription.status === "active"
-                ? `${PLANS[subscription.plan as "starter"].label} plan${until ? ` · renews ${until}` : ""}`
+                ? inTrial
+                  ? `${PLANS[subscription.plan as "starter"].label} plan · free trial until ${until ?? formatDate(subscription.trialEndsAt!)}. Your first payment is on that day.`
+                  : `${PLANS[subscription.plan as "starter"].label} plan${until ? ` · renews ${until}` : ""}`
                 : subscription.status === "past_due"
                   ? "Your last payment didn't go through. Update your payment method with the provider to keep your plan."
                   : `Cancelled${until ? ` · ended ${until}` : ""}. You're on the Free plan.`
             }
             actions={
               <Badge tone={subscription.status === "active" ? "success" : subscription.status === "past_due" ? "warning" : "neutral"}>
-                {subscription.status === "past_due" ? "Payment due" : subscription.status[0]!.toUpperCase() + subscription.status.slice(1)}
+                {inTrial ? "Free trial" : subscription.status === "past_due" ? "Payment due" : subscription.status[0]!.toUpperCase() + subscription.status.slice(1)}
               </Badge>
             }
           />
@@ -196,6 +203,9 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
               {(PAID_PLANS as readonly string[]).includes(key) && prices[key as "starter"] ? (
                 <p className="-mt-1 mb-3 text-lg font-semibold text-ink">{prices[key as "starter"]}</p>
               ) : null}
+              {trials[key as "starter"] && billing && !subscribed ? (
+                <p className="-mt-2 mb-3 text-sm font-medium text-success">{trials[key as "starter"]}-day free trial</p>
+              ) : null}
               <ul className="space-y-1.5 text-sm text-muted">
                 {[
                   fmt(p.subAccounts, p.subAccounts === 1 ? "client account" : "client accounts"),
@@ -213,11 +223,15 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
               {canBill && billing && !subscribed && !current && (PAID_PLANS as readonly string[]).includes(key) ? (
                 <div className="mt-4">
                   <FormDialog
-                    trigger={`Upgrade to ${p.label}`}
+                    trigger={trials[key as "starter"] ? `Start free trial` : `Upgrade to ${p.label}`}
                     triggerClassName="w-full"
                     plusIcon={false}
-                    title={`Upgrade to ${p.label}`}
-                    description="Your billing details for the GST invoice. Next, you pay securely with our payment provider."
+                    title={trials[key as "starter"] ? `${p.label}: ${trials[key as "starter"]}-day free trial` : `Upgrade to ${p.label}`}
+                    description={
+                      trials[key as "starter"]
+                        ? `Your billing details for the GST invoice. Next, you set up your card or UPI mandate with our payment provider. Nothing is charged until the trial ends; cancel before then and you won't pay.`
+                        : "Your billing details for the GST invoice. Next, you pay securely with our payment provider."
+                    }
                     action={subscribeAction.bind(null, agencyId, key as "starter")}
                     submitLabel="Continue to payment"
                   >

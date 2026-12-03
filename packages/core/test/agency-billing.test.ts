@@ -14,6 +14,7 @@ import {
   handleBillingWebhook,
   parseBillingWebhook,
   planPriceLabels,
+  planTrialDays,
   saveAgencyBillingProfile,
   startAgencySubscription,
 } from "../src";
@@ -125,6 +126,60 @@ describe("agency billing", () => {
     expect(await plan()).toBe("pro");
     expect(await as(owner, (tx) => getAgencySubscription(tx, agencyId))).toMatchObject({ status: "active", plan: "pro", providerSubscriptionId: "sub_R2" });
     expect(await server((tx) => confirmAgencyRazorpayCallback(tx, form, f, billingConfig({}) ))).toBeNull(); // billing off
+  });
+
+  it("free trial: Razorpay starts later, the plan is on straight away, one trial per agency", async () => {
+    expect(planTrialDays({ PLATFORM_PLAN_TRIALS: '{"starter":14,"pro":0}' })).toEqual({});
+    expect(planTrialDays({ PLATFORM_PLAN_TRIALS: '{"starter":14}' })).toEqual({ starter: 14 });
+    const trialOwner = await t.createUser("trial-owner@example.com");
+    const trialAgency = await as(trialOwner, (tx) => createAgency(tx, { name: "Trial Agency", slug: "trial-agency" }));
+    await t.admin.update(agencies).set({ plan: "free" }).where(eq(agencies.id, trialAgency));
+    await as(trialOwner, (tx) => saveAgencyBillingProfile(tx, trialAgency, { legalName: "Trial Agency", gstin: null, stateCode: "29", address: null }));
+    const planOf = async () => (await t.admin.select({ plan: agencies.plan }).from(agencies).where(eq(agencies.id, trialAgency)))[0]!.plan;
+    const startAt = Math.floor(Date.now() / 1000) + 14 * 86_400;
+    const calls: { url: string; body: Record<string, unknown> | null }[] = [];
+    let n = 0;
+    const f = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : null });
+      if (url.endsWith("/subscriptions")) return Response.json({ id: `sub_T${++n}`, short_url: "https://rzp.io/i/t" });
+      if (url.includes("/payments/pay_T")) return Response.json({ id: "pay_T1", status: "refunded", amount: 500 });
+      if (url.match(/\/subscriptions\/sub_T\d+$/)) return Response.json({ id: "sub_T1", status: "authenticated", start_at: startAt, paid_count: 0 });
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    const before = process.env.PLATFORM_PLAN_TRIALS;
+    process.env.PLATFORM_PLAN_TRIALS = '{"starter":14}';
+    try {
+      await as(trialOwner, (tx) => startAgencySubscription(tx, trialAgency, "starter", "https://app.test", f, cfg));
+      const start = calls.at(-1)!.body!.start_at as number;
+      expect(Math.abs(start - startAt)).toBeLessThan(60);
+      expect((await as(trialOwner, (tx) => getAgencySubscription(tx, trialAgency)))?.trialEndsAt).toBeTruthy();
+
+      const sign = createHmac("sha256", "platform_secret").update("pay_T1|sub_T1").digest("hex");
+      expect(await server((tx) => confirmAgencyRazorpayCallback(tx, { paymentId: "pay_T1", subscriptionId: "sub_T1", signature: sign }, f, cfg))).toBe(trialAgency);
+      expect(await planOf()).toBe("starter");
+      const sub = await as(trialOwner, (tx) => getAgencySubscription(tx, trialAgency));
+      expect(sub).toMatchObject({ status: "active", currentPeriodEnd: new Date(startAt * 1000) });
+      expect(sub?.firstActiveAt).toBeTruthy();
+
+      // The webhook says the same.
+      const body = JSON.stringify({ event: "subscription.authenticated", payload: { subscription: { entity: { id: "sub_T1", start_at: startAt, notes: { agency_id: trialAgency, plan: "starter" } } } } });
+      expect(parseBillingWebhook("razorpay", "platform_wh", body, new Headers({ "x-razorpay-signature": createHmac("sha256", "platform_wh").update(body).digest("hex") }))).toMatchObject({
+        subscriptionId: "sub_T1",
+        status: "active",
+        periodEnd: new Date(startAt * 1000),
+      });
+
+      // The trial ends without a payment: back to Free, and no second trial.
+      const halted = JSON.stringify({ event: "subscription.halted", payload: { subscription: { entity: { id: "sub_T1", notes: { agency_id: trialAgency, plan: "starter" } } } } });
+      await server((tx) => handleBillingWebhook(tx, "razorpay", halted, new Headers({ "x-razorpay-signature": createHmac("sha256", "platform_wh").update(halted).digest("hex") }), cfg));
+      expect(await planOf()).toBe("free");
+      await as(trialOwner, (tx) => startAgencySubscription(tx, trialAgency, "starter", "https://app.test", f, cfg));
+      expect(calls.at(-1)!.body!.start_at).toBeUndefined();
+      expect((await as(trialOwner, (tx) => getAgencySubscription(tx, trialAgency)))?.trialEndsAt).toBeNull();
+    } finally {
+      if (before === undefined) delete process.env.PLATFORM_PLAN_TRIALS;
+      else process.env.PLATFORM_PLAN_TRIALS = before;
+    }
   });
 
   it("maps Stripe events", () => {

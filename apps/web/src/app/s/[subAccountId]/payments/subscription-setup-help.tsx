@@ -3,8 +3,8 @@
 import { CopyLink } from "@/components/copy-link";
 
 const EVENTS = {
-  razorpay: ["subscription.activated", "subscription.charged", "subscription.pending", "subscription.halted", "subscription.cancelled", "subscription.completed"],
-  stripe: ["invoice.paid", "invoice.payment_failed", "customer.subscription.updated", "customer.subscription.deleted"],
+  razorpay: ["subscription.authenticated", "subscription.activated", "subscription.charged", "subscription.pending", "subscription.halted", "subscription.cancelled", "subscription.completed"],
+  stripe: ["invoice.paid", "invoice.payment_failed", "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"],
 };
 
 /**

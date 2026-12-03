@@ -27,7 +27,16 @@ export function BillingFields({ webhookMissing, webhookUrls, provider }: { webho
             </SelectField>
           </div>
           {billing === "instalments" ? <Field label="Number of instalments" name="instalmentCount" type="number" min={2} max={60} required placeholder="6" /> : null}
-          <p className="text-xs text-muted">The price above is charged each time. The buyer pays the first one at checkout; the rest are charged automatically.</p>
+          {billing === "subscription" ? (
+            <div>
+              <Field label="Free trial (days)" name="trialDays" type="number" min={1} max={365} placeholder="No trial" hint="Optional" />
+              <p className="mt-1 text-xs text-muted">
+                The buyer sets up their card or UPI mandate at checkout and is first charged when the trial ends. They get the course and community
+                straight away; if the first charge fails or they cancel, access ends with the trial. One trial per buyer.
+              </p>
+            </div>
+          ) : null}
+          <p className="text-xs text-muted">The price above is charged each time. The buyer pays the first one at checkout (or when the free trial ends); the rest are charged automatically.</p>
           <Checkbox
             name="endRevokesAccess"
             defaultChecked

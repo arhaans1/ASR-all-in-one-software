@@ -28,7 +28,14 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   const gstNote = p.gst ? (p.gst.inclusive ? `Includes ${p.gst.rate}% GST` : `+ ${p.gst.rate}% GST (${formatMoney(p.gst.tax, p.currency)}): ${each} in all`) : null;
   const every = p.billing.interval ? billingEvery(p.billing.interval, p.billing.intervalCount ?? 1) : "";
   const recurring =
-    p.billing.billing === "subscription"
+    p.billing.billing === "subscription" && p.trialDays > 0
+      ? {
+          payLabel: `Start your ${p.trialDays}-day free trial`,
+          note: `Nothing to pay today. After ${p.trialDays} days you're charged ${each}, then ${each} ${every} until you cancel. Cancel before the trial ends and you won't be charged.${
+            p.provider === "razorpay" ? " Razorpay may check your card or UPI with a small amount that is refunded." : ""
+          }`,
+        }
+      : p.billing.billing === "subscription"
       ? { payLabel: `Subscribe for ${priceLabel(charge, p.currency, p.billing)}`, note: `You pay ${each} now, then ${each} ${every} until you cancel.` }
       : p.billing.billing === "instalments"
         ? {
@@ -42,7 +49,10 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
         <p className="text-sm text-black/50">{p.businessName}</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight">{p.name}</h1>
         {p.description ? <p className="mt-2 text-[15px] whitespace-pre-line text-black/70">{p.description}</p> : null}
-        <p className="mt-4 text-3xl font-bold">{price}</p>
+        {p.billing.billing === "subscription" && p.trialDays > 0 ? (
+          <p className="mt-4 inline-block rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">{p.trialDays}-day free trial</p>
+        ) : null}
+        <p className={p.billing.billing === "subscription" && p.trialDays > 0 ? "mt-2 text-3xl font-bold" : "mt-4 text-3xl font-bold"}>{price}</p>
         {gstNote ? <p className="mt-1 text-sm text-black/60">{gstNote}</p> : null}
         <div className="mt-6">
           {p.ready ? (

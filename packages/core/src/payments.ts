@@ -14,6 +14,7 @@ import {
   createRecurringCheckout,
   createRefund,
   getRazorpayPayment,
+  getRazorpaySubscription,
   parseWebhook,
   ProviderError,
   verifyCredentials,
@@ -146,6 +147,8 @@ export const productInput = z
   billingIntervalCount: z.preprocess(emptyNull, z.coerce.number().int().min(1, "At least 1").max(12, "At most 12").nullable()).optional(),
   instalmentCount: z.preprocess(emptyNull, z.coerce.number().int().min(2, "At least 2 instalments").max(60, "At most 60 instalments").nullable()).optional(),
   endRevokesAccess: z.boolean().optional(),
+  /** Subscriptions: days free before the first charge (null: no trial; undefined = leave as is). */
+  trialDays: z.preprocess(emptyNull, z.coerce.number().int().min(1, "At least 1 day").max(365, "At most 365 days").nullable()).optional(),
   /** GST (INR only): whether it applies, whether the price includes it, and an HSN/SAC override (undefined = leave as is). */
   gstApplicable: z.boolean().optional(),
   gstInclusive: z.boolean().optional(),
@@ -156,6 +159,7 @@ export const productInput = z
     if (!d.billing || d.billing === "one_time") return;
     if (!d.billingInterval) ctx.addIssue({ code: "custom", path: ["billingInterval"], message: "Pick how often to charge" });
     if (d.billingInterval === "year" && (d.billingIntervalCount ?? 1) !== 1) ctx.addIssue({ code: "custom", path: ["billingIntervalCount"], message: "Yearly plans are charged every year" });
+    if (d.trialDays && d.billing !== "subscription") ctx.addIssue({ code: "custom", path: ["trialDays"], message: "Free trials are for subscriptions only" });
     if (d.billing === "instalments" && !d.instalmentCount) ctx.addIssue({ code: "custom", path: ["instalmentCount"], message: "How many instalments?" });
     if (d.saasPlanId) ctx.addIssue({ code: "custom", path: ["saasPlanId"], message: "A product that sells a client plan must be a one-time price" });
   });
@@ -169,6 +173,7 @@ function billingRow(d: z.infer<typeof productInput>) {
     billingIntervalCount: recurring ? (d.billingIntervalCount ?? 1) : null,
     instalmentCount: d.billing === "instalments" ? (d.instalmentCount ?? null) : null,
     ...(d.endRevokesAccess !== undefined ? { endRevokesAccess: d.endRevokesAccess } : {}),
+    trialDays: d.billing === "subscription" ? (d.trialDays ?? null) : null,
   };
 }
 
@@ -203,6 +208,7 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       billingInterval: products.billingInterval,
       billingIntervalCount: products.billingIntervalCount,
       instalmentCount: products.instalmentCount,
+      trialDays: products.trialDays,
       gstApplicable: products.gstApplicable,
       gstInclusive: products.gstInclusive,
       hsnSac: products.hsnSac,
@@ -424,6 +430,8 @@ export type PublicProduct = {
   billing: Billing;
   /** GST on this product (null: none). `charge` is what one payment comes to, GST included. */
   gst: ProductGst | null;
+  /** Subscriptions: days free before the first charge (0: none). One trial per buyer. */
+  trialDays: number;
 };
 
 export type ProductGst = { rate: number; inclusive: boolean; charge: number; tax: number };
@@ -443,6 +451,12 @@ type BillingRow = {
   razorpay_plan_key: string | null;
   has_webhook_secret: boolean;
 };
+
+/** Trial days this buyer gets on this product (0: none, or they've had it before). */
+async function productTrialDays(tx: UserTx, productId: string, email: string | null) {
+  const [t] = await tx.execute<{ d: number | null }>(sql`select app.product_trial_days(${productId}, ${email}) as d`);
+  return t?.d ?? 0;
+}
 
 async function billingRowOf(tx: UserTx, productId: string): Promise<BillingRow | null> {
   const [b] = await tx.execute<BillingRow>(sql`select * from app.get_billing(${productId})`);
@@ -492,6 +506,7 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
     hasCoupons: !recurring && !!x?.has_coupons,
     billing: toBilling(b),
     gst: await productGst(tx, productId),
+    trialDays: recurring ? await productTrialDays(tx, productId, null) : 0,
     id: r.id,
     subAccountId: r.sub_account_id,
     name: r.name,
@@ -618,6 +633,7 @@ async function startRecurringCheckout(
   const subscriptionId = randomUUID();
   // What each charge comes to: GST is added to exclusive prices.
   const amount = (await productGst(tx, r.id))?.charge ?? r.amount;
+  const trialDays = b.billing === "subscription" ? await productTrialDays(tx, r.id, customer.email) : 0;
   let result;
   try {
     let planId: string | null = null;
@@ -640,6 +656,7 @@ async function startRecurringCheckout(
         interval: b.billing_interval,
         intervalCount,
         totalCount,
+        trialDays,
         customer,
         planId,
         returnUrl: `${origin}/pay/return?subscription=${subscriptionId}`,
@@ -660,6 +677,7 @@ async function startRecurringCheckout(
       sql`select app.create_subscription_checkout(${subscriptionId}, ${r.id}, ${result.providerRef}, ${result.providerSubscriptionId}, ${JSON.stringify(customer)}::jsonb, ${amount})`,
     ),
   );
+  if (trialDays > 0) await tx.execute(sql`select app.set_subscription_trial(${subscriptionId}, ${trialDays})`);
   // Razorpay: the page opens Checkout with these options so Razorpay posts the signed result back
   // to us and the buyer lands on the thank-you page. `url` (the hosted page) is the fallback.
   return { orderId: subscriptionId, url: result.url, razorpay: result.razorpay ?? null };
@@ -778,6 +796,9 @@ export async function handlePaymentWebhook(
   if (event.kind === "subscription_charge") {
     await recordCharge(tx, subAccountId, provider, event.providerSubscriptionId, event.ourId, event, f);
   }
+  if (event.kind === "subscription_trial") {
+    await startTrial(tx, subAccountId, provider, event.providerSubscriptionId, event.ourId, event.trialEnd);
+  }
   if (event.kind === "subscription_status") {
     await tx.execute(
       sql`select app.subscription_status(${subAccountId}, ${provider}, ${event.providerSubscriptionId}, ${event.ourId}::uuid, ${event.status}, ${event.periodEnd?.toISOString() ?? null}::timestamptz, ${event.cancelAtPeriodEnd})`,
@@ -803,6 +824,20 @@ async function recordCharge(
   );
   if (row?.needs_cancel) await processSubscriptionCancel((fn) => fn(tx), row.subscription_id, f);
   return row ?? null;
+}
+
+/** The buyer finished a free-trial checkout: access now, first charge when the trial ends (idempotent). */
+async function startTrial(tx: UserTx, subAccountId: string, provider: ProviderKey, providerSubscriptionId: string | null, ourId: string | null, trialEnd: Date | null) {
+  await tx.execute(
+    sql`select app.subscription_trial_started(${subAccountId}, ${provider}, ${providerSubscriptionId}, ${ourId}::uuid, ${trialEnd?.toISOString() ?? null}::timestamptz)`,
+  );
+}
+
+type TrialInfo = { trial_days: number | null; trial_ends_at: Date | string | null; paid_count: number };
+
+async function trialInfo(tx: UserTx, subscriptionId: string): Promise<TrialInfo | null> {
+  const [t] = await tx.execute<TrialInfo>(sql`select * from app.subscription_trial_info(${subscriptionId})`);
+  return t ?? null;
 }
 
 type SubscriptionCheckoutRow = {
@@ -845,6 +880,15 @@ export async function confirmRazorpaySubscriptionCallback(
   if (form.subscriptionId !== s.provider_subscription_id) return false;
   const creds = { provider: s.provider, publicKey: s.public_key, secret: decryptSecret(s.encrypted_secret) };
   if (!verifyRazorpaySubscriptionCallback(creds.secret, form)) return false;
+  const trial = await trialInfo(tx, s.id);
+  if (trial?.trial_days && trial.paid_count === 0) {
+    // A free trial: the payment was only Razorpay's refunded card or mandate check, not a charge.
+    const rs = await getRazorpaySubscription(creds, s.provider_subscription_id, f).catch(() => null);
+    if (rs && (rs.status === "authenticated" || rs.status === "active") && rs.paidCount === 0) {
+      await startTrial(tx, s.sub_account_id, "razorpay", s.provider_subscription_id, s.id, rs.startAt);
+    }
+    return true;
+  }
   const pay = await getRazorpayPayment(creds, form.paymentId, f).catch(() => null);
   if (pay?.status === "captured") {
     await recordCharge(tx, s.sub_account_id, "razorpay", s.provider_subscription_id, s.id, { chargeRef: form.paymentId, paymentId: form.paymentId, amount: pay.amount, periodEnd: null }, f);
@@ -867,8 +911,12 @@ export async function confirmSubscription(tx: UserTx, subscriptionId: string, f:
     if (res?.paid && res.charge) {
       const row = await recordCharge(tx, s.sub_account_id, s.provider, res.providerSubscriptionId, s.id, res.charge, f);
       if (row) status = row.completed ? "completed" : "active";
+    } else if (res?.trialEnd && res.providerSubscriptionId) {
+      await startTrial(tx, s.sub_account_id, s.provider, res.providerSubscriptionId, s.id, res.trialEnd);
     }
   }
+  const trial = await trialInfo(tx, s.id);
+  if (status === "pending" && trial?.trial_ends_at) status = "active";
   const live = status === "active" || status === "completed";
   return {
     status,
@@ -879,6 +927,8 @@ export async function confirmSubscription(tx: UserTx, subscriptionId: string, f:
     businessName: s.business_name,
     successMessage: s.success_message,
     redirectUrl: live && s.redirect_url ? safeHref(s.redirect_url) : null,
+    /** In a free trial: when it ends (the first charge). */
+    trialEndsAt: trial?.trial_ends_at && trial.paid_count === 0 ? new Date(trial.trial_ends_at) : null,
   };
 }
 
@@ -933,6 +983,8 @@ export type StudentSubscription = {
   ended_at: string | null;
   /** Cancelled by someone; ends at the end of the paid period. */
   ending: boolean;
+  /** Still in its free trial: when it ends (the first charge). */
+  trial_ends_at: string | null;
 };
 
 /** The signed-in buyer's subscriptions and instalment plans (withService, after checking the student session). */
@@ -974,8 +1026,18 @@ export async function processSubscriptionCancel(
     return { status: (r?.r ?? "failed") as "cancelled" | "period_end" | "failed", error };
   };
   if (!c.encrypted_secret) return finish(false, `${name} isn't connected any more. Connect it again, or cancel in your ${name} dashboard.`);
+  const creds = { provider: c.provider, publicKey: c.public_key, secret: decryptSecret(c.encrypted_secret) };
   try {
-    await cancelRecurring({ provider: c.provider, publicKey: c.public_key, secret: decryptSecret(c.encrypted_secret) }, c.provider_subscription_id, c.cancel_mode === "period_end", f);
+    try {
+      await cancelRecurring(creds, c.provider_subscription_id, c.cancel_mode === "period_end", f);
+    } catch (error) {
+      // Razorpay can't cancel "at the end of the cycle" before the first charge (a free trial):
+      // cancel it now so the buyer is never charged.
+      if (!(error instanceof ProviderError) || c.provider !== "razorpay" || c.cancel_mode !== "period_end") throw error;
+      const trial = await service((tx) => trialInfo(tx, subscriptionId));
+      if (!trial?.trial_days || trial.paid_count > 0) throw error;
+      await cancelRecurring(creds, c.provider_subscription_id, false, f);
+    }
     return finish(true, null);
   } catch (error) {
     if (error instanceof ProviderError) return finish(false, `${name}: ${error.message}`);

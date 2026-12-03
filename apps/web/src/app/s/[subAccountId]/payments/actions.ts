@@ -71,6 +71,7 @@ export async function createProductAction(subAccountId: string, _: ActionState, 
               billingInterval: formText(form, "billingInterval") as "month",
               billingIntervalCount: formText(form, "billingIntervalCount") || 1,
               instalmentCount: billing === "instalments" ? formText(form, "instalmentCount") || null : null,
+              trialDays: billing === "subscription" ? formText(form, "trialDays") || null : null,
               endRevokesAccess: form.get("endRevokesAccess") === "on",
             }
           : {}),
