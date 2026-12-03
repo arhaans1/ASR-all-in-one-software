@@ -1072,6 +1072,13 @@
       "when": 1796282042202,
       "tag": "0152_community_announce_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1796283071896,
+      "tag": "0153_custom_domain_checks",
+      "breakpoints": true
     }
   ]
 }
