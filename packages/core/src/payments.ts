@@ -1,4 +1,4 @@
-import { orders, paymentAccounts, products, type UserTx } from "@asr/db";
+import { coupons, orders, paymentAccounts, products, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -120,6 +120,9 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       currency: products.currency,
       provider: products.provider,
       status: products.status,
+      bumpProductId: products.bumpProductId,
+      bumpHeadline: products.bumpHeadline,
+      bumpDescription: products.bumpDescription,
       sales: sql<number>`(select count(*)::int from ${orders} o where o.product_id = products.id and o.status = 'paid')`,
       revenue: sql<number>`(select coalesce(sum(o.amount), 0)::int from ${orders} o where o.product_id = products.id and o.status = 'paid')`,
     })
@@ -163,6 +166,118 @@ async function saasPlanGuard<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+// ── Order bumps ─────────────────────────────────────────────────────────────────────
+
+export const orderBumpInput = z.object({
+  /** null: no order bump. */
+  bumpProductId: z.preprocess((v) => (v === "" ? null : v), z.uuid().nullable()),
+  headline: z.string().trim().max(200).nullable().default(null),
+  description: z.string().trim().max(1000).nullable().default(null),
+});
+
+/**
+ * Offers another product as a tick-box on this product's checkout ("Yes, add … for ₹199"). The
+ * database checks it's one of the account's products with the same currency and provider.
+ */
+export async function setOrderBump(tx: UserTx, subAccountId: string, productId: string, input: z.input<typeof orderBumpInput>) {
+  const d = orderBumpInput.parse(input);
+  if (d.bumpProductId === productId) throw new UserFacingError("A product can't be its own order bump.");
+  try {
+    await saasPlanGuard(() =>
+      tx
+        .update(products)
+        .set({ bumpProductId: d.bumpProductId, bumpHeadline: d.bumpProductId ? d.headline || null : null, bumpDescription: d.bumpProductId ? d.description || null : null })
+        .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))),
+    );
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    throw error;
+  }
+}
+
+// ── Coupons ─────────────────────────────────────────────────────────────────────────
+
+export const couponInput = z
+  .object({
+    code: z.string().trim().regex(/^[A-Za-z0-9_-]{3,30}$/, "Use 3–30 letters, numbers, - or _"),
+    kind: z.enum(["percent", "fixed"]),
+    /** Percent (1–100) or an amount in the currency's main unit (e.g. 500 = ₹500). */
+    value: z.coerce.number().positive("Enter the discount"),
+    currency: z.enum(CURRENCIES).nullable().default(null),
+    productIds: z.array(z.uuid()).max(100).default([]),
+    maxRedemptions: z.preprocess((v) => (v === "" || v === null || v === undefined ? null : v), z.coerce.number().int().min(1).max(1_000_000).nullable()).optional(),
+    expiresAt: z.preprocess((v) => (v === "" || v === null || v === undefined ? null : v), z.coerce.date().nullable()).optional(),
+  })
+  .superRefine((d, ctx) => {
+    if (d.kind === "percent" && (d.value > 100 || !Number.isInteger(d.value))) ctx.addIssue({ code: "custom", path: ["value"], message: "A percentage from 1 to 100" });
+    if (d.kind === "fixed" && !d.currency) ctx.addIssue({ code: "custom", path: ["currency"], message: "Pick the currency" });
+    if (d.kind === "fixed" && d.value < 1) ctx.addIssue({ code: "custom", path: ["value"], message: "At least 1" });
+  });
+
+export async function listCoupons(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({
+      id: coupons.id,
+      code: coupons.code,
+      kind: coupons.kind,
+      value: coupons.value,
+      currency: coupons.currency,
+      productIds: coupons.productIds,
+      maxRedemptions: coupons.maxRedemptions,
+      expiresAt: coupons.expiresAt,
+      status: coupons.status,
+      redemptions: sql<number>`(select count(*)::int from ${orders} o where o.coupon_id = coupons.id and o.status = 'paid')`,
+      discounted: sql<number>`(select coalesce(sum(o.discount), 0)::int from ${orders} o where o.coupon_id = coupons.id and o.status = 'paid')`,
+    })
+    .from(coupons)
+    .where(eq(coupons.subAccountId, subAccountId))
+    .orderBy(desc(coupons.createdAt));
+}
+
+/** "20% off" / "₹500 off". */
+export function describeCoupon(c: { kind: string; value: number; currency: string | null }) {
+  return c.kind === "percent" ? `${c.value}% off` : `${formatMoney(c.value, c.currency ?? "INR")} off`;
+}
+
+export async function createCoupon(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: z.input<typeof couponInput>) {
+  const d = couponInput.parse(input);
+  try {
+    const [row] = await tx
+      .insert(coupons)
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        code: d.code.toUpperCase(),
+        kind: d.kind,
+        value: d.kind === "percent" ? d.value : Math.round(d.value * 100),
+        currency: d.kind === "fixed" ? d.currency : null,
+        productIds: d.productIds,
+        maxRedemptions: d.maxRedemptions ?? null,
+        expiresAt: d.expiresAt ?? null,
+        createdBy: scope.userId,
+      })
+      .returning({ id: coupons.id });
+    return row!.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only people who manage payments can add coupons.");
+    if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("You already have a coupon with that code.");
+    throw error;
+  }
+}
+
+export async function setCouponStatus(tx: UserTx, subAccountId: string, couponId: string, status: "active" | "archived") {
+  const rows = await tx
+    .update(coupons)
+    .set({ status: z.enum(["active", "archived"]).parse(status) })
+    .where(and(eq(coupons.subAccountId, subAccountId), eq(coupons.id, couponId)))
+    .returning({ id: coupons.id })
+    .catch((error) => {
+      if (isPermissionDenied(error)) throw new UserFacingError("Only people who manage payments can change coupons.");
+      throw error;
+    });
+  if (!rows.length) throw new UserFacingError("Coupon not found.");
+}
+
 export async function setProductStatus(tx: UserTx, subAccountId: string, productId: string, status: "active" | "archived") {
   await tx
     .update(products)
@@ -195,6 +310,10 @@ export type PublicProduct = {
   businessName: string;
   branding: { primaryColor?: string; logoUrl?: string };
   ready: boolean;
+  /** The order bump offered on this checkout, if any. */
+  bump: { productId: string; name: string; amount: number; headline: string | null; description: string | null } | null;
+  /** Show the coupon box (the account has an active coupon that can apply here). */
+  hasCoupons: boolean;
 };
 
 type CheckoutRow = {
@@ -224,7 +343,12 @@ async function checkoutRow(tx: UserTx, productId: string): Promise<CheckoutRow |
 export async function getPublicProduct(tx: UserTx, productId: string): Promise<PublicProduct | null> {
   const r = await checkoutRow(tx, productId);
   if (!r) return null;
+  const [x] = await tx.execute<{ bump_product_id: string | null; bump_name: string | null; bump_amount: number | null; bump_headline: string | null; bump_description: string | null; has_coupons: boolean }>(
+    sql`select * from app.get_checkout_extras(${productId})`,
+  );
   return {
+    bump: x?.bump_product_id ? { productId: x.bump_product_id, name: x.bump_name!, amount: x.bump_amount!, headline: x.bump_headline, description: x.bump_description } : null,
+    hasCoupons: !!x?.has_coupons,
     id: r.id,
     subAccountId: r.sub_account_id,
     name: r.name,
@@ -245,18 +369,64 @@ export const checkoutInput = z.object({
   phone: z.string().trim().max(40).refine((v) => v === "" || v.replace(/\D/g, "").length >= 7, "Enter a valid phone number"),
 });
 
+export const quoteInput = z.object({
+  bump: z.boolean().default(false),
+  coupon: z.string().trim().max(30).default(""),
+});
+
+export type CheckoutQuote = {
+  subtotal: number;
+  bumpAmount: number;
+  discount: number;
+  amount: number;
+  currency: string;
+  couponCode: string | null;
+  couponError: string | null;
+};
+
+type QuoteRow = { subtotal: number; bump_product_id: string | null; bump_amount: number; discount: number; amount: number; currency: string; coupon_id: string | null; coupon_code: string | null; coupon_error: string | null };
+
+/** The price with the order bump (if ticked) and coupon (if any), worked out by the database (withService). */
+export async function quoteCheckout(tx: UserTx, productId: string, input: z.input<typeof quoteInput>): Promise<CheckoutQuote | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(productId)) return null;
+  const d = quoteInput.parse(input);
+  // price_checkout raises for a product that isn't on sale, which would end the transaction.
+  const r = await checkoutRow(tx, productId);
+  if (!r || r.status !== "active") return null;
+  const [q] = await tx.execute<QuoteRow>(sql`select * from app.price_checkout(${productId}, ${d.bump}, ${d.coupon || null})`);
+  if (!q) return null;
+  return { subtotal: q.subtotal, bumpAmount: q.bump_amount, discount: q.discount, amount: q.amount, currency: q.currency, couponCode: q.coupon_code, couponError: q.coupon_error };
+}
+
 /** Creates the hosted checkout with the client's provider and records a pending order. */
-export async function startCheckout(tx: UserTx, productId: string, input: z.input<typeof checkoutInput>, origin: string, f: typeof fetch = fetch) {
+export async function startCheckout(
+  tx: UserTx,
+  productId: string,
+  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string },
+  origin: string,
+  f: typeof fetch = fetch,
+) {
   const customer = checkoutInput.parse(input);
+  const extras = quoteInput.parse({ bump: input.bump === true, coupon: input.coupon ?? "" });
   const r = await checkoutRow(tx, productId);
   if (!r || r.status !== "active" || !r.encrypted_secret) throw new UserFacingError("This product can't be bought right now.");
+  const quote = await quoteCheckout(tx, productId, extras);
+  if (!quote) throw new UserFacingError("This product can't be bought right now.");
+  if (quote.couponError) throw new UserFacingError(quote.couponError);
+  let bumpName: string | null = null;
+  if (quote.bumpAmount > 0) {
+    const [x] = await tx.execute<{ bump_name: string | null }>(sql`select bump_name from app.get_checkout_extras(${productId})`);
+    bumpName = x?.bump_name ?? null;
+  }
+  const productName = bumpName ? `${r.name} + ${bumpName}`.slice(0, 250) : r.name;
+  const description = [r.description, quote.couponCode ? `Coupon ${quote.couponCode}: ${formatMoney(quote.discount, quote.currency)} off` : null].filter(Boolean).join(" · ") || null;
   const orderId = randomUUID();
   const ret = `${origin}/pay/return?order=${orderId}`;
   let result;
   try {
     result = await createCheckout(
       { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret) },
-      { orderId, amount: r.amount, currency: r.currency, productName: r.name, description: r.description, customer, returnUrl: ret, cancelUrl: `${origin}/pay/${productId}` },
+      { orderId, amount: quote.amount, currency: r.currency, productName, description, customer, returnUrl: ret, cancelUrl: `${origin}/pay/${productId}` },
       f,
     );
   } catch (error) {
@@ -264,8 +434,23 @@ export async function startCheckout(tx: UserTx, productId: string, input: z.inpu
     console.error("payment provider unreachable", error);
     throw new UserFacingError("Payment couldn't start. Please try again in a minute.");
   }
-  await tx.execute(sql`select app.create_order(${orderId}, ${productId}, ${result.providerRef}, ${JSON.stringify(customer)}::jsonb)`);
+  await guardedOrder(() =>
+    tx.execute(
+      sql`select app.create_checkout_order(${orderId}, ${productId}, ${result.providerRef}, ${JSON.stringify(customer)}::jsonb, ${extras.bump}, ${extras.coupon || null}, ${quote.amount})`,
+    ),
+  );
   return { orderId, url: result.url };
+}
+
+/** The database re-prices the order; if something changed in between, say so plainly. */
+async function guardedOrder<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1));
+    throw error;
+  }
 }
 
 type OrderRow = {

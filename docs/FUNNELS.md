@@ -124,19 +124,20 @@ const template: FunnelTemplate = {
 - **Pipeline:** Registered, Attended, No-show, Offer clicked, Booked, Won, Lost.
 - **WhatsApp API templates:** `webinar_registered`, `webinar_reminder_24h`, `webinar_reminder_1h` (also used for the morning, 3 h and 15 min reminders with a "when" parameter), `webinar_live_now` and `webinar_replay`. Their texts appear on the funnel page.
 
-## Starter templates (scaffolds)
+## Starter templates
 
-These create their pages, forms, automations and pipeline like the free webinar. The parts that need
-features not built yet are "to do" items in their checklist. Copy is placeholder text, and nothing
+These create their pages, forms, automations and pipeline like the free webinar. Every part they
+need now exists, so none has "to do" items left; the checklist says what to set up by hand (for
+example the order bump on the paid webinar's ticket product). Copy is placeholder text, and nothing
 is faked.
 
-| Type | Pages | Automations | Defaults and to do |
+| Type | Pages | Automations | Defaults and notes |
 |---|---|---|---|
-| Paid webinar | Sales page (popup saves the lead **before** payment), checkout link, thank-you with the VIP one-time offer, room | W1 payment not finished (15 min, 2 h, 24 h, 3 d; stops on payment), W2 paid (confirmation, register, the free webinar's reminders), W3 attended, W4 missed (replay straight away) | Ticket ₹19, order bump ₹199, VIP ₹999 (all editable). To do: order bump and coupons (Payments) |
+| Paid webinar | Sales page (popup saves the lead **before** payment), checkout link, thank-you with the VIP one-time offer, room | W1 payment not finished (15 min, 2 h, 24 h, 3 d; stops on payment), W2 paid (confirmation, register, the free webinar's reminders), W3 attended, W4 missed (replay straight away) | Ticket ₹19, order bump ₹199, VIP ₹999 (all editable). The order bump and coupons are set on the ticket product in Payments |
 | Long-form call booking | Long sales page, application popup, booking page, not-a-fit page, confirmation | W0 started the application, didn't finish (step 1 saved; +20 min WhatsApp and email, 1 d, 3 d; stops when they submit or book), W1 applied, not booked (now, 15 min, 2 h, 1 d, 3 d, 7 d; notify team; stops on booking), W2 booked (prep at call -24 h; the calendar's own reminders do 2 h and 30 min), W3 no-show (+5 min, 1 d, 3 d, 7 d), W4 call done (+1 d, 3 d, 7 d), W5 paid (Won) | Qualifying questions and revenue ranges are placeholder form fields. **Disqualify rules are empty**: the user sets them, and nothing is hardcoded. W3 and W4 start when the call is marked No-show or Completed in Appointments (and tag the contact). The application has two steps: name, phone and email first (saved straight away, see docs/FORMS.md), then the questions |
 | VSL call booking | Short page with the VSL video (button after 120 s), application, booking, not-a-fit, confirmation with a second video | Same as long-form, with a shorter recovery (1 h, 1 d, 2 d) | As long-form |
 | CAM | Course sales page, opt-in popup, checkout link, welcome page, assessment form page, booking page, thank-you | W1 lead recovery (15 touches over 2 weeks), W2 buyer onboarding (20 emails over 3 weeks), W3 assessment unlock with 3 days to book (day 0, 1, 2, 3; stops on booking), W4 booked, W5 no-show, W6 call done | ₹699. W3 starts when the student completes module 3 (every lesson in it); W5 and W6 start when the call is marked No-show or Completed. The course and community access steps need the user's course |
-| Lead magnet | Opt-in page with popup, delivery page (resource and next step) | W1 delivery and 7-day nurture (WhatsApp on days 0, 2, 5; stops on booking or payment; tags nurture complete), W2 trigger link clicked (Engaged, notify team) | To do: tripwire offer (Payments) |
+| Lead magnet | Opt-in page with popup, delivery page (resource and next step) | W1 delivery and 7-day nurture (WhatsApp on days 0, 2, 5; stops on booking or payment; tags nurture complete), W2 trigger link clicked (Engaged, notify team) | Optional tripwire: a low-priced product's checkout link as the next step |
 
 Forms with `redirectSetting` (paid webinar and CAM: the checkout) follow that setting whenever the
 settings are saved. Until it's set, they go to the next page. Links to the funnel's own pages, such

@@ -1,17 +1,18 @@
-import { canManage, CURRENCIES, formatMoney, listClientPlans, listCommunities, listCourses, listOrders, listPaymentAccounts, listProducts, PAYMENT_PROVIDERS } from "@asr/core";
-import { CreditCard } from "lucide-react";
+import { canManage, CURRENCIES, describeCoupon, formatMoney, listClientPlans, listCoupons, listCommunities, listCourses, listOrders, listPaymentAccounts, listProducts, PAYMENT_PROVIDERS } from "@asr/core";
+import { CreditCard, TicketPercent } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, CardBody, CardHeader, EmptyState, Field, PageHeader, SelectField, table } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
-import { connectAccountAction, createProductAction, disconnectAccountAction, setProductStatusAction } from "./actions";
+import { connectAccountAction, createCouponAction, createProductAction, disconnectAccountAction, setCouponStatusAction, setOrderBumpAction, setProductStatusAction } from "./actions";
 
 export const metadata = { title: "Payments" };
 const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 const STATUS_TONE = { paid: "success", pending: "warning", failed: "danger", refunded: "neutral" } as const;
+const DAY = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
 
 export default async function PaymentsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
@@ -19,9 +20,10 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const manager = canManage(ctx.level);
   const origin = await requestOrigin();
   const sellsPlans = manager && ctx.subAccount.kind === "internal";
-  const { accounts, items, recent, courseList, communityList, clientPlans } = await asUser(async (tx) => ({
+  const { accounts, items, couponList, recent, courseList, communityList, clientPlans } = await asUser(async (tx) => ({
     accounts: manager ? await listPaymentAccounts(tx, subAccountId) : [],
     items: await listProducts(tx, subAccountId),
+    couponList: await listCoupons(tx, subAccountId),
     recent: await listOrders(tx, subAccountId, { limit: 50 }),
     courseList: manager ? await listCourses(tx, subAccountId).catch(() => []) : [],
     communityList: manager ? await listCommunities(tx, subAccountId).catch(() => []) : [],
@@ -29,6 +31,38 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   }));
   const connected = new Set(accounts.map((a) => a.provider));
   const paid = recent.filter((o) => o.status === "paid");
+  const productName = new Map(items.map((p) => [p.id, p.name]));
+  const now = Date.now();
+
+  const newCoupon = manager ? (
+    <FormDialog trigger="New coupon" triggerVariant="secondary" title="New coupon" description="Buyers type the code on the checkout page. You can also share a link that fills it in: add ?coupon=CODE to a checkout link." action={createCouponAction.bind(null, subAccountId)} submitLabel="Create coupon">
+      <Field label="Code" name="code" required placeholder="DIWALI20" pattern="[A-Za-z0-9_\-]{3,30}" hint="letters, numbers, - or _" autoComplete="off" />
+      <div className="grid grid-cols-3 gap-3">
+        <SelectField label="Discount" name="kind" defaultValue="percent">
+          <option value="percent">% off</option>
+          <option value="fixed">Amount off</option>
+        </SelectField>
+        <Field label="Value" name="value" type="number" min={1} step="0.01" required placeholder="20" />
+        <SelectField label="Currency" name="currency" defaultValue="INR">
+          {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
+        </SelectField>
+      </div>
+      <p className="-mt-2 text-xs text-muted">The currency is only used for an amount off, and the coupon then works only on products in that currency.</p>
+      {items.length ? (
+        <div>
+          <Label hint="none ticked = every product">Works on</Label>
+          <div className="grid max-h-40 gap-1.5 overflow-y-auto rounded-lg border border-line p-2.5">
+            {items.filter((p) => p.status === "active").map((p) => <Checkbox key={p.id} name="productIds" value={p.id} label={`${p.name} (${formatMoney(p.amount, p.currency)})`} />)}
+          </div>
+        </div>
+      ) : null}
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Max uses" name="maxRedemptions" type="number" min={1} step={1} hint="optional" placeholder="Unlimited" />
+        <Field label="Valid until" name="expiresOn" type="date" hint="optional" />
+      </div>
+      <p className="text-xs text-muted">A coupon can&apos;t bring a price below the provider&apos;s minimum (₹1 / $1), so 100%-off codes are refused at checkout.</p>
+    </FormDialog>
+  ) : null;
 
   const newProduct = manager ? (
     <FormDialog trigger="New product" title="New product" description="A one-time payment. Share its checkout link or use it as a button link on your pages." action={createProductAction.bind(null, subAccountId)} submitLabel="Create product">
@@ -135,6 +169,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                 <tr key={p.id} className={table.row}>
                   <td className={table.td}>
                     <span className="font-medium text-ink">{p.name}</span>
+                    {p.bumpProductId ? <span className="block text-xs text-muted">Order bump: {productName.get(p.bumpProductId) ?? "another product"}</span> : null}
                     {p.status === "archived" ? <Badge className="ml-2">Archived</Badge> : null}
                     {!connected.has(p.provider as "razorpay") && manager ? <Badge tone="warning" className="ml-2">Connect {PAYMENT_PROVIDERS[p.provider as "razorpay"]}</Badge> : null}
                   </td>
@@ -143,13 +178,85 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                   <td className={table.td}><CopyLink url={`${origin}/pay/${p.id}`} /></td>
                   <td className={`${table.td} text-right`}>
                     {manager ? (
-                      <ActionForm action={setProductStatusAction.bind(null, subAccountId, p.id, p.status === "active" ? "archived" : "active")}>
-                        <SubmitButton variant="ghost" size="sm">{p.status === "active" ? "Archive" : "Restore"}</SubmitButton>
-                      </ActionForm>
+                      <div className="flex items-center justify-end gap-1">
+                        <FormDialog
+                          trigger="Order bump"
+                          triggerVariant="ghost"
+                          title={`Order bump for ${p.name}`}
+                          description="A tick-box on the checkout page that adds a second product to the same payment. It must use the same currency and payment provider."
+                          action={setOrderBumpAction.bind(null, subAccountId, p.id)}
+                          submitLabel="Save"
+                        >
+                          <SelectField label="Offer" name="bumpProductId" defaultValue={p.bumpProductId ?? ""}>
+                            <option value="">No order bump</option>
+                            {items
+                              .filter((b) => b.id !== p.id && b.currency === p.currency && b.provider === p.provider && (b.status === "active" || b.id === p.bumpProductId))
+                              .map((b) => <option key={b.id} value={b.id}>{b.name} (+{formatMoney(b.amount, b.currency)})</option>)}
+                          </SelectField>
+                          <Field label="Headline" name="headline" defaultValue={p.bumpHeadline ?? ""} maxLength={200} hint="optional" placeholder="Yes! Add the workbook for just ₹199" />
+                          <div>
+                            <Label htmlFor={`bd-${p.id}`} hint="optional">Why they want it</Label>
+                            <Textarea id={`bd-${p.id}`} name="description" defaultValue={p.bumpDescription ?? ""} maxLength={1000} rows={3} placeholder="One or two lines on what it adds." />
+                          </div>
+                        </FormDialog>
+                        <ActionForm action={setProductStatusAction.bind(null, subAccountId, p.id, p.status === "active" ? "archived" : "active")}>
+                          <SubmitButton variant="ghost" size="sm">{p.status === "active" ? "Archive" : "Restore"}</SubmitButton>
+                        </ActionForm>
+                      </div>
                     ) : null}
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table></div>
+        )}
+      </Card>
+
+      <Card className="mb-6">
+        <CardHeader title="Coupons" description="Discount codes buyers enter at checkout." actions={newCoupon} />
+        {couponList.length === 0 ? (
+          <CardBody>
+            <EmptyState icon={TicketPercent} title="No coupons yet">Make a code like LAUNCH20 for a launch, a webinar or your email list.</EmptyState>
+          </CardBody>
+        ) : (
+          <div className="overflow-x-auto"><table className={table.table}>
+            <thead className={table.head}>
+              <tr>
+                <th className={table.th}>Code</th>
+                <th className={table.th}>Discount</th>
+                <th className={table.th}>Works on</th>
+                <th className={table.th}>Used</th>
+                <th className={table.th}>Valid until</th>
+                <th className={table.th}><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {couponList.map((c) => {
+                const expired = c.expiresAt ? c.expiresAt.getTime() < now : false;
+                const usedUp = c.maxRedemptions !== null && c.redemptions >= c.maxRedemptions;
+                return (
+                  <tr key={c.id} className={table.row}>
+                    <td className={table.td}>
+                      <span className="font-mono font-medium text-ink">{c.code}</span>
+                      {c.status === "archived" ? <Badge className="ml-2">Archived</Badge> : expired ? <Badge tone="warning" className="ml-2">Expired</Badge> : usedUp ? <Badge tone="warning" className="ml-2">Used up</Badge> : null}
+                    </td>
+                    <td className={table.td}>{describeCoupon(c)}</td>
+                    <td className={`${table.td} max-w-64 truncate`}>{c.productIds.length ? c.productIds.map((id) => productName.get(id) ?? "a removed product").join(", ") : "Every product"}</td>
+                    <td className={table.td}>
+                      {c.redemptions}{c.maxRedemptions !== null ? ` / ${c.maxRedemptions}` : ""}
+                      {c.discounted ? <span className="text-muted"> · {formatMoney(c.discounted, c.currency ?? paid[0]?.currency ?? "INR")} off</span> : null}
+                    </td>
+                    <td className={`${table.td} whitespace-nowrap`}>{c.expiresAt ? DAY.format(c.expiresAt) : "No end date"}</td>
+                    <td className={`${table.td} text-right`}>
+                      {manager ? (
+                        <ActionForm action={setCouponStatusAction.bind(null, subAccountId, c.id, c.status === "active" ? "archived" : "active")}>
+                          <SubmitButton variant="ghost" size="sm">{c.status === "active" ? "Archive" : "Restore"}</SubmitButton>
+                        </ActionForm>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table></div>
         )}
@@ -181,7 +288,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       <span>{o.customer.name || o.customer.email}</span>
                     )}
                   </td>
-                  <td className={table.td}>{o.productName}</td>
+                  <td className={table.td}>
+                    {o.productName}
+                    {o.bumpProductId ? <span className="block text-xs text-muted">+ {productName.get(o.bumpProductId) ?? "order bump"} ({formatMoney(o.bumpAmount, o.currency)})</span> : null}
+                    {o.couponCode ? <span className="block text-xs text-muted">Coupon {o.couponCode}: −{formatMoney(o.discount, o.currency)}</span> : null}
+                  </td>
                   <td className={table.td}>{formatMoney(o.amount, o.currency)}</td>
                   <td className={table.td}><Badge tone={STATUS_TONE[o.status as "paid"] ?? "neutral"}>{o.status[0]!.toUpperCase() + o.status.slice(1)}</Badge></td>
                 </tr>

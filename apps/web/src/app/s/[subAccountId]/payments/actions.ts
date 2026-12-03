@@ -1,6 +1,6 @@
 "use server";
 
-import { connectPaymentAccount, createProduct, disconnectPaymentAccount, setProductStatus, type ProviderKey } from "@asr/core";
+import { connectPaymentAccount, createCoupon, createProduct, disconnectPaymentAccount, setCouponStatus, setOrderBump, setProductStatus, zonedTimeToUtc, type ProviderKey } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
@@ -54,6 +54,46 @@ export async function setProductStatusAction(subAccountId: string, productId: st
   return runAction(async () => {
     await requireModule(subAccountId, "payments");
     await asUser((tx) => setProductStatus(tx, subAccountId, productId, status));
+    revalidatePath(path(subAccountId));
+  });
+}
+
+export async function setOrderBumpAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    const bumpProductId = formText(form, "bumpProductId") || null;
+    await asUser((tx) => setOrderBump(tx, subAccountId, productId, { bumpProductId, headline: formText(form, "headline") || null, description: formText(form, "description") || null }));
+    revalidatePath(path(subAccountId));
+    return { message: bumpProductId ? "Order bump saved." : "Order bump removed." };
+  });
+}
+
+export async function createCouponAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "payments");
+    const kind = formText(form, "kind") === "fixed" ? "fixed" : "percent";
+    const until = formText(form, "expiresOn");
+    await asUser((tx) =>
+      createCoupon(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, {
+        code: formText(form, "code"),
+        kind,
+        value: Number(formText(form, "value")),
+        currency: kind === "fixed" ? (formText(form, "currency") as "INR") : null,
+        productIds: form.getAll("productIds").map(String).filter(Boolean),
+        maxRedemptions: formText(form, "maxRedemptions") || null,
+        // Valid through the end of that day in the account's time zone.
+        expiresAt: /^\d{4}-\d{2}-\d{2}$/.test(until) ? new Date(zonedTimeToUtc(until, "23:59", ctx.subAccount.timezone).getTime() + 59_999) : null,
+      }),
+    );
+    revalidatePath(path(subAccountId));
+    return { message: "Coupon created." };
+  });
+}
+
+export async function setCouponStatusAction(subAccountId: string, couponId: string, status: "active" | "archived", _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => setCouponStatus(tx, subAccountId, couponId, status));
     revalidatePath(path(subAccountId));
   });
 }

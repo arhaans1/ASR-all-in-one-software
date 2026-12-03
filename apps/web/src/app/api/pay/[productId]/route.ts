@@ -31,7 +31,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
   try {
     const origin = await requestOrigin();
     const result = await withService(getDatabase(), (tx) =>
-      startCheckout(tx, productId, { name: String(body.name ?? ""), email: String(body.email ?? ""), phone: String(body.phone ?? "") }, origin),
+      startCheckout(
+        tx,
+        productId,
+        {
+          name: String(body.name ?? ""),
+          email: String(body.email ?? ""),
+          phone: String(body.phone ?? ""),
+          bump: body.bump === true,
+          coupon: typeof body.coupon === "string" ? body.coupon.slice(0, 30) : "",
+        },
+        origin,
+      ),
     );
     return Response.json({ url: result.url });
   } catch (error) {
