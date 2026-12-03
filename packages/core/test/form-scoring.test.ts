@@ -71,7 +71,7 @@ beforeAll(async () => {
   owner = await t.createUser("owner@example.com");
   const agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
   subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Coach Co" }));
-  await as(owner, (tx) => createCustomField(tx, { agencyId, subAccountId }, { label: "Quiz score", key: "quiz_score", type: "number" }));
+  await as(owner, (tx) => createCustomField(tx, { agencyId, subAccountId }, { label: "Quiz score", type: "number" }));
   formId = await as(owner, (tx) => createForm(tx, { agencyId, subAccountId, userId: owner }, "Business assessment"));
   await leadChecksOff(t.admin);
 });
