@@ -791,6 +791,50 @@ describe("payments", () => {
     const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'subscriptions' and entity_id = ${subId}`);
     expect(audited[0]!.n).toBeGreaterThan(0);
   });
+
+  it("GST: settings.edit writes the business profile; invoices are issued by the database and only read by payments users", async () => {
+    const { taxProfiles, invoices, products, orders } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const profile = { agencyId: ids.agencyA, subAccountId: ids.subA1, gstin: "27AAPFU0939F1ZV", legalName: "Smile Dental LLP", address: "1 MG Road, Pune", invoicePrefix: "SMI" };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(taxProfiles).values(profile)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(taxProfiles).values(profile)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.insert(taxProfiles).values(profile)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(taxProfiles).values({ ...profile, invoicePrefix: "TOOLONG" })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(taxProfiles).values({ ...profile, gstin: "NOT-A-GSTIN" })))).toBe("23514");
+    await as(ids.clientAdmin, (tx) => tx.insert(taxProfiles).values(profile));
+    expect(await as(ids.ownerB, (tx) => tx.select().from(taxProfiles))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(taxProfiles)))).toBe("42501");
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ g: taxProfiles.gstin }).from(taxProfiles))).toEqual([{ g: "27AAPFU0939F1ZV" }]);
+
+    // A GST product (price includes GST) sold and paid: the database issues SMI/<fy>/0001.
+    const [p] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(products).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Aligners", amount: 118000, gstApplicable: true }).returning(),
+    );
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(products).set({ currency: "USD" }).where(eq(products.id, p!.id))))).toBe("23514"); // GST is INR only
+    const orderId = crypto.randomUUID();
+    await service((tx) => tx.execute(sql`select app.create_checkout_order(${orderId}, ${p!.id}, 'plink_gst1', '{"name":"Asha","email":"asha@example.com"}'::jsonb, false, null, 118000)`));
+    for (const q of [sql`select app.issue_invoice(${orderId})`, sql`select * from app.product_gst(${p!.id})`, sql`select * from app.get_invoice(gen_random_uuid())`, sql`select app.order_invoice_id(${orderId})`]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    await service((tx) => tx.execute(sql`select app.mark_order_paid(${ids.subA1}, 'razorpay', 'plink_gst1', 'pay_gst1')`));
+    const [inv] = await as(ids.clientAdmin, (tx) => tx.select().from(invoices).where(eq(invoices.orderId, orderId)));
+    expect(inv).toMatchObject({ seq: 1, total: 118000, taxable: 100000, cgst: 9000, sgst: 9000, igst: 0, placeOfSupply: "27" });
+    expect(inv!.number).toMatch(/^SMI\/20\d\d-\d\d\/0001$/);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(invoices))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(invoices))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(invoices)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(invoices).set({ total: 1 })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(invoices).values({ ...inv!, id: crypto.randomUUID(), seq: 2 })))).toBe("42501");
+    // Asking again returns the same invoice; people without payments.manage can't ask.
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.request_invoice(${orderId})`)))).toBe("42501");
+    const [again] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(sql`select app.request_invoice(${orderId}) as id`));
+    expect(again!.id).toBe(inv!.id);
+    expect((await t.admin.select().from(orders).where(eq(orders.id, orderId)))[0]).toMatchObject({ taxAmount: 0, taxLines: [{ rate: 18, gross: 118000 }] });
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type in ('invoices', 'tax_profiles')`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(2);
+  });
 });
 
 describe("agency billing", () => {

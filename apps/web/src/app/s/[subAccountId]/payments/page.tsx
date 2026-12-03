@@ -3,10 +3,12 @@ import {
   CURRENCIES,
   describeCoupon,
   formatMoney,
+  getTaxProfile,
   listClientPlans,
   listCoupons,
   listCommunities,
   listCourses,
+  listInvoices,
   listOrders,
   listPaymentAccounts,
   listProducts,
@@ -31,12 +33,15 @@ import {
   createCouponAction,
   createProductAction,
   disconnectAccountAction,
+  issueInvoiceAction,
   refundOrderAction,
   setCouponStatusAction,
   setOrderBumpAction,
+  setProductGstAction,
   setProductStatusAction,
 } from "./actions";
 import { BillingFields } from "./billing-fields";
+import { GstFields } from "./gst-fields";
 
 export const metadata = { title: "Payments" };
 const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
@@ -50,7 +55,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const manager = canManage(ctx.level);
   const origin = await requestOrigin();
   const sellsPlans = manager && ctx.subAccount.kind === "internal";
-  const { accounts, items, couponList, recent, refundList, subs, perms, courseList, communityList, clientPlans } = await asUser(async (tx) => ({
+  const { accounts, items, couponList, recent, refundList, subs, perms, courseList, communityList, clientPlans, tax, invoiceList } = await asUser(async (tx) => ({
     accounts: manager ? await listPaymentAccounts(tx, subAccountId) : [],
     items: await listProducts(tx, subAccountId),
     couponList: await listCoupons(tx, subAccountId),
@@ -61,7 +66,12 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
     courseList: manager ? await listCourses(tx, subAccountId).catch(() => []) : [],
     communityList: manager ? await listCommunities(tx, subAccountId).catch(() => []) : [],
     clientPlans: sellsPlans ? await listClientPlans(tx, ctx.agency.id) : [],
+    tax: await getTaxProfile(tx, subAccountId),
+    invoiceList: await listInvoices(tx, subAccountId, 500),
   }));
+  const invoiceOf = new Map(invoiceList.map((i) => [i.orderId, i]));
+  const profileHref = `/s/${subAccountId}/profile`;
+  const gstNeedsProfile = items.some((p) => p.gstApplicable && p.status === "active") && !tax.complete;
   const canRefund = perms.includes("payments.refund");
   const canCancel = perms.includes("payments.manage");
   const connected = new Set(accounts.map((a) => a.provider));
@@ -119,6 +129,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         <option value="stripe">Stripe{connected.has("stripe") ? "" : " (not connected yet)"}</option>
       </SelectField>
       <BillingFields webhookMissing={accounts.length === 0 || accounts.some((a) => !a.hasWebhookSecret)} />
+      <GstFields profileHref={profileHref} registered={tax.complete} rate={tax.gstRate} />
       <Field label="Tag buyers" name="tags" hint="comma-separated" placeholder="whitening-customer" />
       {courseList.length ? (
         <SelectField label="Gives access to course" name="courseId" defaultValue="">
@@ -146,6 +157,12 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   return (
     <>
       <PageHeader title="Payments" description="Take payments into your own Razorpay or Stripe account. Every sale creates or updates the contact." actions={newProduct} />
+      {gstNeedsProfile ? (
+        <div role="status" className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-ink">
+          Some products have GST turned on, but the business profile isn&apos;t complete, so no GST is added and no invoices are issued.{" "}
+          <Link href={profileHref} className="font-medium underline">Add GSTIN, legal name and address</Link>
+        </div>
+      ) : null}
 
       {manager ? (
         <div className="mb-6 grid gap-4 md:grid-cols-2">
@@ -227,6 +244,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                   </td>
                   <td className={table.td}>
                     {priceLabel(p.amount, p.currency, { billing: p.billing, interval: p.billingInterval, intervalCount: p.billingIntervalCount, instalmentCount: p.instalmentCount })}
+                    {p.gstApplicable ? <span className="block text-xs text-muted">{p.gstInclusive ? "incl." : `+ ${tax.gstRate}%`} GST</span> : null}
                   </td>
                   <td className={table.td}>{p.sales} · {formatMoney(p.revenue, p.currency)}</td>
                   <td className={table.td}><CopyLink url={`${origin}/pay/${p.id}`} /></td>
@@ -255,6 +273,17 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                           </div>
                         </FormDialog>
                         ) : null}
+                        <FormDialog
+                          trigger="GST"
+                          triggerVariant="ghost"
+                          title={`GST for ${p.name}`}
+                          description="Invoices are issued automatically when a GST product is paid, using the details in Business profile."
+                          action={setProductGstAction.bind(null, subAccountId, p.id)}
+                          submitLabel="Save"
+                        >
+                          <GstFields profileHref={profileHref} registered={tax.complete} rate={tax.gstRate} defaults={{ gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac }} />
+                          {p.billing !== "one_time" ? <p className="text-xs text-muted">Changing GST on a subscription applies to new buyers. Existing subscriptions keep charging what they started with.</p> : null}
+                        </FormDialog>
                         <ActionForm action={setProductStatusAction.bind(null, subAccountId, p.id, p.status === "active" ? "archived" : "active")}>
                           <SubmitButton variant="ghost" size="sm">{p.status === "active" ? "Archive" : "Restore"}</SubmitButton>
                         </ActionForm>
@@ -440,7 +469,16 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       return null;
                     })()}
                   </td>
-                  <td className={`${table.td} text-right`}>
+                  <td className={`${table.td} whitespace-nowrap text-right`}>
+                    {invoiceOf.get(o.id) ? (
+                      <Link href={`/s/${subAccountId}/payments/invoices/${invoiceOf.get(o.id)!.id}`} className="mr-2 text-sm text-brand hover:underline">
+                        {invoiceOf.get(o.id)!.number}
+                      </Link>
+                    ) : canCancel && tax.complete && o.status === "paid" && o.currency === "INR" && items.some((p) => p.id === o.productId && p.gstApplicable) ? (
+                      <ActionForm action={issueInvoiceAction.bind(null, subAccountId, o.id)} className="mr-1 inline-block">
+                        <SubmitButton variant="ghost" size="sm">Issue invoice</SubmitButton>
+                      </ActionForm>
+                    ) : null}
                     {canRefund && o.status === "paid" && o.refundedAmount < o.amount ? (
                       <FormDialog
                         trigger="Refund"

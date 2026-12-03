@@ -7,10 +7,12 @@ import {
   disconnectPaymentAccount,
   processRefund,
   processSubscriptionCancel,
+  requestInvoice,
   requestRefund,
   requestSubscriptionCancel,
   setCouponStatus,
   setOrderBump,
+  setProductGst,
   setProductStatus,
   UserFacingError,
   zonedTimeToUtc,
@@ -63,6 +65,7 @@ export async function createProductAction(subAccountId: string, _: ActionState, 
         communityId: formText(form, "communityId") || null,
         ...(form.has("saasPlanId") ? { saasPlanId: formText(form, "saasPlanId") || null } : {}),
         billing,
+        ...gstFromForm(form),
         ...(recurring
           ? {
               billingInterval: formText(form, "billingInterval") as "month",
@@ -158,4 +161,27 @@ export async function cancelSubscriptionAction(subAccountId: string, subscriptio
     revalidatePath(path(subAccountId));
     return { message: "Subscription cancelled." };
   }, "cancelSubscription");
+}
+
+function gstFromForm(form: FormData) {
+  const on = form.get("gstApplicable") === "on";
+  return { gstApplicable: on, gstInclusive: !on || formText(form, "gstInclusive") !== "exclusive", hsnSac: on ? formText(form, "hsnSac") || null : null };
+}
+
+export async function setProductGstAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => setProductGst(tx, subAccountId, productId, gstFromForm(form)));
+    revalidatePath(path(subAccountId));
+    return { message: "GST settings saved." };
+  });
+}
+
+export async function issueInvoiceAction(subAccountId: string, orderId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => requestInvoice(tx, orderId));
+    revalidatePath(path(subAccountId));
+    return { message: "Invoice issued." };
+  });
 }

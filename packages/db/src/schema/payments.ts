@@ -7,6 +7,9 @@ const tenantColumns = {
   subAccountId: uuid("sub_account_id").notNull(),
 };
 
+/** One product in a payment: what was charged for it (GST included) and its GST rate (0: no GST). */
+export type TaxLine = { productId: string | null; name: string; hsnSac: string | null; rate: number; gross: number };
+
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -79,6 +82,11 @@ export const products = pgTable(
     /** Razorpay needs a plan per price; made on the first checkout and remade when the price changes. */
     razorpayPlanId: text("razorpay_plan_id"),
     razorpayPlanKey: text("razorpay_plan_key"),
+    /** GST (INR only, needs the account's GSTIN in Business profile): whether it applies and whether `amount` includes it. */
+    gstApplicable: boolean("gst_applicable").notNull().default(false),
+    gstInclusive: boolean("gst_inclusive").notNull().default(true),
+    /** Overrides the account's HSN/SAC code on invoices. */
+    hsnSac: text("hsn_sac"),
     status: text("status").notNull().default("active"),
     ...timestamps,
   },
@@ -92,6 +100,7 @@ export const products = pgTable(
     check("products_currency_check", sql`${t.currency} in ('INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD')`),
     check("products_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
     check("products_status_check", sql`${t.status} in ('active', 'archived')`),
+    check("products_gst_check", sql`(not ${t.gstApplicable} or ${t.currency} = 'INR') and (${t.hsnSac} is null or ${t.hsnSac} ~ '^[0-9]{4,8}$')`),
     check(
       "products_billing_check",
       sql`(${t.billing} = 'one_time' and ${t.billingInterval} is null and ${t.billingIntervalCount} is null and ${t.instalmentCount} is null)
@@ -191,6 +200,10 @@ export const orders = pgTable(
     /** A charge of a subscription or instalment plan: which one, and its number (1 = the first payment). */
     subscriptionId: uuid("subscription_id"),
     subscriptionSeq: integer("subscription_seq"),
+    /** GST added on top of GST-exclusive prices (already inside `amount`). */
+    taxAmount: integer("tax_amount").notNull().default(0),
+    /** What the payment covers, per product, for the GST invoice (checkout orders; null on subscription charges). */
+    taxLines: jsonb("tax_lines").$type<TaxLine[]>(),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     ...timestamps,
   },
@@ -272,5 +285,74 @@ export const refunds = pgTable(
     check("refunds_amount_check", sql`${t.amount} > 0`),
     check("refunds_source_check", sql`${t.source} in ('app', 'provider')`),
     check("refunds_status_check", sql`${t.status} in ('pending', 'processing', 'succeeded', 'failed')`),
+  ],
+);
+
+/**
+ * A client account's GST details (Business profile). Invoices are issued only when GSTIN, legal name
+ * and address are filled in. One row per account, created on first save.
+ */
+export const taxProfiles = pgTable(
+  "tax_profiles",
+  {
+    subAccountId: uuid("sub_account_id").primaryKey(),
+    agencyId: uuid("agency_id").notNull(),
+    gstin: text("gstin"),
+    legalName: text("legal_name"),
+    address: text("address"),
+    /** Default HSN/SAC on invoices (products can override it). */
+    hsnSac: text("hsn_sac"),
+    /** Percent, for every GST product of the account. */
+    gstRate: integer("gst_rate").notNull().default(18),
+    /** Invoice numbers: PREFIX/2026-27/0001. Up to 3 characters so numbers stay within GST's 16. */
+    invoicePrefix: text("invoice_prefix").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "tax_profiles_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("tax_profiles_gstin_check", sql`${t.gstin} is null or ${t.gstin} ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'`),
+    check("tax_profiles_hsn_check", sql`${t.hsnSac} is null or ${t.hsnSac} ~ '^[0-9]{4,8}$'`),
+    check("tax_profiles_rate_check", sql`${t.gstRate} between 1 and 40`),
+    check("tax_profiles_prefix_check", sql`${t.invoicePrefix} ~ '^[A-Z0-9]{1,3}$'`),
+    check("tax_profiles_lengths_check", sql`length(${t.legalName}) <= 200 and length(${t.address}) <= 500`),
+  ],
+);
+
+/**
+ * A GST tax invoice for a paid order, issued by the database when the order turns paid (numbers
+ * are per account and financial year, never reused). Seller details are copied at issue time.
+ */
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    orderId: uuid("order_id").notNull(),
+    number: text("number").notNull(),
+    /** Financial year, e.g. "2026-27". */
+    fy: text("fy").notNull(),
+    seq: integer("seq").notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+    seller: jsonb("seller").$type<{ legalName: string; gstin: string; address: string; stateCode: string; businessName: string }>().notNull(),
+    buyer: jsonb("buyer").$type<{ name?: string; email?: string; phone?: string }>().notNull(),
+    /** Two-digit state code: the seller's own state for these B2C sales (no buyer address is asked). */
+    placeOfSupply: text("place_of_supply").notNull(),
+    lines: jsonb("lines")
+      .$type<{ name: string; hsnSac: string | null; rate: number; taxable: number; cgst: number; sgst: number; igst: number; total: number }[]>()
+      .notNull(),
+    currency: text("currency").notNull(),
+    taxable: integer("taxable").notNull(),
+    cgst: integer("cgst").notNull(),
+    sgst: integer("sgst").notNull(),
+    igst: integer("igst").notNull(),
+    total: integer("total").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "invoices_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "invoices_order_fk", columns: [t.orderId, t.subAccountId], foreignColumns: [orders.id, orders.subAccountId] }).onDelete("cascade"),
+    unique("invoices_order_key").on(t.orderId),
+    unique("invoices_number_key").on(t.subAccountId, t.fy, t.seq),
+    index("invoices_sub_account_idx").on(t.subAccountId, t.issuedAt.desc()),
   ],
 );

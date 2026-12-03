@@ -193,6 +193,49 @@ with `PLATFORM_RAZORPAY_KEY_SECRET`) and that the payment was captured, switches
 (`app.apply_billing_event`, `withService`) and sends the owner to the usage page with a "Payment
 received" note. Renewals, failed payments and cancellations still come by signed webhook.
 
+## GST invoices
+
+For client accounts registered for GST. Decisions from Arhaan: details live on the account's
+Business profile, products opt in, invoices are numbered per account and financial year, and
+buyers are never asked for their state or GSTIN (these are B2C digital sales).
+
+**Business profile** (`/s/<id>/profile`, Manage → Business profile; `tax_profiles`, people with
+`settings.edit` change it, settings or payments users read it):
+
+| Field | Notes |
+|---|---|
+| GSTIN | Format, state code and check digit are checked. Its first two digits are the seller's state |
+| Legal name, registered address | As on the GST registration. Needed, with the GSTIN, before anything is issued |
+| HSN/SAC | Default code on invoices (products can override it) |
+| GST rate | One rate for the account's GST products, default 18% |
+| Invoice prefix | Defaults to the first three letters of the account name ("Fit Life" → FIT). Up to 3 characters: GST invoice numbers can be at most 16 (`FIT/2026-27/0001`) |
+
+**Products** (New product, or GST on a product's row): "GST applicable" (INR prices only), then
+whether the price **includes** GST (the buyer pays the price; GST is carved out on the invoice) or
+**excludes** it (the rate is added at checkout: ₹1,000 + 18% = ₹1,180), and an optional HSN/SAC.
+Until the profile has a GSTIN, no GST is added and nothing is issued (the Payments page says so).
+
+**Pricing** happens in the database: `app.checkout_tax_lines` splits the coupon across the product
+and the bump in proportion to their prices and adds GST to exclusive lines; `app.price_checkout`
+returns the total with GST, and `create_checkout_order` stores `tax_amount` and the per-product
+`tax_lines` on the order. Subscriptions and instalments charge the price with GST every time
+(`app.product_gst`; the Razorpay plan is made for that amount).
+
+**Issuing.** When an order turns paid, the `issue_invoice` trigger runs `app.issue_invoice`:
+- INR orders with at least one GST product, from an account with a complete profile;
+- one invoice per order (each subscription charge is an order, so each gets one);
+- numbers: `PREFIX/<financial year>/<running number>`, per account, April to March in India, never
+  reused (the profile row is locked while numbering);
+- B2C with no buyer address: place of supply is the seller's state, so CGST + SGST (half each);
+- seller details are copied onto the invoice; a later profile change doesn't alter old invoices;
+- a problem with the invoice never undoes the payment (it's logged and skipped).
+
+**Seeing them:** Payments → Recent orders shows the invoice number (opens a printable page; "Print
+or save as PDF"). Orders paid before the profile was complete have **Issue invoice**
+(`app.request_invoice`, needs `payments.manage`), which taxes them at today's rate inside what was
+paid. Buyers get "View your GST invoice" on the thank-you page: `/invoice/<id>.<signature>`
+(signed with APP_ENCRYPTION_KEY, read through `app.get_invoice` with `withService`).
+
 ## Data and access
 
 - `coupons` is a tenant table (agency_id, sub_account_id, composite foreign key, RLS, audit and
@@ -206,15 +249,15 @@ received" note. Renewals, failed payments and cancellations still come by signed
   (`create_subscription_checkout`, `subscription_charged`, `subscription_status`, the cancel claim and
   result) change it after a signed webhook or a check with the provider. Admins can see whether a
   provider's webhook secret is saved (`payment_accounts.has_webhook_secret`), never the secret.
+- `tax_profiles` and `invoices` are tenant tables (composite foreign key, RLS, audit and updated_at
+  triggers). Nobody writes `invoices` directly; the database issues them.
 - `refunds` is a tenant table too. Payments users read it; people with `payments.refund` can only
   insert a `pending` request in their own name. Status, results and source are set by the server's
   `app_service` functions (`refund_claim`, `refund_finish`, `record_provider_refund`).
 
 ## Not built yet
 
-- GST invoices (needs decisions: tax-inclusive or exclusive prices, where the client's GSTIN, legal
-  name and address come from, invoice numbering, HSN/SAC per product, and asking the buyer's state
-  and GSTIN at checkout for CGST+SGST vs IGST)
+- Credit notes for refunds of invoiced orders, invoice emails, and GST on agency billing (next PR)
 - Trials, plan changes, and buyers cancelling their own subscription from the site (they can cancel
   with Razorpay or their bank today; Stripe has no customer portal link yet)
 - 100%-off coupons (would need an order that's paid without a provider)

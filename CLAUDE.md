@@ -36,6 +36,7 @@ designs where usage (AI, sending) is billed to the client.
   payment/billing events after a verified webhook or provider check) use `withService` (role
   `app_service`, which only the app's own database login can assume): `get_checkout`,
   `create_order`, `get_checkout_extras`, `price_checkout`, `create_checkout_order` (order bumps and coupons), `refund_claim`, `refund_finish`, `record_provider_refund` (refunds),
+  GST invoices (`product_gst`, `get_invoice` after checking the signed invoice link, `order_invoice_id`, `subscription_invoice_id`; invoices themselves are issued by the `issue_invoice` trigger),
   subscriptions and instalments (`get_billing`, `save_razorpay_plan`, `create_subscription_checkout`, `get_subscription_checkout`, `subscription_charged`,
   `subscription_status`, `subscription_cancel_claim`, `subscription_cancel_result`), `get_order`, `get_webhook_secret`, `mark_order_paid`, `apply_billing_event`,
   `get_calendar_connection`, `save_calendar_tokens`, `get_appointment_for_sync`, `set_appointment_external_event`, `set_appointment_sync`, two-way moves (`appointments_external_due`, `apply_external_move`), form team notifications (`form_notifications_due`), the agency's paid mailbox checker for form submissions (`form_mailbox_checker`),
