@@ -37,6 +37,11 @@ export const calendars = pgTable(
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     /** Contacts with any of these tags (e.g. "disqualified") can't book online. */
     blockedTags: text("blocked_tags").array().notNull().default(sql`'{}'::text[]`),
+    /**
+     * Paid bookings: a one-time product the visitor pays before the booking is confirmed (the slot is held
+     * for 30 minutes). Foreign key in SQL (0201), cleared when the product is deleted.
+     */
+    productId: uuid("product_id"),
     status: text("status").notNull().default("active"),
     /** Confirmation and reminder messages, and the visitor's cancel / reschedule link (parsed by @asr/core calendar-notifications). */
     notifications: jsonb("notifications").$type<Record<string, unknown>>().notNull().default({}),
@@ -103,6 +108,8 @@ export const appointments = pgTable(
     /** The site the visitor booked on, for their manage link. */
     origin: text("origin"),
     rescheduledAt: timestamp("rescheduled_at", { withTimezone: true }),
+    /** Paid bookings: the checkout order; the booking is "pending_payment" until it's paid. Foreign key in SQL (0201). */
+    orderId: uuid("order_id"),
     /** The visitor's tracking when this was made (native tracker, T5): the same keys as the contact's Tracking details. */
     tracking: jsonb("tracking").$type<Record<string, string>>().notNull().default({}),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
@@ -115,7 +122,8 @@ export const appointments = pgTable(
       foreignColumns: [subAccounts.id, subAccounts.agencyId],
     }).onDelete("cascade"),
     foreignKey({ name: "appointments_calendar_fk", columns: [t.calendarId, t.subAccountId], foreignColumns: [calendars.id, calendars.subAccountId] }).onDelete("cascade"),
-    check("appointments_status_check", sql`${t.status} in ('booked', 'cancelled', 'completed', 'no_show')`),
+    check("appointments_status_check", sql`${t.status} in ('booked', 'pending_payment', 'cancelled', 'completed', 'no_show')`),
+    index("appointments_order_idx").on(t.orderId).where(sql`${t.orderId} is not null`),
     check("appointments_time_check", sql`${t.endsAt} > ${t.startsAt}`),
     index("appointments_calendar_time_idx").on(t.calendarId, t.startsAt),
     index("appointments_sub_account_time_idx").on(t.subAccountId, t.startsAt),

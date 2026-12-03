@@ -36,6 +36,7 @@ export * from "./smart-lists";
 export * from "./contact-merge";
 export * from "./agency-billing";
 export * from "./calendar-sync";
+export * from "./calendar-payments";
 export * from "./calendar-notifications";
 export * from "./calendar-reminders";
 export * from "./platform-email";

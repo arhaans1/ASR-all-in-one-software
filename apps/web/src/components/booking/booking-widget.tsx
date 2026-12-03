@@ -18,6 +18,8 @@ export type BookingCalendarData = AvailabilitySettings & {
   busy: [string, string][];
   /** Round-robin team calendar: each member's hours and busy times (opaque ids, no names). */
   team?: { id: string; weeklyHours: WeeklyHours; busy: [string, string][] }[];
+  /** Paid bookings: the price shown ("₹500"); the visitor pays on the provider's page before it's confirmed. */
+  price?: string | null;
 };
 
 const inputCls =
@@ -104,7 +106,12 @@ export function BookingWidget({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", hp: fd.get("company_website") ?? "", tracking }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string };
+      const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string };
+      if (res.ok && typeof body.checkoutUrl === "string" && body.checkoutUrl.startsWith("https://")) {
+        firePixelEvent(autoEventName("Schedule"), tracking.event_id);
+        window.location.href = body.checkoutUrl; // the slot is held while they pay
+        return;
+      }
       if (res.ok) {
         setMeetingUrl(typeof body.meetingUrl === "string" && body.meetingUrl.startsWith("https://") ? body.meetingUrl : null);
         setManageUrl(typeof body.manageUrl === "string" && body.manageUrl.startsWith("http") ? body.manageUrl : null);
@@ -122,6 +129,7 @@ export function BookingWidget({
   const header = (
     <div className="mb-5 flex flex-wrap gap-x-4 gap-y-1 text-sm opacity-75">
       <span className="inline-flex items-center gap-1.5"><Clock className="size-4" /> {calendar.durationMinutes} min</span>
+      {calendar.price ? <span className="inline-flex items-center gap-1.5 font-semibold">{calendar.price}</span> : null}
       {calendar.location ? <span className="inline-flex items-center gap-1.5"><MapPin className="size-4" /> {calendar.location}</span> : null}
     </div>
   );
@@ -169,8 +177,9 @@ export function BookingWidget({
         <label className="block text-sm font-medium">Anything we should know?<textarea name="notes" rows={3} className={cn(inputCls, "mt-1.5")} /></label>
         {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
         <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={{ backgroundColor: color }}>
-          {busy ? <Loader2 className="size-4 animate-spin" /> : null} Confirm booking
+          {busy ? <Loader2 className="size-4 animate-spin" /> : null} {calendar.price ? `Continue to payment · ${calendar.price}` : "Confirm booking"}
         </button>
+        {calendar.price ? <p className="text-center text-xs opacity-60">Your time is held for 30 minutes while you pay. It&apos;s confirmed once the payment goes through.</p> : null}
       </form>
     );
   }

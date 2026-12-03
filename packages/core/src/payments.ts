@@ -695,7 +695,7 @@ export async function quoteCheckout(tx: UserTx, productId: string, input: z.inpu
 export async function startCheckout(
   tx: UserTx,
   productId: string,
-  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; back?: string; tracking?: TrackingValues },
+  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; back?: string; tracking?: TrackingValues; cancelUrl?: string },
   origin: string,
   f: typeof fetch = fetch,
 ) {
@@ -706,7 +706,8 @@ export async function startCheckout(
   // Bought from the member portal: come back there (access is granted when the payment is confirmed).
   const back = portalReturnPath(input.back, r.sub_account_id);
   const backQuery = back ? `&back=${encodeURIComponent(back)}` : "";
-  const cancelUrl = back ? `${origin}${back}` : `${origin}/pay/${productId}`;
+  // A paid booking passes its booking page (server callers only; never taken from the visitor).
+  const cancelUrl = back ? `${origin}${back}` : (input.cancelUrl ?? `${origin}/pay/${productId}`);
   const billing = await billingRowOf(tx, productId);
   if (billing && billing.billing !== "one_time") return startRecurringCheckout(tx, r, billing, customer, origin, f, { backQuery, cancelUrl }, input.tracking);
   const quote = await quoteCheckout(tx, productId, extras);

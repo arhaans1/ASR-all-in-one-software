@@ -18,7 +18,7 @@ export function AppointmentActions({ subAccountId, appointmentId, status }: { su
   const [pending, start] = useTransition();
   return (
     <DropdownMenu trigger={<Button size="sm" variant="ghost" aria-label="Appointment actions" disabled={pending}><MoreHorizontal /></Button>}>
-      {ACTIONS.filter((a) => a.status !== status).map((a) => (
+      {ACTIONS.filter((a) => a.status !== status && (status !== "pending_payment" || a.status === "booked" || a.status === "cancelled")).map((a) => (
         <DropdownItem
           key={a.status}
           danger={a.status === "cancelled"}
@@ -30,7 +30,7 @@ export function AppointmentActions({ subAccountId, appointmentId, status }: { su
             })
           }
         >
-          {a.label}
+          {status === "pending_payment" && a.status === "booked" ? "Confirm booking (paid another way)" : a.label}
         </DropdownItem>
       ))}
     </DropdownMenu>

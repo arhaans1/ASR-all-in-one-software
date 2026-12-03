@@ -59,6 +59,8 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       const cal = await ctx.as((tx) => getCalendar(tx, a.scope.subAccountId, calendar_id));
       if (!cal) throw new UserFacingError("No calendar with that id in this client account.");
+      // Paid calendars confirm a booking only once the visitor pays on the booking page.
+      if (cal.productId) throw new UserFacingError("This calendar takes payment for bookings. Send the person the booking page link instead.");
       return withAnon(getDatabase(), (tx) => bookAppointment(tx, calendar_id, { startsAt: starts_at, name, email, phone, notes }));
     },
   );

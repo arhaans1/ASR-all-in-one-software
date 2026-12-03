@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, runAppointmentReminders, runMetaAutoEvents, runBroadcasts, runCustomDomainChecks, runDateTriggers, runDueWorkflows, runExternalMoves, runFormNotifications, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
+import { pruneMetaEventLog, runAppointmentReminders, runBookingHolds, runMetaAutoEvents, runBroadcasts, runCustomDomainChecks, runDateTriggers, runDueWorkflows, runExternalMoves, runFormNotifications, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -45,6 +45,8 @@ async function tick(request: Request) {
   const moves = await runExternalMoves(run, { limit: 15, deadline: started + 45_000 }).catch((error) => (console.error("calendar move checks failed", error), null));
   // New form responses emailed to the team members each form names.
   const formAlerts = await runFormNotifications(run).catch((error) => (console.error("form notifications failed", error), null));
+  // Paid bookings not paid within 30 minutes give their slot back.
+  const holdsReleased = await runBookingHolds(run).catch((error) => (console.error("booking holds failed", error), 0));
   // Booking confirmations and reminders (email / WhatsApp).
   const booking = await runAppointmentReminders(run);
   total.emails += booking.sent;
@@ -58,7 +60,7 @@ async function tick(request: Request) {
   // Automatic Meta events (form submits, bookings, payments, trials, webinar sign-ups) queued by the database.
   const metaAuto = await runMetaAutoEvents(run).catch((error) => (console.error("meta auto events failed", error instanceof Error ? error.message : "error"), null));
   const metaLogPruned = await pruneMetaEventLog(run).catch((error) => (console.error("meta log prune failed", error), 0));
-  return Response.json({ ...total, domains, customDomains, inbox, moves, formAlerts, metaAuto, metaLogPruned });
+  return Response.json({ ...total, domains, customDomains, inbox, moves, formAlerts, holdsReleased, metaAuto, metaLogPruned });
 }
 
 export const GET = tick;
