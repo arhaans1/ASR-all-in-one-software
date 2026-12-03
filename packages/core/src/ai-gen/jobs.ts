@@ -30,15 +30,17 @@ import {
   type SalesCopy,
 } from "./cam";
 import { DEFAULT_ROUTING, type GenProvider, type JobType } from "./catalog";
+import { assembleNurture, NURTURE_PART_LABELS, NURTURE_PARTS, NURTURE_SHAPES, nurturePartPrompt, nurturePartSchemas, nurtureToContent, revisePartsSchema, type NurturePart } from "./nurture";
 import { ImageJobStop, isImageKind, MEDIA_FOLDER_LABELS, mediaPublicUrl, openAiBatchClient, runImageJob, serverMediaStorage, sizeFor, type BatchClient, type FunnelAsset, type ImageItem, type ImageKind, type MediaStorage } from "./images";
 import { generateImage, generateText, type ImageRequest, type ImageResult, type TextRequest, type TextResult, type Usage } from "./providers";
 import OpenAI from "openai";
 
-export type JobKind = "sales_copy" | "ad_copy" | "page_build" | ImageKind;
+export type JobKind = "sales_copy" | "ad_copy" | "page_build" | "nurture" | ImageKind;
 export const JOB_KIND_LABELS: Record<JobKind, string> = {
   sales_copy: "Sales page copy",
   ad_copy: "Image ad copy",
   page_build: "Sales + thank-you pages",
+  nurture: "Nurture sequences",
   mockups: "Product mockups",
   lms_banners: "LMS banners",
   image_ads: "Meta image ads",
@@ -141,6 +143,7 @@ async function runJob(run: Run, jobId: string, deps: RunnerDeps, deadline: numbe
     if (r === "paused") await run((tx) => tx.execute(sql`select app.ai_job_requeue(${jobId}::uuid)`));
     return r === "finished" ? "finished" : "paused";
   }
+  if (ctx.job.kind === "nurture") return runNurture(run, ctx, call, deadline, state, save, inputs);
   if (state.mode === "revise" && !state.revising) {
     state.revising = true;
     state.step = ctx.job.kind === "page_build" ? "sales" : "rewrite";
@@ -223,6 +226,90 @@ async function runJob(run: Run, jobId: string, deps: RunnerDeps, deadline: numbe
     await save();
   }
   // Out of time: leave it running; the next runner pass picks it up once it looks stalled.
+  await save();
+  await run((tx) => tx.execute(sql`select app.ai_job_requeue(${jobId}::uuid)`));
+  return "paused";
+}
+
+/**
+ * Nurture sequences: one call per part (recovery, buyer emails in two halves, unlock, call booking, group posts), then
+ * one document. A revision asks which parts the feedback touches and rewrites only those (plus any part a failed run
+ * never finished).
+ */
+async function runNurture(
+  run: Run,
+  ctx: Ctx,
+  call: (jobType: JobType, req: Omit<TextRequest, "provider" | "model" | "apiKey">) => Promise<TextResult>,
+  deadline: number,
+  state: Record<string, unknown>,
+  save: () => Promise<unknown>,
+  inputs: CamInputs,
+): Promise<"finished" | "paused"> {
+  const jobId = ctx.job.id;
+  const parts = (state.parts ?? (state.parts = {})) as Partial<Record<NurturePart, unknown>>;
+  const missing = () => NURTURE_PARTS.filter((p) => !parts[p]);
+  const facts = `${factsBlock(inputs)}
+
+Weekly call details: use {{custom_values.weekly_call}} (no invented dates or times).`;
+  if (state.mode === "revise" && !state.revising) Object.assign(state, { revising: true, step: "pick", todo: [] });
+  while (Date.now() < deadline) {
+    if ((ctx as { blocked?: boolean }).blocked) throw new StopJob("This account reached its monthly AI budget. Ask the agency owner to raise the cap, then revise to continue.");
+    const step = (state.step as string | undefined) ?? "draft";
+    const feedback = state.revising && ctx.job.feedback ? ctx.job.feedback : "";
+    if (step === "pick") {
+      const done = NURTURE_PARTS.filter((p) => parts[p]);
+      const picked = done.length
+        ? (
+            await callJson(call, "copy", revisePartsSchema, {
+              prompt: `The client gave this feedback on their nurture sequences: "${feedback}"
+
+Which parts does it touch? Parts: ${NURTURE_PARTS.map((p) => `${p} (${NURTURE_PART_LABELS[p]})`).join(", ")}. If it's general (voice, length, a fact used everywhere), list every part.
+
+${jsonInstruction(`{"parts": [part keys]}`)}`,
+              maxTokens: 300,
+            })
+          ).parts
+        : [];
+      state.todo = [...new Set([...(picked.length ? picked : NURTURE_PARTS), ...missing()])];
+      state.step = "revise_part";
+    } else if (step === "draft" || step === "revise_part") {
+      const todo = step === "draft" ? missing() : ((state.todo as NurturePart[] | undefined) ?? []);
+      const part = todo[0];
+      if (!part) {
+        state.step = "save";
+        continue;
+      }
+      const schema = nurturePartSchemas[part] as z.ZodType<Record<string, unknown>>;
+      const current = parts[part] ? `
+
+CURRENT COPY FOR THIS PART (rewrite it; keep what works):
+${JSON.stringify(parts[part])}` : "";
+      const fix = feedback ? `
+
+The client's feedback (apply it): ${feedback}` : "";
+      const out = await callJson(call, "copy", schema, { prompt: `${facts}
+
+${nurturePartPrompt(part, inputs)}${current}${fix}
+
+${jsonInstruction(NURTURE_SHAPES[part])}`, maxTokens: 32000 });
+      parts[part] = noEmDashes(out);
+      if (step === "revise_part") state.todo = todo.slice(1);
+    } else {
+      if (missing().length) {
+        state.step = "draft";
+        continue;
+      }
+      const data = assembleNurture(parts);
+      const title = `Nurture sequences: ${inputs.courseName}`;
+      const itemId = (await run((tx) => tx.execute<{ id: string }>(sql`select app.ai_job_save_doc(${jobId}::uuid, 'nurture_sequence', ${title}, ${JSON.stringify(nurtureToContent(data))}::jsonb, ${JSON.stringify(data)}::jsonb) as id`)))[0]!.id;
+      const output = { itemId, counts: { recovery: data.recovery.length, buyer: data.buyer.length, unlock: data.unlock.emails.length + 1, callBooking: data.callBooking.length * 2, groupPosts: data.community.weeks.reduce((n, w) => n + w.posts.length, 1) } };
+      Object.assign(state, { step: undefined, todo: [], revising: false, mode: "done" });
+      await save();
+      await run((tx) => tx.execute(sql`select app.ai_job_finish(${jobId}::uuid, 'needs_review', ${JSON.stringify(output)}::jsonb, null)`));
+      return "finished";
+    }
+    await save();
+  }
   await save();
   await run((tx) => tx.execute(sql`select app.ai_job_requeue(${jobId}::uuid)`));
   return "paused";

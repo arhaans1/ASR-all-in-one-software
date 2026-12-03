@@ -244,6 +244,76 @@ describe("page build", () => {
   });
 });
 
+describe("nurture sequences", () => {
+  const mail = (label: string, body = "Hi {{contact.first_name}},\n\nLearn more: {{custom_values.landing_page}}\n\nDr Mehta") => ({ label, timing: "Day 0", subject: `${label} subject`, preheader: "Preview", body });
+  const emails = (n: number, prefix: string) => ({ emails: Array.from({ length: n }, (_, i) => mail(`${prefix} ${i + 1}`)) });
+  const answers: Record<string, unknown> = {
+    "15 RECOVERY": emails(15, "Recovery"),
+    "BUYER emails 1 to 10": emails(10, "Buyer"),
+    "BUYER emails 11 to 20": emails(10, "Buyer late"),
+    "ASSESSMENT UNLOCK": { ...emails(4, "U"), whatsapp: { label: "U1", timing: "Day 0", text: "You unlocked it — book: {{custom_values.assessment_booking_link}}" } },
+    "CALL-BOOKING": {
+      touchpoints: ["C1", "C2", "C3", "C4"].map((c) => ({ label: c, timing: c, email: mail(c, "Hi {{contact.first_name}},\n\nSee you {{appointment.start_time}} at {{appointment.meeting_location}}\n\nDr Mehta"), whatsapp: "*{{appointment.start_time}}* {{appointment.meeting_location}}" })),
+    },
+    "WHATSAPP GROUP": {
+      welcome: "Welcome, everyone!",
+      weeks: Array.from({ length: 6 }, (_, w) => ({ week: w + 1, theme: `Week ${w + 1}`, posts: [{ kind: "poll", text: "Where are you?", poll: { question: "Where are you?", options: ["Module 1", "Module 2"] } }, { kind: "value", text: "Tip", poll: null }, { kind: "call", text: "Join: {{custom_values.weekly_call}}", poll: null }, { kind: "reflection", text: "What changed?", poll: null }] })),
+    },
+  };
+  const model = () => {
+    const calls: TextRequest[] = [];
+    return {
+      calls,
+      text: async (req: TextRequest) => {
+        calls.push(req);
+        const key = Object.keys(answers).find((k) => req.prompt.includes(k));
+        const out = req.prompt.includes("Which parts does it touch?") ? { parts: ["community"] } : key ? answers[key] : null;
+        return { text: JSON.stringify(out), usage: { inputTokens: 1000, outputTokens: 2000 } };
+      },
+    };
+  };
+  const nurtureInputs = { ...inputs, coachName: "Dr Mehta", unlockModule: 2 };
+
+  it("needs the course, coach and modules; writes every part in its own call and saves one document; revise rewrites only what the feedback touches", async () => {
+    await as(u.owner, (tx) => setBudget(tx, subA, null));
+    expect(await errorOf(as(u.owner, (tx) => enqueueJob(tx, subA, { kind: "nurture", inputs: { courseName: "X" } })))).toMatch(/Fill these in first: Coach name, Exact module titles/);
+    expect(await errorOf(as(u.owner, (tx) => enqueueJob(tx, subA, { kind: "nurture", inputs: nurtureInputs })))).toMatch(/cam-nurture-sequence-creator.*imported/);
+    await t.admin.insert(aiSkills).values({ slug: "cam-nurture-sequence-creator", title: "Nurture", kind: "copy", jobType: "copy", systemPrompt: "You are the nurture skill. Follow the sequence map.", dependsOn: ["cam-persuasion-playbook"] });
+    const jobId = await as(u.staff, (tx) => enqueueJob(tx, subA, { kind: "nurture", inputs: nurtureInputs }));
+    const m = model();
+    expect(await runAiJobs(service, { text: m.text, env: {} })).toMatchObject({ finished: 1, failed: 0 });
+    expect(m.calls).toHaveLength(6);
+    expect(m.calls[0]!.cachedSystem![0]).toContain("nurture skill");
+    expect(m.calls[0]!.cachedSystem![1]).toContain("cam-persuasion-playbook");
+    expect(m.calls.find((c) => c.prompt.includes("ASSESSMENT UNLOCK"))!.prompt).toContain('finishes Module 2 ("Daily routine")');
+    expect(m.calls.find((c) => c.prompt.includes("BUYER emails 1 to 10"))!.prompt).toContain("{{custom_values.whatsapp_link}}");
+
+    const job = await as(u.staff, (tx) => getJob(tx, subA, jobId));
+    expect(job).toMatchObject({ status: "needs_review", output: { counts: { recovery: 15, buyer: 20, unlock: 5, callBooking: 8, groupPosts: 25 } } });
+    const item = await as(u.staff, (tx) => getStudioItem(tx, subA, job!.itemId!));
+    expect(item!.item).toMatchObject({ itemType: "nurture_sequence", status: "draft", title: "Nurture sequences: Smile Bright" });
+    const data = item!.item.data as { buyer: { label: string }[]; callBooking: { email: { body: string }; whatsapp: string }[]; unlock: { whatsapp: { text: string } } };
+    expect(data.buyer.map((b) => b.label).slice(9, 11)).toEqual(["Buyer 10", "Buyer late 1"]);
+    // Call-booking copy uses the booking-message fields, so it pastes into a calendar's messages.
+    expect(data.callBooking[0]!.email.body).toBe("Hi {{first_name}},\n\nSee you {{date_time}} at {{meeting_link}}\n\nDr Mehta");
+    expect(data.callBooking[0]!.whatsapp).toBe("*{{date_time}}* {{meeting_link}}");
+    expect(data.unlock.whatsapp.text).not.toContain("—");
+    expect(JSON.stringify(item!.item.content)).toContain("RECOVERY EMAILS (15)");
+
+    // Revise: the model says the feedback is about the group posts; only that part is rewritten.
+    await as(u.staff, (tx) => reviseJob(tx, jobId, "More polls about daily habits"));
+    answers["WHATSAPP GROUP"] = { ...(answers["WHATSAPP GROUP"] as object), welcome: "Welcome back, everyone!" };
+    const r = model();
+    await runAiJobs(service, { text: r.text, env: {} });
+    expect(r.calls).toHaveLength(2);
+    expect(r.calls[1]!.prompt).toContain("More polls about daily habits");
+    expect(r.calls[1]!.prompt).toContain("CURRENT COPY FOR THIS PART");
+    const after = await as(u.staff, (tx) => getStudioItem(tx, subA, job!.itemId!));
+    expect((after!.item.data as { community: { welcome: string } }).community.welcome).toBe("Welcome back, everyone!");
+    expect((after!.item.data as { recovery: unknown[] }).recovery).toHaveLength(15);
+  });
+});
+
 describe("helpers", () => {
   it("extract JSON from fenced or chatty answers; draft pages force the popup", () => {
     expect(extractJson('Here you go:\n```json\n{"a": 1}\n```')).toEqual({ a: 1 });

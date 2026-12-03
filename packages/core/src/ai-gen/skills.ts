@@ -18,6 +18,7 @@ export const SKILL_DEFS: Record<string, { title: string; kind: "copy" | "page_bu
   "ghl-sales-page": { title: "Sales page build", kind: "page_build", jobType: "page_build", dependsOn: [] },
   "cam-digital-product-mockup-creator": { title: "CAM product mockups", kind: "image", jobType: "image", dependsOn: [] },
   "cam-image-ad-designer": { title: "CAM image ad designer", kind: "image", jobType: "image", dependsOn: [] },
+  "cam-nurture-sequence-creator": { title: "CAM nurture sequences", kind: "copy", jobType: "copy", dependsOn: ["cam-persuasion-playbook"] },
 };
 
 /** Names a skill may carry in its SKILL.md front matter that map to a library slug. */

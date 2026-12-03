@@ -187,7 +187,7 @@ export const aiJobs = pgTable(
   },
   (t) => [
     foreignKey({ name: "ai_jobs_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
-    check("ai_jobs_kind_check", sql`${t.kind} in ('sales_copy', 'ad_copy', 'page_build', 'mockups', 'lms_banners', 'image_ads')`),
+    check("ai_jobs_kind_check", sql`${t.kind} in ('sales_copy', 'ad_copy', 'page_build', 'mockups', 'lms_banners', 'image_ads', 'nurture')`),
     check("ai_jobs_status_check", sql`${t.status} in ('queued', 'running', 'needs_review', 'revising', 'completed', 'failed', 'cancelled')`),
     index("ai_jobs_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
     index("ai_jobs_queue_idx").on(t.status, t.updatedAt),
