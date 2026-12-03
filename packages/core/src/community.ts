@@ -1,6 +1,7 @@
-import { communities, communityChannels, communityComments, communityMembers, communityPosts, contacts, courses, profiles, type UserTx } from "@asr/db";
+import { communities, communityChannels, communityComments, communityMembers, communityPosts, contacts, courses, products, profiles, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { assertSendingReady } from "./broadcasts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import type { TransportFactory } from "./messaging-providers";
@@ -159,6 +160,7 @@ export async function listPosts(tx: UserTx, communityId: string, channelId?: str
       pinned: communityPosts.pinned,
       commentCount: communityPosts.commentCount,
       likeCount: communityPosts.likeCount,
+      broadcastId: communityPosts.broadcastId,
       createdAt: communityPosts.createdAt,
       authorContactId: communityPosts.authorContactId,
       authorIsTeam: sql<boolean>`${communityPosts.authorUserId} is not null`,
@@ -186,7 +188,69 @@ export async function listComments(tx: UserTx, postId: string) {
 }
 
 export async function createTeamPost(tx: UserTx, scope: Scope, communityId: string, input: { channelId: string; title: string; body: string }) {
-  await tx.insert(communityPosts).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId, channelId: input.channelId, authorUserId: scope.userId, title: input.title.trim().slice(0, 200) || null, body: text(10_000).parse(input.body) });
+  const [row] = await tx
+    .insert(communityPosts)
+    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId, channelId: input.channelId, authorUserId: scope.userId, title: input.title.trim().slice(0, 200) || null, body: text(10_000).parse(input.body) })
+    .returning({ id: communityPosts.id });
+  return row!.id;
+}
+
+/**
+ * Emails a team post to the community's members (those with an email who haven't unsubscribed or
+ * turned announcements off). It goes out as a broadcast, so it shows under Broadcasts with its
+ * delivery counts. Admins only; once per post. Returns how many it goes to.
+ */
+export async function announcePost(tx: UserTx, subAccountId: string, postId: string, origin: string) {
+  try {
+    const n = await one<number>(tx, sql`app.community_announce(${postId}::uuid, ${origin})`);
+    if (!n) throw new UserFacingError("No members to email yet (they need an email address and announcement emails switched on).");
+    // Checked after the permission check so non-admins get the clearer message; a throw here rolls the broadcast back.
+    await assertSendingReady(tx, subAccountId, "email");
+    return n;
+  } catch (error) {
+    if (error instanceof UserFacingError) throw error;
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "42501") throw new UserFacingError("Only admins can email members.");
+    if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+    throw error;
+  }
+}
+
+/** Products that give access to a community or group: directly, or through the group's course. */
+export async function productsForCommunity(tx: UserTx, subAccountId: string, communityId: string) {
+  const [c] = await tx.select({ courseId: communities.courseId, kind: communities.kind }).from(communities).where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, communityId)));
+  if (!c) return [];
+  const rows = await tx
+    .select({ id: products.id, name: products.name, status: products.status, communityId: products.communityId, courseId: products.courseId })
+    .from(products)
+    .where(and(eq(products.subAccountId, subAccountId), c.courseId ? sql`(${products.communityId} = ${communityId} or ${products.courseId} = ${c.courseId})` : eq(products.communityId, communityId)))
+    .orderBy(asc(products.name));
+  return rows.map((r) => ({ ...r, via: r.communityId === communityId ? ("direct" as const) : ("course" as const) }));
+}
+
+/** The latest posts and comments across every space, for moderating in one place. */
+export async function recentCommunityActivity(tx: UserTx, subAccountId: string, limit = 15) {
+  const author = (contactCol: unknown, userCol: unknown) =>
+    sql<string>`case when ${userCol} is not null then coalesce((select full_name from ${profiles} where id = ${userCol}), 'Team')
+      else coalesce((select nullif(trim(concat_ws(' ', first_name, last_name)), '') from ${contacts} where id = ${contactCol}), 'Member') end`;
+  const posts = await tx
+    .select({ id: communityPosts.id, communityId: communityPosts.communityId, community: communities.name, title: communityPosts.title, body: communityPosts.body, createdAt: communityPosts.createdAt, team: sql<boolean>`${communityPosts.authorUserId} is not null`, author: author(communityPosts.authorContactId, communityPosts.authorUserId) })
+    .from(communityPosts)
+    .innerJoin(communities, eq(communities.id, communityPosts.communityId))
+    .where(eq(communityPosts.subAccountId, subAccountId))
+    .orderBy(desc(communityPosts.createdAt))
+    .limit(limit);
+  const comments = await tx
+    .select({ id: communityComments.id, postId: communityComments.postId, communityId: communityPosts.communityId, community: communities.name, body: communityComments.body, createdAt: communityComments.createdAt, team: sql<boolean>`${communityComments.authorUserId} is not null`, author: author(communityComments.authorContactId, communityComments.authorUserId) })
+    .from(communityComments)
+    .innerJoin(communityPosts, eq(communityPosts.id, communityComments.postId))
+    .innerJoin(communities, eq(communities.id, communityPosts.communityId))
+    .where(eq(communityComments.subAccountId, subAccountId))
+    .orderBy(desc(communityComments.createdAt))
+    .limit(limit);
+  return [...posts.map((p) => ({ kind: "post" as const, postId: p.id, ...p })), ...comments.map((c) => ({ kind: "comment" as const, title: null, ...c }))]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .slice(0, limit);
 }
 
 /** Returns the new comment's id (for the reply email to the post's author). */

@@ -1,22 +1,26 @@
-import { canManage, ensureGeneralCommunity, listCommunities } from "@asr/core";
+import { canManage, ensureGeneralCommunity, listCommunities, recentCommunityActivity } from "@asr/core";
 import { Users } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, EmptyState, Field, PageHeader } from "@/components/ui";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { Badge, Card, CardHeader, EmptyState, Field, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
-import { createCommunityAction } from "./actions";
+import { createCommunityAction, moderateAction } from "./actions";
+
+const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export const metadata = { title: "Community" };
 
 export default async function CommunityList({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "community");
-  const list = await asUser(async (tx) => {
+  const manager = canManage(ctx.level);
+  const { list, activity } = await asUser(async (tx) => {
     // The main community (the portal's Community tab) is made the first time an admin opens this page.
-    if (canManage(ctx.level)) await ensureGeneralCommunity(tx, { agencyId: ctx.agency.id, subAccountId });
-    return listCommunities(tx, subAccountId);
+    if (manager) await ensureGeneralCommunity(tx, { agencyId: ctx.agency.id, subAccountId });
+    return { list: await listCommunities(tx, subAccountId), activity: await recentCommunityActivity(tx, subAccountId, 15) };
   });
-  const create = canManage(ctx.level) ? (
+  const create = manager ? (
     <FormDialog trigger="New group" title="New group" description="A discussion group in your community. Starts with Announcements (team only), General and Wins channels. Each course gets its own group automatically." action={createCommunityAction.bind(null, subAccountId)} submitLabel="Create">
       <Field label="Name" name="name" required autoFocus placeholder="e.g. Conceive Naturally Circle" />
     </FormDialog>
@@ -44,6 +48,33 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
           ))}
         </div>
       )}
+      {activity.length ? (
+        <Card className="mt-8">
+          <CardHeader title="Recent activity" description="The latest posts and comments in every space. Open one to reply, or delete anything that doesn't belong." />
+          <ul className="divide-y divide-line">
+            {activity.map((a) => (
+              <li key={`${a.kind}-${a.id}`} className="flex items-start gap-3 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-muted">
+                    <span className="font-medium text-ink">{a.author}</span>
+                    {a.team ? <Badge tone="brand" className="mx-1">Team</Badge> : null}
+                    {a.kind === "post" ? " posted" : " commented"} in {a.community} · {TIME.format(a.createdAt)}
+                  </p>
+                  <Link href={`/s/${subAccountId}/community/${a.communityId}/p/${a.postId}`} className="mt-0.5 line-clamp-2 block text-sm text-ink hover:underline">
+                    {a.title ? <span className="font-medium">{a.title}: </span> : null}
+                    {a.body}
+                  </Link>
+                </div>
+                {manager ? (
+                  <ActionForm action={moderateAction.bind(null, subAccountId, a.kind, a.id)}>
+                    <SubmitButton variant="ghost" size="sm" className="text-danger">Delete</SubmitButton>
+                  </ActionForm>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { coupons, orders, paymentAccounts, products, refunds, subscriptions, type UserTx } from "@asr/db";
+import { communities, coupons, courses, orders, paymentAccounts, products, refunds, subscriptions, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -230,6 +230,8 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       bumpProductId: products.bumpProductId,
       bumpHeadline: products.bumpHeadline,
       bumpDescription: products.bumpDescription,
+      courseId: products.courseId,
+      communityId: products.communityId,
       sales: sql<number>`(select count(*)::int from ${orders} o where o.product_id = products.id and o.status = 'paid')`,
       revenue: sql<number>`(select coalesce(sum(o.amount - o.refunded_amount), 0)::int from ${orders} o where o.product_id = products.id and o.status = 'paid')`,
     })
@@ -269,6 +271,37 @@ async function saasPlanGuard<T>(run: () => Promise<T>): Promise<T> {
   } catch (error) {
     const cause = (error as { cause?: { code?: string; message?: string } }).cause;
     if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+    throw error;
+  }
+}
+
+export const productAccessInput = z.object({
+  courseId: z.preprocess(emptyNull, z.uuid().nullable()).optional(),
+  communityId: z.preprocess(emptyNull, z.uuid().nullable()).optional(),
+});
+
+/**
+ * What buying a product gives: a course (which brings its group) and/or a community or group
+ * (undefined = leave as is). It applies to future purchases; people who already bought keep what they have.
+ */
+export async function setProductAccess(tx: UserTx, subAccountId: string, productId: string, input: z.input<typeof productAccessInput>) {
+  const d = productAccessInput.parse(input);
+  const set = { ...(d.courseId !== undefined ? { courseId: d.courseId } : {}), ...(d.communityId !== undefined ? { communityId: d.communityId } : {}) };
+  if (!Object.keys(set).length) return;
+  if (d.courseId) {
+    const [c] = await tx.select({ id: courses.id }).from(courses).where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, d.courseId)));
+    if (!c) throw new UserFacingError("That course isn't in this account.");
+  }
+  if (d.communityId) {
+    const [c] = await tx.select({ id: communities.id }).from(communities).where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, d.communityId)));
+    if (!c) throw new UserFacingError("That community isn't in this account.");
+  }
+  try {
+    const rows = await tx.update(products).set(set).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))).returning({ id: products.id });
+    if (!rows.length) throw new UserFacingError("Only admins can change products.");
+  } catch (error) {
+    if (error instanceof UserFacingError) throw error;
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
     throw error;
   }
 }

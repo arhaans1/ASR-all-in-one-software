@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { broadcasts } from "./broadcasts";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -95,6 +96,8 @@ export const communityPosts = pgTable(
     pinned: boolean("pinned").notNull().default(false),
     commentCount: integer("comment_count").notNull().default(0),
     likeCount: integer("like_count").notNull().default(0),
+    /** A team post emailed to members goes out as a broadcast (app.community_announce). */
+    broadcastId: uuid("broadcast_id").references(() => broadcasts.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
