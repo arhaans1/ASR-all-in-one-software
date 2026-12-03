@@ -14,8 +14,11 @@ export async function generateMetadata({ params }: { params: Promise<{ productId
 }
 
 /** Public checkout: buyer details, then the client's Razorpay / Stripe payment page. */
-export default async function CheckoutPage({ params }: { params: Promise<{ productId: string }> }) {
+export default async function CheckoutPage({ params, searchParams }: { params: Promise<{ productId: string }>; searchParams: Promise<{ coupon?: string | string[] }> }) {
   const p = await load((await params).productId);
+  const sp = await searchParams;
+  // A link like /pay/<id>?coupon=DIWALI20 fills in the code (it's still checked on the server).
+  const couponParam = typeof sp.coupon === "string" && /^[A-Za-z0-9_-]{3,30}$/.test(sp.coupon) ? sp.coupon.toUpperCase() : "";
   if (!p) notFound();
   const color = p.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(p.branding.primaryColor) ? p.branding.primaryColor : "#4f46e5";
   const price = formatMoney(p.amount, p.currency);
@@ -28,7 +31,15 @@ export default async function CheckoutPage({ params }: { params: Promise<{ produ
         <p className="mt-4 text-3xl font-bold">{price}</p>
         <div className="mt-6">
           {p.ready ? (
-            <CheckoutForm productId={p.id} priceLabel={price} color={color} />
+            <CheckoutForm
+              productId={p.id}
+              amount={p.amount}
+              currency={p.currency}
+              color={color}
+              bump={p.bump}
+              hasCoupons={p.hasCoupons || !!couponParam}
+              initialCoupon={couponParam}
+            />
           ) : (
             <p className="rounded-xl bg-black/5 p-5 text-center text-sm text-black/60">This product isn't available for purchase right now.</p>
           )}

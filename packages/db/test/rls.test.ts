@@ -665,6 +665,39 @@ describe("payments", () => {
     expect((await service((tx) => tx.execute<{ id: string | null }>(sql`select app.mark_order_paid(${ids.subB1}, 'razorpay', 'plink_1', 'pay_1') as id`)))[0]!.id).toBeNull();
     expect(await as(ids.ownerB, (tx) => tx.select().from(orders))).toEqual([]);
   });
+
+  it("coupons: payments users read them, people who manage payments write them; pricing is server-only", async () => {
+    const { coupons, products } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const row = { agencyId: ids.agencyA, subAccountId: ids.subA1, code: "LAUNCH20", kind: "percent", value: 20 };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(coupons).values(row)))).toBe("42501"); // no payments module
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(coupons).values(row)))).toBe("42501");
+    const [c] = await as(ids.clientAdmin, (tx) => tx.insert(coupons).values(row).returning());
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(coupons).values({ ...row, code: "launch20" })))).toBe("23505"); // codes are case-insensitive
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(coupons).values({ ...row, code: "BAD", kind: "fixed", value: 500 })))).toBe("23514"); // a fixed amount needs a currency
+    expect(await as(ids.clientUser, (tx) => tx.select().from(coupons))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(coupons))).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.select({ id: coupons.id }).from(coupons))).toEqual([{ id: c!.id }]);
+    expect(await pgError(anon((tx) => tx.select().from(coupons)))).toBe("42501");
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'coupons' and entity_id = ${c!.id}`);
+    expect(audited[0]!.n).toBe(1);
+
+    const [main] = await as(ids.clientAdmin, (tx) => tx.select().from(products).where(eq(products.subAccountId, ids.subA1)));
+    const [theirs] = await t.admin.insert(products).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Other account", amount: 1000 }).returning();
+    // An order bump must be one of the same account's products (not even the same agency's other account).
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(products).set({ bumpProductId: theirs!.id }).where(eq(products.id, main!.id))))).toBe("22023");
+    for (const q of [
+      sql`select * from app.get_checkout_extras(${main!.id})`,
+      sql`select * from app.price_checkout(${main!.id}, true, 'LAUNCH20')`,
+      sql`select app.create_checkout_order(gen_random_uuid(), ${main!.id}, 'plink_c', '{}'::jsonb, false, null, 1)`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    const [price] = await service((tx) => tx.execute<{ amount: number; discount: number }>(sql`select * from app.price_checkout(${main!.id}, false, 'launch20')`));
+    expect(price).toMatchObject({ discount: 99980, amount: 399920 });
+  });
 });
 
 describe("agency billing", () => {

@@ -5,16 +5,16 @@ import { email, hi, move, STOP_BOOKED_PAID, STOP_PAID, tag, wait, webinarReminde
 import type { FunnelTemplate } from "./types";
 
 /**
- * Paid webinar (scaffold). The popup saves the lead BEFORE payment, then sends them to the checkout
+ * Paid webinar. The popup saves the lead BEFORE payment, then sends them to the checkout
  * (the offer link). Ticket ₹19, order bump ₹199, VIP upgrade ₹999 by default, all editable.
- * Order bump and coupon wait for the Payments item; they're checklist "to do" items, never faked.
+ * The order bump and coupons are set on the ticket product in Payments (docs/PAYMENTS.md).
  */
 
 const TAG = { lead: "fn-pw-lead", paid: "fn-pw-paid", attended: "fn-pw-attended", noShow: "fn-pw-no-show" } as const;
 
 export const paidWebinar: FunnelTemplate = {
   type: "paid_webinar",
-  ready: false,
+  ready: true,
   webinar: true,
   defaults: (now) => ({
     eventStart: nextEventStart("Asia/Kolkata", 6, "19:00", 5, now),
@@ -214,8 +214,8 @@ export const paidWebinar: FunnelTemplate = {
     { key: "product", label: "Pick the product in settings so W2 starts on that payment only", detail: "Otherwise any payment in this account starts W2." },
     { key: "group", label: "Add the WhatsApp group link", done: s.whatsappGroupLink !== "" },
     { key: "upsell", label: `Add the ${s.upsellPrice || "₹999"} VIP upgrade link (thank-you page)`, done: s.upsellLink !== "" },
-    { key: "order_bump", label: `Order bump ${s.orderBumpPrice || "₹199"} (recording and workbook) on the checkout`, detail: "Waits for order bumps in Payments.", todo: true },
-    { key: "coupon", label: "Coupon codes on the checkout", detail: "Waits for coupons in Payments.", todo: true },
+    { key: "order_bump", label: `Add the ${s.orderBumpPrice || "₹199"} order bump (recording and workbook) to the checkout`, detail: "Payments: create the bump product (same currency and provider), then Order bump on the ticket product." },
+    { key: "coupon", label: "Optional: make coupon codes for the checkout", detail: "Payments → Coupons. Share the checkout link with ?coupon=CODE to fill it in." },
     { key: "room", label: s.room === "in_app" ? "Set up the webinar room (YouTube Live or a video)" : "Add the Zoom or Meet link", done: s.room === "in_app" ? undefined : s.joinLink !== "" },
     { key: "copy", label: "Replace the placeholder copy", detail: "Pages: [square brackets]. Messages: [EDIT]." },
     { key: "publish", label: "Publish the funnel" },

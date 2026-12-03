@@ -3,7 +3,7 @@ import { email, emailSeries, hi, move, notify, STOP_BOOKED_PAID, tag, whatsapp, 
 import type { FunnelTemplate } from "./types";
 
 /**
- * Lead magnet (scaffold): opt-in page with a popup → delivery page (the guide or video, then a next
+ * Lead magnet: opt-in page with a popup → delivery page (the guide or video, then a next
  * step). A 7-day nurture with WhatsApp on days 0, 2 and 5 that stops once they book or pay.
  */
 
@@ -11,7 +11,7 @@ const TAG = { optin: "fn-lm-optin", complete: "fn-lm-nurture-complete" } as cons
 
 export const leadMagnet: FunnelTemplate = {
   type: "lead_magnet",
-  ready: false,
+  ready: true,
   defaults: () => ({ timezone: "Asia/Kolkata", whatsappChannel: "qr" }),
   tags: Object.values(TAG),
   pipeline: {
@@ -92,7 +92,7 @@ export const leadMagnet: FunnelTemplate = {
     { key: "offer", label: "Add the next-step link (booking or starter offer)", done: s.offerLink !== "" },
     { key: "image", label: "Add a mock-up image of the guide to the opt-in page" },
     { key: "trigger_link", label: "Create a trigger link for the next step and pick it in W2", detail: "Otherwise W2 runs on any trigger link click." },
-    { key: "tripwire", label: "Optional tripwire offer or booking on the delivery page", detail: "Waits for order bumps in Payments.", todo: true },
+    { key: "tripwire", label: "Optional: a low-priced tripwire offer as the next step", detail: "Create the product in Payments (an order bump and coupons are optional) and use its checkout link as the next-step link." },
     { key: "copy", label: "Replace the placeholder copy", detail: "Pages: [square brackets]. Messages: [EDIT]." },
     { key: "publish", label: "Publish the funnel" },
   ],
