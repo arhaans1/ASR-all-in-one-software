@@ -179,6 +179,18 @@ the form builder shows a locked row "Tracking fields are captured automatically"
   - The submit routes add the IP (`x-forwarded-for`) and browser from the request, never from the
     form, and make an `event_id` (returned to the page for T7's browser events).
   - An embedded form on another site only sees its own address and the parent's referrer.
+- **Other places a lead converts** (T5) send the same tracking, and the server adds the IP and browser:
+  - Webinar registration (`/w/<id>`): kept on `webinar_registrations.tracking`, contact updated now.
+  - Booking (`/book/<id>`, booking sections and embeds): kept on `appointments.tracking`, contact updated now.
+  - Checkout (`/pay/<id>`): kept on `orders.tracking` (or `subscriptions.tracking` for plans) for the
+    Purchase event later. The buyer only becomes a contact when the payment is confirmed, so a trigger
+    applies the checkout's tracking to the contact then.
+  - Trigger-link clicks (`/l/<token>`): the link's destination counts as a touch (its UTMs), plus the
+    cookies this browser already has and its IP and browser. Link scanners and previews (bots) add
+    nothing, and a click never makes up a visitor id or Meta browser id.
+  - All go through `app.save_conversion_tracking` (server only). Each snapshot is written once; the
+    contact gets the same write rules as a form. Webinar registration and booking also return the
+    `eventId` for T7.
 - **Privacy:** IP address and browser are personal data under India's DPDP Act. They're stored only
   on the contact and submission, for ad attribution and the Conversions API, and are covered by the
   client's own privacy notice. A "wait for consent" switch comes with the Pixel events (T7).

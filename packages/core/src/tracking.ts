@@ -320,6 +320,28 @@ export function captureRequestTracking(input: { headers: { get(name: string): st
   return out;
 }
 
+/**
+ * A trigger-link click from a message: the link's destination counts as a touch (its UTMs and click
+ * ids), plus whatever first-party cookies this browser already has and the request's IP and browser.
+ * Unlike a page view it never makes new ids (no cookie is set here). Robots and link scanners: nothing.
+ */
+export function linkClickTracking(input: { headers: { get(name: string): string | null }; cookie: CookieReader; destination: string; nowMs: number }): TrackingValues {
+  if (!shouldTrack(input.headers)) return {};
+  const { cookie, destination, nowMs } = input;
+  const touch = parseTouch(destination);
+  const prev = decodeState(cookie(COOKIE.state));
+  let host: string | undefined;
+  try {
+    host = new URL(destination).host;
+  } catch {
+    host = undefined;
+  }
+  const state = touch ? mergeTracking(prev, { touch, url: destination, host }) : prev;
+  const fbc = nextFbc(cookie(COOKIE.fbc), touch?.fbclid, nowMs);
+  const fields = trackingToFields(state, { fbc, fbp: cookie(COOKIE.fbp), visitorId: cookie(COOKIE.visitor), sessionId: cookie(COOKIE.session) });
+  return captureRequestTracking({ headers: input.headers, cookie: () => undefined, body: { ...fields, event_source_url: destination }, nowMs });
+}
+
 // ── The proxy: one page view ────────────────────────────────────────────────────────────────
 
 export type CookieSpec = { name: string; value: string; maxAge: number; httpOnly: boolean };

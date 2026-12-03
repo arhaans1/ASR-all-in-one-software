@@ -2047,3 +2047,28 @@ describe("native tracking (T4)", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(formSubmissions).set({ tracking: {} }).where(eq(formSubmissions.formId, form!.id))))).toBe("42501");
   });
 });
+
+describe("conversion tracking (T5)", () => {
+  it("only the server saves a conversion's tracking; the snapshots stay inside their account", async () => {
+    const { orders, appointments, webinarRegistrations, subscriptions } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    for (const q of [
+      sql`select app.save_conversion_tracking('order', gen_random_uuid(), '{"utm_source":"x"}'::jsonb)`,
+      sql`select app.conversion_contact_tracking()`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    const id = "0b1e0000-0000-4000-8000-000000000001";
+    await t.admin.insert(orders).values({ id, agencyId: ids.agencyA, subAccountId: ids.subA1, productName: "Guide", amount: 49900, currency: "INR", provider: "razorpay", providerRef: "plink_t5_rls" });
+    await service((tx) => tx.execute(sql`select app.save_conversion_tracking('order', ${id}::uuid, '{"utm_source":"fb","hacked":"x"}'::jsonb)`));
+    expect((await as(ids.ownerA, (tx) => tx.select({ tracking: orders.tracking }).from(orders).where(eq(orders.id, id))))[0]!.tracking).toEqual({ utm_source: "fb" });
+    expect(await as(ids.ownerB, (tx) => tx.select({ tracking: orders.tracking }).from(orders).where(eq(orders.id, id)))).toEqual([]);
+    // Visitors can't read any of the snapshots.
+    for (const tbl of [orders, appointments, webinarRegistrations, subscriptions]) {
+      const rows = await anon((tx) => tx.select({ tracking: tbl.tracking }).from(tbl).limit(1)).catch(() => []);
+      expect(rows).toEqual([]);
+    }
+  });
+});

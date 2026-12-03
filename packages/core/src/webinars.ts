@@ -1,4 +1,6 @@
 import { contacts, webinarLiveMessages, webinarPollVotes, webinarQuestions, webinarRegistrations, webinars, type UserTx } from "@asr/db";
+import { saveConversionTracking } from "./conversion-tracking";
+import type { TrackingValues } from "./tracking";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -233,7 +235,7 @@ export const registrationInput = z.object({
 });
 
 /** Registers a visitor; returns the signed room link token. */
-export async function registerForWebinar(tx: UserTx, webinarId: string, input: z.input<typeof registrationInput>, origin: string) {
+export async function registerForWebinar(tx: UserTx, webinarId: string, input: z.input<typeof registrationInput>, origin: string, tracking: TrackingValues = {}) {
   const d = registrationInput.parse(input);
   const w = await getPublicWebinar(tx, webinarId);
   if (!w || w.status !== "published") throw new UserFacingError("This webinar isn't open for registration.");
@@ -247,6 +249,7 @@ export async function registerForWebinar(tx: UserTx, webinarId: string, input: z
       tx,
       sql`app.register_webinar(${webinarId}, ${JSON.stringify({ first_name: first, last_name: rest.join(" "), email: d.email, phone: d.phone, timezone: tz })}::jsonb, ${at.toISOString()}::timestamptz, ${origin}, ${w.hasPassword ? hashWebinarPassword(d.password) : null})`,
     );
+    await saveConversionTracking(tx, "webinar_registration", id!, tracking);
     return roomToken(id!);
   } catch (error) {
     if ((error as { cause?: { code?: string } }).cause?.code === "28P01") throw new UserFacingError("That password isn't right.");

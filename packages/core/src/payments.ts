@@ -1,4 +1,6 @@
 import { communities, coupons, courses, orders, paymentAccounts, products, refunds, subscriptions, type UserTx } from "@asr/db";
+import { saveConversionTracking } from "./conversion-tracking";
+import type { TrackingValues } from "./tracking";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -646,7 +648,7 @@ export async function quoteCheckout(tx: UserTx, productId: string, input: z.inpu
 export async function startCheckout(
   tx: UserTx,
   productId: string,
-  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; back?: string },
+  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; back?: string; tracking?: TrackingValues },
   origin: string,
   f: typeof fetch = fetch,
 ) {
@@ -659,7 +661,7 @@ export async function startCheckout(
   const backQuery = back ? `&back=${encodeURIComponent(back)}` : "";
   const cancelUrl = back ? `${origin}${back}` : `${origin}/pay/${productId}`;
   const billing = await billingRowOf(tx, productId);
-  if (billing && billing.billing !== "one_time") return startRecurringCheckout(tx, r, billing, customer, origin, f, { backQuery, cancelUrl });
+  if (billing && billing.billing !== "one_time") return startRecurringCheckout(tx, r, billing, customer, origin, f, { backQuery, cancelUrl }, input.tracking);
   const quote = await quoteCheckout(tx, productId, extras);
   if (!quote) throw new UserFacingError("This product can't be bought right now.");
   if (quote.couponError) throw new UserFacingError(quote.couponError);
@@ -689,6 +691,7 @@ export async function startCheckout(
       sql`select app.create_checkout_order(${orderId}, ${productId}, ${result.providerRef}, ${JSON.stringify(customer)}::jsonb, ${extras.bump}, ${extras.coupon || null}, ${quote.amount})`,
     ),
   );
+  await saveConversionTracking(tx, "order", orderId, input.tracking ?? {});
   return { orderId, url: result.url };
 }
 
@@ -704,6 +707,7 @@ async function startRecurringCheckout(
   origin: string,
   f: typeof fetch,
   ret: { backQuery: string; cancelUrl: string } = { backQuery: "", cancelUrl: `${origin}/pay/${r.id}` },
+  tracking: TrackingValues = {},
 ) {
   if (!b.has_webhook_secret || !b.billing_interval) throw new UserFacingError("This product can't be bought right now.");
   const creds = { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret!) };
@@ -749,6 +753,7 @@ async function startRecurringCheckout(
     ),
   );
   if (trialDays > 0) await tx.execute(sql`select app.set_subscription_trial(${subscriptionId}, ${trialDays})`);
+  await saveConversionTracking(tx, "subscription", subscriptionId, tracking);
   // Razorpay: the page opens Checkout with these options so Razorpay posts the signed result back
   // to us and the buyer lands on the thank-you page. `url` (the hosted page) is the fallback.
   return { orderId: subscriptionId, url: result.url, razorpay: result.razorpay ?? null };

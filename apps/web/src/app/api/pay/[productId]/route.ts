@@ -2,6 +2,7 @@ import { startCheckout, UserFacingError } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { ZodError } from "zod";
 import { requestOrigin } from "@/lib/actions";
+import { requestTracking } from "@/lib/tracker";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ function tooMany(key: string) {
 export async function POST(request: Request, { params }: { params: Promise<{ productId: string }> }) {
   const { productId } = await params;
   const text = await request.text();
-  if (text.length > 5000) return Response.json({ error: "Too much data." }, { status: 413 });
+  if (text.length > 20_000) return Response.json({ error: "Too much data." }, { status: 413 });
   let body: Record<string, unknown>;
   try {
     body = JSON.parse(text);
@@ -41,6 +42,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
           bump: body.bump === true,
           coupon: typeof body.coupon === "string" ? body.coupon.slice(0, 30) : "",
           back: typeof body.back === "string" ? body.back.slice(0, 200) : undefined,
+          tracking: requestTracking(request, body.tracking),
         },
         origin,
       ),

@@ -2,6 +2,7 @@ import { registerForWebinar, UserFacingError } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { ZodError } from "zod";
 import { requestOrigin } from "@/lib/actions";
+import { requestTracking } from "@/lib/tracker";
 
 export const dynamic = "force-dynamic";
 const hits = new Map<string, number[]>();
@@ -9,7 +10,7 @@ const hits = new Map<string, number[]>();
 export async function POST(request: Request, { params }: { params: Promise<{ webinarId: string }> }) {
   const { webinarId } = await params;
   const text = await request.text();
-  if (text.length > 5000) return Response.json({ error: "Too much data." }, { status: 413 });
+  if (text.length > 20_000) return Response.json({ error: "Too much data." }, { status: 413 });
   let body: Record<string, unknown>;
   try {
     body = JSON.parse(text);
@@ -24,10 +25,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ web
   if (hits.size > 5000) hits.clear();
   try {
     const origin = await requestOrigin();
+    const tracking = requestTracking(request, body.tracking);
     const token = await withService(getDatabase(), (tx) =>
-      registerForWebinar(tx, webinarId, { name: String(body.name ?? ""), email: String(body.email ?? ""), phone: String(body.phone ?? ""), sessionAt: String(body.sessionAt ?? ""), password: String(body.password ?? ""), timezone: String(body.timezone ?? "") }, origin),
+      registerForWebinar(tx, webinarId, { name: String(body.name ?? ""), email: String(body.email ?? ""), phone: String(body.phone ?? ""), sessionAt: String(body.sessionAt ?? ""), password: String(body.password ?? ""), timezone: String(body.timezone ?? "") }, origin, tracking),
     );
-    return Response.json({ ok: true, room: `/w/room/${token}` });
+    return Response.json({ ok: true, room: `/w/room/${token}`, eventId: tracking.event_id });
   } catch (error) {
     if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 409 });

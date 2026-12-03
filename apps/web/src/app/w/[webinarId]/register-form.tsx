@@ -2,6 +2,7 @@
 
 import { Loader2, Lock, Zap } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { browserTracking } from "@/lib/tracker-client";
 
 type Session = { iso: string; kind: "instant" | "jit" | "scheduled" };
 
@@ -36,7 +37,7 @@ export function RegisterForm({ webinarId, sessions, color, hasPassword, serverNo
     fd.set("timezone", tz);
     setBusy(true);
     setError(null);
-    const res = await fetch(`/api/webinars/${webinarId}/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.fromEntries(fd)) }).catch(() => null);
+    const res = await fetch(`/api/webinars/${webinarId}/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...Object.fromEntries(fd), tracking: browserTracking() }) }).catch(() => null);
     const body = (await res?.json().catch(() => ({}))) as { room?: string; error?: string } | undefined;
     if (res?.ok && body?.room) {
       window.location.href = body.room;
