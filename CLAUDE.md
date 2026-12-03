@@ -22,6 +22,9 @@ designs where usage (AI, sending) is billed to the client.
   being viewed and adds `imp` (the session id), which `withUser` re-checks with `app.assert_impersonation()`.
 - Platform staff have no blanket access to tenant data: only through an agency's support grant
   (`app.platform_access` / `app.platform_sub_access`). Never add `OR app.is_platform_admin()` to a tenant policy.
+  The one exception is the platform owner, who can open any agency or client account at any time with
+  `app.owner_open()`. That creates a 4-hour `support_grants` row of kind `owner_visit`, logged with the owner as the
+  actor, so it still goes through the same helpers.
 - Files in Storage are read and written with the signed-in person's Supabase session (storage RLS applies);
   `SUPABASE_SECRET_KEY` is used only by background jobs without a user (incoming email attachments, images the AI generator runner saves to the `media` bucket).
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted

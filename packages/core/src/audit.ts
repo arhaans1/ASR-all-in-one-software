@@ -7,6 +7,7 @@ import {
   pipelines,
   profiles,
   subAccounts,
+  supportGrants,
   type UserTx,
 } from "@asr/db";
 import { and, desc, eq, isNotNull, lt, sql, type SQL } from "drizzle-orm";
@@ -111,6 +112,7 @@ export async function listAuditLog(
       fieldLabel: customFieldDefinitions.label,
       valueName: customValues.name,
       targetName: sql<string | null>`coalesce(${target.fullName}, ${target.email})`,
+      grantKind: supportGrants.kind,
     })
     .from(auditLog)
     .leftJoin(profiles, eq(profiles.id, auditLog.actorUserId))
@@ -122,6 +124,7 @@ export async function listAuditLog(
     .leftJoin(customFieldDefinitions, and(eq(auditLog.entityType, "custom_field_definitions"), eq(customFieldDefinitions.id, auditLog.entityId)))
     .leftJoin(customValues, and(eq(auditLog.entityType, "custom_values"), eq(customValues.id, auditLog.entityId)))
     .leftJoin(target, and(sql`${auditLog.entityType} in ('agency_members', 'sub_account_members')`, eq(target.id, auditLog.entityId)))
+    .leftJoin(supportGrants, and(eq(auditLog.entityType, "support_grants"), eq(supportGrants.id, auditLog.entityId)))
     .where(and(...where))
     .orderBy(desc(auditLog.createdAt))
     .limit(Math.min(opts.limit ?? 50, 200));
@@ -143,9 +146,17 @@ export async function listAuditLog(
       subAccountName: r.subAccountName,
       label: r.contactName ?? r.contactEmail ?? r.dealTitle ?? r.pipelineName ?? r.fieldLabel ?? r.valueName ?? r.targetName ?? null,
       changed,
-      summary: `${VERB[r.action] ?? r.action} ${entity}`,
+      summary: r.grantKind === "owner_visit" ? ownerVisitSummary(r.action, r.subAccountId, changed) : `${VERB[r.action] ?? r.action} ${entity}`,
     };
   });
+}
+
+/** A platform owner visit (app.owner_open): opening it, ending it early. */
+function ownerVisitSummary(action: string, subAccountId: string | null, changed: string[]) {
+  const what = subAccountId ? "client account" : "agency";
+  if (action === "insert") return `opened the ${what} (platform owner visit)`;
+  if (changed.includes("cancelled")) return `ended a platform owner visit to the ${what}`;
+  return `${VERB[action] ?? action} a platform owner visit`;
 }
 
 /** People who appear in an agency's activity (as actor or as the real person behind "log in as"), for filters. */

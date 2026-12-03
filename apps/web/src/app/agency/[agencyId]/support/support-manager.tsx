@@ -8,7 +8,7 @@ import { extendSupportGrantAction, grantSupportAction, revokeSupportGrantAction 
 import { Badge, Button, Card, EmptyState, Input, Label, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 
-type Grant = { id: string; platform_user_name: string | null; sub_account_name: string | null; reason: string | null; granted_by_name: string | null; expires_at: string; created_at: string; status: "active" | "expired" | "revoked" };
+type Grant = { id: string; platform_user_name: string | null; sub_account_name: string | null; reason: string | null; granted_by_name: string | null; expires_at: string; created_at: string; kind: "grant" | "owner_visit"; status: "active" | "expired" | "revoked" };
 const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 const TONE = { active: "success", expired: "neutral", revoked: "danger" } as const;
 
@@ -48,15 +48,16 @@ export function SupportManager({ agencyId, grants, staff, accounts, durations }:
               <li key={g.id} className="flex flex-wrap items-start justify-between gap-3 px-5 py-3">
                 <div className="text-sm">
                   <p className="font-medium text-ink">
-                    {g.platform_user_name} · {g.sub_account_name ?? "the whole agency"} <Badge tone={TONE[g.status]}>{g.status}</Badge>
+                    {g.platform_user_name} · {g.sub_account_name ?? "the whole agency"} <Badge tone={TONE[g.status]}>{g.status}</Badge>{" "}
+                    {g.kind === "owner_visit" ? <Badge tone="neutral" className="ml-1">Platform owner visit</Badge> : null}
                   </p>
                   <p className="text-xs text-muted">
-                    {g.status === "active" ? `Until ${TIME.format(new Date(g.expires_at))}` : g.status === "expired" ? `Ended ${TIME.format(new Date(g.expires_at))}` : "Revoked"}
-                    {g.granted_by_name ? ` · given by ${g.granted_by_name}` : ""}
-                    {g.reason ? ` · ${g.reason}` : ""}
+                    {g.status === "active" ? `Until ${TIME.format(new Date(g.expires_at))}` : g.status === "expired" ? `Ended ${TIME.format(new Date(g.expires_at))}` : g.kind === "owner_visit" ? "Ended early" : "Revoked"}
+                    {g.kind === "owner_visit" ? ` · opened ${TIME.format(new Date(g.created_at))}` : g.granted_by_name ? ` · given by ${g.granted_by_name}` : ""}
+                    {g.reason && g.kind !== "owner_visit" ? ` · ${g.reason}` : ""}
                   </p>
                 </div>
-                {g.status !== "revoked" ? (
+                {g.status !== "revoked" && g.kind !== "owner_visit" ? (
                   <div className="flex gap-2">
                     <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(() => extendSupportGrantAction(agencyId, g.id, 24), "Extended by a day.")}>
                       <TimerReset /> {g.status === "active" ? "Extend a day" : "Restore for a day"}

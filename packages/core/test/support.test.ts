@@ -14,6 +14,8 @@ import {
   listPlatformStaff,
   listSupportGrants,
   mySupportGrants,
+  ownerClose,
+  ownerOpen,
   resolveImpersonation,
   revokeSupportGrant,
   setAgencySuperadminKey,
@@ -161,5 +163,58 @@ describe("log in as", () => {
     await as(u.platform, (tx) => setAgencySuperadminKey(tx, agencyId, "users.impersonate", false));
     expect(await as(u.owner, (tx) => resolveImpersonation(tx, s))).toBeNull();
     expect(await errorOf(viewingAs(u.member, s, (tx) => tx.select().from(contacts)))).toMatch(/has ended/);
+  });
+});
+
+describe("platform owner visits", () => {
+  const ownerVisits = () => t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "support_grants"), eq(auditLog.actorUserId, u.platform), eq(auditLog.action, "insert")));
+
+  it("only the platform owner can open an account without a grant", async () => {
+    expect(await errorOf(as(u.support, (tx) => ownerOpen(tx, agencyId, null)))).toMatch(/permission/);
+    expect(await errorOf(as(u.owner, (tx) => ownerOpen(tx, agencyId, null)))).toMatch(/permission/);
+    expect(await errorOf(as(u.platform, (tx) => ownerOpen(tx, "00000000-0000-4000-8000-000000000000", null)))).toMatch(/doesn't exist/);
+    const other = await as(u.owner, (tx) => createAgency(tx, { name: "Other", slug: "other" }));
+    expect(await errorOf(as(u.platform, (tx) => ownerOpen(tx, other, subA)))).toMatch(/isn't in this agency/);
+    expect(await contactCount(u.platform)).toBe(0);
+  });
+
+  it("opening the agency is logged with the owner as the actor, and so is every change during the visit", async () => {
+    const before = (await ownerVisits()).length;
+    const visit = await as(u.platform, (tx) => ownerOpen(tx, agencyId, null));
+    expect(await contactCount(u.platform)).toBeGreaterThanOrEqual(2); // every client account
+    expect((await as(u.platform, (tx) => getSubAccountAccess(tx, u.platform, subB)))!.level).toBe("platform_admin");
+    expect(await as(u.platform, (tx) => mySupportGrants(tx))).toMatchObject([{ id: visit, kind: "owner_visit", sub_account_id: null, reason: "Platform owner visit" }]);
+    expect((await ownerVisits()).length).toBe(before + 1);
+
+    const [c] = await as(u.platform, (tx) => tx.insert(contacts).values({ agencyId, subAccountId: subB, firstName: "Added by the owner" }).returning());
+    const [log] = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "contacts"), eq(auditLog.entityId, c!.id)));
+    expect(log).toMatchObject({ actorUserId: u.platform, impersonatorUserId: null, agencyId, subAccountId: subB });
+
+    // The agency sees the visit in Activity and on Support access.
+    const feed = await as(u.owner, (tx) => listAuditLog(tx, { agencyId }, { actorUserId: u.platform }));
+    expect(feed.map((e) => e.summary)).toEqual(expect.arrayContaining(["opened the agency (platform owner visit)", "added contact"]));
+    expect((await as(u.owner, (tx) => listSupportGrants(tx, agencyId))).find((g) => g.id === visit)).toMatchObject({ kind: "owner_visit", status: "active" });
+
+    // Ending it early closes access on the next request, and that's logged too.
+    await as(u.platform, (tx) => ownerClose(tx, visit));
+    expect(await contactCount(u.platform)).toBe(0);
+    expect((await as(u.owner, (tx) => listAuditLog(tx, { agencyId }, { actorUserId: u.platform, action: "update" })))[0]!.summary).toBe("ended a platform owner visit to the agency");
+  });
+
+  it("a client-account visit opens only that account; each visit is logged separately and lasts 4 hours", async () => {
+    const before = (await ownerVisits()).length;
+    const visit = await as(u.platform, (tx) => ownerOpen(tx, agencyId, subA, "Checking the CAM funnel"));
+    expect(await as(u.platform, (tx) => getSubAccountAccess(tx, u.platform, subA))).not.toBeNull();
+    expect(await as(u.platform, (tx) => getSubAccountAccess(tx, u.platform, subB))).toBeNull();
+    const [row] = await t.admin.select().from(supportGrants).where(eq(supportGrants.id, visit));
+    expect(row).toMatchObject({ kind: "owner_visit", grantedBy: u.platform, reason: "Checking the CAM funnel", subAccountId: subA });
+    expect(Math.round((row!.expiresAt.getTime() - row!.createdAt.getTime()) / 3_600_000)).toBe(4);
+    await as(u.platform, (tx) => ownerOpen(tx, agencyId, subA));
+    expect((await ownerVisits()).length).toBe(before + 2);
+    const feed = await as(u.clientAdmin, (tx) => listAuditLog(tx, { agencyId, subAccountId: subA }, { actorUserId: u.platform, action: "insert" }));
+    expect(feed[0]!.summary).toBe("opened the client account (platform owner visit)");
+    // Someone else can't end the owner's visit through ownerClose; agency grants are untouched by it.
+    await as(u.support, (tx) => ownerClose(tx, visit));
+    expect((await t.admin.select().from(supportGrants).where(eq(supportGrants.id, visit)))[0]!.revokedAt).toBeNull();
   });
 });

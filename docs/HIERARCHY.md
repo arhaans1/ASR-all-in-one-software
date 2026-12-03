@@ -315,7 +315,8 @@ courses, webinars, products, WhatsApp templates.
 
 ### Support grants (`support_grants`)
 
-Platform staff (`platform_admins`, the owner included) see **no tenant data** without a grant.
+Platform staff see **no tenant data** without a grant. The platform owner is the exception: see
+"Platform owner visits" below.
 
 - **Who grants:** an agency owner or admin (`team.manage`), on Agency → **Support access**.
 - **What a grant names:** one platform person, the whole agency or one client account, a duration
@@ -328,6 +329,27 @@ Platform staff (`platform_admins`, the owner included) see **no tenant data** wi
   for the console), the platform's own per-agency settings (entitlements, super-admin keys), and staff
   profiles.
 - **Platform console:** shows "Your support access" with links.
+
+### Platform owner visits (`support_grants.kind = 'owner_visit'`)
+
+Arhaan's decision: the platform owner (`platform_admins.role = 'owner'`) can open any agency or client
+account at any time, without the agency granting access.
+
+- **How:** in the super admin console, the **Open** button next to an agency calls
+  `app.owner_open(agency, sub, reason)` and goes to the agency. Other platform staff still need a grant.
+- **What a visit is:** a `support_grants` row of kind `owner_visit` that the owner gives themselves. It
+  lasts 4 hours, so every existing check (`app.platform_access` and the helpers built on it) works
+  unchanged. Opening again starts a new visit.
+- **Logged with the real actor:**
+  - Each visit's start is in the agency's audit log with the owner as the actor ("opened the agency
+    (platform owner visit)").
+  - Changes made during the visit carry the owner as the actor.
+  - Ending a visit early (`app.owner_close`, **End visit** in the console) is logged too.
+- **Who sees visits:**
+  - The agency's team sees them on Support access and in Activity.
+  - A client account's admins see visits to their own account (`support_grants_select`). They still
+    don't see the agency's grants.
+- **What it doesn't do:** "log in as" still needs `users.impersonate` in that client account.
 
 ### Log in as (`impersonation_sessions`)
 
@@ -419,7 +441,7 @@ WhatsApp is a share link (wa.me) for now.
 | `teams`, `team_members`, `contact_assignees` | Teams and extra people on a contact (phase 2) |
 | `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |
 | `snapshots`, `client_onboardings`, `upgrade_requests`, `plans.snapshot_id`, `products.saas_plan_id`, `invitations.membership_role` | Onboarding (phase 4) |
-| `support_grants`, `impersonation_sessions`, `audit_log.impersonator_user_id` | Support access and log in as (phase 5) |
+| `support_grants`, `impersonation_sessions`, `audit_log.impersonator_user_id` | Support access and log in as (phase 5); `support_grants.kind` marks platform owner visits |
 | `studio_items`, `review_requests`, `review_links`, `review_comments` | Project Studio rails (phase 6) |
 
 **Later phases:** `effective_permissions` (a cache; `app.can` computes inline until it's needed),

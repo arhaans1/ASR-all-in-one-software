@@ -1,0 +1,2 @@
+ALTER TABLE "support_grants" ADD COLUMN "kind" text DEFAULT 'grant' NOT NULL;--> statement-breakpoint
+ALTER TABLE "support_grants" ADD CONSTRAINT "support_grants_kind_check" CHECK ("support_grants"."kind" in ('grant', 'owner_visit'));

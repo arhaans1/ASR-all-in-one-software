@@ -1,4 +1,4 @@
-import { listAllAgencies, mySupportGrants, PLAN_KEYS, PLANS } from "@asr/core";
+import { isPlatformOwner, listAllAgencies, mySupportGrants, PLAN_KEYS, PLANS } from "@asr/core";
 import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
@@ -6,13 +6,14 @@ import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
 import { Badge, Card, Field, formatDate, inputClass, PageHeader, table } from "@/components/ui";
 import { asUser, requireSuperAdmin } from "@/lib/session";
-import { createAgencyWithOwnerAction, sendTestEmailAction, setAgencyPlanAction } from "./actions";
+import { createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, sendTestEmailAction, setAgencyPlanAction } from "./actions";
 
 export const metadata = { title: "Super admin" };
 
 export default async function AdminPage() {
   await requireSuperAdmin();
-  const [agencies, grants] = await asUser(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx)] as const);
+  const [agencies, grants, owner] = await asUser(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx)] as const);
+  const openNow = new Set(grants.filter((g) => !g.sub_account_id).map((g) => g.agency_id));
   const totals = {
     agencies: agencies.length,
     clients: agencies.reduce((n, a) => n + a.subAccounts, 0),
@@ -52,11 +53,15 @@ export default async function AdminPage() {
       />
       <Card className="mb-6">
         <div className="border-b border-line px-5 py-3">
-          <p className="text-sm font-semibold text-ink">Your support access</p>
-          <p className="text-xs text-muted">Platform staff see an agency&apos;s data only while it has given you access (Agency → Support access). Agency names and plans stay visible here.</p>
+          <p className="text-sm font-semibold text-ink">{owner ? "Your open visits and support access" : "Your support access"}</p>
+          <p className="text-xs text-muted">
+            {owner
+              ? "As the platform owner you can open any agency below. Each visit lasts 4 hours and is recorded in that agency's Activity under your name, with everything you change."
+              : "Platform staff see an agency's data only while it has given you access (Agency → Support access). Agency names and plans stay visible here."}
+          </p>
         </div>
         {grants.length === 0 ? (
-          <p className="px-5 py-3 text-sm text-muted">No agency has given you access right now.</p>
+          <p className="px-5 py-3 text-sm text-muted">{owner ? "No open visits right now." : "No agency has given you access right now."}</p>
         ) : (
           <ul className="divide-y divide-line">
             {grants.map((g) => (
@@ -65,9 +70,15 @@ export default async function AdminPage() {
                   {g.agency_name}
                   {g.sub_account_name ? ` · ${g.sub_account_name}` : " (whole agency)"}
                 </Link>
-                <span className="text-xs text-muted">
+                <span className="flex items-center gap-2 text-xs text-muted">
+                  {g.kind === "owner_visit" ? <Badge tone="neutral">Owner visit</Badge> : null}
                   until {formatDate(new Date(g.expires_at))}
-                  {g.reason ? ` · ${g.reason}` : ""}
+                  {g.reason && g.kind !== "owner_visit" ? ` · ${g.reason}` : ""}
+                  {g.kind === "owner_visit" ? (
+                    <ActionForm action={ownerCloseAction.bind(null, g.id)} successMessage="Visit ended.">
+                      <SubmitButton variant="secondary" size="sm">End visit</SubmitButton>
+                    </ActionForm>
+                  ) : null}
                 </span>
               </li>
             ))}
@@ -101,9 +112,16 @@ export default async function AdminPage() {
             {agencies.map((a) => (
               <tr key={a.id} className={table.row}>
                 <td className={table.td}>
-                  <Link href={`/agency/${a.id}`} className="font-medium text-ink hover:underline">
-                    {a.name}
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link href={`/agency/${a.id}`} className="font-medium text-ink hover:underline">
+                      {a.name}
+                    </Link>
+                    {owner && !openNow.has(a.id) ? (
+                      <ActionForm action={ownerOpenAction.bind(null, a.id)}>
+                        <SubmitButton variant="secondary" size="sm">Open</SubmitButton>
+                      </ActionForm>
+                    ) : null}
+                  </div>
                   <div className="text-xs text-muted">{a.slug}</div>
                 </td>
                 <td className={table.td}>
