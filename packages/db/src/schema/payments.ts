@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -105,12 +105,16 @@ export const orders = pgTable(
     /** The order bump the buyer ticked, and its price. */
     bumpProductId: uuid("bump_product_id"),
     bumpAmount: integer("bump_amount").notNull().default(0),
+    /** Refunded so far (from the app or the provider's dashboard). Equal to `amount`: status "refunded". */
+    refundedAmount: integer("refunded_amount").notNull().default(0),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
     foreignKey({ name: "orders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("orders_provider_ref_key").on(t.provider, t.providerRef),
+    unique("orders_id_sub_account_key").on(t.id, t.subAccountId),
+    check("orders_refunded_check", sql`${t.refundedAmount} between 0 and ${t.amount}`),
     check("orders_status_check", sql`${t.status} in ('pending', 'paid', 'failed', 'refunded')`),
     index("orders_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
     index("orders_contact_idx").on(t.contactId),
@@ -147,5 +151,40 @@ export const coupons = pgTable(
     check("coupons_value_check", sql`(${t.kind} = 'percent' and ${t.value} between 1 and 100 and ${t.currency} is null) or (${t.kind} = 'fixed' and ${t.value} between 100 and 100000000 and ${t.currency} is not null)`),
     check("coupons_max_check", sql`${t.maxRedemptions} is null or ${t.maxRedemptions} > 0`),
     check("coupons_status_check", sql`${t.status} in ('active', 'archived')`),
+  ],
+);
+
+/**
+ * A refund of a paid order, in full or in part. Started in the app by someone with
+ * payments.refund (status pending → processing → succeeded/failed, sent with the client's own
+ * keys by the server), or seen in a webhook when the refund was made in the provider's dashboard
+ * (source "provider"). docs/PAYMENTS.md.
+ */
+export const refunds = pgTable(
+  "refunds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    orderId: uuid("order_id").notNull(),
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull(),
+    reason: text("reason"),
+    /** Full refund only: also take away the course and community the order gave. */
+    revokeAccess: boolean("revoke_access").notNull().default(false),
+    source: text("source").notNull().default("app"),
+    status: text("status").notNull().default("pending"),
+    providerRefundId: text("provider_refund_id"),
+    error: text("error"),
+    requestedBy: uuid("requested_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "refunds_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "refunds_order_fk", columns: [t.orderId, t.subAccountId], foreignColumns: [orders.id, orders.subAccountId] }).onDelete("cascade"),
+    uniqueIndex("refunds_provider_refund_key").on(t.subAccountId, t.providerRefundId).where(sql`${t.providerRefundId} is not null`),
+    index("refunds_order_idx").on(t.orderId),
+    check("refunds_amount_check", sql`${t.amount} > 0`),
+    check("refunds_source_check", sql`${t.source} in ('app', 'provider')`),
+    check("refunds_status_check", sql`${t.status} in ('pending', 'processing', 'succeeded', 'failed')`),
   ],
 );

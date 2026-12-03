@@ -71,6 +71,48 @@ Payments → Coupons → New coupon.
 - The quote endpoint (`POST /api/pay/<productId>/quote`) allows 20 tries per product per IP in 10
   minutes, to slow down code guessing.
 
+## Refunds
+
+Payments → Recent orders → **Refund** on a paid order. Only people with the `payments.refund`
+permission see it (account owners and admins, agency owners, admins and managers by default; it's
+a sensitive key, so custom roles get it only when it's ticked).
+
+- **Amount:** empty refunds everything not refunded yet; otherwise any amount up to that (partial
+  refunds, several times if needed). One refund of an order at a time.
+- **Reason** (optional) goes in the contact note and the provider's notes.
+- **Remove access** (full refunds only): takes away the course and community access the order's
+  product (and order bump) gave **through a payment**. Access added by hand or by an automation stays.
+- The money goes back with the client's own Razorpay or Stripe, to how the buyer paid; providers
+  say 5–7 working days. Razorpay refunds at normal speed (instant refunds cost extra there).
+
+How it runs:
+
+1. The click inserts a `refunds` row (status `pending`) through row-level security: the policy
+   checks `app.can(sub_account_id, 'payments.refund')`, and the `check_refund` trigger checks the
+   order is paid, the amount is within what's left and no other refund is on its way.
+2. The server (`withService`) claims it once (`app.refund_claim` → `processing`), sends it to the
+   provider outside any transaction with our refund id in the notes (Razorpay) or metadata and
+   idempotency key (Stripe), then saves the answer (`app.refund_finish`). If the order has no
+   payment id yet, it's looked up from the payment link or checkout session first.
+3. A refund that went through (`app.apply_refund`): adds to `orders.refunded_amount`; when the whole
+   amount is back the order becomes `refunded`, "Payment refunded in full" automations start (for
+   the product and the bump) and, if asked, access is removed. The contact gets a note, for example
+   `Refunded INR 500.00 of "Yoga course": Missed the first week [rfnd_…]`.
+
+If the provider refuses, the error is shown and nothing is counted. If it can't be reached, the
+refund is marked failed with "check your dashboard before trying again"; when the provider's
+webhook later says it went through, the webhook corrects it.
+
+**Refunds made in the provider's dashboard** arrive through the same webhook URL as payments
+(Razorpay: `refund.processed`, `refund.failed`; Stripe: `refund.updated`, `refund.failed`,
+`charge.refund.updated`). They're matched to the order by its payment id and recorded with source
+`provider` (no access is removed for those; use a "Payment refunded in full" automation if
+needed). A later "failed" event takes a counted refund back off the order (access that was removed
+isn't given back automatically; the note says so). The Payments page lists which events to enable.
+
+Revenue on the Payments page subtracts refunds. Fully refunded orders no longer count towards a
+coupon's uses.
+
 ## Data and access
 
 - `coupons` is a tenant table (agency_id, sub_account_id, composite foreign key, RLS, audit and
@@ -79,10 +121,12 @@ Payments → Coupons → New coupon.
   which only the server's `app_service` role can run, like `get_checkout_extras` and
   `create_checkout_order`.
 - Products are written by client admins (`can_manage_sub_account`).
+- `refunds` is a tenant table too. Payments users read it; people with `payments.refund` can only
+  insert a `pending` request in their own name. Status, results and source are set by the server's
+  `app_service` functions (`refund_claim`, `refund_finish`, `record_provider_refund`).
 
 ## Not built yet
 
 - Subscriptions and instalments for client products
-- Refunds from the app (`payments.refund` permission exists)
 - GST invoices
 - 100%-off coupons (would need an order that's paid without a provider)

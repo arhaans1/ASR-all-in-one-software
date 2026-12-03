@@ -10,6 +10,7 @@ export const TRIGGER_TYPES = {
   appointment_no_show: "Appointment marked no-show",
   appointment_completed: "Appointment completed (call done)",
   order_paid: "Payment received",
+  order_refunded: "Payment refunded in full",
   module_completed: "Course module completed",
   contact_created: "Contact created",
   tag_added: "Tag added",
@@ -32,6 +33,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   /** Every lesson in the module done. `moduleNumber` 1 = the course's first module; null = any module. */
   z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable() }),
+  /** The order was refunded in full (from the app or in the provider's dashboard). */
+  z.object({ type: z.literal("order_refunded"), productId: z.string().nullable() }),
   z.object({ type: z.literal("contact_created") }),
   z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
   z.object({ type: z.literal("webinar_registered"), webinarId: z.string().nullable() }),

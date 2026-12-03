@@ -1,4 +1,4 @@
-import { canManage, CURRENCIES, describeCoupon, formatMoney, listClientPlans, listCoupons, listCommunities, listCourses, listOrders, listPaymentAccounts, listProducts, PAYMENT_PROVIDERS } from "@asr/core";
+import { canManage, CURRENCIES, describeCoupon, formatMoney, listClientPlans, listCoupons, listCommunities, listCourses, listOrders, listPaymentAccounts, listProducts, listRefunds, myPermissions, PAYMENT_PROVIDERS } from "@asr/core";
 import { CreditCard, TicketPercent } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -7,7 +7,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
-import { connectAccountAction, createCouponAction, createProductAction, disconnectAccountAction, setCouponStatusAction, setOrderBumpAction, setProductStatusAction } from "./actions";
+import { connectAccountAction, createCouponAction, createProductAction, disconnectAccountAction, refundOrderAction, setCouponStatusAction, setOrderBumpAction, setProductStatusAction } from "./actions";
 
 export const metadata = { title: "Payments" };
 const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
@@ -20,11 +20,13 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const manager = canManage(ctx.level);
   const origin = await requestOrigin();
   const sellsPlans = manager && ctx.subAccount.kind === "internal";
-  const { accounts, items, couponList, recent, courseList, communityList, clientPlans } = await asUser(async (tx) => ({
+  const { accounts, items, couponList, recent, refundList, canRefund, courseList, communityList, clientPlans } = await asUser(async (tx) => ({
     accounts: manager ? await listPaymentAccounts(tx, subAccountId) : [],
     items: await listProducts(tx, subAccountId),
     couponList: await listCoupons(tx, subAccountId),
     recent: await listOrders(tx, subAccountId, { limit: 50 }),
+    refundList: await listRefunds(tx, subAccountId, { limit: 200 }),
+    canRefund: (await myPermissions(tx, subAccountId)).includes("payments.refund"),
     courseList: manager ? await listCourses(tx, subAccountId).catch(() => []) : [],
     communityList: manager ? await listCommunities(tx, subAccountId).catch(() => []) : [],
     clientPlans: sellsPlans ? await listClientPlans(tx, ctx.agency.id) : [],
@@ -32,6 +34,9 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const connected = new Set(accounts.map((a) => a.provider));
   const paid = recent.filter((o) => o.status === "paid");
   const productName = new Map(items.map((p) => [p.id, p.name]));
+  // The latest refund of each order (refunds come newest first).
+  const lastRefund = new Map<string, (typeof refundList)[number]>();
+  for (const r of refundList) if (!lastRefund.has(r.orderId)) lastRefund.set(r.orderId, r);
   const now = Date.now();
 
   const newCoupon = manager ? (
@@ -122,6 +127,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     <>
                       <p className="text-muted">Webhook URL (add it in your {PAYMENT_PROVIDERS[p]} dashboard so payments confirm even if the buyer closes the tab):</p>
                       <CopyLink url={`${origin}/api/payments/webhook/${p}/${subAccountId}`} />
+                      <p className="text-xs text-muted">
+                        Events to send:{" "}
+                        {p === "razorpay" ? "payment_link.paid, refund.processed, refund.failed" : "checkout.session.completed, checkout.session.async_payment_succeeded, refund.updated, refund.failed"}
+                        {" "}(the refund events keep refunds made in your dashboard in step).
+                      </p>
                       <ActionForm action={disconnectAccountAction.bind(null, subAccountId, p)}>
                         <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
                       </ActionForm>
@@ -148,7 +158,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
       ) : null}
 
       <Card className="mb-6">
-        <CardHeader title="Products" description={paid.length ? `${paid.length} recent ${paid.length === 1 ? "sale" : "sales"} · ${formatMoney(paid.reduce((s, o) => s + o.amount, 0), paid[0]!.currency)}` : undefined} />
+        <CardHeader title="Products" description={paid.length ? `${paid.length} recent ${paid.length === 1 ? "sale" : "sales"} · ${formatMoney(paid.reduce((s, o) => s + o.amount - o.refundedAmount, 0), paid[0]!.currency)}` : undefined} />
         {items.length === 0 ? (
           <CardBody>
             <EmptyState icon={CreditCard} title="No products yet" action={newProduct}>Add something to sell, then share its checkout link.</EmptyState>
@@ -275,6 +285,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                 <th className={table.th}>Product</th>
                 <th className={table.th}>Amount</th>
                 <th className={table.th}>Status</th>
+                <th className={table.th}><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -293,8 +304,45 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {o.bumpProductId ? <span className="block text-xs text-muted">+ {productName.get(o.bumpProductId) ?? "order bump"} ({formatMoney(o.bumpAmount, o.currency)})</span> : null}
                     {o.couponCode ? <span className="block text-xs text-muted">Coupon {o.couponCode}: −{formatMoney(o.discount, o.currency)}</span> : null}
                   </td>
-                  <td className={table.td}>{formatMoney(o.amount, o.currency)}</td>
-                  <td className={table.td}><Badge tone={STATUS_TONE[o.status as "paid"] ?? "neutral"}>{o.status[0]!.toUpperCase() + o.status.slice(1)}</Badge></td>
+                  <td className={table.td}>
+                    {formatMoney(o.amount, o.currency)}
+                    {o.refundedAmount > 0 && o.status !== "refunded" ? <span className="block text-xs text-muted">{formatMoney(o.refundedAmount, o.currency)} refunded</span> : null}
+                  </td>
+                  <td className={table.td}>
+                    <Badge tone={STATUS_TONE[o.status as "paid"] ?? "neutral"}>{o.status[0]!.toUpperCase() + o.status.slice(1)}</Badge>
+                    {(() => {
+                      const r = lastRefund.get(o.id);
+                      if (r?.status === "processing" || r?.status === "pending") return <span className="block text-xs text-muted">Refund on its way</span>;
+                      if (r?.status === "failed") return <span className="block max-w-56 text-xs text-danger">Refund failed: {r.error}</span>;
+                      return null;
+                    })()}
+                  </td>
+                  <td className={`${table.td} text-right`}>
+                    {canRefund && o.status === "paid" && o.refundedAmount < o.amount ? (
+                      <FormDialog
+                        trigger="Refund"
+                        triggerVariant="ghost"
+                        title={`Refund ${o.customer.name || o.customer.email || "this order"}`}
+                        description={`Money goes back through ${PAYMENT_PROVIDERS[o.provider as "razorpay"] ?? o.provider} to how they paid, usually in 5–7 working days. This can't be undone.`}
+                        action={refundOrderAction.bind(null, subAccountId, o.id)}
+                        submitLabel="Refund"
+                        submitVariant="danger"
+                      >
+                        <Field
+                          label="Amount"
+                          name="amount"
+                          type="number"
+                          min={0.01}
+                          max={(o.amount - o.refundedAmount) / 100}
+                          step="0.01"
+                          placeholder={String((o.amount - o.refundedAmount) / 100)}
+                          hint={`empty = all ${formatMoney(o.amount - o.refundedAmount, o.currency)}`}
+                        />
+                        <Field label="Reason" name="reason" maxLength={500} hint="optional, saved on the contact" />
+                        <Checkbox name="revokeAccess" label="Also remove the course and community access this order gave (full refunds only)" />
+                      </FormDialog>
+                    ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -698,6 +698,45 @@ describe("payments", () => {
     const [price] = await service((tx) => tx.execute<{ amount: number; discount: number }>(sql`select * from app.price_checkout(${main!.id}, false, 'launch20')`));
     expect(price).toMatchObject({ discount: 99980, amount: 399920 });
   });
+
+  it("refunds: only people with payments.refund ask for one; the server sends it and sets the result", async () => {
+    const { refunds, orders } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const [order] = await as(ids.clientAdmin, (tx) => tx.select().from(orders).where(eq(orders.status, "paid")));
+    const ask = (user: string, extra: Record<string, unknown> = {}) =>
+      as(user, (tx) => tx.insert(refunds).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, orderId: order!.id, amount: 1000, currency: "XXX", requestedBy: user, ...extra }).returning());
+    expect(await pgError(ask(ids.clientUser))).toBe("42501"); // no payments module, no refund permission
+    expect(await pgError(ask(ids.ownerB))).toBe("42501");
+    expect(await pgError(ask(ids.clientAdmin, { status: "succeeded" }))).toBe("42501"); // results are the server's
+    expect(await pgError(ask(ids.clientAdmin, { source: "provider" }))).toBe("42501");
+    expect(await pgError(ask(ids.clientAdmin, { requestedBy: ids.ownerA }))).toBe("42501");
+    expect(await pgError(ask(ids.clientAdmin, { amount: order!.amount + 1 }))).toBe("22023"); // more than was paid
+    const [r] = await ask(ids.clientAdmin);
+    expect(r).toMatchObject({ status: "pending", currency: order!.currency }); // the currency comes from the order
+    expect(await pgError(ask(ids.clientAdmin))).toBe("22023"); // one at a time
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(refunds).set({ status: "succeeded" })))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(refunds))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(refunds))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(refunds)))).toBe("42501");
+    for (const q of [
+      sql`select * from app.refund_claim(${r!.id})`,
+      sql`select app.refund_finish(${r!.id}, true, 'rfnd_x', null, null)`,
+      sql`select app.record_provider_refund(${ids.subA1}, 'razorpay', 'pay_1', 'rfnd_y', 100, null, true)`,
+      sql`select app.apply_refund(${r!.id})`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    const claimed = await service((tx) => tx.execute<{ encrypted_secret: string; amount: number }>(sql`select * from app.refund_claim(${r!.id})`));
+    expect(claimed[0]).toMatchObject({ encrypted_secret: "sealed", amount: 1000 });
+    expect(await service((tx) => tx.execute(sql`select * from app.refund_claim(${r!.id})`))).toHaveLength(0); // claimed once
+    await service((tx) => tx.execute(sql`select app.refund_finish(${r!.id}, true, 'rfnd_1', null, null)`));
+    const [after] = await as(ids.clientAdmin, (tx) => tx.select().from(orders).where(eq(orders.id, order!.id)));
+    expect(after).toMatchObject({ status: "paid", refundedAmount: 1000 });
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'refunds' and entity_id = ${r!.id}`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
+  });
 });
 
 describe("agency billing", () => {
