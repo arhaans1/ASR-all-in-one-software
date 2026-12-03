@@ -1,0 +1,216 @@
+import { randomBytes } from "node:crypto";
+import { agencyMailboxCheckers, subAccountMembers, withAnon, withService, withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  checkFormField,
+  checkLeadEmail,
+  checkLeadPhone,
+  createAgency,
+  createForm,
+  createSubAccount,
+  domainReceivesMail,
+  FormValidationError,
+  formMailboxChecker,
+  getForm,
+  getMailboxChecker,
+  getPublicForm,
+  isJunkNumber,
+  listContacts,
+  parseEmail,
+  saveForm,
+  saveMailboxChecker,
+  setPhoneOtpHook,
+  submitForm,
+  type ResolveMx,
+} from "../src";
+
+process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
+
+const mx: ResolveMx = async () => [{ exchange: "mx1.mail.example.net", priority: 10 }];
+const noDomain: ResolveMx = async () => {
+  throw Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+};
+
+describe("lead validation: the checks that run in the browser", () => {
+  it("parses email addresses", () => {
+    expect(parseEmail(" Ravi@Example.COM ")).toEqual({ ok: true, email: "ravi@example.com", domain: "example.com" });
+    for (const bad of ["", "ravi", "ravi@", "@example.com", "ravi@example", "ra..vi@example.com", "ravi@exa_mple.com", "ravi@example.c", "ravi@-example.com"]) {
+      expect(parseEmail(bad).ok, bad).toBe(false);
+    }
+  });
+
+  it("spots junk numbers: all the same digit, or a run up or down", () => {
+    for (const junk of ["9999999999", "1234567890", "9876543210", "0123456789", "7777777"]) expect(isJunkNumber(junk), junk).toBe(true);
+    for (const real of ["9811122233", "9845012345", "12345", "7012345678"]) expect(isJunkNumber(real), real).toBe(false);
+  });
+
+  it("phones: valid for the country, a mobile in India, not junk", () => {
+    expect(checkLeadPhone("98111 22233")).toMatchObject({ ok: true, e164: "+919811122233" });
+    expect(checkLeadPhone("+91 98111 22233", "US")).toMatchObject({ ok: true, e164: "+919811122233" });
+    expect(checkLeadPhone("040 2345 6789").ok).toBe(false); // an Indian landline
+    expect(checkLeadPhone("12345").ok).toBe(false);
+    expect(checkLeadPhone("99999 99999")).toEqual({ ok: false, error: expect.stringContaining("real number") });
+    expect(checkLeadPhone("98765 43210")).toEqual({ ok: false, error: expect.stringContaining("real number") });
+    expect(checkLeadPhone("(201) 555-0123", "US").ok).toBe(true);
+  });
+});
+
+describe("lead validation: email on the server", () => {
+  it("accepts mainstream providers without a DNS lookup", async () => {
+    const resolve = vi.fn(noDomain);
+    for (const e of ["a@gmail.com", "b@googlemail.com", "c@yahoo.co.in", "d@hotmail.com", "e@outlook.com", "f@live.com", "g@icloud.com", "h@proton.me", "i@zoho.com", "j@rediffmail.com"]) {
+      expect(await checkLeadEmail(e, { resolveMx: resolve }), e).toMatchObject({ ok: true });
+    }
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("blocks throwaway domains from the maintained list", async () => {
+    for (const e of ["x@mailinator.com", "x@guerrillamail.com", "x@10minutemail.com"]) {
+      expect(await checkLeadEmail(e, { resolveMx: mx }), e).toEqual({ ok: false, error: expect.stringContaining("temporary") });
+    }
+  });
+
+  it("business domains need mail servers: no domain, or a null MX, is rejected; DNS trouble lets it through", async () => {
+    expect(await checkLeadEmail("ceo@smiledental-business.in", { resolveMx: mx })).toEqual({ ok: true, email: "ceo@smiledental-business.in" });
+    expect(await checkLeadEmail("ceo@no-such-domain-xyz.in", { resolveMx: noDomain })).toEqual({ ok: false, error: expect.stringContaining("can't receive email") });
+    expect(await checkLeadEmail("ceo@null-mx-domain.in", { resolveMx: async () => [{ exchange: ".", priority: 0 }] })).toMatchObject({ ok: false });
+    const slow: ResolveMx = () => new Promise(() => {});
+    expect(await domainReceivesMail("slow-dns-domain.in", slow, 20)).toBe(true);
+    const servfail: ResolveMx = async () => {
+      throw Object.assign(new Error("server failure"), { code: "ESERVFAIL" });
+    };
+    expect(await domainReceivesMail("servfail-domain.in", servfail)).toBe(true);
+  });
+
+  it("the agency's paid checker can reject a mailbox; if it fails, the lead still goes through", async () => {
+    expect(await checkLeadEmail("gone@gmail.com", { mailbox: async () => "invalid" })).toEqual({ ok: false, error: expect.stringContaining("couldn't deliver") });
+    expect(await checkLeadEmail("here@gmail.com", { mailbox: async () => "valid" })).toMatchObject({ ok: true });
+    expect(await checkLeadEmail("here@gmail.com", { mailbox: async () => Promise.reject(new Error("out of credits")) })).toMatchObject({ ok: true });
+  });
+});
+
+describe("lead validation on forms", () => {
+  let t: TestDb;
+  let owner: string;
+  let staff: string;
+  let agencyId: string;
+  let subAccountId: string;
+  let formId: string;
+  const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
+  const visitor = <T>(fn: (tx: UserTx) => Promise<T>) => withAnon(t.admin, fn);
+  const denied = async (p: Promise<unknown>) => {
+    const e = (await p.then(() => null, (error: unknown) => error)) as { message?: string; cause?: { message?: string } } | null;
+    expect(e?.cause?.message ?? e?.message).toMatch(/permission denied/);
+  };
+
+  beforeAll(async () => {
+    t = await createTestDb();
+    owner = await t.createUser("owner@example.com");
+    staff = await t.createUser("staff@example.com");
+    agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+    subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
+    await t.admin.insert(subAccountMembers).values({ agencyId, subAccountId, userId: staff, role: "admin" }); // a client admin: no team.manage
+    formId = await as(owner, (tx) => createForm(tx, { agencyId, subAccountId, userId: owner }, "Consultation"));
+  });
+
+  afterAll(async () => {
+    setPhoneOtpHook(null);
+    await t?.cleanup();
+  });
+
+  it("is on for new forms; forms saved before it existed read as off", async () => {
+    const form = (await as(owner, (tx) => getForm(tx, subAccountId, formId)))!;
+    expect(form.settings.validateLeads).toBe(true);
+    expect(form.settings.verifyPhoneOtp).toBe(false);
+    const old = await as(owner, (tx) => createForm(tx, { agencyId, subAccountId, userId: owner }, "Old form"));
+    await t.admin.execute(sql`update public.forms set settings = settings - 'validateLeads' where id = ${old}`);
+    expect((await visitor((tx) => getPublicForm(tx, old)))!.settings.validateLeads).toBe(false);
+  });
+
+  it("rejects bad emails and junk phones on submit, inline per field", async () => {
+    const err = await visitor((tx) => submitForm(tx, formId, { f1: "Ravi", f2: "ravi@mailinator.com", f3: "99999 99999" }, {}, { resolveMx: mx })).catch((e) => e);
+    expect(err).toBeInstanceOf(FormValidationError);
+    expect(err.fieldErrors).toEqual({ f3: expect.stringContaining("real number") });
+    const err2 = await visitor((tx) => submitForm(tx, formId, { f1: "Ravi", f2: "ravi@mailinator.com", f3: "98111 22233" }, {}, { resolveMx: mx })).catch((e) => e);
+    expect(err2.fieldErrors).toEqual({ f2: expect.stringContaining("temporary") });
+    const err3 = await visitor((tx) => submitForm(tx, formId, { f1: "Ravi", f2: "ravi@", f3: "98111 22233" }, {})).catch((e) => e);
+    expect(err3.fieldErrors).toEqual({ f2: "Enter a valid email address, like name@example.com." });
+    const err4 = await visitor((tx) => submitForm(tx, formId, { f1: "Ravi", f2: "ravi@nowhere-at-all.in", f3: "98111 22233" }, {}, { resolveMx: noDomain })).catch((e) => e);
+    expect(err4.fieldErrors).toEqual({ f2: expect.stringContaining("can't receive email") });
+
+    await visitor((tx) => submitForm(tx, formId, { f1: "Ravi", f2: "ravi@smile-clinic.in", f3: "98111 22233" }, {}, { resolveMx: mx }));
+    const people = await as(owner, (tx) => listContacts(tx, subAccountId, {}));
+    expect(people.rows ?? people).toEqual(expect.arrayContaining([expect.objectContaining({ email: "ravi@smile-clinic.in", phone: "+919811122233" })]));
+  });
+
+  it("with the toggle off, only the usual checks apply", async () => {
+    const form = (await as(owner, (tx) => getForm(tx, subAccountId, formId)))!;
+    await as(owner, (tx) => saveForm(tx, subAccountId, formId, { name: form.name, fields: form.fields, settings: { ...form.settings, validateLeads: false } }));
+    await visitor((tx) => submitForm(tx, formId, { f1: "Test", f2: "test@mailinator.com", f3: "98765 43210" }, {}, { resolveMx: noDomain }));
+    await as(owner, (tx) => saveForm(tx, subAccountId, formId, { name: form.name, fields: form.fields, settings: { ...form.settings, validateLeads: true } }));
+  });
+
+  it("checks one field as the visitor leaves it", async () => {
+    const form = (await visitor((tx) => getPublicForm(tx, formId)))!;
+    expect(await checkFormField(form, "f2", "neha@gmail.com", "IN")).toEqual({ ok: true });
+    expect(await checkFormField(form, "f2", "neha@yopmail.com", "IN", { resolveMx: mx })).toMatchObject({ ok: false });
+    expect(await checkFormField(form, "f2", "neha@", "IN")).toMatchObject({ ok: false });
+    expect(await checkFormField(form, "f3", "1234567890", "IN")).toMatchObject({ ok: false });
+    expect(await checkFormField(form, "f3", "98111 22233", "IN")).toEqual({ ok: true });
+    expect(await checkFormField(form, "f1", "Neha", "IN")).toEqual({ ok: false, error: "Unknown field." });
+  });
+
+  it("asks for the WhatsApp/SMS code only when a hook is set and the form turns it on", async () => {
+    const form = (await as(owner, (tx) => getForm(tx, subAccountId, formId)))!;
+    await as(owner, (tx) => saveForm(tx, subAccountId, formId, { name: form.name, fields: form.fields, settings: { ...form.settings, verifyPhoneOtp: true } }));
+    // No hook registered: nothing to check.
+    await visitor((tx) => submitForm(tx, formId, { f1: "Om", f2: "om@gmail.com", f3: "98450 12345" }, {}));
+    setPhoneOtpHook({ send: async () => {}, verify: async (_phone, code) => code === "4321" });
+    const err = await visitor((tx) => submitForm(tx, formId, { f1: "Om", f2: "om@gmail.com", f3: "98450 12345", f3__otp: "1111" }, {})).catch((e) => e);
+    expect(err.fieldErrors).toEqual({ f3: expect.stringContaining("code") });
+    await visitor((tx) => submitForm(tx, formId, { f1: "Om", f2: "om@gmail.com", f3: "98450 12345", f3__otp: "4321" }, {}));
+    setPhoneOtpHook(null);
+    await as(owner, (tx) => saveForm(tx, subAccountId, formId, { name: form.name, fields: form.fields, settings: { ...form.settings, verifyPhoneOtp: false } }));
+  });
+
+  it("the agency's paid mailbox checker: owners save it, nobody reads the key, the submit endpoint uses it only when on", async () => {
+    await expect(as(owner, (tx) => saveMailboxChecker(tx, agencyId, { provider: "zerobounce", enabled: true }))).rejects.toThrow("API key first");
+    await expect(as(owner, (tx) => saveMailboxChecker(tx, agencyId, { provider: "zerobounce", apiKey: "short", enabled: true }))).rejects.toThrow("full API key");
+    await expect(as(staff, (tx) => saveMailboxChecker(tx, agencyId, { provider: "zerobounce", apiKey: "zb-key-1234567890", enabled: true }))).rejects.toThrow();
+
+    await as(owner, (tx) => saveMailboxChecker(tx, agencyId, { provider: "zerobounce", apiKey: "zb-key-1234567890", enabled: false }));
+    expect(await as(owner, (tx) => getMailboxChecker(tx, agencyId))).toMatchObject({ provider: "zerobounce", keyHint: "7890", enabled: false });
+    expect(await as(staff, (tx) => getMailboxChecker(tx, agencyId))).toBeNull();
+    await denied(as(owner, (tx) => tx.select({ k: agencyMailboxCheckers.encryptedKey }).from(agencyMailboxCheckers)));
+    const [stored] = await t.admin.select().from(agencyMailboxCheckers);
+    expect(stored!.encryptedKey).toMatch(/^v1\./);
+    expect(stored!.encryptedKey).not.toContain("zb-key");
+
+    // Off: the submit endpoint gets nothing.
+    expect(await withService(t.admin, (tx) => formMailboxChecker(tx, formId))).toBeNull();
+    // Switch on without re-entering the key.
+    await as(owner, (tx) => saveMailboxChecker(tx, agencyId, { provider: "neverbounce", enabled: true }));
+    expect(await as(owner, (tx) => getMailboxChecker(tx, agencyId))).toMatchObject({ provider: "neverbounce", keyHint: "7890", enabled: true });
+
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      calls.push(url);
+      return new Response(JSON.stringify({ status: "success", result: url.includes("gone%40") ? "invalid" : "valid" }), { status: 200 });
+    });
+    try {
+      const mailbox = await withService(t.admin, (tx) => formMailboxChecker(tx, formId));
+      expect(mailbox).not.toBeNull();
+      const err = await visitor((tx) => submitForm(tx, formId, { f1: "Gone", f2: "gone@gmail.com", f3: "98450 12346" }, {}, { mailbox })).catch((e) => e);
+      expect(err.fieldErrors).toEqual({ f2: expect.stringContaining("couldn't deliver") });
+      await visitor((tx) => submitForm(tx, formId, { f1: "Here", f2: "here@gmail.com", f3: "98450 12346" }, {}, { mailbox }));
+      expect(calls[0]).toContain("https://api.neverbounce.com/v4/single/check?key=zb-key-1234567890&email=gone%40gmail.com");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // Visitors and signed-in people can't call the service lookup.
+    await denied(visitor((tx) => tx.execute(sql`select * from app.form_mailbox_checker(${formId}::uuid)`)));
+    await denied(as(owner, (tx) => tx.execute(sql`select * from app.form_mailbox_checker(${formId}::uuid)`)));
+  });
+});

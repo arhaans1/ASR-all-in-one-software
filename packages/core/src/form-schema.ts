@@ -74,6 +74,13 @@ export const formSettingsSchema = z.object({
   primaryColor: z.string().nullable(),
   disqualify: disqualifySchema.default(DEFAULT_DISQUALIFY),
   notify: notifySchema.default({ userIds: [] }),
+  /**
+   * Lead validation (docs/FORMS.md): emails must be real (syntax, mail servers, no throwaway
+   * domains) and phones valid, not junk. On for new forms; forms made before it stay off until switched on.
+   */
+  validateLeads: z.boolean().default(false),
+  /** Require a one-time code sent to the phone (only when an OTP provider is registered; off by default). */
+  verifyPhoneOtp: z.boolean().default(false),
 });
 export type FormSettings = z.infer<typeof formSettingsSchema>;
 
@@ -85,7 +92,12 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   primaryColor: null,
   disqualify: DEFAULT_DISQUALIFY,
   notify: { userIds: [] },
+  validateLeads: false,
+  verifyPhoneOtp: false,
 };
+
+/** What a brand-new form starts with: as the defaults, with lead validation on. */
+export const NEW_FORM_SETTINGS: FormSettings = { ...DEFAULT_FORM_SETTINGS, validateLeads: true };
 
 export function newField(kind: FieldKind, id: string): FormField {
   const label =

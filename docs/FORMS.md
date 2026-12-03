@@ -1,0 +1,84 @@
+# Forms
+
+Public forms are the hosted link (`/f/<id>`), the iframe embed, the Form section in pages and the
+popup opt-in on funnel pages. All of them render `PublicForm`
+(`apps/web/src/components/forms/public-form.tsx`), which posts to `/api/forms/<id>/submit`. That
+endpoint calls `submitForm` (`packages/core/src/forms.ts`) through `withAnon` and the
+`app.submit_form` function.
+
+Decided, not deferred:
+- **No file uploads on public forms, ever.** Signed-out visitors never write to Storage.
+- **No CAPTCHA.** Lead validation (below), the hidden spam-trap field and the per-IP rate limit
+  do that job.
+
+## Lead validation
+
+A per-form toggle in the builder: **Lead quality → Validate emails and phone numbers**
+(`settings.validateLeads`).
+- **New forms:** on, including funnel opt-in forms.
+- **Forms saved before the toggle existed:** read as off. They were not rewritten, so nothing
+  changed for live clients.
+
+### When it runs
+- **As the visitor leaves an email or phone field (blur):**
+  - Phones are checked in the browser.
+  - Emails get the syntax check in the browser, then `POST /api/forms/<id>/check`. That endpoint
+    allows 30 checks per IP per form in 10 minutes and runs `checkFormField`.
+  - The error shows under the field.
+- **While a check is running or has failed:** Next and Submit stay disabled.
+- **Clicking Next or Submit on an unchecked field:** the field is checked first.
+- **On submit:** the server runs every check again (`checkLeads` in `submitForm`), so a script
+  that skips the page gets the same answer.
+
+### Email (`packages/core/src/lead-check.ts`, `lead-check-server.ts`)
+1. **Syntax:** a normal `local@domain.tld` address. Errors read "Enter a valid email address, like
+   name@example.com."
+2. **Mainstream providers pass without a lookup:**
+   - Gmail / Googlemail
+   - Yahoo (incl. ymail, rocketmail)
+   - Hotmail / Outlook / Live / MSN
+   - iCloud / me / mac
+   - Proton
+   - Zoho
+   - Rediffmail
+3. **Throwaway domains are blocked.** The list comes from `disposable-email-domains-js`, which
+   wraps the community `disposable-email-domains` list (CC0). Update the package to refresh it.
+4. **Any other domain must receive mail.** A DNS MX lookup must return at least one mail server.
+   - A missing domain or a "null MX" (`.`) is rejected.
+   - Timeouts (3 s) and DNS server errors let the lead through, so a DNS hiccup never loses a
+     lead.
+   - Results are cached for an hour per server instance.
+5. **Optional, off by default: a paid mailbox checker** (see below).
+
+### Phone
+- **Number check:** `libphonenumber-js` with India as the default country (the visitor can pick
+  another).
+  - The number must be valid for its country.
+  - Indian numbers must be mobiles (6–9 followed by 9 digits).
+  - Saved as E.164.
+- **Junk check:** all-same digits (9999999999) and runs up or down (1234567890, 9876543210) are
+  rejected.
+- **Optional, off by default: a one-time code over WhatsApp or SMS.**
+  - Turn it on per form with `settings.verifyPhoneOtp`, and register a provider with
+    `setPhoneOtpHook({ send, verify })`.
+  - The form then sends `<phoneFieldId>__otp`, which the server verifies.
+  - No provider is wired yet, so the setting does nothing until one is.
+
+### Paid mailbox checker (per agency, optional)
+Agency settings → **Email checking on forms**:
+- **Who:** agency owners and admins (`team.manage`).
+- **What they set:** ZeroBounce or NeverBounce, their own API key, and an on/off switch. Each
+  check is billed to the agency's own account with that service.
+- **How the key is stored:** encrypted with `APP_ENCRYPTION_KEY`, in
+  `agency_mailbox_checkers.encrypted_key`.
+  - Saved through `app.save_mailbox_checker`.
+  - The column can't be selected by any API role.
+- **How it's read:** the submit endpoint calls `app.form_mailbox_checker(form_id)` through
+  `withService`. That function returns the key only when the checker is on.
+- **What gets rejected:**
+  - ZeroBounce: `invalid`, `spamtrap`, `abuse`, `do_not_mail`.
+  - NeverBounce: `invalid`, `disposable`.
+- **When the service is down or out of credits:** the lead is accepted with the free checks.
+- **Runs only on submit,** not on blur, so each lead costs at most one check.
+- The provider endpoints (`api.zerobounce.net/v2/validate`, `api.neverbounce.com/v4/single/check`)
+  follow the providers' public docs. They haven't been tried against a live account.

@@ -204,6 +204,21 @@ export function FormBuilder({
           </Card>
 
           <Card>
+            <CardHeader title="Lead quality" description="Stops fake and mistyped emails and phone numbers before they reach your contacts." />
+            <CardBody>
+              <label className="flex items-start gap-2 text-sm text-ink">
+                <input type="checkbox" className="mt-0.5" checked={settings.validateLeads} onChange={(e) => setS({ ...settings, validateLeads: e.target.checked })} />
+                <span>
+                  Validate emails and phone numbers
+                  <span className="block text-muted">
+                    Emails must be from a real provider or a domain that receives mail, never a throwaway address. Phones must be real numbers (mobiles in India), not 9999999999 or 1234567890. Checked as people type and again on submit.
+                  </span>
+                </span>
+              </label>
+            </CardBody>
+          </Card>
+
+          <Card>
             <CardHeader title="After submitting" />
             <CardBody className="grid gap-4 sm:grid-cols-2">
               <div>

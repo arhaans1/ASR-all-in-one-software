@@ -2,6 +2,7 @@ import { platformAdmins, subAccountMembers, withAnon, withUser, type UserTx } fr
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { leadChecksOff } from "./lead-checks-off";
 import {
   addPopupForm,
   blankSection,
@@ -179,6 +180,7 @@ describe("popup form, video and countdown", () => {
     ]);
     // The funnel sets tags and the thank-you redirect on the form; a visitor submits from the popup.
     await t.admin.execute(sql`update forms set settings = settings || '{"tags":["fn-fw-registered"],"redirectUrl":"https://example.com/thanks"}'::jsonb where id = ${formId}::uuid`);
+    await leadChecksOff(t.admin);
     const missing = await withAnon(t.admin, (tx) => submitForm(tx, formId, { name: "Asha", phone: "98765 43210", email: "asha@example.com" }, {})).catch((e: Error) => e);
     expect(missing).toBeInstanceOf(Error); // consent is required
     const res = await withAnon(t.admin, (tx) =>

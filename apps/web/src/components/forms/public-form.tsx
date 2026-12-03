@@ -2,6 +2,7 @@
 
 import { formSteps, missingInStep, type FormField, type FormValues } from "@asr/core/form-schema";
 import { CheckCircle2, Loader2 } from "lucide-react";
+import { checkLeadPhone, parseEmail } from "@asr/core/lead-check";
 import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { cn } from "../ui/cn";
@@ -9,7 +10,8 @@ import { cn } from "../ui/cn";
 export type PublicFormData = {
   id: string;
   fields: FormField[];
-  settings: { submitLabel: string; successMessage: string; primaryColor: string | null };
+  /** validateLeads: emails and phones are checked as people leave the field, and again on the server. */
+  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean };
   customDefs: { key: string; label: string; type: string; options: string[]; placeholder: string | null }[];
   status: string;
 };
@@ -62,8 +64,43 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
+  // Lead validation: the last check per email/phone field (for the value it checked).
+  const [checks, setChecks] = useState<Record<string, { value: string; status: "checking" | "ok" | "bad"; error?: string }>>({});
   const primary = form.settings.primaryColor && /^#[0-9a-f]{6}$/i.test(form.settings.primaryColor) ? form.settings.primaryColor : (color ?? "#4f46e5");
-  const set = (id: string, v: string | string[]) => setValues((s) => ({ ...s, [id]: v }));
+  const set = (id: string, v: string | string[]) => {
+    setValues((s) => ({ ...s, [id]: v }));
+    setErrors((e) => (e[id] ? { ...e, [id]: "" } : e));
+  };
+  const leads = !!form.settings.validateLeads && !preview;
+  const countryOf = (f: FormField) => (values[`${f.id}__country`] as CountryCode | undefined) ?? country;
+  const valueOf = (f: FormField) => (Array.isArray(values[f.id]) ? "" : String(values[f.id] ?? "")).trim();
+
+  /** Checks one email or phone field (phones in the browser; emails also on the server: mail servers, throwaway domains). */
+  const check = async (f: FormField): Promise<boolean> => {
+    const value = valueOf(f);
+    if (!leads || !value || (f.kind !== "email" && f.kind !== "phone")) return true;
+    const known = checks[f.id];
+    if (known?.value === value && known.status !== "checking") return known.status === "ok";
+    const done = (ok: boolean, error?: string) => {
+      setChecks((c) => (valueOf(f) === value || c[f.id]?.value === value ? { ...c, [f.id]: { value, status: ok ? "ok" : "bad", error } } : c));
+      return ok;
+    };
+    if (f.kind === "phone") {
+      const r = checkLeadPhone(value, countryOf(f));
+      return done(r.ok, r.ok ? undefined : r.error);
+    }
+    const p = parseEmail(value);
+    if (!p.ok) return done(false, p.error);
+    setChecks((c) => ({ ...c, [f.id]: { value, status: "checking" } }));
+    try {
+      const res = await fetch(`/api/forms/${form.id}/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fieldId: f.id, value }) });
+      const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      // If the check itself fails (network, rate limit), the server checks again on submit.
+      return res.ok ? done(body.ok === true, body.error) : done(true);
+    } catch {
+      return done(true);
+    }
+  };
 
   if (form.status !== "active" && !preview) {
     return <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">This form isn't accepting responses right now.</p>;
@@ -80,10 +117,12 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
   const onSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (preview) return;
+    const formEl = e.currentTarget;
     setBusy(true);
     setFailure(null);
     try {
-      const hp = (new FormData(e.currentTarget).get("company_website") as string) ?? "";
+      if (!(await checkStep())) return;
+      const hp = (new FormData(formEl).get("company_website") as string) ?? "";
       const res = await fetch(`/api/forms/${form.id}/submit`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -118,20 +157,32 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
   const at = Math.min(step, steps.length - 1);
   const current = steps[at] ?? { title: null, fields: [] };
   const last = at >= steps.length - 1;
-  const next = () => {
+  const leadFields = leads ? current.fields.filter((f) => (f.kind === "email" || f.kind === "phone") && valueOf(f)) : [];
+  // Next / Submit stay off while an email or phone on this step is being checked or didn't pass.
+  const blocked = leadFields.some((f) => checks[f.id]?.value === valueOf(f) && checks[f.id]!.status !== "ok");
+  async function checkStep() {
+    const results = await Promise.all(leadFields.map((f) => check(f)));
+    return results.every(Boolean);
+  }
+  const next = async () => {
     const missing = preview ? [] : missingInStep(current, values);
     if (missing.length) {
       setErrors((e) => ({ ...e, ...Object.fromEntries(missing.map((id) => [id, "This field is required."])) }));
       return;
     }
+    if (!(await checkStep())) return;
     setStep(at + 1);
+  };
+  const leadError = (f: FormField) => {
+    const c = checks[f.id];
+    return c && c.value === valueOf(f) && c.status === "bad" ? c.error : undefined;
   };
   return (
     <form
       onSubmit={(e) => {
         if (!last) {
           e.preventDefault();
-          next();
+          void next();
         } else void onSubmit(e);
       }}
       noValidate
@@ -158,10 +209,12 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
           key={f.id}
           field={f}
           value={values[f.id]}
-          error={errors[f.id]}
+          error={errors[f.id] || leadError(f)}
+          checking={checks[f.id]?.status === "checking" && checks[f.id]?.value === valueOf(f)}
           onChange={(v) => set(f.id, v)}
+          onBlur={leads ? () => void check(f) : undefined}
           defs={form.customDefs}
-          country={(values[`${f.id}__country`] as CountryCode | undefined) ?? country}
+          country={countryOf(f)}
           onCountry={(c) => set(`${f.id}__country`, c)}
         />
       ))}
@@ -174,7 +227,7 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
         ) : null}
         <button
           type="submit"
-          disabled={busy}
+          disabled={busy || blocked}
           className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-3 text-[15px] font-semibold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60"
           style={{ backgroundColor: primary }}
         >
@@ -192,7 +245,9 @@ function FieldInput({
   field: f,
   value,
   error,
+  checking = false,
   onChange,
+  onBlur,
   defs,
   country = "IN",
   onCountry,
@@ -200,13 +255,15 @@ function FieldInput({
   field: FormField;
   value: FormValues[string];
   error?: string;
+  checking?: boolean;
   onChange: (v: string | string[]) => void;
+  onBlur?: () => void;
   defs: PublicFormData["customDefs"];
   country?: CountryCode;
   onCountry?: (c: CountryCode) => void;
 }) {
   const id = `ff-${f.id}`;
-  if (f.kind === "phone") return <PhoneField id={id} field={f} value={Array.isArray(value) ? "" : (value ?? "")} error={error} onChange={onChange} country={country} onCountry={onCountry ?? (() => {})} />;
+  if (f.kind === "phone") return <PhoneField id={id} field={f} value={Array.isArray(value) ? "" : (value ?? "")} error={error} onChange={onChange} onBlur={onBlur} country={country} onCountry={onCountry ?? (() => {})} />;
   if (f.kind === "hidden") return null;
   if (f.kind === "heading") return <p className="text-[15px] whitespace-pre-line opacity-80">{f.label}</p>;
   const str = Array.isArray(value) ? "" : (value ?? "");
@@ -219,6 +276,10 @@ function FieldInput({
   const err = error ? (
     <p id={`${id}-err`} className="mt-1 text-sm text-red-600">
       {error}
+    </p>
+  ) : checking ? (
+    <p className="mt-1 flex items-center gap-1.5 text-sm opacity-60" role="status">
+      <Loader2 className="size-3.5 animate-spin" /> Checking…
     </p>
   ) : null;
   const common = { id, "aria-invalid": error ? true : undefined, "aria-describedby": error ? `${id}-err` : undefined, required: f.required };
@@ -296,6 +357,7 @@ function FieldInput({
           value={str}
           placeholder={f.placeholder ?? undefined}
           onChange={(e) => onChange(e.target.value)}
+          onBlur={kind === "email" || kind === "phone" ? onBlur : undefined}
           className={inputCls}
         />
       )}
@@ -307,7 +369,7 @@ function FieldInput({
 let COUNTRIES: ReturnType<typeof countryOptions> | null = null;
 
 /** Country (flag + dial code, India first) and the number as people type it; checked as they leave the field. */
-function PhoneField({ id, field: f, value, error, onChange, country, onCountry }: { id: string; field: FormField; value: string; error?: string; onChange: (v: string) => void; country: CountryCode; onCountry: (c: CountryCode) => void }) {
+function PhoneField({ id, field: f, value, error, onChange, onBlur, country, onCountry }: { id: string; field: FormField; value: string; error?: string; onChange: (v: string) => void; onBlur?: () => void; country: CountryCode; onCountry: (c: CountryCode) => void }) {
   // The full list (names from the browser's Intl) is built after mount, so server and browser HTML match.
   const [options, setOptions] = useState<ReturnType<typeof countryOptions> | null>(null);
   useEffect(() => setOptions((COUNTRIES ??= countryOptions())), []);
@@ -362,6 +424,7 @@ function PhoneField({ id, field: f, value, error, onChange, country, onCountry }
             const r = normalizePhone(value, country);
             setHint(r.ok ? null : r.error);
             if (r.ok && r.country !== country) onCountry(r.country);
+            onBlur?.();
           }}
           className={inputCls}
         />

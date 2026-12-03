@@ -8,6 +8,7 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 import {
   DEFAULT_FIELDS,
   DEFAULT_FORM_SETTINGS,
+  NEW_FORM_SETTINGS,
   formFieldSchema,
   formSettingsSchema,
   isDisqualified,
@@ -16,6 +17,8 @@ import {
   type FormSettings,
   type FormValues,
 } from "./form-schema";
+import { checkLeadPhone, parseEmail } from "./lead-check";
+import { checkLeadEmail, getPhoneOtpHook, type MailboxChecker, type ResolveMx } from "./lead-check-server";
 import { safeHref } from "./page-schema";
 
 const nameInput = z.string().trim().min(1, "Give the form a name").max(120);
@@ -70,7 +73,7 @@ export async function createForm(
         subAccountId: scope.subAccountId,
         name: nameInput.parse(name),
         fields: initial.fields ?? DEFAULT_FIELDS,
-        settings: { ...DEFAULT_FORM_SETTINGS, ...initial.settings },
+        settings: { ...NEW_FORM_SETTINGS, ...initial.settings },
         createdBy: scope.userId,
       })
       .returning({ id: forms.id });
@@ -192,6 +195,8 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
   const contact: Record<string, string> = {};
   const customRaw: Record<string, string> = {};
   const customFieldIds: Record<string, string> = {};
+  const fieldIds: { email?: string; phone?: string } = {};
+  const leads = form.settings.validateLeads;
   const answers: { label: string; value: string }[] = [];
   const text = (v: FormValues[string]) => (Array.isArray(v) ? v.join(", ") : (v ?? "")).trim().slice(0, 5000);
 
@@ -206,17 +211,25 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
     }
     if (str === "") continue;
     switch (f.kind) {
-      case "email":
-        if (!EMAIL.test(str)) errors[f.id] = "Enter a valid email address.";
-        else contact.email = str.toLowerCase();
+      case "email": {
+        const p = leads ? parseEmail(str) : EMAIL.test(str) ? ({ ok: true, email: str.toLowerCase() } as const) : ({ ok: false, error: "Enter a valid email address." } as const);
+        if (!p.ok) errors[f.id] = p.error;
+        else {
+          contact.email = p.email;
+          fieldIds.email = f.id;
+        }
         break;
+      }
       case "phone": {
         // The visitor picks a country (India by default) and types their number; we store +<code><number>.
         const country = raw[`${f.id}__country`];
-        const r = normalizePhone(str, isCountryCode(country) ? (String(country).toUpperCase() as CountryCode) : DEFAULT_COUNTRY);
+        const cc = isCountryCode(country) ? (String(country).toUpperCase() as CountryCode) : DEFAULT_COUNTRY;
+        // Lead validation also turns away junk numbers (9999999999, 1234567890).
+        const r = leads ? checkLeadPhone(str, cc) : normalizePhone(str, cc);
         if (!r.ok) errors[f.id] = r.error;
         else {
           contact.phone = r.e164;
+          fieldIds.phone = f.id;
           answers.push({ label, value: r.e164 });
           continue;
         }
@@ -263,14 +276,37 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
     if (def) errors[customFieldIds[def.key]!] = message.slice(def.label.length + 1).trim();
   }
   if (Object.keys(errors).length) throw new FormValidationError(errors);
-  return { contact, custom: parsed.set, answers, disqualified: isDisqualified(form.fields, form.settings.disqualify, raw) };
+  return { contact, custom: parsed.set, answers, fieldIds, disqualified: isDisqualified(form.fields, form.settings.disqualify, raw) };
+}
+
+export type LeadCheckOptions = { resolveMx?: ResolveMx; mailbox?: MailboxChecker | null };
+
+/**
+ * Lead validation on the server, after the field checks (only when the form has it on): the email
+ * must be deliverable (blocklist, mail servers, the agency's paid checker if any), and, when an
+ * OTP provider is registered and the form asks for it, the phone's one-time code must match.
+ */
+async function checkLeads(form: PublicForm, raw: FormValues, v: ReturnType<typeof validateSubmission>, opts: LeadCheckOptions) {
+  const errors: Record<string, string> = {};
+  if (form.settings.validateLeads && v.contact.email && v.fieldIds.email) {
+    const r = await checkLeadEmail(v.contact.email, opts);
+    if (!r.ok) errors[v.fieldIds.email] = r.error;
+  }
+  const otp = getPhoneOtpHook();
+  if (form.settings.verifyPhoneOtp && otp && v.contact.phone && v.fieldIds.phone) {
+    const code = String(raw[`${v.fieldIds.phone}__otp`] ?? "").trim();
+    if (!code || !(await otp.verify(v.contact.phone, code))) errors[v.fieldIds.phone] = "Enter the code we sent to this number.";
+  }
+  if (Object.keys(errors).length) throw new FormValidationError(errors);
 }
 
 /** Records a visitor's submission (withAnon). Returns what to show next. */
-export async function submitForm(tx: UserTx, formId: string, raw: FormValues, meta: Record<string, string>) {
+export async function submitForm(tx: UserTx, formId: string, raw: FormValues, meta: Record<string, string>, leadOpts: LeadCheckOptions = {}) {
   const form = await getPublicForm(tx, formId);
   if (!form || form.status !== "active") throw new UserFacingError("This form isn't accepting responses right now.");
-  const { contact, custom, answers, disqualified } = validateSubmission(form, raw);
+  const checked = validateSubmission(form, raw);
+  await checkLeads(form, raw, checked, leadOpts);
+  const { contact, custom, answers, disqualified } = checked;
   const cleanMeta = Object.fromEntries(Object.entries(meta).filter(([k, v]) => /^[a-z_]{1,40}$/.test(k) && typeof v === "string").map(([k, v]) => [k, v.slice(0, 300)]).slice(0, 15));
   await tx.execute(
     sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified})`,
@@ -333,4 +369,26 @@ export async function runFormNotifications(
     }
   }
   return { responses: due.length, sent };
+}
+
+/**
+ * The check behind a field's blur on a public form (no submission): one email or phone value,
+ * with the form's lead validation. Paid mailbox checks run on submit only.
+ */
+export async function checkFormField(form: PublicForm, fieldId: string, value: string, country: unknown, opts: Pick<LeadCheckOptions, "resolveMx"> = {}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const f = form.fields.find((x) => x.id === fieldId);
+  if (!f || (f.kind !== "email" && f.kind !== "phone")) return { ok: false, error: "Unknown field." };
+  const raw: FormValues = { [fieldId]: value, [`${fieldId}__country`]: typeof country === "string" ? country : "" };
+  const single = { ...form, fields: [{ ...f, required: true, showIf: null }] } as PublicForm;
+  try {
+    const v = validateSubmission(single, raw);
+    if (f.kind === "email" && form.settings.validateLeads) {
+      const r = await checkLeadEmail(v.contact.email!, { resolveMx: opts.resolveMx });
+      if (!r.ok) return r;
+    }
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof FormValidationError) return { ok: false, error: error.fieldErrors[fieldId] ?? "Check this field." };
+    throw error;
+  }
 }

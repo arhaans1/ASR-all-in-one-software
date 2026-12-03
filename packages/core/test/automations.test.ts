@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { leadChecksOff } from "./lead-checks-off";
 import {
   connectEmailChannel,
   connectWhatsAppChannel,
@@ -83,6 +84,7 @@ describe("automations", () => {
     );
     await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, wfId, "active"));
 
+    await leadChecksOff(t.admin);
     await withAnon(t.admin, (tx) => submitForm(tx, formId, { f1: "Neha", f2: "neha@example.com", f3: "+91 98111 22233" }, {}));
     const first = await runDueWorkflows(run, { transport, fetch: fetchFake });
     expect(first).toMatchObject({ claimed: 1, waiting: 1 });
@@ -203,6 +205,7 @@ describe("Send WhatsApp: QR or API", () => {
       await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, wfId, "active"));
       expect((await as(owner, (tx) => getWorkflow(tx, subAccountId, wfId)))!.steps[0]).toMatchObject({ channel: "qr" });
 
+      await leadChecksOff(t.admin);
       await withAnon(t.admin, (tx) => submitForm(tx, formId, { f1: "Rohan", f2: "rohan@example.com", f3: "+91 98765 43210" }, {}));
       expect(await runDueWorkflows(run, { transport, fetch: fetchAll })).toMatchObject({ claimed: 1, completed: 1 });
 

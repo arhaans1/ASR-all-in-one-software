@@ -81,5 +81,7 @@ export * from "./permissions";
 export * from "./media";
 export * from "./onboarding";
 export * from "./support";
+export * from "./lead-check";
+export * from "./lead-check-server";
 export * from "./studio";
 export * from "./ai-gen";

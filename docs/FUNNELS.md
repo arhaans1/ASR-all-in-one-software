@@ -23,7 +23,7 @@ transaction (as the signed-in admin, so RLS applies) and creates, in order:
 2. the pipeline and its stages;
 3. the linked webinar (our own room only), as a live webinar at the event time with its **built-in reminder emails off**, since the funnel's automations send them;
 4. the forms (paused);
-5. the pages (drafts, with unique slugs: `<funnel>`, `<funnel>-thank-you`, …), wiring the popup form;
+5. the pages (drafts, with unique slugs: `<funnel>`, `<funnel>-thank-you`, …), wiring the popup form (lead validation is on for these forms, see docs/FORMS.md);
 6. the forms' redirect to their next step (e.g. the thank-you page);
 7. the automations (drafts);
 8. the steps, in order;

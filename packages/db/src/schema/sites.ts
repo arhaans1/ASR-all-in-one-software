@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, foreignKey, index, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import { profiles, subAccounts } from "./tenancy";
+import { agencies, profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
   agencyId: uuid("agency_id").notNull(),
@@ -188,4 +188,28 @@ export const formSubmissions = pgTable(
     index("form_submissions_form_idx").on(t.formId, t.createdAt.desc()),
     index("form_submissions_contact_idx").on(t.contactId),
   ],
+);
+
+/**
+ * Lead validation (docs/FORMS.md): an agency's optional paid mailbox checker (ZeroBounce or
+ * NeverBounce), used on its client accounts' public forms. Off until a key is added and it's
+ * switched on. The key is encrypted by the app; the column isn't readable through the API roles.
+ */
+export const agencyMailboxCheckers = pgTable(
+  "agency_mailbox_checkers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .unique()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    encryptedKey: text("encrypted_key").notNull(),
+    keyHint: text("key_hint").notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("agency_mailbox_checkers_provider_check", sql`${t.provider} in ('zerobounce', 'neverbounce')`)],
 );

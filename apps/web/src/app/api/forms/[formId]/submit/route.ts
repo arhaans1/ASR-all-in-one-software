@@ -1,5 +1,5 @@
-import { FormValidationError, submitForm, UserFacingError } from "@asr/core";
-import { getDatabase, withAnon } from "@asr/db";
+import { FormValidationError, formMailboxChecker, submitForm, UserFacingError } from "@asr/core";
+import { getDatabase, withAnon, withService } from "@asr/db";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +33,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
   const values = (body.values && typeof body.values === "object" ? body.values : {}) as Record<string, string | string[]>;
   const meta = (body.meta && typeof body.meta === "object" ? body.meta : {}) as Record<string, string>;
   try {
-    const result = await withAnon(getDatabase(), (tx) => submitForm(tx, formId, values, meta));
+    // The agency's paid mailbox checker, if it switched one on (lead validation).
+    const mailbox = await withService(getDatabase(), (tx) => formMailboxChecker(tx, formId)).catch((error) => {
+      console.warn("mailbox checker lookup failed", (error as Error).message);
+      return null;
+    });
+    const result = await withAnon(getDatabase(), (tx) => submitForm(tx, formId, values, meta, { mailbox }));
     return Response.json({ ok: true, ...result });
   } catch (error) {
     if (error instanceof FormValidationError) return Response.json({ errors: error.fieldErrors }, { status: 422 });
