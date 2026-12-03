@@ -1,10 +1,11 @@
 import type { StudentHome } from "@asr/core";
-import { BookOpen, LayoutGrid, MessagesSquare, UserRound } from "lucide-react";
+import { BookOpen, LayoutGrid, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { signOutAction } from "../actions";
+import { TabRow } from "./tab-scroll";
 
-export type PortalTab = "community" | "groups" | "learning" | "profile";
+export type PortalTab = "community" | "groups" | "learning" | "members" | "leaderboard" | "profile";
 
 export const brandColor = (home: Pick<StudentHome, "branding"> | null) => {
   const c = home?.branding?.primaryColor;
@@ -13,7 +14,8 @@ export const brandColor = (home: Pick<StudentHome, "branding"> | null) => {
 
 /**
  * The member portal's frame: the business's name, then the tabs (Community, Groups, Learning,
- * Profile). Mobile first: the tabs sit in one row that scrolls sideways on small screens.
+ * Members, Leaderboard, Profile). Mobile first: the tabs sit in one row that scrolls sideways on
+ * small screens.
  */
 export function PortalShell({ sub, tab, home, children, wide = false }: { sub: string; tab: PortalTab; home: StudentHome; children: ReactNode; wide?: boolean }) {
   const color = brandColor(home);
@@ -21,6 +23,8 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
     { key: "community", label: "Community", href: `/learn/${sub}`, icon: MessagesSquare },
     { key: "groups", label: "Groups", href: `/learn/${sub}/groups`, icon: LayoutGrid },
     { key: "learning", label: "Learning", href: `/learn/${sub}/learning`, icon: BookOpen },
+    { key: "members", label: "Members", href: `/learn/${sub}/members`, icon: Users },
+    { key: "leaderboard", label: "Leaderboard", href: `/learn/${sub}/leaderboard`, icon: Trophy },
     { key: "profile", label: "Profile", href: `/learn/${sub}/account`, icon: UserRound },
   ];
   const initial = (home.student?.first_name ?? home.student?.email ?? "?").trim().charAt(0).toUpperCase();
@@ -46,7 +50,7 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
             </Link>
           </div>
         </div>
-        <nav aria-label="Portal" className={`mx-auto flex gap-1 overflow-x-auto px-2 sm:px-3 ${wide ? "max-w-6xl" : "max-w-5xl"}`}>
+        <TabRow className={`relative mx-auto flex gap-1 overflow-x-auto px-2 [scrollbar-width:none] sm:px-3 ${wide ? "max-w-6xl" : "max-w-5xl"}`}>
           {tabs.map((t) => {
             const on = t.key === tab;
             return (
@@ -61,7 +65,7 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
               </Link>
             );
           })}
-        </nav>
+        </TabRow>
       </header>
       {children}
     </div>

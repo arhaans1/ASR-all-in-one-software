@@ -1,0 +1,60 @@
+import { safeHref, studentMembers } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
+import { Search } from "lucide-react";
+import { requirePortal } from "../_ui/load";
+import { Avatar } from "../_ui/level";
+import { PortalShell } from "../_ui/shell";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Members", robots: { index: false } };
+const MONTH = new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" });
+
+/** Members tab: everyone in the community, most active first, with their level and bio. */
+export default async function Members({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ q?: string }> }) {
+  const { subAccountId: sub } = await params;
+  const portal = await requirePortal(sub);
+  const q = typeof (await searchParams).q === "string" ? (await searchParams).q!.trim().slice(0, 60) : "";
+  const dir = await withService(getDatabase(), (tx) => studentMembers(tx, sub, portal.contactId, q || null));
+  return (
+    <PortalShell sub={sub} tab="members" home={portal.home}>
+      <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h1 className="text-xl font-bold">
+            Members <span className="text-base font-normal text-black/50">{dir?.total ?? 0}</span>
+          </h1>
+          <form className="relative w-full sm:w-64" role="search">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-black/40" aria-hidden="true" />
+            <input name="q" defaultValue={q} placeholder="Search members" aria-label="Search members" className="w-full rounded-xl border border-black/10 bg-white py-2 pr-3 pl-9 text-[15px] outline-none" />
+          </form>
+        </div>
+        {!dir?.members.length ? <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">{q ? "No members match that name." : "No members yet."}</p> : null}
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {dir?.members.map((m) => {
+            const link = m.link ? safeHref(m.link) : null;
+            return (
+              <li key={m.contact_id} className="flex gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+                <Avatar name={m.name} level={m.level} color={portal.color} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">
+                    {m.name}
+                    {m.me ? <span className="ml-1.5 text-xs font-normal text-black/45">(you)</span> : null}
+                  </p>
+                  <p className="text-xs text-black/50">
+                    Level {m.level} · {m.points} {m.points === 1 ? "point" : "points"}
+                    {m.joined_at ? ` · joined ${MONTH.format(new Date(m.joined_at))}` : ""}
+                  </p>
+                  {m.bio ? <p className="mt-1.5 line-clamp-3 text-sm whitespace-pre-wrap text-black/75">{m.bio}</p> : null}
+                  {link ? (
+                    <a href={link} target="_blank" rel="noopener noreferrer nofollow ugc" className="mt-1 block truncate text-sm hover:underline" style={{ color: portal.color }}>
+                      {link.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+                    </a>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </PortalShell>
+  );
+}

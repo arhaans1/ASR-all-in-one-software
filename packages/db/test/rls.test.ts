@@ -1188,6 +1188,47 @@ describe("community groups", () => {
   });
 });
 
+describe("member profiles", () => {
+  it("members write their own profile only through the portal; the team with the community module can read it", async () => {
+    const { courses, courseEnrollments, memberProfiles } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const call = <T>(q: ReturnType<typeof sql>) => service((tx) => tx.execute<{ r: T }>(sql`select ${q} as r`)).then((rows) => rows[0]!.r);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Profiles course", status: "published" }).returning());
+    const [stu] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Hema", lastName: "Iyer", email: "hema.i@example.com" }).returning());
+    const [outsider] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Out", email: "out.x@example.com" }).returning());
+
+    // No access, no profile; with access, saved through the portal function.
+    expect(await call(sql`app.student_save_profile(${ids.subA1}, ${outsider!.id}, 'hi', null, true, true)`)).toBe(false);
+    await as(ids.clientAdmin, (tx) => tx.insert(courseEnrollments).values({ ...base, courseId: course!.id, contactId: stu!.id }));
+    expect(await call(sql`app.student_save_profile(${ids.subA1}, ${stu!.id}, 'Yoga teacher', 'https://hema.in', true, false)`)).toBe(true);
+    // Another account's portal can't write it.
+    expect(await call(sql`app.student_save_profile(${ids.subB1}, ${stu!.id}, 'x', null, true, true)`)).toBe(false);
+
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(memberProfiles).where(eq(memberProfiles.contactId, stu!.id)))).toEqual([expect.objectContaining({ bio: "Yoga teacher", notifyAnnouncements: false })]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(memberProfiles).where(eq(memberProfiles.contactId, stu!.id)))).toEqual([]);
+    const noCommunity = await t.createUser("no-community@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: noCommunity, role: "user", modules: ["contacts"] }));
+    expect(await as(noCommunity, (tx) => tx.select().from(memberProfiles))).toEqual([]);
+
+    // Nobody writes the table directly, and only the server can call the portal functions.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(memberProfiles).set({ bio: "edited" }).where(eq(memberProfiles.contactId, stu!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(memberProfiles).values({ ...base, contactId: outsider!.id, bio: "x" })))).toBe("42501");
+    for (const q of [
+      sql`select app.student_save_profile(${ids.subA1}, ${stu!.id}, 'x', null, true, true)`,
+      sql`select app.student_leaderboard(${ids.subA1}, ${stu!.id}, 'all')`,
+      sql`select app.student_members(${ids.subA1}, ${stu!.id}, null, 10)`,
+      sql`select app.community_reply_notice(gen_random_uuid())`,
+    ]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    // The directory shows the name members see, never emails.
+    const dir = await call<{ members: Record<string, unknown>[] }>(sql`app.student_members(${ids.subA1}, ${stu!.id}, null, 10)`);
+    expect(dir.members.find((m) => m.contact_id === stu!.id)).toMatchObject({ name: "Hema I", bio: "Yoga teacher" });
+    expect(JSON.stringify(dir)).not.toContain("@example.com");
+  });
+});
+
 describe("projects", () => {
   it("the team runs the board; the client sees it and ticks only their own tasks; internal notes stay with the team", async () => {
     const { projects, projectNotes, projectPhases, projectTasks } = await import("../src/schema");

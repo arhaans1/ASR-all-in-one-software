@@ -1,7 +1,9 @@
 import { communities, communityChannels, communityComments, communityMembers, communityPosts, contacts, courses, profiles, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { deliverMessage, type QueuedMessage } from "./conversations";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import type { TransportFactory } from "./messaging-providers";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 const denied = (error: unknown): never => {
@@ -187,8 +189,13 @@ export async function createTeamPost(tx: UserTx, scope: Scope, communityId: stri
   await tx.insert(communityPosts).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId, channelId: input.channelId, authorUserId: scope.userId, title: input.title.trim().slice(0, 200) || null, body: text(10_000).parse(input.body) });
 }
 
+/** Returns the new comment's id (for the reply email to the post's author). */
 export async function addTeamComment(tx: UserTx, scope: Scope, postId: string, body: string) {
-  await tx.insert(communityComments).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, postId, authorUserId: scope.userId, body: text(5000).parse(body) });
+  const [row] = await tx
+    .insert(communityComments)
+    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, postId, authorUserId: scope.userId, body: text(5000).parse(body) })
+    .returning({ id: communityComments.id });
+  return row!.id;
 }
 
 export async function setPostPinned(tx: UserTx, subAccountId: string, postId: string, pinned: boolean) {
@@ -297,6 +304,7 @@ export async function createMemberPost(tx: UserTx, sub: string, contactId: strin
 export async function addMemberComment(tx: UserTx, sub: string, contactId: string, postId: string, body: string) {
   const id = await one<string>(tx, sql`app.community_add_comment(${sub}, ${contactId}, ${postId}::uuid, ${text(5000).parse(body)})`);
   if (!id) throw new UserFacingError("You can't comment here.");
+  return id;
 }
 export async function toggleLike(tx: UserTx, sub: string, contactId: string, postId: string) {
   return one<boolean>(tx, sql`app.community_toggle_like(${sub}, ${contactId}, ${postId}::uuid)`);
@@ -308,4 +316,82 @@ export async function deleteOwn(tx: UserTx, sub: string, contactId: string, kind
 export async function getPost(tx: UserTx, subAccountId: string, postId: string) {
   const [post] = await tx.select().from(communityPosts).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId)));
   return post ?? null;
+}
+
+// ── Points, levels, members, profiles ──────────────────────────────────────────────────
+
+/** Points needed for each level (level 1 = index 0). The database's app.community_level matches. */
+export const LEVEL_POINTS = [0, 5, 20, 65, 155, 515, 2015, 8015, 33015] as const;
+export const POINTS_FOR = { post: 2, comment: 1, likeReceived: 1, lesson: 1 } as const;
+
+/** The level for a points total, and how many points to the next one (null at the top). */
+export function levelFor(points: number) {
+  let level = 1;
+  while (level < LEVEL_POINTS.length && points >= LEVEL_POINTS[level]!) level++;
+  const next = LEVEL_POINTS[level];
+  return { level, toNext: next === undefined ? null : next - points, nextAt: next ?? null, from: LEVEL_POINTS[level - 1]! };
+}
+
+export type LeaderboardPeriod = "7d" | "30d" | "all";
+export type Leaderboard = {
+  period: LeaderboardPeriod;
+  members: number;
+  top: { contact_id: string; name: string; points: number; level: number; rank: number; me: boolean }[];
+  me: { points: number; level: number; period_points: number; rank: number | null };
+  levels: { level: number; members: number }[];
+};
+export type MemberCard = { contact_id: string; name: string; points: number; level: number; bio: string | null; link: string | null; joined_at: string | null; me: boolean };
+export type StudentProfile = { name: string; bio: string | null; link: string | null; notify_replies: boolean; notify_announcements: boolean; points: number; level: number };
+
+export const leaderboardPeriod = (v: unknown): LeaderboardPeriod => (v === "7d" || v === "30d" ? v : v === "all" ? "all" : "30d");
+
+export async function studentLeaderboard(tx: UserTx, sub: string, contactId: string, period: LeaderboardPeriod) {
+  return one<Leaderboard>(tx, sql`app.student_leaderboard(${sub}, ${contactId}, ${period})`);
+}
+
+export async function studentMembers(tx: UserTx, sub: string, contactId: string, q: string | null) {
+  return one<{ total: number; members: MemberCard[] }>(tx, sql`app.student_members(${sub}, ${contactId}, ${(q ?? "").slice(0, 60)}, 60)`);
+}
+
+export async function studentProfile(tx: UserTx, sub: string, contactId: string) {
+  return one<StudentProfile>(tx, sql`app.student_profile(${sub}, ${contactId})`);
+}
+
+const profileInput = z.object({
+  bio: z.string().trim().max(500, "Keep your bio under 500 characters"),
+  link: z
+    .string()
+    .trim()
+    .max(300)
+    .transform((v) => (v && !/^https?:\/\//i.test(v) ? `https://${v}` : v))
+    .refine((v) => !v || /^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?([/?#]\S*)?$/i.test(v), "Enter a web address, like https://example.com"),
+  notifyReplies: z.boolean(),
+  notifyAnnouncements: z.boolean(),
+});
+
+export async function saveStudentProfile(tx: UserTx, sub: string, contactId: string, input: z.input<typeof profileInput>) {
+  const d = profileInput.parse(input);
+  const ok = await one<boolean>(tx, sql`app.student_save_profile(${sub}, ${contactId}, ${d.bio}, ${d.link}, ${d.notifyReplies}, ${d.notifyAnnouncements})`);
+  if (!ok) throw new UserFacingError("You don't have access to this community any more.");
+}
+
+/**
+ * Emails a member that someone replied to their post (run withService, after the comment is saved).
+ * The database decides whether to send: not for their own comments, replies switched off, no access
+ * any more, or another reply email in the last 30 minutes.
+ */
+export async function sendReplyNotice(tx: UserTx, commentId: string, origin: string, deps: { transport?: TransportFactory } = {}) {
+  const n = await one<{ sub_account_id: string; contact_id: string; email: string; community_id: string; post_id: string; post: string; comment: string; by: string; business: string }>(
+    tx,
+    sql`app.community_reply_notice(${commentId}::uuid)`,
+  );
+  if (!n) return null;
+  const portal = `${origin}/learn/${n.sub_account_id}`;
+  const subject = `${n.by} replied to your post`;
+  const body = `${n.by} replied to your post "${n.post.trim()}":\n\n${n.comment.trim()}\n\nRead and reply: ${portal}/community/${n.community_id}/p/${n.post_id}\n\nTo stop these emails, open your profile: ${portal}/account\n\n${n.business}`;
+  const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${n.sub_account_id}, ${n.contact_id}, ${subject}, ${body}) as id`);
+  if (!row?.id) return null;
+  const q: QueuedMessage = { messageId: row.id, subAccountId: n.sub_account_id, channel: "email", to: n.email, subject, body };
+  await deliverMessage(tx, q, deps);
+  return row.id;
 }

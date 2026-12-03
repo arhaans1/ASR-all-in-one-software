@@ -6,6 +6,8 @@ import {
   deleteOwn,
   processPlanChange,
   processSubscriptionCancel,
+  saveStudentProfile,
+  sendReplyNotice,
   sendStudentLink,
   setLessonDone,
   studentCancelSubscription,
@@ -17,7 +19,7 @@ import { getDatabase, withService } from "@asr/db";
 import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requestOrigin, type ActionState } from "@/lib/actions";
+import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
 import { currentStudent, LEARN_COOKIE } from "@/lib/learn";
 
 const recent = new Map<string, number[]>();
@@ -71,12 +73,39 @@ export async function memberPostAction(subAccountId: string, communityId: string
 export async function memberCommentAction(subAccountId: string, communityId: string, postId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
   try {
-    await withService(getDatabase(), (tx) => addMemberComment(tx, subAccountId, contactId, postId, String(form.get("body") ?? "")));
+    const commentId = await withService(getDatabase(), (tx) => addMemberComment(tx, subAccountId, contactId, postId, String(form.get("body") ?? "")));
+    await notifyReply(commentId);
   } catch (error) {
     return { error: error instanceof UserFacingError ? error.message : "Couldn't comment. Please try again." };
   }
   revalidatePath(`/learn/${subAccountId}`, "layout");
   return { ok: true, at: Date.now() };
+}
+
+/** Emails the post's author about a reply (if they want it). A failed email never fails the comment. */
+async function notifyReply(commentId: string) {
+  try {
+    const origin = await requestOrigin();
+    await withService(getDatabase(), (tx) => sendReplyNotice(tx, commentId, origin));
+  } catch (error) {
+    console.error("reply email failed", error);
+  }
+}
+
+export async function saveProfileAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const contactId = await member(subAccountId);
+  return runAction(async () => {
+    await withService(getDatabase(), (tx) =>
+      saveStudentProfile(tx, subAccountId, contactId, {
+        bio: String(form.get("bio") ?? ""),
+        link: String(form.get("link") ?? ""),
+        notifyReplies: form.get("notifyReplies") === "on",
+        notifyAnnouncements: form.get("notifyAnnouncements") === "on",
+      }),
+    );
+    revalidatePath(`/learn/${subAccountId}`, "layout");
+    return { message: "Saved." };
+  }, "saveMemberProfile");
 }
 
 export async function likeAction(subAccountId: string, communityId: string, postId: string): Promise<void> {

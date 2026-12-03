@@ -44,7 +44,9 @@ Signing in lands on the **Community** tab. The tabs are (`apps/web/src/app/learn
 | Community | `/learn/<sub>` | The main community's feed (channels, post box, posts), plus "Continue learning" and "Your groups". Someone with nothing open sees a pointer to Learning. |
 | Groups | `/learn/<sub>/groups[/<id>]` | Every group down the side (chips on phones); open groups show their feed, locked ones the lock message and Pay buttons. |
 | Learning | `/learn/<sub>/learning` | Every course as a thumbnail: open ones with progress, locked ones with a lock and the lowest price. A locked course (`/c/<id>`) shows its card, the lock message and Pay buttons. |
-| Profile | `/learn/<sub>/account` | Subscriptions and payment plans (cancel, change plan). |
+| Members | `/learn/<sub>/members` | Everyone in the main community, most active first: name, level, points, bio and link; search by name. |
+| Leaderboard | `/learn/<sub>/leaderboard?p=7d\|30d\|all` | Your level and progress, the top 20 for the period, and how many members are at each level. |
+| Profile | `/learn/<sub>/account` | Your level, bio, link and email settings; subscriptions and payment plans (cancel, change plan). |
 
 Posts open at `/learn/<sub>/community/<communityId>/p/<postId>`; the older `/community/<id>` links
 redirect to the Community tab or the group. The shared pieces are in `_ui/` (`PortalShell`, `Feed`,
@@ -61,9 +63,40 @@ redirect to the Community tab or the group. The shared pieces are in `_ui/` (`Po
 3. `/pay/return` confirms the payment with the provider first (that grants the course, which grants
    its group), then sends the member to `back?paid=1`, which shows "Payment received".
 
+## Points and levels
+
+Points are worked out from activity (no stored totals), so deleting a post, unliking or unticking a
+lesson takes its points away (`app.community_points(sub, since)`):
+
+| Activity | Points |
+| --- | --- |
+| A post | 2 |
+| A comment | 1 |
+| A like on your post (not your own) | 1 |
+| A finished lesson | 1 |
+
+The team's own posts and comments don't score. Levels 1 to 9 start at 0, 5, 20, 65, 155, 515, 2015,
+8015 and 33015 all-time points (`app.community_level`, `LEVEL_POINTS` in core). The leaderboard and
+Members only list current members (`app.portal_members`: anyone with access to a published course or
+group).
+
+## Profiles and emails
+
+`member_profiles` holds a member's bio, link and email settings, written only through the portal
+(`student_save_profile`); the team can read it (community module). Other members see the name shown
+on posts (first name and last initial), level, points, bio and link, never email addresses.
+
+**Reply emails:** when someone (a member or the team) comments on a member's post, the author gets an
+email from the account's own email channel with a link to the post. Not for their own comments, not
+when they turned replies off, and at most one every 30 minutes (`community_reply_notice`, then
+`queue_system_email`). A failed email never fails the comment. The "announcements" setting is used by
+the team's announcement emails (C4).
+
 ## Database functions (portal, `withService` after the signed session)
 
-`student_space`, `student_communities` (what the member can open), `community_feed` / `community_post`
+`student_space`, `student_communities` (what the member can open), `student_leaderboard`,
+`student_members`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
+the team's comment action after the RLS insert), `community_feed` / `community_post`
 / `community_create_post` / `community_add_comment` / `community_toggle_like` / `community_delete_own`
 (all gated by `community_is_member`), `ensure_general_community`. Staff use the tables under RLS
 (`community` module; admins manage).
