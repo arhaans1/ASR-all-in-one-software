@@ -1,0 +1,51 @@
+# Reputation: review requests
+
+A client account asks its customers for reviews. The **Reputation** module (`reputation`) has a page at
+`/s/<sub>/reputation` and a **Reviews** card on each contact's page.
+
+## How it works
+
+1. **Settings** (Reputation page, needs "Change review settings"):
+   - the **review link**: in Google Business Profile, "Ask for reviews" gives a `https://g.page/r/…/review` link;
+     any review site works;
+   - the **message**, with `{{first_name}}`, `{{business}}` and `{{link}}` (`{{link}}` is required);
+   - the **email subject**.
+   Only plain `https` links are stored (app check and a database check).
+2. **Ask for a review** (contact page → Reviews, needs "Send review requests"): pick Email, WhatsApp (QR) or the
+   WhatsApp API. The request goes out through the account's own channel and shows in the contact's conversation
+   like any message, so sending is billed to the client's own email or WhatsApp. A contact can be asked once every
+   7 days. Sending also needs the channel to be connected, and access to Conversations (the message is saved there).
+3. **The contact's private page** (`/rate/<token>`, signed out): "How was your experience with …?" with 1-5 stars and
+   an optional private note for the team. The first rating counts.
+4. **Everyone is offered the review site**, whatever they rated: there's no "review gating", which Google's review
+   policy forbids. Ratings of 1-3 are asked "What went wrong?" first (private), and the **Write a review** button
+   is still there. The button goes through `/rate/<token>/go`, which records the click and redirects.
+5. **Reputation page**: the last 30 days (sent, opened, rated, the average rating, how many went to the review page,
+   private notes), and every request with its rating and note. "Opened" can include link previews in WhatsApp.
+
+## Permissions
+
+| Key | What it allows |
+| --- | --- |
+| `reputation.view` | Open Reputation, see requests and ratings |
+| `reputation.send` | Send review requests |
+| `reputation.manage` | Change the review link and message |
+
+Owners, admins and agency roles get all three; team members get them per module like other modules. The plan feature
+`reputation` can hide or lock the module.
+
+## Database
+
+- `reputation_settings`: one row per account (`review_url`, `message`, `email_subject`).
+- `reputation_requests`: one per request (`contact_id`, `channel`, `token`, `sent_by`, `opened_at`, `rating`,
+  `feedback`, `rated_at`, `review_clicked_at`). The team can only add rows (as themselves); answers come only
+  through the link functions. Rating and feedback changes are audited; opening and clicking aren't.
+- Signed-out link functions (granted to `anon`, SECURITY DEFINER): `app.reputation_open(token)` (business name,
+  first name, what's been answered; marks it opened), `app.reputation_rate(token, rating, feedback)` (first rating
+  and note count) and `app.reputation_review_link(token)` (the review site, recording the click).
+
+## Later
+
+- An automation step "Send review request" (for example after an appointment is marked as showed).
+- Bulk requests from a smart list.
+- Reading the reviews themselves from Google Business Profile (needs Google's API approval).

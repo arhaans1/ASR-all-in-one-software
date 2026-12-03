@@ -1,4 +1,5 @@
 import {
+  listReviewRequests,
   canManage,
   contactDisplayName,
   fieldSections,
@@ -28,6 +29,7 @@ import { OwnerPicker } from "@/components/permissions/owner-picker";
 import { ContactFieldSections } from "@/components/contact-field-sections";
 import { addNoteAction, deleteContactAction, updateContactAction, updateContactCustomFieldsAction } from "../actions";
 import { ContactFields } from "../contact-fields";
+import { ReviewsCard } from "./reviews-card";
 
 const STATUS_TONE = { open: "brand", won: "success", lost: "danger", abandoned: "neutral" } as const;
 
@@ -37,6 +39,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
   if (!/^[0-9a-f-]{36}$/i.test(contactId)) notFound();
   const canSeeDeals = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "opportunities");
   const canSeeAppointments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "calendars");
+  const canSeeReviews = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "reputation");
 
   const data = await asUser(async (tx) => {
     const contact = await getContact(tx, subAccountId, contactId);
@@ -52,10 +55,11 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     const people = await listAccountPeople(tx, ctx.agency.id, subAccountId);
     // Meta events sent about this contact (admins only, like History).
     const metaEvents = canManage(ctx.level) ? await listMetaEventLog(tx, subAccountId, { contactId, limit: 10 }) : [];
-    return { contact, notes, deals, fields, groups, history, appts, people, metaEvents };
+    const reviews = canSeeReviews ? await listReviewRequests(tx, subAccountId, { contactId, limit: 5 }) : [];
+    return { contact, notes, deals, fields, groups, history, appts, people, metaEvents, reviews };
   });
   if (!data) notFound();
-  const { contact: c, notes, deals, fields, groups, history, appts, people, metaEvents } = data;
+  const { contact: c, notes, deals, fields, groups, history, appts, people, metaEvents, reviews } = data;
   const name = contactDisplayName(c);
   const values = (c.customFields ?? {}) as Record<string, unknown>;
   const display = Object.fromEntries(fields.map((f) => [f.key, formatCustomValue(f, values[f.key])]));
@@ -180,6 +184,17 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
                 <AppointmentList rows={appts} subAccountId={subAccountId} showContact={false} viewerId={ctx.userId} />
               </CardBody>
             </Card>
+          ) : null}
+
+          {canSeeReviews ? (
+            <ReviewsCard
+              subAccountId={subAccountId}
+              contactId={contactId}
+              reviews={reviews}
+              canSend={ctx.level === "platform_admin" || ctx.permissions.includes("reputation.send")}
+              hasEmail={Boolean(c.email)}
+              hasPhone={Boolean(c.phone)}
+            />
           ) : null}
 
           <Card>
