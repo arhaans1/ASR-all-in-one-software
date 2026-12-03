@@ -6,6 +6,8 @@ import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   billingConfig,
   cancelAgencySubscription,
+  confirmAgencyRazorpayCallback,
+  isRazorpayLink,
   createAgency,
   createSubAccount,
   getAgencySubscription,
@@ -74,7 +76,8 @@ describe("agency billing", () => {
     const rzp = fakeRzp();
     await expect(as(staff, (tx) => startAgencySubscription(tx, agencyId, "starter", "https://app.test", rzp.f, cfg))).rejects.toThrow("agency owners");
     const url = await as(owner, (tx) => startAgencySubscription(tx, agencyId, "starter", "https://app.test", rzp.f, cfg));
-    expect(url).toBe("https://rzp.io/i/sub");
+    // Our page opens Razorpay Checkout (with the hosted link as its fallback).
+    expect(url).toBe(`https://app.test/agency/${agencyId}/usage/razorpay?plan=starter&link=${encodeURIComponent("https://rzp.io/i/sub")}`);
     expect(rzp.calls.at(-1)!.body).toMatchObject({ plan_id: "plan_starter", notes: { agency_id: agencyId, plan: "starter" } });
     expect(await as(owner, (tx) => getAgencySubscription(tx, agencyId))).toMatchObject({ status: "pending", plan: "starter" });
     expect(await plan()).toBe("free");
@@ -94,6 +97,32 @@ describe("agency billing", () => {
     const cancelled = rzpEvent("subscription.cancelled");
     await server((tx) => handleBillingWebhook(tx, "razorpay", cancelled.body, cancelled.headers, cfg));
     expect(await plan()).toBe("free");
+  });
+
+  it("Razorpay Checkout callback: switches the plan on only with a valid signature and a captured payment", async () => {
+    let paymentStatus = "authorized";
+    const f = (async (url: string) => {
+      if (url.endsWith("/subscriptions")) return Response.json({ id: "sub_R2", short_url: "https://evil.example/x" });
+      if (url.includes("/payments/pay_A1test01")) return Response.json({ id: "pay_A1test01", status: paymentStatus, amount: 999900 });
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    const url = await as(owner, (tx) => startAgencySubscription(tx, agencyId, "pro", "https://app.test", f, cfg));
+    expect(url).toBe(`https://app.test/agency/${agencyId}/usage/razorpay?plan=pro`); // not a Razorpay link: no fallback
+    expect(isRazorpayLink("https://rzp.io/i/abc")).toBe(true);
+    expect(isRazorpayLink("https://rzp.io.evil.example/i/abc")).toBe(false);
+    expect(await plan()).toBe("free");
+
+    const sign = (payload: string, secret = "platform_secret") => createHmac("sha256", secret).update(payload).digest("hex");
+    const form = { paymentId: "pay_A1test01", subscriptionId: "sub_R2", signature: sign("pay_A1test01|sub_R2") };
+    expect(await server((tx) => confirmAgencyRazorpayCallback(tx, { ...form, signature: sign("pay_A1test01|sub_R2", "wrong") }, f, cfg))).toBeNull();
+    expect(await server((tx) => confirmAgencyRazorpayCallback(tx, { ...form, subscriptionId: "sub_R1" }, f, cfg))).toBeNull();
+    expect(await server((tx) => confirmAgencyRazorpayCallback(tx, form, f, cfg))).toBeNull(); // not captured yet
+    expect(await plan()).toBe("free");
+    paymentStatus = "captured";
+    expect(await server((tx) => confirmAgencyRazorpayCallback(tx, form, f, cfg))).toBe(agencyId);
+    expect(await plan()).toBe("pro");
+    expect(await as(owner, (tx) => getAgencySubscription(tx, agencyId))).toMatchObject({ status: "active", plan: "pro", providerSubscriptionId: "sub_R2" });
+    expect(await server((tx) => confirmAgencyRazorpayCallback(tx, form, f, billingConfig({}) ))).toBeNull(); // billing off
   });
 
   it("maps Stripe events", () => {

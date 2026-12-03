@@ -4,6 +4,8 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  confirmOrder,
+  confirmRazorpaySubscriptionCallback,
   confirmSubscription,
   connectPaymentAccount,
   createAgency,
@@ -335,5 +337,91 @@ describe("recurring products", () => {
     expect(await subscription(subId)).toMatchObject({ status: "cancelled" });
     expect(await processSubscriptionCancel(service, subId, p.f)).toEqual({ status: "skipped", error: null });
     expect(p.calls).toHaveLength(1); // only the checkout session
+  });
+});
+
+describe("Razorpay thank-you redirect", () => {
+  const sign = (payload: string, secret = "secret_value_1") => createHmac("sha256", secret).update(payload).digest("hex");
+  const thanks = "https://fitness.example/thanks";
+
+  it("subscription: Checkout posts a signed result; the charge is recorded and the buyer goes to the thank-you URL", async () => {
+    const product = await as((tx) =>
+      createProduct(tx, { agencyId, subAccountId }, { ...base, redirectUrl: thanks, name: "VIP club", price: 1999, currency: "INR", provider: "razorpay", billing: "subscription", billingInterval: "month", billingIntervalCount: 1 }),
+    );
+    const p = fakeProviders();
+    let paymentStatus = "captured";
+    const f = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/v1/payments/pay_V1test01")) return Response.json({ id: "pay_V1test01", status: paymentStatus, amount: 199900 });
+      return p.f(url, init);
+    }) as unknown as typeof fetch;
+    const started = await service((tx) => startCheckout(tx, product, { name: "Vik", email: "vik@buyer.test", phone: "9876543210" }, "https://app.test", f));
+    const subId = started.orderId;
+    const rzpSub = started.url.split("/").pop()!;
+    expect("razorpay" in started && started.razorpay).toMatchObject({
+      key: "rzp_test_abc123",
+      subscription_id: rzpSub,
+      callback_url: `https://app.test/api/pay/razorpay/callback/${subId}`,
+      redirect: true,
+      name: "Fitness Co",
+      prefill: { name: "Vik", email: "vik@buyer.test", contact: "9876543210" },
+    });
+
+    // Not yet paid: no thank-you redirect.
+    expect(await service((tx) => confirmSubscription(tx, subId, f))).toMatchObject({ status: "pending", redirectUrl: null });
+
+    const form = { paymentId: "pay_V1test01", subscriptionId: rzpSub, signature: sign(`pay_V1test01|${rzpSub}`) };
+    // Tampered signature, someone else's subscription id, or the wrong key: nothing recorded.
+    expect(await service((tx) => confirmRazorpaySubscriptionCallback(tx, subId, { ...form, signature: sign(`pay_V1test01|${rzpSub}`, "nope") }, f))).toBe(false);
+    expect(await service((tx) => confirmRazorpaySubscriptionCallback(tx, subId, { ...form, subscriptionId: "sub_other", signature: sign("pay_V1test01|sub_other") }, f))).toBe(false);
+    expect(await service((tx) => confirmRazorpaySubscriptionCallback(tx, "not-a-uuid", form, f))).toBe(false);
+    expect(await subscription(subId)).toMatchObject({ status: "pending", paidCount: 0 });
+
+    // Signed but not captured yet: verified, nothing recorded (the webhook will).
+    paymentStatus = "authorized";
+    expect(await service((tx) => confirmRazorpaySubscriptionCallback(tx, subId, form, f))).toBe(true);
+    expect(await subscription(subId)).toMatchObject({ status: "pending", paidCount: 0 });
+
+    paymentStatus = "captured";
+    expect(await service((tx) => confirmRazorpaySubscriptionCallback(tx, subId, form, f))).toBe(true);
+    expect(await subscription(subId)).toMatchObject({ status: "active", paidCount: 1 });
+    expect(await service((tx) => confirmSubscription(tx, subId, f))).toMatchObject({ status: "active", redirectUrl: thanks });
+
+    // The webhook for the same payment changes nothing.
+    await webhook("razorpay", rzpEvent("subscription.charged", { id: rzpSub, ourId: subId }, { id: "pay_V1test01", amount: 199900 }), f);
+    expect(await subscription(subId)).toMatchObject({ status: "active", paidCount: 1 });
+    expect(await ordersOf(subId)).toHaveLength(1);
+  });
+
+  it("one-time payment link: the signed callback marks the order paid and redirects; a forged one doesn't", async () => {
+    const product = await as((tx) => createProduct(tx, { agencyId, subAccountId }, { ...base, redirectUrl: thanks, name: "Diet plan", price: 499, currency: "INR", provider: "razorpay" }));
+    const calls: string[] = [];
+    const f = (async (url: string) => {
+      calls.push(url);
+      if (url.endsWith("/v1/payment_links")) return Response.json({ id: "plink_T1", short_url: "https://rzp.io/i/plink" });
+      if (url.endsWith("/v1/payment_links/plink_T1")) return Response.json({ id: "plink_T1", status: "created", payments: [] });
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    const { orderId } = await service((tx) => startCheckout(tx, product, { name: "Dia", email: "dia@buyer.test", phone: "" }, "https://app.test", f));
+    const ref = orderId.replace(/-/g, "").slice(0, 40);
+    const query = (status: string, secret?: string, linkId = "plink_T1") => ({
+      order: orderId,
+      razorpay_payment_id: "pay_L1",
+      razorpay_payment_link_id: linkId,
+      razorpay_payment_link_reference_id: ref,
+      razorpay_payment_link_status: status,
+      razorpay_signature: sign(`${linkId}|${ref}|${status}|pay_L1`, secret),
+    });
+
+    // Forged (wrong key) or for another link: falls back to asking Razorpay, which says unpaid.
+    expect(await service((tx) => confirmOrder(tx, orderId, f, undefined, query("paid", "forged")))).toMatchObject({ status: "pending", redirectUrl: null });
+    expect(await service((tx) => confirmOrder(tx, orderId, f, undefined, query("paid", undefined, "plink_X")))).toMatchObject({ status: "pending", redirectUrl: null });
+    expect(calls.filter((u) => u.endsWith("/payment_links/plink_T1"))).toHaveLength(2);
+
+    // Valid signature: paid without another API call, and the buyer goes to the thank-you URL.
+    const before = calls.length;
+    expect(await service((tx) => confirmOrder(tx, orderId, f, undefined, query("paid")))).toMatchObject({ status: "paid", redirectUrl: thanks });
+    expect(calls.length).toBe(before);
+    const order = (await as((tx) => listOrders(tx, subAccountId))).find((o) => o.id === orderId)!;
+    expect(order).toMatchObject({ status: "paid", providerPaymentId: "pay_L1" });
   });
 });

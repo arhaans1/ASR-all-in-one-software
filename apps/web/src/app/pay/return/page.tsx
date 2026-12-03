@@ -7,13 +7,19 @@ import { inviteOnboardedOwner } from "@/lib/checkout-onboarding";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Payment", robots: { index: false } };
 
-/** Where buyers land after the provider's payment page. Confirms with the provider first. */
-export default async function PaymentReturn({ searchParams }: { searchParams: Promise<{ order?: string; subscription?: string }> }) {
-  const { order, subscription } = await searchParams;
+/**
+ * Where buyers land after the provider's payment page (Stripe's success URL, Razorpay's payment link
+ * callback with its signed razorpay_* parameters, or our Razorpay Checkout callback). Confirms the
+ * payment server-side, then sends the buyer to the product's thank-you URL if it has one.
+ */
+export default async function PaymentReturn({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const query = await searchParams;
+  const order = typeof query.order === "string" ? query.order : undefined;
+  const subscription = typeof query.subscription === "string" ? query.subscription : undefined;
   const result = subscription
     ? await withService(getDatabase(), (tx) => confirmSubscription(tx, subscription))
     : order
-      ? await withService(getDatabase(), (tx) => confirmOrder(tx, order, fetch, inviteOnboardedOwner(tx)))
+      ? await withService(getDatabase(), (tx) => confirmOrder(tx, order, fetch, inviteOnboardedOwner(tx), query))
       : null;
   if (!result) notFound();
   if (result.redirectUrl) redirect(result.redirectUrl);

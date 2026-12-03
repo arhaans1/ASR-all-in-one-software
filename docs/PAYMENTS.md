@@ -16,13 +16,27 @@ server to create a hosted checkout and to confirm payments.
    (`app.price_checkout`), the server creates a payment link (Razorpay) or checkout session (Stripe)
    for that amount, then records the pending order with `app.create_checkout_order`, which prices it
    again and refuses it if the amount differs ("the price changed, please try again").
-4. **Paid**: only when the provider says so: the buyer's return (`/pay/return`, which asks the
-   provider) or a signed webhook (`/api/payments/webhook/<provider>/<subAccountId>`). Both call
-   `app.mark_order_paid`, which is idempotent. It creates or updates the contact with the tags,
+4. **Paid**: only when the provider says so: the buyer's return or a signed webhook
+   (`/api/payments/webhook/<provider>/<subAccountId>`). Both call `app.mark_order_paid`, which is
+   idempotent. It creates or updates the contact with the tags,
    adds a note, and the `on_order_paid` trigger grants courses and communities and starts
    "Payment received" automations.
 
 The browser never sends a price. It only says "bump: yes or no" and a coupon code.
+
+## Thank-you page and redirect
+
+Both providers send the buyer back, and the server verifies the payment before showing the
+product's thank-you message or sending them to its redirect URL (`/pay/return`, `withService`):
+
+| Checkout | How the buyer comes back | How it's verified |
+|---|---|---|
+| Razorpay one-time (with or without bump or coupon) | The payment link's `callback_url` (GET) → `/pay/return?order=<id>&razorpay_payment_id=…&razorpay_payment_link_id=…&razorpay_payment_link_reference_id=…&razorpay_payment_link_status=…&razorpay_signature=…` | HMAC-SHA256 of `link_id\|reference_id\|status\|payment_id` with the client's key secret, for **this order's** link and status `paid`. If the parameters are missing or don't check out, the server asks Razorpay (`GET /v1/payment_links/<id>`) instead |
+| Razorpay subscription or instalments | Razorpay Checkout (`checkout.js`, opened by the checkout page with `subscription_id`, `callback_url` and `redirect: true`) posts to `/api/pay/razorpay/callback/<subscriptionId>`, which redirects (303) to `/pay/return?subscription=<id>` | HMAC-SHA256 of `payment_id\|subscription_id` with the client's key secret, the Razorpay subscription must be this one, and `GET /v1/payments/<id>` must say `captured`. Then the first charge is recorded (`subscription_charged`, idempotent with the `subscription.charged` webhook). If the script can't load, the buyer is sent to the hosted subscription page and the webhook records the charge |
+| Stripe (all) | `success_url` → `/pay/return?order=<id>` or `?subscription=<id>` | The server asks Stripe for the session |
+
+The callback is a cross-site form post with no session, so it runs with `withService`; the signature
+is the proof. Failed or cancelled payments come back unsigned and see "Payment not confirmed yet".
 
 ## Order bumps
 
@@ -158,15 +172,26 @@ How each provider runs it:
 
 - **Razorpay** needs a plan per price: the first checkout creates one (`POST /v1/plans`) and saves it
   on the product (`razorpay_plan_id`); changing the price or interval makes a new one. Each checkout
-  creates a subscription (`POST /v1/subscriptions`, our id in `notes.subscription_id`) and sends the
-  buyer to its payment link. Razorpay has no "until cancelled": subscriptions ask for about ten years
-  of charges (120 monthly, 520 weekly, 10 yearly), after which Razorpay completes them. Razorpay
-  doesn't send the buyer back to the site, so the thank-you message and redirect aren't shown;
-  `subscription.charged` records each charge.
+  creates a subscription (`POST /v1/subscriptions`, our id in `notes.subscription_id`) and opens
+  Razorpay Checkout for it. Razorpay has no "until cancelled": subscriptions ask for about ten years
+  of charges (120 monthly, 520 weekly, 10 yearly), after which Razorpay completes them. The signed
+  Checkout callback records the first charge and sends the buyer to the thank-you page or redirect
+  (above); `subscription.charged` records every charge too.
 - **Stripe**: a Checkout Session in `subscription` mode with the price and interval, our id in the
   subscription's metadata. The buyer returns to `/pay/return?subscription=<id>`, which asks Stripe
   and records the first charge; `invoice.paid` records the rest. Stripe has no instalment count, so
   after the last instalment the server sets `cancel_at_period_end` on the Stripe subscription.
+
+## Agency billing (ASR charging agencies)
+
+Same idea with ASR's own keys (`PLATFORM_RAZORPAY_*` / `PLATFORM_STRIPE_*`, see
+`packages/core/src/agency-billing.ts`). Stripe returns the owner to
+`/agency/<id>/usage?billing=success`. With Razorpay, "Upgrade" opens
+`/agency/<id>/usage/razorpay`, which opens Razorpay Checkout for the new subscription; Razorpay posts
+to `/api/billing/razorpay/callback/<agencyId>`, which checks the signature (`payment_id|subscription_id`
+with `PLATFORM_RAZORPAY_KEY_SECRET`) and that the payment was captured, switches the plan on
+(`app.apply_billing_event`, `withService`) and sends the owner to the usage page with a "Payment
+received" note. Renewals, failed payments and cancellations still come by signed webhook.
 
 ## Data and access
 

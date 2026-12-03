@@ -2,7 +2,7 @@ import { agencySubscriptions, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
-import { ProviderError, verifyRazorpaySignature, verifyStripeSignature, type ProviderKey } from "./payment-providers";
+import { getRazorpayPayment, ProviderError, verifyRazorpaySignature, verifyRazorpaySubscriptionCallback, verifyStripeSignature, type ProviderKey } from "./payment-providers";
 
 /**
  * Agencies paying ASR for their plan, through ASR's own Razorpay or Stripe account. Switched off
@@ -86,7 +86,10 @@ export async function startAgencySubscription(tx: UserTx, agencyId: string, plan
   if (cfg.provider === "razorpay") {
     const body = await call(cfg, "/subscriptions", { plan_id: cfg.plans[plan], total_count: 120, quantity: 1, customer_notify: 1, notes: { agency_id: agencyId, plan } }, f);
     ref = String(body.id);
-    url = String(body.short_url);
+    // Our page opens Razorpay Checkout with callback_url + redirect: true, so the owner comes back
+    // to a verified "you're subscribed" screen. The hosted link is kept as the page's fallback.
+    const link = String(body.short_url ?? "");
+    url = `${origin}/agency/${agencyId}/usage/razorpay?plan=${plan}${isRazorpayLink(link) ? `&link=${encodeURIComponent(link)}` : ""}`;
   } else {
     const p = new URLSearchParams({
       mode: "subscription",
@@ -193,4 +196,36 @@ export async function handleBillingWebhook(tx: UserTx, provider: ProviderKey, ra
     );
   }
   return true;
+}
+
+/** Razorpay's hosted subscription links (used only as a fallback link on our checkout page). */
+export function isRazorpayLink(url: string) {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && (u.hostname === "rzp.io" || u.hostname.endsWith(".razorpay.com"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Razorpay Checkout posts here after the agency owner pays the first charge of ASR's plan. The
+ * signature, made with ASR's own key secret over "<payment id>|<subscription id>", proves it; we
+ * also check Razorpay captured the payment before switching the plan on. Returns the agency id
+ * (null if it didn't check out). Renewals and later changes still come by webhook.
+ */
+export async function confirmAgencyRazorpayCallback(
+  service: UserTx,
+  form: { paymentId: string; subscriptionId: string; signature: string },
+  f: typeof fetch = fetch,
+  cfg = billingConfig(),
+): Promise<string | null> {
+  if (!cfg || cfg.provider !== "razorpay") return null;
+  if (!verifyRazorpaySubscriptionCallback(cfg.secret, form)) return null;
+  const pay = await getRazorpayPayment({ provider: "razorpay", publicKey: cfg.keyId, secret: cfg.secret }, form.paymentId, f).catch(() => null);
+  if (pay?.status !== "captured") return null;
+  const [row] = await service.execute<{ agency_id: string | null }>(
+    sql`select app.apply_billing_event('razorpay', ${form.subscriptionId}, 'active', null) as agency_id`,
+  );
+  return row?.agency_id ?? null;
 }

@@ -11,8 +11,9 @@ export const metadata = { title: "Plan & usage" };
 
 const fmt = (n: number | null, unit: string) => (n === null ? `Unlimited ${unit}` : `${n.toLocaleString("en-IN")} ${unit}`);
 
-export default async function UsagePage({ params }: { params: Promise<{ agencyId: string }> }) {
+export default async function UsagePage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ billing?: string }> }) {
   const { agencyId } = await params;
+  const { billing: returned } = await searchParams;
   const access = await requireAgency(agencyId);
   const canBill = access.role === "owner" || access.role === "platform_admin";
   const { usage, subscription, email } = await asUser(async (tx) => ({
@@ -35,6 +36,17 @@ export default async function UsagePage({ params }: { params: Promise<{ agencyId
         description="What your plan includes and how much of it you're using."
         actions={<Badge tone="brand">{plan.label} plan</Badge>}
       />
+      {canBill && returned === "success" ? (
+        <div role="status" className="mb-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-ink">
+          {subscribed ? `Payment received. You're on the ${plan.label} plan. Thank you!` : "Payment received. Your plan switches on as soon as the provider confirms it (usually under a minute)."}
+        </div>
+      ) : canBill && (returned === "pending" || returned === "failed") ? (
+        <div role="status" className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-ink">
+          {returned === "pending"
+            ? "We couldn't confirm the payment yet. If you paid, your plan switches on within a few minutes; refresh this page shortly."
+            : "The payment didn't go through, so you haven't been charged. You can try again below."}
+        </div>
+      ) : null}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader title="Account limits" description="Across the agency and all client accounts." />

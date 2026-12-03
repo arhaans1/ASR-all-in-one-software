@@ -2,6 +2,7 @@
 
 import { Loader2, Lock, Tag } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { openRazorpayCheckout, type RazorpayOptions } from "@/lib/razorpay-checkout";
 
 const inputCls = "mt-1.5 w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--cp)] focus:ring-2 focus:ring-[var(--cp)]/25";
 
@@ -83,7 +84,8 @@ export function CheckoutForm({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone"), bump: withBump, coupon: applied }),
       });
-      const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      const body = (await res.json().catch(() => ({}))) as { url?: string; razorpay?: RazorpayOptions; error?: string };
+      if (res.ok && body.razorpay && (await openRazorpayCheckout(body.razorpay, () => setBusy(false)))) return;
       if (res.ok && body.url) {
         window.location.href = body.url;
         return;
