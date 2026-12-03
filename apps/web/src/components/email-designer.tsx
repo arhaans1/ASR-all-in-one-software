@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Heading, Image as ImageIcon, Minus, MousePointerCli
 import { useMemo, useState } from "react";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { EmailImageField } from "./email-image-field";
 import { EmailTemplateBar } from "./email-template-bar";
 
 const ADD: { type: EmailBlock["type"]; label: string; icon: typeof Type }[] = [
@@ -190,7 +191,7 @@ function blockFields(b: EmailBlock, set: (p: Partial<EmailBlock>) => void) {
     case "image":
       return (
         <>
-          <div><Label>Image address</Label><Input value={b.src} onChange={(e) => set({ src: e.target.value })} aria-label="Image address" placeholder="https://… (a public image link)" /></div>
+          <EmailImageField value={b.src} onChange={(src) => set({ src })} />
           <div className="grid grid-cols-2 gap-3">
             <div><Label hint="for screen readers">Description</Label><Input value={b.alt} onChange={(e) => set({ alt: e.target.value })} aria-label="Image description" /></div>
             <div><Label hint="optional">Opens</Label><Input value={b.link} onChange={(e) => set({ link: e.target.value })} aria-label="Image link" placeholder="https://…" /></div>

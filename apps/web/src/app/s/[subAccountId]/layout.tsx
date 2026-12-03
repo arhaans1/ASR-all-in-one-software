@@ -27,8 +27,8 @@ export default async function SubAccountLayout({
   const ctx = await requireSubAccount(subAccountId);
   const base = `/s/${subAccountId}`;
   const visible = visibleModules(ctx.level, ctx.modules);
-  // The media library follows Project Studio (or Pages & websites when there's no Studio).
-  const mediaAfter = visible.some((m) => m.key === "project_studio") ? "project_studio" : "funnels";
+  // The media library follows Project Studio (or Pages & websites, Conversations or Automations, the first one shown).
+  const mediaAfter = ["project_studio", "funnels", "conversations", "automations"].find((k) => visible.some((m) => m.key === k));
   const sections: NavSection[] = [
     {
       label: "CRM",

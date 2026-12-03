@@ -1,0 +1,2 @@
+ALTER TABLE "media_assets" DROP CONSTRAINT "media_assets_folder_check";--> statement-breakpoint
+ALTER TABLE "media_assets" ADD CONSTRAINT "media_assets_folder_check" CHECK ("media_assets"."folder" in ('brand', 'product_boxes', 'lms_banners', 'image_ads', 'testimonials', 'emails', 'other'));

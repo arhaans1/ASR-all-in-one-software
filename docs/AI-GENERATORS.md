@@ -230,9 +230,11 @@ invented. The four standard inclusions get no box and no banner.
 
 ## Media library (`media_assets`, bucket `media`)
 
-- **Where:** `/s/<account>/media`, in the sidebar after Project Studio. It's open to people with
-  Project Studio or Pages & websites in that account (`app.media_can`).
-- **Folders:** Brand, Product Boxes, LMS Banners, Image Ads, Testimonials, Other.
+- **Where:** `/s/<account>/media`, in the sidebar after Project Studio (or Pages & websites, Broadcasts or
+  Automations, whichever comes first). It's open to people with Project Studio, Pages & websites,
+  Conversations or Automations in that account (`app.media_can`); email senders use it for email images
+  (docs/EMAIL-TEMPLATES.md "Images").
+- **Folders:** Brand, Product Boxes, LMS Banners, Image Ads, Testimonials, Emails, Other.
 - **Each file has:** a name, tags, dimensions, a generated flag, `job_id`, a role and a quality.
 - **Uploads:** PNG, JPEG, WebP or GIF, up to 10 MB. They are written with the person's own session,
   so Storage RLS applies. People may insert only their own uploads; generated rows come only from

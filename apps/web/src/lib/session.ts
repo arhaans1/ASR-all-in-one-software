@@ -84,9 +84,12 @@ export async function requireModule(subAccountId: string, module: ModuleKey): Pr
 }
 
 /** The media library: open to people with Project Studio or Pages & websites in this account. */
+const MEDIA_MODULES: string[] = ["project_studio", "funnels", "conversations", "automations"];
+
 export async function requireMediaLibrary(subAccountId: string): Promise<SubAccountContext> {
   const ctx = await requireSubAccount(subAccountId);
-  const open = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "project_studio" || m.key === "funnels");
+  // Same rule as app.media_can: Project Studio, Pages & websites, or sending email (Conversations / Automations).
+  const open = visibleModules(ctx.level, ctx.modules).some((m) => MEDIA_MODULES.includes(m.key));
   if (!open) notFound();
   return ctx;
 }
