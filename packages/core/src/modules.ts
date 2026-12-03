@@ -15,6 +15,7 @@ export const MODULES = [
   { key: "reporting", label: "Reporting", available: true },
   { key: "courses", label: "Courses", available: true },
   { key: "community", label: "Community", available: true },
+  { key: "reputation", label: "Reputation", available: true },
   { key: "meta_ads", label: "Meta Ads", available: true },
   { key: "onboarding", label: "Client onboarding", available: true },
   { key: "projects", label: "Projects", available: true },

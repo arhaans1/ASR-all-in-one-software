@@ -28,6 +28,7 @@ import {
   ChartColumn,
   FolderKanban,
   Rocket,
+  Star,
   type LucideIcon,
 } from "lucide-react";
 
@@ -58,6 +59,7 @@ export const NAV_ICONS = {
   reporting: ChartColumn,
   projects: FolderKanban,
   onboarding: Rocket,
+  reputation: Star,
   meta_ads: Target,
   snapshots: Layers,
   project_studio: PenTool,

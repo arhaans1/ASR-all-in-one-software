@@ -378,7 +378,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_certificate", "get_public_calendar", "get_public_form",
-      "get_published_page", "page_ab_variant", "page_slug_redirect", "published_page_kind", "published_page_tracking", "published_page_values", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "get_published_page", "page_ab_variant", "page_slug_redirect", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
   });
@@ -1311,6 +1311,40 @@ describe("community", () => {
     expect(after!.n - before!.n).toBe(1); // the profile row's creation only
     const res = await service((tx) => tx.execute<{ n: { unread: number; items: unknown[] } }>(sql`select app.student_notifications(${ids.subA1}, ${stu!.id}) as n`));
     expect(res[0]!.n).toMatchObject({ unread: 0, items: [] });
+  });
+
+  it("reputation: the team reads requests with the module, sends with its own permission; contacts answer only through the link functions", async () => {
+    const { reputationRequests, reputationSettings } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Rita", email: "rita@example.com" }).returning());
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(reputationSettings).values({ ...base, reviewUrl: "http://example.com" })))).toBe("23514");
+    await as(ids.clientAdmin, (tx) => tx.insert(reputationSettings).values({ ...base, reviewUrl: "https://g.page/r/x/review" }));
+    const token = "tok_" + "a".repeat(30);
+    // Requests are sent as yourself, in your own account, for that account's contacts.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(reputationRequests).values({ ...base, contactId: c!.id, channel: "email", token, sentBy: ids.ownerA })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(reputationRequests).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, contactId: c!.id, channel: "email", token, sentBy: ids.ownerA })))).toBe("23503");
+    const [req] = await as(ids.clientAdmin, (tx) => tx.insert(reputationRequests).values({ ...base, contactId: c!.id, channel: "email", token, sentBy: ids.clientAdmin }).returning());
+    // Nobody edits the answers directly; other agencies and anon see nothing.
+    await as(ids.clientAdmin, (tx) => tx.update(reputationRequests).set({ rating: 5 }).where(sql`id = ${req!.id}`));
+    expect((await t.admin.select().from(reputationRequests).where(sql`id = ${req!.id}`))[0]!.rating).toBeNull();
+    expect(await as(ids.ownerB, (tx) => tx.select().from(reputationRequests))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(reputationSettings))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(reputationRequests)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.select().from(reputationSettings)))).toBe("42501");
+    // The link functions: anon may call them, and they only touch that one request.
+    const opened = await anon((tx) => tx.execute<{ r: { business: string; rating: number | null } }>(sql`select app.reputation_open(${token}) as r`));
+    expect(opened[0]!.r).toMatchObject({ rating: null, has_review_url: true });
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.reputation_rate(${token}, 0, '')`)))).toBe("22023");
+    await anon((tx) => tx.execute(sql`select app.reputation_rate(${token}, 4, 'Lovely staff')`));
+    const link = await anon((tx) => tx.execute<{ u: string }>(sql`select app.reputation_review_link(${token}) as u`));
+    expect(link[0]!.u).toBe("https://g.page/r/x/review");
+    const [after] = await t.admin.select().from(reputationRequests).where(sql`id = ${req!.id}`);
+    expect(after).toMatchObject({ rating: 4, feedback: "Lovely staff" });
+    expect(after!.updatedAt.getTime()).toBeGreaterThan(req!.updatedAt.getTime());
+    // The rating is audited; opening and clicking aren't.
+    const audit = await t.admin.execute<{ action: string }>(sql`select action from public.audit_log where entity_type = 'reputation_requests' and entity_id = ${req!.id} order by created_at`);
+    expect(audit.map((a) => a.action)).toEqual(["insert", "update"]);
   });
 
   it("community post images: plain https links only, and shown to members through the portal functions", async () => {
