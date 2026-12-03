@@ -22,7 +22,8 @@ export function emptyPage(primaryColor = "#4f46e5"): PageContent {
   };
 }
 
-const slugInput = z
+/** A page's web address: lowercase letters, numbers and dashes (the `pages_slug_check` constraint). */
+export const pageSlugSchema = z
   .string()
   .trim()
   .toLowerCase()
@@ -68,7 +69,7 @@ export async function createPage(
 ): Promise<{ id: string; slug: string }> {
   const title = titleInput.parse(input.title);
   const content = parsePageContent(input.content);
-  let slug = input.slug ? slugInput.parse(input.slug) : slugify(title).slice(0, 60) || "page";
+  let slug = input.slug ? pageSlugSchema.parse(input.slug) : slugify(title).slice(0, 60) || "page";
   if (!input.slug) {
     const taken = await tx
       .select({ slug: pages.slug })
@@ -118,7 +119,7 @@ export async function updatePageDetails(tx: UserTx, subAccountId: string, pageId
   try {
     await tx
       .update(pages)
-      .set({ title: titleInput.parse(input.title), slug: slugInput.parse(input.slug) })
+      .set({ title: titleInput.parse(input.title), slug: pageSlugSchema.parse(input.slug) })
       .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
   } catch (error) {
     rethrow(error);
@@ -166,7 +167,7 @@ export type PublishedPage = {
 
 /** For visitors: run with withAnon(). Returns null unless the page is published. */
 export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: string): Promise<PublishedPage | null> {
-  if (!/^[0-9a-f-]{36}$/i.test(subAccountId) || !slugInput.safeParse(slug).success) return null;
+  if (!/^[0-9a-f-]{36}$/i.test(subAccountId) || !pageSlugSchema.safeParse(slug).success) return null;
   const rows = await tx.execute<{
     id: string;
     title: string;

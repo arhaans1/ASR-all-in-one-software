@@ -1,4 +1,4 @@
-import { publishedPageKind, resolveDomain } from "@asr/core/domains";
+import { pageSlugRedirect, publishedPageKind, resolveDomain } from "@asr/core/domains";
 import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
@@ -37,6 +37,24 @@ async function pageKind(subAccountId: string, slug: string) {
   kindCache.set(key, { value, expires: Date.now() + 30_000 });
   return value;
 }
+// Old web addresses of pages (renamed in the funnel editor or the page settings) answer with a 308
+// to the page's current address. Looked up only when nothing is live at the address.
+const movedCache = new Map<string, { value: string | null; expires: number }>();
+async function movedTo(subAccountId: string, slug: string) {
+  const key = `${subAccountId}/${slug}`;
+  const hit = movedCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await withAnon(getDatabase(), (tx) => pageSlugRedirect(tx, subAccountId, slug)).catch(() => null);
+  if (movedCache.size > 5000) movedCache.clear();
+  movedCache.set(key, { value, expires: Date.now() + 30_000 });
+  return value;
+}
+/** A 308 to `pathname`, keeping the query string (UTMs, fbclid). */
+function moved(request: NextRequest, pathname: string) {
+  const url = request.nextUrl.clone();
+  url.pathname = pathname;
+  return NextResponse.redirect(url, 308);
+}
 const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-z0-9-]{1,64})$/;
 
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
@@ -50,8 +68,14 @@ export async function proxy(request: NextRequest) {
       const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
       const slug = path === "/" ? site.homeSlug : path.slice(1);
       const url = request.nextUrl.clone();
-      url.pathname = slug && /^[a-z0-9-]{1,64}$/.test(slug) ? `/p/${site.subAccountId}/${slug}` : "/p/none/none";
-      if (slug && /^[a-z0-9-]{1,64}$/.test(slug) && (await pageKind(site.subAccountId, slug)) === "html") url.pathname = `/site/${site.subAccountId}/${slug}`;
+      const valid = !!slug && /^[a-z0-9-]{1,64}$/.test(slug);
+      url.pathname = valid ? `/p/${site.subAccountId}/${slug}` : "/p/none/none";
+      const kind = valid ? await pageKind(site.subAccountId, slug!) : null;
+      if (kind === "html") url.pathname = `/site/${site.subAccountId}/${slug}`;
+      if (valid && kind === null && path !== "/") {
+        const to = await movedTo(site.subAccountId, slug!);
+        if (to) return moved(request, `/${to}`);
+      }
       return NextResponse.rewrite(url);
     }
   }
@@ -60,10 +84,17 @@ export async function proxy(request: NextRequest) {
   // links (/review/<token>) check their own token and password in the database.
   const p = request.nextUrl.pathname;
   const pagePath = PAGE_PATH.exec(p);
-  if (pagePath && (await pageKind(pagePath[1]!, pagePath[2]!)) === "html") {
-    const url = request.nextUrl.clone();
-    url.pathname = `/site/${pagePath[1]}/${pagePath[2]}`;
-    return NextResponse.rewrite(url);
+  if (pagePath) {
+    const kind = await pageKind(pagePath[1]!, pagePath[2]!);
+    if (kind === "html") {
+      const url = request.nextUrl.clone();
+      url.pathname = `/site/${pagePath[1]}/${pagePath[2]}`;
+      return NextResponse.rewrite(url);
+    }
+    if (kind === null) {
+      const to = await movedTo(pagePath[1]!, pagePath[2]!);
+      if (to) return moved(request, `/p/${pagePath[1]}/${to}`);
+    }
   }
   if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|review|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/ai/jobs/run" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/geo" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
   let response = NextResponse.next({ request });

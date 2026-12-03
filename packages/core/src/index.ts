@@ -80,6 +80,7 @@ export * from "./oauth";
 export * from "./team-workspace";
 export * from "./funnel-settings";
 export * from "./funnels";
+export * from "./funnel-steps";
 export { TEMPLATES as FUNNEL_TEMPLATES } from "./funnel-templates";
 export type { ChecklistItem, FunnelTemplate, WhatsAppTemplateSpec } from "./funnel-templates";
 export * from "./permissions-catalog";

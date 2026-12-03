@@ -1,6 +1,7 @@
 import "server-only";
 import {
   aiPageSchema,
+  canManage,
   createHtmlPage,
   createPage,
   FUNNEL_KINDS,
@@ -13,6 +14,10 @@ import {
   listFunnels,
   listPages,
   MAX_PAGE_HTML,
+  moveFunnelStep,
+  renameFunnelStep,
+  setFunnelStepPath,
+  setFunnelStepUrl,
   publishPage,
   saveHtmlPage,
   savePageContent,
@@ -203,7 +208,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       status: f.status,
       settings: f.settings,
       mergeFields: f.merge,
-      steps: f.steps.map((s) => ({ key: s.key, name: s.name, kind: s.kind, pageId: s.pageId, slug: s.slug })),
+      steps: f.steps.map((s) => ({ id: s.id, key: s.key, name: s.name, kind: s.kind, pageId: s.pageId, slug: s.slug, url: s.url, liveUrl: s.slug ? urls(a.scope.subAccountId).live(s.slug) : null })),
       forms: f.forms,
       automations: f.workflows,
       pipeline: f.pipeline,
@@ -212,4 +217,37 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       url: funnelUrl(a.scope.subAccountId, f.id),
     };
   }, { readOnly: true });
+
+  tool(
+    "update_funnel_step",
+    "Change one funnel step (admins): rename it, change a page step's web address (the old address keeps working with a 308 redirect, and the funnel's forms follow), set a link or checkout step's link (https:// or a {{funnel.*}} field such as {{funnel.offer_link}}), or move it (position 1 = first). Forms always send people to the next step after their page. Step ids come from get_funnel.",
+    {
+      ...subArg,
+      funnel_id: z.uuid(),
+      step_id: z.uuid().describe("The step's id (get_funnel → steps[].id)"),
+      name: z.string().min(1).max(80).optional().describe("New step name"),
+      path: z.string().min(1).max(64).optional().describe("Page steps: the new web address, e.g. thank-you (lowercase letters, numbers and dashes)"),
+      url: z.string().min(1).max(2000).optional().describe("Link and checkout steps: https://… or {{funnel.offer_link}}"),
+      position: z.number().int().min(1).optional().describe("Move the step to this position (1 = first)"),
+    },
+    async ({ sub_account_id, funnel_id, step_id, name, path, url, position }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
+      if (name === undefined && path === undefined && url === undefined && position === undefined) throw new UserFacingError("Pass at least one of name, path, url or position.");
+      const sub = a.scope.subAccountId;
+      let previousPath: string | undefined;
+      await ctx.as(async (tx) => {
+        if (name !== undefined) await renameFunnelStep(tx, sub, funnel_id, step_id, name);
+        if (path !== undefined) previousPath = (await setFunnelStepPath(tx, sub, funnel_id, step_id, path)).previous;
+        if (url !== undefined) await setFunnelStepUrl(tx, sub, funnel_id, step_id, url);
+        if (position !== undefined) await moveFunnelStep(tx, sub, funnel_id, step_id, position - 1);
+      });
+      const f = await ctx.as((tx) => getFunnel(tx, sub, funnel_id));
+      return {
+        steps: f?.steps.map((s, i) => ({ position: i + 1, id: s.id, name: s.name, kind: s.kind, slug: s.slug, url: s.url, liveUrl: s.slug ? urls(sub).live(s.slug) : null })),
+        ...(previousPath ? { redirect: `${urls(sub).live(previousPath)} now sends visitors to the new address (308).` } : {}),
+        url: funnelUrl(sub, funnel_id),
+      };
+    },
+  );
 }

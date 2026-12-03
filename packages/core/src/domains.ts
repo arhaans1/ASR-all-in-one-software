@@ -120,3 +120,10 @@ export async function publishedPageKind(tx: UserTx, subAccountId: string, slug: 
   const rows = await tx.execute<{ kind: "html" | "sections" | null }>(sql`select app.published_page_kind(${subAccountId}::uuid, ${slug}) as kind`);
   return rows[0]?.kind ?? null;
 }
+
+/** For visitors (withAnon): the current address of a published page that used to live at `slug` (for a 308), or null. */
+export async function pageSlugRedirect(tx: UserTx, subAccountId: string, slug: string): Promise<string | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(subAccountId) || !/^[a-z0-9-]{1,64}$/.test(slug)) return null;
+  const rows = await tx.execute<{ slug: string | null }>(sql`select app.page_slug_redirect(${subAccountId}::uuid, ${slug}) as slug`);
+  return rows[0]?.slug ?? null;
+}

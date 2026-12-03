@@ -1107,6 +1107,20 @@
       "when": 1796286210406,
       "tag": "0157_platform_analytics",
       "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1796287651849,
+      "tag": "0158_page_slug_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1796287654800,
+      "tag": "0159_page_slug_history_fns",
+      "breakpoints": true
     }
   ]
 }

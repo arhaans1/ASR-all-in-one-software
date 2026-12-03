@@ -1,14 +1,24 @@
 import { canManage, FUNNEL_KINDS, getFunnel, listCalendars, listProducts } from "@asr/core";
-import { ArrowLeft, ExternalLink, FileText, Link2, MonitorPlay, Trash2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, formatMoney, PageHeader } from "@/components/ui";
+import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/overlay";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { deleteFunnelAction } from "../actions";
 import { Checklist, FunnelSettingsForm, PublishButton } from "./funnel-panels";
+import { StepsEditor, type EditorStep } from "./steps-editor";
+
+const TABS = [
+  ["overview", "Overview"],
+  ["settings", "Settings"],
+  ["products", "Products"],
+  ["publishing", "Publishing"],
+] as const;
+type Tab = (typeof TABS)[number][0];
 
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string; funnelId: string }> }) {
   const { subAccountId, funnelId } = await params;
@@ -17,8 +27,10 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
   return { title: f ? f.name : "Funnel" };
 }
 
-export default async function FunnelPage({ params }: { params: Promise<{ subAccountId: string; funnelId: string }> }) {
+export default async function FunnelPage({ params, searchParams }: { params: Promise<{ subAccountId: string; funnelId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { subAccountId, funnelId } = await params;
+  const q = await searchParams;
+  const tab: Tab = TABS.some(([k]) => k === q.tab) ? (q.tab as Tab) : "overview";
   const ctx = await requireModule(subAccountId, "funnels");
   if (!/^[0-9a-f-]{36}$/i.test(funnelId)) notFound();
   const f = await asUser((tx) => getFunnel(tx, subAccountId, funnelId));
@@ -32,6 +44,23 @@ export default async function FunnelPage({ params }: { params: Promise<{ subAcco
   const base = `/s/${subAccountId}`;
   const webinarType = f.type === "free_webinar" || f.type === "paid_webinar";
   const fill = (url: string | null) => (url ?? "").replace(/\{\{\s*funnel\.([a-z_]+)\s*\}\}/g, (_, k: string) => f.merge[k] ?? "");
+  const offer = f.settings.offerProductId ? (products.find((p) => p.id === f.settings.offerProductId) ?? null) : null;
+  const editorSteps: EditorStep[] = f.steps.map((s) => ({
+    id: s.id,
+    name: s.name,
+    kind: s.kind,
+    url: s.url,
+    slug: s.slug,
+    pageId: s.pageId,
+    publishedAt: s.publishedAt ? s.publishedAt.toISOString() : null,
+    detail:
+      s.kind === "webinar"
+        ? f.settings.room === "in_app"
+          ? "Our webinar room: each registrant gets their own link"
+          : fill(s.url) || `Add the ${f.settings.room === "zoom" ? "Zoom" : "Meet"} link in settings`
+        : fill(s.url) || (s.url ? `${s.url} (set it in Settings)` : "Add the link"),
+    webinarHref: s.kind === "webinar" && f.webinar ? `${base}/webinars/${f.webinar.id}` : null,
+  }));
 
   return (
     <>
@@ -59,50 +88,100 @@ export default async function FunnelPage({ params }: { params: Promise<{ subAcco
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-        <div className="space-y-6">
+      <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-line" aria-label="Funnel sections">
+        {TABS.map(([key, label]) => (
+          <Link key={key} href={key === "overview" ? `${base}/funnels/${f.id}` : `${base}/funnels/${f.id}?tab=${key}`} aria-current={tab === key ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
+            {label}
+          </Link>
+        ))}
+      </nav>
+
+      {tab === "overview" ? (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
           <Card>
-            <CardHeader title="Steps" description="Visitors move through these in order." />
+            <CardHeader title="Steps" description="Visitors move through these in order. Each form sends people to the next step after the page it's on." />
             <CardBody className="p-0">
-              <ol className="divide-y divide-line">
-                {f.steps.map((s, i) => (
-                  <li key={s.id} className="flex items-center gap-3 px-5 py-3">
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-muted text-xs font-semibold text-muted">{i + 1}</span>
-                    {s.kind === "page" ? <FileText className="size-4 text-subtle" /> : s.kind === "webinar" ? <MonitorPlay className="size-4 text-subtle" /> : <Link2 className="size-4 text-subtle" />}
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium text-ink">{s.name}</span>
-                      <span className="block truncate text-xs text-muted">
-                        {s.kind === "page" && s.slug
-                          ? `/${s.slug} · ${s.publishedAt ? "published" : "draft"}`
-                          : s.kind === "webinar"
-                            ? f.settings.room === "in_app"
-                              ? "Our webinar room: each registrant gets their own link"
-                              : fill(s.url) || `Add the ${f.settings.room === "zoom" ? "Zoom" : "Meet"} link in settings`
-                            : fill(s.url) || "Add the link in settings"}
-                      </span>
-                    </span>
-                    {s.kind === "page" && s.pageId ? (
-                      <span className="flex shrink-0 items-center gap-3 text-sm">
-                        <Link href={`${base}/pages/${s.pageId}`} className="font-medium text-brand hover:underline">
-                          Edit page
-                        </Link>
-                        {s.publishedAt && s.slug ? (
-                          <a href={`${origin}/p/${subAccountId}/${s.slug}`} target="_blank" rel="noreferrer" className="text-muted hover:text-ink" aria-label="Open the live page">
-                            <ExternalLink className="size-4" />
-                          </a>
-                        ) : null}
-                      </span>
-                    ) : s.kind === "webinar" && f.webinar ? (
-                      <Link href={`${base}/webinars/${f.webinar.id}`} className="shrink-0 text-sm font-medium text-brand hover:underline">
-                        Open webinar
-                      </Link>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
+              <StepsEditor subAccountId={subAccountId} funnelId={f.id} origin={origin} steps={editorSteps} canEdit={admin} live={f.status === "published"} />
             </CardBody>
           </Card>
+          <div className="space-y-6">
+            <Card>
+              <CardHeader title="What this funnel created" />
+              <CardBody className="space-y-4 text-sm">
+                {f.forms.length ? (
+                  <div>
+                    <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Forms</p>
+                    {f.forms.map((x) => (
+                      <Link key={x.id} href={`${base}/forms/${x.id}`} className="flex items-center justify-between py-0.5 text-ink hover:underline">
+                        {x.name} <Badge tone={x.status === "active" ? "success" : "neutral"}>{x.status === "active" ? "On" : "Paused"}</Badge>
+                      </Link>
+                    ))}
+                  </div>
+                ) : null}
+                {f.workflows.length ? (
+                  <div>
+                    <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Automations</p>
+                    {f.workflows.map((x) => (
+                      <Link key={x.id} href={`${base}/automations/${x.id}`} className="flex items-center justify-between gap-2 py-0.5 text-ink hover:underline">
+                        <span className="truncate">{x.name.replace(`${f.name}: `, "")}</span>
+                        <Badge tone={x.status === "active" ? "success" : "neutral"}>{x.status === "active" ? "On" : x.status === "paused" ? "Paused" : "Draft"}</Badge>
+                      </Link>
+                    ))}
+                  </div>
+                ) : null}
+                {f.pipeline ? (
+                  <div>
+                    <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Pipeline</p>
+                    <Link href={`${base}/opportunities?pipeline=${f.pipeline.id}`} className="text-ink hover:underline">
+                      {f.pipeline.name}
+                    </Link>
+                  </div>
+                ) : null}
+                {f.webinar ? (
+                  <div>
+                    <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Webinar</p>
+                    <Link href={`${base}/webinars/${f.webinar.id}`} className="text-ink hover:underline">
+                      {f.webinar.title}
+                    </Link>
+                    <p className="text-xs text-muted">Its own reminder emails are off: the funnel&apos;s automations send them.</p>
+                  </div>
+                ) : null}
+                {f.tags.length ? (
+                  <div>
+                    <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Tags</p>
+                    <div className="flex flex-wrap gap-1">
+                      {f.tags.map((t) => (
+                        <Badge key={t}>{t}</Badge>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </CardBody>
+            </Card>
 
+            {admin ? (
+              <Dialog
+                trigger={
+                  <button type="button" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-danger">
+                    <Trash2 className="size-4" /> Delete funnel
+                  </button>
+                }
+                title="Delete this funnel?"
+                description="Only the funnel itself is deleted. Its pages, forms, automations, pipeline and webinar stay, so nothing a contact relies on breaks; delete those separately if you want."
+              >
+                <ActionForm action={deleteFunnelAction.bind(null, subAccountId, f.id)}>
+                  <div className="flex justify-end">
+                    <SubmitButton variant="danger">Delete funnel</SubmitButton>
+                  </div>
+                </ActionForm>
+              </Dialog>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "settings" ? (
+        <div className="max-w-3xl space-y-6">
           <Card>
             <CardHeader title="Settings" description="Used across the pages and messages as {{funnel.*}}, and saved to the custom values whatsapp_group_link, join_link, replay_link, offer_link and host_name." />
             <CardBody>
@@ -136,88 +215,102 @@ export default async function FunnelPage({ params }: { params: Promise<{ subAcco
             </Card>
           ) : null}
         </div>
+      ) : null}
 
-        <div className="space-y-6">
+      {tab === "products" ? (
+        <div className="max-w-3xl space-y-6">
           <Card>
-            <CardHeader title="Setup checklist" />
+            <CardHeader title="The funnel's product" description="Payments for this product move the funnel's deals (bought, won). Pick it under Settings." actions={admin ? <Link href={`${base}/funnels/${f.id}?tab=settings`} className="text-sm font-medium text-brand hover:underline">Change</Link> : null} />
             <CardBody>
-              <Checklist subAccountId={subAccountId} funnelId={f.id} items={f.checklist} canEdit={admin} />
-            </CardBody>
-          </Card>
-
-          <Card>
-            <CardHeader title="What this funnel created" />
-            <CardBody className="space-y-4 text-sm">
-              {f.forms.length ? (
-                <div>
-                  <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Forms</p>
-                  {f.forms.map((x) => (
-                    <Link key={x.id} href={`${base}/forms/${x.id}`} className="flex items-center justify-between py-0.5 text-ink hover:underline">
-                      {x.name} <Badge tone={x.status === "active" ? "success" : "neutral"}>{x.status === "active" ? "On" : "Paused"}</Badge>
-                    </Link>
-                  ))}
-                </div>
-              ) : null}
-              {f.workflows.length ? (
-                <div>
-                  <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Automations</p>
-                  {f.workflows.map((x) => (
-                    <Link key={x.id} href={`${base}/automations/${x.id}`} className="flex items-center justify-between gap-2 py-0.5 text-ink hover:underline">
-                      <span className="truncate">{x.name.replace(`${f.name}: `, "")}</span>
-                      <Badge tone={x.status === "active" ? "success" : "neutral"}>{x.status === "active" ? "On" : x.status === "paused" ? "Paused" : "Draft"}</Badge>
-                    </Link>
-                  ))}
-                </div>
-              ) : null}
-              {f.pipeline ? (
-                <div>
-                  <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Pipeline</p>
-                  <Link href={`${base}/opportunities?pipeline=${f.pipeline.id}`} className="text-ink hover:underline">
-                    {f.pipeline.name}
-                  </Link>
-                </div>
-              ) : null}
-              {f.webinar ? (
-                <div>
-                  <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Webinar</p>
-                  <Link href={`${base}/webinars/${f.webinar.id}`} className="text-ink hover:underline">
-                    {f.webinar.title}
-                  </Link>
-                  <p className="text-xs text-muted">Its own reminder emails are off: the funnel&apos;s automations send them.</p>
-                </div>
-              ) : null}
-              {f.tags.length ? (
-                <div>
-                  <p className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">Tags</p>
-                  <div className="flex flex-wrap gap-1">
-                    {f.tags.map((t) => (
-                      <Badge key={t}>{t}</Badge>
-                    ))}
+              {offer ? (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium text-ink">{offer.name}</p>
+                    <p className="text-xs text-muted">
+                      {formatMoney(offer.amount, offer.currency)}
+                      {offer.billing === "subscription" ? ` every ${(offer.billingIntervalCount ?? 1) > 1 ? `${offer.billingIntervalCount} ` : ""}${offer.billingInterval}${(offer.billingIntervalCount ?? 1) > 1 ? "s" : ""}` : offer.billing === "instalments" ? ` × ${offer.instalmentCount} instalments` : " once"}
+                      {offer.status !== "active" ? " · not on sale" : ""}
+                    </p>
                   </div>
+                  <span className="flex items-center gap-3 text-sm">
+                    <a href={`${origin}/pay/${offer.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted hover:text-ink">
+                      <ExternalLink className="size-4" /> Checkout page
+                    </a>
+                    <Link href={`${base}/payments`} className="font-medium text-brand hover:underline">
+                      Payments
+                    </Link>
+                  </span>
                 </div>
-              ) : null}
+              ) : (
+                <p className="text-sm text-muted">{f.settings.offerProductId ? "The product picked in Settings no longer exists." : "No product picked: payments for any product are counted."}</p>
+              )}
             </CardBody>
           </Card>
-
-          {admin ? (
-            <Dialog
-              trigger={
-                <button type="button" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-danger">
-                  <Trash2 className="size-4" /> Delete funnel
-                </button>
-              }
-              title="Delete this funnel?"
-              description="Only the funnel itself is deleted. Its pages, forms, automations, pipeline and webinar stay, so nothing a contact relies on breaks; delete those separately if you want."
-            >
-              <ActionForm action={deleteFunnelAction.bind(null, subAccountId, f.id)}>
-                <div className="flex justify-end">
-                  <SubmitButton variant="danger">Delete funnel</SubmitButton>
-                </div>
-              </ActionForm>
-            </Dialog>
-          ) : null}
+          <Card>
+            <CardHeader title="Checkout and offer steps" description="Where the funnel sends people to pay. Edit the links on the Overview tab or in Settings (offer link, price)." />
+            <CardBody className="space-y-2 text-sm">
+              {f.steps.filter((s) => s.kind === "checkout" || s.kind === "link").length ? (
+                f.steps
+                  .filter((s) => s.kind === "checkout" || s.kind === "link")
+                  .map((s) => (
+                    <p key={s.id} className="flex justify-between gap-3">
+                      <span className="text-ink">{s.name}</span>
+                      <span className="truncate text-muted">{fill(s.url) || "No link yet"}</span>
+                    </p>
+                  ))
+              ) : (
+                <p className="text-muted">This funnel has no checkout or link steps.</p>
+              )}
+              {f.settings.price ? <p className="text-xs text-muted">Price shown on the pages: {f.settings.price}</p> : null}
+            </CardBody>
+          </Card>
         </div>
-      </div>
+      ) : null}
+
+      {tab === "publishing" ? (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+          <Card>
+            <CardHeader title={f.status === "published" ? "Live" : "Draft"} description={f.status === "published" ? "Pages are published, forms and automations are on." : "Publishing publishes every page, turns on the forms and automations, and opens the webinar."} actions={admin ? <PublishButton subAccountId={subAccountId} funnelId={f.id} published={f.status === "published"} /> : null} />
+            <CardBody className="p-0">
+              <ul className="divide-y divide-line text-sm">
+                {f.steps
+                  .filter((s) => s.kind === "page" && s.slug)
+                  .map((s) => (
+                    <li key={s.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                      <span className="min-w-0">
+                        <span className="block font-medium text-ink">{s.name}</span>
+                        <span className="block truncate font-mono text-xs text-muted">{`${origin}/p/${subAccountId}/${s.slug}`}</span>
+                      </span>
+                      {s.publishedAt ? (
+                        <a href={`${origin}/p/${subAccountId}/${s.slug}`} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-muted hover:text-ink">
+                          <ExternalLink className="size-4" /> Open
+                        </a>
+                      ) : (
+                        <Badge>Draft</Badge>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+              <p className="border-t border-line px-5 py-3 text-xs text-muted">
+                On your own domain the same pages are at <span className="font-mono">yourdomain.com/&lt;address&gt;</span>. Connect one under{" "}
+                <Link href={`${base}/pages/domains`} className="text-brand hover:underline">
+                  Pages → Domains
+                </Link>
+                .
+              </p>
+            </CardBody>
+          </Card>
+          <div className="space-y-6">
+            <Card>
+              <CardHeader title="Setup checklist" />
+              <CardBody>
+                <Checklist subAccountId={subAccountId} funnelId={f.id} items={f.checklist} canEdit={admin} />
+              </CardBody>
+            </Card>
+
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
