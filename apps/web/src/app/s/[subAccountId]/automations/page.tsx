@@ -9,8 +9,9 @@ import { createWorkflowAction } from "./actions";
 export const metadata = { title: "Automations" };
 const STATUS = { active: ["success", "On"], paused: ["warning", "Paused"], draft: ["neutral", "Draft"] } as const;
 
-export default async function AutomationsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+export default async function AutomationsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ created?: string }> }) {
   const { subAccountId } = await params;
+  const { created } = await searchParams;
   const ctx = await requireModule(subAccountId, "automations");
   const list = await asUser((tx) => listWorkflows(tx, subAccountId));
   const create = canManage(ctx.level) ? (
@@ -32,6 +33,11 @@ export default async function AutomationsPage({ params }: { params: Promise<{ su
           </div>
         }
       />
+      {created === "nurture" ? (
+        <p className="mb-4 rounded-lg bg-success/10 px-3 py-2 text-sm text-ink">
+          Draft automations created from the nurture sequences. They&apos;re off: open each one, check the trigger and messages, fill in the link custom values, then turn it on.
+        </p>
+      ) : null}
       {list.length === 0 ? (
         <EmptyState icon={Workflow} title="No automations yet" action={create}>
           For example: when the consultation form is submitted, send a thank-you email, wait a day, then a WhatsApp reminder.

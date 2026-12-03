@@ -3,6 +3,9 @@ import {
   approveImages,
   camInputsPatch,
   cancelJob,
+  canManage,
+  createNurtureAutomations,
+  NURTURE_FLOWS,
   enqueueJob,
   getCamInputs,
   getJob,
@@ -183,5 +186,32 @@ export function studioTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true };
     },
     { destructive: true },
+  );
+  tool(
+    "create_nurture_automations",
+    "Turn a nurture sequences document (the output of a finished `nurture` generator: get_generator_job gives its itemId) into DRAFT automations that stay off: recovery emails (from the opt-in form, every 3 days, stop when they pay), buyer emails (from the payment, Days 1 to 45), the assessment unlock sequence (when they finish the unlock module, stop when they book) and the call-booking sequence (confirmation, then 24 hours, 1 hour and 5 minutes before the call). Missing link custom values are created empty. Admins with Automations only. Nothing is sent until someone turns them on.",
+    {
+      ...subArg,
+      item_id: z.uuid().describe("The nurture sequences document (Project Studio item)"),
+      flows: z.array(z.enum(NURTURE_FLOWS)).min(1).optional().describe("Which sequences (default all four)"),
+      form_ids: z.array(z.uuid()).max(20).optional().describe("Opt-in form(s) that start the recovery emails; none = any form"),
+      product_id: z.uuid().optional().describe("The course product whose payment starts the buyer emails; none = any payment"),
+      course_id: z.uuid().optional().describe("The course whose module unlocks the assessment call; none = any course"),
+      unlock_module: z.number().int().min(1).max(30).optional().describe("The module number that unlocks the call (default 3)"),
+      calendar_id: z.uuid().optional().describe("The assessment-call calendar; none = any calendar"),
+      whatsapp: z.enum(["qr", "api", "off"]).optional().describe("How the unlock and call-booking WhatsApp messages go: qr (linked WhatsApp, default), api (Cloud API free text) or off"),
+    },
+    async ({ sub_account_id, item_id, flows, form_ids, product_id, course_id, unlock_module, calendar_id, whatsapp }) => {
+      const a = await studio(sub_account_id);
+      if (!canManage(a.level) || !visibleModules(a.level, a.modules).some((m) => m.key === "automations")) throw new UserFacingError("Only admins with Automations can create automations in this client account.");
+      const r = await ctx.as((tx) =>
+        createNurtureAutomations(tx, a.scope, item_id, { flows, formIds: form_ids, productId: product_id, courseId: course_id, unlockModule: unlock_module, calendarId: calendar_id, whatsapp }),
+      );
+      return {
+        workflows: r.workflows.map((w) => ({ ...w, status: "draft", url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${w.id}` })),
+        createdCustomValues: r.createdValues,
+        next: "They're off. Check each automation, fill in the link custom values, then turn them on.",
+      };
+    },
   );
 }

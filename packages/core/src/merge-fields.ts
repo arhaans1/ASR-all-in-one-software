@@ -14,6 +14,8 @@ export type MergeContext = {
   user?: Record<string, string | undefined>;
   /** {{funnel.*}}: the funnel's settings (see funnel-settings). */
   funnel?: Record<string, string | undefined>;
+  /** {{appointment.*}} in automations: the contact's next booked appointment (start_time, meeting_location, …). */
+  appointment?: Record<string, string | undefined>;
   /** Defaults to the current time. */
   now?: Date;
 };

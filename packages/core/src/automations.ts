@@ -13,6 +13,7 @@ import { sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 import { ymdInZone, zonedTimeToUtc } from "./availability";
+import { formatBookingTime } from "./calendar-notifications";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
 import { roomToken, webinarJoinPath } from "./webinars";
@@ -200,6 +201,20 @@ function mergeContext(e: Claimed): MergeContext {
   };
 }
 
+type AppointmentRow = { starts_at: string; timezone: string | null; calendar: string | null; location: string | null; meeting_url: string | null; host_name: string | null };
+
+/** {{appointment.start_time}} ("Mon, 7 Dec 2026, 10:30 am (Asia/Kolkata)"), meeting_location (the online link, else the calendar's location), … */
+export function appointmentMergeFields(a: AppointmentRow | null): Record<string, string> {
+  if (!a) return {};
+  return {
+    start_time: formatBookingTime(a.starts_at, a.timezone || "Asia/Kolkata"),
+    meeting_location: a.meeting_url || a.location || "",
+    meeting_link: a.meeting_url ?? "",
+    calendar_name: a.calendar ?? "",
+    host_name: a.host_name ?? "",
+  };
+}
+
 const MAX_STEPS_PER_RUN = 25;
 
 /** Runs one claimed enrollment until it waits, finishes or fails. */
@@ -222,6 +237,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
   };
   const usesFunnel = JSON.stringify(e.steps).includes("funnel.");
   if (usesFunnel) await loadFunnel().catch((error) => console.error("funnel merge fields", error));
+  // {{appointment.*}}: the contact's next booked appointment (the one "Wait until event time" uses).
+  if (JSON.stringify(e.steps).includes("appointment.")) {
+    await run((tx) => tx.execute<{ a: AppointmentRow | null }>(sql`select app.workflow_appointment(${e.id}) as a`))
+      .then(([row]) => ((ctx as Record<string, unknown>).appointment = appointmentMergeFields(row?.a ?? null)))
+      .catch((error) => console.error("appointment merge fields", error));
+  }
   const render = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx);
   const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
     run((tx) => tx.execute(sql`select app.advance_enrollment(${e.id}, ${step}, ${status}, ${nextRun?.toISOString() ?? null}::timestamptz, ${error}, ${kind}, ${detail})`));

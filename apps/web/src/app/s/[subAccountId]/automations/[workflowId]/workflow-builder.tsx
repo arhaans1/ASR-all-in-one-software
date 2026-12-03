@@ -363,7 +363,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               </div>
             </CardBody>
           </Card>
-          <p className="px-1 text-xs text-muted">Use merge tags like {"{{contact.first_name | there}}"}, {"{{location.name}}"} or {"{{custom_values.phone}}"} in messages, and {"{{trigger_link.<name>}}"} for a tracked link (Automations → Trigger links).</p>
+          <p className="px-1 text-xs text-muted">Use merge tags like {"{{contact.first_name | there}}"}, {"{{location.name}}"} or {"{{custom_values.phone}}"} in messages, {"{{appointment.start_time}}"} and {"{{appointment.meeting_location}}"} for the contact's next booked appointment, and {"{{trigger_link.<name>}}"} for a tracked link (Automations → Trigger links).</p>
         </div>
 
         <Card className="h-fit lg:sticky lg:top-6">
