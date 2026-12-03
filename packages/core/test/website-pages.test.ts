@@ -107,6 +107,8 @@ describe("website pages (whole HTML documents)", () => {
 
     await expect(anon((tx) => submitSiteForm(tx, pageId, { message: "hi" }))).rejects.toThrow("email or phone");
     await expect(anon((tx) => submitSiteForm(tx, pageId, { email: "nope" }))).rejects.toThrow("valid email");
+    // Lookalikes of the big providers are refused with the fix (website pages too).
+    await expect(anon((tx) => submitSiteForm(tx, pageId, { email: "asha@gmaio.com" }))).rejects.toThrow("Did you mean asha@gmail.com?");
   });
 
   it("unpublishing takes the page and its form offline", async () => {

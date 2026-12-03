@@ -2,7 +2,7 @@
 
 import { formSteps, missingInStep, type FormField, type FormValues } from "@asr/core/form-schema";
 import { CheckCircle2, Loader2 } from "lucide-react";
-import { checkLeadPhone, parseEmail } from "@asr/core/lead-check";
+import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
 import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { browserTracking } from "@/lib/tracker-client";
@@ -89,6 +89,9 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
     }
     const p = parseEmail(value);
     if (!p.ok) return done(false, p.error);
+    // Lookalikes of the big providers (gmaio.com) are stopped here, with a one-tap fix; the server checks again.
+    const typo = checkEmailTypo(p.email);
+    if (!typo.ok) return done(false, typo.error);
     setChecks((c) => ({ ...c, [f.id]: { value, status: "checking" } }));
     try {
       const res = await fetch(`/api/forms/${form.id}/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fieldId: f.id, value }) });
@@ -196,6 +199,11 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
     const c = checks[f.id];
     return c && c.value === valueOf(f) && c.status === "bad" ? c.error : undefined;
   };
+  /** Passed every check for the value now in the field (email: also the server's mail-server and throwaway checks). */
+  const verified = (f: FormField) => {
+    const c = checks[f.id];
+    return leads && !errors[f.id] && !!c && c.value === valueOf(f) && c.status === "ok";
+  };
   return (
     <form
       ref={formRef}
@@ -230,7 +238,9 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
           field={f}
           value={values[f.id]}
           error={errors[f.id] || leadError(f)}
+          suggestion={leads && f.kind === "email" && (errors[f.id] || leadError(f)) ? (suggestEmail(valueOf(f))?.toLowerCase() ?? undefined) : undefined}
           checking={checks[f.id]?.status === "checking" && checks[f.id]?.value === valueOf(f)}
+          verified={verified(f)}
           onChange={(v) => set(f.id, v)}
           onBlur={leads ? () => void check(f) : undefined}
           defs={form.customDefs}
@@ -265,7 +275,9 @@ function FieldInput({
   field: f,
   value,
   error,
+  suggestion,
   checking = false,
+  verified = false,
   onChange,
   onBlur,
   defs,
@@ -275,7 +287,11 @@ function FieldInput({
   field: FormField;
   value: FormValues[string];
   error?: string;
+  /** "Did you mean …?": the corrected address, offered as a one-tap fix. */
+  suggestion?: string;
   checking?: boolean;
+  /** Email or phone that passed lead validation: green border and a small tick under it. */
+  verified?: boolean;
   onChange: (v: string | string[]) => void;
   onBlur?: () => void;
   defs: PublicFormData["customDefs"];
@@ -283,7 +299,7 @@ function FieldInput({
   onCountry?: (c: CountryCode) => void;
 }) {
   const id = `ff-${f.id}`;
-  if (f.kind === "phone") return <PhoneField id={id} field={f} value={Array.isArray(value) ? "" : (value ?? "")} error={error} onChange={onChange} onBlur={onBlur} country={country} onCountry={onCountry ?? (() => {})} />;
+  if (f.kind === "phone") return <PhoneField id={id} field={f} value={Array.isArray(value) ? "" : (value ?? "")} error={error} verified={verified} onChange={onChange} onBlur={onBlur} country={country} onCountry={onCountry ?? (() => {})} />;
   if (f.kind === "hidden") return null;
   if (f.kind === "heading") return <p className="text-[15px] whitespace-pre-line opacity-80">{f.label}</p>;
   const str = Array.isArray(value) ? "" : (value ?? "");
@@ -293,7 +309,19 @@ function FieldInput({
       {f.required ? <span className="ml-0.5 text-red-500">*</span> : null}
     </label>
   );
-  const err = error ? (
+  const err = error && suggestion ? (
+    <p id={`${id}-err`} className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-red-600">
+      <span>{error}</span>
+      <button
+        type="button"
+        onClick={() => onChange(suggestion)}
+        className="rounded-lg border border-current/30 px-2 py-0.5 text-sm font-medium text-[var(--fp)] hover:bg-current/5"
+        aria-label={`Use ${suggestion}`}
+      >
+        Use {suggestion}
+      </button>
+    </p>
+  ) : error ? (
     <p id={`${id}-err`} className="mt-1 text-sm text-red-600">
       {error}
     </p>
@@ -301,8 +329,10 @@ function FieldInput({
     <p className="mt-1 flex items-center gap-1.5 text-sm opacity-60" role="status">
       <Loader2 className="size-3.5 animate-spin" /> Checking…
     </p>
+  ) : verified ? (
+    <VerifiedNote id={`${id}-ok`} text="Verified email" />
   ) : null;
-  const common = { id, "aria-invalid": error ? true : undefined, "aria-describedby": error ? `${id}-err` : undefined, required: f.required };
+  const common = { id, "aria-invalid": error ? true : undefined, "aria-describedby": error ? `${id}-err` : verified ? `${id}-ok` : undefined, required: f.required };
 
   // Contact custom fields render like their custom-field type.
   let kind: string = f.kind;
@@ -378,7 +408,7 @@ function FieldInput({
           placeholder={f.placeholder ?? undefined}
           onChange={(e) => onChange(e.target.value)}
           onBlur={kind === "email" || kind === "phone" ? onBlur : undefined}
-          className={inputCls}
+          className={stateCls(inputCls, !!error, verified)}
         />
       )}
       {err}
@@ -386,10 +416,43 @@ function FieldInput({
   );
 }
 
+/** Red border for a field with an error, green for an email or phone that passed every check. */
+function stateCls(base: string, invalid: boolean, verified: boolean) {
+  return cn(base, invalid && "border-red-500 focus:border-red-500 focus:ring-red-500/25", !invalid && verified && "border-green-600 focus:border-green-600 focus:ring-green-600/25");
+}
+
+function VerifiedNote({ id, text }: { id: string; text: string }) {
+  return (
+    <p id={id} className="mt-1 flex items-center gap-1 text-xs font-medium text-green-700" role="status">
+      <CheckCircle2 className="size-3.5" aria-hidden /> {text}
+    </p>
+  );
+}
+
 let COUNTRIES: ReturnType<typeof countryOptions> | null = null;
 
 /** Country (flag + dial code, India first) and the number as people type it; checked as they leave the field. */
-function PhoneField({ id, field: f, value, error, onChange, onBlur, country, onCountry }: { id: string; field: FormField; value: string; error?: string; onChange: (v: string) => void; onBlur?: () => void; country: CountryCode; onCountry: (c: CountryCode) => void }) {
+function PhoneField({
+  id,
+  field: f,
+  value,
+  error,
+  verified = false,
+  onChange,
+  onBlur,
+  country,
+  onCountry,
+}: {
+  id: string;
+  field: FormField;
+  value: string;
+  error?: string;
+  verified?: boolean;
+  onChange: (v: string) => void;
+  onBlur?: () => void;
+  country: CountryCode;
+  onCountry: (c: CountryCode) => void;
+}) {
   // The full list (names from the browser's Intl) is built after mount, so server and browser HTML match.
   const [options, setOptions] = useState<ReturnType<typeof countryOptions> | null>(null);
   useEffect(() => setOptions((COUNTRIES ??= countryOptions())), []);
@@ -432,7 +495,7 @@ function PhoneField({ id, field: f, value, error, onChange, onBlur, country, onC
           autoComplete="tel-national"
           required={f.required}
           aria-invalid={!!message}
-          aria-describedby={message ? `${id}-err` : undefined}
+          aria-describedby={message ? `${id}-err` : verified ? `${id}-ok` : undefined}
           value={value}
           placeholder={f.placeholder ?? (country === "IN" ? "98765 43210" : `Number without ${dial}`)}
           onChange={(e) => {
@@ -446,13 +509,15 @@ function PhoneField({ id, field: f, value, error, onChange, onBlur, country, onC
             if (r.ok && r.country !== country) onCountry(r.country);
             onBlur?.();
           }}
-          className={inputCls}
+          className={stateCls(inputCls, !!message, verified && !message)}
         />
       </div>
       {message ? (
         <p id={`${id}-err`} className="mt-1 text-sm text-red-600">
           {message}
         </p>
+      ) : verified ? (
+        <VerifiedNote id={`${id}-ok`} text="Valid number" />
       ) : null}
     </div>
   );
