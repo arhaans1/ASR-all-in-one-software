@@ -48,7 +48,7 @@ export function Feed({ sub, feed, base, channel, color }: { sub: string; feed: C
             )}
             <input name="title" placeholder="Title (optional)" aria-label="Title" className="min-w-0 flex-1 rounded-lg border border-black/10 px-3 py-2 text-sm outline-none" />
           </div>
-          <textarea name="body" required rows={3} placeholder="Write something…" aria-label="Write a post" className="w-full rounded-lg border border-black/10 px-3 py-2 text-[15px] outline-none" />
+          <textarea name="body" required rows={3} placeholder="Write something… (type @ and a name to mention someone)" aria-label="Write a post" className="w-full rounded-lg border border-black/10 px-3 py-2 text-[15px] outline-none" />
           <div className="flex justify-end">
             <SubmitButton size="sm">Post</SubmitButton>
           </div>

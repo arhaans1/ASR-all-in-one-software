@@ -101,7 +101,11 @@ that page marks them all as seen. Notifications come from the last 30 days (newe
 - someone commented on your post (not your own comments);
 - someone (a member or the team) replied under your question on a lesson;
 - the team posted in a community or group you're in;
-- a new event was added in a space you're in (until it ends).
+- a new event was added in a space you're in (until it ends);
+- someone mentioned you: `@` and your community name (first name and last initial, as shown on posts, any letter
+  case) in a post or comment in a space you're in. Comments on your own posts already come as "commented on your
+  post", and team posts as "posted in…", so they aren't repeated as mentions. Whole words only, so `@Priya Sx` or
+  `email@Priya S.com` don't count; two members with the same shown name both get it.
 
 They're worked out from activity, so nothing is stored per notification: a deleted comment disappears, and losing
 access to a space or course removes what came from it. `member_profiles.notifications_seen_at` records when the member
