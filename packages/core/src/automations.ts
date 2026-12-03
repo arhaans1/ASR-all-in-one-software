@@ -31,7 +31,8 @@ export const workflowInput = z
       if (s.type === "notify_team" && s.to === "emails" && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s.emails)) ctx.addIssue({ code: "custom", message: "Add the email addresses to notify", path: ["steps"] });
       if (s.type === "if_else") {
         if ((s.condition === "has_tag" || s.condition === "missing_tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “If / else” step", path: ["steps"] });
-        if ((s.condition === "field_equals" || s.condition === "field_not_empty") && !s.field) ctx.addIssue({ code: "custom", message: "Choose the field for the “If / else” step", path: ["steps"] });
+        if ((s.condition === "field_equals" || s.condition === "field_not_empty" || s.condition === "field_at_least") && !s.field) ctx.addIssue({ code: "custom", message: "Choose the field for the “If / else” step", path: ["steps"] });
+        if (s.condition === "field_at_least" && !/^-?\d+(\.\d+)?$/.test(s.value)) ctx.addIssue({ code: "custom", message: "Enter a number for “is at least” in the “If / else” step", path: ["steps"] });
       }
       ids.add(s.id);
     });

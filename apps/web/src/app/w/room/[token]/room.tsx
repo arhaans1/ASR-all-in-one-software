@@ -8,6 +8,7 @@ import { BarChart3, CalendarPlus, Download, FileText, Hand, Maximize, MessageSqu
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { useLiveFeed } from "@/components/webinar/use-live-feed";
+import { useWatchTracker } from "@/components/webinar/use-watch-tracker";
 
 type Panel = "participants" | "chat" | "qa" | "handouts" | null;
 type MyMsg = { id: string; text: string; at: number };
@@ -87,16 +88,13 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
   const missed = state.phase === "live" && settings.lateJoinMinutes > 0 && liveSecond > settings.lateJoinMinutes * 60 && !room.attended_at && !joined;
   const inSession = (state.phase === "live" || state.phase === "replay") && !missed && !left;
 
-  // Watch beats every 30 s.
+  // Watch time: counted while the video plays and the page is visible, sent about every 30 s and on
+  // pause, end, hiding the tab and leaving.
   const secondRef = useRef(second);
   secondRef.current = second;
-  useEffect(() => {
-    if (!inSession || !joined) return;
-    const beat = () => void track(token, "seen", secondRef.current);
-    beat();
-    const id = setInterval(beat, 30_000);
-    return () => clearInterval(id);
-  }, [inSession, joined, token]);
+  const [playing, setPlaying] = useState(false);
+  const watchPosition = useCallback(() => secondRef.current, []);
+  const watch = useWatchTracker({ token, active: inSession && joined, playing, position: watchPosition });
 
   // The team's answers to my questions.
   useEffect(() => {
@@ -267,6 +265,8 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
                   title={w.title}
                   startLabel={state.phase === "live" ? "Join the webinar" : "Watch the replay"}
                   onStart={markJoined}
+                  onPlayingChange={setPlaying}
+                  onEnded={watch.ended}
                   onProgress={(pos) => {
                     replayPos.current = { at: Date.now() + skew, pos };
                   }}

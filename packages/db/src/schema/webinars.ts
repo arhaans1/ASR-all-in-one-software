@@ -32,6 +32,8 @@ export const webinars = pgTable(
     /** Offer button: { label, url, atMinute } */
     offer: jsonb("offer").$type<{ label: string; url: string; atMinute: number } | null>(),
     replayHours: integer("replay_hours").notNull().default(24),
+    /** The pitch / offer moment (seconds into the session) for watch-time reports and "reached the pitch"; null = the offer's minute. */
+    pitchAtSeconds: integer("pitch_at_seconds"),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     /** Evergreen scheduling: weekdays, specific dates, blackout dates, just-in-time, instant watch, late join. */
     schedule: jsonb("schedule").$type<Record<string, unknown>>().notNull().default({}),
@@ -60,6 +62,7 @@ export const webinars = pgTable(
     check("webinars_status_check", sql`${t.status} in ('draft', 'published')`),
     check("webinars_join_url_check", sql`${t.joinUrl} is null or (${t.kind} = 'live' and ${t.joinUrl} ~ '^https://')`),
     check("webinars_numbers_check", sql`${t.durationMinutes} between 5 and 600 and ${t.replayHours} between 0 and 720`),
+    check("webinars_pitch_check", sql`${t.pitchAtSeconds} is null or ${t.pitchAtSeconds} between 0 and 36000`),
   ],
 );
 
@@ -85,12 +88,52 @@ export const webinarRegistrations = pgTable(
     viewerTimezone: text("viewer_timezone"),
     handoutClickedAt: timestamp("handout_clicked_at", { withTimezone: true }),
     replayAt: timestamp("replay_at", { withTimezone: true }),
+    /** When their furthest point first passed the pitch moment. */
+    reachedPitchAt: timestamp("reached_pitch_at", { withTimezone: true }),
+    /** When they were found to have left before the pitch ("Left a webinar before the pitch" fired). */
+    leftEarlyAt: timestamp("left_early_at", { withTimezone: true }),
+    /** When the contact's watch fields were last updated from this registration (after they stop watching). */
+    fieldsSyncedAt: timestamp("fields_synced_at", { withTimezone: true }),
   },
   (t) => [
     foreignKey({ name: "webinar_registrations_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "webinar_registrations_webinar_fk", columns: [t.webinarId, t.subAccountId], foreignColumns: [webinars.id, webinars.subAccountId] }).onDelete("cascade"),
     unique("webinar_registrations_session_key").on(t.webinarId, t.contactId, t.sessionAt),
     index("webinar_registrations_session_idx").on(t.sessionAt),
+  ],
+);
+
+/**
+ * One viewing of the webinar room (a page load in one browser). Rejoins add sessions; the
+ * registration holds the totals. Written only by `app.webinar_watch` (heartbeats from the room).
+ */
+export const webinarWatchSessions = pgTable(
+  "webinar_watch_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    webinarId: uuid("webinar_id").notNull(),
+    registrationId: uuid("registration_id").notNull().references(() => webinarRegistrations.id, { onDelete: "cascade" }),
+    contactId: uuid("contact_id").notNull(),
+    /** Random id the room makes when it loads, so beats from the same page add up. */
+    clientId: uuid("client_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Seconds the video actually played with the page visible. */
+    watchedSeconds: integer("watched_seconds").notNull().default(0),
+    /** The furthest point reached in the session's timeline (live: time since it started; replay: video position). */
+    maxPositionSeconds: integer("max_position_seconds").notNull().default(0),
+    /** Times they jumped ahead in a replay. */
+    skips: integer("skips").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "webinar_watch_sessions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "webinar_watch_sessions_webinar_fk", columns: [t.webinarId, t.subAccountId], foreignColumns: [webinars.id, webinars.subAccountId] }).onDelete("cascade"),
+    unique("webinar_watch_sessions_client_key").on(t.registrationId, t.clientId),
+    index("webinar_watch_sessions_webinar_idx").on(t.webinarId),
+    check("webinar_watch_sessions_numbers_check", sql`${t.watchedSeconds} >= 0 and ${t.maxPositionSeconds} >= 0 and ${t.skips} >= 0`),
   ],
 );
 

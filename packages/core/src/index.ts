@@ -53,6 +53,7 @@ export * from "./courses";
 export * from "./community";
 export * from "./webinar-schedule";
 export * from "./webinars";
+export * from "./webinar-watch";
 export * from "./reports";
 export * from "./project-progress";
 export * from "./project-journey";
