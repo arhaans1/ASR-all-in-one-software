@@ -1,7 +1,7 @@
 "use client";
 
 import type { ContactQuery } from "@asr/core";
-import { Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
+import { Merge, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -10,6 +10,7 @@ import { Avatar, Badge, Button, cn, Input, table } from "@/components/ui";
 import { Select } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
 import { bulkDeleteAction, bulkEnrollAction, bulkOwnerAction, bulkTagAction, type BulkTarget } from "../actions";
+import { MergePicker } from "../duplicates/merge-group";
 
 export type ContactRow = {
   id: string;
@@ -153,6 +154,7 @@ export function ContactsTable({
   knownTags,
   canDelete,
   canEdit,
+  canMerge,
   total,
   query,
   people,
@@ -163,6 +165,8 @@ export function ContactsTable({
   knownTags: string[];
   canDelete: boolean;
   canEdit: boolean;
+  /** Edit and Delete contacts: may merge 2–10 ticked contacts. */
+  canMerge: boolean;
   /** Contacts matching the filters, on every page. */
   total: number;
   query: ContactQuery;
@@ -173,7 +177,7 @@ export function ContactsTable({
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allMatching, setAllMatching] = useState(false);
-  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | null>(null);
   const [pending, startTransition] = useTransition();
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
   const allSelected = selected.size > 0 && ids.every((id) => selected.has(id));
@@ -225,6 +229,11 @@ export function ContactsTable({
           {workflows ? (
             <Button size="sm" variant="secondary" onClick={() => setDialog("enroll")} disabled={pending}>
               <Workflow /> Add to automation
+            </Button>
+          ) : null}
+          {canMerge && !allMatching && count >= 2 && count <= 10 ? (
+            <Button size="sm" variant="secondary" onClick={() => setDialog("merge")} disabled={pending}>
+              <Merge /> Merge
             </Button>
           ) : null}
           {canDelete ? (
@@ -366,6 +375,18 @@ export function ContactsTable({
           onSubmit={(userId) => run(() => bulkOwnerAction(subAccountId, target(), userId || null))}
         />
       ) : null}
+      <Dialog open={dialog === "merge"} onOpenChange={(o) => !o && setDialog(null)} title={`Merge ${count} contacts`} description="Pick the contact to keep. The others are merged into it." wide>
+        {dialog === "merge" ? (
+          <MergePicker
+            subAccountId={subAccountId}
+            candidates={rows.filter((r) => selected.has(r.id)).map((r) => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, source: null, tags: r.tags, added: r.added }))}
+            onDone={() => {
+              setDialog(null);
+              setSelected(new Set());
+            }}
+          />
+        ) : null}
+      </Dialog>
       {dialog === "enroll" && workflows ? (
         <PickDialog
           open

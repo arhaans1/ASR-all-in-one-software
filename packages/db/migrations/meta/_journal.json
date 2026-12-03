@@ -1254,6 +1254,13 @@
       "when": 1796315718038,
       "tag": "0178_contact_smart_lists_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1796316280297,
+      "tag": "0179_contact_merge",
+      "breakpoints": true
     }
   ]
 }

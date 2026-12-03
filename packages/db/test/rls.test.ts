@@ -2291,3 +2291,31 @@ describe("contact smart lists and Add to automation", () => {
     expect(events).toEqual([{ d: "manual" }, { d: "manual" }]);
   });
 });
+
+describe("contact merge", () => {
+  it("needs Edit and Delete contacts, both contacts in one account the person can open", async () => {
+    const [a, b] = await t.admin
+      .insert(contacts)
+      .values([
+        { agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Dup", phone: "+919811111111" },
+        { agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Dup", email: "dup@example.com" },
+      ])
+      .returning({ id: contacts.id });
+    const [elsewhere] = await t.admin.insert(contacts).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, firstName: "Dup" }).returning({ id: contacts.id });
+    const merge = (user: string, keep: string, gone: string) => as(user, (tx) => tx.execute(sql`select app.merge_contacts(${keep}::uuid, ${gone}::uuid)`));
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.merge_contacts(${a!.id}::uuid, ${b!.id}::uuid)`)))).toBe("42501");
+    expect(await pgError(merge(ids.ownerB, a!.id, b!.id))).toBe("42501");
+    // Client users with the contacts module can edit but not delete contacts.
+    expect(await pgError(merge(ids.clientUser, a!.id, b!.id))).toBe("42501");
+    expect(await pgError(merge(ids.ownerA, a!.id, elsewhere!.id))).toBe("42501");
+    expect(await pgError(merge(ids.clientAdmin, a!.id, a!.id))).toBe("22023");
+    await merge(ids.clientAdmin, a!.id, b!.id);
+    const left = await t.admin.select({ id: contacts.id, email: contacts.email }).from(contacts).where(eq(contacts.firstName, "Dup"));
+    expect(left.sort((x, y) => x.id.localeCompare(y.id))).toEqual([{ id: a!.id, email: "dup@example.com" }, { id: elsewhere!.id, email: null }].sort((x, y) => x.id.localeCompare(y.id)));
+    // The removal is audited with the person who merged.
+    const audited = await t.admin.execute<{ actor: string | null; action: string }>(sql`select actor_user_id as actor, action from public.audit_log where entity_type = 'contacts' and entity_id = ${b!.id} and action = 'delete'`);
+    expect(audited[0]).toMatchObject({ actor: ids.clientAdmin });
+    const trig = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', 'app.on_contact_change()', 'execute') as ok`);
+    expect(trig[0]!.ok).toBe(false);
+  });
+});

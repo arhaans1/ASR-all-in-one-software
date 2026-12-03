@@ -12,6 +12,7 @@ import {
   createSmartList,
   deleteSmartList,
   matchingContactIds,
+  mergeContacts,
   moveSmartList,
   updateSmartList,
   type ContactQuery,
@@ -184,6 +185,16 @@ export async function bulkEnrollAction(subAccountId: string, target: BulkTarget,
     revalidatePath(listPath(subAccountId));
     const skipped = total - n;
     return { message: `Added ${people(n)} to the automation.${skipped > 0 ? ` ${people(skipped)} already in it were skipped.` : ""}` };
+  });
+}
+
+/** Merges duplicates into the contact to keep (docs/CONTACTS.md "Duplicates"). */
+export async function mergeContactsAction(subAccountId: string, keepId: string, ids: string[]): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    const n = await asUser((tx) => mergeContacts(tx, keepId, ids));
+    revalidatePath(listPath(subAccountId));
+    return { message: `Merged ${people(n)} into one.`, link: `${listPath(subAccountId)}/${keepId}` };
   });
 }
 

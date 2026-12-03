@@ -1,8 +1,8 @@
-# Contacts: filters, smart lists and bulk actions
+# Contacts: filters, smart lists, bulk actions and duplicates
 
 The contacts list (`/s/<account>/contacts`) searches, filters and acts on contacts in bulk. Code:
 `packages/core/src/contact-filter.ts` (the filter, browser-safe), `contacts.ts` (`contactWhere`, bulk helpers),
-`smart-lists.ts`, and the page in `apps/web/src/app/s/[subAccountId]/contacts/(list)`.
+`smart-lists.ts`, `contact-merge.ts`, and the page in `apps/web/src/app/s/[subAccountId]/contacts/(list)`.
 
 ## Filters
 
@@ -44,8 +44,35 @@ Tick rows (or the header box for the page) to:
   Contacts already in a live run of it are skipped. Needs **Edit automations**; goes through
   `app.enroll_contacts_manually()`, which only takes contacts the person can see in that account and logs a
   `workflow_events` row (`enrolled`, detail `manual`) for each.
+- **Merge** (2–10 ticked contacts, with Edit and Delete contacts): see Duplicates below
 - **Delete** (admins)
 
 With the whole page ticked, **Select all N matching** applies the action to every contact matching the search and
 filters, up to 5,000 at a time (narrow the filters for more). The server works out the contacts again from the filter
 when the action runs, through RLS.
+
+## Duplicates
+
+People often come in twice: once by phone (WhatsApp, a call) and once by email (a form). Emails are unique per
+account, so **Contacts → Duplicates** lists groups of contacts with the same phone number (the last 10 digits, so
+`+91 98100 00001` and `9810000001` match) or the same full name, oldest first, up to 100 groups. Pick the contact to
+keep and merge the rest into it; the table's **Merge** does the same for 2–10 ticked contacts. Both need **Edit
+contacts** and **Delete contacts**.
+
+`app.merge_contacts(keep, merge)` runs the merge in one transaction:
+
+- Moves everything linked to the duplicate: notes, deals, appointments, form submissions, orders, subscriptions,
+  automation runs and their history, Meta event logs and queue, trigger-link clicks, webinar watch time, community
+  posts and comments, broadcasts, course enrollments, community memberships and likes, webinar registrations,
+  assignees and the portal profile.
+- Where both contacts have the same thing (the same course, community, webinar session, broadcast, assignee or
+  portal profile), the kept contact's stays and the duplicate's is dropped. A live run of an automation both are in
+  is cancelled for the duplicate.
+- Conversations: the duplicate's moves over, or, when both have one, its messages move into the kept contact's
+  conversation (unread counts added, the latest preview kept).
+- The duplicate is removed (audited, with the person who merged), then the kept contact's blank name, email,
+  phone, company, source and owner are filled from it. Tags are combined, custom and tracking fields are filled
+  where the kept contact has none, the earlier "added" date is kept, and an unsubscribe on either contact stays.
+- The tags the kept contact gets from the duplicate don't start "Tag added" automations again (they already ran for
+  the duplicate): `app.on_contact_change()` skips while `app.merging` is on for the transaction.
+- A note on the kept contact records the merge ("Merged with Priya Sharma (priya@example.com).").
