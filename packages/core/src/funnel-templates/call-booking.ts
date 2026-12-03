@@ -10,10 +10,13 @@ import type { FunnelTemplate, TemplateContext } from "./types";
  * placeholder options: no thresholds are hardcoded (set the disqualify rules on the form).
  */
 
-/** The application: contact details first, then placeholder qualifying questions. */
+/**
+ * The application, in two steps: contact details first (the lead is saved as soon as they're
+ * done, see the form's saveFirstStep), then placeholder qualifying questions.
+ */
 export const APPLICATION_FIELDS: FormField[] = [
   ...POPUP_FORM_FIELDS.filter((f) => f.kind !== "consent" && f.kind !== "hidden"),
-  { ...newField("heading", "q_intro"), label: "A few questions so we can prepare for your call." },
+  { ...newField("page_break", "q_intro"), label: "A few questions so we can prepare for your call" },
   { ...newField("text", "q_business"), label: "What's your business?", placeholder: "[e.g. dental clinic in Pune]", required: true },
   { ...newField("select", "q_revenue"), label: "Monthly revenue", options: ["[Range 1]", "[Range 2]", "[Range 3]", "[Range 4]"], required: true },
   { ...newField("textarea", "q_challenge"), label: "What's your biggest challenge right now?", required: true },
@@ -47,11 +50,11 @@ function salesSections(v: Variant): Section[] {
 }
 
 function callFunnel(v: Variant): FunnelTemplate {
-  const t = { applied: `fn-${v.prefix}-applied`, booked: `fn-${v.prefix}-booked`, noShow: `fn-${v.prefix}-no-show`, done: `fn-${v.prefix}-call-done` };
+  const t = { started: `fn-${v.prefix}-started`, applied: `fn-${v.prefix}-applied`, booked: `fn-${v.prefix}-booked`, noShow: `fn-${v.prefix}-no-show`, done: `fn-${v.prefix}-call-done` };
   const short = v.type === "vsl_call";
   return {
     type: v.type,
-    ready: false,
+    ready: true,
     defaults: () => ({ timezone: "Asia/Kolkata", whatsappChannel: "qr" }),
     tags: Object.values(t),
     pipeline: {
@@ -65,7 +68,7 @@ function callFunnel(v: Variant): FunnelTemplate {
         { key: "lost", name: "Lost" },
       ],
     },
-    forms: [{ key: "application", name: "Application", fields: APPLICATION_FIELDS, submitLabel: "Continue to booking", successMessage: "Thanks! Pick a time on the next page.", tags: [t.applied], redirectStep: "booking", disqualifyStep: "not_a_fit" }],
+    forms: [{ key: "application", name: "Application", fields: APPLICATION_FIELDS, submitLabel: "Continue to booking", successMessage: "Thanks! Pick a time on the next page.", tags: [t.applied], redirectStep: "booking", disqualifyStep: "not_a_fit", saveFirstStep: true }],
     steps: [
       { key: "sales", name: short ? "VSL page" : "Sales page", kind: "page", slugSuffix: "", page: () => ({ title: short ? "VSL page" : "Sales page", popupForm: "application", popup: { heading: "Apply for a call", subheading: "Takes 2 minutes." }, sections: salesSections(v) }) },
       {
@@ -92,6 +95,25 @@ function callFunnel(v: Variant): FunnelTemplate {
       },
     ],
     workflows: [
+      {
+        key: "started",
+        name: "W0 Started the application, didn't finish",
+        build: (ctx) => {
+          const apply = pageUrl(ctx, "sales");
+          return {
+            trigger: { type: "form_started", formId: ctx.ids.forms.application ?? null },
+            // Finishing the application (W1 takes over) or booking ends this one.
+            exitOn: [{ type: "form_submitted" }, { type: "appointment_booked" }],
+            steps: [
+              tag("w0-tag", t.started),
+              wait("w0-wait-20m", 20, "minutes"),
+              ...whatsappQr(ctx.settings, "w0-20m-wa", `${hi} looks like your application didn't go through. It takes 2 minutes to finish: ${apply}`),
+              email("w0-20m", "Finish your application", `${hi}\n\nYou started applying for a call but didn't finish. [EDIT] It takes 2 minutes: ${apply}`),
+              ...emailSeries("w0-r", [24, 72], (n) => `[Reminder ${n}] Your application isn't finished`, (n) => `${hi}\n\n[EDIT reminder ${n}.] ${apply}`),
+            ],
+          };
+        },
+      },
       {
         key: "applied",
         name: "W1 Applied, not booked: recovery",
@@ -175,7 +197,7 @@ function callFunnel(v: Variant): FunnelTemplate {
       { key: "reminders", label: "Turn on the calendar's own reminders (2 h and 30 min before)", detail: "Calendars → reminders, so they aren't duplicated here." },
       { key: "offer", label: "Add the payment link (offer link) for after the call", done: s.offerLink !== "" },
       { key: "no_show_trigger", label: "After each call, mark it Completed or No-show", detail: "Calendars → Appointments. That starts W4 (call done) or W3 (no-show) and tags the contact." },
-      { key: "multi_step", label: "Two-step application (save step 1 before the questions)", detail: "Forms can have steps now (add a \"New step\" field); saving the lead after step 1, before the questions, is still to do.", todo: true },
+      { key: "multi_step", label: "Two-step application: check step 1 and the questions", detail: "The lead is saved after step 1 (name, phone, email), so W0 can follow up if they don't finish. Turn it off in Forms → Application → Lead quality." },
       { key: "copy", label: "Replace the placeholder copy", detail: "Pages: [square brackets]. Messages: [EDIT]." },
       { key: "publish", label: "Publish the funnel" },
     ],

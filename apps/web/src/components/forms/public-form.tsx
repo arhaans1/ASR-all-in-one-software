@@ -4,14 +4,14 @@ import { formSteps, missingInStep, type FormField, type FormValues } from "@asr/
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { checkLeadPhone, parseEmail } from "@asr/core/lead-check";
 import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { cn } from "../ui/cn";
 
 export type PublicFormData = {
   id: string;
   fields: FormField[];
   /** validateLeads: emails and phones are checked as people leave the field, and again on the server. */
-  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean };
+  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean };
   customDefs: { key: string; label: string; type: string; options: string[]; placeholder: string | null }[];
   status: string;
 };
@@ -63,6 +63,7 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
   const [message, setMessage] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const [step, setStep] = useState(0);
   // Lead validation: the last check per email/phone field (for the value it checked).
   const [checks, setChecks] = useState<Record<string, { value: string; status: "checking" | "ok" | "bad"; error?: string }>>({});
@@ -171,14 +172,36 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
       return;
     }
     if (!(await checkStep())) return;
+    if (at === 0 && form.settings.saveFirstStep && !preview && !(await saveFirstStep())) return;
     setStep(at + 1);
   };
+  /** Two-step forms: save the lead after the first step. Only field errors stop the visitor; anything else, they carry on. */
+  async function saveFirstStep() {
+    setBusy(true);
+    try {
+      const hp = formRef.current ? ((new FormData(formRef.current).get("company_website") as string) ?? "") : "";
+      const res = await fetch(`/api/forms/${form.id}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ values, hp }) });
+      if (res.status === 422) {
+        const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string> };
+        if (body.errors && Object.keys(body.errors).length) {
+          setErrors((e) => ({ ...e, ...body.errors }));
+          return false;
+        }
+      }
+    } catch {
+      // Offline or blocked: the full submission saves them anyway.
+    } finally {
+      setBusy(false);
+    }
+    return true;
+  }
   const leadError = (f: FormField) => {
     const c = checks[f.id];
     return c && c.value === valueOf(f) && c.status === "bad" ? c.error : undefined;
   };
   return (
     <form
+      ref={formRef}
       onSubmit={(e) => {
         if (!last) {
           e.preventDefault();

@@ -11,6 +11,30 @@ Decided, not deferred:
 - **No CAPTCHA.** Lead validation (below), the hidden spam-trap field and the per-IP rate limit
   do that job.
 
+## Save the lead after the first step
+
+For multi-step forms, such as the call funnels' two-step application. In the builder: **Lead
+quality → Save the lead after the first step** (`settings.saveFirstStep`). It's off by default and
+on for the call-booking templates.
+
+- **What it does:** when the visitor clicks Next on step 1, `PublicForm` posts the step's values to
+  `POST /api/forms/<id>/start`. That endpoint allows 10 saves per IP per form in 10 minutes and has
+  the same spam trap as submitting.
+- **On the server:** `saveFormLead` checks only step 1's fields, with lead validation if the form
+  has it on, then calls `app.save_form_lead` (anon, SECURITY DEFINER). The function:
+  - refuses forms that haven't switched this on;
+  - needs an email or phone;
+  - finds or creates the contact and keeps any custom fields from step 1;
+  - adds the note "Started the form … (first step saved)" at most once a day;
+  - starts **"Started a form"** automations (`form_started`, optionally narrowed to one form).
+- **What doesn't happen:** no submission is recorded, so "Form submitted" automations, team
+  notifications and the form's tags wait for the real submit.
+- **Following up:** pair the trigger with the goal **"They submit a form"**, so the follow-up
+  stops when they finish. The call funnels' W0 does this.
+- **When the save fails:** field errors keep the visitor on step 1. Any other failure (offline, a
+  server error) lets them carry on, because the final submit saves them anyway.
+- **Put name, phone and email on step 1.** A first step without an email or phone saves nothing.
+
 ## Lead validation
 
 A per-form toggle in the builder: **Lead quality → Validate emails and phone numbers**

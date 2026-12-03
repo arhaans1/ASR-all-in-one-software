@@ -5,6 +5,7 @@ import { z } from "zod";
 
 export const TRIGGER_TYPES = {
   form_submitted: "Form submitted",
+  form_started: "Started a form (first step saved)",
   appointment_booked: "Appointment booked",
   appointment_no_show: "Appointment marked no-show",
   appointment_completed: "Appointment completed (call done)",
@@ -23,6 +24,8 @@ export type TriggerType = keyof typeof TRIGGER_TYPES;
 
 export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("form_submitted"), formId: z.string().nullable() }),
+  /** Multi-step forms with "save the lead after the first step" on: the visitor finished step 1. */
+  z.object({ type: z.literal("form_started"), formId: z.string().nullable() }),
   z.object({ type: z.literal("appointment_booked"), calendarId: z.string().nullable() }),
   z.object({ type: z.literal("appointment_no_show"), calendarId: z.string().nullable() }),
   z.object({ type: z.literal("appointment_completed"), calendarId: z.string().nullable() }),
@@ -56,12 +59,14 @@ export const EXIT_GOALS = {
   order_paid: "They pay",
   replied: "They reply (WhatsApp or email)",
   tag_added: "They get a tag",
+  form_submitted: "They submit a form",
 } as const;
 export const exitGoalSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("appointment_booked") }),
   z.object({ type: z.literal("order_paid") }),
   z.object({ type: z.literal("replied") }),
   z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
+  z.object({ type: z.literal("form_submitted") }),
 ]);
 export type ExitGoal = z.infer<typeof exitGoalSchema>;
 

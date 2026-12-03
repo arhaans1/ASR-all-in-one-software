@@ -81,6 +81,11 @@ export const formSettingsSchema = z.object({
   validateLeads: z.boolean().default(false),
   /** Require a one-time code sent to the phone (only when an OTP provider is registered; off by default). */
   verifyPhoneOtp: z.boolean().default(false),
+  /**
+   * Multi-step forms: save the lead (contact) as soon as the first step is done, before the
+   * questions, and fire "Started a form" automations. The full answers still arrive on submit.
+   */
+  saveFirstStep: z.boolean().default(false),
 });
 export type FormSettings = z.infer<typeof formSettingsSchema>;
 
@@ -94,6 +99,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   notify: { userIds: [] },
   validateLeads: false,
   verifyPhoneOtp: false,
+  saveFirstStep: false,
 };
 
 /** What a brand-new form starts with: as the defaults, with lead validation on. */

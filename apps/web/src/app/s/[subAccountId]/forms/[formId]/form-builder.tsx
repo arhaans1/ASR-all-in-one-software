@@ -215,6 +215,16 @@ export function FormBuilder({
                   </span>
                 </span>
               </label>
+              <label className="mt-3 flex items-start gap-2 text-sm text-ink">
+                <input type="checkbox" className="mt-0.5" checked={settings.saveFirstStep} onChange={(e) => setS({ ...settings, saveFirstStep: e.target.checked })} />
+                <span>
+                  Save the lead after the first step
+                  <span className="block text-muted">
+                    For forms with steps: the contact is saved as soon as they finish step 1 (put name, phone and email there), so you can follow up if they don&apos;t finish. Use the &ldquo;Started a form&rdquo; automation trigger with the goal &ldquo;They submit a form&rdquo;.
+                    {settings.saveFirstStep && !fields.some((f) => f.kind === "page_break") ? <span className="mt-1 block text-warning">Add a &ldquo;New step&rdquo; field: this form has only one step.</span> : null}
+                  </span>
+                </span>
+              </label>
             </CardBody>
           </Card>
 

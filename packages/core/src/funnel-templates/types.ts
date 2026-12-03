@@ -35,6 +35,8 @@ export type TemplateForm = {
   redirectSetting?: "offerLink" | "upsellLink" | "resourceLink";
   /** Disqualified answers go to this page step. The rules themselves are left for the user to set. */
   disqualifyStep?: string;
+  /** Multi-step forms: save the lead after the first step (form setting saveFirstStep). */
+  saveFirstStep?: boolean;
 };
 
 export type TemplateStep = {
