@@ -1,6 +1,6 @@
 "use server";
 
-import { LOGO_MAX_BYTES, LOGO_TYPES, setAgencyLogo, updateAgencySettings, updateOnboardingSettings, UserFacingError } from "@asr/core";
+import { LOGO_MAX_BYTES, LOGO_TYPES, saveMailboxChecker, setAgencyLogo, updateAgencySettings, updateOnboardingSettings, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -98,6 +98,22 @@ export async function updateOnboardingSettingsAction(agencyId: string, _: Action
     await requireOwner(agencyId);
     await asUser((tx) => updateOnboardingSettings(tx, agencyId, { metaBusinessId: formText(form, "metaBusinessId"), welcomeVideoUrl: formText(form, "welcomeVideoUrl") }));
     refresh(agencyId);
+    return { message: "Saved." };
+  });
+}
+
+/** Lead validation: the agency's optional paid mailbox checker (ZeroBounce or NeverBounce) and its key. */
+export async function saveMailboxCheckerAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) =>
+      saveMailboxChecker(tx, agencyId, {
+        provider: formText(form, "provider") as "zerobounce" | "neverbounce",
+        apiKey: formText(form, "apiKey") || undefined,
+        enabled: form.get("enabled") === "on",
+      }),
+    );
+    revalidatePath(`/agency/${agencyId}/settings`);
     return { message: "Saved." };
   });
 }

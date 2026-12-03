@@ -2,6 +2,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { withAnon, withService, withUser } from "../src/client";
 import {
+  agencyMailboxCheckers,
+  forms,
   aiCredentials,
   pages,
   agencies,
@@ -1405,5 +1407,29 @@ describe("media library (AI generators PR C)", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.delete(mediaAssets).where(eq(mediaAssets.id, mine!.id))))).toBe("42501");
     expect(await as(ids.ownerB, (tx) => tx.update(mediaAssets).set({ name: "hijack" }).where(eq(mediaAssets.id, mine!.id)).returning())).toEqual([]);
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.ai_job_save_asset(gen_random_uuid(), 'x', 'other', 'x', 'x', 'image/png', 1, 1, 1, 'medium', false)`)))).toBe("42501");
+  });
+});
+
+describe("lead validation", () => {
+  it("an agency's mailbox checker: team managers save it through the function, nobody reads the key, only the server fetches it", async () => {
+    // Direct writes are closed; the function checks team.manage.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencyMailboxCheckers).values({ agencyId: ids.agencyA, provider: "zerobounce", encryptedKey: "v1.x", keyHint: "x" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.save_mailbox_checker(${ids.agencyA}, 'zerobounce', 'v1.sealed', 'abcd', true)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.save_mailbox_checker(${ids.agencyA}, 'zerobounce', 'v1.sealed', 'abcd', true)`)))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.save_mailbox_checker(${ids.agencyA}, 'zerobounce', 'v1.sealed', 'abcd', true)`));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.select().from(agencyMailboxCheckers)))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.select({ hint: agencyMailboxCheckers.keyHint, on: agencyMailboxCheckers.enabled }).from(agencyMailboxCheckers))).toEqual([{ hint: "abcd", on: true }]);
+    expect(await as(ids.ownerB, (tx) => tx.select({ hint: agencyMailboxCheckers.keyHint }).from(agencyMailboxCheckers))).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ hint: agencyMailboxCheckers.keyHint }).from(agencyMailboxCheckers))).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.update(agencyMailboxCheckers).set({ enabled: false }).returning({ id: agencyMailboxCheckers.id })).catch(() => "denied")).toBe("denied");
+
+    const [form] = await as(ids.ownerA, (tx) => tx.insert(forms).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Lead check" }).returning());
+    const viaService = await withService(t.admin, (tx) => tx.execute<{ provider: string; encrypted_key: string }>(sql`select * from app.form_mailbox_checker(${form!.id})`));
+    expect(viaService).toEqual([{ provider: "zerobounce", encrypted_key: "v1.sealed" }]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.form_mailbox_checker(${form!.id})`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.form_mailbox_checker(${form!.id})`)))).toBe("42501");
+    // Switched off: the server gets nothing.
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.save_mailbox_checker(${ids.agencyA}, 'zerobounce', null, null, false)`));
+    expect(await withService(t.admin, (tx) => tx.execute(sql`select * from app.form_mailbox_checker(${form!.id})`))).toEqual([]);
   });
 });

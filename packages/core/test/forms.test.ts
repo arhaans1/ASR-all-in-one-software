@@ -1,6 +1,7 @@
 import { subAccountMembers, withAnon, withService, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { leadChecksOff } from "./lead-checks-off";
 import {
   createAgency,
   createContact,
@@ -73,6 +74,7 @@ describe("forms", () => {
   });
 
   it("validates like the visitor saw it, then creates the contact with tags, custom field and a note", async () => {
+    await leadChecksOff(t.admin);
     const pub = (await visitor((tx) => getPublicForm(tx, formId)))!;
     expect(pub.customDefs).toEqual([expect.objectContaining({ key: "treatment", options: ["Implants", "Whitening"] })]);
     const err = await visitor((tx) => submitForm(tx, formId, { name: "Ravi", email: "nope", insured: "Yes", treat: "Braces" }, {})).catch((e) => e);
@@ -143,6 +145,7 @@ describe("forms", () => {
     const scope = { agencyId, subAccountId, userId: owner };
     const fid = await as(owner, (tx) => createForm(tx, scope, "Callback"));
     await as(owner, (tx) => setFormStatus(tx, subAccountId, fid, "active"));
+    await leadChecksOff(t.admin);
     const err = await visitor((tx) => submitForm(tx, fid, { f1: "Neha", f2: "neha@example.com", f3: "5876543210" }, {})).catch((e) => e);
     expect(err).toBeInstanceOf(FormValidationError);
     expect(err.fieldErrors.f3).toContain("Indian mobile");
@@ -210,6 +213,7 @@ describe("multi-step forms and team notifications", () => {
     await as(owner, (tx) => saveForm(tx, subAccountId, fid, { name: "Callback request", fields, settings: { ...form.settings, notify: { userIds: [owner] } } }));
     expect((await visitor((tx) => getPublicForm(tx, fid)))!.settings.notify.userIds).toEqual([]);
 
+    await leadChecksOff(t.admin);
     await visitor((tx) => submitForm(tx, fid, { name: "Kiran", email: "kiran@example.com" }, {}));
     const sent: { to: string; subject: string; text: string }[] = [];
     const run = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);

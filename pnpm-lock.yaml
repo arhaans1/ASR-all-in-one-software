@@ -163,6 +163,9 @@ importers:
       aws4fetch:
         specifier: 1.0.20
         version: 1.0.20
+      disposable-email-domains-js:
+        specifier: 2.4.0
+        version: 2.4.0
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@3.4.9)
@@ -2312,6 +2315,9 @@ packages:
 
   dijkstrajs@1.0.3:
     resolution: {integrity: sha512-qiSlmBq9+BCdCA/L46dw8Uy93mloxsPSbwnm5yrKn2vMPiy8KyAskTF6zuV/j5BMsmOGZDPs7KjU+mjb670kfA==}
+
+  disposable-email-domains-js@2.4.0:
+    resolution: {integrity: sha512-O8Y0HtaLEtdmSbkFneiJYvujO8k9ktiW4CiHWb3W8i9rRXrtktdMSsCxqRIF7tvh7if1PDJXIr4Kq5P0ZRycYA==}
 
   dom-serializer@2.0.0:
     resolution: {integrity: sha512-wIkAryiqt/nV5EQKqQpo3SToSOV9J0DnbJqwK7Wv/Trc92zIAYZ4FlMu+JPFW1DfGFt81ZTCGgDEabffXeLyJg==}
@@ -5180,6 +5186,8 @@ snapshots:
   detect-node-es@1.1.0: {}
 
   dijkstrajs@1.0.3: {}
+
+  disposable-email-domains-js@2.4.0: {}
 
   dom-serializer@2.0.0:
     dependencies:

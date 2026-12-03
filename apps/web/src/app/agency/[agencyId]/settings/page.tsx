@@ -1,11 +1,11 @@
-import { DEFAULT_BRAND_COLOR, onboardingSettings, resolveBranding } from "@asr/core";
+import { DEFAULT_BRAND_COLOR, getMailboxChecker, onboardingSettings, resolveBranding } from "@asr/core";
 import { Globe, ImageIcon } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { BrandColorField } from "@/components/brand-color-field";
-import { Badge, Card, CardBody, CardHeader, Field, PageHeader } from "@/components/ui";
-import { requireAgency } from "@/lib/session";
-import { removeLogoAction, updateAgencySettingsAction, updateOnboardingSettingsAction, uploadLogoAction } from "./actions";
+import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select } from "@/components/ui";
+import { asUser, requireAgency } from "@/lib/session";
+import { removeLogoAction, saveMailboxCheckerAction, updateAgencySettingsAction, updateOnboardingSettingsAction, uploadLogoAction } from "./actions";
 
 export const metadata = { title: "Agency settings" };
 
@@ -14,6 +14,8 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
   const ctx = await requireAgency(agencyId);
   if (ctx.role === "staff") notFound();
   const brand = resolveBranding(ctx.agency.branding);
+  const canManageTeam = ctx.permissions.includes("team.manage");
+  const checker = canManageTeam ? await asUser((tx) => getMailboxChecker(tx, agencyId)) : null;
 
   return (
     <div className="max-w-3xl">
@@ -80,6 +82,45 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
             </div>
           </CardBody>
         </Card>
+
+        {canManageTeam ? (
+          <Card>
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  Email checking on forms <Badge>Optional</Badge>
+                </span>
+              }
+              description="Forms with lead validation already block typos, throwaway addresses and domains that can't receive mail, for free. A paid checker also asks whether the mailbox itself exists. Each check is billed to your own ZeroBounce or NeverBounce account."
+            />
+            <CardBody>
+              <ActionForm action={saveMailboxCheckerAction.bind(null, agencyId)} className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="mc-provider">Service</Label>
+                    <Select id="mc-provider" name="provider" defaultValue={checker?.provider ?? "zerobounce"}>
+                      <option value="zerobounce">ZeroBounce</option>
+                      <option value="neverbounce">NeverBounce</option>
+                    </Select>
+                  </div>
+                  <Field
+                    label="API key"
+                    name="apiKey"
+                    type="password"
+                    autoComplete="off"
+                    placeholder={checker?.keyHint ? `Saved, ending ${checker.keyHint}` : "Paste your API key"}
+                    hint={checker ? "Leave empty to keep the saved key" : undefined}
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-sm text-ink">
+                  <input type="checkbox" name="enabled" defaultChecked={checker?.enabled ?? false} /> Check mailboxes when forms are submitted
+                </label>
+                <p className="text-xs text-muted">If the service is down or out of credits, submissions still go through with the free checks.</p>
+                <SubmitButton>Save</SubmitButton>
+              </ActionForm>
+            </CardBody>
+          </Card>
+        ) : null}
 
         <Card>
           <CardHeader

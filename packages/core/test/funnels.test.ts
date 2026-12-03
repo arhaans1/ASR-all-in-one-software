@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
+import { leadChecksOff } from "./lead-checks-off";
 import {
   connectEmailChannel,
   createAgency,
@@ -224,6 +225,7 @@ describe("creating, setting up and publishing a free webinar funnel", () => {
     const id = (await t.admin.execute<{ id: string }>(sql`select id from funnels where name = 'March class'`))[0]!.id;
     const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
     const formId = f.forms[0]!.id;
+    await leadChecksOff(t.admin);
     await withAnon(t.admin, (tx) => submitForm(tx, formId, { name: "Neha", phone: "98765 43210", email: "neha@example.com", consent: "yes" }, {}));
     const before = mails.length;
     await runDueWorkflows(run, { transport });
