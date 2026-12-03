@@ -9,6 +9,7 @@ import {
   type FieldKind,
   type FormField,
   type FormSettings,
+  type ScoringOutcome,
 } from "@asr/core/form-schema";
 import { ArrowDown, ArrowUp, Check, Copy, Loader2, Lock, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -199,6 +200,8 @@ export function FormBuilder({
             value={settings.disqualify}
             onChange={(disqualify) => setS({ ...settings, disqualify })}
           />
+
+          <ScoringCard fields={fields} defs={customDefs} value={settings.scoring} onChange={(scoring) => setS({ ...settings, scoring })} />
 
           <Card>
             <CardHeader title="Notify the team" description="Each new response is emailed to the people you tick (from this account's team and the agency team)." />
@@ -539,6 +542,125 @@ function DisqualifyCard({ fields, defs, value, onChange }: { fields: FormField[]
               <Textarea id="dq-message" rows={2} value={value.message} onChange={(e) => set({ message: e.target.value })} />
             </div>
           </div>
+        ) : null}
+      </CardBody>
+    </Card>
+  );
+}
+
+function ScoringCard({ fields, defs, value, onChange }: { fields: FormField[]; defs: Def[]; value: FormSettings["scoring"]; onChange: (v: FormSettings["scoring"]) => void }) {
+  const set = (patch: Partial<FormSettings["scoring"]>) => onChange({ ...value, ...patch });
+  const choiceFields = fields.filter((f) => f.kind !== "consent" && choicesFor(f, defs)?.length);
+  const numberDefs = defs.filter((d) => d.type === "number");
+  const setPoints = (fieldId: string, option: string, n: number | null) => {
+    const table = { ...(value.points[fieldId] ?? {}) };
+    if (n === null || n === 0) delete table[option];
+    else table[option] = n;
+    const points = { ...value.points, [fieldId]: table };
+    if (Object.keys(table).length === 0) delete points[fieldId];
+    set({ points });
+  };
+  const setOutcome = (i: number, patch: Partial<ScoringOutcome>) => set({ outcomes: value.outcomes.map((o, j) => (j === i ? { ...o, ...patch } : o)) });
+  const int = (s: string) => (s.trim() === "" || !Number.isFinite(Number(s)) ? null : Math.trunc(Number(s)));
+  return (
+    <Card>
+      <CardHeader
+        title="Scoring (quiz or assessment)"
+        description="Give answers points. The total picks an outcome: its own thank-you message or page, and tags for automations. The score is added to the response and can be saved on the contact."
+      />
+      <CardBody className="space-y-4">
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" className="size-4 accent-brand" checked={value.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
+          Score this form
+        </label>
+        {value.enabled ? (
+          <>
+            {choiceFields.length === 0 ? <p className="text-sm text-muted">Add a dropdown or choice question to give its answers points.</p> : null}
+            {choiceFields.map((f) => (
+              <fieldset key={f.id} className="rounded-lg border border-line p-3">
+                <legend className="px-1 text-sm font-medium text-ink">{f.label || FIELD_KIND_LABELS[f.kind]}</legend>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(choicesFor(f, defs) ?? []).map((o) => (
+                    <label key={o} className="flex items-center justify-between gap-2 text-sm">
+                      <span className="truncate">{o}</span>
+                      <Input
+                        type="number"
+                        className="w-24"
+                        aria-label={`Points for ${o}`}
+                        value={value.points[f.id]?.[o] ?? ""}
+                        placeholder="0"
+                        min={-1000}
+                        max={1000}
+                        onChange={(e) => setPoints(f.id, o, int(e.target.value))}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+
+            <div className="space-y-3 border-t border-line pt-4">
+              <p className="text-sm font-medium text-ink">Outcomes</p>
+              {value.outcomes.length === 0 ? <p className="text-sm text-muted">No outcomes: everyone sees the usual thank-you, with the score saved.</p> : null}
+              {value.outcomes.map((o, i) => (
+                <div key={i} className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-6">
+                  <div className="sm:col-span-2">
+                    <Label htmlFor={`sc-l-${i}`}>Name</Label>
+                    <Input id={`sc-l-${i}`} value={o.label} onChange={(e) => setOutcome(i, { label: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label htmlFor={`sc-min-${i}`}>From</Label>
+                    <Input id={`sc-min-${i}`} type="number" value={o.min} onChange={(e) => setOutcome(i, { min: int(e.target.value) ?? 0 })} />
+                  </div>
+                  <div>
+                    <Label htmlFor={`sc-max-${i}`}>To</Label>
+                    <Input id={`sc-max-${i}`} type="number" value={o.max} onChange={(e) => setOutcome(i, { max: int(e.target.value) ?? 0 })} />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label htmlFor={`sc-t-${i}`} hint="comma-separated">Tags</Label>
+                    <Input id={`sc-t-${i}`} defaultValue={o.tags.join(", ")} onBlur={(e) => setOutcome(i, { tags: [...new Set(e.target.value.split(",").map((t) => t.trim()).filter(Boolean))].slice(0, 10) })} />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <Label htmlFor={`sc-m-${i}`} hint="optional">Message</Label>
+                    <Textarea id={`sc-m-${i}`} rows={2} value={o.message} placeholder="You scored {{score}}: {{outcome}}." onChange={(e) => setOutcome(i, { message: e.target.value })} />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <Label htmlFor={`sc-r-${i}`} hint="optional">Send them to a page</Label>
+                    <Input id={`sc-r-${i}`} value={o.redirectUrl ?? ""} placeholder="https://…" onChange={(e) => setOutcome(i, { redirectUrl: e.target.value.trim() || null })} />
+                    <button type="button" onClick={() => set({ outcomes: value.outcomes.filter((_, j) => j !== i) })} className="mt-2 inline-flex items-center gap-1 text-xs text-muted hover:text-danger">
+                      <Trash2 className="size-3.5" /> Remove outcome
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {value.outcomes.length < 10 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    const last = value.outcomes[value.outcomes.length - 1];
+                    const from = last ? Math.max(last.min, last.max) + 1 : 0;
+                    set({ outcomes: [...value.outcomes, { label: `Outcome ${value.outcomes.length + 1}`, min: from, max: from + 10, tags: [], message: "", redirectUrl: null }] });
+                  }}
+                >
+                  <Plus /> Add outcome
+                </Button>
+              ) : null}
+              <p className="text-xs text-muted">The first outcome whose range holds the score wins. Disqualified leads see the disqualify message instead. Messages can use {"{{score}}"} and {"{{outcome}}"}.</p>
+            </div>
+
+            <div className="border-t border-line pt-4">
+              <Label htmlFor="sc-field">Save the score on the contact</Label>
+              <Select id="sc-field" value={value.scoreFieldKey ?? ""} onChange={(e) => set({ scoreFieldKey: e.target.value || null })}>
+                <option value="">Don&apos;t save it in a field</option>
+                {numberDefs.map((d) => (
+                  <option key={d.key} value={d.key}>{d.label}</option>
+                ))}
+              </Select>
+              <p className="mt-1 text-xs text-muted">A Number contact field (make one under Contacts → Fields). Smart lists and automations can then use the score.</p>
+            </div>
+          </>
         ) : null}
       </CardBody>
     </Card>
