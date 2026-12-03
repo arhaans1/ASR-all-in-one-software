@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2 } from "lucide-react";
+import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2, FlaskConical } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -102,6 +102,11 @@ export function HtmlPageEditor({
             <DropdownItem asChild>
               <Link href={`/s/${subAccountId}/pages/${pageId}/tracking`}>
                 <Code2 /> Tracking code
+              </Link>
+            </DropdownItem>
+            <DropdownItem asChild>
+              <Link href={`/s/${subAccountId}/pages/${pageId}/split-test`}>
+                <FlaskConical /> A/B test
               </Link>
             </DropdownItem>
             {live.at ? (

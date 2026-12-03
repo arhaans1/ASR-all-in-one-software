@@ -5,6 +5,8 @@ import {
   agencyMailboxCheckers,
   forms,
   aiCredentials,
+  pageAbTests,
+  pageAbVisits,
   pages,
   agencies,
   agencyMembers,
@@ -376,7 +378,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_public_calendar", "get_public_form",
-      "get_published_page", "page_slug_redirect", "published_page_kind", "published_page_tracking", "published_page_values", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "get_published_page", "page_ab_variant", "page_slug_redirect", "published_page_kind", "published_page_tracking", "published_page_values", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
   });
@@ -2194,5 +2196,40 @@ describe("Automatic Meta events queue (T7)", () => {
     expect(left!.datasetId).toBeNull();
     const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'meta_event_queue'`);
     expect(audited[0]!.n).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("split tests (A/B)", () => {
+  it("account page builders read tests, publishers run them; visits are written by the server alone", async () => {
+    const content = { theme: { primaryColor: "#4f46e5", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [] };
+    const [a, b] = await t.admin
+      .insert(pages)
+      .values([
+        { agencyId: ids.agencyA, subAccountId: ids.subA1, title: "AB A", slug: "ab-a", content, publishedContent: content, publishedAt: new Date() },
+        { agencyId: ids.agencyA, subAccountId: ids.subA1, title: "AB B", slug: "ab-b", content, publishedContent: content, publishedAt: new Date() },
+      ])
+      .returning({ id: pages.id });
+    const [foreign] = await t.admin.insert(pages).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, title: "AB X", slug: "ab-x", content }).returning({ id: pages.id });
+    // Another account's page can't be the variant (composite key), and client users without pages can't start one.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(pageAbTests).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, pageId: a!.id, variantPageId: foreign!.id })))).toBe("22023");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(pageAbTests).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, pageId: a!.id, variantPageId: b!.id })))).toBe("42501");
+    const [test] = await as(ids.clientAdmin, (tx) => tx.insert(pageAbTests).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, pageId: a!.id, variantPageId: b!.id }).returning({ id: pageAbTests.id }));
+    expect(await as(ids.ownerB, (tx) => tx.select().from(pageAbTests))).toEqual([]);
+    // Visitors are split only through the function; the tables give them nothing.
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const visitor = "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9";
+    const [r] = await anon((tx) => tx.execute<{ v: { test_id: string; variant: string } }>(sql`select app.page_ab_variant(${a!.id}::uuid, ${visitor}::uuid) as v`));
+    expect(r!.v.test_id).toBe(test!.id);
+    expect(await pgError(anon((tx) => tx.select().from(pageAbTests)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.select().from(pageAbVisits)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(pageAbVisits).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, testId: test!.id, visitorId: visitor, variant: "b" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(pageAbVisits).set({ variant: "b" })))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.select({ v: pageAbVisits.visitorId }).from(pageAbVisits))).toEqual([{ v: visitor }]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(pageAbVisits))).toEqual([]);
+    // The check trigger is server-only, and the test is audited.
+    const callable = await as(ids.ownerA, (tx) => tx.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', 'app.check_ab_test()', 'execute') as ok`));
+    expect(callable[0]!.ok).toBe(false);
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'page_ab_tests' and entity_id = ${test!.id}`);
+    expect(audited[0]!.n).toBe(1);
   });
 });

@@ -1,4 +1,4 @@
-import { buildTrackingParts, getPublishedPage, pageEventToken, publishedPageTracking, THANK_YOU_PARAM, thankYouPixelEvent, type BrowserPixelEvent } from "@asr/core";
+import { buildTrackingParts, decodeFields, getPublishedPageForVisitor, pageEventToken, publishedPageTracking, THANK_YOU_PARAM, thankYouPixelEvent, TRACKING_HEADER, type BrowserPixelEvent } from "@asr/core";
 import { pageSlugRedirect } from "@asr/core/domains";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { Metadata } from "next";
@@ -16,12 +16,16 @@ type Search = Promise<Record<string, string | string[] | undefined>>;
 
 export const dynamic = "force-dynamic"; // booking slots must be fresh
 
-// Read as an anonymous visitor: only published content is reachable.
-const load = cache((subAccountId: string, slug: string) => withAnon(getDatabase(), (tx) => getPublishedPage(tx, subAccountId, slug)));
+// Read as an anonymous visitor: only published content is reachable. A page with a running split test
+// shows this visitor their variant (the proxy's first-party visitor id; none for robots and prefetches).
+const load = cache((subAccountId: string, slug: string, visitorId: string | null) =>
+  withAnon(getDatabase(), (tx) => getPublishedPageForVisitor(tx, subAccountId, slug, visitorId)),
+);
+const visitorId = async () => decodeFields((await headers()).get(TRACKING_HEADER)).visitor_id ?? null;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { subAccountId, slug } = await params;
-  const page = await load(subAccountId, slug);
+  const page = await load(subAccountId, slug, await visitorId());
   if (!page) return {};
   return {
     title: { absolute: page.content.seo.title || `${page.title} · ${page.businessName}` },
@@ -33,7 +37,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 export default async function PublicPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { subAccountId, slug } = await params;
   const ref = (await searchParams)[THANK_YOU_PARAM];
-  const page = await load(subAccountId, slug);
+  const page = await load(subAccountId, slug, await visitorId());
   if (!page) {
     // An old address (the proxy usually answers these first, with a 308).
     const to = await withAnon(getDatabase(), (tx) => pageSlugRedirect(tx, subAccountId, slug)).catch(() => null);

@@ -189,8 +189,11 @@ export type PublishedPage = {
   branding: { logoUrl?: string; primaryColor?: string };
 };
 
-/** For visitors: run with withAnon(). Returns null unless the page is published. */
-export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: string): Promise<PublishedPage | null> {
+/**
+ * For visitors: run with withAnon(). Returns null unless the page is published. `valuesPageId`: fill
+ * {{funnel.*}} from another page's funnel (a split test's variant B shown at page A's address).
+ */
+export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: string, options: { valuesPageId?: string } = {}): Promise<PublishedPage | null> {
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId) || !pageSlugSchema.safeParse(slug).success) return null;
   const rows = await tx.execute<{
     id: string;
@@ -205,7 +208,7 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   let content = parsePageContent(r.content);
   // {{custom_values.*}}, {{location.name}} and, on a funnel's pages, {{funnel.*}}. (HTML pages are served as written.)
   if (!isHtmlPage(content) && JSON.stringify(content).includes("{{")) {
-    const [v] = await tx.execute<{ v: { custom_values: Record<string, string>; funnel: { name: string; settings: unknown; webinar_id?: string | null } | null } | null }>(sql`select app.published_page_values(${r.id}::uuid) as v`);
+    const [v] = await tx.execute<{ v: { custom_values: Record<string, string>; funnel: { name: string; settings: unknown; webinar_id?: string | null } | null } | null }>(sql`select app.published_page_values(${options.valuesPageId ?? r.id}::uuid) as v`);
     const values = v?.v;
     const ctx: MergeContext = {
       custom_values: values?.custom_values ?? {},

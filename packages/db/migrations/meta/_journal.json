@@ -1226,6 +1226,20 @@
       "when": 1796309257010,
       "tag": "0174_funnel_offers_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1796311936137,
+      "tag": "0175_ab_tests",
+      "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1796311967670,
+      "tag": "0176_ab_tests_fns",
+      "breakpoints": true
     }
   ]
 }
