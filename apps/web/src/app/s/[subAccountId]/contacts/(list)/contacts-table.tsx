@@ -1,13 +1,15 @@
 "use client";
 
-import { Tag, Trash2, X } from "lucide-react";
+import type { ContactQuery } from "@asr/core";
+import { Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Avatar, Badge, Button, cn, Input, table } from "@/components/ui";
+import { Select } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
-import { bulkDeleteAction, bulkTagAction } from "../actions";
+import { bulkDeleteAction, bulkEnrollAction, bulkOwnerAction, bulkTagAction, type BulkTarget } from "../actions";
 
 export type ContactRow = {
   id: string;
@@ -79,33 +81,115 @@ function TagDialog({
   );
 }
 
-/** Contacts table with row selection and bulk actions (tag, untag, delete). */
+type Option = { value: string; label: string };
+
+/** Picks a person (or an automation) for the selected contacts. */
+function PickDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  options,
+  empty,
+  submitLabel,
+  pending,
+  onSubmit,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  title: string;
+  description?: string;
+  options: Option[];
+  empty?: string;
+  submitLabel: string;
+  pending: boolean;
+  onSubmit: (value: string) => void;
+}) {
+  const [value, setValue] = useState(options[0]?.value ?? "");
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title={title} description={description}>
+      {options.length ? (
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSubmit(value);
+          }}
+        >
+          <Select autoFocus aria-label={title} value={value} onChange={(e) => setValue(e.target.value)} className="w-full">
+            {options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {submitLabel}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <p className="text-sm text-muted">{empty}</p>
+      )}
+    </Dialog>
+  );
+}
+
+/** Same as BULK_LIMIT in @asr/core (the server checks it). */
+const BULK_MAX = 5000;
+const plural = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "contact" : "contacts"}`;
+
+/**
+ * Contacts table with row selection and bulk actions (tag, untag, owner, automation, delete). With every row on the
+ * page ticked, "Select all matching" applies the action to every contact matching the filters (up to 5,000).
+ */
 export function ContactsTable({
   subAccountId,
   rows,
   knownTags,
   canDelete,
+  canEdit,
+  total,
+  query,
+  people,
+  workflows,
 }: {
   subAccountId: string;
   rows: ContactRow[];
   knownTags: string[];
   canDelete: boolean;
+  canEdit: boolean;
+  /** Contacts matching the filters, on every page. */
+  total: number;
+  query: ContactQuery;
+  people: Option[];
+  /** Active automations people can add contacts to (empty without "Edit automations"). */
+  workflows: Option[] | null;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | null>(null);
+  const [allMatching, setAllMatching] = useState(false);
+  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | null>(null);
   const [pending, startTransition] = useTransition();
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
   const allSelected = selected.size > 0 && ids.every((id) => selected.has(id));
-  const count = selected.size;
+  const count = allMatching ? total : selected.size;
+  const target = (): BulkTarget => (allMatching ? { query } : { ids: [...selected] });
+  const tooMany = total > BULK_MAX;
 
-  const toggle = (id: string) =>
+  const toggle = (id: string) => {
+    setAllMatching(false);
     setSelected((s) => {
       const next = new Set(s);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+  };
 
   function run(action: () => Promise<{ error?: string; message?: string } | undefined>) {
     startTransition(async () => {
@@ -117,6 +201,7 @@ export function ContactsTable({
       if (r?.message) toast.success(r.message);
       setDialog(null);
       setSelected(new Set());
+      setAllMatching(false);
       router.refresh();
     });
   }
@@ -125,21 +210,60 @@ export function ContactsTable({
     <>
       {count > 0 ? (
         <div className="sticky top-14 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-brand/30 bg-surface px-3 py-2 shadow-sm lg:top-2">
-          <span className="mr-2 text-sm font-medium text-ink">{count} selected</span>
+          <span className="mr-2 text-sm font-medium text-ink">{count.toLocaleString("en-IN")} selected</span>
           <Button size="sm" variant="secondary" onClick={() => setDialog("add")} disabled={pending}>
             <Tag /> Add tag
           </Button>
           <Button size="sm" variant="secondary" onClick={() => setDialog("remove")} disabled={pending}>
             <Tag /> Remove tag
           </Button>
+          {canEdit ? (
+            <Button size="sm" variant="secondary" onClick={() => setDialog("owner")} disabled={pending}>
+              <UserRound /> Assign owner
+            </Button>
+          ) : null}
+          {workflows ? (
+            <Button size="sm" variant="secondary" onClick={() => setDialog("enroll")} disabled={pending}>
+              <Workflow /> Add to automation
+            </Button>
+          ) : null}
           {canDelete ? (
             <Button size="sm" variant="danger" onClick={() => setDialog("delete")} disabled={pending}>
               <Trash2 /> Delete
             </Button>
           ) : null}
-          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())} className="ml-auto">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setSelected(new Set());
+              setAllMatching(false);
+            }}
+            className="ml-auto"
+          >
             <X /> Clear
           </Button>
+          {allSelected && total > rows.length ? (
+            <p className="w-full text-xs text-muted">
+              {allMatching ? (
+                <>
+                  All {plural(total)} matching the filters are selected.{" "}
+                  <button type="button" className="font-medium text-brand hover:underline" onClick={() => setAllMatching(false)}>
+                    Only this page
+                  </button>
+                </>
+              ) : tooMany ? (
+                <>All {rows.length} on this page are selected. Narrow the filters to act on all {total.toLocaleString("en-IN")} at once (up to 5,000).</>
+              ) : (
+                <>
+                  All {rows.length} on this page are selected.{" "}
+                  <button type="button" className="font-medium text-brand hover:underline" onClick={() => setAllMatching(true)}>
+                    Select all {plural(total)} matching
+                  </button>
+                </>
+              )}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -152,7 +276,10 @@ export function ContactsTable({
                   type="checkbox"
                   aria-label="Select all on this page"
                   checked={allSelected}
-                  onChange={() => setSelected(allSelected ? new Set() : new Set(ids))}
+                  onChange={() => {
+                    setAllMatching(false);
+                    setSelected(allSelected ? new Set() : new Set(ids));
+                  }}
                   className="size-4 accent-[var(--brand)]"
                 />
               </th>
@@ -210,24 +337,48 @@ export function ContactsTable({
           count={count}
           onOpenChange={(o) => !o && setDialog(null)}
           knownTags={knownTags}
-          onSubmit={(tag) => run(() => bulkTagAction(subAccountId, [...selected], tag, dialog))}
+          onSubmit={(tag) => run(() => bulkTagAction(subAccountId, target(), tag, dialog))}
         />
       ) : null}
       <Dialog
         open={dialog === "delete"}
         onOpenChange={(o) => !o && setDialog(null)}
-        title={`Delete ${count} ${count === 1 ? "contact" : "contacts"}?`}
+        title={`Delete ${plural(count)}?`}
         description="Their notes and deals are deleted too. This can't be undone."
       >
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={() => setDialog(null)}>
             Cancel
           </Button>
-          <Button variant="danger" disabled={pending} onClick={() => run(() => bulkDeleteAction(subAccountId, [...selected]))}>
+          <Button variant="danger" disabled={pending} onClick={() => run(() => bulkDeleteAction(subAccountId, target()))}>
             <Trash2 /> Delete
           </Button>
         </div>
       </Dialog>
+      {dialog === "owner" ? (
+        <PickDialog
+          open
+          onOpenChange={(o) => !o && setDialog(null)}
+          title={`Assign an owner to ${plural(count)}`}
+          options={[...people, { value: "", label: "No owner (clear it)" }]}
+          submitLabel="Assign"
+          pending={pending}
+          onSubmit={(userId) => run(() => bulkOwnerAction(subAccountId, target(), userId || null))}
+        />
+      ) : null}
+      {dialog === "enroll" && workflows ? (
+        <PickDialog
+          open
+          onOpenChange={(o) => !o && setDialog(null)}
+          title={`Add ${plural(count)} to an automation`}
+          description="Each contact starts at the automation's first step. Contacts already in it are skipped."
+          options={workflows}
+          empty="No automations are on. Turn one on under Automations first."
+          submitLabel="Add to automation"
+          pending={pending}
+          onSubmit={(workflowId) => run(() => bulkEnrollAction(subAccountId, target(), workflowId))}
+        />
+      ) : null}
     </>
   );
 }

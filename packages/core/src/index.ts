@@ -31,6 +31,8 @@ export * from "./offers";
 export * from "./ab-tests";
 export * from "./headless-forms";
 export * from "./forms-script";
+export * from "./contact-filter";
+export * from "./smart-lists";
 export * from "./agency-billing";
 export * from "./calendar-sync";
 export * from "./calendar-notifications";

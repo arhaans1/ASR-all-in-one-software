@@ -2233,3 +2233,61 @@ describe("split tests (A/B)", () => {
     expect(audited[0]!.n).toBe(1);
   });
 });
+
+describe("contact smart lists and Add to automation", () => {
+  it("the contacts module reads lists, Edit contacts writes them; enrolling needs Edit automations", async () => {
+    const { contactSmartLists, workflows, workflowEnrollments, workflowEvents, memberships } = await import("../src/schema");
+    const filter = { tagsAll: ["vip"] };
+    // Client users with the contacts module (which grants Edit contacts) and admins can save lists.
+    const [list] = await as(ids.clientUser, (tx) =>
+      tx.insert(contactSmartLists).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "VIPs", filter }).returning({ id: contactSmartLists.id }),
+    );
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ name: contactSmartLists.name }).from(contactSmartLists))).toEqual([{ name: "VIPs" }]);
+    // Other agencies see nothing, and a list can't be filed under another agency's account.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(contactSmartLists))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(contactSmartLists).values({ agencyId: ids.agencyB, subAccountId: ids.subA1, name: "X", filter })))).toBeDefined();
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(contactSmartLists)))).toBe("42501");
+
+    // Without Edit contacts the list is read-only.
+    const [m] = await t.admin.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.userId, ids.clientUser), eq(memberships.subAccountId, ids.subA1)));
+    const [before] = await t.admin.execute<{ effect: string }>(sql`select effect from public.membership_overrides where membership_id = ${m!.id} and permission_key = 'contacts.edit'`);
+    await t.admin.execute(sql`insert into public.membership_overrides (membership_id, permission_key, effect) values (${m!.id}, 'contacts.edit', 'deny')
+      on conflict (membership_id, permission_key) do update set effect = 'deny'`);
+    expect(await as(ids.clientUser, (tx) => tx.select({ id: contactSmartLists.id }).from(contactSmartLists))).toEqual([{ id: list!.id }]);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(contactSmartLists).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Mine", filter })))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.update(contactSmartLists).set({ name: "Renamed" }).returning({ id: contactSmartLists.id }))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.delete(contactSmartLists).returning({ id: contactSmartLists.id }))).toEqual([]);
+    if (before) await t.admin.execute(sql`update public.membership_overrides set effect = ${before.effect} where membership_id = ${m!.id} and permission_key = 'contacts.edit'`);
+    else await t.admin.execute(sql`delete from public.membership_overrides where membership_id = ${m!.id} and permission_key = 'contacts.edit'`);
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'contact_smart_lists' and entity_id = ${list!.id}`);
+    expect(audited[0]!.n).toBe(1);
+
+    // Add to automation: active automations only, people with Edit automations only, contacts already in it skipped.
+    const [c1, c2] = await t.admin
+      .insert(contacts)
+      .values([
+        { agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Manual One" },
+        { agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Manual Two" },
+      ])
+      .returning({ id: contacts.id });
+    const [other] = await t.admin.insert(contacts).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, firstName: "Elsewhere" }).returning({ id: contacts.id });
+    const [wf] = await t.admin
+      .insert(workflows)
+      .values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Manual", status: "draft", trigger: { type: "contact_created" }, steps: [{ id: "a", type: "add_tag", tag: "x" }] })
+      .returning({ id: workflows.id });
+    const enroll = (user: string, contactIds: string[]) =>
+      as(user, (tx) => tx.execute<{ n: number }>(sql`select app.enroll_contacts_manually(${wf!.id}::uuid, ${`{${contactIds.join(",")}}`}::uuid[]) as n`));
+    expect(await pgError(enroll(ids.clientAdmin, [c1!.id]))).toBe("22023");
+    await t.admin.update(workflows).set({ status: "active" }).where(eq(workflows.id, wf!.id));
+    expect(await pgError(enroll(ids.clientUser, [c1!.id]))).toBe("42501");
+    expect(await pgError(enroll(ids.ownerB, [c1!.id]))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.enroll_contacts_manually(${wf!.id}::uuid, array[]::uuid[])`)))).toBe("42501");
+    // Another account's contact is ignored.
+    expect((await enroll(ids.clientAdmin, [c1!.id, other!.id]))[0]!.n).toBe(1);
+    expect((await enroll(ids.clientAdmin, [c1!.id, c2!.id]))[0]!.n).toBe(1);
+    const runs = await t.admin.select({ c: workflowEnrollments.contactId }).from(workflowEnrollments).where(eq(workflowEnrollments.workflowId, wf!.id));
+    expect(runs.map((r) => r.c).sort()).toEqual([c1!.id, c2!.id].sort());
+    const events = await t.admin.select({ d: workflowEvents.detail }).from(workflowEvents).where(and(eq(workflowEvents.workflowId, wf!.id), eq(workflowEvents.kind, "enrolled")));
+    expect(events).toEqual([{ d: "manual" }, { d: "manual" }]);
+  });
+});

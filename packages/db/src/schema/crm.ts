@@ -308,3 +308,30 @@ export const customValues = pgTable(
     unique("custom_values_key_unique").on(t.subAccountId, t.key),
   ],
 );
+
+/**
+ * Smart lists (docs/CONTACTS.md): saved contact filters, shared by everyone in the client account. The list's
+ * members are computed when it's opened (never stored), so new contacts join and leave on their own.
+ */
+export const contactSmartLists = pgTable(
+  "contact_smart_lists",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    filter: jsonb("filter").$type<Record<string, unknown>>().notNull().default({}),
+    position: integer("position").notNull().default(0),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "contact_smart_lists_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    index("contact_smart_lists_sub_account_idx").on(t.subAccountId, t.position),
+    uniqueIndex("contact_smart_lists_name_key").on(t.subAccountId, sql`lower(${t.name})`),
+    check("contact_smart_lists_name_check", sql`length(btrim(${t.name})) between 1 and 80`),
+  ],
+);
