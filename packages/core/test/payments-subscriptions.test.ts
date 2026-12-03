@@ -1,0 +1,339 @@
+import { withService, withUser, type UserTx } from "@asr/db";
+import { createHmac, randomBytes } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  confirmSubscription,
+  connectPaymentAccount,
+  createAgency,
+  createCourse,
+  createProduct,
+  createSubAccount,
+  createWorkflow,
+  getPublicProduct,
+  handlePaymentWebhook,
+  listOrders,
+  listSubscriptions,
+  parseWebhook,
+  priceLabel,
+  processRefund,
+  processSubscriptionCancel,
+  requestRefund,
+  requestSubscriptionCancel,
+  saveWorkflow,
+  setOrderBump,
+  setWorkflowStatus,
+  startCheckout,
+  updateProduct,
+} from "../src";
+
+process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
+
+let t: TestDb;
+let owner: string;
+let agencyId: string;
+let subAccountId: string;
+let courseId: string;
+let membership: string; // Razorpay, ₹999 a month until cancelled
+let instalments: string; // Stripe, 3 × ₹5,000 monthly
+const as = <T>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
+const service = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
+const scope = () => ({ agencyId, subAccountId, userId: owner });
+const base = { description: null, tags: ["member"], successMessage: "Welcome in!", redirectUrl: null };
+
+type Call = { url: string; method: string; body: string };
+let seq = 0;
+/** A fake Razorpay and Stripe in one: plans, subscriptions, checkout sessions, cancellations and refunds. */
+function fakeProviders() {
+  const calls: Call[] = [];
+  const f = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    calls.push({ url, method, body: String(init?.body ?? "") });
+    if (url.endsWith("/v1/plans")) return Response.json({ id: `plan_${++seq}` });
+    if (url.endsWith("razorpay.com/v1/subscriptions")) {
+      const id = `sub_r${++seq}`;
+      return Response.json({ id, short_url: `https://rzp.io/i/${id}`, status: "created" });
+    }
+    if (url.endsWith("/cancel")) return Response.json({ status: "cancelled" });
+    if (url.match(/payments\/pay_\w+\/refund$/)) return Response.json({ id: `rfnd_${++seq}`, status: "processed" });
+    if (url.endsWith("/v1/checkout/sessions") && method === "POST") {
+      const id = `cs_test_${++seq}`;
+      return Response.json({ id, url: `https://checkout.stripe.com/c/${id}` });
+    }
+    const cs = url.match(/checkout\/sessions\/(cs_test_\w+)\?expand/)?.[1];
+    if (cs) {
+      return Response.json({
+        id: cs,
+        status: "complete",
+        payment_status: "paid",
+        subscription: "sub_s1",
+        invoice: { id: "in_1", status: "paid", amount_paid: 500000, payment_intent: "pi_1", lines: { data: [{ period: { end: 1_800_000_000 } }] } },
+      });
+    }
+    if (url.includes("stripe.com/v1/subscriptions/")) return Response.json({ id: "sub_s1", status: "active", cancel_at_period_end: true });
+    return Response.json({});
+  }) as unknown as typeof fetch;
+  return { calls, f };
+}
+
+const signRzp = (body: string) => new Headers({ "x-razorpay-signature": createHmac("sha256", "whsec_rzp").update(body).digest("hex") });
+const signStripe = (body: string) => {
+  const ts = Math.floor(Date.now() / 1000);
+  return new Headers({ "stripe-signature": `t=${ts},v1=${createHmac("sha256", "whsec_s").update(`${ts}.${body}`).digest("hex")}` });
+};
+const rzpEvent = (event: string, sub: { id: string; ourId: string; currentEnd?: number }, payment?: { id: string; amount: number }) =>
+  JSON.stringify({
+    event,
+    payload: {
+      subscription: { entity: { id: sub.id, notes: { subscription_id: sub.ourId }, current_end: sub.currentEnd ?? 1_800_000_000 } },
+      ...(payment ? { payment: { entity: payment } } : {}),
+    },
+  });
+const webhook = (provider: "razorpay" | "stripe", body: string, f: typeof fetch) =>
+  service((tx) => handlePaymentWebhook(tx, provider, subAccountId, body, provider === "razorpay" ? signRzp(body) : signStripe(body), undefined, f));
+
+const subscription = async (id: string) => (await as((tx) => listSubscriptions(tx, subAccountId, { includePending: true }))).find((s) => s.id === id)!;
+const ordersOf = async (subscriptionId: string) => (await as((tx) => listOrders(tx, subAccountId))).filter((o) => o.subscriptionId === subscriptionId).sort((a, b) => a.subscriptionSeq! - b.subscriptionSeq!);
+const notes = async (contactId: string) => (await t.admin.execute<{ body: string }>(sql`select body from contact_notes where contact_id = ${contactId} order by created_at`)).map((n) => n.body);
+const enrolled = async (workflowId: string, contactId: string) =>
+  (await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from workflow_enrollments where workflow_id = ${workflowId} and contact_id = ${contactId}`))[0]!.n;
+const courseStatus = async (contactId: string) => (await t.admin.execute<{ status: string }>(sql`select status from course_enrollments where contact_id = ${contactId} and course_id = ${courseId}`))[0]?.status;
+
+async function workflowOn(type: string, productId: string) {
+  const wf = await as((tx) => createWorkflow(tx, scope(), type));
+  await as((tx) => saveWorkflow(tx, subAccountId, wf, { name: type, trigger: { type, productId } as never, steps: [{ id: "s1", type: "add_tag", tag: type }] }));
+  await as((tx) => setWorkflowStatus(tx, subAccountId, wf, "active"));
+  return wf;
+}
+
+beforeAll(async () => {
+  t = await createTestDb();
+  owner = await t.createUser("owner@example.com");
+  agencyId = await as((tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+  subAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Fitness Co" }));
+  await as((tx) => connectPaymentAccount(tx, scope(), { provider: "razorpay", publicKey: "rzp_test_abc123", secret: "secret_value_1", webhookSecret: "whsec_rzp" }, async () => {}));
+  await as((tx) => connectPaymentAccount(tx, scope(), { provider: "stripe", secret: "sk_test_abcdefghij", webhookSecret: "whsec_s" }, async () => {}));
+  courseId = await as((tx) => createCourse(tx, scope(), "Strength club"));
+  membership = await as((tx) =>
+    createProduct(tx, { agencyId, subAccountId }, { ...base, name: "Membership", price: 999, currency: "INR", provider: "razorpay", courseId, billing: "subscription", billingInterval: "month", billingIntervalCount: 1 }),
+  );
+  instalments = await as((tx) =>
+    createProduct(tx, { agencyId, subAccountId }, {
+      ...base,
+      name: "Coaching programme",
+      price: 5000,
+      currency: "INR",
+      provider: "stripe",
+      courseId,
+      billing: "instalments",
+      billingInterval: "month",
+      billingIntervalCount: 1,
+      instalmentCount: 3,
+    }),
+  );
+});
+
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+describe("recurring products", () => {
+  it("validates the billing settings and keeps order bumps one-time", async () => {
+    await expect(as((tx) => createProduct(tx, { agencyId, subAccountId }, { ...base, name: "X", price: 10, currency: "INR", provider: "razorpay", billing: "subscription" }))).rejects.toThrow(
+      "Pick how often to charge",
+    );
+    await expect(
+      as((tx) => createProduct(tx, { agencyId, subAccountId }, { ...base, name: "X", price: 10, currency: "INR", provider: "razorpay", billing: "instalments", billingInterval: "month" })),
+    ).rejects.toThrow("How many instalments?");
+    const oneTime = await as((tx) => createProduct(tx, { agencyId, subAccountId }, { ...base, name: "Workbook", price: 199, currency: "INR", provider: "razorpay" }));
+    await expect(as((tx) => setOrderBump(tx, subAccountId, membership, { bumpProductId: oneTime }))).rejects.toThrow("Subscriptions and instalments can't have an order bump.");
+    await expect(as((tx) => setOrderBump(tx, subAccountId, oneTime, { bumpProductId: membership }))).rejects.toThrow("The order bump must be a one-time price.");
+
+    expect(priceLabel(99900, "INR", { billing: "subscription", interval: "month", intervalCount: 1, instalmentCount: null })).toBe("₹999.00 / month");
+    expect(priceLabel(99900, "INR", { billing: "subscription", interval: "week", intervalCount: 2, instalmentCount: null })).toBe("₹999.00 every 2 weeks");
+    expect(priceLabel(500000, "INR", { billing: "instalments", interval: "month", intervalCount: 1, instalmentCount: 3 })).toBe("3 payments of ₹5,000.00 every month");
+
+    const p = await service((tx) => getPublicProduct(tx, membership));
+    expect(p).toMatchObject({ ready: true, bump: null, hasCoupons: false, billing: { billing: "subscription", interval: "month", intervalCount: 1 } });
+  });
+
+  it("Razorpay subscription: plan, checkout, charges by webhook, failed payment, cancel at period end, access removed", async () => {
+    const paidWf = await workflowOn("order_paid", membership);
+    const renewedWf = await workflowOn("subscription_renewed", membership);
+    const failedWf = await workflowOn("subscription_payment_failed", membership);
+    const endedWf = await workflowOn("subscription_ended", membership);
+
+    const p = fakeProviders();
+    const { orderId: subId, url } = await service((tx) => startCheckout(tx, membership, { name: "Asha Rao", email: "asha@buyer.test", phone: "" }, "https://app.test", p.f));
+    expect(url).toMatch(/^https:\/\/rzp\.io\/i\/sub_r/);
+    const plan = JSON.parse(p.calls.find((c) => c.url.endsWith("/v1/plans"))!.body);
+    expect(plan).toMatchObject({ period: "monthly", interval: 1, item: { name: "Membership", amount: 99900, currency: "INR" } });
+    const created = JSON.parse(p.calls.find((c) => c.url.endsWith("/v1/subscriptions"))!.body);
+    expect(created).toMatchObject({ plan_id: expect.stringMatching(/^plan_/), total_count: 120, notes: { subscription_id: subId } });
+    const rzpSub = url.split("/").pop()!;
+    expect(await subscription(subId)).toMatchObject({ status: "pending", providerSubscriptionId: rzpSub, amount: 99900, totalCount: null });
+
+    // The plan is reused for the next buyer, and made again when the price changes.
+    const p2 = fakeProviders();
+    await service((tx) => startCheckout(tx, membership, { name: "Ben", email: "ben@buyer.test", phone: "" }, "https://app.test", p2.f));
+    expect(p2.calls.filter((c) => c.url.endsWith("/v1/plans"))).toHaveLength(0);
+
+    // First charge.
+    const sub = { id: rzpSub, ourId: subId };
+    await webhook("razorpay", rzpEvent("subscription.activated", sub), p.f);
+    await webhook("razorpay", rzpEvent("subscription.charged", sub, { id: "pay_m1", amount: 99900 }), p.f);
+    await webhook("razorpay", rzpEvent("subscription.charged", sub, { id: "pay_m1", amount: 99900 }), p.f); // replayed
+    let s = await subscription(subId);
+    expect(s).toMatchObject({ status: "active", paidCount: 1 });
+    expect(s.currentPeriodEnd?.getTime()).toBe(1_800_000_000_000);
+    const contactId = s.contactId!;
+    expect(contactId).toBeTruthy();
+    expect(await courseStatus(contactId)).toBe("active");
+    expect(await enrolled(paidWf, contactId)).toBe(1);
+    expect(await enrolled(renewedWf, contactId)).toBe(0);
+
+    // A failed renewal, then Razorpay's retry goes through.
+    await webhook("razorpay", rzpEvent("subscription.pending", sub), p.f);
+    expect(await subscription(subId)).toMatchObject({ status: "past_due" });
+    expect(await enrolled(failedWf, contactId)).toBe(1);
+    await webhook("razorpay", rzpEvent("subscription.charged", sub, { id: "pay_m2", amount: 99900 }), p.f);
+    expect(await subscription(subId)).toMatchObject({ status: "active", paidCount: 2 });
+    expect(await enrolled(renewedWf, contactId)).toBe(1);
+    const orders = await ordersOf(subId);
+    expect(orders.map((o) => [o.subscriptionSeq, o.status, o.providerPaymentId, o.amount])).toEqual([
+      [1, "paid", "pay_m1", 99900],
+      [2, "paid", "pay_m2", 99900],
+    ]);
+    expect(await notes(contactId)).toContainEqual('Paid INR 999.00 for "Membership" (payment 2) (Razorpay pay_m2)');
+
+    // A renewal can be refunded like any order.
+    const refundId = await as((tx) => requestRefund(tx, scope(), orders[1]!.id, {}));
+    const pr = fakeProviders();
+    expect(await processRefund(service, refundId, pr.f)).toMatchObject({ status: "succeeded" });
+    expect(pr.calls[0]!.url).toContain("/payments/pay_m2/refund");
+
+    // Cancel at the end of the paid period.
+    expect(await as((tx) => requestSubscriptionCancel(tx, subId, true))).toBe("requested");
+    await expect(as((tx) => requestSubscriptionCancel(tx, subId, true))).rejects.toThrow("A cancellation is already on its way.");
+    const pc = fakeProviders();
+    expect(await processSubscriptionCancel(service, subId, pc.f)).toEqual({ status: "period_end", error: null });
+    expect(pc.calls[0]).toMatchObject({ url: `https://api.razorpay.com/v1/subscriptions/${rzpSub}/cancel`, method: "POST" });
+    expect(JSON.parse(pc.calls[0]!.body)).toEqual({ cancel_at_cycle_end: 1 });
+    expect(await subscription(subId)).toMatchObject({ status: "active", cancelAtPeriodEnd: true });
+    expect(await courseStatus(contactId)).toBe("active");
+
+    // Razorpay ends it at the cycle end.
+    await webhook("razorpay", rzpEvent("subscription.cancelled", sub), p.f);
+    s = await subscription(subId);
+    expect(s).toMatchObject({ status: "cancelled", cancelAtPeriodEnd: false });
+    expect(s.endedAt).toBeTruthy();
+    expect(await courseStatus(contactId)).toBe("revoked");
+    expect(await enrolled(endedWf, contactId)).toBe(1);
+    expect(await notes(contactId)).toContainEqual('Subscription for "Membership" ended after 2 payments. Course and community access removed');
+    await expect(as((tx) => requestSubscriptionCancel(tx, subId, false))).rejects.toThrow("This subscription has already ended.");
+
+    // A new price means a new Razorpay plan.
+    await as((tx) => updateProduct(tx, subAccountId, membership, { ...base, name: "Membership", price: 1299, currency: "INR", provider: "razorpay", courseId }));
+    const p3 = fakeProviders();
+    await service((tx) => startCheckout(tx, membership, { name: "Cara", email: "cara@buyer.test", phone: "" }, "https://app.test", p3.f));
+    expect(JSON.parse(p3.calls.find((c) => c.url.endsWith("/v1/plans"))!.body)).toMatchObject({ item: { amount: 129900 } });
+  });
+
+  it("Stripe instalments: checkout, first charge on return, the rest by webhook, then Stripe is told to stop", async () => {
+    const endedWf = await workflowOn("subscription_ended", instalments);
+    const p = fakeProviders();
+    const { orderId: subId, url } = await service((tx) => startCheckout(tx, instalments, { name: "Dev Patel", email: "dev@buyer.test", phone: "" }, "https://app.test", p.f));
+    expect(url).toMatch(/^https:\/\/checkout\.stripe\.com\//);
+    const session = new URLSearchParams(p.calls[0]!.body);
+    expect(Object.fromEntries(session)).toMatchObject({
+      mode: "subscription",
+      success_url: `https://app.test/pay/return?subscription=${subId}`,
+      "subscription_data[metadata][subscription_id]": subId,
+      "line_items[0][price_data][unit_amount]": "500000",
+      "line_items[0][price_data][recurring][interval]": "month",
+      "line_items[0][price_data][recurring][interval_count]": "1",
+    });
+
+    // The buyer comes back: Stripe confirms the first charge.
+    const back = await service((tx) => confirmSubscription(tx, subId, p.f));
+    expect(back).toMatchObject({ status: "active", price: "3 payments of ₹5,000.00 every month", successMessage: "Welcome in!" });
+    expect(await subscription(subId)).toMatchObject({ status: "active", paidCount: 1, providerSubscriptionId: "sub_s1", totalCount: 3 });
+
+    const invoice = (id: string) =>
+      JSON.stringify({
+        type: "invoice.paid",
+        data: {
+          object: {
+            object: "invoice",
+            id,
+            status: "paid",
+            amount_paid: 500000,
+            payment_intent: `pi_${id}`,
+            parent: { subscription_details: { subscription: "sub_s1", metadata: { subscription_id: subId } } },
+            lines: { data: [{ period: { end: 1_810_000_000 } }] },
+          },
+        },
+      });
+    await webhook("stripe", invoice("in_1"), p.f); // the first charge again: already recorded
+    await webhook("stripe", invoice("in_2"), p.f);
+    expect(await subscription(subId)).toMatchObject({ status: "active", paidCount: 2 });
+    expect(p.calls.some((c) => c.url.includes("/v1/subscriptions/"))).toBe(false);
+
+    await webhook("stripe", invoice("in_3"), p.f);
+    const s = await subscription(subId);
+    expect(s).toMatchObject({ status: "completed", paidCount: 3, cancelAtPeriodEnd: true });
+    const stop = p.calls.find((c) => c.url === "https://api.stripe.com/v1/subscriptions/sub_s1")!;
+    expect(stop).toMatchObject({ method: "POST", body: "cancel_at_period_end=true" });
+    expect((await ordersOf(subId)).map((o) => [o.subscriptionSeq, o.providerRef, o.providerPaymentId])).toEqual([
+      [1, "in_1", "pi_1"],
+      [2, "in_2", "pi_in_2"],
+      [3, "in_3", "pi_in_3"],
+    ]);
+    expect(await notes(s.contactId!)).toContainEqual('All 3 instalments of "Coaching programme" paid');
+    expect(await enrolled(endedWf, s.contactId!)).toBe(1);
+
+    // Stripe deletes it at the period end: still completed, and paid-in-full keeps the access.
+    await webhook("stripe", JSON.stringify({ type: "customer.subscription.deleted", data: { object: { object: "subscription", id: "sub_s1", status: "canceled", metadata: { subscription_id: subId } } } }), p.f);
+    expect(await subscription(subId)).toMatchObject({ status: "completed" });
+    expect(await courseStatus(s.contactId!)).toBe("active");
+    expect(await enrolled(endedWf, s.contactId!)).toBe(1);
+  });
+
+  it("parses Stripe subscription events and Razorpay halts", () => {
+    const body = JSON.stringify({ type: "customer.subscription.updated", data: { object: { object: "subscription", id: "sub_9", status: "past_due", cancel_at_period_end: false, items: { data: [{ current_period_end: 1_800_000_000 }] }, metadata: {} } } });
+    expect(parseWebhook("stripe", "whsec_s", body, signStripe(body))).toEqual({
+      kind: "subscription_status",
+      providerSubscriptionId: "sub_9",
+      ourId: null,
+      status: "past_due",
+      periodEnd: new Date(1_800_000_000_000),
+      cancelAtPeriodEnd: false,
+    });
+    const halted = rzpEvent("subscription.halted", { id: "sub_h", ourId: "not-a-uuid" });
+    expect(parseWebhook("razorpay", "whsec_rzp", halted, signRzp(halted))).toMatchObject({ kind: "subscription_status", status: "cancelled", ourId: null });
+    const done = JSON.stringify({ type: "checkout.session.completed", data: { object: { id: "cs_1", mode: "subscription", payment_status: "paid" } } });
+    expect(parseWebhook("stripe", "whsec_s", done, signStripe(done))).toEqual({ kind: "ignored" });
+  });
+
+  it("a recurring product can't be sold until the webhook secret is saved", async () => {
+    const other = await as((tx) => createSubAccount(tx, { agencyId, name: "No webhooks" }));
+    await as((tx) => connectPaymentAccount(tx, { agencyId, subAccountId: other, userId: owner }, { provider: "razorpay", publicKey: "rzp_test_zzz999", secret: "secret_value_2" }, async () => {}));
+    const product = await as((tx) =>
+      createProduct(tx, { agencyId, subAccountId: other }, { ...base, name: "Club", price: 500, currency: "INR", provider: "razorpay", billing: "subscription", billingInterval: "week", billingIntervalCount: 1 }),
+    );
+    expect(await service((tx) => getPublicProduct(tx, product))).toMatchObject({ ready: false });
+    const p = fakeProviders();
+    await expect(service((tx) => startCheckout(tx, product, { name: "Eve", email: "eve@buyer.test", phone: "" }, "https://app.test", p.f))).rejects.toThrow("This product can't be bought right now.");
+    expect(p.calls).toHaveLength(0);
+  });
+
+  it("an unfinished Stripe checkout is cancelled without calling Stripe", async () => {
+    const p = fakeProviders();
+    const { orderId: subId } = await service((tx) => startCheckout(tx, instalments, { name: "Fay", email: "fay@buyer.test", phone: "" }, "https://app.test", p.f));
+    expect(await as((tx) => requestSubscriptionCancel(tx, subId, true))).toBe("cancelled");
+    expect(await subscription(subId)).toMatchObject({ status: "cancelled" });
+    expect(await processSubscriptionCancel(service, subId, p.f)).toEqual({ status: "skipped", error: null });
+    expect(p.calls).toHaveLength(1); // only the checkout session
+  });
+});

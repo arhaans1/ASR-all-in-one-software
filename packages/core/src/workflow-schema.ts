@@ -11,6 +11,9 @@ export const TRIGGER_TYPES = {
   appointment_completed: "Appointment completed (call done)",
   order_paid: "Payment received",
   order_refunded: "Payment refunded in full",
+  subscription_renewed: "Subscription or instalment renewed",
+  subscription_payment_failed: "Subscription payment failed",
+  subscription_ended: "Subscription ended (cancelled or all instalments paid)",
   module_completed: "Course module completed",
   contact_created: "Contact created",
   tag_added: "Tag added",
@@ -35,6 +38,12 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable() }),
   /** The order was refunded in full (from the app or in the provider's dashboard). */
   z.object({ type: z.literal("order_refunded"), productId: z.string().nullable() }),
+  /** A later charge of a subscription or instalment plan went through (the first one is "Payment received"). */
+  z.object({ type: z.literal("subscription_renewed"), productId: z.string().nullable() }),
+  /** A charge failed; the provider retries it. */
+  z.object({ type: z.literal("subscription_payment_failed"), productId: z.string().nullable() }),
+  /** Cancelled (by you, the buyer or the provider after failed retries) or every instalment paid. */
+  z.object({ type: z.literal("subscription_ended"), productId: z.string().nullable() }),
   z.object({ type: z.literal("contact_created") }),
   z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
   z.object({ type: z.literal("webinar_registered"), webinarId: z.string().nullable() }),
@@ -51,6 +60,10 @@ export const triggerSchema = z.discriminatedUnion("type", [
     hour: z.coerce.number().int().min(0).max(23).default(9),
   }),
 ]);
+
+/** Triggers that can be narrowed to one product. */
+export const PRODUCT_TRIGGERS = ["order_paid", "order_refunded", "subscription_renewed", "subscription_payment_failed", "subscription_ended"] as const;
+export const isProductTrigger = (t: string): t is (typeof PRODUCT_TRIGGERS)[number] => (PRODUCT_TRIGGERS as readonly string[]).includes(t);
 
 /** Triggers that can be narrowed to one webinar. */
 export const WEBINAR_TRIGGERS = ["webinar_registered", "webinar_attended", "webinar_missed", "webinar_offer_clicked"] as const;

@@ -86,14 +86,30 @@ export async function createCheckout(c: Credentials, req: CheckoutRequest, f: Fe
 /** Asks the provider whether a checkout was paid. Returns the payment id when it was. */
 export async function checkPaid(c: Credentials, providerRef: string, f: Fetch = fetch): Promise<{ paid: boolean; paymentId: string | null }> {
   if (!/^[\w-]{4,200}$/.test(providerRef)) return { paid: false, paymentId: null };
+  if (c.provider === "razorpay" && providerRef.startsWith("pay_")) {
+    // A subscription charge: the order's ref is the payment itself.
+    const body = await json(await f(`https://api.razorpay.com/v1/payments/${providerRef}`, { headers: { Authorization: razorpayAuth(c) } }));
+    return { paid: body.status === "captured", paymentId: body.status === "captured" ? providerRef : null };
+  }
   if (c.provider === "razorpay") {
     const body = await json(await f(`https://api.razorpay.com/v1/payment_links/${providerRef}`, { headers: { Authorization: razorpayAuth(c) } }));
     const payments = (body.payments as { payment_id?: string; status?: string }[] | null) ?? [];
     const captured = payments.find((p) => p.status === "captured");
     return { paid: body.status === "paid", paymentId: captured?.payment_id ?? null };
   }
+  if (providerRef.startsWith("in_")) {
+    // A subscription charge: the order's ref is the Stripe invoice.
+    const body = await json(await f(`https://api.stripe.com/v1/invoices/${providerRef}`, { headers: { Authorization: `Bearer ${c.secret}` } }));
+    return { paid: body.status === "paid", paymentId: invoicePaymentId(body) };
+  }
   const body = await json(await f(`https://api.stripe.com/v1/checkout/sessions/${providerRef}`, { headers: { Authorization: `Bearer ${c.secret}` } }));
   return { paid: body.payment_status === "paid", paymentId: (body.payment_intent as string | null) ?? null };
+}
+
+/** The payment intent (or, on older accounts, the charge) behind a Stripe invoice, when the invoice says. */
+function invoicePaymentId(inv: Record<string, unknown>): string | null {
+  const id = (v: unknown) => (typeof v === "string" ? v : v && typeof v === "object" && typeof (v as { id?: unknown }).id === "string" ? (v as { id: string }).id : null);
+  return id(inv.payment_intent) ?? id(inv.charge) ?? null;
 }
 
 export type RefundRequest = { paymentId: string; amount: number; refundId: string; reason: string | null };
@@ -125,7 +141,8 @@ export async function createRefund(c: Credentials, req: RefundRequest, f: Fetch 
       method: "POST",
       headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `refund-${req.refundId}` },
       body: form({
-        payment_intent: req.paymentId,
+        // Subscription charges on older Stripe accounts only have a charge id.
+        ...(req.paymentId.startsWith("ch_") ? { charge: req.paymentId } : { payment_intent: req.paymentId }),
         amount: req.amount,
         reason: "requested_by_customer",
         "metadata[refund_id]": req.refundId,
@@ -134,6 +151,159 @@ export async function createRefund(c: Credentials, req: RefundRequest, f: Fetch 
     }),
   );
   return { id: String(body.id), ok: body.status !== "failed" && body.status !== "canceled" };
+}
+
+// ── Subscriptions and instalments ───────────────────────────────────────────────────
+
+export type BillingInterval = "week" | "month" | "year";
+
+export type RecurringCheckoutRequest = {
+  /** Our subscription id: goes in the provider's notes / metadata so webhooks can be matched. */
+  subscriptionId: string;
+  amount: number;
+  currency: string;
+  productName: string;
+  description: string | null;
+  interval: BillingInterval;
+  intervalCount: number;
+  /** Instalments: the number of charges. Null: until cancelled. */
+  totalCount: number | null;
+  customer: { name: string; email: string; phone: string };
+  returnUrl: string;
+  cancelUrl: string;
+  /** Razorpay only: the plan for this price (createRazorpayPlan). */
+  planId?: string | null;
+};
+
+/**
+ * Razorpay can't bill "until cancelled": a subscription has a number of charges. We ask for about
+ * ten years' worth (docs/PAYMENTS.md).
+ */
+export function razorpayCycles(interval: BillingInterval, intervalCount: number) {
+  const perTenYears = interval === "week" ? 520 : interval === "month" ? 120 : 10;
+  return Math.max(1, Math.floor(perTenYears / intervalCount));
+}
+
+/** A Razorpay plan: the price and how often it's charged (Razorpay needs one per price). */
+export async function createRazorpayPlan(
+  c: Credentials,
+  req: { amount: number; currency: string; interval: BillingInterval; intervalCount: number; productName: string; description: string | null },
+  f: Fetch = fetch,
+): Promise<string> {
+  const body = await json(
+    await f("https://api.razorpay.com/v1/plans", {
+      method: "POST",
+      headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        period: { week: "weekly", month: "monthly", year: "yearly" }[req.interval],
+        interval: req.intervalCount,
+        item: { name: req.productName.slice(0, 200), amount: req.amount, currency: req.currency, ...(req.description ? { description: req.description.slice(0, 2000) } : {}) },
+      }),
+    }),
+  );
+  return String(body.id);
+}
+
+/**
+ * Starts a subscription or instalment plan with the client's provider and returns the hosted page
+ * where the buyer pays the first charge and sets up the mandate (Razorpay) or card (Stripe).
+ */
+export async function createRecurringCheckout(
+  c: Credentials,
+  req: RecurringCheckoutRequest,
+  f: Fetch = fetch,
+): Promise<{ providerRef: string; providerSubscriptionId: string | null; url: string }> {
+  if (c.provider === "razorpay") {
+    if (!req.planId) throw new ProviderError("No Razorpay plan for this price.");
+    const body = await json(
+      await f("https://api.razorpay.com/v1/subscriptions", {
+        method: "POST",
+        headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          plan_id: req.planId,
+          total_count: req.totalCount ?? razorpayCycles(req.interval, req.intervalCount),
+          quantity: 1,
+          customer_notify: 1,
+          notes: { subscription_id: req.subscriptionId, name: req.customer.name.slice(0, 250), email: req.customer.email.slice(0, 250) },
+        }),
+      }),
+    );
+    return { providerRef: String(body.id), providerSubscriptionId: String(body.id), url: String(body.short_url) };
+  }
+  const body = await json(
+    await f("https://api.stripe.com/v1/checkout/sessions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded" },
+      body: form({
+        mode: "subscription",
+        success_url: req.returnUrl,
+        cancel_url: req.cancelUrl,
+        customer_email: req.customer.email,
+        client_reference_id: req.subscriptionId,
+        "metadata[subscription_id]": req.subscriptionId,
+        "subscription_data[metadata][subscription_id]": req.subscriptionId,
+        "line_items[0][quantity]": 1,
+        "line_items[0][price_data][currency]": req.currency.toLowerCase(),
+        "line_items[0][price_data][unit_amount]": req.amount,
+        "line_items[0][price_data][recurring][interval]": req.interval,
+        "line_items[0][price_data][recurring][interval_count]": req.intervalCount,
+        "line_items[0][price_data][product_data][name]": req.productName,
+        "line_items[0][price_data][product_data][description]": req.description ?? undefined,
+      }),
+    }),
+  );
+  return { providerRef: String(body.id), providerSubscriptionId: null, url: String(body.url) };
+}
+
+export type SubscriptionCharge = { chargeRef: string; paymentId: string | null; amount: number; periodEnd: Date | null };
+
+const unixDate = (v: unknown) => (typeof v === "number" && v > 0 ? new Date(v * 1000) : null);
+
+/** The period a Stripe invoice paid for ends at its first line's period end. */
+function invoiceCharge(inv: Record<string, unknown>): SubscriptionCharge | null {
+  if (typeof inv.id !== "string" || inv.status !== "paid") return null;
+  const line = ((inv.lines as { data?: { period?: { end?: number } }[] } | undefined)?.data ?? [])[0];
+  return { chargeRef: inv.id, paymentId: invoicePaymentId(inv), amount: Number(inv.amount_paid ?? 0), periodEnd: unixDate(line?.period?.end) };
+}
+
+/** Stripe: after the buyer's return, whether the subscription checkout was paid and its first charge. */
+export async function checkRecurringCheckout(
+  c: Credentials,
+  providerRef: string,
+  f: Fetch = fetch,
+): Promise<{ paid: boolean; providerSubscriptionId: string | null; charge: SubscriptionCharge | null }> {
+  if (c.provider !== "stripe" || !/^[\w-]{4,200}$/.test(providerRef)) return { paid: false, providerSubscriptionId: null, charge: null };
+  const body = await json(
+    await f(`https://api.stripe.com/v1/checkout/sessions/${providerRef}?expand[]=invoice`, { headers: { Authorization: `Bearer ${c.secret}` } }),
+  );
+  const sub = body.subscription;
+  const subId = typeof sub === "string" ? sub : sub && typeof sub === "object" ? String((sub as { id?: string }).id ?? "") || null : null;
+  const inv = body.invoice && typeof body.invoice === "object" ? invoiceCharge(body.invoice as Record<string, unknown>) : null;
+  return { paid: body.status === "complete" && body.payment_status === "paid", providerSubscriptionId: subId, charge: inv };
+}
+
+/** Cancels a buyer's subscription in the client's account, now or at the end of the paid period. */
+export async function cancelRecurring(c: Credentials, providerSubscriptionId: string, atPeriodEnd: boolean, f: Fetch = fetch) {
+  if (!/^[\w-]{4,200}$/.test(providerSubscriptionId)) throw new ProviderError("This subscription can't be found at the provider.");
+  if (c.provider === "razorpay") {
+    await json(
+      await f(`https://api.razorpay.com/v1/subscriptions/${providerSubscriptionId}/cancel`, {
+        method: "POST",
+        headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
+        body: JSON.stringify({ cancel_at_cycle_end: atPeriodEnd ? 1 : 0 }),
+      }),
+    );
+    return;
+  }
+  await json(
+    atPeriodEnd
+      ? await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded" },
+          body: form({ cancel_at_period_end: "true" }),
+        })
+      : await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, { method: "DELETE", headers: { Authorization: `Bearer ${c.secret}` } }),
+  );
 }
 
 /** Checks the keys work (used when a client connects their account). */
@@ -172,6 +342,16 @@ export type WebhookEvent =
   | { kind: "paid"; providerRef: string; paymentId: string | null }
   /** A refund went through (ok) or failed. `appRefundId`: ours, when it was sent from the app. */
   | { kind: "refund"; ok: boolean; paymentId: string | null; providerRefundId: string; amount: number; appRefundId: string | null }
+  /** A subscription or instalment charge went through. `ourId`: our subscription id from the notes / metadata. */
+  | ({ kind: "subscription_charge"; providerSubscriptionId: string; ourId: string | null } & SubscriptionCharge)
+  | {
+      kind: "subscription_status";
+      providerSubscriptionId: string;
+      ourId: string | null;
+      status: "active" | "past_due" | "cancelled" | "completed";
+      periodEnd: Date | null;
+      cancelAtPeriodEnd: boolean | null;
+    }
   | { kind: "ignored" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -195,6 +375,27 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
       const notes = r.notes && !Array.isArray(r.notes) ? r.notes : {};
       return { kind: "refund", ok: body.event === "refund.processed", paymentId: r.payment_id ?? null, providerRefundId: r.id, amount: Number(r.amount ?? 0), appRefundId: ourRefundId(notes.refund_id) };
     }
+    const sub = (body.payload as { subscription?: { entity?: { id?: string; notes?: Record<string, unknown> | unknown[]; current_end?: number } } } | undefined)?.subscription?.entity;
+    if (body.event?.startsWith("subscription.") && sub?.id) {
+      const notes = sub.notes && !Array.isArray(sub.notes) ? sub.notes : {};
+      const base = { providerSubscriptionId: sub.id, ourId: ourRefundId(notes.subscription_id), periodEnd: unixDate(sub.current_end) };
+      if (body.event === "subscription.charged") {
+        const pay = (body.payload?.payment?.entity ?? {}) as { id?: string; amount?: number };
+        return pay.id ? { kind: "subscription_charge", ...base, chargeRef: pay.id, paymentId: pay.id, amount: Number(pay.amount ?? 0) } : { kind: "ignored" };
+      }
+      const status = (
+        {
+          "subscription.activated": "active",
+          "subscription.resumed": "active",
+          "subscription.pending": "past_due",
+          // Razorpay stopped retrying: no more charges, so the subscription has ended.
+          "subscription.halted": "cancelled",
+          "subscription.cancelled": "cancelled",
+          "subscription.completed": "completed",
+        } as const
+      )[body.event as "subscription.activated"];
+      return status ? { kind: "subscription_status", ...base, status, cancelAtPeriodEnd: null } : { kind: "ignored" };
+    }
     if (body.event !== "payment_link.paid") return { kind: "ignored" };
     const ref = body.payload?.payment_link?.entity?.id;
     return ref ? { kind: "paid", providerRef: ref, paymentId: body.payload?.payment?.entity?.id ?? null } : { kind: "ignored" };
@@ -211,7 +412,47 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
     if (!ok && !failed) return { kind: "ignored" }; // pending or requires_action: wait for the next event
     return { kind: "refund", ok, paymentId: obj.payment_intent ?? null, providerRefundId: obj.id, amount: Number(obj.amount ?? 0), appRefundId: ourRefundId(obj.metadata?.refund_id) };
   }
-  if ((body.type === "checkout.session.completed" || body.type === "checkout.session.async_payment_succeeded") && obj?.payment_status === "paid" && obj.id) {
+  const raw = (body.data?.object ?? {}) as Record<string, unknown>;
+  if (raw.object === "invoice" && (body.type === "invoice.paid" || body.type === "invoice.payment_failed")) {
+    const parent = (raw.parent as { subscription_details?: { subscription?: unknown; metadata?: Record<string, unknown> } } | null)?.subscription_details;
+    const subRef = raw.subscription ?? parent?.subscription;
+    const subId = typeof subRef === "string" ? subRef : subRef && typeof subRef === "object" ? ((subRef as { id?: string }).id ?? null) : null;
+    if (!subId) return { kind: "ignored" };
+    const meta = (raw.subscription_details as { metadata?: Record<string, unknown> } | null)?.metadata ?? parent?.metadata ?? {};
+    const lineMeta = ((raw.lines as { data?: { metadata?: Record<string, unknown> }[] } | undefined)?.data ?? [])[0]?.metadata ?? {};
+    const ourId = ourRefundId(meta.subscription_id) ?? ourRefundId(lineMeta.subscription_id);
+    if (body.type === "invoice.payment_failed") return { kind: "subscription_status", providerSubscriptionId: subId, ourId, status: "past_due", periodEnd: null, cancelAtPeriodEnd: null };
+    const charge = invoiceCharge(raw);
+    if (!charge || charge.amount <= 0) return { kind: "ignored" };
+    return { kind: "subscription_charge", providerSubscriptionId: subId, ourId, ...charge };
+  }
+  if (raw.object === "subscription" && typeof raw.id === "string" && (body.type === "customer.subscription.updated" || body.type === "customer.subscription.deleted")) {
+    const st = String(raw.status ?? "");
+    const status =
+      body.type === "customer.subscription.deleted" || st === "canceled" || st === "incomplete_expired"
+        ? ("cancelled" as const)
+        : st === "active" || st === "trialing"
+          ? ("active" as const)
+          : st === "past_due" || st === "unpaid"
+            ? ("past_due" as const)
+            : null;
+    if (!status) return { kind: "ignored" };
+    const item = ((raw.items as { data?: { current_period_end?: number }[] } | undefined)?.data ?? [])[0];
+    return {
+      kind: "subscription_status",
+      providerSubscriptionId: raw.id,
+      ourId: ourRefundId((raw.metadata as Record<string, unknown> | undefined)?.subscription_id),
+      status,
+      periodEnd: unixDate(raw.current_period_end ?? item?.current_period_end),
+      cancelAtPeriodEnd: typeof raw.cancel_at_period_end === "boolean" ? raw.cancel_at_period_end : null,
+    };
+  }
+  if (
+    (body.type === "checkout.session.completed" || body.type === "checkout.session.async_payment_succeeded") &&
+    raw.mode !== "subscription" &&
+    obj?.payment_status === "paid" &&
+    obj.id
+  ) {
     return { kind: "paid", providerRef: obj.id, paymentId: obj.payment_intent ?? null };
   }
   return { kind: "ignored" };

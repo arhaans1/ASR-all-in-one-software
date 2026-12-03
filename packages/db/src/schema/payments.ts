@@ -26,6 +26,8 @@ export const paymentAccounts = pgTable(
     publicKey: text("public_key"),
     encryptedSecret: text("encrypted_secret").notNull(),
     encryptedWebhookSecret: text("encrypted_webhook_secret"),
+    /** Readable by admins (the secret itself isn't): recurring products need webhooks. */
+    hasWebhookSecret: boolean("has_webhook_secret").generatedAlwaysAs(sql`encrypted_webhook_secret is not null`),
     keyHint: text("key_hint").notNull(),
     testMode: integer("test_mode").notNull().default(1),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
@@ -38,7 +40,10 @@ export const paymentAccounts = pgTable(
   ],
 );
 
-/** Something a client sells (one-time price). */
+/**
+ * Something a client sells: a one-time price, a subscription (charged every interval until
+ * cancelled) or instalments (charged every interval, a set number of times). `amount` is per charge.
+ */
 export const products = pgTable(
   "products",
   {
@@ -63,6 +68,17 @@ export const products = pgTable(
     bumpProductId: uuid("bump_product_id"),
     bumpHeadline: text("bump_headline"),
     bumpDescription: text("bump_description"),
+    /** one_time | subscription | instalments (docs/PAYMENTS.md "Subscriptions and instalments"). */
+    billing: text("billing").notNull().default("one_time"),
+    billingInterval: text("billing_interval"),
+    billingIntervalCount: integer("billing_interval_count"),
+    /** Instalments only: how many charges in all. */
+    instalmentCount: integer("instalment_count"),
+    /** A subscription that's cancelled (or instalments that stop early) takes away the course and community. */
+    endRevokesAccess: boolean("end_revokes_access").notNull().default(true),
+    /** Razorpay needs a plan per price; made on the first checkout and remade when the price changes. */
+    razorpayPlanId: text("razorpay_plan_id"),
+    razorpayPlanKey: text("razorpay_plan_key"),
     status: text("status").notNull().default("active"),
     ...timestamps,
   },
@@ -76,7 +92,72 @@ export const products = pgTable(
     check("products_currency_check", sql`${t.currency} in ('INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD')`),
     check("products_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
     check("products_status_check", sql`${t.status} in ('active', 'archived')`),
+    check(
+      "products_billing_check",
+      sql`(${t.billing} = 'one_time' and ${t.billingInterval} is null and ${t.billingIntervalCount} is null and ${t.instalmentCount} is null)
+        or (${t.billing} = 'subscription' and ${t.billingInterval} is not null and ${t.billingIntervalCount} is not null and ${t.billingInterval} in ('week', 'month', 'year') and ${t.billingIntervalCount} between 1 and 12 and ${t.instalmentCount} is null)
+        or (${t.billing} = 'instalments' and ${t.billingInterval} is not null and ${t.billingIntervalCount} is not null and ${t.instalmentCount} is not null and ${t.billingInterval} in ('week', 'month', 'year') and ${t.billingIntervalCount} between 1 and 12 and ${t.instalmentCount} between 2 and 60)`,
+    ),
     index("products_sub_account_idx").on(t.subAccountId),
+  ],
+);
+
+/**
+ * A buyer's subscription or instalment plan with the client's own Razorpay or Stripe. Each charge
+ * becomes a paid order (orders.subscription_id). Status: pending (checkout started) → active ⇄
+ * past_due → cancelled or completed (all instalments paid). Only the server's app_service
+ * functions write it; docs/PAYMENTS.md.
+ */
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    id: uuid("id").primaryKey(),
+    ...tenantColumns,
+    productId: uuid("product_id"),
+    productName: text("product_name").notNull(),
+    contactId: uuid("contact_id"),
+    provider: text("provider").notNull(),
+    /** Razorpay subscription id or Stripe checkout session id. */
+    providerRef: text("provider_ref").notNull(),
+    /** Razorpay or Stripe subscription id (Stripe: known once the checkout is completed). */
+    providerSubscriptionId: text("provider_subscription_id"),
+    billing: text("billing").notNull(),
+    status: text("status").notNull().default("pending"),
+    /** Per charge, in the smallest unit. */
+    amount: integer("amount").notNull(),
+    currency: text("currency").notNull(),
+    interval: text("interval").notNull(),
+    intervalCount: integer("interval_count").notNull(),
+    /** Instalments: the number of charges. Null: until cancelled. */
+    totalCount: integer("total_count"),
+    paidCount: integer("paid_count").notNull().default(0),
+    endRevokesAccess: boolean("end_revokes_access").notNull().default(true),
+    customer: jsonb("customer").$type<{ name?: string; email?: string; phone?: string }>().notNull().default({}),
+    currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+    cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+    /** A cancellation asked for in the app (mode now | period_end), sent by the server. */
+    cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+    cancelRequestedBy: uuid("cancel_requested_by").references(() => profiles.id, { onDelete: "set null" }),
+    cancelMode: text("cancel_mode"),
+    cancelSentAt: timestamp("cancel_sent_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "subscriptions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("subscriptions_id_sub_account_key").on(t.id, t.subAccountId),
+    unique("subscriptions_provider_ref_key").on(t.provider, t.providerRef),
+    uniqueIndex("subscriptions_provider_sub_key").on(t.subAccountId, t.provider, t.providerSubscriptionId).where(sql`${t.providerSubscriptionId} is not null`),
+    index("subscriptions_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
+    index("subscriptions_contact_idx").on(t.contactId),
+    check("subscriptions_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
+    check("subscriptions_billing_check", sql`${t.billing} in ('subscription', 'instalments')`),
+    check("subscriptions_status_check", sql`${t.status} in ('pending', 'active', 'past_due', 'cancelled', 'completed')`),
+    check("subscriptions_interval_check", sql`${t.interval} in ('week', 'month', 'year') and ${t.intervalCount} between 1 and 12`),
+    check("subscriptions_counts_check", sql`${t.paidCount} >= 0 and (${t.totalCount} is null or ${t.totalCount} between 2 and 60)`),
+    check("subscriptions_cancel_mode_check", sql`${t.cancelMode} is null or ${t.cancelMode} in ('now', 'period_end')`),
   ],
 );
 
@@ -107,6 +188,9 @@ export const orders = pgTable(
     bumpAmount: integer("bump_amount").notNull().default(0),
     /** Refunded so far (from the app or the provider's dashboard). Equal to `amount`: status "refunded". */
     refundedAmount: integer("refunded_amount").notNull().default(0),
+    /** A charge of a subscription or instalment plan: which one, and its number (1 = the first payment). */
+    subscriptionId: uuid("subscription_id"),
+    subscriptionSeq: integer("subscription_seq"),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     ...timestamps,
   },
@@ -114,6 +198,8 @@ export const orders = pgTable(
     foreignKey({ name: "orders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("orders_provider_ref_key").on(t.provider, t.providerRef),
     unique("orders_id_sub_account_key").on(t.id, t.subAccountId),
+    foreignKey({ name: "orders_subscription_fk", columns: [t.subscriptionId, t.subAccountId], foreignColumns: [subscriptions.id, subscriptions.subAccountId] }),
+    index("orders_subscription_idx").on(t.subscriptionId),
     check("orders_refunded_check", sql`${t.refundedAmount} between 0 and ${t.amount}`),
     check("orders_status_check", sql`${t.status} in ('pending', 'paid', 'failed', 'refunded')`),
     index("orders_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
