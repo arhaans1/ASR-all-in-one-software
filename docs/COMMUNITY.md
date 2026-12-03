@@ -44,6 +44,7 @@ Signing in lands on the **Community** tab. The tabs are (`apps/web/src/app/learn
 | Community | `/learn/<sub>` | The main community's feed (channels, post box, posts), plus "Continue learning" and "Your groups". Someone with nothing open sees a pointer to Learning. |
 | Groups | `/learn/<sub>/groups[/<id>]` | Every group down the side (chips on phones); open groups show their feed, locked ones the lock message and Pay buttons. |
 | Learning | `/learn/<sub>/learning` | Every course as a thumbnail: open ones with progress, locked ones with a lock and the lowest price. A locked course (`/c/<id>`) shows its card, the lock message and Pay buttons. |
+| Calendar | `/learn/<sub>/calendar` | Upcoming live events from the community and every group the member can open, by day on the account's clock: Join (highlighted 15 minutes before and while live), Add to Google Calendar and an `.ics` download (`/calendar/<event>/ics`). |
 | Members | `/learn/<sub>/members` | Everyone in the main community, most active first: name, level, points, bio and link; search by name. |
 | Leaderboard | `/learn/<sub>/leaderboard?p=7d\|30d\|all` | Your level and progress, the top 20 for the period, and how many members are at each level. |
 | Profile | `/learn/<sub>/account` | Your level, bio, link and email settings; subscriptions and payment plans (cancel, change plan). |
@@ -92,6 +93,22 @@ when they turned replies off, and at most one every 30 minutes (`community_reply
 `queue_system_email`). A failed email never fails the comment. The "announcements" setting is used by
 the team's announcement emails (below).
 
+## Events
+
+Live calls, Q&As and meet-ups, in the main community or a group: the space's **Events** tab on the team side. People
+with "Moderate the community" add, edit and delete them; everyone with the community module sees them.
+
+- An event has a name, a start (entered on the account's clock, `sub_accounts.timezone`), a length (5 minutes to 24
+  hours), an optional meeting link or place, and a description.
+- Members see the events of every live space they can open, from those still running to 90 days ahead (up to 50), on the
+  portal's **Calendar** tab. A link opens straight from the event; a place is shown as text. Draft spaces hide their
+  events. Past events stay on the team's Events tab.
+- No reminder emails yet: share the event with an announcement post if members should be told.
+
+How it works: `community_events` (tenant table, audited, `updated_at`; RLS: read with the community module, write with
+`community.moderate`). The portal reads `app.student_events` (withService), which returns the account's time zone and
+the events, gated by `app.community_is_member`.
+
 ## Admin tools (team side, `/s/<sub>/community`)
 
 - **Community page:** the main community and every group, plus **Recent activity**: the latest 15
@@ -119,7 +136,7 @@ haven't turned announcement emails off. `community_posts.broadcast_id` records t
 ## Database functions (portal, `withService` after the signed session)
 
 `student_space`, `student_communities` (what the member can open), `student_leaderboard`,
-`student_members`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
+`student_members`, `student_events`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
 the team's comment action after the RLS insert), `community_feed` / `community_post`
 / `community_create_post` / `community_add_comment` / `community_toggle_like` / `community_delete_own`
 (all gated by `community_is_member`), `ensure_general_community`. Staff use the tables under RLS

@@ -1292,6 +1292,33 @@ describe("courses", () => {
 });
 
 describe("community", () => {
+  it("community events: moderators manage them in their own account; members read them through the portal only", async () => {
+    const { communities, communityEvents } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [cm] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Events circle", status: "published" }).returning());
+    const startsAt = new Date(Date.now() + 3_600_000);
+    const [ev] = await as(ids.clientAdmin, (tx) => tx.insert(communityEvents).values({ ...base, communityId: cm!.id, title: "Live call", startsAt }).returning());
+    expect(ev!.durationMinutes).toBe(60);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityEvents).values({ ...base, communityId: cm!.id, title: "Too short", startsAt, durationMinutes: 1 })))).toBe("23514");
+    // Another account (even of the same agency) can't hang events on this community.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(communityEvents).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, communityId: cm!.id, title: "x", startsAt })))).toBe("23503");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityEvents))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(communityEvents)))).toBe("42501");
+    // The portal function is for the server only.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_events(${ids.subA1}, ${ids.subA1})`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.student_events(${ids.subA1}, ${ids.subA1})`)))).toBe("42501");
+    const res = await service((tx) => tx.execute<{ e: { events: unknown[] } }>(sql`select app.student_events(${ids.subA1}, ${ids.subA1}) as e`));
+    expect(res[0]!.e.events).toEqual([]);
+    // Edits keep updated_at fresh and are audited.
+    await as(ids.clientAdmin, (tx) => tx.update(communityEvents).set({ title: "Live call (moved)" }).where(eq(communityEvents.id, ev!.id)));
+    const [after] = await as(ids.clientAdmin, (tx) => tx.select().from(communityEvents).where(eq(communityEvents.id, ev!.id)));
+    expect(after!.updatedAt.getTime()).toBeGreaterThanOrEqual(ev!.updatedAt.getTime());
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'community_events'`);
+    expect(audit!.n).toBe(2);
+  });
+
   it("members post, comment and like through the portal; the team posts as itself; counters stay in step", async () => {
     const { communities, communityChannels, communityMembers, communityPosts, communityComments, communityLikes } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);

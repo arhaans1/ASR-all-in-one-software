@@ -170,3 +170,35 @@ export const memberProfiles = pgTable(
     check("member_profiles_link_check", sql`${t.link} ~ '^https?://' and length(${t.link}) <= 300`),
   ],
 );
+
+/**
+ * A live event in a community or group (a call, a Q&A, a meet-up): docs/COMMUNITY.md "Events". Members who can open the
+ * space see it on the portal's Calendar tab; the team adds them with "Moderate the community".
+ */
+export const communityEvents = pgTable(
+  "community_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    communityId: uuid("community_id").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    durationMinutes: integer("duration_minutes").notNull().default(60),
+    /** A meeting link (Zoom, Meet, a webinar room) or a place. */
+    location: text("location"),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "community_events_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_events_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
+    check("community_events_title_check", sql`char_length(${t.title}) between 1 and 200`),
+    check("community_events_description_check", sql`${t.description} is null or char_length(${t.description}) <= 5000`),
+    check("community_events_duration_check", sql`${t.durationMinutes} between 5 and 1440`),
+    check("community_events_location_check", sql`${t.location} is null or char_length(${t.location}) <= 500`),
+    index("community_events_community_idx").on(t.communityId, t.startsAt),
+    index("community_events_sub_account_idx").on(t.subAccountId, t.startsAt),
+  ],
+);

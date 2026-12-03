@@ -61,6 +61,7 @@ export * from "./course-quiz";
 export * from "./courses";
 export * from "./lesson-comments";
 export * from "./community";
+export * from "./community-events";
 export * from "./webinar-schedule";
 export * from "./webinars";
 export * from "./webinar-watch";

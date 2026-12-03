@@ -138,7 +138,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 9. Payments: ~~coupons, order bumps, refunds, subscriptions and instalments, GST invoices for client accounts, GST on agency billing~~ (done, docs/PAYMENTS.md)
 10. ~~Contacts: smart lists, filters (tags, dates, source, owner, marketing email, custom and tracking fields), bulk actions on every matching contact, assign owner, add to automation, duplicate merge~~ (done, docs/CONTACTS.md)
 11. ~~Courses: quizzes, certificates, comments, bundles~~ (done, docs/COURSES.md; videos stay unlisted YouTube)
-12. Community: profiles, notifications, events, leaderboard, image uploads
+12. Community: ~~profiles, leaderboard, reply emails, events~~ (done, docs/COMMUNITY.md), in-portal notifications, image uploads
 13. Reputation: review requests
 14. ~~crm.asrmediapro.com as the main address; platform email through Resend~~ (done); Google OAuth verification (YouTube, Calendar, Meet)
 15. 🧑🌐 WhatsApp QR worker go-live (Oracle signup, `wa.` DNS)

@@ -1,4 +1,4 @@
-import { canManage, getCommunity, listCourses, listMembers, listPosts, listProducts, productsForCommunity } from "@asr/core";
+import { accountTimeZone, canManage, eventInputValue, getCommunity, listCommunityEvents, listCourses, listMembers, listPosts, listProducts, productsForCommunity, type CommunityEvent } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,7 +8,7 @@ import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Sel
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
-import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deletePostAction, linkGroupAction, pinAction, productGrantAction, saveChannelAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
+import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, linkGroupAction, pinAction, productGrantAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 
 export const metadata = { title: "Community" };
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -29,14 +29,15 @@ export default async function CommunityPage({ params, searchParams }: { params: 
       courses: tab === "settings" && c.kind === "group" ? await listCourses(tx, subAccountId).catch(() => []) : [],
       grants: tab === "settings" ? await productsForCommunity(tx, subAccountId, communityId) : [],
       products: tab === "settings" ? await listProducts(tx, subAccountId).catch(() => []) : [],
+      events: tab === "events" ? { upcoming: await listCommunityEvents(tx, communityId), past: await listCommunityEvents(tx, communityId, "past"), tz: await accountTimeZone(tx, subAccountId) } : null,
     };
   });
   if (!data) notFound();
-  const { c, posts, members, courses, grants, products } = data;
+  const { c, posts, members, courses, grants, products, events } = data;
   const manager = canManage(ctx.level);
   const base = `/s/${subAccountId}/community/${communityId}`;
   const chName = Object.fromEntries(c.channels.map((x) => [x.id, x.name]));
-  const tabs = [["feed", "Feed"], ["members", "Members"], ...(manager ? [["settings", "Settings"]] : [])] as const;
+  const tabs = [["feed", "Feed"], ["events", "Events"], ["members", "Members"], ...(manager ? [["settings", "Settings"]] : [])] as const;
 
   return (
     <>
@@ -115,6 +116,29 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               </Card>
             ))}
           </div>
+        </div>
+      ) : null}
+
+      {tab === "events" && events ? (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
+          <div className="space-y-4">
+            {events.upcoming.length === 0 ? <Card><CardBody><p className="text-sm text-muted">No upcoming events. Add a live call, a Q&amp;A or a meet-up; members who can open this {c.kind === "general" ? "community" : "group"} see it on the portal&apos;s Calendar tab.</p></CardBody></Card> : null}
+            {events.upcoming.map((e) => <EventCard key={e.id} subAccountId={subAccountId} communityId={communityId} event={e} tz={events.tz} canEdit={manager} />)}
+            {events.past.length ? (
+              <details className="rounded-lg border border-line p-4">
+                <summary className="cursor-pointer text-sm font-medium text-ink">Past events ({events.past.length})</summary>
+                <ul className="mt-3 space-y-1 text-sm">
+                  {events.past.map((e) => <li key={e.id} className="text-muted"><span className="text-ink">{e.title}</span> · {eventWhen(e, events.tz)}</li>)}
+                </ul>
+              </details>
+            ) : null}
+          </div>
+          {manager ? (
+            <Card>
+              <CardHeader title="Add an event" description={`Times are on the account's clock (${events.tz}).`} />
+              <CardBody><EventForm action={saveEventAction.bind(null, subAccountId, communityId, null)} tz={events.tz} submitLabel="Add event" /></CardBody>
+            </Card>
+          ) : null}
         </div>
       ) : null}
 
@@ -251,5 +275,61 @@ export default async function CommunityPage({ params, searchParams }: { params: 
         </div>
       ) : null}
     </>
+  );
+}
+
+const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240];
+
+function eventWhen(e: CommunityEvent, tz: string) {
+  const f = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: tz });
+  return `${f.format(e.startsAt)} · ${e.durationMinutes} min`;
+}
+
+function EventForm({ action, tz, event, submitLabel }: { action: (state: { error?: string; message?: string } | undefined, form: FormData) => Promise<{ error?: string; message?: string } | undefined>; tz: string; event?: CommunityEvent; submitLabel: string }) {
+  const durations = event && !DURATIONS.includes(event.durationMinutes) ? [...DURATIONS, event.durationMinutes].sort((a, b) => a - b) : DURATIONS;
+  return (
+    <ActionForm action={action} className="space-y-3">
+      <Field label="Name" name="title" defaultValue={event?.title ?? ""} required maxLength={200} placeholder="Weekly live Q&A" />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div><Label htmlFor={`start-${event?.id ?? "new"}`}>Starts</Label><Input id={`start-${event?.id ?? "new"}`} type="datetime-local" name="startsAt" required defaultValue={event ? eventInputValue(event.startsAt, tz) : ""} /></div>
+        <div>
+          <Label htmlFor={`dur-${event?.id ?? "new"}`}>Length</Label>
+          <Select id={`dur-${event?.id ?? "new"}`} name="durationMinutes" defaultValue={String(event?.durationMinutes ?? 60)}>
+            {durations.map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m % 60 ? `${m / 60} hours` : m === 60 ? "1 hour" : `${m / 60} hours`}</option>)}
+          </Select>
+        </div>
+      </div>
+      <Field label="Meeting link or place" name="location" defaultValue={event?.location ?? ""} hint="optional; a Zoom, Meet or webinar link, or an address" maxLength={500} />
+      <div><Label htmlFor={`desc-${event?.id ?? "new"}`}>Description</Label><Textarea id={`desc-${event?.id ?? "new"}`} name="description" rows={3} defaultValue={event?.description ?? ""} maxLength={5000} /></div>
+      <SubmitButton>{submitLabel}</SubmitButton>
+    </ActionForm>
+  );
+}
+
+function EventCard({ subAccountId, communityId, event, tz, canEdit }: { subAccountId: string; communityId: string; event: CommunityEvent; tz: string; canEdit: boolean }) {
+  return (
+    <Card>
+      <CardBody className="space-y-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="font-medium text-ink">{event.title}</p>
+            <p className="text-xs text-muted">{eventWhen(event, tz)}</p>
+          </div>
+          {canEdit ? (
+            <ActionForm action={deleteEventAction.bind(null, subAccountId, communityId, event.id)}>
+              <SubmitButton variant="ghost" size="sm">Delete</SubmitButton>
+            </ActionForm>
+          ) : null}
+        </div>
+        {event.location ? <p className="text-sm break-all text-muted">{event.location}</p> : null}
+        {event.description ? <p className="text-sm whitespace-pre-wrap text-ink">{event.description}</p> : null}
+        {canEdit ? (
+          <details>
+            <summary className="cursor-pointer text-sm text-brand">Edit</summary>
+            <div className="mt-3"><EventForm action={saveEventAction.bind(null, subAccountId, communityId, event.id)} tz={tz} event={event} submitLabel="Save event" /></div>
+          </details>
+        ) : null}
+      </CardBody>
+    </Card>
   );
 }

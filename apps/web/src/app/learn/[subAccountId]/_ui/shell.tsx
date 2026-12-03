@@ -1,11 +1,11 @@
 import type { StudentHome } from "@asr/core";
-import { BookOpen, LayoutGrid, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
+import { BookOpen, CalendarDays, LayoutGrid, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { signOutAction } from "../actions";
 import { TabRow } from "./tab-scroll";
 
-export type PortalTab = "community" | "groups" | "learning" | "members" | "leaderboard" | "profile";
+export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "leaderboard" | "profile";
 
 export const brandColor = (home: Pick<StudentHome, "branding"> | null) => {
   const c = home?.branding?.primaryColor;
@@ -14,7 +14,7 @@ export const brandColor = (home: Pick<StudentHome, "branding"> | null) => {
 
 /**
  * The member portal's frame: the business's name, then the tabs (Community, Groups, Learning,
- * Members, Leaderboard, Profile). Mobile first: the tabs sit in one row that scrolls sideways on
+ * Calendar, Members, Leaderboard, Profile). Mobile first: the tabs sit in one row that scrolls sideways on
  * small screens.
  */
 export function PortalShell({ sub, tab, home, children, wide = false }: { sub: string; tab: PortalTab; home: StudentHome; children: ReactNode; wide?: boolean }) {
@@ -23,6 +23,7 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
     { key: "community", label: "Community", href: `/learn/${sub}`, icon: MessagesSquare },
     { key: "groups", label: "Groups", href: `/learn/${sub}/groups`, icon: LayoutGrid },
     { key: "learning", label: "Learning", href: `/learn/${sub}/learning`, icon: BookOpen },
+    { key: "calendar", label: "Calendar", href: `/learn/${sub}/calendar`, icon: CalendarDays },
     { key: "members", label: "Members", href: `/learn/${sub}/members`, icon: Users },
     { key: "leaderboard", label: "Leaderboard", href: `/learn/${sub}/leaderboard`, icon: Trophy },
     { key: "profile", label: "Profile", href: `/learn/${sub}/account`, icon: UserRound },

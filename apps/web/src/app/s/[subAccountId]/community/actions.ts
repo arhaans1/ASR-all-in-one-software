@@ -10,10 +10,12 @@ import {
   deleteChannel,
   deleteComment,
   deleteCommunity,
+  deleteCommunityEvent,
   deletePost,
   linkGroupToCourse,
   sendReplyNotice,
   saveChannel,
+  saveCommunityEvent,
   setProductAccess,
   setMemberStatus,
   setPostPinned,
@@ -204,4 +206,30 @@ export async function createCourseGroupAction(sub: string, courseId: string, _: 
   });
   if (state?.error) return state;
   redirect(path(sub, id));
+}
+
+export async function saveEventAction(sub: string, communityId: string, eventId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    await asUser((tx) =>
+      saveCommunityEvent(tx, s, communityId, {
+        id: eventId ?? undefined,
+        title: formText(form, "title"),
+        description: formText(form, "description"),
+        startsAt: formText(form, "startsAt"),
+        durationMinutes: Number(formText(form, "durationMinutes")),
+        location: formText(form, "location"),
+      }),
+    );
+    revalidatePath(path(sub, communityId));
+    return { message: eventId ? "Event saved." : "Event added. Members see it on the Calendar tab." };
+  });
+}
+
+export async function deleteEventAction(sub: string, communityId: string, eventId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => deleteCommunityEvent(tx, sub, eventId));
+    revalidatePath(path(sub, communityId));
+  });
 }
