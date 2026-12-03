@@ -148,7 +148,7 @@ export async function getMetaDatasetSecret(tx: UserTx, id: string): Promise<Meta
 
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
-export type MetaTestResult = { ok: true; eventsReceived: number; testEventCode: string | null } | { ok: false; error: string };
+export type MetaTestResult = { ok: true; eventsReceived: number; testEventCode: string | null; fbtraceId: string | null } | { ok: false; error: string; fbtraceId?: string | null };
 
 /**
  * "Send test event": a PageView sent with the dataset's test event code, so it shows under
@@ -186,8 +186,8 @@ export async function sendMetaTestEvent(
       deps,
     );
     result = sent.ok
-      ? { ok: true, eventsReceived: sent.eventsReceived, testEventCode: secret.testEventCode }
-      : { ok: false, error: sent.error };
+      ? { ok: true, eventsReceived: sent.eventsReceived, testEventCode: secret.testEventCode, fbtraceId: sent.fbtraceId }
+      : { ok: false, error: sent.error, fbtraceId: sent.fbtraceId };
   }
   const status = result.ok ? `ok: ${result.eventsReceived} received` : `error: ${result.error}`.slice(0, 300);
   await run.user((tx) =>

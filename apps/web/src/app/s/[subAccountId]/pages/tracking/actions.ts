@@ -69,11 +69,12 @@ export async function sendMetaTestEventAction(subAccountId: string, datasetId: s
     const db = getDatabase();
     const result = await sendMetaTestEvent({ user: (fn) => asUser((tx) => fn(tx)), service: (fn) => withService(db, fn) }, subAccountId, datasetId);
     refresh(subAccountId);
-    if (!result.ok) throw new UserFacingError(`Meta didn't accept the test event: ${result.error}`);
+    const trace = result.fbtraceId ? ` (fbtrace_id ${result.fbtraceId})` : "";
+    if (!result.ok) throw new UserFacingError(`Meta didn't accept the test event: ${result.error}${trace}`);
     return {
       message: result.testEventCode
-        ? `Meta received it. Look in Events Manager → Test events (code ${result.testEventCode}).`
-        : "Meta received it. Add a test event code to see test events under Events Manager → Test events.",
+        ? `Meta received ${result.eventsReceived} event${result.eventsReceived === 1 ? "" : "s"}${trace}. Look in Events Manager → Test events (code ${result.testEventCode}).`
+        : `Meta received ${result.eventsReceived} event${result.eventsReceived === 1 ? "" : "s"}${trace}. Add a test event code to see test events under Events Manager → Test events.`,
     };
   }, "sendMetaTestEvent");
 }

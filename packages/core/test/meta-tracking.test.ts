@@ -211,7 +211,7 @@ describe("Meta datasets", () => {
   it("sends a test event with the dataset's code and records the result, never the token", async () => {
     const meta = fakeMeta();
     const r = await sendMetaTestEvent(runners(), subAccountId, datasetId, { fetch: meta.fetch, env: {} });
-    expect(r).toEqual({ ok: true, eventsReceived: 1, testEventCode: "TEST123" });
+    expect(r).toEqual({ ok: true, eventsReceived: 1, testEventCode: "TEST123", fbtraceId: "trace1" });
     expect(meta.calls[0]!.url).toBe("https://graph.facebook.com/v27.0/123456789012/events");
     expect(meta.calls[0]!.body).toMatchObject({ test_event_code: "TEST123", partner_agent: "asr-all-in-one" });
     const [row] = await as((tx) => listMetaDatasets(tx, subAccountId));
