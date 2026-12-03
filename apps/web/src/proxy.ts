@@ -1,5 +1,6 @@
 import { pageSlugRedirect, publishedPageKind, resolveDomain } from "@asr/core/domains";
-import { getDatabase, withAnon } from "@asr/db";
+import { mfaRequired } from "@asr/core/two-factor";
+import { getDatabase, withAnon, withUser, type UserClaims } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isAppHost } from "@/lib/hosts";
@@ -49,6 +50,25 @@ function moved(request: NextRequest, pathname: string) {
   url.pathname = pathname;
   return NextResponse.redirect(url, 308);
 }
+// Two-step sign-in: people without a second factor are remembered briefly, so most requests don't ask
+// the database. People with one are asked every time until their session is at aal2.
+const noFactorCache = new Map<string, number>();
+async function needsSecondStep(claims: UserClaims) {
+  if (claims.aal === "aal2") return false;
+  const until = noFactorCache.get(claims.sub);
+  if (until && until > Date.now()) return false;
+  const required = await withUser(getDatabase(), claims, (tx) => mfaRequired(tx)).catch((error) => {
+    // A database hiccup shouldn't lock everyone out; pages still need the database to show anything.
+    console.error("two-step check failed", (error as Error).message);
+    return false;
+  });
+  if (!required) {
+    if (noFactorCache.size > 10_000) noFactorCache.clear();
+    noFactorCache.set(claims.sub, Date.now() + 30_000);
+  }
+  return required;
+}
+
 const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-z0-9-]{1,64})$/;
 
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
@@ -125,6 +145,19 @@ export async function proxy(request: NextRequest) {
     // Keep the query string (e.g. an AI app's /oauth/authorize request) so sign-in returns to it.
     loginUrl.search = path === "/" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
     return NextResponse.redirect(loginUrl);
+  }
+
+  // Two-step sign-in: a password-level session of someone with an authenticator app confirms a code
+  // first (docs/ARCHITECTURE.md "Two-step sign-in"). /auth pages (the code page, sign-out) stay open.
+  if (signedIn && !path.startsWith("/auth/") && path !== "/login" && (await needsSecondStep(data!.claims as UserClaims))) {
+    if (path.startsWith("/api/")) return NextResponse.json({ error: "Confirm your sign-in code first." }, { status: 401 });
+    const mfaUrl = request.nextUrl.clone();
+    mfaUrl.pathname = "/auth/mfa";
+    mfaUrl.search = path === "/" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
+    const redirect = NextResponse.redirect(mfaUrl);
+    // Keep a session the check above just refreshed.
+    for (const c of response.cookies.getAll()) redirect.cookies.set(c);
+    return redirect;
   }
 
   return response;

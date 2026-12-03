@@ -74,6 +74,24 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   means no sign-in email, and Supabase shows the error to the person. Turning the hook off goes back to
   Supabase's own emails.
 
+### Two-step sign-in
+- Opt-in per person: menu → **Two-step sign-in** (`/account/security`) adds an authenticator app
+  (Supabase Auth MFA, TOTP: QR code or key, then a first code). Several devices can be added.
+  Supabase keeps the secret; we never see or store it. Nothing changes for people who don't add one.
+- The proxy enforces it on every signed-in, non-public request: when the session is password-level
+  (`aal` claim not `aal2`), it asks the database `app.mfa_required()` (reads `auth.mfa_factors` for the
+  caller, so an edited session cookie can't hide a factor) and sends people who have one to `/auth/mfa`
+  (keeping `next`, e.g. an AI app's OAuth consent); API routes answer 401. People without a factor are
+  remembered for 30 seconds per server instance, so most requests don't ask. `/auth/*` and `/login` stay
+  open (code page, sign-out, links).
+- The code page confirms with `challengeAndVerify`; the session becomes `aal2`. A password reset that
+  Supabase refuses at `aal1` sends the person to the code page first.
+- Not covered: the MCP endpoint and webhooks (their own keys and tokens), and Supabase's own APIs with a
+  stolen password-level token (Storage uploads); the app's pages and actions are.
+- Lost every device: ASR support removes the factor in Supabase (Authentication → Users → the person →
+  MFA factors) after checking it's them. TOTP is on by default in Supabase projects; if a project has it
+  off, setup shows "Couldn't start two-step sign-in".
+
 ### 2. Data access: Drizzle + row-level security on every query
 - `packages/db` holds the Drizzle schema and migrations.
 - Every user-facing query runs inside `withUser(db, claims, fn)`: it sets the verified JWT
