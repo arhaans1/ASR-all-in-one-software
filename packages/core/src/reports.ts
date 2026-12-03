@@ -110,16 +110,19 @@ export async function clientReport(tx: UserTx, subAccountId: string, days: Repor
 
 export type AgencyReportRow = { subAccountId: string; name: string; newContacts: number; appointments: number; ordersPaid: number; revenue: number; webinarRegistrations: number };
 
-/** One row per client account the viewer can see. */
-export async function agencyReport(tx: UserTx, agencyId: string, days: ReportDays): Promise<AgencyReportRow[]> {
-  const since = sql`now() - make_interval(days => ${days})`;
+/** One row per client account the viewer can see, for the last N days or a from/to range. */
+export async function agencyReport(tx: UserTx, agencyId: string, days: ReportDays | { from: Date; to: Date }): Promise<AgencyReportRow[]> {
+  const range = typeof days === "number" ? null : days;
+  const lower = range ? sql`${range.from.toISOString()}::timestamptz` : sql`now() - make_interval(days => ${days})`;
+  const upper = range ? sql`${range.to.toISOString()}::timestamptz` : sql`'infinity'::timestamptz`;
+  const between = (col: string) => sql`${sql.raw(col)} >= ${lower} and ${sql.raw(col)} < ${upper}`;
   const rows = await tx.execute<Record<string, unknown>>(sql`
     select s.id, s.name,
-      (select count(*) from contacts c where c.sub_account_id = s.id and c.created_at >= ${since}) as new_contacts,
-      (select count(*) from appointments a where a.sub_account_id = s.id and a.created_at >= ${since} and a.status <> 'cancelled') as appointments,
-      (select count(*) from orders o where o.sub_account_id = s.id and o.status = 'paid' and o.paid_at >= ${since}) as orders_paid,
-      (select coalesce(sum(o.amount), 0) from orders o where o.sub_account_id = s.id and o.status = 'paid' and o.paid_at >= ${since}) as revenue,
-      (select count(*) from webinar_registrations w where w.sub_account_id = s.id and w.registered_at >= ${since}) as webinar_regs
+      (select count(*) from contacts c where c.sub_account_id = s.id and ${between("c.created_at")}) as new_contacts,
+      (select count(*) from appointments a where a.sub_account_id = s.id and ${between("a.created_at")} and a.status <> 'cancelled') as appointments,
+      (select count(*) from orders o where o.sub_account_id = s.id and o.status = 'paid' and ${between("o.paid_at")}) as orders_paid,
+      (select coalesce(sum(o.amount), 0) from orders o where o.sub_account_id = s.id and o.status = 'paid' and ${between("o.paid_at")}) as revenue,
+      (select count(*) from webinar_registrations w where w.sub_account_id = s.id and ${between("w.registered_at")}) as webinar_regs
     from sub_accounts s where s.agency_id = ${agencyId} order by s.name`);
   return rows.map((r) => ({
     subAccountId: r.id as string,
