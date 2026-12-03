@@ -459,3 +459,39 @@ export async function sendReplyNotice(tx: UserTx, commentId: string, origin: str
   await deliverMessage(tx, q, deps);
   return row.id;
 }
+
+// ── In-portal notifications (docs/COMMUNITY.md "Notifications") ───────────────────────────────
+
+export type StudentNotification = {
+  kind: "comment" | "lesson_reply" | "team_post" | "event";
+  id: string;
+  created_at: string;
+  by?: string;
+  title: string;
+  text?: string;
+  space?: string;
+  community_id?: string;
+  post_id?: string;
+  course_id?: string;
+  lesson_id?: string;
+  starts_at?: string;
+};
+
+/** The member's notifications from the last 30 days (newest 30) and how many are unread. Portal only (withService). */
+export async function studentNotifications(tx: UserTx, sub: string, contactId: string): Promise<{ unread: number; seen_at: string | null; items: StudentNotification[] }> {
+  const [row] = await tx.execute<{ n: { unread: number; seen_at: string | null; items: StudentNotification[] } }>(sql`select app.student_notifications(${sub}, ${contactId}) as n`);
+  return row?.n ?? { unread: 0, seen_at: null, items: [] };
+}
+
+/** Marks everything up to now as seen. */
+export async function markNotificationsRead(tx: UserTx, sub: string, contactId: string) {
+  await tx.execute(sql`select app.student_mark_notifications_read(${sub}, ${contactId})`);
+}
+
+/** Where a notification leads in the portal. */
+export function notificationHref(sub: string, n: StudentNotification) {
+  if ((n.kind === "comment" || n.kind === "team_post") && n.community_id && n.post_id) return `/learn/${sub}/community/${n.community_id}/p/${n.post_id}`;
+  if (n.kind === "lesson_reply" && n.course_id && n.lesson_id) return `/learn/${sub}/c/${n.course_id}?l=${n.lesson_id}`;
+  if (n.kind === "event") return `/learn/${sub}/calendar`;
+  return `/learn/${sub}`;
+}

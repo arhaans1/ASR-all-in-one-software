@@ -275,6 +275,8 @@ export type StudentHome = {
   branding: { primaryColor?: string; logoUrl?: string } | null;
   student: { first_name: string | null; email: string | null } | null;
   courses: { id: string; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number }[];
+  /** Unread notifications for the portal's bell (added by the portal loader). */
+  unread_notifications?: number;
 };
 export type StudentCourse = {
   id: string;

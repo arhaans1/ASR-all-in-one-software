@@ -93,6 +93,21 @@ when they turned replies off, and at most one every 30 minutes (`community_reply
 `queue_system_email`). A failed email never fails the comment. The "announcements" setting is used by
 the team's announcement emails (below).
 
+## Notifications
+
+A bell in the portal header shows how many notifications are new; it opens `/learn/<sub>/notifications`, and opening
+that page marks them all as seen. Notifications come from the last 30 days (newest 30):
+
+- someone commented on your post (not your own comments);
+- someone (a member or the team) replied under your question on a lesson;
+- the team posted in a community or group you're in;
+- a new event was added in a space you're in (until it ends).
+
+They're worked out from activity, so nothing is stored per notification: a deleted comment disappears, and losing
+access to a space or course removes what came from it. `member_profiles.notifications_seen_at` records when the member
+last opened the list (not audited). Functions: `app.student_notifications` and `app.student_mark_notifications_read`
+(withService). Reply emails (below) still go out as before.
+
 ## Events
 
 Live calls, Q&As and meet-ups, in the main community or a group: the space's **Events** tab on the team side. People
@@ -136,7 +151,7 @@ haven't turned announcement emails off. `community_posts.broadcast_id` records t
 ## Database functions (portal, `withService` after the signed session)
 
 `student_space`, `student_communities` (what the member can open), `student_leaderboard`,
-`student_members`, `student_events`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
+`student_members`, `student_events`, `student_notifications`, `student_mark_notifications_read`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
 the team's comment action after the RLS insert), `community_feed` / `community_post`
 / `community_create_post` / `community_add_comment` / `community_toggle_like` / `community_delete_own`
 (all gated by `community_is_member`), `ensure_general_community`. Staff use the tables under RLS

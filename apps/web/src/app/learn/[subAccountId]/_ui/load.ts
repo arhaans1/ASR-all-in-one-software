@@ -1,5 +1,5 @@
 import "server-only";
-import { ensurePortalCommunity, studentHome, studentSpace, type StudentHome, type StudentSpace } from "@asr/core";
+import { ensurePortalCommunity, studentHome, studentNotifications, studentSpace, type StudentHome, type StudentSpace } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { notFound, redirect } from "next/navigation";
 import { currentStudent } from "@/lib/learn";
@@ -18,7 +18,9 @@ export async function portalFor(sub: string, contactId: string): Promise<Portal 
       await ensurePortalCommunity(tx, sub);
       space = await studentSpace(tx, sub, contactId);
     }
-    return { home: home as Portal["home"], space };
+    // The bell's count; a failure here never blocks the portal.
+    const unread = await studentNotifications(tx, sub, contactId).then((n) => n.unread).catch(() => 0);
+    return { home: { ...home, unread_notifications: unread } as Portal["home"], space };
   });
   return data ? { contactId, ...data, color: brandColor(data.home) } : null;
 }

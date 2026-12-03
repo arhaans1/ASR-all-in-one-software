@@ -1,5 +1,5 @@
 import type { StudentHome } from "@asr/core";
-import { BookOpen, CalendarDays, LayoutGrid, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
+import { Bell, BookOpen, CalendarDays, LayoutGrid, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { signOutAction } from "../actions";
@@ -43,6 +43,14 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
           )}
           <p className="min-w-0 truncate font-semibold">{home.business_name}</p>
           <div className="ml-auto flex items-center gap-3">
+            <Link href={`/learn/${sub}/notifications`} prefetch={false} aria-label={home.unread_notifications ? `Notifications, ${home.unread_notifications} new` : "Notifications"} className="relative flex size-8 items-center justify-center rounded-full text-black/60 hover:bg-black/5 hover:text-black">
+              <Bell className="size-5" aria-hidden="true" />
+              {home.unread_notifications ? (
+                <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white" style={{ backgroundColor: color }}>
+                  {home.unread_notifications > 9 ? "9+" : home.unread_notifications}
+                </span>
+              ) : null}
+            </Link>
             <form action={signOutAction.bind(null, sub)}>
               <button className="text-sm text-black/50 hover:text-black">Sign out</button>
             </form>

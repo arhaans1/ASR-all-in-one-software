@@ -1292,6 +1292,27 @@ describe("courses", () => {
 });
 
 describe("community", () => {
+  it("member notifications: worked out by the server only; marking them read isn't audited", async () => {
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const [stu] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Noti", email: "noti@example.com" }).returning());
+    for (const fn of [sql`select app.student_notifications(${ids.subA1}, ${stu!.id})`, sql`select app.student_mark_notifications_read(${ids.subA1}, ${stu!.id})`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(fn)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(fn)))).toBe("42501");
+    }
+    const [before] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'member_profiles'`);
+    await service((tx) => tx.execute(sql`select app.student_mark_notifications_read(${ids.subA1}, ${stu!.id})`));
+    await service((tx) => tx.execute(sql`select app.student_mark_notifications_read(${ids.subA1}, ${stu!.id})`));
+    // A contact from another account can't be marked through this account.
+    await service((tx) => tx.execute(sql`select app.student_mark_notifications_read(${ids.subA2}, ${stu!.id})`));
+    const rows = await t.admin.execute<{ sub_account_id: string; seen: boolean }>(sql`select sub_account_id, notifications_seen_at is not null as seen from public.member_profiles where contact_id = ${stu!.id}`);
+    expect(rows).toEqual([{ sub_account_id: ids.subA1, seen: true }]);
+    const [after] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'member_profiles'`);
+    expect(after!.n - before!.n).toBe(1); // the profile row's creation only
+    const res = await service((tx) => tx.execute<{ n: { unread: number; items: unknown[] } }>(sql`select app.student_notifications(${ids.subA1}, ${stu!.id}) as n`));
+    expect(res[0]!.n).toMatchObject({ unread: 0, items: [] });
+  });
+
   it("community events: moderators manage them in their own account; members read them through the portal only", async () => {
     const { communities, communityEvents } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
