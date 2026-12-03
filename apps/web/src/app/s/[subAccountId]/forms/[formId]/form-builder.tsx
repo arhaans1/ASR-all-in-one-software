@@ -85,6 +85,8 @@ export function FormBuilder({
     startSave(async () => {
       const res = await saveFormAction(subAccountId, form.id, { name, fields, settings });
       if (!res.ok) return void toast.error(res.error);
+      // The server links each question to its contact field (customFieldKey) when answers are saved on the contact.
+      if (res.data) setFields(res.data);
       setDirty(false);
       toast.success("Form saved.");
     });
@@ -200,6 +202,30 @@ export function FormBuilder({
                   {m.name} {m.email && m.email !== m.name ? <span className="text-muted">({m.email})</span> : null}
                 </label>
               ))}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Contact fields" description="Where the answers to your questions are kept on the contact." />
+            <CardBody className="space-y-3">
+              <label className="flex items-start gap-2 text-sm text-ink">
+                <input type="checkbox" className="mt-0.5" checked={settings.saveAnswers} onChange={(e) => setS({ ...settings, saveAnswers: e.target.checked })} />
+                <span>
+                  Save answers on the contact
+                  <span className="block text-muted">
+                    Each question (short and long answers, choices, dates, numbers) gets its own contact field, made when you save. Renaming a question keeps its field. Consent and hidden fields aren&apos;t saved this way.
+                  </span>
+                </span>
+              </label>
+              {settings.saveAnswers ? (
+                <div>
+                  <Label htmlFor="answersGroup">Show them on the contact under</Label>
+                  <Select id="answersGroup" value={settings.answersGroup} onChange={(e) => setS({ ...settings, answersGroup: e.target.value === "qualifying" ? "qualifying" : "form" })}>
+                    <option value="form">A group named after this form</option>
+                    <option value="qualifying">Qualifying details</option>
+                  </Select>
+                </div>
+              ) : null}
             </CardBody>
           </Card>
 

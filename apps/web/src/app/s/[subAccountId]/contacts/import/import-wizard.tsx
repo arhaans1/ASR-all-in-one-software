@@ -28,7 +28,7 @@ export function ImportWizard({
   customFields,
 }: {
   subAccountId: string;
-  customFields: { key: string; label: string }[];
+  customFields: { key: string; label: string; group?: string | null }[];
 }) {
   const [step, setStep] = useState<Step>("upload");
   const [parsed, setParsed] = useState<Parsed | null>(null);
@@ -41,7 +41,7 @@ export function ImportWizard({
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const targets = [...STANDARD_TARGETS, ...customFields.map((f) => ({ value: `cf:${f.key}` as Target, label: `${f.label} (custom)` }))];
+  const targets = [...STANDARD_TARGETS, ...customFields.map((f) => ({ value: `cf:${f.key}` as Target, label: `${f.label} (${f.group ?? "custom"})` }))];
 
   function readFile(file: File) {
     setError(null);

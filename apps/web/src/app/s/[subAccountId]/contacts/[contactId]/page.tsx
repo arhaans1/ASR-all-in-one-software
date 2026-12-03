@@ -1,6 +1,9 @@
 import {
   canManage,
   contactDisplayName,
+  fieldSections,
+  formatCustomValue,
+  listCustomFieldGroups,
   getContact,
   listAppointments,
   listAuditLog,
@@ -20,7 +23,8 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Avatar, Badge, Card, CardBody, CardHeader, formatDate, formatMoney, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { OwnerPicker } from "@/components/permissions/owner-picker";
-import { addNoteAction, deleteContactAction, updateContactAction } from "../actions";
+import { ContactFieldSections } from "@/components/contact-field-sections";
+import { addNoteAction, deleteContactAction, updateContactAction, updateContactCustomFieldsAction } from "../actions";
 import { ContactFields } from "../contact-fields";
 
 const STATUS_TONE = { open: "brand", won: "success", lost: "danger", abandoned: "neutral" } as const;
@@ -37,18 +41,20 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     if (!contact) return null;
     const notes = await listNotes(tx, subAccountId, contactId);
     const deals = canSeeDeals ? await listContactOpportunities(tx, subAccountId, contactId) : [];
-    const fields = await listCustomFields(tx, subAccountId);
+    const [fields, groups] = await Promise.all([listCustomFields(tx, subAccountId), listCustomFieldGroups(tx, subAccountId)]);
     const appts = canSeeAppointments
       ? await listAppointments(tx, subAccountId, { contactId, from: new Date(Date.now() - 365 * 86_400_000), to: new Date(Date.now() + 365 * 86_400_000) })
       : [];
     // RLS returns history only to managers (agency staff, client admins); others get [].
     const history = canManage(ctx.level) ? await listAuditLog(tx, { agencyId: ctx.agency.id, entityId: contactId }, { limit: 20 }) : [];
     const people = await listAccountPeople(tx, ctx.agency.id, subAccountId);
-    return { contact, notes, deals, fields, history, appts, people };
+    return { contact, notes, deals, fields, groups, history, appts, people };
   });
   if (!data) notFound();
-  const { contact: c, notes, deals, fields, history, appts, people } = data;
+  const { contact: c, notes, deals, fields, groups, history, appts, people } = data;
   const name = contactDisplayName(c);
+  const values = (c.customFields ?? {}) as Record<string, unknown>;
+  const display = Object.fromEntries(fields.map((f) => [f.key, formatCustomValue(f, values[f.key])]));
 
   return (
     <>
@@ -106,18 +112,28 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
-        <Card className="h-fit">
-          <CardHeader title="Details" description={`Added ${formatDate(c.createdAt)}${c.source ? ` · from ${c.source}` : ""}`} />
-          <CardBody>
-            <OwnerPicker subAccountId={subAccountId} contactId={contactId} ownerUserId={c.ownerUserId ?? null} people={people} disabled={!(ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit"))} />
-            <ActionForm action={updateContactAction.bind(null, subAccountId, contactId)} className="space-y-4" successMessage="Contact saved.">
-              <ContactFields values={c} customFields={fields} />
-              <div className="flex justify-end border-t border-line pt-4">
-                <SubmitButton>Save changes</SubmitButton>
-              </div>
-            </ActionForm>
-          </CardBody>
-        </Card>
+        <div className="h-fit space-y-4">
+          <Card>
+            <CardHeader title="Contact details" description={`Added ${formatDate(c.createdAt)}${c.source ? ` · from ${c.source}` : ""}`} />
+            <CardBody>
+              <OwnerPicker subAccountId={subAccountId} contactId={contactId} ownerUserId={c.ownerUserId ?? null} people={people} disabled={!(ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit"))} />
+              <ActionForm action={updateContactAction.bind(null, subAccountId, contactId)} className="space-y-4" successMessage="Contact saved.">
+                <ContactFields values={c} />
+                <div className="flex justify-end border-t border-line pt-4">
+                  <SubmitButton>Save changes</SubmitButton>
+                </div>
+              </ActionForm>
+            </CardBody>
+          </Card>
+          <ContactFieldSections
+            sections={fieldSections(fields, groups)}
+            values={values}
+            display={display}
+            userId={ctx.userId}
+            subAccountId={subAccountId}
+            action={updateContactCustomFieldsAction.bind(null, subAccountId, contactId)}
+          />
+        </div>
 
         <div className="space-y-6">
           {canSeeDeals ? (

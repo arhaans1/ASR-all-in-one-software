@@ -27,7 +27,7 @@ export default async function FormBuilderPage({ params }: { params: Promise<{ su
         key={form.updatedAt.toISOString()}
         subAccountId={subAccountId}
         form={form}
-        customDefs={defs.map((d) => ({ key: d.key, label: d.label, type: d.type, options: d.options, placeholder: d.placeholder }))}
+        customDefs={defs.filter((d) => !d.readOnly).map((d) => ({ key: d.key, label: d.label, type: d.type, options: d.options, placeholder: d.placeholder }))}
         shareUrl={`${await requestOrigin()}/f/${form.id}`}
         brandColor={(ctx.agency.branding.primaryColor as string | undefined) ?? "#4f46e5"}
         team={team}

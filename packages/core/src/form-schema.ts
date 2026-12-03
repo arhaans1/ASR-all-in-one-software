@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CustomFieldType } from "./field-types";
 
 /** Browser-safe form definitions: field kinds, settings and show/hide logic. */
 
@@ -29,6 +30,20 @@ export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
 
 export const OPTION_KINDS: FieldKind[] = ["select", "radio", "checkboxes"];
 
+/**
+ * "Save answers on the contact": the question kinds saved to a contact custom field, and the field
+ * type each one gets. Consent, hidden, heading and the contact's own fields are not mapped.
+ */
+export const ANSWER_FIELD_TYPES: Partial<Record<FieldKind, Extract<CustomFieldType, "text" | "textarea" | "select" | "radio" | "multi_select" | "date" | "number">>> = {
+  text: "text",
+  textarea: "textarea",
+  select: "select",
+  radio: "radio",
+  checkboxes: "multi_select",
+  date: "date",
+  number: "number",
+};
+
 export const formFieldSchema = z.object({
   id: z.string().min(1).max(40),
   kind: z.enum(FIELD_KINDS),
@@ -36,7 +51,10 @@ export const formFieldSchema = z.object({
   placeholder: z.string().max(200).nullable(),
   required: z.boolean(),
   options: z.array(z.string().trim().min(1).max(200)).max(50),
-  /** For kind "custom": the contact custom field's key. */
+  /**
+   * For kind "custom": the contact custom field it fills. For questions (text, choices, date, number)
+   * of a form that saves answers on the contact: the field the answer is saved to (set on save).
+   */
   customFieldKey: z.string().max(80).nullable(),
   /** For kind "hidden": the link parameter to capture, e.g. "utm_source". */
   param: z.string().max(60).nullable(),
@@ -86,6 +104,12 @@ export const formSettingsSchema = z.object({
    * questions, and fire "Started a form" automations. The full answers still arrive on submit.
    */
   saveFirstStep: z.boolean().default(false),
+  /**
+   * Save each question's answer in its own contact custom field (made automatically, in a group named
+   * after the form or in "Qualifying details"). On for new forms; older forms stay off until switched on.
+   */
+  saveAnswers: z.boolean().default(false),
+  answersGroup: z.enum(["form", "qualifying"]).default("form"),
 });
 export type FormSettings = z.infer<typeof formSettingsSchema>;
 
@@ -100,10 +124,12 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   validateLeads: false,
   verifyPhoneOtp: false,
   saveFirstStep: false,
+  saveAnswers: false,
+  answersGroup: "form",
 };
 
-/** What a brand-new form starts with: as the defaults, with lead validation on. */
-export const NEW_FORM_SETTINGS: FormSettings = { ...DEFAULT_FORM_SETTINGS, validateLeads: true };
+/** What a brand-new form starts with: as the defaults, with lead validation and saving answers on. */
+export const NEW_FORM_SETTINGS: FormSettings = { ...DEFAULT_FORM_SETTINGS, validateLeads: true, saveAnswers: true };
 
 export function newField(kind: FieldKind, id: string): FormField {
   const label =

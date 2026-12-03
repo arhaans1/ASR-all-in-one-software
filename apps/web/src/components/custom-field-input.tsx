@@ -91,8 +91,10 @@ export function CustomFieldInput({ def, value }: { def: CustomFieldDef; value: u
   }
 }
 
-/** All custom fields for a record, grouped under their folder headings. */
-export function CustomFieldsSection({ defs, values = {} }: { defs: CustomFieldDef[]; values?: Record<string, unknown> }) {
+/** All editable custom fields for a record, under their group headings (the folder text mirrors the group's name). */
+export function CustomFieldsSection({ defs: all, values = {} }: { defs: CustomFieldDef[]; values?: Record<string, unknown> }) {
+  // Read-only fields are filled by the app (tracking), never typed in.
+  const defs = all.filter((d) => !d.readOnly);
   if (defs.length === 0) return null;
   const groups = new Map<string, CustomFieldDef[]>();
   for (const d of defs) {

@@ -1,0 +1,148 @@
+"use client";
+
+import type { CustomFieldDef } from "@asr/core";
+import { visibleFieldSections, type CustomFieldGroup, type FieldSection } from "@asr/core/custom-field-sections";
+import { ChevronDown, Lock, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import type { ActionState } from "@/lib/actions";
+import { ActionForm, SubmitButton } from "./action-form";
+import { CustomFieldInput } from "./custom-field-input";
+import { Card, Input } from "./ui";
+import { cn } from "./ui/cn";
+
+/** localStorage keys: collapsed sections per person and client account, and the "Hide empty fields" switch. */
+export const collapsedKey = (userId: string, subAccountId: string) => `asr:contact-sections:${userId}:${subAccountId}`;
+export const hideEmptyKey = (userId: string) => `asr:contact-hide-empty:${userId}`;
+
+function readStore<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+function writeStore(key: string, value: unknown) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Private windows and blocked storage: the page still works, it just won't remember.
+  }
+}
+
+/**
+ * The contact's custom fields, one collapsible card per group in group order (then Ungrouped).
+ * Each card saves only its own fields; read-only fields (tracking) are shown, never edited.
+ * A search box and "Hide empty fields" filter what's shown.
+ */
+export function ContactFieldSections({
+  sections,
+  values,
+  display,
+  userId,
+  subAccountId,
+  action,
+  defaultHideEmpty = false,
+}: {
+  sections: FieldSection[];
+  values: Record<string, unknown>;
+  /** How each value reads (formatted on the server), by field key. */
+  display: Record<string, string>;
+  userId: string;
+  subAccountId: string;
+  action: (state: ActionState, form: FormData) => Promise<ActionState>;
+  /** Before the saved choice loads (and in tests). */
+  defaultHideEmpty?: boolean;
+}) {
+  const [search, setSearch] = useState("");
+  const [hideEmpty, setHideEmpty] = useState(defaultHideEmpty);
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  useEffect(() => {
+    setHideEmpty(readStore(hideEmptyKey(userId), defaultHideEmpty));
+    setCollapsed(readStore(collapsedKey(userId, subAccountId), []));
+  }, [userId, subAccountId, defaultHideEmpty]);
+
+  // Groups without any fields (e.g. Tracking details before tracking is on) aren't shown on contacts.
+  const withFields = useMemo(() => sections.filter((s) => s.fields.length > 0), [sections]);
+  const shown = useMemo(() => visibleFieldSections(withFields, values, { hideEmpty, search, format: (d) => display[d.key] ?? "" }), [withFields, values, hideEmpty, search, display]);
+  if (withFields.length === 0) return null;
+
+  const sectionId = (g: CustomFieldGroup | null) => g?.id ?? "ungrouped";
+  const toggle = (id: string) => {
+    const next = collapsed.includes(id) ? collapsed.filter((c) => c !== id) : [...collapsed, id];
+    setCollapsed(next);
+    writeStore(collapsedKey(userId, subAccountId), next);
+  };
+  const searching = search.trim() !== "";
+
+  return (
+    <div className="space-y-4" data-testid="contact-field-sections">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" aria-hidden />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search fields" aria-label="Search fields" className="pl-8" />
+        </div>
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input
+            type="checkbox"
+            checked={hideEmpty}
+            onChange={(e) => {
+              setHideEmpty(e.target.checked);
+              writeStore(hideEmptyKey(userId), e.target.checked);
+            }}
+            className="size-4 accent-[var(--brand)]"
+          />
+          Hide empty fields
+        </label>
+      </div>
+
+      {shown.length === 0 ? <p className="text-sm text-muted">{searching ? "No fields match your search." : "No filled-in fields."}</p> : null}
+
+      {shown.map((s) => {
+        const id = sectionId(s.group);
+        // A search opens every matching section.
+        const open = searching || !collapsed.includes(id);
+        const editable = s.fields.filter((f) => !f.readOnly);
+        const locked = s.fields.filter((f) => f.readOnly);
+        return (
+          <section key={id} data-section={s.group?.name ?? "Ungrouped"}>
+          <Card>
+            <button type="button" onClick={() => toggle(id)} aria-expanded={open} className="flex w-full items-center justify-between gap-2 px-5 py-3.5 text-left">
+              <span className="text-sm font-semibold text-ink">{s.group?.name ?? "Other details"}</span>
+              <ChevronDown className={cn("size-4 text-muted transition", open ? "rotate-180" : "")} aria-hidden />
+            </button>
+            {open ? (
+              <div className="space-y-4 border-t border-line px-5 pt-4 pb-5">
+                {locked.length ? (
+                  <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+                    {locked.map((f) => (
+                      <div key={f.id} className="contents" data-field={f.key}>
+                        <dt className="flex items-center gap-1.5 text-muted">
+                          <Lock className="size-3" aria-label="Read-only" /> {f.label}
+                        </dt>
+                        <dd className="break-words text-ink">{display[f.key] || "—"}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : null}
+                {editable.length ? (
+                  <ActionForm action={action} className="space-y-4" successMessage="Saved.">
+                    {editable.map((def: CustomFieldDef) => (
+                      <div key={def.id} data-field={def.key}>
+                        <CustomFieldInput def={def} value={values[def.key]} />
+                      </div>
+                    ))}
+                    <div className="flex justify-end">
+                      <SubmitButton size="sm">Save</SubmitButton>
+                    </div>
+                  </ActionForm>
+                ) : null}
+              </div>
+            ) : null}
+          </Card>
+          </section>
+        );
+      })}
+    </div>
+  );
+}

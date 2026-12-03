@@ -8,14 +8,22 @@ import {
   canManage,
   createContact,
   createCustomField,
+  createCustomFieldGroup,
   deleteContact,
   deleteCustomField,
+  deleteCustomFieldGroup,
+  moveCustomField,
+  moveCustomFieldGroup,
+  moveCustomFields,
+  renameCustomFieldGroup,
+  reorderCustomFields,
   importContacts,
   normalizeContactPhones,
   IMPORT_BATCH_MAX,
   listCustomFields,
   parseCustomValues,
   updateContact,
+  updateContactCustomFields,
   updateCustomField,
   UserFacingError,
   type CustomFieldDef,
@@ -27,7 +35,7 @@ import type { UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { rawCustomValues } from "@/components/custom-field-input";
-import { formText, runAction, type ActionState } from "@/lib/actions";
+import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
 const listPath = (subAccountId: string) => `/s/${subAccountId}/contacts`;
@@ -172,7 +180,7 @@ export async function createCustomFieldAction(subAccountId: string, _: ActionSta
         label: formText(form, "label"),
         type: formText(form, "type") as "text",
         options: optionsFrom(form),
-        folder: formText(form, "folder"),
+        groupId: formText(form, "groupId") || null,
         placeholder: formText(form, "placeholder"),
       }),
     );
@@ -188,7 +196,7 @@ export async function updateCustomFieldAction(subAccountId: string, fieldId: str
       updateCustomField(tx, subAccountId, fieldId, {
         label: formText(form, "label"),
         options: optionsFrom(form),
-        folder: formText(form, "folder"),
+        ...(form.has("groupId") ? { groupId: formText(form, "groupId") || null } : {}),
         placeholder: formText(form, "placeholder"),
       }),
     );
@@ -203,6 +211,86 @@ export async function deleteCustomFieldAction(subAccountId: string, fieldId: str
     await asUser((tx) => deleteCustomField(tx, subAccountId, fieldId));
     revalidatePath(fieldsPath(subAccountId));
     return { message: "Field deleted." };
+  });
+}
+
+// ── Custom field groups (same people as custom fields) ──────────────────────────────────
+
+const objectFrom = (v: string) => (v === "opportunity" ? "opportunity" : "contact");
+
+export async function createCustomFieldGroupAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireFieldManager(subAccountId);
+    await asUser((tx) => createCustomFieldGroup(tx, { agencyId: ctx.agency.id, subAccountId }, { object: objectFrom(formText(form, "object")), name: formText(form, "name") }));
+    revalidatePath(fieldsPath(subAccountId));
+    return { message: "Group added." };
+  });
+}
+
+export async function renameCustomFieldGroupAction(subAccountId: string, groupId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireFieldManager(subAccountId);
+    await asUser((tx) => renameCustomFieldGroup(tx, subAccountId, groupId, formText(form, "name")));
+    revalidatePath(fieldsPath(subAccountId));
+    return { message: "Group renamed." };
+  });
+}
+
+export async function deleteCustomFieldGroupAction(subAccountId: string, groupId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireFieldManager(subAccountId);
+    await asUser((tx) => deleteCustomFieldGroup(tx, subAccountId, groupId));
+    revalidatePath(fieldsPath(subAccountId));
+    return { message: "Group deleted. Its fields are now ungrouped." };
+  });
+}
+
+export async function moveCustomFieldGroupAction(subAccountId: string, object: string, groupId: string, direction: "up" | "down"): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireFieldManager(subAccountId);
+    await asUser((tx) => moveCustomFieldGroup(tx, subAccountId, objectFrom(object), groupId, direction === "up" ? "up" : "down"));
+    revalidatePath(fieldsPath(subAccountId));
+    return null;
+  });
+}
+
+/** Bulk move: the chosen fields go into a group ("" = Ungrouped). */
+export async function moveCustomFieldsAction(subAccountId: string, fieldIds: string[], groupId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireFieldManager(subAccountId);
+    await asUser((tx) => moveCustomFields(tx, subAccountId, fieldIds, groupId || null));
+    revalidatePath(fieldsPath(subAccountId));
+    return null;
+  });
+}
+
+export async function moveCustomFieldAction(subAccountId: string, object: string, fieldId: string, direction: "up" | "down"): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireFieldManager(subAccountId);
+    await asUser(async (tx) => moveCustomField(tx, subAccountId, await listCustomFields(tx, subAccountId, objectFrom(object)), fieldId, direction === "up" ? "up" : "down"));
+    revalidatePath(fieldsPath(subAccountId));
+    return null;
+  });
+}
+
+/** Drag and drop: one group's fields in their new order. */
+export async function reorderCustomFieldsAction(subAccountId: string, fieldIds: string[]): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireFieldManager(subAccountId);
+    await asUser((tx) => reorderCustomFields(tx, subAccountId, fieldIds));
+    revalidatePath(fieldsPath(subAccountId));
+    return null;
+  });
+}
+
+/** One contact section's custom fields (the contact page saves each group on its own). */
+export async function updateContactCustomFieldsAction(subAccountId: string, contactId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    const ok = await withDefs(subAccountId, (tx, defs) => updateContactCustomFields(tx, subAccountId, contactId, customFromForm(defs, form)));
+    if (!ok) throw new UserFacingError("That contact no longer exists.");
+    revalidatePath(`${listPath(subAccountId)}/${contactId}`);
+    return { message: "Saved." };
   });
 }
 

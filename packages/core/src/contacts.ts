@@ -151,6 +151,16 @@ export async function updateContact(
   }
 }
 
+/** Changes only custom fields (a contact page section); standard fields stay as they are. */
+export async function updateContactCustomFields(tx: UserTx, subAccountId: string, contactId: string, custom: CustomFieldChanges) {
+  const rows = await tx
+    .update(contacts)
+    .set({ customFields: mergeCustom(custom) })
+    .where(and(eq(contacts.subAccountId, subAccountId), eq(contacts.id, contactId)))
+    .returning({ id: contacts.id });
+  return rows.length > 0;
+}
+
 export async function deleteContact(tx: UserTx, subAccountId: string, contactId: string) {
   const rows = await tx
     .delete(contacts)
