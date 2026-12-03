@@ -167,9 +167,11 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, linkId: null }
                 : type === "date_reminder"
                   ? { type, field: options.dateFields[0]?.id ?? "", offsetDays: 0, annual: true, hour: 9 }
-                  : isWebinarTrigger(type)
-                    ? { type, webinarId: null }
-                    : { type },
+                  : type === "webinar_watch_minutes"
+                    ? { type, webinarId: null, minutes: 30 }
+                    : isWebinarTrigger(type)
+                      ? { type, webinarId: null }
+                      : { type },
     );
     touch();
   };
@@ -272,6 +274,27 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               ) : null}
               {isProductTrigger(trigger.type) && "productId" in trigger ? refMulti("Products", options.products, "Any product") : null}
               {"webinarId" in trigger ? refMulti("Webinars", options.webinars, "Any webinar") : null}
+              {trigger.type === "webinar_watch_minutes" ? (
+                <div>
+                  <Label htmlFor="trigger-minutes" hint="on our own webinar page; once per webinar">Minutes watched</Label>
+                  <Input
+                    id="trigger-minutes"
+                    type="number"
+                    min={1}
+                    max={600}
+                    className="w-28"
+                    disabled={!canEdit}
+                    value={trigger.minutes}
+                    onChange={(e) => {
+                      setTrigger({ ...trigger, minutes: Math.max(1, Math.min(600, Math.round(Number(e.target.value) || 1))) });
+                      touch();
+                    }}
+                  />
+                </div>
+              ) : null}
+              {trigger.type === "webinar_reached_pitch" || trigger.type === "webinar_left_before_pitch" ? (
+                <p className="text-xs text-muted">The pitch is the time set in the webinar&apos;s Setup, or its first offer. Contacts also get the fields &ldquo;Webinar watch minutes&rdquo; and &ldquo;Webinar reached pitch&rdquo; for If / else steps.</p>
+              ) : null}
               {trigger.type === "trigger_link_clicked" ? refSelect("Link", trigger.linkId, options.links, (v) => setTrigger({ ...trigger, linkId: v }), "Any trigger link") : null}
               {trigger.type === "date_reminder" ? (
                 <>
@@ -553,15 +576,20 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
             </Select>
           </div>
           {s.condition === "has_tag" || s.condition === "missing_tag" ? <div><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} /></div> : null}
-          {s.condition === "field_equals" || s.condition === "field_not_empty" ? (
+          {s.condition === "field_equals" || s.condition === "field_not_empty" || s.condition === "field_at_least" ? (
             <div>
               <Label htmlFor={f("field")} hint="or a custom field key">Field</Label>
-              <Input id={f("field")} list={f("fields")} value={s.field} disabled={disabled} placeholder="e.g. source" onChange={(e) => onChange({ field: e.target.value.trim() })} />
-              <datalist id={f("fields")}>{Object.entries(BRANCH_FIELDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</datalist>
+              <Input id={f("field")} list={f("fields")} value={s.field} disabled={disabled} placeholder={s.condition === "field_at_least" ? "e.g. webinar_watch_minutes" : "e.g. source"} onChange={(e) => onChange({ field: e.target.value.trim() })} />
+              <datalist id={f("fields")}>
+                {Object.entries(BRANCH_FIELDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                <option value="webinar_watch_minutes">Webinar watch minutes</option>
+                <option value="webinar_reached_pitch">Webinar reached pitch (yes / no)</option>
+              </datalist>
             </div>
           ) : null}
           {s.condition === "field_equals" ? <div><Label htmlFor={f("val")}>Equals</Label><Input id={f("val")} value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
-          <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. Booked, paid and replied count since they entered. Comparisons ignore capitals.</p>
+          {s.condition === "field_at_least" ? <div className="w-28"><Label htmlFor={f("val")}>At least</Label><Input id={f("val")} type="number" value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
+          <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. Booked, paid and replied count since they entered. Comparisons ignore capitals; yes / no fields match “yes” or “no”.</p>
         </div>
       );
     case "wait_event":

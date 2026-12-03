@@ -1079,6 +1079,20 @@
       "when": 1796283071896,
       "tag": "0153_custom_domain_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1796283694328,
+      "tag": "0154_webinar_watch",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1796283696977,
+      "tag": "0155_webinar_watch_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -89,12 +89,15 @@ export const webinarInput = z
     password: z.string().max(100).default(""),
     replayHours: z.coerce.number().int().min(0).max(720),
     tags: z.array(z.string().trim().min(1).max(50)).max(20),
+    /** The pitch moment in seconds (null: the first offer's time) for watch-time reports and automations. */
+    pitchAtSeconds: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.coerce.number().int().min(0).max(36000).nullable()).default(null),
   })
   .superRefine((v, ctx) => {
     if (v.kind === "live" && (!v.startsAt || Number.isNaN(Date.parse(v.startsAt)))) ctx.addIssue({ code: "custom", message: "Pick the date and time of the live session", path: ["startsAt"] });
     if (v.kind === "evergreen" && v.dailyTimes.length === 0 && v.schedule.specificDates.length === 0 && !v.schedule.instantWatch && !v.schedule.justInTime.enabled)
       ctx.addIssue({ code: "custom", message: "Add at least one session time, date, \"just in time\" or \"watch now\"", path: ["dailyTimes"] });
     if (v.status === "published" && !v.videoUrl && !(v.kind === "live" && v.joinUrl)) ctx.addIssue({ code: "custom", message: "Add the video or stream link (or, for a live webinar, the Zoom or Meet link) before publishing", path: ["videoUrl"] });
+    if (v.pitchAtSeconds !== null && v.pitchAtSeconds > v.durationMinutes * 60) ctx.addIssue({ code: "custom", message: "The pitch time is after the end of the webinar", path: ["pitchAtSeconds"] });
     if (v.passwordMode === "set" && v.password.trim().length < 4) ctx.addIssue({ code: "custom", message: "Use a password of at least 4 characters", path: ["password"] });
     const ids = new Set<string>();
     for (const i of v.interactions) {
@@ -135,6 +138,7 @@ export async function updateWebinar(tx: UserTx, subAccountId: string, id: string
       ...(d.passwordMode === "set" ? { passwordHash: hashWebinarPassword(d.password) } : d.passwordMode === "clear" ? { passwordHash: null } : {}),
       replayHours: d.replayHours,
       tags: d.tags,
+      pitchAtSeconds: d.pitchAtSeconds,
     })
     .where(and(eq(webinars.subAccountId, subAccountId), eq(webinars.id, id)))
     .catch(denied);
@@ -508,6 +512,8 @@ export function reminderEmail(r: Pick<Due, "kind" | "first_name" | "title" | "se
 export async function runWebinarReminders(run: Runner, deps: { transport?: TransportFactory } = {}) {
   // No-shows first: they start "Missed a webinar" automations.
   await run((tx) => tx.execute(sql`select app.webinar_mark_missed(200)`));
+  // Viewers who stopped watching: watch fields on the contact, "left before the pitch".
+  await run((tx) => tx.execute(sql`select app.webinar_watch_finalize(200)`));
   const due = await run((tx) => tx.execute<Due>(sql`select * from app.webinar_due_reminders(100)`));
   let sent = 0;
   for (const r of due) {

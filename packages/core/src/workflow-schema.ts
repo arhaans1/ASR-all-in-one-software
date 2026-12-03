@@ -23,6 +23,9 @@ export const TRIGGER_TYPES = {
   webinar_attended: "Attended a webinar",
   webinar_missed: "Missed a webinar (no-show)",
   webinar_offer_clicked: "Clicked a webinar offer",
+  webinar_watch_minutes: "Watched a webinar for X minutes",
+  webinar_reached_pitch: "Stayed to the webinar pitch",
+  webinar_left_before_pitch: "Left a webinar before the pitch",
   trigger_link_clicked: "Clicked a trigger link",
   website_form_submitted: "Website form submitted (HTML pages)",
   date_reminder: "Date reminder (birthday, renewal…)",
@@ -58,6 +61,12 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("webinar_attended"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("webinar_missed"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("webinar_offer_clicked"), webinarId: z.string().nullable(), webinarIds: refIds }),
+  /** Fires once when the contact's watch time on the native webinar page passes `minutes`. */
+  z.object({ type: z.literal("webinar_watch_minutes"), webinarId: z.string().nullable(), webinarIds: refIds, minutes: z.coerce.number().int().min(1, "Enter the minutes").max(600).default(30) }),
+  /** Was still watching at the pitch moment (the webinar's pitch time, else its first offer). */
+  z.object({ type: z.literal("webinar_reached_pitch"), webinarId: z.string().nullable(), webinarIds: refIds }),
+  /** Watched, then left before the pitch moment (checked a few minutes after they stop watching). */
+  z.object({ type: z.literal("webinar_left_before_pitch"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("trigger_link_clicked"), linkId: z.string().nullable() }),
   z.object({ type: z.literal("website_form_submitted") }),
   /** Daily from `hour` (client's time zone): contacts whose date field is `offsetDays` away (−1 = the day before); `annual` every year. */
@@ -75,7 +84,7 @@ export const PRODUCT_TRIGGERS = ["order_paid", "order_refunded", "subscription_r
 export const isProductTrigger = (t: string): t is (typeof PRODUCT_TRIGGERS)[number] => (PRODUCT_TRIGGERS as readonly string[]).includes(t);
 
 /** Triggers that can be narrowed to one webinar. */
-export const WEBINAR_TRIGGERS = ["webinar_registered", "webinar_attended", "webinar_missed", "webinar_offer_clicked"] as const;
+export const WEBINAR_TRIGGERS = ["webinar_registered", "webinar_attended", "webinar_missed", "webinar_offer_clicked", "webinar_watch_minutes", "webinar_reached_pitch", "webinar_left_before_pitch"] as const;
 export const isWebinarTrigger = (t: string): t is (typeof WEBINAR_TRIGGERS)[number] => (WEBINAR_TRIGGERS as readonly string[]).includes(t);
 export type WorkflowTrigger = z.infer<typeof triggerSchema>;
 
@@ -158,6 +167,7 @@ export const BRANCH_CONDITIONS = {
   has_phone: "they have a phone number",
   field_equals: "a field equals",
   field_not_empty: "a field is filled in",
+  field_at_least: "a number field is at least",
 } as const;
 export type BranchCondition = keyof typeof BRANCH_CONDITIONS;
 /** Standard contact fields an If / else can compare (custom fields use their key). */
@@ -412,9 +422,11 @@ export function describeStep(s: WorkflowStep): string {
           ? `${BRANCH_CONDITIONS[s.condition]} “${s.tag}”`
           : s.condition === "field_equals"
             ? `${s.field || "a field"} is “${s.value}”`
-            : s.condition === "field_not_empty"
-              ? `${s.field || "a field"} is filled in`
-              : BRANCH_CONDITIONS[s.condition];
+            : s.condition === "field_at_least"
+              ? `${s.field || "a field"} is at least ${s.value || "0"}`
+              : s.condition === "field_not_empty"
+                ? `${s.field || "a field"} is filled in`
+                : BRANCH_CONDITIONS[s.condition];
       return `If ${what}`;
     }
   }

@@ -1309,6 +1309,30 @@ describe("webinar polls and questions", () => {
   });
 });
 
+describe("webinar watch sessions", () => {
+  it("only the server records watch time; the team with the webinars module reads it", async () => {
+    const { webinars, webinarRegistrations, webinarWatchSessions } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [w] = await as(ids.clientAdmin, (tx) => tx.insert(webinars).values({ ...base, title: "Watched class" }).returning());
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Wen", email: "wen@example.com" }).returning());
+    const [r] = await t.admin.insert(webinarRegistrations).values({ ...base, webinarId: w!.id, contactId: c!.id, sessionAt: new Date() }).returning();
+    const session = { ...base, webinarId: w!.id, registrationId: r!.id, contactId: c!.id, clientId: crypto.randomUUID() };
+    // Nobody signed in can write sessions or fake beats.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(webinarWatchSessions).values(session)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.webinar_watch(${r!.id}, gen_random_uuid(), 'beat', 30, 0, 0)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.webinar_watch_finalize(10)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.webinar_sync_watch_fields(${r!.id})`)))).toBe("42501");
+    // The server can; the team reads, but can't edit or delete.
+    await withService(t.admin, (tx) => tx.execute(sql`select app.webinar_watch(${r!.id}, ${session.clientId}::uuid, 'play', 0, 0, 0)`));
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(webinarWatchSessions))).toHaveLength(1);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(webinarWatchSessions).set({ watchedSeconds: 9999 })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(webinarWatchSessions)))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(webinarWatchSessions))).toEqual([]); // no webinars module
+    expect(await as(ids.ownerB, (tx) => tx.select().from(webinarWatchSessions))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(webinarWatchSessions)).catch(() => [])).toEqual([]);
+  });
+});
+
 describe("live webinar messages", () => {
   it("the team posts as itself only, can only pin, highlight or hide, and attendees' rows come from the server", async () => {
     const { webinars, webinarLiveMessages } = await import("../src/schema");

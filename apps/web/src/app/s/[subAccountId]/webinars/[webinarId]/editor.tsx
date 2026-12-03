@@ -26,6 +26,8 @@ export type EditorWebinar = {
   interactions: Interaction[];
   replayHours: number;
   tags: string[];
+  /** The pitch moment (seconds in) for watch-time reports and automations; null = the first offer's time. */
+  pitchAtSeconds: number | null;
   hasPassword: boolean;
   reminders: Record<ReminderKey, ReminderSetting>;
 };
@@ -186,6 +188,19 @@ function Setup({
           <div>
             <Label htmlFor="rh" hint="0 turns replays off">Replay available for (hours)</Label>
             <Input id="rh" type="number" min={0} max={720} value={w.replayHours} onChange={(e) => set({ replayHours: Number(e.target.value) })} />
+          </div>
+          <div>
+            <Label htmlFor="pitch" hint="Optional: empty uses the first offer's time">Pitch starts at (minutes in)</Label>
+            <Input
+              id="pitch"
+              type="number"
+              min={0}
+              max={w.durationMinutes}
+              step={1}
+              value={w.pitchAtSeconds === null ? "" : Math.round(w.pitchAtSeconds / 60)}
+              onChange={(e) => set({ pitchAtSeconds: e.target.value === "" ? null : Math.max(0, Math.round(Number(e.target.value) * 60)) })}
+            />
+            <p className="mt-1 text-xs text-muted">Watch-time reports show who stayed to this point, and automations can start when someone stays to it or leaves before it.</p>
           </div>
           <div>
             <Label htmlFor="tags" hint="comma-separated">Tag registrants</Label>

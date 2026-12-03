@@ -1,4 +1,4 @@
-import { canManage, getWebinar, listQuestions, listRegistrations, parseReminderSettings, parseRoomSettings, webinarAnalytics, webinarMoments } from "@asr/core";
+import { canManage, formatWatchTime, getWebinar, listQuestions, listRegistrations, parseReminderSettings, parseRoomSettings, webinarAnalytics, webinarMoments, webinarWatchReport } from "@asr/core";
 import { cleanSchedule } from "@asr/core/webinar-schedule";
 import { formatClock } from "@asr/core/webinar-interactions";
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -44,8 +44,13 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
   const origin = await requestOrigin();
   const url = `${origin}/w/${w.id}`;
   const base = `/s/${subAccountId}/webinars/${w.id}`;
-  const [regs, questions, analytics] = await asUser((tx) =>
-    Promise.all([tab === "registrants" ? listRegistrations(tx, webinarId) : Promise.resolve([]), tab === "questions" ? listQuestions(tx, webinarId) : Promise.resolve([]), webinarAnalytics(tx, subAccountId, webinarId)]),
+  const [regs, questions, analytics, watch] = await asUser((tx) =>
+    Promise.all([
+      tab === "registrants" ? listRegistrations(tx, webinarId) : Promise.resolve([]),
+      tab === "questions" ? listQuestions(tx, webinarId) : Promise.resolve([]),
+      webinarAnalytics(tx, subAccountId, webinarId),
+      tab === "analytics" ? webinarWatchReport(tx, subAccountId, webinarId) : Promise.resolve(null),
+    ]),
   );
   const a = analytics!;
   const initial: EditorWebinar = {
@@ -64,6 +69,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
     interactions: webinarMoments(w),
     replayHours: w.replayHours,
     tags: w.tags,
+    pitchAtSeconds: w.pitchAtSeconds,
     hasPassword: Boolean(w.passwordHash),
     reminders: parseReminderSettings(w.reminders),
   };
@@ -165,7 +171,8 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
         )
       ) : tab === "analytics" ? (
         <div className="space-y-6">
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-end gap-2">
+            <a href={`${base}/export?kind=watch`} className={buttonClass("secondary", "sm")}>Download watch time (CSV)</a>
             <a href={`${base}/export`} className={buttonClass("secondary", "sm")}>Download registrants (CSV)</a>
           </div>
           <div className="grid gap-6 lg:grid-cols-2">
@@ -221,6 +228,63 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
               <CardBody>{a.byDay.length ? <DailyBars points={a.byDay} format={(v) => String(v)} label="Registrations" /> : <p className="text-sm text-muted">No registrations yet.</p>}</CardBody>
             </Card>
           </div>
+          {watch ? (
+            <Card>
+              <CardHeader
+                title="Watch time"
+                description={`Counted while the video plays and the page is open, on our own webinar page.${watch.pitchSeconds !== null ? ` Pitch at ${formatWatchTime(watch.pitchSeconds)}.` : " Set the pitch time in Setup to see who stayed for it."}`}
+              />
+              <CardBody className="space-y-6">
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <StatTile label="Watched" value={String(watch.watchers)} hint="people with watch time" />
+                  <StatTile label="Stayed to the pitch" value={watch.reachedPitchRate === null || watch.pitchSeconds === null ? "—" : `${watch.reachedPitchRate}%`} hint={watch.pitchSeconds === null ? "no pitch time set" : `${watch.reachedPitch} people`} />
+                  <StatTile label="Average watched" value={`${watch.avgPercent}%`} hint={`of ${w.durationMinutes} min`} />
+                  <StatTile label="Rejoins" value={String(watch.rejoins)} hint="came back after leaving" />
+                </div>
+                {watch.watchers ? (
+                  <>
+                    <RankedBars rows={watch.buckets.filter((b) => watch.pitchSeconds !== null || (b.key !== "pitch" && b.key !== "45plus")).map((b) => ({ label: b.key === "45plus" && watch.pitchSeconds === null ? "Over 45 min" : b.label, value: b.count, note: `${Math.round((b.count / watch.watchers) * 100)}%` }))} format={(v) => String(v)} />
+                    <div className="overflow-x-auto">
+                      <table className={table.table}>
+                        <thead className={table.head}>
+                          <tr>
+                            <th className={table.th}>Name</th>
+                            <th className={table.th}>Watched</th>
+                            <th className={table.th}>%</th>
+                            <th className={table.th}>Pitch</th>
+                            <th className={table.th}>Joins</th>
+                            <th className={table.th}>Skips</th>
+                            <th className={table.th}>Last seen</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {watch.attendees.slice(0, 200).map((r) => (
+                            <tr key={r.registrationId} className={table.row}>
+                              <td className={table.td}>
+                                <Link href={`/s/${subAccountId}/contacts/${r.contactId}`} className="font-medium text-ink hover:underline">
+                                  {r.name}
+                                </Link>
+                                {r.replay ? <span className="ml-1.5 text-xs text-muted">replay</span> : null}
+                              </td>
+                              <td className={`${table.td} tabular-nums`}>{formatWatchTime(r.watchSeconds)}</td>
+                              <td className={`${table.td} tabular-nums`}>{r.percent}%</td>
+                              <td className={table.td}>{r.reachedPitch ? <Badge tone="success">Stayed</Badge> : r.leftEarly ? <Badge tone="warning">Left before</Badge> : "—"}</td>
+                              <td className={`${table.td} tabular-nums`}>{r.sessions}</td>
+                              <td className={`${table.td} tabular-nums`}>{r.skips || "—"}</td>
+                              <td className={`${table.td} text-muted`}>{r.lastSeenAt ? TIME.format(r.lastSeenAt) : "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {watch.attendees.length > 200 ? <p className="text-xs text-muted">Showing the 200 who watched longest. The CSV has everyone.</p> : null}
+                  </>
+                ) : (
+                  <p className="text-sm text-muted">Shows once people watch on the webinar page.</p>
+                )}
+              </CardBody>
+            </Card>
+          ) : null}
           {a.polls.length ? (
             <div className="grid gap-6 lg:grid-cols-2">
               {a.polls.map((p) => (
