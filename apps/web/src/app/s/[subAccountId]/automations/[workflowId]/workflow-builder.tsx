@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, describeStep, EXIT_GOALS, isProductTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, describeStep, EXIT_GOALS, isProductTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -183,6 +183,44 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     </div>
   );
 
+  /** Pick several forms/calendars/products/webinars; none picked = any. */
+  const refMulti = (label: string, items: Opt[], any: string) => {
+    const picked = triggerRefs(trigger);
+    const known = new Set(items.map((o) => o.id));
+    const all = [...items, ...picked.filter((id) => !known.has(id)).map((id) => ({ id, name: "Deleted item" }))];
+    const toggleRef = (id: string) => {
+      setTrigger(withTriggerRefs(trigger, picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]));
+      touch();
+    };
+    return (
+      <div className="sm:col-span-2">
+        <Label hint={picked.length ? `Any of the ${picked.length} picked` : `${any}. Pick one or more to narrow it.`}>{label}</Label>
+        {all.length === 0 ? (
+          <p className="text-sm text-muted">None yet, so this runs for {any.toLowerCase()}.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
+            {all.map((o) => {
+              const on = picked.includes(o.id);
+              return (
+                <button
+                  type="button"
+                  key={o.id}
+                  disabled={!canEdit}
+                  aria-pressed={on}
+                  onClick={() => toggleRef(o.id)}
+                  className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-sm transition-colors disabled:opacity-60 ${on ? "border-brand bg-brand/10 font-medium text-brand" : "border-line text-ink hover:bg-surface-muted"}`}
+                >
+                  {on ? <Check className="size-3.5" /> : null}
+                  {o.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div>
       <div className="mb-5 flex flex-wrap items-center gap-3">
@@ -208,9 +246,9 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   {Object.entries(TRIGGER_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </Select>
               </div>
-              {trigger.type === "form_submitted" || trigger.type === "form_started" ? refSelect("Form", trigger.formId, options.forms, (v) => setTrigger({ ...trigger, formId: v }), "Any form") : null}
+              {trigger.type === "form_submitted" || trigger.type === "form_started" ? refMulti("Forms", options.forms, "Any form") : null}
               {trigger.type === "appointment_booked" || trigger.type === "appointment_no_show" || trigger.type === "appointment_completed"
-                ? refSelect("Calendar", trigger.calendarId, options.calendars, (v) => setTrigger({ ...trigger, calendarId: v }), "Any calendar")
+                ? refMulti("Calendars", options.calendars, "Any calendar")
                 : null}
               {trigger.type === "module_completed" ? (
                 <>
@@ -232,8 +270,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   </div>
                 </>
               ) : null}
-              {isProductTrigger(trigger.type) && "productId" in trigger ? refSelect("Product", trigger.productId, options.products, (v) => setTrigger({ ...trigger, productId: v }), "Any product") : null}
-              {"webinarId" in trigger ? refSelect("Webinar", trigger.webinarId, options.webinars, (v) => setTrigger({ ...trigger, webinarId: v } as typeof trigger), "Any webinar") : null}
+              {isProductTrigger(trigger.type) && "productId" in trigger ? refMulti("Products", options.products, "Any product") : null}
+              {"webinarId" in trigger ? refMulti("Webinars", options.webinars, "Any webinar") : null}
               {trigger.type === "trigger_link_clicked" ? refSelect("Link", trigger.linkId, options.links, (v) => setTrigger({ ...trigger, linkId: v }), "Any trigger link") : null}
               {trigger.type === "date_reminder" ? (
                 <>

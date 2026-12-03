@@ -28,32 +28,35 @@ export const TRIGGER_TYPES = {
 } as const;
 export type TriggerType = keyof typeof TRIGGER_TYPES;
 
+/** Several picked forms/calendars/products/webinars (empty or missing = the single id, or any). */
+const refIds = z.array(z.string().min(1).max(64)).max(50).optional();
+
 export const triggerSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("form_submitted"), formId: z.string().nullable() }),
+  z.object({ type: z.literal("form_submitted"), formId: z.string().nullable(), formIds: refIds }),
   /** Multi-step forms with "save the lead after the first step" on: the visitor finished step 1. */
-  z.object({ type: z.literal("form_started"), formId: z.string().nullable() }),
-  z.object({ type: z.literal("appointment_booked"), calendarId: z.string().nullable() }),
-  z.object({ type: z.literal("appointment_no_show"), calendarId: z.string().nullable() }),
-  z.object({ type: z.literal("appointment_completed"), calendarId: z.string().nullable() }),
+  z.object({ type: z.literal("form_started"), formId: z.string().nullable(), formIds: refIds }),
+  z.object({ type: z.literal("appointment_booked"), calendarId: z.string().nullable(), calendarIds: refIds }),
+  z.object({ type: z.literal("appointment_no_show"), calendarId: z.string().nullable(), calendarIds: refIds }),
+  z.object({ type: z.literal("appointment_completed"), calendarId: z.string().nullable(), calendarIds: refIds }),
   /** Every lesson in the module done. `moduleNumber` 1 = the course's first module; null = any module. */
   z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),
-  z.object({ type: z.literal("order_paid"), productId: z.string().nullable() }),
+  z.object({ type: z.literal("order_paid"), productId: z.string().nullable(), productIds: refIds }),
   /** The order was refunded in full (from the app or in the provider's dashboard). */
-  z.object({ type: z.literal("order_refunded"), productId: z.string().nullable() }),
+  z.object({ type: z.literal("order_refunded"), productId: z.string().nullable(), productIds: refIds }),
   /** A later charge of a subscription or instalment plan went through (the first one is "Payment received"). */
-  z.object({ type: z.literal("subscription_renewed"), productId: z.string().nullable() }),
+  z.object({ type: z.literal("subscription_renewed"), productId: z.string().nullable(), productIds: refIds }),
   /** A charge failed; the provider retries it. */
-  z.object({ type: z.literal("subscription_payment_failed"), productId: z.string().nullable() }),
+  z.object({ type: z.literal("subscription_payment_failed"), productId: z.string().nullable(), productIds: refIds }),
   /** Cancelled (by you, the buyer or the provider after failed retries) or every instalment paid. */
-  z.object({ type: z.literal("subscription_ended"), productId: z.string().nullable() }),
-  z.object({ type: z.literal("subscription_trial_started"), productId: z.string().nullable() }),
-  z.object({ type: z.literal("subscription_plan_changed"), productId: z.string().nullable() }),
+  z.object({ type: z.literal("subscription_ended"), productId: z.string().nullable(), productIds: refIds }),
+  z.object({ type: z.literal("subscription_trial_started"), productId: z.string().nullable(), productIds: refIds }),
+  z.object({ type: z.literal("subscription_plan_changed"), productId: z.string().nullable(), productIds: refIds }),
   z.object({ type: z.literal("contact_created") }),
   z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
-  z.object({ type: z.literal("webinar_registered"), webinarId: z.string().nullable() }),
-  z.object({ type: z.literal("webinar_attended"), webinarId: z.string().nullable() }),
-  z.object({ type: z.literal("webinar_missed"), webinarId: z.string().nullable() }),
-  z.object({ type: z.literal("webinar_offer_clicked"), webinarId: z.string().nullable() }),
+  z.object({ type: z.literal("webinar_registered"), webinarId: z.string().nullable(), webinarIds: refIds }),
+  z.object({ type: z.literal("webinar_attended"), webinarId: z.string().nullable(), webinarIds: refIds }),
+  z.object({ type: z.literal("webinar_missed"), webinarId: z.string().nullable(), webinarIds: refIds }),
+  z.object({ type: z.literal("webinar_offer_clicked"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("trigger_link_clicked"), linkId: z.string().nullable() }),
   /** Daily from `hour` (client's time zone): contacts whose date field is `offsetDays` away (−1 = the day before); `annual` every year. */
   z.object({
@@ -73,6 +76,30 @@ export const isProductTrigger = (t: string): t is (typeof PRODUCT_TRIGGERS)[numb
 export const WEBINAR_TRIGGERS = ["webinar_registered", "webinar_attended", "webinar_missed", "webinar_offer_clicked"] as const;
 export const isWebinarTrigger = (t: string): t is (typeof WEBINAR_TRIGGERS)[number] => (WEBINAR_TRIGGERS as readonly string[]).includes(t);
 export type WorkflowTrigger = z.infer<typeof triggerSchema>;
+
+/** The key a trigger narrows by (forms, calendars, products or webinars), if any. */
+export function triggerRefKey(t: WorkflowTrigger): "formId" | "calendarId" | "productId" | "webinarId" | null {
+  for (const k of ["formId", "calendarId", "productId", "webinarId"] as const) if (k in t) return k;
+  return null;
+}
+
+/** The ids a trigger is narrowed to: the list, else the single id; [] = any. */
+export function triggerRefs(t: WorkflowTrigger): string[] {
+  const k = triggerRefKey(t);
+  if (!k) return [];
+  const r = t as Record<string, unknown>;
+  const list = r[`${k}s`];
+  if (Array.isArray(list) && list.length) return list as string[];
+  return typeof r[k] === "string" && r[k] ? [r[k] as string] : [];
+}
+
+/** Store picked ids both ways: the list, and the single id when exactly one is picked (older readers). */
+export function withTriggerRefs<T extends WorkflowTrigger>(t: T, ids: string[]): T {
+  const k = triggerRefKey(t);
+  if (!k) return t;
+  const uniq = [...new Set(ids.filter(Boolean))];
+  return { ...t, [k]: uniq.length === 1 ? uniq[0] : null, [`${k}s`]: uniq } as T;
+}
 
 export const EXIT_GOALS = {
   appointment_booked: "They book an appointment",
