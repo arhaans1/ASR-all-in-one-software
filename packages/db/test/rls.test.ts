@@ -1223,6 +1223,43 @@ describe("courses", () => {
     // Trigger functions aren't callable.
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.on_lesson_progress_certificate()`)))).toBe("42501");
   });
+
+  it("lesson comments: students post through the portal, the team replies as itself, others see nothing", async () => {
+    const { courses, courseModules, courseLessons, courseEnrollments, lessonComments } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Comment course", status: "published" }).returning());
+    const [m] = await as(ids.clientAdmin, (tx) => tx.insert(courseModules).values({ ...base, courseId: course!.id, title: "Week 1", position: 0 }).returning());
+    const [l] = await as(ids.clientAdmin, (tx) => tx.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m!.id, title: "Lesson" }).returning());
+    const [stu] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Coma", lastName: "Mentor", email: "coma@example.com" }).returning());
+    await as(ids.clientAdmin, (tx) => tx.insert(courseEnrollments).values({ ...base, courseId: course!.id, contactId: stu!.id }));
+
+    const post = await service((tx) => tx.execute<{ id: string }>(sql`select app.student_add_lesson_comment(${ids.subA1}, ${stu!.id}, ${l!.id}, null, 'Hello') as id`));
+    const commentId = post[0]!.id;
+    expect(commentId).toBeTruthy();
+    // The team can't post as a student, as someone else, or reply to a reply.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(lessonComments).values({ ...base, lessonId: l!.id, authorContactId: stu!.id, body: "fake" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(lessonComments).values({ ...base, lessonId: l!.id, authorUserId: ids.ownerA, body: "fake" })))).toBe("42501");
+    const [reply] = await as(ids.clientAdmin, (tx) => tx.insert(lessonComments).values({ ...base, lessonId: l!.id, parentId: commentId, authorUserId: ids.clientAdmin, body: "Hi!" }).returning());
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(lessonComments).values({ ...base, lessonId: l!.id, parentId: reply!.id, authorUserId: ids.clientAdmin, body: "nested" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(lessonComments).set({ body: "edited" })))).toBe("42501");
+    // A lesson in another agency's account can't be used.
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(lessonComments).values({ agencyId: ids.agencyB, subAccountId: ids.subB1, lessonId: l!.id, authorUserId: ids.ownerB, body: "x" })))).toBeDefined();
+    expect(await as(ids.ownerB, (tx) => tx.select().from(lessonComments))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(lessonComments)))).toBe("42501");
+    // Portal functions aren't callable by signed-in users or visitors.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_add_lesson_comment(${ids.subA1}, ${stu!.id}, ${l!.id}, null, 'x')`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.student_lesson_comments(${ids.subA1}, ${stu!.id}, ${l!.id})`)))).toBe("42501");
+    const feed = await service((tx) => tx.execute<{ c: { replies: unknown[] }[] }>(sql`select app.student_lesson_comments(${ids.subA1}, ${stu!.id}, ${l!.id}) as c`));
+    expect(feed[0]!.c[0]!.replies).toHaveLength(1);
+    expect(JSON.stringify(feed[0]!.c)).not.toContain("coma@example.com");
+    // Removing is audited.
+    await as(ids.clientAdmin, (tx) => tx.delete(lessonComments).where(eq(lessonComments.id, commentId)));
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(lessonComments).where(eq(lessonComments.lessonId, l!.id)))).toEqual([]);
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'lesson_comments' and action = 'delete'`);
+    expect(audit!.n).toBe(2);
+  });
 });
 
 describe("community", () => {

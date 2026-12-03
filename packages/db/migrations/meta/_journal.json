@@ -1289,6 +1289,20 @@
       "when": 1796319037875,
       "tag": "0183_course_certificates_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1796319750212,
+      "tag": "0184_lesson_comments",
+      "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1796319752622,
+      "tag": "0185_lesson_comments_fns",
+      "breakpoints": true
     }
   ]
 }

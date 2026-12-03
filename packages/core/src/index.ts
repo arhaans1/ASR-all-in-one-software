@@ -59,6 +59,7 @@ export * from "./student-google";
 export * from "./course-video";
 export * from "./course-quiz";
 export * from "./courses";
+export * from "./lesson-comments";
 export * from "./community";
 export * from "./webinar-schedule";
 export * from "./webinars";

@@ -1,4 +1,4 @@
-import { formatCertificateCode, studentCertificate, studentCourse, studentLesson, videoEmbed } from "@asr/core";
+import { formatCertificateCode, studentCertificate, studentCourse, studentLesson, studentLessonComments, videoEmbed } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { ArrowLeft, Award, CheckCircle2, Circle, Download, Lock, MessagesSquare } from "lucide-react";
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { requirePortal } from "../../_ui/load";
 import { LOCKED_COURSE, Locked } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { setLessonDoneAction } from "../../actions";
+import { LessonComments } from "./lesson-comments";
 import { QuizCard } from "./quiz-card";
 
 export const dynamic = "force-dynamic";
@@ -54,6 +55,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const next = idx >= 0 ? unlockedLessons[idx + 1] : undefined;
   const embed = videoEmbed(lesson?.video_url);
   const finished = all.length > 0 && done === all.length;
+  const comments = lesson ? await withService(db, (tx) => studentLessonComments(tx, subAccountId, contactId, lesson.id)) : null;
   const certificate = finished ? await withService(db, (tx) => studentCertificate(tx, subAccountId, contactId, courseId)) : null;
 
   return (
@@ -110,6 +112,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
         </nav>
         <section className="order-1 lg:order-2">
           {lesson ? (
+            <div className="space-y-6">
             <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
               {embed && embed.kind !== "link" && lesson.video_url ? <WrappedPlayer url={lesson.video_url} title={lesson.title} /> : null}
               <div className="space-y-4 p-6">
@@ -138,6 +141,8 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                 </div>
               </div>
             </article>
+            {comments ? <LessonComments key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} comments={comments} color={color} /> : null}
+            </div>
           ) : (
             <p className="rounded-2xl bg-white p-8 text-center text-black/60 shadow-sm ring-1 ring-black/5">{unlockedLessons.length ? "This lesson isn't available yet." : "Lessons will appear here soon."}</p>
           )}

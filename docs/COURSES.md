@@ -59,3 +59,23 @@ How it works: `course_certificates` (one per enrolment, a random 16-character co
 certificates are turned on (trigger on `courses`) and from `app.student_certificate` in the student portal. The team
 reads the table with the courses module (RLS); it is audited. The public page reads through `app.get_certificate`
 (SECURITY DEFINER, granted to `anon`), which returns nothing for an unknown code or revoked access.
+
+## Comments
+
+Students ask questions and comment under each lesson ("Questions and comments" in the course player). Course →
+Settings → **Students can comment under lessons** (on by default) turns it off for a course; the team still sees
+existing comments.
+
+- Students see everyone's comments on the lesson, newest first, with one level of replies. Names show as in the
+  community: first name and last initial, and team members by name with a **Team** badge. Students can delete their own
+  comments (a thread's replies go with it). Up to 2,000 characters, 30 comments a day per student.
+- Only students with active access who can open the lesson (published course, unlocked module) can read or post.
+- The course's **Comments** tab shows the latest 100 threads with the lesson, the student (linked to the contact) and the
+  replies. People with "Edit courses" reply as themselves and remove any comment; people who can only open courses read
+  them.
+
+How it works: `lesson_comments` (tenant table, audited). Students go through `app.student_lesson_comments`,
+`app.student_add_lesson_comment` and `app.student_delete_lesson_comment` (withService, after the signed student session).
+The team reads with the courses module (RLS), inserts only as itself (`author_user_id = auth.uid()`, a reply only to a
+top-level comment on the same lesson) with `courses.edit`, and deletes with `courses.edit` or its own reply. Comments are
+never edited.

@@ -7,9 +7,11 @@ import {
   createCourse,
   deleteCourse,
   deleteLesson,
+  deleteLessonComment,
   deleteModule,
   enrollByEmail,
   moveItem,
+  replyToLessonComment,
   setEnrollmentStatus,
   updateCourse,
   updateLesson,
@@ -47,6 +49,7 @@ export async function updateCourseAction(sub: string, courseId: string, _: Actio
         status: formText(form, "status") === "published" ? "published" : "draft",
         certificateEnabled: form.get("certificateEnabled") === "on",
         certificateSigner: formText(form, "certificateSigner"),
+        commentsEnabled: form.get("commentsEnabled") === "on",
       }),
     );
     revalidatePath(path(sub, courseId));
@@ -119,6 +122,23 @@ export async function setEnrollmentAction(sub: string, courseId: string, enrollm
   return runAction(async () => {
     await scope(sub);
     await asUser((tx) => setEnrollmentStatus(tx, sub, enrollmentId, status));
+    revalidatePath(path(sub, courseId));
+  });
+}
+
+export async function replyCommentAction(sub: string, courseId: string, commentId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    await asUser((tx) => replyToLessonComment(tx, s, commentId, formText(form, "body")));
+    revalidatePath(path(sub, courseId));
+    return { message: "Reply posted." };
+  });
+}
+
+export async function deleteCommentAction(sub: string, courseId: string, commentId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => deleteLessonComment(tx, sub, commentId));
     revalidatePath(path(sub, courseId));
   });
 }
