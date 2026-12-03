@@ -29,6 +29,10 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
           <p className="text-xs text-muted">{TIME.format(post.createdAt)} · {post.likeCount} likes</p>
           {post.title ? <p className="text-lg font-semibold text-ink">{post.title}</p> : null}
           <p className="text-sm whitespace-pre-wrap text-ink">{post.body}</p>
+          {post.imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
+            <img src={post.imageUrl} alt="" className="max-h-[32rem] w-full rounded-md border border-line object-contain" />
+          ) : null}
           {manager ? <ActionForm action={deletePostAction.bind(null, subAccountId, communityId, postId)}><SubmitButton variant="ghost" size="sm" className="-ml-2 text-danger">Delete post</SubmitButton></ActionForm> : null}
         </CardBody>
       </Card>

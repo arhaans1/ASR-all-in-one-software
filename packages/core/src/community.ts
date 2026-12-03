@@ -157,6 +157,7 @@ export async function listPosts(tx: UserTx, communityId: string, channelId?: str
       channelId: communityPosts.channelId,
       title: communityPosts.title,
       body: communityPosts.body,
+      imageUrl: communityPosts.imageUrl,
       pinned: communityPosts.pinned,
       commentCount: communityPosts.commentCount,
       likeCount: communityPosts.likeCount,
@@ -187,10 +188,19 @@ export async function listComments(tx: UserTx, postId: string) {
     .orderBy(asc(communityComments.createdAt));
 }
 
-export async function createTeamPost(tx: UserTx, scope: Scope, communityId: string, input: { channelId: string; title: string; body: string }) {
+/** An image link for a post: empty means none; otherwise a plain https address (the media library's links are). */
+export function postImageUrl(value: string | null | undefined): string | null {
+  const url = (value ?? "").trim();
+  if (!url) return null;
+  if (url.length > 1000 || !/^https:\/\/[^\s"<>]+$/.test(url)) throw new UserFacingError("Pick the image from the media library, or paste a link that starts with https://.");
+  return url;
+}
+
+export async function createTeamPost(tx: UserTx, scope: Scope, communityId: string, input: { channelId: string; title: string; body: string; imageUrl?: string | null }) {
+  const imageUrl = postImageUrl(input.imageUrl);
   const [row] = await tx
     .insert(communityPosts)
-    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId, channelId: input.channelId, authorUserId: scope.userId, title: input.title.trim().slice(0, 200) || null, body: text(10_000).parse(input.body) })
+    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId, channelId: input.channelId, authorUserId: scope.userId, title: input.title.trim().slice(0, 200) || null, body: text(10_000).parse(input.body), imageUrl })
     .returning({ id: communityPosts.id });
   return row!.id;
 }
@@ -315,7 +325,7 @@ export async function setMemberStatus(tx: UserTx, subAccountId: string, memberId
 // ── Portal (withService, after the session check) ──────────────────────────────────────
 
 type Author = { name: string; team: boolean; contact_id?: string };
-export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; pinned: boolean; comment_count: number; like_count: number; created_at: string; liked: boolean; mine: boolean; author: Author };
+export type FeedPost = { id: string; channel_id: string; title: string | null; body: string; image_url?: string | null; pinned: boolean; comment_count: number; like_count: number; created_at: string; liked: boolean; mine: boolean; author: Author };
 export type CommunityFeed = { community: { id: string; name: string; description: string | null }; channels: { id: string; name: string; team_only: boolean }[]; posts: FeedPost[] };
 export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: string; comments: { id: string; body: string; created_at: string; mine: boolean; author: Author }[] };
 

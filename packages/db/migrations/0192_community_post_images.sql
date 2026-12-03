@@ -1,0 +1,2 @@
+ALTER TABLE "community_posts" ADD COLUMN "image_url" text;--> statement-breakpoint
+ALTER TABLE "community_posts" ADD CONSTRAINT "community_posts_image_check" CHECK ("community_posts"."image_url" is null or ("community_posts"."image_url" ~ '^https://[^[:space:]"<>]+$' and length("community_posts"."image_url") <= 1000));

@@ -81,7 +81,7 @@ export async function deleteChannelAction(sub: string, id: string, channelId: st
 export async function teamPostAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
-    const postId = await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? "") }));
+    const postId = await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl") }));
     revalidatePath(path(sub, id));
     if (form.get("emailMembers") !== "on") return { message: "Posted." };
     // The post stays even if the email can't go out; it can be emailed later from the post's card.

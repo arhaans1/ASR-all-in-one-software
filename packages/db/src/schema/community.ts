@@ -93,6 +93,8 @@ export const communityPosts = pgTable(
     authorUserId: uuid("author_user_id").references(() => profiles.id, { onDelete: "set null" }),
     title: text("title"),
     body: text("body").notNull(),
+    /** An image shown with the post (team posts: the media library or an https link). */
+    imageUrl: text("image_url"),
     pinned: boolean("pinned").notNull().default(false),
     commentCount: integer("comment_count").notNull().default(0),
     likeCount: integer("like_count").notNull().default(0),
@@ -105,6 +107,7 @@ export const communityPosts = pgTable(
     foreignKey({ name: "community_posts_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "community_posts_channel_fk", columns: [t.channelId, t.communityId], foreignColumns: [communityChannels.id, communityChannels.communityId] }).onDelete("cascade"),
     check("community_posts_author_check", sql`num_nonnulls(${t.authorContactId}, ${t.authorUserId}) <= 1`),
+    check("community_posts_image_check", sql`${t.imageUrl} is null or (${t.imageUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.imageUrl}) <= 1000)`),
     index("community_posts_feed_idx").on(t.communityId, t.pinned.desc(), t.createdAt.desc()),
   ],
 );

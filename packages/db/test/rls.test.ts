@@ -1313,6 +1313,24 @@ describe("community", () => {
     expect(res[0]!.n).toMatchObject({ unread: 0, items: [] });
   });
 
+  it("community post images: plain https links only, and shown to members through the portal functions", async () => {
+    const { communities, communityChannels, communityPosts } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [cm] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Pictures", status: "published" }).returning());
+    const [ch] = await as(ids.clientAdmin, (tx) => tx.insert(communityChannels).values({ ...base, communityId: cm!.id, name: "general" }).returning());
+    const post = (imageUrl: string) => as(ids.clientAdmin, (tx) => tx.insert(communityPosts).values({ ...base, communityId: cm!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "x", imageUrl }).returning());
+    for (const bad of ["http://example.com/a.png", "javascript:alert(1)", "https://x.com/a b.png", 'https://x.com/"><script>', `https://x.com/${"a".repeat(1000)}`]) {
+      expect(await pgError(post(bad))).toBe("23514");
+    }
+    const [ok] = await post("https://cdn.example.com/a.png");
+    expect(ok!.imageUrl).toBe("https://cdn.example.com/a.png");
+    // The feed and single-post functions carry it (still server-only).
+    const fn = sql`select app.community_post(${ids.subA1}, ${ids.subA1}, ${ok!.id})`;
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(fn)))).toBe("42501");
+    const def = await t.admin.execute<{ d: string }>(sql`select string_agg(pg_get_functiondef(p.oid), ' ') as d from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'app' and p.proname in ('community_feed', 'community_post')`);
+    expect(def[0]!.d.match(/'image_url', p\.image_url/g)).toHaveLength(2);
+  });
+
   it("community events: moderators manage them in their own account; members read them through the portal only", async () => {
     const { communities, communityEvents } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
