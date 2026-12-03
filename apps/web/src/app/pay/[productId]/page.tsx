@@ -22,11 +22,14 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   if (!p) notFound();
   const color = p.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(p.branding.primaryColor) ? p.branding.primaryColor : "#4f46e5";
   const price = priceLabel(p.amount, p.currency, p.billing);
-  const each = formatMoney(p.amount, p.currency);
+  // What each payment comes to: GST is added to exclusive prices.
+  const charge = p.gst?.charge ?? p.amount;
+  const each = formatMoney(charge, p.currency);
+  const gstNote = p.gst ? (p.gst.inclusive ? `Includes ${p.gst.rate}% GST` : `+ ${p.gst.rate}% GST (${formatMoney(p.gst.tax, p.currency)}): ${each} in all`) : null;
   const every = p.billing.interval ? billingEvery(p.billing.interval, p.billing.intervalCount ?? 1) : "";
   const recurring =
     p.billing.billing === "subscription"
-      ? { payLabel: `Subscribe for ${price}`, note: `You pay ${each} now, then ${each} ${every} until you cancel.` }
+      ? { payLabel: `Subscribe for ${priceLabel(charge, p.currency, p.billing)}`, note: `You pay ${each} now, then ${each} ${every} until you cancel.` }
       : p.billing.billing === "instalments"
         ? {
             payLabel: `Pay the first instalment of ${each}`,
@@ -40,12 +43,14 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
         <h1 className="mt-1 text-2xl font-bold tracking-tight">{p.name}</h1>
         {p.description ? <p className="mt-2 text-[15px] whitespace-pre-line text-black/70">{p.description}</p> : null}
         <p className="mt-4 text-3xl font-bold">{price}</p>
+        {gstNote ? <p className="mt-1 text-sm text-black/60">{gstNote}</p> : null}
         <div className="mt-6">
           {p.ready ? (
             <CheckoutForm
               productId={p.id}
-              amount={p.amount}
+              amount={charge}
               currency={p.currency}
+              quoteOnLoad={!!p.gst && !p.gst.inclusive}
               color={color}
               bump={p.bump}
               hasCoupons={p.hasCoupons || !!couponParam}

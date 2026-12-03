@@ -1,4 +1,4 @@
-import { confirmOrder, confirmSubscription, formatMoney } from "@asr/core";
+import { confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { CheckCircle2, Clock } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
@@ -25,6 +25,7 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   if (result.redirectUrl) redirect(result.redirectUrl);
   const paid = result.status === "paid" || result.status === "active" || result.status === "completed";
   const price: string = "price" in result && typeof result.price === "string" ? result.price : formatMoney(result.amount, result.currency);
+  const invoice = paid ? await withService(getDatabase(), (tx) => invoiceTokenFor(tx, subscription ? { subscriptionId: subscription } : { orderId: order })) : null;
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#f6f6f8] px-4 text-[#0b0b10]">
       <div className="w-full max-w-md rounded-3xl bg-white p-8 text-center shadow-sm ring-1 ring-black/5">
@@ -38,6 +39,11 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
             ? (result.successMessage ?? `Thank you! ${result.businessName} will be in touch.`)
             : "If you completed the payment, it can take a minute to confirm. Refresh this page shortly. If you cancelled, you haven't been charged."}
         </p>
+        {invoice ? (
+          <a href={`/invoice/${invoice}`} className="mt-6 inline-block text-sm font-medium underline">
+            View your GST invoice
+          </a>
+        ) : null}
       </div>
     </main>
   );

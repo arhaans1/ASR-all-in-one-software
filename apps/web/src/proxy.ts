@@ -29,7 +29,7 @@ async function lookupDomain(host: string) {
 export async function proxy(request: NextRequest) {
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  const isPublicApi = /^\/(api\/forms|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|f|u|w|l|book|pay|learn)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo";
+  const isPublicApi = /^\/(api\/forms|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|f|u|w|l|book|pay|learn|invoice)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo";
   if (!isAppHost(host) && !isPublicApi) {
     const site = await lookupDomain(host);
     if (site) {
@@ -44,7 +44,7 @@ export async function proxy(request: NextRequest) {
   // keys or OAuth tokens, and the OAuth endpoints and discovery documents are public by design. Guest review
   // links (/review/<token>) check their own token and password in the database.
   const p = request.nextUrl.pathname;
-  if (/^\/(p|f|u|w|l|book|pay|learn|review|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/ai/jobs/run" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/geo" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
+  if (/^\/(p|f|u|w|l|book|pay|learn|invoice|review|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/ai/jobs/run" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/geo" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

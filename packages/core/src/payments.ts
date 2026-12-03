@@ -146,8 +146,13 @@ export const productInput = z
   billingIntervalCount: z.preprocess(emptyNull, z.coerce.number().int().min(1, "At least 1").max(12, "At most 12").nullable()).optional(),
   instalmentCount: z.preprocess(emptyNull, z.coerce.number().int().min(2, "At least 2 instalments").max(60, "At most 60 instalments").nullable()).optional(),
   endRevokesAccess: z.boolean().optional(),
+  /** GST (INR only): whether it applies, whether the price includes it, and an HSN/SAC override (undefined = leave as is). */
+  gstApplicable: z.boolean().optional(),
+  gstInclusive: z.boolean().optional(),
+  hsnSac: z.preprocess(emptyNull, z.string().trim().regex(/^[0-9]{4,8}$/, "HSN/SAC is 4 to 8 digits").nullable()).optional(),
 })
   .superRefine((d, ctx) => {
+    if (d.gstApplicable && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["gstApplicable"], message: "GST applies to INR prices only" });
     if (!d.billing || d.billing === "one_time") return;
     if (!d.billingInterval) ctx.addIssue({ code: "custom", path: ["billingInterval"], message: "Pick how often to charge" });
     if (d.billingInterval === "year" && (d.billingIntervalCount ?? 1) !== 1) ctx.addIssue({ code: "custom", path: ["billingIntervalCount"], message: "Yearly plans are charged every year" });
@@ -180,6 +185,9 @@ const toRow = (d: z.infer<typeof productInput>) => ({
   communityId: d.communityId,
   ...(d.saasPlanId !== undefined ? { saasPlanId: d.saasPlanId } : {}),
   ...billingRow(d),
+  ...(d.gstApplicable !== undefined ? { gstApplicable: d.gstApplicable && d.currency === "INR" } : {}),
+  ...(d.gstInclusive !== undefined ? { gstInclusive: d.gstInclusive } : {}),
+  ...(d.hsnSac !== undefined ? { hsnSac: d.hsnSac } : {}),
 });
 
 export async function listProducts(tx: UserTx, subAccountId: string) {
@@ -195,6 +203,9 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       billingInterval: products.billingInterval,
       billingIntervalCount: products.billingIntervalCount,
       instalmentCount: products.instalmentCount,
+      gstApplicable: products.gstApplicable,
+      gstInclusive: products.gstInclusive,
+      hsnSac: products.hsnSac,
       bumpProductId: products.bumpProductId,
       bumpHeadline: products.bumpHeadline,
       bumpDescription: products.bumpDescription,
@@ -254,6 +265,26 @@ export const orderBumpInput = z.object({
  * Offers another product as a tick-box on this product's checkout ("Yes, add … for ₹199"). The
  * database checks it's one of the account's products with the same currency and provider.
  */
+export const productGstInput = z.object({
+  gstApplicable: z.boolean(),
+  gstInclusive: z.boolean(),
+  hsnSac: z.preprocess(emptyNull, z.string().trim().regex(/^[0-9]{4,8}$/, "HSN/SAC is 4 to 8 digits").nullable()),
+});
+
+/** Payments → product → GST: whether GST applies, whether the price includes it, and an HSN/SAC override. */
+export async function setProductGst(tx: UserTx, subAccountId: string, productId: string, input: z.input<typeof productGstInput>) {
+  const d = productGstInput.parse(input);
+  const [p] = await tx.select({ currency: products.currency }).from(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
+  if (!p) throw new UserFacingError("Product not found.");
+  if (d.gstApplicable && p.currency !== "INR") throw new UserFacingError("GST applies to INR prices only.");
+  try {
+    await tx.update(products).set(d).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    throw error;
+  }
+}
+
 export async function setOrderBump(tx: UserTx, subAccountId: string, productId: string, input: z.input<typeof orderBumpInput>) {
   const d = orderBumpInput.parse(input);
   if (d.bumpProductId === productId) throw new UserFacingError("A product can't be its own order bump.");
@@ -391,7 +422,16 @@ export type PublicProduct = {
   hasCoupons: boolean;
   /** How it's charged (one-time, subscription or instalments). */
   billing: Billing;
+  /** GST on this product (null: none). `charge` is what one payment comes to, GST included. */
+  gst: ProductGst | null;
 };
+
+export type ProductGst = { rate: number; inclusive: boolean; charge: number; tax: number };
+
+async function productGst(tx: UserTx, productId: string): Promise<ProductGst | null> {
+  const [g] = await tx.execute<{ rate: number; inclusive: boolean; charge: number; tax: number }>(sql`select * from app.product_gst(${productId})`);
+  return g && g.rate > 0 ? { rate: g.rate, inclusive: g.inclusive, charge: g.charge, tax: g.tax } : null;
+}
 
 type BillingRow = {
   billing: string;
@@ -451,6 +491,7 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
     bump: !recurring && x?.bump_product_id ? { productId: x.bump_product_id, name: x.bump_name!, amount: x.bump_amount!, headline: x.bump_headline, description: x.bump_description } : null,
     hasCoupons: !recurring && !!x?.has_coupons,
     billing: toBilling(b),
+    gst: await productGst(tx, productId),
     id: r.id,
     subAccountId: r.sub_account_id,
     name: r.name,
@@ -485,6 +526,8 @@ export type CheckoutQuote = {
   currency: string;
   couponCode: string | null;
   couponError: string | null;
+  /** GST added on top of exclusive prices (already inside `amount`). */
+  tax: number;
 };
 
 type QuoteRow = { subtotal: number; bump_product_id: string | null; bump_amount: number; discount: number; amount: number; currency: string; coupon_id: string | null; coupon_code: string | null; coupon_error: string | null };
@@ -498,7 +541,16 @@ export async function quoteCheckout(tx: UserTx, productId: string, input: z.inpu
   if (!r || r.status !== "active") return null;
   const [q] = await tx.execute<QuoteRow>(sql`select * from app.price_checkout(${productId}, ${d.bump}, ${d.coupon || null})`);
   if (!q) return null;
-  return { subtotal: q.subtotal, bumpAmount: q.bump_amount, discount: q.discount, amount: q.amount, currency: q.currency, couponCode: q.coupon_code, couponError: q.coupon_error };
+  return {
+    subtotal: q.subtotal,
+    bumpAmount: q.bump_amount,
+    discount: q.discount,
+    amount: q.amount,
+    currency: q.currency,
+    couponCode: q.coupon_code,
+    couponError: q.coupon_error,
+    tax: q.amount - (q.subtotal - q.discount),
+  };
 }
 
 /** Creates the hosted checkout with the client's provider and records a pending order. */
@@ -564,14 +616,16 @@ async function startRecurringCheckout(
   const intervalCount = b.billing_interval_count ?? 1;
   const totalCount = b.billing === "instalments" ? b.instalment_count : null;
   const subscriptionId = randomUUID();
+  // What each charge comes to: GST is added to exclusive prices.
+  const amount = (await productGst(tx, r.id))?.charge ?? r.amount;
   let result;
   try {
     let planId: string | null = null;
     if (r.provider === "razorpay") {
-      const key = `${r.amount}|${r.currency}|${b.billing_interval}|${intervalCount}`;
+      const key = `${amount}|${r.currency}|${b.billing_interval}|${intervalCount}`;
       planId = b.razorpay_plan_key === key ? b.razorpay_plan_id : null;
       if (!planId) {
-        planId = await createRazorpayPlan(creds, { amount: r.amount, currency: r.currency, interval: b.billing_interval, intervalCount, productName: r.name, description: r.description }, f);
+        planId = await createRazorpayPlan(creds, { amount, currency: r.currency, interval: b.billing_interval, intervalCount, productName: r.name, description: r.description }, f);
         await tx.execute(sql`select app.save_razorpay_plan(${r.id}, ${planId}, ${key})`);
       }
     }
@@ -579,7 +633,7 @@ async function startRecurringCheckout(
       creds,
       {
         subscriptionId,
-        amount: r.amount,
+        amount,
         currency: r.currency,
         productName: r.name,
         description: r.description,
@@ -603,7 +657,7 @@ async function startRecurringCheckout(
   }
   await guardedOrder(() =>
     tx.execute(
-      sql`select app.create_subscription_checkout(${subscriptionId}, ${r.id}, ${result.providerRef}, ${result.providerSubscriptionId}, ${JSON.stringify(customer)}::jsonb, ${r.amount})`,
+      sql`select app.create_subscription_checkout(${subscriptionId}, ${r.id}, ${result.providerRef}, ${result.providerSubscriptionId}, ${JSON.stringify(customer)}::jsonb, ${amount})`,
     ),
   );
   // Razorpay: the page opens Checkout with these options so Razorpay posts the signed result back

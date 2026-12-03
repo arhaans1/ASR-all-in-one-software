@@ -64,6 +64,7 @@ export default async function SubAccountLayout({
       label: "Manage",
       items: [
         { href: `${base}/team`, label: "Team", icon: "team" },
+        { href: `${base}/profile`, label: "Business profile", icon: "settings" },
         { href: `${base}/custom-values`, label: "Custom values", icon: "values" },
         { href: `${base}/activity`, label: "Activity", icon: "activity" },
       ],

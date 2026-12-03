@@ -7,7 +7,7 @@ import { openRazorpayCheckout, type RazorpayOptions } from "@/lib/razorpay-check
 const inputCls = "mt-1.5 w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-[15px] outline-none focus:border-[var(--cp)] focus:ring-2 focus:ring-[var(--cp)]/25";
 
 export type CheckoutBump = { name: string; amount: number; headline: string | null; description: string | null };
-type Quote = { subtotal: number; bumpAmount: number; discount: number; amount: number; currency: string; couponCode: string | null; couponError: string | null };
+type Quote = { subtotal: number; bumpAmount: number; discount: number; amount: number; currency: string; couponCode: string | null; couponError: string | null; tax?: number };
 
 const money = (amount: number, currency: string) => new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(amount / 100);
 
@@ -25,6 +25,7 @@ export function CheckoutForm({
   initialCoupon = "",
   payLabel,
   recurringNote,
+  quoteOnLoad = false,
 }: {
   productId: string;
   amount: number;
@@ -36,6 +37,8 @@ export function CheckoutForm({
   /** Subscriptions and instalments: the button text ("Subscribe for ₹999.00 / month") and what happens next. */
   payLabel?: string;
   recurringNote?: string;
+  /** GST is added at checkout: ask the server for the total straight away. */
+  quoteOnLoad?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +70,7 @@ export function CheckoutForm({
   };
 
   useEffect(() => {
-    if (initialCoupon) void getQuote(false, initialCoupon);
+    if (initialCoupon || quoteOnLoad) void getQuote(false, initialCoupon);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -158,10 +161,11 @@ export function CheckoutForm({
         )
       ) : null}
 
-      {quote && (quote.discount > 0 || quote.bumpAmount > 0) ? (
+      {quote && (quote.discount > 0 || quote.bumpAmount > 0 || (quote.tax ?? 0) > 0) ? (
         <dl className="space-y-1 rounded-xl bg-black/[0.03] p-4 text-sm">
           <div className="flex justify-between"><dt className="text-black/60">Subtotal</dt><dd>{money(quote.subtotal, quote.currency)}</dd></div>
           {quote.discount > 0 ? <div className="flex justify-between text-green-700"><dt>Coupon {quote.couponCode}</dt><dd>−{money(quote.discount, quote.currency)}</dd></div> : null}
+          {(quote.tax ?? 0) > 0 ? <div className="flex justify-between"><dt className="text-black/60">GST</dt><dd>{money(quote.tax!, quote.currency)}</dd></div> : null}
           <div className="flex justify-between font-semibold"><dt>Total</dt><dd>{money(quote.amount, quote.currency)}</dd></div>
         </dl>
       ) : null}

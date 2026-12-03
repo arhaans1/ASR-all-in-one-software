@@ -1,0 +1,243 @@
+import { invoices, subAccounts, taxProfiles, type UserTx } from "@asr/db";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { isPermissionDenied, UserFacingError } from "./errors";
+
+/**
+ * GST for client accounts (docs/PAYMENTS.md "GST invoices"): the account's GST details (Business
+ * profile), and the tax invoices the database issues when a GST order is paid.
+ */
+
+/** India's GST state codes (the first two digits of a GSTIN). */
+export const GST_STATES: Record<string, string> = {
+  "01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand", "06": "Haryana",
+  "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh", "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland",
+  "14": "Manipur", "15": "Mizoram", "16": "Tripura", "17": "Meghalaya", "18": "Assam", "19": "West Bengal", "20": "Jharkhand",
+  "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh", "24": "Gujarat", "26": "Dadra and Nagar Haveli and Daman and Diu",
+  "27": "Maharashtra", "29": "Karnataka", "30": "Goa", "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry",
+  "35": "Andaman and Nicobar Islands", "36": "Telangana", "37": "Andhra Pradesh", "38": "Ladakh", "97": "Other Territory",
+};
+
+export const stateName = (code: string | null | undefined) => (code ? (GST_STATES[code] ?? code) : "");
+
+/** "ABC" from "ABC Fitness": the first three letters of the name (INV when it has none). */
+export function defaultInvoicePrefix(name: string) {
+  const letters = name.toUpperCase().replace(/[^A-Z]/g, "");
+  return letters.length ? letters.slice(0, 3) : "INV";
+}
+
+/** "2026-27": India's financial year (April to March) for a date. */
+export function financialYear(at: Date = new Date()) {
+  const ist = new Date(at.getTime() + 5.5 * 3600_000);
+  const y = ist.getUTCFullYear();
+  const start = ist.getUTCMonth() >= 3 ? y : y - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+}
+
+const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const GSTIN_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+/** A GSTIN's format, state code and check digit. */
+export function isValidGstin(gstin: string) {
+  if (!GSTIN.test(gstin) || !GST_STATES[gstin.slice(0, 2)]) return false;
+  let sum = 0;
+  for (let i = 0; i < 14; i++) {
+    const v = GSTIN_CHARS.indexOf(gstin[i]!) * (i % 2 ? 2 : 1);
+    sum += Math.floor(v / 36) + (v % 36);
+  }
+  return GSTIN_CHARS[(36 - (sum % 36)) % 36] === gstin[14];
+}
+
+const blankNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
+
+export const taxProfileInput = z.object({
+  gstin: z.preprocess(
+    (v) => (typeof v === "string" ? blankNull(v.replace(/\s/g, "").toUpperCase()) : v),
+    z.string().refine(isValidGstin, "That GSTIN doesn't look right").nullable(),
+  ),
+  legalName: z.preprocess(blankNull, z.string().trim().max(200).nullable()),
+  address: z.preprocess(blankNull, z.string().trim().max(500).nullable()),
+  hsnSac: z.preprocess(blankNull, z.string().trim().regex(/^[0-9]{4,8}$/, "HSN/SAC is 4 to 8 digits").nullable()),
+  gstRate: z.coerce.number().int().min(1, "Between 1 and 40").max(40, "Between 1 and 40").default(18),
+  invoicePrefix: z.preprocess(
+    (v) => (typeof v === "string" ? v.trim().toUpperCase() : v),
+    z.string().regex(/^[A-Z0-9]{1,3}$/, "1 to 3 letters or numbers (GST invoice numbers can be at most 16 characters)"),
+  ),
+}).superRefine((d, ctx) => {
+  if (d.gstin && !d.legalName) ctx.addIssue({ code: "custom", path: ["legalName"], message: "Enter the legal name on your GST registration" });
+  if (d.gstin && !d.address) ctx.addIssue({ code: "custom", path: ["address"], message: "Enter your registered address" });
+});
+
+export type TaxProfile = z.infer<typeof taxProfileInput> & { complete: boolean; nextNumber: string };
+
+/** The account's GST details, or the defaults (prefix from the account name) when not saved yet. */
+export async function getTaxProfile(tx: UserTx, subAccountId: string): Promise<TaxProfile> {
+  const [row] = await tx.select().from(taxProfiles).where(eq(taxProfiles.subAccountId, subAccountId));
+  const [acct] = await tx.select({ name: subAccounts.name }).from(subAccounts).where(eq(subAccounts.id, subAccountId));
+  const fy = financialYear();
+  const [last] = await tx
+    .select({ seq: invoices.seq })
+    .from(invoices)
+    .where(and(eq(invoices.subAccountId, subAccountId), eq(invoices.fy, fy)))
+    .orderBy(desc(invoices.seq))
+    .limit(1)
+    .catch(() => [] as { seq: number }[]);
+  const p = {
+    gstin: row?.gstin ?? null,
+    legalName: row?.legalName ?? null,
+    address: row?.address ?? null,
+    hsnSac: row?.hsnSac ?? null,
+    gstRate: row?.gstRate ?? 18,
+    invoicePrefix: row?.invoicePrefix ?? defaultInvoicePrefix(acct?.name ?? ""),
+  };
+  return { ...p, complete: !!(p.gstin && p.legalName && p.address), nextNumber: `${p.invoicePrefix}/${fy}/${String((last?.seq ?? 0) + 1).padStart(4, "0")}` };
+}
+
+export async function saveTaxProfile(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: z.input<typeof taxProfileInput>) {
+  const d = taxProfileInput.parse(input);
+  try {
+    await tx
+      .insert(taxProfiles)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, ...d })
+      .onConflictDoUpdate({ target: taxProfiles.subAccountId, set: { ...d } });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You don't have permission to change the business profile.");
+    throw error;
+  }
+}
+
+// ── Invoices ────────────────────────────────────────────────────────────────────────
+
+export type InvoiceLine = { name: string; hsnSac: string | null; rate: number; taxable: number; cgst: number; sgst: number; igst: number; total: number };
+export type Invoice = {
+  id: string;
+  number: string;
+  issuedAt: Date;
+  seller: { legalName: string; gstin: string; address: string; stateCode: string; businessName: string };
+  buyer: { name?: string; email?: string; phone?: string };
+  placeOfSupply: string;
+  lines: InvoiceLine[];
+  currency: string;
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  total: number;
+};
+
+export async function listInvoices(tx: UserTx, subAccountId: string, limit = 200) {
+  return tx
+    .select({ id: invoices.id, orderId: invoices.orderId, number: invoices.number, issuedAt: invoices.issuedAt, total: invoices.total, currency: invoices.currency })
+    .from(invoices)
+    .where(eq(invoices.subAccountId, subAccountId))
+    .orderBy(desc(invoices.issuedAt))
+    .limit(Math.min(limit, 1000));
+}
+
+export async function getInvoice(tx: UserTx, subAccountId: string, invoiceId: string): Promise<Invoice | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(invoiceId)) return null;
+  const [r] = await tx.select().from(invoices).where(and(eq(invoices.subAccountId, subAccountId), eq(invoices.id, invoiceId)));
+  return r ? { ...r, seller: r.seller, buyer: r.buyer, lines: r.lines } : null;
+}
+
+/** Payments → Orders → Issue invoice (orders paid before the business profile was complete). */
+export async function requestInvoice(tx: UserTx, orderId: string) {
+  try {
+    const [r] = await tx.execute<{ id: string | null }>(sql`select app.request_invoice(${orderId}) as id`);
+    if (!r?.id) throw new UserFacingError("No invoice: fill in GSTIN, legal name and address in Business profile, and tick GST on the product.");
+    return r.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You don't have permission to issue invoices.");
+    throw error;
+  }
+}
+
+type InvoiceRow = {
+  id: string;
+  number: string;
+  issued_at: Date | string;
+  seller: Invoice["seller"];
+  buyer: Invoice["buyer"];
+  place_of_supply: string;
+  lines: InvoiceLine[];
+  currency: string;
+  taxable: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  total: number;
+};
+
+/** The buyer's copy, after the signed link was checked (withService). */
+export async function getInvoiceForBuyer(service: UserTx, token: string): Promise<Invoice | null> {
+  const id = verifyInvoiceToken(token);
+  if (!id) return null;
+  const [r] = await service.execute<InvoiceRow>(sql`select * from app.get_invoice(${id})`);
+  if (!r) return null;
+  return {
+    id: r.id,
+    number: r.number,
+    issuedAt: new Date(r.issued_at),
+    seller: r.seller,
+    buyer: r.buyer,
+    placeOfSupply: r.place_of_supply,
+    lines: r.lines,
+    currency: r.currency,
+    taxable: r.taxable,
+    cgst: r.cgst,
+    sgst: r.sgst,
+    igst: r.igst,
+    total: r.total,
+  };
+}
+
+/** The invoice link token for a paid order or a subscription's latest charge (withService, on the thank-you page). */
+export async function invoiceTokenFor(service: UserTx, ref: { orderId?: string; subscriptionId?: string }) {
+  const id = ref.orderId ?? ref.subscriptionId;
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const [r] = ref.orderId
+    ? await service.execute<{ id: string | null }>(sql`select app.order_invoice_id(${id}) as id`)
+    : await service.execute<{ id: string | null }>(sql`select app.subscription_invoice_id(${id}) as id`);
+  return r?.id ? invoiceToken(r.id) : null;
+}
+
+function invoiceKey() {
+  const raw = process.env.APP_ENCRYPTION_KEY;
+  if (!raw) throw new Error("APP_ENCRYPTION_KEY is not set");
+  return createHmac("sha256", Buffer.from(raw, "base64")).update("invoice-link").digest();
+}
+
+/** `<invoice id>.<signature>`: the buyer's link to their invoice (/invoice/<token>). */
+export const invoiceToken = (invoiceId: string) => `${invoiceId}.${createHmac("sha256", invoiceKey()).update(invoiceId).digest("base64url").slice(0, 22)}`;
+
+export function verifyInvoiceToken(token: string): string | null {
+  const [id, sig, ...rest] = token.split(".");
+  if (!id || !sig || rest.length || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const expected = invoiceToken(id).split(".")[1]!;
+  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? id : null;
+}
+
+/** Rupees in words for the invoice ("Rupees One Thousand One Hundred Eighty Only"). */
+export function amountInWords(paise: number) {
+  const ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+  const two = (n: number) => (n < 20 ? ones[n]! : `${tens[Math.floor(n / 10)]}${n % 10 ? ` ${ones[n % 10]}` : ""}`);
+  const three = (n: number) => [n >= 100 ? `${ones[Math.floor(n / 100)]} Hundred` : "", n % 100 ? two(n % 100) : ""].filter(Boolean).join(" ");
+  const words = (n: number): string => {
+    if (n === 0) return "Zero";
+    const parts: string[] = [];
+    const crore = Math.floor(n / 10_000_000);
+    const lakh = Math.floor((n % 10_000_000) / 100_000);
+    const thousand = Math.floor((n % 100_000) / 1000);
+    const rest = n % 1000;
+    if (crore) parts.push(`${words(crore)} Crore`);
+    if (lakh) parts.push(`${two(lakh)} Lakh`);
+    if (thousand) parts.push(`${two(thousand)} Thousand`);
+    if (rest) parts.push(three(rest));
+    return parts.join(" ");
+  };
+  const rupees = Math.floor(paise / 100);
+  const p = paise % 100;
+  return `Rupees ${words(rupees)}${p ? ` and ${two(p)} Paise` : ""} Only`;
+}
