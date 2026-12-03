@@ -1,4 +1,4 @@
-import { canManage, countCourseComments, courseQuizResults, formatCertificateCode, getCourse, listCourseComments, listStudents, storedQuiz } from "@asr/core";
+import { canManage, countCourseComments, courseQuizResults, formatCertificateCode, getCourse, listCourseComments, listCourses, listStudents, storedQuiz } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,7 +9,7 @@ import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { createCourseGroupAction } from "../../community/actions";
-import { deleteCommentAction, deleteCourseAction, enrollAction, replyCommentAction, setEnrollmentAction, updateCourseAction } from "../actions";
+import { deleteCommentAction, deleteCourseAction, enrollAction, replyCommentAction, setBundleAction, setEnrollmentAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
 
 export const metadata = { title: "Course" };
@@ -29,11 +29,13 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
           quizResults: tab === "quizzes" ? await courseQuizResults(tx, courseId) : [],
           comments: tab === "comments" ? await listCourseComments(tx, courseId) : [],
           commentCount: await countCourseComments(tx, courseId),
+          others: tab === "settings" || course.bundleCourseIds.length || course.inBundles.length ? (await listCourses(tx, subAccountId)).filter((c) => c.id !== courseId) : [],
         }
       : null;
   });
   if (!data) notFound();
-  const { course, students, quizResults, comments, commentCount } = data;
+  const { course, students, quizResults, comments, commentCount, others } = data;
+  const included = course.bundleCourseIds.map((id) => others.find((c) => c.id === id)).filter((c) => c !== undefined);
   const hasQuizzes = course.modules.some((m) => m.lessons.some((l) => storedQuiz(l.quiz)));
   const manager = canManage(ctx.level);
   const totalLessons = course.modules.reduce((n, m) => n + m.lessons.length, 0);
@@ -43,13 +45,28 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   return (
     <>
       <Link href={`/s/${subAccountId}/courses`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Courses</Link>
-      <PageHeader title={course.title} description={`${course.modules.length} modules · ${totalLessons} lessons`} actions={course.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Draft — students can't see it yet</Badge>} />
+      <PageHeader title={course.title} description={course.bundleCourseIds.length ? `Bundle · ${course.bundleCourseIds.length} courses${totalLessons ? ` · plus ${totalLessons} lessons of its own` : ""}` : `${course.modules.length} modules · ${totalLessons} lessons`} actions={course.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Draft — students can't see it yet</Badge>} />
       <nav className="mb-6 flex gap-1 border-b border-line">
         {tabs.map(([key, label]) => (
           <Link key={key} href={`${base}?tab=${key}`} className={cn("-mb-px border-b-2 px-3 py-2 text-sm", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>{label}</Link>
         ))}
       </nav>
 
+      {tab === "content" && included.length ? (
+        <Card className="mb-6">
+          <CardHeader title="Included courses" description="Everyone with access to this bundle gets these courses. Change the list in Settings." />
+          <CardBody>
+            <ol className="list-decimal space-y-1 pl-5 text-sm">
+              {included.map((c) => (
+                <li key={c.id}>
+                  <Link href={`/s/${subAccountId}/courses/${c.id}`} className="font-medium text-brand hover:underline">{c.title}</Link>
+                  <span className="text-muted"> · {c.lessons} lessons{c.status === "published" ? "" : " · Draft, hidden from students"}</span>
+                </li>
+              ))}
+            </ol>
+          </CardBody>
+        </Card>
+      ) : null}
       {tab === "content" ? (
         <ContentEditor
           subAccountId={subAccountId}
@@ -205,6 +222,34 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                 </fieldset>
                 <SubmitButton>Save</SubmitButton>
               </ActionForm>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Bundle" description="Sell several courses as one. Students who get this course (bought, added by you, a subscription or an automation) also get every course you tick, and lose the ones only the bundle gave them when their access ends." />
+            <CardBody>
+              {course.inBundles.length ? (
+                <p className="text-sm text-muted">
+                  This course is in {course.inBundles.length === 1 ? "a bundle" : `${course.inBundles.length} bundles`}, so it can't be a bundle itself:{" "}
+                  {course.inBundles.map((id, i) => (
+                    <span key={id}>{i ? ", " : ""}<Link href={`/s/${subAccountId}/courses/${id}?tab=settings`} className="text-brand hover:underline">{others.find((c) => c.id === id)?.title ?? "a bundle"}</Link></span>
+                  ))}
+                </p>
+              ) : others.filter((c) => c.bundleCourses === 0).length === 0 ? (
+                <p className="text-sm text-muted">Create the courses you want to include first.</p>
+              ) : (
+                <ActionForm action={setBundleAction.bind(null, subAccountId, courseId)} className="space-y-3">
+                  <div className="space-y-2">
+                    {others.filter((c) => c.bundleCourses === 0).map((c) => (
+                      <label key={c.id} className="flex items-start gap-2 text-sm">
+                        <input type="checkbox" name="courseIds" value={c.id} defaultChecked={course.bundleCourseIds.includes(c.id)} className="mt-0.5 size-4" />
+                        <span>{c.title}<span className="block text-xs text-muted">{c.lessons} lessons{c.status === "published" ? "" : " · Draft, hidden from students until you publish it"}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted">Bundles can't include other bundles. Untick everything to make this a normal course again.</p>
+                  <SubmitButton variant="secondary">Save bundle</SubmitButton>
+                </ActionForm>
+              )}
             </CardBody>
           </Card>
           <Card>

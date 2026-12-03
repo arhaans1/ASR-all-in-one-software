@@ -211,3 +211,28 @@ export const lessonComments = pgTable(
     index("lesson_comments_sub_account_idx").on(t.subAccountId, t.createdAt),
   ],
 );
+
+/**
+ * Bundles (docs/COURSES.md "Bundles"): a course whose access also opens other courses. Any active enrolment in the
+ * bundle (payment, automation, manual) grants each included course (source "bundle"); losing it takes them away
+ * unless another bundle or a separate purchase still gives access. No bundles inside bundles.
+ */
+export const courseBundleItems = pgTable(
+  "course_bundle_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    bundleId: uuid("bundle_id").notNull(),
+    courseId: uuid("course_id").notNull(),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("course_bundle_items_key").on(t.bundleId, t.courseId),
+    foreignKey({ name: "course_bundle_items_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "course_bundle_items_bundle_fk", columns: [t.bundleId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "course_bundle_items_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
+    check("course_bundle_items_self_check", sql`${t.bundleId} <> ${t.courseId}`),
+    index("course_bundle_items_course_idx").on(t.courseId),
+  ],
+);

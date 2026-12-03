@@ -79,3 +79,31 @@ How it works: `lesson_comments` (tenant table, audited). Students go through `ap
 The team reads with the courses module (RLS), inserts only as itself (`author_user_id = auth.uid()`, a reply only to a
 top-level comment on the same lesson) with `courses.edit`, and deletes with `courses.edit` or its own reply. Comments are
 never edited.
+
+## Bundles
+
+A bundle sells several courses as one. Make a course (it can have its own lessons, or none), then Course → Settings →
+**Bundle** and tick the courses it includes. Sell it like any course: link a product to it, give it with an automation,
+or add students by email.
+
+- Anyone with active access to the bundle, however they got it, gets every included course. Adding a course to the
+  bundle gives it to the bundle's current students; removing one takes it away from those who had it only through
+  the bundle.
+- When access to the bundle ends (revoked, refunded, subscription ended), the included courses that only the bundle gave
+  are revoked too. A course the student also bought, was added to by the team, got from an automation or through another
+  bundle stays. Buying or being added to a course they already had through a bundle makes that access their own.
+- No bundles inside bundles: a course in a bundle can't be a bundle, and a bundle can't be in another bundle. Up to 50
+  courses in a bundle.
+- In the portal, a bundle's card says "Bundle · N courses", and its page shows the included courses (published only)
+  with each one's progress, above its own lessons if it has any. A locked bundle lists what it includes next to the
+  price.
+- Deleting a bundle course leaves students the included courses they already have. Certificates are per course, so a
+  bundle with no lessons of its own never issues one.
+
+How it works: `course_bundle_items` (tenant table, audited; RLS: read with the courses module, write with
+`courses.edit`). Access is handled in the database, so every way of giving or ending access works the same: an
+`AFTER INSERT OR UPDATE OF status` trigger on `course_enrollments` grants included courses with source `bundle` (only
+new or revoked enrolments become `bundle` ones) and revokes `bundle`-source enrolments when the bundle's ends, unless
+another active bundle includes the course; a trigger on `course_bundle_items` does the same when items are added or
+removed, and a `BEFORE` trigger blocks nesting (23514). `app.grant_course` (payments, automations) and adding a student
+by email turn an existing `bundle` enrolment into their own source. The portal reads `app.student_bundles` (withService).

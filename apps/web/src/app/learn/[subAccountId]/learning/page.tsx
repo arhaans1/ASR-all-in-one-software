@@ -1,3 +1,5 @@
+import { studentBundles } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { Lock } from "lucide-react";
 import Link from "next/link";
 import { requirePortal } from "../_ui/load";
@@ -12,6 +14,7 @@ export default async function Learning({ params, searchParams }: { params: Promi
   const { subAccountId: sub } = await params;
   const { space, color, home } = await requirePortal(sub);
   const sp = await searchParams;
+  const bundles = await withService(getDatabase(), (tx) => studentBundles(tx, sub));
   return (
     <PortalShell sub={sub} tab="learning" home={home}>
       <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-5">
@@ -36,7 +39,10 @@ export default async function Learning({ params, searchParams }: { params: Promi
                 </div>
                 <div className="p-4">
                   <p className="font-semibold">{c.title}</p>
-                  {c.access ? (
+                  {!c.access && bundles[c.id]?.length ? <p className="mt-1 text-xs text-black/50">Bundle · {bundles[c.id]!.length} courses</p> : null}
+                  {c.access && bundles[c.id]?.length ? (
+                    <p className="mt-2 text-xs text-black/50">Bundle · {bundles[c.id]!.length} courses</p>
+                  ) : c.access ? (
                     <>
                       <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-black/5"><div className="h-full" style={{ width: `${pct}%`, backgroundColor: color }} /></div>
                       <p className="mt-1.5 text-xs text-black/50">{c.completed} of {c.lessons} lessons · {pct}%</p>

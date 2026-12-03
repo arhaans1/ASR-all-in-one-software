@@ -40,7 +40,7 @@ export default async function CoursesPage({ params }: { params: Promise<{ subAcc
                   <p className="font-medium text-ink group-hover:underline">{c.title}</p>
                   {c.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Draft</Badge>}
                 </div>
-                <p className="mt-1 text-xs text-muted">{c.lessons} lessons · {c.students} students</p>
+                <p className="mt-1 text-xs text-muted">{c.bundleCourses ? `Bundle · ${c.bundleCourses} courses` : `${c.lessons} lessons`} · {c.students} students</p>
               </div>
             </Link>
           ))}

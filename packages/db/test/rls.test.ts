@@ -1260,6 +1260,35 @@ describe("courses", () => {
     const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'lesson_comments' and action = 'delete'`);
     expect(audit!.n).toBe(2);
   });
+
+  it("course bundles: the team links courses in its own account; access follows the bundle; others see nothing", async () => {
+    const { courses, courseEnrollments, courseBundleItems } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [bundle] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Bundle", status: "published" }).returning());
+    const [inner] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Inner", status: "published" }).returning());
+    await as(ids.clientAdmin, (tx) => tx.insert(courseBundleItems).values({ ...base, bundleId: bundle!.id, courseId: inner!.id }));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(courseBundleItems).values({ ...base, bundleId: inner!.id, courseId: bundle!.id })))).toBe("23514");
+    // Other people see nothing, and a bundle can't reach into another client account (even of the same agency).
+    expect(await as(ids.ownerB, (tx) => tx.select().from(courseBundleItems))).toEqual([]);
+    const [otherCourse] = await t.admin.insert(courses).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, title: "Other account" }).returning();
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(courseBundleItems).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, bundleId: otherCourse!.id, courseId: inner!.id })))).toBe("23503");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(courseBundleItems).values({ ...base, bundleId: bundle!.id, courseId: otherCourse!.id })))).toBe("23503");
+    expect(await pgError(anon((tx) => tx.select().from(courseBundleItems)))).toBe("42501");
+    // Enrolling in the bundle grants the inner course, even though the team only wrote the bundle's enrolment.
+    const [stu] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Bun", email: "bun@example.com" }).returning());
+    await as(ids.clientAdmin, (tx) => tx.insert(courseEnrollments).values({ ...base, courseId: bundle!.id, contactId: stu!.id }));
+    const rows = await as(ids.clientAdmin, (tx) => tx.select({ courseId: courseEnrollments.courseId, source: courseEnrollments.source }).from(courseEnrollments).where(eq(courseEnrollments.contactId, stu!.id)));
+    expect(rows).toContainEqual({ courseId: inner!.id, source: "bundle" });
+    // The portal list is for the server only.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_bundles(${ids.subA1})`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.student_bundles(${ids.subA1})`)))).toBe("42501");
+    const list = await service((tx) => tx.execute<{ b: Record<string, string[]> }>(sql`select app.student_bundles(${ids.subA1}) as b`));
+    expect(list[0]!.b[bundle!.id]).toEqual([inner!.id]);
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'course_bundle_items' and action = 'insert'`);
+    expect(audit!.n).toBe(1);
+  });
 });
 
 describe("community", () => {

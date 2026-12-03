@@ -137,7 +137,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 8a. AI CAM generators (docs/AI-GENERATORS.md), in Project Studio inside each client account: ~~PR A providers, keys, price book, usage, budget caps; PR B skill library, job queue, sales-page and image-ad copy, sales/thank-you page build into draft CAM funnel pages; PR C product mockups, LMS banners, Meta image ads, media library, vision QA, Batch; PR D budgets dashboard~~ (done). Later: MCP tools to start a generator, poll it, fetch outputs and request a revision; nurture sequences; Drive import
 9. Payments: ~~coupons, order bumps, refunds, subscriptions and instalments, GST invoices for client accounts, GST on agency billing~~ (done, docs/PAYMENTS.md)
 10. ~~Contacts: smart lists, filters (tags, dates, source, owner, marketing email, custom and tracking fields), bulk actions on every matching contact, assign owner, add to automation, duplicate merge~~ (done, docs/CONTACTS.md)
-11. Courses: ~~quizzes, certificates, comments~~ (done, docs/COURSES.md), bundles (videos stay unlisted YouTube)
+11. ~~Courses: quizzes, certificates, comments, bundles~~ (done, docs/COURSES.md; videos stay unlisted YouTube)
 12. Community: profiles, notifications, events, leaderboard, image uploads
 13. Reputation: review requests
 14. ~~crm.asrmediapro.com as the main address; platform email through Resend~~ (done); Google OAuth verification (YouTube, Calendar, Meet)
