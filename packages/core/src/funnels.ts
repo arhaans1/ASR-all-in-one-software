@@ -229,9 +229,6 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       pageIds[step.key] = created.id;
       ids.pagePaths[step.key] = `/p/${scope.subAccountId}/${created.slug}`;
     }
-    // Forms go to their next step after submitting (e.g. the thank-you page or the checkout).
-    await syncFormRedirects(tx, template, settings, ids);
-
     // Automations (drafts).
     const wfIds: Record<string, string> = {};
     for (const wf of template.workflows) {
@@ -249,6 +246,8 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       const refId = step.kind === "webinar" ? ids.webinarId : null;
       await tx.insert(funnelSteps).values({ ...base, funnelId, position: position++, key: step.key, name: step.name, kind: step.kind, pageId: pageIds[step.key] ?? null, refId, url: step.url ?? null });
     }
+    // Forms go to their next step after submitting (e.g. the thank-you page or the checkout).
+    await syncFormRedirects(tx, funnelId, template, settings, ids.forms);
 
     await writeCustomValues(tx, base, name, settings, ids.webinarId);
     const assets: FunnelAssets = {
@@ -270,26 +269,67 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
 }
 
 /**
- * Where each form sends people: its next page step, or the link in a setting (e.g. the checkout).
- * Full https:// links, as the form builder requires. Disqualified answers go to the template's
- * "not a fit" page (the rules themselves are for the user to set).
+ * Where each of the funnel's forms sends people: the next step after the page that shows the form,
+ * in the funnel's current order (a page, or a checkout or link step whose link is set; while the
+ * funnel is live, pages not yet published are skipped). A form not shown on any step falls back to
+ * the template's choice (its setting, e.g. the checkout, or its redirect step). Full https:// links,
+ * as the form builder requires. Disqualified answers go to the template's "not a fit" page (the
+ * rules themselves are for the user to set).
  */
-async function syncFormRedirects(tx: UserTx, template: FunnelTemplate, settings: FunnelSettings, ids: Pick<TemplateIds, "forms" | "pagePaths">) {
+async function syncFormRedirects(tx: UserTx, funnelId: string, template: FunnelTemplate | undefined, settings: FunnelSettings, formsByKey: Record<string, string>) {
   const origin = appOrigin();
-  const full = (path: string | undefined) => (path && origin ? `${origin}${path}` : null);
-  for (const f of template.forms) {
-    const formId = ids.forms[f.key];
-    if (!formId) continue;
+  const [f] = await tx.select({ name: funnels.name, status: funnels.status, subAccountId: funnels.subAccountId, assets: funnels.assets }).from(funnels).where(eq(funnels.id, funnelId));
+  if (!f) return;
+  const steps = await tx
+    .select({ key: funnelSteps.key, kind: funnelSteps.kind, url: funnelSteps.url, slug: pages.slug, content: pages.content, publishedAt: pages.publishedAt })
+    .from(funnelSteps)
+    .leftJoin(pages, eq(pages.id, funnelSteps.pageId))
+    .where(eq(funnelSteps.funnelId, funnelId))
+    .orderBy(asc(funnelSteps.position), asc(funnelSteps.createdAt));
+  const full = (slug: string | null | undefined) => (slug && origin ? `${origin}/p/${f.subAccountId}/${slug}` : null);
+  const pagePath = (key: string | undefined) => full(steps.find((s) => s.key === key)?.slug);
+  const merge = funnelMergeFields(f.name, settings, null, trackedJoinLink(f.assets?.webinarId));
+  const linkOf = (url: string | null) => {
+    const v = (url ?? "").replace(/\{\{\s*funnel\.([a-z_]+)\s*\}\}/g, (_, k: string) => merge[k] ?? "").trim();
+    return /^https:\/\/\S+$/.test(v) ? v : null;
+  };
+  /** The next step after index i that can take a visitor. */
+  const nextAfter = (i: number) => {
+    for (const s of steps.slice(i + 1)) {
+      if (s.kind === "page") {
+        if (s.slug && (f.status !== "published" || s.publishedAt)) return full(s.slug);
+      } else if (s.kind === "checkout" || s.kind === "link") {
+        const link = linkOf(s.url);
+        if (link) return link;
+      }
+    }
+    return null;
+  };
+  const shownAt = (formId: string) => steps.findIndex((s) => s.kind === "page" && s.content && JSON.stringify(s.content).includes(`"formId":"${formId}"`));
+  const templateForms = new Map((template?.forms ?? []).map((tf) => [tf.key, tf]));
+  for (const [key, formId] of Object.entries(formsByKey)) {
+    const tf = templateForms.get(key);
     const patch: Record<string, unknown> = {};
-    if (f.redirectSetting) patch.redirectUrl = settings[f.redirectSetting] || full(f.redirectStep ? ids.pagePaths[f.redirectStep] : undefined);
-    else if (f.redirectStep) patch.redirectUrl = full(ids.pagePaths[f.redirectStep]);
-    if (f.disqualifyStep) {
+    const at = shownAt(formId);
+    const next = at >= 0 ? nextAfter(at) : null;
+    if (next) patch.redirectUrl = next;
+    else if (tf?.redirectSetting) patch.redirectUrl = settings[tf.redirectSetting] || pagePath(tf.redirectStep);
+    else if (tf?.redirectStep) patch.redirectUrl = pagePath(tf.redirectStep);
+    if (tf?.disqualifyStep) {
       const [row] = await tx.select({ settings: forms.settings }).from(forms).where(eq(forms.id, formId));
       const dq = ((row?.settings ?? {}) as { disqualify?: Record<string, unknown> }).disqualify ?? {};
-      patch.disqualify = { rules: [], tags: ["disqualified"], message: "Thanks for applying. Based on your answers, this isn't the right fit right now.", ...dq, redirectUrl: full(ids.pagePaths[f.disqualifyStep]) };
+      patch.disqualify = { rules: [], tags: ["disqualified"], message: "Thanks for applying. Based on your answers, this isn't the right fit right now.", ...dq, redirectUrl: pagePath(tf.disqualifyStep) };
     }
     if (Object.keys(patch).length) await tx.update(forms).set({ settings: sql`${forms.settings} || ${JSON.stringify(patch)}::jsonb` }).where(eq(forms.id, formId));
   }
+}
+
+/** Re-points the funnel's forms after its steps change (order, pages, links). */
+export async function syncFunnelFormRedirects(tx: UserTx, subAccountId: string, funnelId: string) {
+  const [f] = await tx.select().from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  if (!f) return;
+  const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
+  await syncFormRedirects(tx, funnelId, template, parseFunnelSettings(f.settings), f.assets?.forms ?? {});
 }
 
 /** Page step key → its public path. */
@@ -340,7 +380,7 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
     // A new product or calendar re-points the automations' triggers (step ids stay the same, so this is safe while published).
     const repointed = prev.offerProductId !== next.offerProductId || prev.calendarId !== next.calendarId;
     if (template && (structural || repointed || assets.webinarId !== f.assets?.webinarId)) await rebuildWorkflows(tx, scope.subAccountId, funnelId, template, f.name, next, assets);
-    if (template) await syncFormRedirects(tx, template, next, { forms: assets.forms ?? {}, pagePaths: await funnelPagePaths(tx, scope.subAccountId, funnelId) });
+    await syncFormRedirects(tx, funnelId, template, next, assets.forms ?? {});
     await writeCustomValues(tx, scope, f.name, next, assets.webinarId);
   } catch (error) {
     rethrow(error);

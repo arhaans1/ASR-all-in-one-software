@@ -72,6 +72,33 @@ export const pages = pgTable(
 );
 
 /**
+ * Web addresses a page used to have. Renaming a page's slug records the old one here (a trigger on
+ * pages), and visitors to the old address get a 308 to the page's current address
+ * (app.page_slug_redirect). A live page that takes an old address wins over the redirect.
+ */
+export const pageSlugHistory = pgTable(
+  "page_slug_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    pageId: uuid("page_id")
+      .notNull()
+      .references(() => pages.id, { onDelete: "cascade" }),
+    oldSlug: text("old_slug").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "page_slug_history_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("page_slug_history_slug_key").on(t.subAccountId, t.oldSlug),
+    index("page_slug_history_page_idx").on(t.pageId),
+  ],
+);
+
+/**
  * Personal access keys for the MCP server (building pages from Claude, ChatGPT or Grok).
  * A key acts as the person who created it, limited to one client account; only its SHA-256
  * hash is stored, and app.resolve_api_token() is the only way to look one up.

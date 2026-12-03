@@ -10,9 +10,10 @@ Everything starts as a **draft**: nothing sends until the funnel is published.
 | `packages/db/src/schema/funnels.ts` | `funnels` (name, type, status, settings, assets, checklist ticks) and `funnel_steps` (position, kind, page, ref, url) |
 | `packages/core/src/funnel-settings.ts` | Browser-safe: types, the settings schema, `{{funnel.*}}` merge fields |
 | `packages/core/src/funnel-templates/` | One file per template, plus `types.ts` (the format below) and `index.ts` (the registry) |
-| `packages/core/src/funnels.ts` | `instantiateFunnelTemplate`, `saveFunnelSettings`, `publishFunnel`, `unpublishFunnel`, `getFunnel` |
-| `apps/web/src/app/s/[subAccountId]/funnels/` | List, "Create funnel" type picker, funnel page (steps, settings, checklist, publish) |
-| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel` |
+| `packages/core/src/funnels.ts` | `instantiateFunnelTemplate`, `saveFunnelSettings`, `publishFunnel`, `unpublishFunnel`, `getFunnel`, `syncFunnelFormRedirects` |
+| `packages/core/src/funnel-steps.ts` | The step editor: `renameFunnelStep`, `setFunnelStepPath`, `setFunnelStepUrl`, `moveFunnelStep`, `addFunnelStep`, `publishFunnelStepPage`, `funnelStepReferences`, `removeFunnelStep` |
+| `apps/web/src/app/s/[subAccountId]/funnels/` | List, "Create funnel" type picker, funnel page with tabs: Overview (step editor), Settings, Products, Publishing |
+| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `update_funnel_step` |
 
 ## Creating a funnel
 
@@ -55,6 +56,43 @@ Calendar "add event"), `name`.
 Saving settings updates the linked webinar (time, length, offer button, host) and the custom
 values. Changing the room or the WhatsApp channel **rebuilds the template's automations** (draft
 funnels only; a live funnel must be unpublished first).
+
+## Editing the steps (Overview tab)
+
+Admins edit the steps on the funnel page (`funnel-steps.ts`; the same `funnel_steps` RLS as the rest of
+the funnel, so only account admins can write):
+
+- **Rename** a step (1 to 80 characters).
+- **Change a page's web address** (`pages.slug`, lowercase letters, numbers and dashes, unique per
+  client account), with the full address shown, a copy button and an open link. The old address keeps
+  working: a trigger on `pages` records it in `page_slug_history`, and the proxy answers it with a
+  **308** to the current address, keeping the query string (UTMs, fbclid), on the app's `/p/…` links and
+  on the client's own domain. `app.page_slug_redirect` (anon) only redirects to published pages, and
+  never while a published page holds that address itself. Renaming twice sends both old addresses
+  straight to the newest one. This applies to any slug change, including Pages → page settings.
+  The funnel's forms (redirect and "not a fit" links) and link steps that pointed at the old address
+  are rewritten.
+- **Set a link or checkout step's link**: a full `https://` link or one `{{funnel.*}}` field
+  (`{{funnel.offer_link}}`). The webinar step's link comes from the settings.
+- **Reorder** with the up and down arrows. **Each form sends people to the next step after the page
+  that shows it** (popup or form section): the next page, or the next checkout or link step whose link
+  is set. While the funnel is live, draft pages are skipped. A form not shown on any step keeps the
+  template's choice. `syncFunnelFormRedirects` runs after every step change and on every settings
+  save, so the order is the single source of truth; template funnels that were never edited behave
+  exactly as before.
+- **Add a step**: a blank draft page (address `<funnel>-<name>`, made unique) or an outside link,
+  after any step. In a live funnel the new page stays a draft and forms skip it until it's published
+  with the step's **Publish** button.
+- **Remove a step**: the dialog lists what still points at the page (other forms that send people
+  there, "not a fit" links, the funnel form it shows, automations whose messages link to it) and asks
+  to confirm. The page itself is kept under Pages, so those links keep working. A funnel's only step
+  can't be removed.
+- **MCP** `update_funnel_step` (admins): name, path, url and position (1 = first) in one call; replies
+  with the steps and the old address that now redirects.
+
+Tabs: **Overview** (steps and what the funnel created), **Settings** (settings and WhatsApp templates),
+**Products** (the funnel's product, its checkout page, the checkout and link steps) and **Publishing**
+(publish or unpublish, every page's address and state, the setup checklist).
 
 ## Publishing
 

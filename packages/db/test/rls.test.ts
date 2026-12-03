@@ -373,7 +373,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_public_calendar", "get_public_form",
-      "get_published_page", "published_page_kind", "published_page_values", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "get_published_page", "page_slug_redirect", "published_page_kind", "published_page_values", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_site_form",
     ]);
   });
@@ -1822,5 +1822,34 @@ describe("platform analytics (revenue R3)", () => {
     // Another agency's owner can't read the row directly either.
     const { agencySubscriptions } = await import("../src/schema");
     expect((await as(ids.ownerA, (tx) => tx.select().from(agencySubscriptions))).map((r) => r.agencyId)).not.toContain(agency!.id);
+  });
+});
+
+describe("page slug history (funnel editor T1)", () => {
+  it("renaming a page records the old address; visitors follow it only to published pages; users can't write history", async () => {
+    const { pageSlugHistory } = await import("../src/schema");
+    const content = { theme: { primaryColor: "#000000", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [] };
+    const [page] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(pages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, title: "Offer", slug: "offer-old", content }).returning(),
+    );
+    await as(ids.clientAdmin, (tx) => tx.update(pages).set({ slug: "offer-new" }).where(eq(pages.id, page!.id)));
+    const redirect = (slug: string, sub = ids.subA1) => withAnon(t.admin, (tx) => tx.execute<{ slug: string | null }>(sql`select app.page_slug_redirect(${sub}::uuid, ${slug}) as slug`)).then((r) => r[0]!.slug);
+    expect(await redirect("offer-old")).toBeNull(); // not published yet
+    await as(ids.clientAdmin, (tx) => tx.update(pages).set({ publishedContent: content, publishedAt: new Date() }).where(eq(pages.id, page!.id)));
+    expect(await redirect("offer-old")).toBe("offer-new");
+    expect(await redirect("offer-old", ids.subA2)).toBeNull(); // another client account's addresses are separate
+    // Members with the funnels module see the history; others don't; nobody writes it directly.
+    expect((await as(ids.clientAdmin, (tx) => tx.select().from(pageSlugHistory))).map((r) => [r.oldSlug, r.pageId])).toEqual([["offer-old", page!.id]]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(pageSlugHistory))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(pageSlugHistory))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(pageSlugHistory)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(pageSlugHistory).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, pageId: page!.id, oldSlug: "hijack" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(pageSlugHistory).set({ oldSlug: "x" })))).toBe("42501");
+    // A published page that takes the old address wins over the redirect.
+    await as(ids.clientAdmin, (tx) => tx.insert(pages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, title: "New", slug: "offer-old", content, publishedContent: content, publishedAt: new Date() }));
+    expect(await redirect("offer-old")).toBeNull();
+    // The change is in the audit log.
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'page_slug_history'`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
   });
 });

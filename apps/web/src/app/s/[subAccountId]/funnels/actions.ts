@@ -1,8 +1,17 @@
 "use server";
 
 import {
+  addFunnelStep,
   canManage,
   deleteFunnel,
+  funnelStepReferences,
+  moveFunnelStep,
+  publishFunnelStepPage,
+  removeFunnelStep,
+  renameFunnelStep,
+  setFunnelStepPath,
+  setFunnelStepUrl,
+  type FunnelStepReference,
   instantiateFunnelTemplate,
   publishFunnel,
   saveFunnelSettings,
@@ -67,4 +76,80 @@ export async function deleteFunnelAction(subAccountId: string, funnelId: string,
   });
   if (state?.error) return state;
   redirect(base(subAccountId));
+}
+
+// ---- Funnel steps (Overview tab) ----
+
+export async function renameFunnelStepAction(subAccountId: string, funnelId: string, stepId: string, name: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    await asUser((tx) => renameFunnelStep(tx, subAccountId, funnelId, stepId, name));
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    return null;
+  });
+}
+
+export async function setFunnelStepPathAction(subAccountId: string, funnelId: string, stepId: string, slug: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    const r = await asUser((tx) => setFunnelStepPath(tx, subAccountId, funnelId, stepId, slug));
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    return r.slug;
+  });
+}
+
+export async function setFunnelStepUrlAction(subAccountId: string, funnelId: string, stepId: string, url: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    await asUser((tx) => setFunnelStepUrl(tx, subAccountId, funnelId, stepId, url));
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    return null;
+  });
+}
+
+export async function moveFunnelStepAction(subAccountId: string, funnelId: string, stepId: string, toIndex: number): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    await asUser((tx) => moveFunnelStep(tx, subAccountId, funnelId, stepId, toIndex));
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    return null;
+  });
+}
+
+export async function addFunnelStepAction(
+  subAccountId: string,
+  funnelId: string,
+  input: { kind: "page"; name: string; afterStepId?: string | null } | { kind: "link"; name: string; url: string; afterStepId?: string | null },
+): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    const scope = await adminScope(subAccountId);
+    await asUser((tx) => addFunnelStep(tx, scope, funnelId, input));
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    return null;
+  });
+}
+
+export async function publishFunnelStepPageAction(subAccountId: string, funnelId: string, stepId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    await asUser((tx) => publishFunnelStepPage(tx, subAccountId, funnelId, stepId));
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    return null;
+  });
+}
+
+export async function funnelStepReferencesAction(subAccountId: string, funnelId: string, stepId: string): Promise<DataResult<FunnelStepReference[]>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    return asUser((tx) => funnelStepReferences(tx, subAccountId, funnelId, stepId));
+  });
+}
+
+export async function removeFunnelStepAction(subAccountId: string, funnelId: string, stepId: string, force: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await adminScope(subAccountId);
+    await asUser((tx) => removeFunnelStep(tx, subAccountId, funnelId, stepId, { force }));
+    revalidatePath(`${base(subAccountId)}/${funnelId}`);
+    return null;
+  });
 }
