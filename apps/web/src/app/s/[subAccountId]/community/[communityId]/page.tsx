@@ -8,6 +8,7 @@ import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Sel
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
+import { PostImageField } from "./post-image-field";
 import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, linkGroupAction, pinAction, productGrantAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 
 export const metadata = { title: "Community" };
@@ -68,6 +69,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <Input name="title" placeholder="Title (optional)" aria-label="Title" />
                   </div>
                   <Textarea name="body" rows={3} required placeholder="Share an update with members…" aria-label="Post" />
+                  <PostImageField />
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {manager ? (
                       <label className="flex items-center gap-1.5 text-xs text-muted">
@@ -92,6 +94,10 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   </div>
                   {p.title ? <p className="font-semibold text-ink">{p.title}</p> : null}
                   <p className="text-sm whitespace-pre-wrap text-ink">{p.body}</p>
+                  {p.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
+                    <img src={p.imageUrl} alt="" loading="lazy" className="max-h-96 w-full rounded-md border border-line object-contain" />
+                  ) : null}
                   <div className="flex items-center gap-4 pt-1 text-xs text-muted">
                     <span className="inline-flex items-center gap-1"><Heart className="size-3.5" /> {p.likeCount}</span>
                     <Link href={`${base}/p/${p.id}`} className="inline-flex items-center gap-1 hover:text-ink"><MessageCircle className="size-3.5" /> {p.commentCount} comments</Link>

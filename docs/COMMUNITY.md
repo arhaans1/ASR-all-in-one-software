@@ -131,6 +131,13 @@ the events, gated by `app.community_is_member`.
   Delete for admins.
 - **A group's Feed:** post as the team (optionally **"Also email it to members"**), and on each post Pin,
   Delete and, for the team's own posts, **Email members**. Posts that went out show "Emailed".
+- **Images on team posts:** a team post can carry one image, picked from the media library (**Library**)
+  or pasted as an `https://` link, with a preview before posting. It shows under the text in the team
+  feed, the portal feed and the post page. Only plain `https` links are stored (`community_posts.image_url`,
+  checked in the app and by a database check); the announcement email stays text only.
+  **Members can't attach images yet:** portal students have no Supabase session, and files in Storage are
+  written only with the signed-in person's session (CLAUDE.md), so member uploads need a decision first
+  (for example a server upload path with size and type limits and moderation).
 - **A group's Settings:** details and visibility, the course link (groups), **Who gets access** (the
   products that give it directly, which admins can remove or add, and products that give it through
   its course), channels, and Delete group.

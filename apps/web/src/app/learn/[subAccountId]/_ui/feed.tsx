@@ -69,6 +69,10 @@ export function Feed({ sub, feed, base, channel, color }: { sub: string; feed: C
           <Link href={postUrl(p.id)} className="block">
             {p.title ? <h2 className="mt-2 font-semibold">{p.title}</h2> : null}
             <p className="mt-1 line-clamp-6 text-[15px] whitespace-pre-wrap text-black/80">{p.body}</p>
+            {p.image_url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
+              <img src={p.image_url} alt="" loading="lazy" className="mt-2 max-h-80 w-full rounded-lg object-cover" />
+            ) : null}
           </Link>
           <div className="mt-3 flex items-center gap-4 text-sm text-black/60">
             <form action={likeAction.bind(null, sub, communityId, p.id)}>

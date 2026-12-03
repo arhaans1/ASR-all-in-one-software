@@ -28,6 +28,10 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
           <p className="flex items-center gap-2 text-xs text-black/50"><span className="font-semibold text-black">{post.author.name}</span>{badge(post.author.team)}<span>{TIME.format(new Date(post.created_at))}</span></p>
           {post.title ? <h1 className="mt-2 text-xl font-bold">{post.title}</h1> : null}
           <p className="mt-2 text-[15px] whitespace-pre-wrap text-black/80">{post.body}</p>
+          {post.image_url ? (
+            // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
+            <img src={post.image_url} alt="" className="mt-3 max-h-[32rem] w-full rounded-lg object-contain" />
+          ) : null}
           <div className="mt-3 flex items-center gap-4 text-sm text-black/60">
             <form action={likeAction.bind(null, subAccountId, communityId, post.id)}><button aria-label={post.liked ? "Unlike" : "Like"} className={`inline-flex items-center gap-1 ${post.liked ? "text-rose-600" : ""}`}><Heart className={`size-4 ${post.liked ? "fill-current" : ""}`} /> {post.like_count}</button></form>
             {post.mine ? <form action={deleteOwnAction.bind(null, subAccountId, communityId, "post", post.id, post.id)}><button className="text-xs text-red-600 hover:underline">Delete my post</button></form> : null}
