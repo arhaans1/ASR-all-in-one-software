@@ -4,8 +4,10 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  checkEmailTypo,
   checkFormField,
   checkLeadEmail,
+  EMAIL_TYPO_LABELS,
   checkLeadPhone,
   createAgency,
   createForm,
@@ -23,6 +25,9 @@ import {
   saveMailboxChecker,
   setPhoneOtpHook,
   submitForm,
+  suggestEmail,
+  suggestEmailDomain,
+  typoDistance,
   type ResolveMx,
 } from "../src";
 
@@ -54,6 +59,43 @@ describe("lead validation: the checks that run in the browser", () => {
     expect(checkLeadPhone("99999 99999")).toEqual({ ok: false, error: expect.stringContaining("real number") });
     expect(checkLeadPhone("98765 43210")).toEqual({ ok: false, error: expect.stringContaining("real number") });
     expect(checkLeadPhone("(201) 555-0123", "US").ok).toBe(true);
+  });
+});
+
+describe("lead validation: lookalike email domains (browser and server)", () => {
+  it("suggests the provider a typo was meant to be", () => {
+    const cases: [string, string | null][] = [
+      ["arhaans@gmaio.com", "arhaans@gmail.com"], ["a@gmial.com", "a@gmail.com"], ["a@gmai.com", "a@gmail.com"], ["a@gnail.com", "a@gmail.com"],
+      ["a@gmal.com", "a@gmail.com"], ["a@gamil.com", "a@gmail.com"], ["a@gmaill.com", "a@gmail.com"], ["a@yaho.com", "a@yahoo.com"],
+      ["a@hotmial.com", "a@hotmail.com"], ["a@outlok.com", "a@outlook.com"], ["a@icoud.com", "a@icloud.com"], ["a@rediffmal.com", "a@rediffmail.com"],
+      ["a@lve.com", "a@live.com"], ["a@hotmial.co.in", "a@hotmail.co.in"], ["a@yahoo.cm", "a@yahoo.com"],
+      // The right name with a wrong ending.
+      ["a@gmail.con", "a@gmail.com"], ["a@gmail.co", "a@gmail.com"], ["a@gmail.co.in", "a@gmail.com"], ["a@gmail.com.com", "a@gmail.com"], ["a@outlook.co", "a@outlook.com"],
+      // Real addresses: never touched.
+      ["a@gmail.com", null], ["a@yahoo.co.in", null], ["a@yahoo.co.id", null], ["a@yahoo.fr", null], ["a@outlook.de", null], ["a@hotmail.fr", null],
+      ["a@live.co.uk", null], ["a@ymail.com", null], ["a@mail.com", null], ["a@email.com", null], ["a@gmx.com", null], ["a@love.com", null],
+      ["a@cloud.com", null], ["a@zoho.com", null], ["a@asrmediapro.com", null], ["a@smile-clinic.in", null], ["not-an-email", null],
+    ];
+    for (const [email, expected] of cases) expect(suggestEmail(email), email).toBe(expected);
+    expect(suggestEmailDomain("GMAIO.COM")).toBe("gmail.com");
+  });
+
+  it("keeps what the visitor typed before the @, and says how to fix it", () => {
+    expect(suggestEmail("Arhaan.S+test@gmaio.com")).toBe("Arhaan.S+test@gmail.com");
+    expect(checkEmailTypo("Arhaan@Gmaio.com")).toEqual({ ok: false, error: "Did you mean arhaan@gmail.com?", suggestion: "arhaan@gmail.com" });
+    expect(checkEmailTypo("arhaan@gmail.com")).toEqual({ ok: true });
+  });
+
+  it("counts a swap of neighbouring letters as one edit", () => {
+    expect(typoDistance("gmial", "gmail")).toBe(1);
+    expect(typoDistance("gmaio", "gmail")).toBe(1);
+    expect(typoDistance("hotmial", "hotmail")).toBe(1);
+    expect(typoDistance("outlok", "outlook")).toBe(1);
+    expect(typoDistance("gmx", "gmail")).toBe(3);
+  });
+
+  it("the blocklist covers the common misspellings the brief listed", () => {
+    for (const label of ["gmaio", "gmial", "gmai", "gnail", "gmal", "yaho", "hotmial", "outlok"]) expect(EMAIL_TYPO_LABELS[label], label).toBeTruthy();
   });
 });
 
@@ -120,13 +162,41 @@ describe("lead validation on forms", () => {
     await t?.cleanup();
   });
 
-  it("is on for new forms; forms saved before it existed read as off", async () => {
+  it("is on for new forms, and for Form-builder forms saved before the setting existed (only an explicit off turns it off)", async () => {
     const form = (await as(owner, (tx) => getForm(tx, subAccountId, formId)))!;
     expect(form.settings.validateLeads).toBe(true);
     expect(form.settings.verifyPhoneOtp).toBe(false);
+    // Like the "Opt In Form" in production: settings saved by an older version, no validateLeads key at all.
     const old = await as(owner, (tx) => createForm(tx, { agencyId, subAccountId, userId: owner }, "Old form"));
-    await t.admin.execute(sql`update public.forms set settings = settings - 'validateLeads' where id = ${old}`);
+    await t.admin.execute(sql`update public.forms set settings = settings - 'validateLeads' - 'notify' - 'saveAnswers' where id = ${old}`);
+    expect((await visitor((tx) => getPublicForm(tx, old)))!.settings.validateLeads).toBe(true);
+    expect((await as(owner, (tx) => getForm(tx, subAccountId, old)))!.settings.validateLeads).toBe(true);
+    // ...so its submissions are checked: the typo domain, the throwaway domain and the junk number are refused.
+    const err = await visitor((tx) => submitForm(tx, old, { f1: "Arhaan", f2: "arhaans@gmaio.com", f3: "98111 22233" }, {}, { resolveMx: mx })).catch((e) => e);
+    expect(err.fieldErrors).toEqual({ f2: "Did you mean arhaans@gmail.com?" });
+    const err2 = await visitor((tx) => submitForm(tx, old, { f1: "Arhaan", f2: "arhaans@mailinator.com", f3: "98111 22233" }, {}, { resolveMx: mx })).catch((e) => e);
+    expect(err2.fieldErrors).toEqual({ f2: expect.stringContaining("temporary") });
+    const err3 = await visitor((tx) => submitForm(tx, old, { f1: "Arhaan", f2: "arhaans@gmail.com", f3: "99999 99999" }, {}, { resolveMx: mx })).catch((e) => e);
+    expect(err3.fieldErrors).toEqual({ f3: expect.stringContaining("real number") });
+    // Switched off on purpose: stays off.
+    await t.admin.execute(sql`update public.forms set settings = settings || '{"validateLeads": false}'::jsonb where id = ${old}`);
     expect((await visitor((tx) => getPublicForm(tx, old)))!.settings.validateLeads).toBe(false);
+  });
+
+  it("refuses lookalikes of the big providers even when the typo domain has mail servers, with the fix", async () => {
+    // gmaio.com has a real MX: the old check let it through.
+    expect(await checkLeadEmail("arhaans@gmaio.com", { resolveMx: mx })).toEqual({ ok: false, error: "Did you mean arhaans@gmail.com?" });
+    expect(await checkLeadEmail("Neha@Hotmial.co.in", { resolveMx: mx })).toEqual({ ok: false, error: "Did you mean neha@hotmail.co.in?" });
+    expect(await checkLeadEmail("neha@gmail.con", { resolveMx: mx })).toEqual({ ok: false, error: "Did you mean neha@gmail.com?" });
+    expect(await checkLeadEmail("neha@gmail.com", { resolveMx: noDomain })).toEqual({ ok: true, email: "neha@gmail.com" });
+    expect(await checkLeadEmail("neha@mail.com", { resolveMx: mx })).toEqual({ ok: true, email: "neha@mail.com" });
+    // Submit (all fields checked at once), and the per-field check the browser calls on blur.
+    const err = await visitor((tx) => submitForm(tx, formId, { f1: "Ravi", f2: "ravi@yaho.com", f3: "98111 22233" }, {}, { resolveMx: mx })).catch((e) => e);
+    expect(err).toBeInstanceOf(FormValidationError);
+    expect(err.fieldErrors).toEqual({ f2: "Did you mean ravi@yahoo.com?" });
+    const form = (await visitor((tx) => getPublicForm(tx, formId)))!;
+    expect(await checkFormField(form, "f2", "ravi@outlok.com", "IN", { resolveMx: mx })).toEqual({ ok: false, error: "Did you mean ravi@outlook.com?" });
+    expect(await checkFormField(form, "f2", "ravi@outlook.com", "IN", { resolveMx: mx })).toEqual({ ok: true });
   });
 
   it("rejects bad emails and junk phones on submit, inline per field", async () => {

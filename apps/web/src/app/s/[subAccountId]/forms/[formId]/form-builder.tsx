@@ -247,7 +247,7 @@ export function FormBuilder({
                 <span>
                   Validate emails and phone numbers
                   <span className="block text-muted">
-                    Emails must be from a real provider or a domain that receives mail, never a throwaway address. Phones must be real numbers (mobiles in India), not 9999999999 or 1234567890. Checked as people type and again on submit.
+                    Emails must be from a real provider or a domain that receives mail, never a throwaway address or a lookalike like gmaio.com (visitors get a one-tap “Did you mean …@gmail.com?” fix). Phones must be real numbers (mobiles in India), not 9999999999 or 1234567890. Checked as people type and again on submit.
                   </span>
                 </span>
               </label>

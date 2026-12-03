@@ -69,16 +69,19 @@ on for the call-booking templates.
 
 A per-form toggle in the builder: **Lead quality → Validate emails and phone numbers**
 (`settings.validateLeads`).
-- **New forms:** on, including funnel opt-in forms.
-- **Forms saved before the toggle existed:** read as off. They were not rewritten, so nothing
-  changed for live clients.
+- **On for every form unless someone switched it off:** new forms (Form builder, funnel opt-ins,
+  page popups) and forms saved before the toggle existed (no `validateLeads` key: the schema default
+  is `true`). Only an explicit `false` turns it off. (Until December 2026 a missing key read as off,
+  so a Form-builder form saved by an older version skipped every check.)
 
 ### When it runs
 - **As the visitor leaves an email or phone field (blur):**
   - Phones are checked in the browser.
   - Emails get the syntax check in the browser, then `POST /api/forms/<id>/check`. That endpoint
     allows 30 checks per IP per form in 10 minutes and runs `checkFormField`.
-  - The error shows under the field.
+  - The error shows under the field, with a red border. An email that passes every check (including
+    the server's) gets a green border and a small "Verified email" tick; a valid phone gets "Valid number".
+    Editing the field clears the tick until it's checked again.
 - **While a check is running or has failed:** Next and Submit stay disabled.
 - **Clicking Next or Submit on an unchecked field:** the field is checked first.
 - **On submit:** the server runs every check again (`checkLeads` in `submitForm`), so a script
@@ -87,7 +90,22 @@ A per-form toggle in the builder: **Lead quality → Validate emails and phone n
 ### Email (`packages/core/src/lead-check.ts`, `lead-check-server.ts`)
 1. **Syntax:** a normal `local@domain.tld` address. Errors read "Enter a valid email address, like
    name@example.com."
-2. **Mainstream providers pass without a lookup:**
+2. **Lookalikes of the big providers are refused with the fix** (`suggestEmailDomain` in
+   `lead-check.ts`, browser and server, before the MX lookup: typo domains like `gmaio.com` are
+   registered to catch mistyped mail, so they have mail servers). The error reads "Did you mean
+   arhaans@gmail.com?" and the form shows a **Use arhaans@gmail.com** button that fixes it in one tap.
+   - Providers: Gmail, Googlemail, Yahoo, Ymail, Hotmail, Outlook, Live, iCloud, Rediffmail, Proton.
+   - A blocklist of common misspellings (`EMAIL_TYPO_LABELS`: gmaio, gmial, gmai, gnail, gmal,
+     yaho, hotmial, outlok, iclod, rediffmal…), plus edit distance (a swap of neighbouring letters
+     counts as one edit): one edit for names of 5–6 letters, two for longer ones, none for "live".
+   - The right name with a wrong ending: `.con`, `.cm`, `.co`… (`gmail.co`), and any ending but
+     `.com` for single-domain providers (`gmail.co.in`, `gmail.org`).
+   - Never flagged: the mainstream list, real providers with similar names (mail.com, email.com,
+     gmx, aol, cloud.com…), and a big provider's other countries (yahoo.co.id, outlook.de,
+     hotmail.fr).
+   - Website (HTML) page forms get the same check on the server (the error page or JSON says
+     "Did you mean …?").
+3. **Mainstream providers pass without a lookup:**
    - Gmail / Googlemail
    - Yahoo (incl. ymail, rocketmail)
    - Hotmail / Outlook / Live / MSN
@@ -95,14 +113,14 @@ A per-form toggle in the builder: **Lead quality → Validate emails and phone n
    - Proton
    - Zoho
    - Rediffmail
-3. **Throwaway domains are blocked.** The list comes from `disposable-email-domains-js`, which
+4. **Throwaway domains are blocked.** The list comes from `disposable-email-domains-js`, which
    wraps the community `disposable-email-domains` list (CC0). Update the package to refresh it.
-4. **Any other domain must receive mail.** A DNS MX lookup must return at least one mail server.
+5. **Any other domain must receive mail.** A DNS MX lookup must return at least one mail server.
    - A missing domain or a "null MX" (`.`) is rejected.
    - Timeouts (3 s) and DNS server errors let the lead through, so a DNS hiccup never loses a
      lead.
    - Results are cached for an hour per server instance.
-5. **Optional, off by default: a paid mailbox checker** (see below).
+6. **Optional, off by default: a paid mailbox checker** (see below).
 
 ### Phone
 - **Number check:** `libphonenumber-js` with India as the default country (the visitor can pick
