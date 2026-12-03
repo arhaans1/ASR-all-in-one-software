@@ -1,4 +1,4 @@
-import { buildTrackingParts, decodeFields, getPublishedPageForVisitor, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, publishedPageTracking, renderSiteHtml, THANK_YOU_PARAM, thankYouPixelEvent, trackerScript, TRACKING_HEADER } from "@asr/core";
+import { buildTrackingParts, decodeFields, FORMS_SCRIPT_TAG, usesFormsScript, getPublishedPageForVisitor, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, publishedPageTracking, renderSiteHtml, THANK_YOU_PARAM, thankYouPixelEvent, trackerScript, TRACKING_HEADER } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { isOwnClientDomain, requestHost } from "@/lib/hosts";
 import { siteHeaders } from "@/lib/site-html";
@@ -27,6 +27,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   ]);
   // The native tracker first (it fills every form's tracking inputs), then the Pixel and custom code.
   const withCode = injectTrackingIntoHtml(renderSiteHtml(page.content.html, page.id), buildTrackingParts(tracking, page.content, paid ? [paid] : []));
-  const html = injectTrackerIntoHtml(withCode, trackerScript(fields, { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false, names: tracking?.names }));
+  // Custom forms, pop-up buttons and embeds (docs/CUSTOM-PAGES.md) get the forms script, right after the tracker.
+  const tracker = trackerScript(fields, { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false, names: tracking?.names });
+  const html = injectTrackerIntoHtml(withCode, usesFormsScript(page.content.html) ? `${tracker}\n${FORMS_SCRIPT_TAG}` : tracker);
   return new Response(html, { headers: siteHeaders({}, { clientDomain }) });
 }

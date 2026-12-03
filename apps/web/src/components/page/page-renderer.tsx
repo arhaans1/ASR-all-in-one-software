@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import { BookingWidget, type BookingCalendarData } from "../booking/booking-widget";
+import { CodeBlock } from "./code-block";
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
@@ -350,6 +351,8 @@ function SectionBody({ s }: { s: StoredSection }) {
           </div>
         </section>
       );
+    case "code":
+      return <CodeBlock html={s.html} editing={editing} />;
     case "cta":
       return (
         <section className="py-20">

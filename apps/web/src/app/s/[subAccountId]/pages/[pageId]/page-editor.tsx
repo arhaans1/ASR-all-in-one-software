@@ -145,7 +145,7 @@ export function PageEditor({
         <span className="px-2 text-xs font-medium text-muted">{SECTION_LABELS[s.type]}</span>
         <ToolButton label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></ToolButton>
         <ToolButton label="Move down" disabled={i === sections.length - 1} onClick={() => move(i, 1)}><ArrowDown /></ToolButton>
-        <ToolButton label="Rewrite with AI" onClick={() => setRewriteFor(s.id)}><Sparkles /></ToolButton>
+        {s.type !== "code" ? <ToolButton label="Rewrite with AI" onClick={() => setRewriteFor(s.id)}><Sparkles /></ToolButton> : null}
         <ToolButton label="Links, images & items" onClick={() => setSettingsFor(s.id)}><Settings2 /></ToolButton>
         <ToolButton label="Duplicate" onClick={() => insert(i + 1, { ...structuredClone(s), id: newId() })}><Copy /></ToolButton>
         <ToolButton label="Delete section" disabled={sections.length <= 1} onClick={() => change({ ...content, sections: sections.filter((x) => x.id !== s.id) })}><Trash2 /></ToolButton>
@@ -442,7 +442,7 @@ function AddSection({ busy, onBlank, onAi }: { busy: boolean; onBlank: (t: Secti
         <div className="flex gap-2">
           <Select aria-label="Section type" value={type} onChange={(e) => setType(e.target.value as SectionType | "")} className="w-auto">
             <option value="">Any type</option>
-            {SECTION_TYPES.map((t) => (
+            {SECTION_TYPES.filter((t) => t !== "code").map((t) => (
               <option key={t} value={t}>
                 {SECTION_LABELS[t]}
               </option>

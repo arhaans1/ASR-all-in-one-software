@@ -1,10 +1,10 @@
 "use client";
 
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
-import { buttonEventOf, ICONS, POPUP_HREF, type ButtonEvent, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, CODE_SECTION_MAX, ICONS, POPUP_HREF, type ButtonEvent, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { Button, Input, Label, Select } from "@/components/ui";
+import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { MediaPicker } from "@/components/media-picker";
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 
@@ -294,6 +294,20 @@ function SectionFields({
           <p className="mt-1 text-xs text-muted">Create and edit forms under Forms. Changes to a form show on every page that uses it.</p>
         </div>
         {fieldsOf(s, set)}
+      </div>
+    );
+  }
+  if (section.type === "code") {
+    return (
+      <div className="space-y-3">
+        <div>
+          <Label>HTML, CSS and JavaScript</Label>
+          <Textarea value={section.html} onChange={(e) => set("html", e.target.value.slice(0, CODE_SECTION_MAX))} rows={18} spellCheck={false} className="font-mono text-xs" />
+        </div>
+        <p className="text-xs text-muted">
+          Runs in its own sandboxed frame, as tall as its content. Custom forms (<code>data-asr-form</code>) and pop-up buttons (<code>data-asr-popup</code>) work here with the page&apos;s tracking: see Custom pages in the docs.
+          {formOptions.length ? ` Your form ids: ${formOptions.slice(0, 5).map((f) => `${f.name} = ${f.id}`).join("; ")}.` : ""}
+        </p>
       </div>
     );
   }

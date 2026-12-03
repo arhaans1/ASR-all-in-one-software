@@ -1,8 +1,9 @@
-import { buildTrackingParts, decodeFields, getPublishedPageForVisitor, pageEventToken, publishedPageTracking, THANK_YOU_PARAM, thankYouPixelEvent, TRACKING_HEADER, type BrowserPixelEvent } from "@asr/core";
+import { buildTrackingParts, decodeFields, usesFormsScript, getPublishedPageForVisitor, pageEventToken, publishedPageTracking, THANK_YOU_PARAM, thankYouPixelEvent, TRACKING_HEADER, type BrowserPixelEvent } from "@asr/core";
 import { pageSlugRedirect } from "@asr/core/domains";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import Script from "next/script";
 import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
 import { PageRenderer } from "@/components/page/page-renderer";
@@ -54,6 +55,8 @@ export default async function PublicPage({ params, searchParams }: { params: Par
       <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} names={tracking.names} />
       {tracking.head && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.head }} />}
       <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} />
+      {/* "#popup:<form id>" buttons and custom code sections use the forms script (docs/CUSTOM-PAGES.md). */}
+      {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
       {tracking.body && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.body }} />}
     </>
   );

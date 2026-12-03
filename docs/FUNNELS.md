@@ -375,6 +375,14 @@ by an AI app (through MCP) or pasted in. They live under Pages with an "HTML" la
   **New Lead** in the sub-account's **Website Leads** pipeline (New Lead, Contacted, Qualified, Won,
   Lost), made on the first lead. Someone with an open deal there isn't given a second one. It then
   starts automations with the trigger **Website form submitted**.
+- **Using one of the account's forms instead:** `<form data-asr-form="<form id>">` (your own design, inputs by
+  name), pop-up buttons (`data-asr-popup="<form id>"`) and embeds (`data-asr-embed`) go through the form itself:
+  its fields, validation, tags, "Form submitted" automations and Meta event. The forms script is added to the
+  page automatically when it uses them. See docs/CUSTOM-PAGES.md.
+
+Section pages can hold your own HTML too: the **Custom code** section (sandboxed frame, as tall as its content;
+custom forms and pop-up buttons work inside it). Buttons on section pages linking to `#popup:<form id>` open that
+form in a pop-up (plain `#popup` still opens the page's own popup form). See docs/CUSTOM-PAGES.md.
 
 ## A/B tests
 

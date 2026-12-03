@@ -85,6 +85,15 @@ export const notifySchema = z.object({
 });
 export type NotifySettings = z.infer<typeof notifySchema>;
 
+export const FORM_LAYOUTS = ["steps", "one_per_screen"] as const;
+export type FormLayout = (typeof FORM_LAYOUTS)[number];
+export const MAX_FORM_CSS = 20_000;
+
+/** A form's custom CSS, safe inside a <style> element ("<" escaped as CSS allows, so it can't close the element). */
+export function safeFormCss(css: string | null | undefined): string {
+  return (css ?? "").slice(0, MAX_FORM_CSS).replace(/</g, "\\3c ");
+}
+
 export const formSettingsSchema = z.object({
   submitLabel: z.string().trim().min(1).max(60),
   successMessage: z.string().trim().max(1000),
@@ -117,6 +126,10 @@ export const formSettingsSchema = z.object({
    * event id and the automatic server event uses the same name, so Meta counts it once.
    */
   metaEvent: z.string().trim().max(40).refine(isValidMetaEventName, "Use a standard event or letters, digits and _ (start with a letter)").catch("Lead").default("Lead"),
+  /** "steps": one screen per "New step" break (all on one screen without breaks); "one_per_screen": one question at a time. */
+  layout: z.enum(FORM_LAYOUTS).catch("steps").default("steps"),
+  /** The form's own CSS (docs/FORMS.md "Design"), applied to the built-in form; selectors start with .asr-form. */
+  customCss: z.string().max(MAX_FORM_CSS).catch("").default(""),
 });
 export type FormSettings = z.infer<typeof formSettingsSchema>;
 
@@ -134,6 +147,8 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   saveAnswers: false,
   answersGroup: "form",
   metaEvent: "Lead",
+  layout: "steps",
+  customCss: "",
 };
 
 /** What a brand-new form starts with: as the defaults, with saving answers on. */
@@ -208,9 +223,30 @@ export type FormStep = { title: string | null; fields: FormField[] };
 
 /**
  * The form split into steps at each "New step" break (the break's label titles the step after it).
- * Show-if rules apply; empty steps are dropped. A form with no breaks is one step.
+ * Show-if rules apply; empty steps are dropped. A form with no breaks is one step. With the "one_per_screen"
+ * layout every question is its own step (a text block stays with the question after it; hidden fields go in the first).
  */
-export function formSteps(fields: FormField[], values: FormValues): FormStep[] {
+export function formSteps(fields: FormField[], values: FormValues, layout: FormLayout = "steps"): FormStep[] {
+  if (layout === "one_per_screen") {
+    const out: FormStep[] = [];
+    const hidden: FormField[] = [];
+    let pending: FormField[] = [];
+    let title: string | null = null;
+    for (const f of visibleFields(fields, values)) {
+      if (f.kind === "page_break") title = f.label.trim() || null;
+      else if (f.kind === "hidden") hidden.push(f);
+      else if (f.kind === "heading") pending.push(f);
+      else {
+        out.push({ title, fields: [...pending, f] });
+        pending = [];
+        title = null;
+      }
+    }
+    if (pending.length) out.push({ title, fields: pending });
+    if (!out.length) return [{ title: null, fields: hidden }];
+    out[0]!.fields.unshift(...hidden);
+    return out;
+  }
   const steps: FormStep[] = [{ title: null, fields: [] }];
   for (const f of visibleFields(fields, values)) {
     if (f.kind === "page_break") steps.push({ title: f.label.trim() || null, fields: [] });

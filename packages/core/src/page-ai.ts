@@ -120,6 +120,7 @@ function pageOutline(content: PageContent) {
 export async function rewriteSection(ai: AiClient, brand: BrandContext, content: PageContent, sectionId: string, instruction: string) {
   const current = content.sections.find((s) => s.id === sectionId);
   if (!current) throw new UserFacingError("That section no longer exists.");
+  if (current.type === "code") throw new UserFacingError("Edit custom code in the section's settings.");
   const { id, ...section } = current;
   const prompt = `${brandBlock(brand)}\n\nThe page's sections:\n${pageOutline(content)}\n\nCurrent section (JSON):\n${JSON.stringify(section)}\n\nRewrite this section: ${instruction.trim()}\nKeep the same section type unless the instruction asks for a different one.`;
   const result = await ai.generate({ system: SYSTEM, prompt, schema: aiSectionSchema, name: "section" });
@@ -129,6 +130,7 @@ export async function rewriteSection(ai: AiClient, brand: BrandContext, content:
 
 /** Writes a new section to insert after `afterId` (or at the end). */
 export async function writeNewSection(ai: AiClient, brand: BrandContext, content: PageContent, instruction: string, type?: SectionType) {
+  if (type === "code") throw new UserFacingError("Add custom code as a blank section, then paste your code.");
   const prompt = `${brandBlock(brand)}\n\nThe page's sections so far:\n${pageOutline(content)}\n\nWrite one new ${type ? `"${type}" ` : ""}section: ${instruction.trim()}`;
   const result = await ai.generate({ system: SYSTEM, prompt, schema: aiSectionSchema, name: "section" });
   return { section: withIds([result.data.section])[0]!, usage: result };

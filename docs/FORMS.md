@@ -6,6 +6,11 @@ popup opt-in on funnel pages. All of them render `PublicForm`
 endpoint calls `submitForm` (`packages/core/src/forms.ts`) through `withAnon` and the
 `app.submit_form` function.
 
+Forms also run on custom-designed pages (docs/CUSTOM-PAGES.md): your own `<form data-asr-form="<id>">` posting by
+input name to `/api/forms/<id>/headless` (`submitHeadlessForm`, the same `submitForm` path), pop-ups
+(`data-asr-popup`) and auto-height embeds (`data-asr-embed`) from the forms script (`/forms.js`). The form's
+**Layout** (one question per screen) and **Custom CSS** (`.asr-form` selectors) are under its settings.
+
 Decided, not deferred:
 - **No file uploads on public forms, ever.** Signed-out visitors never write to Storage.
 - **No CAPTCHA.** Lead validation (below), the hidden spam-trap field and the per-IP rate limit

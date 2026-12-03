@@ -120,7 +120,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     "A complete HTML document (<!doctype html> … </html>) with inline <style>; scripts are allowed but run sandboxed. " +
       'Forms: <form method="post" action="{{form_action}}"> with inputs named name (or first_name/last_name), email and phone; any other fields are saved as a note. ' +
       'Optional hidden inputs: _redirect (a page path such as /thank-you, or an https link, to go to after sending) and _hp (an empty, hidden honeypot). ' +
-      'Each lead becomes or updates a contact and gets a deal at "New Lead" in the "Website Leads" pipeline. Link to other pages of the site by their web address alone, e.g. href="about". Use https image URLs.',
+      'Each lead becomes or updates a contact and gets a deal at "New Lead" in the "Website Leads" pipeline. Link to other pages of the site by their web address alone, e.g. href="about". Use https image URLs. ' +
+      'To send leads into one of the account\'s forms instead (its fields, tags, "Form submitted" automations and Meta event): <form data-asr-form="<form id>"> with inputs named email, phone, name and each question\'s label in snake_case, no action; buttons with data-asr-popup="<form id>" open that form in a pop-up. The forms script is added automatically (docs/CUSTOM-PAGES.md).',
   );
 
   tool(
