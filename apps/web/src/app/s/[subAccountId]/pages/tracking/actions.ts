@@ -1,0 +1,109 @@
+"use server";
+
+import {
+  canManage,
+  deleteMetaDataset,
+  saveFunnelTracking,
+  saveMetaDataset,
+  savePageTrackingCode,
+  saveSiteTracking,
+  sendMetaTestEvent,
+  setMetaDatasetEnabled,
+  UserFacingError,
+} from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
+import { revalidatePath } from "next/cache";
+import { formText, runAction, type ActionState } from "@/lib/actions";
+import { asUser, requireModule } from "@/lib/session";
+
+const ADMIN_ONLY = "Only admins can change tracking.";
+
+async function admin(subAccountId: string) {
+  const ctx = await requireModule(subAccountId, "funnels");
+  if (!canManage(ctx.level)) throw new UserFacingError(ADMIN_ONLY);
+  return ctx;
+}
+
+function refresh(subAccountId: string) {
+  revalidatePath(`/s/${subAccountId}/pages/tracking`);
+  revalidatePath(`/s/${subAccountId}/funnels`, "layout");
+}
+
+/** Add (no id) or edit a dataset. The token is only ever written, never shown again. */
+export async function saveMetaDatasetAction(subAccountId: string, datasetId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await admin(subAccountId);
+    await asUser((tx) =>
+      saveMetaDataset(
+        tx,
+        { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId },
+        { name: formText(form, "name"), pixelId: formText(form, "pixelId"), token: formText(form, "token"), testEventCode: formText(form, "testEventCode") },
+        datasetId ?? undefined,
+      ),
+    );
+    refresh(subAccountId);
+    return { message: datasetId ? "Dataset saved." : "Dataset added. Send a test event to check it." };
+  });
+}
+
+export async function setMetaDatasetEnabledAction(subAccountId: string, datasetId: string, enabled: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await admin(subAccountId);
+    await asUser((tx) => setMetaDatasetEnabled(tx, subAccountId, datasetId, enabled));
+    refresh(subAccountId);
+  });
+}
+
+export async function deleteMetaDatasetAction(subAccountId: string, datasetId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await admin(subAccountId);
+    await asUser((tx) => deleteMetaDataset(tx, subAccountId, datasetId));
+    refresh(subAccountId);
+  });
+}
+
+/** Sends a PageView with the dataset's test event code (Events Manager → Test events). */
+export async function sendMetaTestEventAction(subAccountId: string, datasetId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await admin(subAccountId);
+    const db = getDatabase();
+    const result = await sendMetaTestEvent({ user: (fn) => asUser((tx) => fn(tx)), service: (fn) => withService(db, fn) }, subAccountId, datasetId);
+    refresh(subAccountId);
+    const trace = result.fbtraceId ? ` (fbtrace_id ${result.fbtraceId})` : "";
+    if (!result.ok) throw new UserFacingError(`Meta didn't accept the test event: ${result.error}${trace}`);
+    return {
+      message: result.testEventCode
+        ? `Meta received ${result.eventsReceived} event${result.eventsReceived === 1 ? "" : "s"}${trace}. Look in Events Manager → Test events (code ${result.testEventCode}).`
+        : `Meta received ${result.eventsReceived} event${result.eventsReceived === 1 ? "" : "s"}${trace}. Add a test event code to see test events under Events Manager → Test events.`,
+    };
+  }, "sendMetaTestEvent");
+}
+
+export async function saveSiteTrackingAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await admin(subAccountId);
+    await asUser((tx) =>
+      saveSiteTracking(tx, { agencyId: ctx.agency.id, subAccountId }, { metaDatasetId: formText(form, "metaDatasetId"), headCode: formText(form, "headCode"), bodyCode: formText(form, "bodyCode") }),
+    );
+    refresh(subAccountId);
+    return { message: "Site tracking saved." };
+  });
+}
+
+export async function saveFunnelTrackingAction(subAccountId: string, funnelId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await admin(subAccountId);
+    await asUser((tx) => saveFunnelTracking(tx, subAccountId, funnelId, { metaDatasetId: formText(form, "metaDatasetId"), headCode: formText(form, "headCode"), bodyCode: formText(form, "bodyCode") }));
+    refresh(subAccountId);
+    return { message: "Funnel tracking saved." };
+  });
+}
+
+export async function savePageCodeAction(subAccountId: string, pageId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "funnels");
+    await asUser((tx) => savePageTrackingCode(tx, subAccountId, pageId, { headCode: formText(form, "headCode"), bodyCode: formText(form, "bodyCode") }));
+    revalidatePath(`/s/${subAccountId}/pages/${pageId}`);
+    return { message: "Page code saved. Publish the page to put it live." };
+  });
+}

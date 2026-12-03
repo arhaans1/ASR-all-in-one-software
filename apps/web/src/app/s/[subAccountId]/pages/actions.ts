@@ -90,7 +90,9 @@ export async function createPageAction(subAccountId: string, _: ActionState, for
 export async function savePageAction(subAccountId: string, pageId: string, content: PageContent): Promise<DataResult<null>> {
   return runDataAction(async () => {
     await scopeFor(subAccountId);
-    await asUser((tx) => savePageContent(tx, subAccountId, pageId, content));
+    // The page's tracking code is saved from its own screen; the editor's copy may be stale.
+    const { headCode: _h, bodyCode: _b, ...rest } = content;
+    await asUser((tx) => savePageContent(tx, subAccountId, pageId, rest));
     return null;
   });
 }

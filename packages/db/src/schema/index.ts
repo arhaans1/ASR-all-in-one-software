@@ -18,3 +18,4 @@ export * from "./funnels";
 export * from "./hierarchy";
 export * from "./studio";
 export * from "./ai-gen";
+export * from "./tracking";

@@ -362,11 +362,13 @@ async function rebuildWorkflows(tx: UserTx, subAccountId: string, funnelId: stri
  * changing the product or the booking calendar re-points them (any time).
  */
 export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: string, input: z.input<typeof funnelSettingsSchema>) {
-  const next = funnelSettingsSchema.parse(input);
+  let next = funnelSettingsSchema.parse(input);
   try {
     const [f] = await tx.select().from(funnels).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId)));
     if (!f) throw new UserFacingError("That funnel no longer exists.");
     const prev = parseFunnelSettings(f.settings);
+    // Tracking (dataset, head/body code) is saved from its own tab; a settings save that doesn't send it keeps it.
+    next = { ...next, metaDatasetId: input.metaDatasetId ?? prev.metaDatasetId, headCode: input.headCode ?? prev.headCode, bodyCode: input.bodyCode ?? prev.bodyCode };
     const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
     const assets: FunnelAssets = { ...(f.assets ?? {}) };
     const structural = prev.room !== next.room || prev.whatsappChannel !== next.whatsappChannel;

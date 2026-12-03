@@ -1,0 +1,180 @@
+import type { MetaDatasetRow, TrackingSettings } from "@asr/core";
+import { Activity, Pencil, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { FormDialog } from "@/components/form-dialog";
+import { Badge, Card, CardBody, CardHeader, Field, formatDate, Label, SelectField, Textarea } from "@/components/ui";
+import type { ActionState } from "@/lib/actions";
+import {
+  deleteMetaDatasetAction,
+  saveMetaDatasetAction,
+  sendMetaTestEventAction,
+  setMetaDatasetEnabledAction,
+} from "@/app/s/[subAccountId]/pages/tracking/actions";
+
+type Action = (state: ActionState, form: FormData) => Promise<ActionState>;
+
+function DatasetFields({ d }: { d?: MetaDatasetRow }) {
+  return (
+    <>
+      <Field label="Name" name="name" required maxLength={60} defaultValue={d?.name} placeholder="Main pixel" autoFocus />
+      <Field label="Dataset ID" name="pixelId" required inputMode="numeric" pattern="[0-9]{5,20}" defaultValue={d?.pixelId} placeholder="123456789012345" hint="Events Manager → your dataset → Settings" />
+      <Field
+        label="Conversions API token"
+        name="token"
+        type="password"
+        autoComplete="off"
+        placeholder={d?.hasToken ? `Saved (ends in ${d.tokenHint}). Leave blank to keep it.` : "Paste the token"}
+        hint="Settings → Conversions API → Generate access token"
+      />
+      <Field label="Test event code (optional)" name="testEventCode" defaultValue={d?.testEventCode ?? ""} placeholder="TEST12345" hint="Events Manager → Test events" />
+      <p className="text-xs text-muted">The token is stored encrypted and is never shown again, here or anywhere else.</p>
+    </>
+  );
+}
+
+/** The client account's Meta datasets: add, edit, test, switch off, remove. Admins only. */
+export function MetaDatasetsCard({ subAccountId, datasets }: { subAccountId: string; datasets: MetaDatasetRow[] }) {
+  const add = (
+    <FormDialog trigger="Add dataset" title="Add a Meta dataset" description="The dataset (pixel) your pages and automations send events to." action={saveMetaDatasetAction.bind(null, subAccountId, null)} submitLabel="Add dataset">
+      <DatasetFields />
+    </FormDialog>
+  );
+  return (
+    <Card>
+      <CardHeader title="Meta datasets" description="Pages load the dataset's Pixel; the Conversions API token lets the server send events too." actions={add} />
+      <CardBody className="p-0">
+        {datasets.length === 0 ? (
+          <p className="px-5 py-4 text-sm text-muted">No datasets yet. Add one with its ID from Meta Events Manager.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {datasets.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
+                    {d.name} <span className="font-mono text-xs font-normal text-muted">{d.pixelId}</span>
+                    {d.enabled ? null : <Badge>Off</Badge>}
+                    {d.hasToken ? <Badge tone="success">Token ···{d.tokenHint}</Badge> : <Badge tone="warning">No token</Badge>}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {d.testEventCode ? `Test code ${d.testEventCode}` : "No test code"}
+                    {d.lastTestAt ? ` · Last test ${formatDate(d.lastTestAt, "short")}: ${d.lastTestStatus ?? ""}` : ""}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ActionForm action={sendMetaTestEventAction.bind(null, subAccountId, d.id)}>
+                    <SubmitButton variant="secondary" size="sm">
+                      <Activity /> Send test event
+                    </SubmitButton>
+                  </ActionForm>
+                  <FormDialog trigger={<Pencil className="size-4" />} triggerVariant="ghost" plusIcon={false} title={`Edit ${d.name}`} action={saveMetaDatasetAction.bind(null, subAccountId, d.id)} submitLabel="Save">
+                    <DatasetFields d={d} />
+                  </FormDialog>
+                  <ActionForm action={setMetaDatasetEnabledAction.bind(null, subAccountId, d.id, !d.enabled)}>
+                    <SubmitButton variant="ghost" size="sm">
+                      {d.enabled ? "Switch off" : "Switch on"}
+                    </SubmitButton>
+                  </ActionForm>
+                  <FormDialog
+                    trigger={<Trash2 className="size-4" />}
+                    triggerVariant="ghost"
+                    plusIcon={false}
+                    title={`Remove ${d.name}?`}
+                    description="Pages and funnels using it stop loading its Pixel. The dataset itself stays in Meta."
+                    action={deleteMetaDatasetAction.bind(null, subAccountId, d.id)}
+                    submitLabel="Remove"
+                    submitVariant="danger"
+                  >
+                    <span />
+                  </FormDialog>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
+/**
+ * Where the code runs, said plainly: only on the client's own connected domain. On the app's
+ * addresses built pages run no custom code (people are signed in there).
+ */
+export function TrackingDomainNote({ subAccountId, hasDomain }: { subAccountId: string; hasDomain: boolean }) {
+  return (
+    <div className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-ink">
+      <p className="font-medium">Tracking runs on your own domain only</p>
+      <p className="mt-1 text-muted">
+        The Pixel and the code below load on pages opened at your connected domain. On this app&apos;s own page links (/p/…) built pages leave them out, and website (HTML)
+        pages run them in a locked-down frame where cookies don&apos;t stick, for the safety of everyone signed in here.{" "}
+        {hasDomain ? null : (
+          <>
+            You haven&apos;t connected a domain yet:{" "}
+            <Link href={`/s/${subAccountId}/pages/domains`} className="text-brand hover:underline">
+              connect one under Pages → Domains
+            </Link>
+            .
+          </>
+        )}
+      </p>
+      <p className="mt-1 text-muted">For Meta, also verify the domain in Business Settings → Brand safety → Domains, so events from it can be used for ads.</p>
+    </div>
+  );
+}
+
+/** Dataset choice plus head / body code, for the site, a funnel or one page. */
+export function TrackingCodeForm({
+  action,
+  datasets,
+  initial,
+  canCode,
+  canSave,
+  datasetChoice = "site",
+  submitLabel = "Save tracking",
+}: {
+  action: Action;
+  datasets: MetaDatasetRow[] | null;
+  initial: TrackingSettings;
+  /** May add or change head / body code (the superadmin-gated permission). */
+  canCode: boolean;
+  canSave: boolean;
+  /** "site": blank means none; "funnel": blank means the site's dataset. */
+  datasetChoice?: "site" | "funnel";
+  submitLabel?: string;
+}) {
+  return (
+    <ActionForm action={action} className="space-y-4">
+      {datasets ? (
+        <SelectField label="Meta dataset" name="metaDatasetId" defaultValue={initial.metaDatasetId} disabled={!canSave}>
+          <option value="">{datasetChoice === "funnel" ? "Use the site's dataset" : "None"}</option>
+          {datasets.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name} ({d.pixelId}){d.enabled ? "" : " · off"}
+            </option>
+          ))}
+        </SelectField>
+      ) : null}
+      <div>
+        <Label htmlFor="headCode" hint="Added inside <head>">
+          Head code
+        </Label>
+        <Textarea id="headCode" name="headCode" rows={6} maxLength={20000} defaultValue={initial.headCode} readOnly={!canCode || !canSave} className="font-mono text-xs" spellCheck={false} placeholder="<!-- e.g. Microsoft Clarity or Google tag -->" />
+      </div>
+      <div>
+        <Label htmlFor="bodyCode" hint="Added before </body>">
+          Body code
+        </Label>
+        <Textarea id="bodyCode" name="bodyCode" rows={4} maxLength={20000} defaultValue={initial.bodyCode} readOnly={!canCode || !canSave} className="font-mono text-xs" spellCheck={false} />
+      </div>
+      {canCode ? null : (
+        <p className="text-xs text-muted">Adding or changing code needs the &quot;Custom JS/CSS on pages&quot; permission. Your platform admin can switch it on for your agency.</p>
+      )}
+      {canSave ? (
+        <div className="flex justify-end">
+          <SubmitButton>{submitLabel}</SubmitButton>
+        </div>
+      ) : null}
+    </ActionForm>
+  );
+}

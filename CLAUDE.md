@@ -30,7 +30,7 @@ designs where usage (AI, sending) is billed to the client.
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `page_slug_redirect` (old page addresses → 308), `resolve_api_token`, `resolve_domain`, `resolve_app_domain` (the agency's own sign-in page), `get_public_form`,
   `submit_form`, `get_public_calendar`, `calendar_busy`, `book_appointment`, `calendar_team_busy`,
-  `book_team_appointment`, `published_page_values`, website (HTML) pages `published_page_kind` and `submit_site_form`, `save_form_lead` (two-step forms that turned it on), and the guest review links `review_guest_open`,
+  `book_team_appointment`, `published_page_values`, `published_page_tracking` (pixel id and head / body code of a published page, never the token), website (HTML) pages `published_page_kind` and `submit_site_form`, `save_form_lead` (two-step forms that turned it on), and the guest review links `review_guest_open`,
   `review_guest_comment`, `review_guest_decide`, which check the link token and password); never grant `anon` table rows.
 - Trusted server steps (reading clients' encrypted payment keys, recording checkouts, applying
   payment/billing events after a verified webhook or provider check) use `withService` (role
@@ -39,6 +39,7 @@ designs where usage (AI, sending) is billed to the client.
   GST invoices (`product_gst`, `get_invoice` after checking the signed invoice link, `order_invoice_id`, `subscription_invoice_id`; invoices themselves are issued by the `issue_invoice` trigger; ASR's invoices to agencies by `issue_agency_invoice` after a verified billing webhook),
   subscriptions and instalments (`get_billing`, `save_razorpay_plan`, `create_subscription_checkout`, `get_subscription_checkout`, `subscription_charged`,
   `subscription_status`, `subscription_cancel_claim`, `subscription_cancel_result`, free trials `product_trial_days`, `set_subscription_trial`, `subscription_trial_info`, `subscription_trial_started`, plan changes `student_change_plan`, `plan_change_claim`, `plan_change_result`, `apply_due_plan_change`, `agency_plan_changed`, `apply_agency_pending_plan`), `get_order`, `get_webhook_secret`, `mark_order_paid`, `apply_billing_event`,
+  Meta datasets (`get_meta_dataset`: the sealed Conversions API token for sending events and "Send test event"),
   `get_calendar_connection`, `save_calendar_tokens`, `get_appointment_for_sync`, `set_appointment_external_event`, `set_appointment_sync`, two-way moves (`appointments_external_due`, `apply_external_move`), form team notifications (`form_notifications_due`), the agency's paid mailbox checker for form submissions (`form_mailbox_checker`),
   people's own calendars (`get_user_calendar_connection`, `save_user_calendar_tokens`, `calendar_host_connections`),
   Zoom via Composio (`get_user_meeting_connection`, `set_meeting_connection_error`, `calendar_zoom_hosts`, `set_appointment_meeting`),

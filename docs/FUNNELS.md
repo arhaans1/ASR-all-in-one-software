@@ -205,6 +205,38 @@ Forms with `redirectSetting` (paid webinar and CAM: the checkout) follow that se
 settings are saved. Until it's set, they go to the next page. Links to the funnel's own pages, such
 as the booking page in call recovery messages, are written into the messages as full addresses.
 
+## Tracking (Meta Pixel, Conversions API, head / body code)
+
+Admins manage it under **Pages → Tracking** (site-wide) and on a funnel's **Tracking** tab.
+
+- **Meta datasets** (`meta_datasets`): name, dataset (pixel) ID, an optional Conversions API token and
+  an optional test event code. The token is encrypted with `APP_ENCRYPTION_KEY` (like AI keys); people
+  can't read the column back (column grants), the UI only shows its last four characters, and the
+  server reads it through `app.get_meta_dataset()` with `withService`. **Send test event** sends a
+  `PageView` with the test event code (Events Manager → Test events) and saves the result on the row.
+  Events go to `https://graph.facebook.com/{META_GRAPH_VERSION, default v27.0}/{pixel}/events` with
+  `partner_agent: "asr-all-in-one"`; errors are reduced to Meta's message with tokens masked.
+- **Which dataset a page loads**: its funnel's (`funnelSettings.metaDatasetId`, if switched on), else
+  the site default (`site_tracking_settings.meta_dataset_id`, same client account only, cleared when
+  the dataset is removed).
+- **Head / body code** at three levels, in this order after the Pixel: site
+  (`site_tracking_settings.head_code/body_code`), funnel (`funnelSettings.headCode/bodyCode`) and page
+  (`pages.content.headCode/bodyCode`, edited under the page's ⋯ → Tracking code, live once published).
+  Up to 20,000 characters each. Adding or changing code needs the superadmin-gated permission
+  `funnels.custom_code` ("Custom JS/CSS on pages"), enforced by the `app.guard_custom_code` trigger;
+  saving other settings that leave the code unchanged doesn't.
+- **Where it runs** (security): the code runs in visitors' browsers, and the app's own addresses carry
+  signed-in sessions. So:
+  - Built (section) pages add the Pixel and code **only on the client's own verified domain**
+    (`isOwnClientDomain`: not an app host, and `resolve_domain` maps it to the page's client account).
+    On `/p/…` at the app's address they're left out; the Tracking screens say so.
+  - Website (HTML) pages (`/site/…`) always get the code injected into the document (before
+    `</head>` / `</body>`), inside the CSP sandbox. On the client's own verified domain the sandbox adds
+    `allow-same-origin` so tracking cookies work; on app hosts it stays opaque (`SITE_SANDBOX`).
+  - For Meta, the domain should also be verified in Business Settings → Brand safety → Domains.
+- Visitors' pages read all this through `app.published_page_tracking(page_id)` (anon, published pages
+  only): the pixel id and the code, never the token.
+
 ## Website (HTML) pages
 
 Besides pages built from sections, a page can be a whole HTML document: a custom website page written

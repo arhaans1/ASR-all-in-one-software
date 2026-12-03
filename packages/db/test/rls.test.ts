@@ -373,7 +373,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_public_calendar", "get_public_form",
-      "get_published_page", "page_slug_redirect", "published_page_kind", "published_page_values", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "get_published_page", "page_slug_redirect", "published_page_kind", "published_page_tracking", "published_page_values", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_site_form",
     ]);
   });
@@ -1851,5 +1851,54 @@ describe("page slug history (funnel editor T1)", () => {
     // The change is in the audit log.
     const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'page_slug_history'`);
     expect(audited[0]!.n).toBeGreaterThan(0);
+  });
+});
+
+describe("meta datasets and site tracking (T2)", () => {
+  it("admins manage datasets; tokens are never readable; tracking is per client account; visitors get only the pixel id", async () => {
+    const { metaDatasets, siteTrackingSettings } = await import("../src/schema");
+    const cols = { id: metaDatasets.id, name: metaDatasets.name, pixelId: metaDatasets.pixelId, tokenHint: metaDatasets.tokenHint };
+    const [d] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(metaDatasets).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Main", pixelId: "123456789012", encryptedToken: "v1.sealed", tokenHint: "abcd" }).returning(cols),
+    );
+    expect(d).toMatchObject({ pixelId: "123456789012", tokenHint: "abcd" });
+    // Nobody reads the sealed token, not even the admin who saved it; only app_service through app.get_meta_dataset.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select encrypted_token from public.meta_datasets`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.select().from(metaDatasets)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.get_meta_dataset(${d!.id}::uuid)`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.get_meta_dataset(${d!.id}::uuid)`)))).toBe("42501");
+    const viaService = await withService(t.admin, (tx) => tx.execute<{ encrypted_token: string }>(sql`select * from app.get_meta_dataset(${d!.id}::uuid)`));
+    expect(viaService[0]!.encrypted_token).toBe("v1.sealed");
+    // Who sees them: the client account's funnel builders; not members without the module, not other agencies, not visitors.
+    expect((await as(ids.ownerA, (tx) => tx.select(cols).from(metaDatasets))).map((r) => r.id)).toEqual([d!.id]);
+    expect(await as(ids.clientUser, (tx) => tx.select(cols).from(metaDatasets))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select(cols).from(metaDatasets))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select(cols).from(metaDatasets)))).toBe("42501");
+    // Writes: admins only; bad pixel ids are refused.
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(metaDatasets).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Hack", pixelId: "99999999" })))).toBe("42501");
+    expect((await as(ids.ownerB, (tx) => tx.update(metaDatasets).set({ name: "x" }).returning(cols)))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaDatasets).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Bad", pixelId: "12ab" })))).toBe("23514");
+
+    // Site tracking: one row per client account; the dataset must be the same account's.
+    const [other] = await as(ids.ownerA, (tx) => tx.insert(metaDatasets).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Two", pixelId: "222222222222" }).returning(cols));
+    await as(ids.clientAdmin, (tx) => tx.insert(siteTrackingSettings).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, metaDatasetId: d!.id }));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(siteTrackingSettings).set({ metaDatasetId: other!.id }).where(eq(siteTrackingSettings.subAccountId, ids.subA1))))).toBe("23503");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(siteTrackingSettings))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(siteTrackingSettings)))).toBe("42501");
+    // Code needs the superadmin-gated funnels.custom_code permission (no agency has it here).
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(siteTrackingSettings).set({ headCode: "<script>x()</script>" }).where(eq(siteTrackingSettings.subAccountId, ids.subA1))))).toBe("42501");
+
+    // Visitors: only what a published page loads (the pixel id, never the token).
+    const content = { theme: { primaryColor: "#000000", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [] };
+    const [page] = await as(ids.clientAdmin, (tx) => tx.insert(pages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, title: "T2", slug: "t2-page", content }).returning());
+    const tracking = (id: string) => withAnon(t.admin, (tx) => tx.execute<{ t: Record<string, unknown> | null }>(sql`select app.published_page_tracking(${id}::uuid) as t`)).then((r) => r[0]!.t);
+    expect(await tracking(page!.id)).toBeNull(); // draft
+    await as(ids.clientAdmin, (tx) => tx.update(pages).set({ publishedContent: content, publishedAt: new Date() }).where(eq(pages.id, page!.id)));
+    expect(await tracking(page!.id)).toEqual({ pixel_id: "123456789012", site_head: "", site_body: "", funnel_head: "", funnel_body: "" });
+    // Deleting the dataset clears the site default (and is audited).
+    await as(ids.clientAdmin, (tx) => tx.delete(metaDatasets).where(eq(metaDatasets.id, d!.id)));
+    expect((await tracking(page!.id))!.pixel_id).toBeNull();
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type in ('meta_datasets', 'site_tracking_settings')`);
+    expect(audited[0]!.n).toBeGreaterThan(2);
   });
 });

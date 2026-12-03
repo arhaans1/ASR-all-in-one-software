@@ -1,4 +1,4 @@
-import { canManage, FUNNEL_KINDS, getFunnel, listCalendars, listProducts } from "@asr/core";
+import { canEditCustomCode, canManage, FUNNEL_KINDS, getFunnel, listCalendars, listDomains, listMetaDatasets, listProducts } from "@asr/core";
 import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,6 +8,8 @@ import { cn } from "@/components/ui/cn";
 import { Dialog } from "@/components/ui/overlay";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
+import { MetaDatasetsCard, TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";
+import { saveFunnelTrackingAction } from "../../pages/tracking/actions";
 import { deleteFunnelAction } from "../actions";
 import { Checklist, FunnelSettingsForm, PublishButton } from "./funnel-panels";
 import { StepsEditor, type EditorStep } from "./steps-editor";
@@ -16,6 +18,7 @@ const TABS = [
   ["overview", "Overview"],
   ["settings", "Settings"],
   ["products", "Products"],
+  ["tracking", "Tracking"],
   ["publishing", "Publishing"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -267,6 +270,8 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
         </div>
       ) : null}
 
+      {tab === "tracking" ? <FunnelTracking subAccountId={subAccountId} funnelId={f.id} admin={admin} initial={{ metaDatasetId: f.settings.metaDatasetId, headCode: f.settings.headCode, bodyCode: f.settings.bodyCode }} /> : null}
+
       {tab === "publishing" ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
           <Card>
@@ -312,5 +317,37 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
         </div>
       ) : null}
     </>
+  );
+}
+
+/** The funnel's Meta dataset (else the site's) and head / body code for all its pages. */
+async function FunnelTracking({ subAccountId, funnelId, admin, initial }: { subAccountId: string; funnelId: string; admin: boolean; initial: { metaDatasetId: string; headCode: string; bodyCode: string } }) {
+  const { datasets, canCode, domains } = await asUser(async (tx) => ({
+    datasets: await listMetaDatasets(tx, subAccountId),
+    canCode: await canEditCustomCode(tx, subAccountId),
+    domains: admin ? await listDomains(tx, subAccountId).catch(() => []) : [],
+  }));
+  return (
+    <div className="max-w-3xl space-y-6">
+      <TrackingDomainNote subAccountId={subAccountId} hasDomain={domains.some((d) => d.status === "active")} />
+      <Card>
+        <CardHeader
+          title="Funnel tracking"
+          description={
+            <>
+              Loaded on every page of this funnel, after the site-wide code from{" "}
+              <Link href={`/s/${subAccountId}/pages/tracking`} className="text-brand hover:underline">
+                Pages → Tracking
+              </Link>
+              .
+            </>
+          }
+        />
+        <CardBody>
+          <TrackingCodeForm action={saveFunnelTrackingAction.bind(null, subAccountId, funnelId)} datasets={datasets} initial={initial} canCode={canCode} canSave={admin} datasetChoice="funnel" />
+        </CardBody>
+      </Card>
+      {admin ? <MetaDatasetsCard subAccountId={subAccountId} datasets={datasets} /> : null}
+    </div>
   );
 }

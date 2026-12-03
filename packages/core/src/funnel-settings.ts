@@ -58,6 +58,11 @@ export const funnelSettingsSchema = z.object({
   /** Lead magnet: the guide or video people get. */
   resourceLink: link,
   whatsappChannel: z.enum(["qr", "api", "none"]).default("qr"),
+  /** Tracking (T2): the Meta dataset (pixel) for the funnel's pages and Conversions API events; "" = the site's default. */
+  metaDatasetId: z.union([z.literal(""), z.string().uuid()]).default(""),
+  /** Code added to every page of the funnel (head and end of body), e.g. Microsoft Clarity. Needs funnels.custom_code to change. */
+  headCode: z.string().max(20000, "Keep the code under 20,000 characters").default(""),
+  bodyCode: z.string().max(20000, "Keep the code under 20,000 characters").default(""),
 });
 export type FunnelSettings = z.infer<typeof funnelSettingsSchema>;
 

@@ -1,5 +1,5 @@
 import { canManage, listAiCredentials, listPages } from "@asr/core";
-import { ExternalLink, FileText, Globe, KeyRound } from "lucide-react";
+import { Activity, ExternalLink, FileText, Globe, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, EmptyState, formatDate, Input, Label, PageHeader, table, Textarea } from "@/components/ui";
@@ -71,6 +71,9 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
               <>
                 <ButtonLink href={`/s/${subAccountId}/pages/domains`} variant="secondary">
                   <Globe /> Domains
+                </ButtonLink>
+                <ButtonLink href={`/s/${subAccountId}/pages/tracking`} variant="secondary">
+                  <Activity /> Tracking
                 </ButtonLink>
                 <ButtonLink href={`/s/${subAccountId}/pages/ai-settings`} variant="secondary">
                   <KeyRound /> AI settings
