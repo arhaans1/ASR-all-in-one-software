@@ -205,13 +205,21 @@ export type PageContent = {
   seo: z.infer<typeof seoSchema>;
   sections: StoredSection[];
   popup?: PagePopup | null;
+  /** A whole HTML document (a website page, e.g. built by an AI): served as-is in a sandbox, sections unused. */
+  html?: string;
 };
+
+/** Website pages: the largest HTML document a page may hold. */
+export const MAX_PAGE_HTML = 400_000;
+export const pageHtmlSchema = z.string().trim().min(1, "Add the page's HTML").max(MAX_PAGE_HTML, "The page is too large (400 KB at most)");
+export const isHtmlPage = (content: Pick<PageContent, "html">): boolean => typeof content.html === "string";
 
 export const pageContentSchema = z.object({
   theme: themeSchema,
   seo: seoSchema,
   sections: z.array(z.intersection(sectionSchema, z.object({ id: z.string().min(1).max(64) }))).max(40),
   popup: popupSchema.nullable().optional(),
+  html: pageHtmlSchema.optional(),
 });
 
 export function parsePageContent(value: unknown): PageContent {

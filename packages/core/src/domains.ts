@@ -114,3 +114,9 @@ export async function resolveDomain(tx: UserTx, hostname: string): Promise<{ sub
   const r = rows[0];
   return r ? { subAccountId: r.sub_account_id, homeSlug: r.home_slug } : null;
 }
+
+/** For visitors (withAnon): 'html' for a published website page, 'sections' for a built page, null when nothing is live there. */
+export async function publishedPageKind(tx: UserTx, subAccountId: string, slug: string): Promise<"html" | "sections" | null> {
+  const rows = await tx.execute<{ kind: "html" | "sections" | null }>(sql`select app.published_page_kind(${subAccountId}::uuid, ${slug}) as kind`);
+  return rows[0]?.kind ?? null;
+}

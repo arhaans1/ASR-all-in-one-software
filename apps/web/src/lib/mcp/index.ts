@@ -21,7 +21,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
       instructions:
         "ASR All-in-One: a CRM for agencies and their client accounts. Call list_workspaces first and pass a client account's id as sub_account_id. " +
         "Read before you change anything; ask the user before sending messages, publishing pages, deleting, or turning automations on. " +
-        "Pages are typed sections (list_section_types), not HTML; use only facts from get_brand_kit or the user.",
+        "Pages are either typed sections (list_section_types; edited by clicking in the app) or whole HTML documents (create_website_page, for custom websites); use only facts from get_brand_kit or the user.",
     },
   );
   const ctx = makeCtx(identity, origin);

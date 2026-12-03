@@ -373,8 +373,8 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_public_calendar", "get_public_form",
-      "get_published_page", "published_page_values", "resolve_api_token", "resolve_domain", "review_guest_comment", "review_guest_decide",
-      "review_guest_open", "save_form_lead", "submit_form",
+      "get_published_page", "published_page_kind", "published_page_values", "resolve_api_token", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "review_guest_open", "save_form_lead", "submit_form", "submit_site_form",
     ]);
   });
 

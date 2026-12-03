@@ -1,6 +1,7 @@
 import "server-only";
 import {
   aiPageSchema,
+  createHtmlPage,
   createPage,
   FUNNEL_KINDS,
   FUNNEL_TEMPLATES,
@@ -11,10 +12,13 @@ import {
   instantiateFunnelTemplate,
   listFunnels,
   listPages,
+  MAX_PAGE_HTML,
   publishPage,
+  saveHtmlPage,
   savePageContent,
   sectionSchema,
   SECTION_LABELS,
+  unpublishPage,
   UserFacingError,
   withIds,
   type PageContent,
@@ -47,6 +51,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     return (await ctx.as((tx) => listPages(tx, a.scope.subAccountId))).map((p) => ({
       id: p.id,
       title: p.title,
+      kind: p.isHtml ? "html" : "sections",
       status: p.publishedAt ? (p.hasUnpublishedChanges ? "live, with unpublished edits" : "live") : "draft",
       editorUrl: u.editor(p.id),
       liveUrl: p.publishedAt ? u.live(p.slug) : null,
@@ -57,7 +62,8 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     const page = await ctx.as((tx) => getPage(tx, a.scope.subAccountId, page_id));
     if (!page) throw new UserFacingError("No page with that id.");
-    return { id: page.id, title: page.title, slug: page.slug, content: page.content, editorUrl: urls(a.scope.subAccountId).editor(page.id) };
+    if (page.content.html !== undefined) return { id: page.id, title: page.title, slug: page.slug, kind: "html", html: page.content.html, editorUrl: urls(a.scope.subAccountId).editor(page.id) };
+    return { id: page.id, title: page.title, slug: page.slug, kind: "sections", content: page.content, editorUrl: urls(a.scope.subAccountId).editor(page.id) };
   }, { readOnly: true });
 
   tool("create_page", "Create a draft page from sections. Returns its id and a link for the user to review and publish.", { ...subArg, title: z.string().min(1).max(120).describe("Internal page name"), page: pageBody }, async ({ sub_account_id, title, page }) => {
@@ -71,6 +77,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     await ctx.as(async (tx) => {
       const current = await getPage(tx, a.scope.subAccountId, page_id);
+      if (current?.content.html !== undefined) throw new UserFacingError("This is an HTML page: use update_website_page.");
       await savePageContent(tx, a.scope.subAccountId, page_id, { theme: page.theme, seo: page.seo, sections: withIds(page.sections), popup: current?.content.popup ?? null });
     });
     return { ok: true, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
@@ -86,6 +93,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         const page = await getPage(tx, sub, page_id);
         if (!page) throw new UserFacingError("No page with that id.");
+        if (page.content.html !== undefined) throw new UserFacingError("This is an HTML page: use update_website_page.");
         const sections = [...page.content.sections];
         let id = section_id;
         if (section_id) {
@@ -102,6 +110,41 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       });
     },
   );
+
+  const htmlArg = z.string().min(1).max(MAX_PAGE_HTML).describe(
+    "A complete HTML document (<!doctype html> … </html>) with inline <style>; scripts are allowed but run sandboxed. " +
+      'Forms: <form method="post" action="{{form_action}}"> with inputs named name (or first_name/last_name), email and phone; any other fields are saved as a note. ' +
+      'Optional hidden inputs: _redirect (a page path such as /thank-you, or an https link, to go to after sending) and _hp (an empty, hidden honeypot). ' +
+      'Each lead becomes or updates a contact and gets a deal at "New Lead" in the "Website Leads" pipeline. Link to other pages of the site by their web address alone, e.g. href="about". Use https image URLs.',
+  );
+
+  tool(
+    "create_website_page",
+    "Create a draft website page from a whole HTML document (for custom websites; make one page per web address, e.g. home, about, contact). Returns its id and links; publish_page makes it live.",
+    { ...subArg, title: z.string().min(1).max(120).describe("Internal page name"), slug: z.string().max(64).optional().describe("Web address, lowercase with dashes, e.g. about; default from the title"), html: htmlArg },
+    async ({ sub_account_id, title, slug, html }) => {
+      const a = await ctx.account(sub_account_id);
+      const created = await ctx.as((tx) => createHtmlPage(tx, a.scope, { title, slug, html }));
+      const u = urls(a.scope.subAccountId);
+      return { id: created.id, slug: created.slug, editorUrl: u.editor(created.id), liveUrlOncePublished: u.live(created.slug) };
+    },
+  );
+
+  tool("update_website_page", "Replace a website page's draft HTML (get_page returns the current HTML). Publish again to make the change live.", { ...subArg, page_id: z.uuid(), html: htmlArg }, async ({ sub_account_id, page_id, html }) => {
+    const a = await ctx.account(sub_account_id);
+    await ctx.as((tx) => saveHtmlPage(tx, a.scope.subAccountId, page_id, html));
+    return { ok: true, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
+  });
+
+  tool("unpublish_page", "Take a live page offline (its draft is kept). Only when the user asks.", { ...subArg, page_id: z.uuid() }, async ({ sub_account_id, page_id }) => {
+    const a = await ctx.account(sub_account_id);
+    return ctx.as(async (tx) => {
+      const page = await getPage(tx, a.scope.subAccountId, page_id);
+      if (!page) throw new UserFacingError("No page with that id.");
+      await unpublishPage(tx, a.scope.subAccountId, page_id);
+      return { ok: true };
+    });
+  });
 
   tool("publish_page", "Make the page's current draft live. Only when the user asks.", { ...subArg, page_id: z.uuid() }, async ({ sub_account_id, page_id }) => {
     const a = await ctx.account(sub_account_id);

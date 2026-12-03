@@ -2,9 +2,9 @@ import { canManage, listAiCredentials, listPages } from "@asr/core";
 import { ExternalLink, FileText, Globe, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, ButtonLink, EmptyState, formatDate, PageHeader, table } from "@/components/ui";
+import { Badge, ButtonLink, EmptyState, formatDate, Input, Label, PageHeader, table, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
-import { createPageAction } from "./actions";
+import { createHtmlPageAction, createPageAction } from "./actions";
 import { NewPageFields } from "./new-page-fields";
 
 export const metadata = { title: "Pages" };
@@ -33,6 +33,33 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
     </FormDialog>
   );
 
+  const newHtmlPage = (
+    <FormDialog
+      trigger="New HTML page"
+      triggerVariant="secondary"
+      title="New HTML page"
+      description="Paste a whole HTML page (yours or one an AI app wrote). AI apps connected through MCP can also build these for you."
+      action={createHtmlPageAction.bind(null, subAccountId)}
+      submitLabel="Create page"
+      wide
+    >
+      <div className="space-y-3">
+        <div>
+          <Label htmlFor="html-title">Page name</Label>
+          <Input id="html-title" name="title" placeholder="Home" required />
+        </div>
+        <div>
+          <Label htmlFor="html-slug">Web address (optional)</Label>
+          <Input id="html-slug" name="slug" placeholder="home" pattern="[a-z0-9]([a-z0-9\-]{0,62}[a-z0-9])?" title="Lowercase letters, numbers and dashes" />
+        </div>
+        <div>
+          <Label htmlFor="html-code">HTML</Label>
+          <Textarea id="html-code" name="html" rows={10} required className="font-mono text-xs" placeholder={'<!doctype html>\n<html>…</html>'} />
+        </div>
+      </div>
+    </FormDialog>
+  );
+
   return (
     <>
       <PageHeader
@@ -50,6 +77,7 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
                 </ButtonLink>
               </>
             ) : null}
+            {newHtmlPage}
             {newPage}
           </div>
         }
@@ -87,7 +115,7 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
                     <Link href={`/s/${subAccountId}/pages/${p.id}`} className="font-medium text-ink hover:underline">
                       {p.title}
                     </Link>
-                    <div className="text-xs text-muted">/{p.slug}</div>
+                    <div className="text-xs text-muted">/{p.slug}{p.isHtml ? " · HTML" : ""}</div>
                   </td>
                   <td className={table.td}>
                     {p.publishedAt ? (

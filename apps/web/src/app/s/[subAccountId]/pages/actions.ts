@@ -8,6 +8,7 @@ import {
   createApiToken,
   revokeApiToken,
   createAiClient,
+  createHtmlPage,
   createPage,
   deleteAiCredential,
   deletePage,
@@ -19,6 +20,7 @@ import {
   recordAiUsage,
   rewriteSection,
   saveAiCredential,
+  saveHtmlPage,
   savePageContent,
   unpublishPage,
   updatePageDetails,
@@ -91,6 +93,28 @@ export async function savePageAction(subAccountId: string, pageId: string, conte
     await asUser((tx) => savePageContent(tx, subAccountId, pageId, content));
     return null;
   });
+}
+
+/** Saves a website page's draft HTML. */
+export async function saveHtmlPageAction(subAccountId: string, pageId: string, html: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await scopeFor(subAccountId);
+    await asUser((tx) => saveHtmlPage(tx, subAccountId, pageId, html));
+    return null;
+  });
+}
+
+/** A new website page from pasted HTML (AI apps can also build these through MCP). */
+export async function createHtmlPageAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let pageId = "";
+  const state = await runAction(async () => {
+    const scope = await scopeFor(subAccountId);
+    const created = await asUser((tx) => createHtmlPage(tx, scope, { title: formText(form, "title") || "Website page", slug: formText(form, "slug") || undefined, html: String(form.get("html") ?? "") }));
+    pageId = created.id;
+  });
+  if (state?.error) return state;
+  revalidatePath(base(subAccountId));
+  redirect(`${base(subAccountId)}/${pageId}`);
 }
 
 /** Creates the usual opt-in form as the page's popup (buttons linking to "#popup" open it). */
