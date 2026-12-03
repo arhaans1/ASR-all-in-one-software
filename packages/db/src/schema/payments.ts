@@ -77,6 +77,16 @@ export const products = pgTable(
     bumpProductId: uuid("bump_product_id"),
     bumpHeadline: text("bump_headline"),
     bumpDescription: text("bump_description"),
+    /**
+     * After-payment offers (docs/PAYMENTS.md "Upsells and downsells"): once this product is paid, the buyer
+     * sees the upsell; if they say no, the downsell. Each is another one-time product of this account.
+     */
+    upsellProductId: uuid("upsell_product_id"),
+    upsellHeadline: text("upsell_headline"),
+    upsellDescription: text("upsell_description"),
+    downsellProductId: uuid("downsell_product_id"),
+    downsellHeadline: text("downsell_headline"),
+    downsellDescription: text("downsell_description"),
     /** one_time | subscription | instalments (docs/PAYMENTS.md "Subscriptions and instalments"). */
     billing: text("billing").notNull().default("one_time"),
     billingInterval: text("billing_interval"),
@@ -108,6 +118,10 @@ export const products = pgTable(
     // The bump is always a product of the same client account.
     foreignKey({ name: "products_bump_fk", columns: [t.bumpProductId, t.subAccountId], foreignColumns: [(t.id as AnyPgColumn), (t.subAccountId as AnyPgColumn)] }),
     check("products_bump_not_self", sql`${t.bumpProductId} is null or ${t.bumpProductId} <> ${t.id}`),
+    // After-payment offers are products of the same client account too.
+    foreignKey({ name: "products_upsell_fk", columns: [t.upsellProductId, t.subAccountId], foreignColumns: [(t.id as AnyPgColumn), (t.subAccountId as AnyPgColumn)] }),
+    foreignKey({ name: "products_downsell_fk", columns: [t.downsellProductId, t.subAccountId], foreignColumns: [(t.id as AnyPgColumn), (t.subAccountId as AnyPgColumn)] }),
+    check("products_offers_not_self", sql`(${t.upsellProductId} is null or ${t.upsellProductId} <> ${t.id}) and (${t.downsellProductId} is null or ${t.downsellProductId} <> ${t.id})`),
     check("products_amount_check", sql`${t.amount} between 100 and 100000000`),
     check("products_currency_check", sql`${t.currency} in ('INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD')`),
     check("products_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
@@ -238,9 +252,16 @@ export const orders = pgTable(
     paidAt: timestamp("paid_at", { withTimezone: true }),
     /** The visitor's tracking when this was made (native tracker, T5): the same keys as the contact's Tracking details. */
     tracking: jsonb("tracking").$type<Record<string, string>>().notNull().default({}),
+    /** An upsell / downsell accepted after `parentOrderId` was paid (one per step), and its checkout page while it's pending. */
+    parentOrderId: uuid("parent_order_id"),
+    offerStep: text("offer_step"),
+    checkoutUrl: text("checkout_url"),
     ...timestamps,
   },
   (t) => [
+    foreignKey({ name: "orders_parent_fk", columns: [t.parentOrderId, t.subAccountId], foreignColumns: [(t.id as AnyPgColumn), (t.subAccountId as AnyPgColumn)] }),
+    unique("orders_offer_key").on(t.parentOrderId, t.offerStep),
+    check("orders_offer_check", sql`(${t.parentOrderId} is null) = (${t.offerStep} is null) and (${t.offerStep} is null or ${t.offerStep} in ('upsell', 'downsell'))`),
     foreignKey({ name: "orders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("orders_provider_ref_key").on(t.provider, t.providerRef),
     unique("orders_id_sub_account_key").on(t.id, t.subAccountId),

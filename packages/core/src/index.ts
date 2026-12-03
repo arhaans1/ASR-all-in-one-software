@@ -27,6 +27,7 @@ export * from "./availability";
 export * from "./calendars";
 export * from "./payment-providers";
 export * from "./payments";
+export * from "./offers";
 export * from "./agency-billing";
 export * from "./calendar-sync";
 export * from "./calendar-notifications";

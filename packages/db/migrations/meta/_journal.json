@@ -1212,6 +1212,20 @@
       "when": 1796308256612,
       "tag": "0172_meta_auto_event_names",
       "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1796309229609,
+      "tag": "0173_funnel_offers",
+      "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1796309257010,
+      "tag": "0174_funnel_offers_fns",
+      "breakpoints": true
     }
   ]
 }

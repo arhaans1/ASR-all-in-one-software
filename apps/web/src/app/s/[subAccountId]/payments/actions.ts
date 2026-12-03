@@ -15,6 +15,7 @@ import {
   requestSubscriptionCancel,
   setCouponStatus,
   setOrderBump,
+  setProductOffers,
   setProductGst,
   setProductSalesRole,
   setProductPlanGroup,
@@ -102,6 +103,25 @@ export async function setOrderBumpAction(subAccountId: string, productId: string
     await asUser((tx) => setOrderBump(tx, subAccountId, productId, { bumpProductId, headline: formText(form, "headline") || null, description: formText(form, "description") || null }));
     revalidatePath(path(subAccountId));
     return { message: bumpProductId ? "Order bump saved." : "Order bump removed." };
+  });
+}
+
+export async function setProductOffersAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    const upsellProductId = formText(form, "upsellProductId") || null;
+    await asUser((tx) =>
+      setProductOffers(tx, subAccountId, productId, {
+        upsellProductId,
+        upsellHeadline: formText(form, "upsellHeadline") || null,
+        upsellDescription: formText(form, "upsellDescription") || null,
+        downsellProductId: formText(form, "downsellProductId") || null,
+        downsellHeadline: formText(form, "downsellHeadline") || null,
+        downsellDescription: formText(form, "downsellDescription") || null,
+      }),
+    );
+    revalidatePath(path(subAccountId));
+    return { message: upsellProductId ? "Upsell saved." : "Upsell and downsell removed." };
   });
 }
 
