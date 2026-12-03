@@ -17,7 +17,9 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Files | File upload, signature | Later (Phase 2, with forms and storage) |
 | Other | User picker | Later |
 | Records | Contacts, opportunities, companies, custom objects | Contacts, deals |
-| Organisation | Folders, placeholder, description, unique key | Folders, placeholder, stable key (merge tag) |
+| Organisation | Folders (groups), placeholder, description, unique key | Groups (create, rename, reorder, delete, bulk move, drag to reorder fields), placeholder, stable key (merge tag) |
+| On the contact | Sections per folder | "Contact details" card, then one collapsible section per group (remembered per person), "Hide empty fields" and a search box |
+| System fields | Attribution fields | "Qualifying details" and "Tracking details" groups in every account; read-only system fields (tracking fills them) |
 | Bulk import | CSV with mapping | CSV with auto-mapping, duplicate handling, problem report |
 
 ## Custom values and merge fields

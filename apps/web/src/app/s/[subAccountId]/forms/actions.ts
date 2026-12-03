@@ -22,12 +22,12 @@ export async function saveFormAction(
   subAccountId: string,
   formId: string,
   data: { name: string; fields: FormField[]; settings: FormSettings },
-): Promise<DataResult<null>> {
+): Promise<DataResult<FormField[]>> {
   return runDataAction(async () => {
     await requireModule(subAccountId, "funnels");
-    await asUser((tx) => saveForm(tx, subAccountId, formId, data));
+    const fields = await asUser((tx) => saveForm(tx, subAccountId, formId, data));
     revalidatePath(base(subAccountId));
-    return null;
+    return fields;
   });
 }
 

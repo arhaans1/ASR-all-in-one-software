@@ -11,6 +11,36 @@ Decided, not deferred:
 - **No CAPTCHA.** Lead validation (below), the hidden spam-trap field and the per-IP rate limit
   do that job.
 
+## Save answers on the contact
+
+Form setting "Save answers on the contact" (`settings.saveAnswers`): on for new forms; forms made
+before it stay off until switched on. When on, every question (short / long answer, dropdown,
+single and multiple choice, date, number; not consent, hidden, headings or the contact's own fields)
+is saved in its own contact custom field:
+
+- Saving the form calls `mapFormAnswerFields` (`packages/core/src/custom-field-groups.ts`), which
+  runs `app.form_answer_fields(form, questions, group)`. That function makes each missing field
+  once, in a group named after the form (or the system group "Qualifying details" when
+  `settings.answersGroup` is `qualifying`), and returns the key, stored on the question as
+  `customFieldKey`. Renaming the question keeps the key, so answers keep going to the same field.
+  New choices on a question are added to the field's choices.
+- It runs for anyone who can edit forms (the funnels module), even without permission to change
+  custom fields; it only ever adds fields, choices and the form's group.
+- Field types: text→text, textarea→textarea, select→select, radio→radio, checkboxes→multi_select,
+  date→date, number→number. Two forms asking the same question (same label and type) share a field;
+  a same-named question of another type gets its own (`…_2`).
+- On submit, `validateSubmission` turns each checked answer into the field's value
+  (`answerToCustomValue`; a multiple choice is stored as a list, so choices with commas are safe) and
+  `app.submit_form` keeps only keys that exist on the account. `app.get_public_form` returns those
+  fields' definitions (never read-only ones).
+
+Custom fields sit in groups (`custom_field_groups`): Contacts → Custom fields → Fields | Groups.
+Every account has two system groups, "Qualifying details" and "Tracking details" (read-only
+fields filled by tracking); they can be moved but not renamed or deleted. Deleting another group moves its
+fields to Ungrouped. The old `folder` text on fields mirrors the group's name for one release
+(a trigger keeps the two in step, and writers that only send `folder`, such as fields copied from a
+template, are put in the group of that name); a later release stops writing it.
+
 ## Save the lead after the first step
 
 For multi-step forms, such as the call funnels' two-step application. In the builder: **Lead

@@ -1902,3 +1902,103 @@ describe("meta datasets and site tracking (T2)", () => {
     expect(audited[0]!.n).toBeGreaterThan(2);
   });
 });
+
+describe("custom field groups (T3)", () => {
+  it("every client account gets the system groups; module users read groups, only field managers change them", async () => {
+    const { customFieldGroups } = await import("../src/schema");
+    const cols = { id: customFieldGroups.id, name: customFieldGroups.name, kind: customFieldGroups.kind, systemKey: customFieldGroups.systemKey };
+    // A new client account is seeded (existing ones were seeded by the migration).
+    const [fresh] = await as(ids.ownerA, (tx) => tx.insert(subAccounts).values({ agencyId: ids.agencyA, name: "Fresh" }).returning({ id: subAccounts.id }));
+    const seeded = await t.admin.select(cols).from(customFieldGroups).where(eq(customFieldGroups.subAccountId, fresh!.id)).orderBy(customFieldGroups.position);
+    expect(seeded.map((g) => [g.name, g.kind, g.systemKey])).toEqual([
+      ["Qualifying details", "system", "qualifying"],
+      ["Tracking details", "system", "tracking"],
+    ]);
+
+    const inA1 = eq(customFieldGroups.subAccountId, ids.subA1);
+    expect((await as(ids.clientUser, (tx) => tx.select(cols).from(customFieldGroups).where(inA1))).length).toBeGreaterThanOrEqual(2);
+    expect(await as(ids.ownerB, (tx) => tx.select(cols).from(customFieldGroups).where(inA1))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select(cols).from(customFieldGroups)))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(customFieldGroups).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Mine" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(customFieldGroups).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Fake", kind: "system", systemKey: "x" })))).toBe("42501");
+    const [mine] = await as(ids.clientAdmin, (tx) => tx.insert(customFieldGroups).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Clinic", position: 5 }).returning(cols));
+    // Names are unique per client account (any case) and 1-40 characters.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(customFieldGroups).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "clinic" })))).toBe("23505");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(customFieldGroups).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "x".repeat(41) })))).toBe("23514");
+
+    // System groups: reorder yes, rename or delete no.
+    const [qual] = await as(ids.clientAdmin, (tx) => tx.select(cols).from(customFieldGroups).where(and(inA1, eq(customFieldGroups.systemKey, "qualifying"))));
+    await as(ids.clientAdmin, (tx) => tx.update(customFieldGroups).set({ position: 9 }).where(eq(customFieldGroups.id, qual!.id)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(customFieldGroups).set({ name: "Renamed" }).where(eq(customFieldGroups.id, qual!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(customFieldGroups).set({ kind: "system", systemKey: "x" }).where(eq(customFieldGroups.id, mine!.id))))).toBe("42501");
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(customFieldGroups).where(eq(customFieldGroups.id, qual!.id)).returning(cols))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.update(customFieldGroups).set({ name: "x" }).where(eq(customFieldGroups.id, mine!.id)).returning(cols))).toEqual([]);
+  });
+
+  it("fields follow their group: folder stays in step, groups stay in their account, deleting a group ungroups its fields", async () => {
+    const { customFieldGroups, customFieldDefinitions: d } = await import("../src/schema");
+    const fcols = { id: d.id, groupId: d.groupId, folder: d.folder };
+    const [g] = await as(ids.clientAdmin, (tx) => tx.insert(customFieldGroups).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Health" }).returning({ id: customFieldGroups.id }));
+    const [f] = await as(ids.clientAdmin, (tx) => tx.insert(d).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "blood_group", label: "Blood group", groupId: g!.id }).returning(fcols));
+    expect(f!.folder).toBe("Health");
+    // Renaming the group renames the folder text.
+    await as(ids.clientAdmin, (tx) => tx.update(customFieldGroups).set({ name: "Medical" }).where(eq(customFieldGroups.id, g!.id)));
+    expect((await t.admin.select(fcols).from(d).where(eq(d.id, f!.id)))[0]).toMatchObject({ groupId: g!.id, folder: "Medical" });
+    // A group from another client account is refused.
+    const [other] = await t.admin.select({ id: customFieldGroups.id }).from(customFieldGroups).where(eq(customFieldGroups.subAccountId, ids.subA2)).limit(1);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(d).set({ groupId: other!.id }).where(eq(d.id, f!.id))))).toBe("23503");
+    // Older code that only writes folder gets the group of that name (made if needed); a copied
+    // field whose group id belongs to another account is matched by its folder.
+    const [legacy] = await as(ids.clientAdmin, (tx) => tx.insert(d).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "allergies", label: "Allergies", folder: "medical" }).returning(fcols));
+    expect(legacy).toMatchObject({ groupId: g!.id, folder: "Medical" });
+    const [copied] = await t.admin.insert(d).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "insurer", label: "Insurer", groupId: other!.id, folder: "Insurance" }).returning(fcols);
+    const [ins] = await t.admin.select({ id: customFieldGroups.id }).from(customFieldGroups).where(and(eq(customFieldGroups.subAccountId, ids.subA1), eq(customFieldGroups.name, "Insurance")));
+    expect(copied).toMatchObject({ groupId: ins!.id, folder: "Insurance" });
+    // Deleting the group moves its fields to Ungrouped.
+    await as(ids.clientAdmin, (tx) => tx.delete(customFieldGroups).where(eq(customFieldGroups.id, g!.id)));
+    const after = await t.admin.select(fcols).from(d).where(eq(d.groupId, g!.id));
+    expect(after).toEqual([]);
+    expect((await t.admin.select(fcols).from(d).where(eq(d.id, f!.id)))[0]).toMatchObject({ groupId: null, folder: null });
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'custom_field_groups'`);
+    expect(audited[0]!.n).toBeGreaterThan(2);
+  });
+
+  it("system and read-only fields are made by the app only and can't be deleted by people", async () => {
+    const { customFieldDefinitions: d } = await import("../src/schema");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(d).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "utm_x", label: "UTM X", isSystem: true })))).toBe("42501");
+    const [sys] = await t.admin.insert(d).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "first_utm_source", label: "First UTM source", isSystem: true, readOnly: true }).returning({ id: d.id });
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(d).set({ readOnly: false }).where(eq(d.id, sys!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(d).set({ key: "renamed" }).where(eq(d.id, sys!.id))))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.update(d).set({ label: "First source" }).where(eq(d.id, sys!.id)));
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(d).where(eq(d.id, sys!.id)).returning({ id: d.id }))).toEqual([]);
+  });
+
+  it("form answer fields: made for form editors through the function, never for outsiders or visitors", async () => {
+    const { customFieldDefinitions: d, customFieldGroups } = await import("../src/schema");
+    const [form] = await as(ids.ownerA, (tx) => tx.insert(forms).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Free audit" }).returning({ id: forms.id }));
+    const fields = JSON.stringify([
+      { id: "q1", label: "Monthly budget?", type: "select", options: ["Under 1L", "1L+"], key: null },
+      { id: "q2", label: "Your goal", type: "textarea", options: [], key: null },
+    ]);
+    const call = (userId: string, group = "form") =>
+      as(userId, (tx) => tx.execute<{ m: Record<string, string> }>(sql`select app.form_answer_fields(${form!.id}::uuid, ${fields}::jsonb, ${group}) as m`)).then((r) => r[0]!.m);
+    expect(await pgError(call(ids.ownerB))).toBe("42501");
+    expect(await pgError(call(ids.clientUser))).toBe("42501"); // no funnels module
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.form_answer_fields(${form!.id}::uuid, ${fields}::jsonb, 'form')`)))).toBe("42501");
+    const m = await call(ids.ownerA);
+    expect(m).toEqual({ q1: "monthly_budget", q2: "your_goal" });
+    const made = await t.admin
+      .select({ key: d.key, type: d.type, options: d.options, group: customFieldGroups.name })
+      .from(d)
+      .innerJoin(customFieldGroups, eq(customFieldGroups.id, d.groupId))
+      .where(and(eq(d.subAccountId, ids.subA1), eq(customFieldGroups.name, "Free audit")))
+      .orderBy(d.position);
+    expect(made).toEqual([
+      { key: "monthly_budget", type: "select", options: ["Under 1L", "1L+"], group: "Free audit" },
+      { key: "your_goal", type: "textarea", options: [], group: "Free audit" },
+    ]);
+    // Again: nothing new (same keys).
+    expect(await call(ids.ownerA)).toEqual(m);
+    expect((await t.admin.select({ id: d.id }).from(d).where(and(eq(d.subAccountId, ids.subA1), sql`${d.key} like 'monthly_budget%'`))).length).toBe(1);
+  });
+});

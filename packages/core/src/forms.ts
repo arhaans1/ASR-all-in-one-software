@@ -3,9 +3,11 @@ import { formSubmissions, forms, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { parseCustomValues, type CustomFieldDef } from "./custom-fields";
+import { mapFormAnswerFields } from "./custom-field-groups";
+import { answerToCustomValue, parseCustomValues, type CustomFieldDef, type StoredCustomValue } from "./custom-fields";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import {
+  ANSWER_FIELD_TYPES,
   DEFAULT_FIELDS,
   DEFAULT_FORM_SETTINGS,
   NEW_FORM_SETTINGS,
@@ -67,17 +69,22 @@ export async function createForm(
   initial: { fields?: FormField[]; settings?: Partial<FormSettings> } = {},
 ) {
   try {
+    const settings = { ...NEW_FORM_SETTINGS, ...initial.settings };
+    const fields = initial.fields ?? DEFAULT_FIELDS;
     const [row] = await tx
       .insert(forms)
       .values({
         agencyId: scope.agencyId,
         subAccountId: scope.subAccountId,
         name: nameInput.parse(name),
-        fields: initial.fields ?? DEFAULT_FIELDS,
-        settings: { ...NEW_FORM_SETTINGS, ...initial.settings },
+        fields,
+        settings,
         createdBy: scope.userId,
       })
       .returning({ id: forms.id });
+    // A form made with questions (templates) gets its answer fields now.
+    const mapped = await mapFormAnswerFields(tx, row!.id, fields, settings);
+    if (mapped !== fields) await tx.update(forms).set({ fields: mapped }).where(eq(forms.id, row!.id));
     return row!.id;
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to forms here.");
@@ -119,10 +126,16 @@ export async function saveForm(tx: UserTx, subAccountId: string, formId: string,
     const allowed = new Set(ok.map((r) => r.id));
     if (data.settings.notify.userIds.some((id) => !allowed.has(id))) throw new UserFacingError("Only people on this account's team or the agency team can be notified.");
   }
+  const [own] = await tx.select({ id: forms.id }).from(forms).where(and(eq(forms.subAccountId, subAccountId), eq(forms.id, formId)));
+  if (!own) throw new UserFacingError("That form no longer exists.");
+  // Rename first, so a new answers group is named after the form's new name.
+  await tx.update(forms).set({ name: data.name }).where(eq(forms.id, formId));
+  const fields = await mapFormAnswerFields(tx, formId, data.fields, data.settings);
   await tx
     .update(forms)
-    .set({ name: data.name, fields: data.fields, settings: data.settings })
+    .set({ name: data.name, fields, settings: data.settings })
     .where(and(eq(forms.subAccountId, subAccountId), eq(forms.id, formId)));
+  return fields;
 }
 
 export async function setFormStatus(tx: UserTx, subAccountId: string, formId: string, status: "active" | "paused") {
@@ -196,6 +209,9 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
   const contact: Record<string, string> = {};
   const customRaw: Record<string, string> = {};
   const customFieldIds: Record<string, string> = {};
+  // "Save answers on the contact": question answers go to their mapped contact fields.
+  const answerValues: Record<string, StoredCustomValue> = {};
+  const answerDefs = new Map(form.settings.saveAnswers ? form.customDefs.map((d) => [d.key, d]) : []);
   const fieldIds: { email?: string; phone?: string } = {};
   const leads = form.settings.validateLeads;
   const answers: { label: string; value: string }[] = [];
@@ -267,17 +283,24 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
         }
         break;
     }
-    if (!errors[f.id]) answers.push({ label, value: f.kind === "consent" ? "Yes" : str });
+    if (!errors[f.id]) {
+      answers.push({ label, value: f.kind === "consent" ? "Yes" : str });
+      const def = ANSWER_FIELD_TYPES[f.kind] && f.customFieldKey ? answerDefs.get(f.customFieldKey) : undefined;
+      if (def) {
+        const stored = answerToCustomValue(def, Array.isArray(value) ? value : str);
+        if (stored !== null) answerValues[def.key] = stored;
+      }
+    }
   }
 
-  const defs = form.customDefs.map((d) => ({ ...d, id: d.key, object: "contact", folder: null, position: 0 })) as unknown as CustomFieldDef[];
+  const defs: CustomFieldDef[] = form.customDefs.map((d) => ({ ...d, id: d.key, object: "contact", groupId: null, folder: null, position: 0, isSystem: false, readOnly: false }));
   const parsed = parseCustomValues(defs, customRaw);
   for (const message of parsed.errors) {
     const def = defs.find((d) => message.startsWith(`${d.label}:`));
     if (def) errors[customFieldIds[def.key]!] = message.slice(def.label.length + 1).trim();
   }
   if (Object.keys(errors).length) throw new FormValidationError(errors);
-  return { contact, custom: parsed.set, answers, fieldIds, disqualified: isDisqualified(form.fields, form.settings.disqualify, raw) };
+  return { contact, custom: { ...answerValues, ...parsed.set }, answers, fieldIds, disqualified: isDisqualified(form.fields, form.settings.disqualify, raw) };
 }
 
 export type LeadCheckOptions = { resolveMx?: ResolveMx; mailbox?: MailboxChecker | null };

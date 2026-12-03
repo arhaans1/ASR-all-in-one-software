@@ -1,5 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import {
+  boolean,
   check,
   customType,
   foreignKey,
@@ -96,6 +97,39 @@ export const customFieldType = pgEnum("custom_field_type", [
 export const customFieldObject = pgEnum("custom_field_object", ["contact", "opportunity"]);
 
 /**
+ * Headings that custom fields are grouped under on a contact (or deal), in `position` order.
+ * `system` groups are seeded for every client account (`system_key` qualifying / tracking) and
+ * can't be renamed or deleted; deleting a user group moves its fields to "Ungrouped".
+ */
+export const customFieldGroups = pgTable(
+  "custom_field_groups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    object: customFieldObject("object").notNull().default("contact"),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    kind: text("kind").notNull().default("user"),
+    systemKey: text("system_key"),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "custom_field_groups_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("custom_field_groups_id_sub_unique").on(t.id, t.subAccountId),
+    uniqueIndex("custom_field_groups_name_unique").on(t.subAccountId, t.object, sql`lower(${t.name})`),
+    uniqueIndex("custom_field_groups_system_unique").on(t.subAccountId, t.object, t.systemKey).where(sql`${t.systemKey} is not null`),
+    index("custom_field_groups_sub_account_idx").on(t.subAccountId, t.object, t.position),
+    check("custom_field_groups_name_check", sql`length(trim(${t.name})) between 1 and 40`),
+    check("custom_field_groups_kind_check", sql`${t.kind} in ('user', 'system')`),
+    check("custom_field_groups_system_check", sql`(${t.kind} = 'system') = (${t.systemKey} is not null)`),
+  ],
+);
+
+/**
  * Extra contact fields defined per sub-account. Values live in contacts.custom_fields under
  * the definition's `key`, validated in packages/core against these definitions.
  */
@@ -110,8 +144,14 @@ export const customFieldDefinitions = pgTable(
     type: customFieldType("type").notNull().default("text"),
     /** Choices for select / multi_select / radio fields. */
     options: text("options").array().notNull().default(sql`'{}'::text[]`),
-    /** Groups related fields under a heading on the record. */
+    /** The group (heading) the field shows under; null = Ungrouped. */
+    groupId: uuid("group_id"),
+    /** Old free-text grouping, kept in step with the group's name for one release (read-compatible). */
     folder: text("folder"),
+    /** Made by the app (e.g. tracking fields); people can't delete it. */
+    isSystem: boolean("is_system").notNull().default(false),
+    /** Filled by the app only; shown but not editable on the contact. */
+    readOnly: boolean("read_only").notNull().default(false),
     placeholder: text("placeholder"),
     position: integer("position").notNull().default(0),
     ...timestamps,

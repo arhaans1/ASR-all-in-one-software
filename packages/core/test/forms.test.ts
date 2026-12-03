@@ -68,7 +68,7 @@ describe("forms", () => {
       { ...newField("hidden", "src"), label: "Campaign", param: "utm_campaign" },
     ];
     await expect(as(owner, (tx) => saveForm(tx, subAccountId, formId, { name: "Consultation", fields: [{ ...fields[4]!, showIf: { fieldId: "later", equals: "x" } }], settings: form.settings }))).rejects.toThrow("field above");
-    await as(owner, (tx) => saveForm(tx, subAccountId, formId, { name: "Consultation", fields, settings: { ...form.settings, tags: ["consult"], redirectUrl: null } }));
+    await as(owner, (tx) => saveForm(tx, subAccountId, formId, { name: "Consultation", fields, settings: { ...form.settings, tags: ["consult"], redirectUrl: null, saveAnswers: false } }));
     expect(visibleFields(fields, { insured: "No" }).map((f) => f.id)).not.toContain("insurer");
     expect(visibleFields(fields, { insured: "Yes" }).map((f) => f.id)).toContain("insurer");
   });

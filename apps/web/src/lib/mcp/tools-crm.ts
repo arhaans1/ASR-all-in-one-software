@@ -6,17 +6,23 @@ import {
   createContact,
   createOpportunity,
   deleteContact,
+  fieldSections,
+  formatCustomValue,
   getBoard,
   getContact,
   listContactOpportunities,
   listContacts,
+  listCustomFieldGroups,
+  listCustomFields,
   listNotes,
   listPipelineSummaries,
   listStages,
   listTags,
   moveOpportunity,
+  parseCustomValues,
   setOpportunityStatus,
   updateContact,
+  updateContactCustomFields,
   UserFacingError,
   type DealStatus,
 } from "@asr/core";
@@ -53,7 +59,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "get_contact",
-    "A contact's details with their notes and deals.",
+    "A contact's details with their notes and deals. `details` lists their custom fields by group (e.g. Qualifying details, Tracking details).",
     { ...subArg, contact_id: z.uuid() },
     async ({ sub_account_id, contact_id }) => {
       const a = await ctx.account(sub_account_id);
@@ -61,8 +67,38 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         const c = await getContact(tx, sub, contact_id);
         if (!c) throw new UserFacingError("No contact with that id.");
-        const [notes, deals] = await Promise.all([listNotes(tx, sub, contact_id).catch(() => []), listContactOpportunities(tx, sub, contact_id).catch(() => [])]);
-        return { ...c, url: contactUrl(sub, contact_id), notes, deals };
+        const [notes, deals, defs, groups] = await Promise.all([
+          listNotes(tx, sub, contact_id).catch(() => []),
+          listContactOpportunities(tx, sub, contact_id).catch(() => []),
+          listCustomFields(tx, sub),
+          listCustomFieldGroups(tx, sub),
+        ]);
+        const values = (c.customFields ?? {}) as Record<string, unknown>;
+        const details = fieldSections(defs, groups)
+          .map((s) => ({
+            group: s.group?.name ?? "Other details",
+            fields: s.fields.filter((f) => values[f.key] !== undefined && values[f.key] !== "").map((f) => ({ key: f.key, label: f.label, value: formatCustomValue(f, values[f.key]), readOnly: f.readOnly })),
+          }))
+          .filter((s) => s.fields.length);
+        return { ...c, url: contactUrl(sub, contact_id), details, notes, deals };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "list_custom_fields",
+    "The contact (or deal) custom fields of the client account, by group in display order, with their keys, types and choices. Read-only fields are filled by the app.",
+    { ...subArg, object: z.enum(["contact", "opportunity"]).default("contact") },
+    async ({ sub_account_id, object }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const [defs, groups] = await Promise.all([listCustomFields(tx, sub, object), listCustomFieldGroups(tx, sub, object)]);
+        return fieldSections(defs, groups).map((s) => ({
+          group: s.group ? { id: s.group.id, name: s.group.name, system: s.group.kind === "system" } : null,
+          fields: s.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, options: f.options, readOnly: f.readOnly })),
+        }));
       });
     },
     { readOnly: true },
@@ -81,9 +117,9 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_contact",
-    "Change a contact's details. Only the fields you pass change.",
-    { ...subArg, contact_id: z.uuid(), ...contactFields },
-    async ({ sub_account_id, contact_id, ...f }) => {
+    "Change a contact's details. Only the fields you pass change. custom_fields sets custom fields by key (list_custom_fields); an empty string clears one. Read-only fields can't be set.",
+    { ...subArg, contact_id: z.uuid(), ...contactFields, custom_fields: z.record(z.string().max(80), z.string().max(10_000)).optional() },
+    async ({ sub_account_id, contact_id, custom_fields, ...f }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
@@ -98,6 +134,14 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
           source: f.source ?? c.source,
           tags: c.tags,
         });
+        if (custom_fields && Object.keys(custom_fields).length) {
+          const defs = await listCustomFields(tx, sub);
+          const unknown = Object.keys(custom_fields).filter((k) => !defs.some((d) => d.key === k && !d.readOnly));
+          if (unknown.length) throw new UserFacingError(`Unknown or read-only custom field: ${unknown.join(", ")}. Use list_custom_fields.`);
+          const parsed = parseCustomValues(defs, custom_fields);
+          if (parsed.errors.length) throw new UserFacingError(parsed.errors[0]!);
+          await updateContactCustomFields(tx, sub, contact_id, { set: parsed.set, clear: parsed.clear });
+        }
         return { ok: true, url: contactUrl(sub, contact_id) };
       });
     },

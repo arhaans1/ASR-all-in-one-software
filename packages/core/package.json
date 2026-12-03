@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./field-types": "./src/field-types.ts",
+    "./custom-field-sections": "./src/custom-field-sections.ts",
     "./merge-fields": "./src/merge-fields.ts",
     "./page-schema": "./src/page-schema.ts",
     "./ai-providers": "./src/ai-providers.ts",

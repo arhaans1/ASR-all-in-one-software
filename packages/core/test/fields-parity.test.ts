@@ -8,6 +8,7 @@ import {
   createAgency,
   createContact,
   createCustomField,
+  createCustomFieldGroup,
   createCustomValue,
   createOpportunity,
   createSubAccount,
@@ -51,8 +52,9 @@ afterAll(async () => {
 
 describe("new field types", () => {
   it("parses and formats every type", async () => {
+    const groupId = await as(owner, (tx) => createCustomFieldGroup(tx, scope(), { name: "Qualification" }));
     const make = (label: string, type: Parameters<typeof createCustomField>[2]["type"], options?: string[]) =>
-      as(owner, (tx) => createCustomField(tx, scope(), { label, type, options, folder: "Qualification", placeholder: "e.g." }));
+      as(owner, (tx) => createCustomField(tx, scope(), { label, type, options, groupId, placeholder: "e.g." }));
     await make("Notes", "textarea");
     await make("Alt email", "email");
     await make("Alt phone", "phone");
@@ -60,7 +62,8 @@ describe("new field types", () => {
     await make("Services", "multi_select", ["Implants", "Braces", "Whitening"]);
     await make("Preferred time", "radio", ["Morning", "Evening"]);
     const defs = await as(owner, (tx) => listCustomFields(tx, subAccountId));
-    expect(defs.every((d) => d.folder === "Qualification" && d.placeholder === "e.g.")).toBe(true);
+    // The old folder text follows the group's name for one release.
+    expect(defs.every((d) => d.groupId === groupId && d.folder === "Qualification" && d.placeholder === "e.g.")).toBe(true);
 
     const ok = parseCustomValues(defs, {
       notes: "Line 1\nLine 2",
@@ -85,12 +88,12 @@ describe("new field types", () => {
     expect(formatCustomValue({ type: "multi_select" }, ["Implants", "Whitening"])).toBe("Implants, Whitening");
   });
 
-  it("choice fields need choices; folder and placeholder can be edited", async () => {
+  it("choice fields need choices; group and placeholder can be edited", async () => {
     await expect(as(owner, (tx) => createCustomField(tx, scope(), { label: "Size", type: "radio", options: [] }))).rejects.toThrow("at least one choice");
     const [notes] = await as(owner, (tx) => listCustomFields(tx, subAccountId));
-    await as(owner, (tx) => updateCustomField(tx, subAccountId, notes!.id, { label: "Notes", folder: "", placeholder: "Anything else?" }));
+    await as(owner, (tx) => updateCustomField(tx, subAccountId, notes!.id, { label: "Notes", groupId: null, placeholder: "Anything else?" }));
     const [after] = await as(owner, (tx) => listCustomFields(tx, subAccountId));
-    expect(after).toMatchObject({ folder: null, placeholder: "Anything else?" });
+    expect(after).toMatchObject({ groupId: null, folder: null, placeholder: "Anything else?" });
   });
 });
 

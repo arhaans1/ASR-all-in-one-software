@@ -1,4 +1,4 @@
-import { contacts, customFieldDefinitions, opportunities, type UserTx } from "@asr/db";
+import { contacts, customFieldDefinitions, customFieldGroups, opportunities, type UserTx } from "@asr/db";
 import { and, asc, eq, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
@@ -20,15 +20,24 @@ export type CustomFieldDef = {
   label: string;
   type: CustomFieldType;
   options: string[];
+  /** The group (heading) it shows under; null = Ungrouped. */
+  groupId: string | null;
+  /** Old free-text grouping, kept in step with the group's name for one release. Read groupId. */
   folder: string | null;
   placeholder: string | null;
+  position: number;
+  /** Made by the app (can't be deleted). */
+  isSystem: boolean;
+  /** Filled by the app only: shown, never edited by people. */
+  readOnly: boolean;
 };
 
-const MANAGE_ONLY = "Only admins can change custom fields.";
+export const MANAGE_ONLY = "Only admins can change custom fields.";
+export const SYSTEM_FIELD = "This field is made by the app and can't be deleted.";
 const hasOptions = (type: CustomFieldType) => OPTION_FIELD_TYPES.includes(type);
 
 const options = z
-  .array(z.string().trim().min(1).max(60))
+  .array(z.string().trim().min(1).max(200))
   .max(100, "Up to 100 choices")
   .transform((list) => [...new Set(list)]);
 const optionalText = (max: number) =>
@@ -39,13 +48,19 @@ const optionalText = (max: number) =>
     .transform((v) => v || null)
     .nullish();
 
+const groupIdInput = z
+  .union([z.literal(""), z.string().uuid()])
+  .nullish()
+  .transform((v) => v || null);
+
 export const customFieldInput = z
   .object({
     object: z.enum(["contact", "opportunity"]).default("contact"),
     label: z.string().trim().min(1, "Give the field a name").max(60),
     type: z.enum(CUSTOM_FIELD_TYPE_KEYS),
     options: options.default([]),
-    folder: optionalText(40),
+    /** The group to put it in ("" or null: Ungrouped). */
+    groupId: groupIdInput,
     placeholder: optionalText(100),
   })
   .refine((f) => !hasOptions(f.type) || f.options.length > 0, { message: "Add at least one choice", path: ["options"] });
@@ -68,9 +83,23 @@ const COLUMNS = {
   label: customFieldDefinitions.label,
   type: customFieldDefinitions.type,
   options: customFieldDefinitions.options,
+  groupId: customFieldDefinitions.groupId,
   folder: customFieldDefinitions.folder,
   placeholder: customFieldDefinitions.placeholder,
+  position: customFieldDefinitions.position,
+  isSystem: customFieldDefinitions.isSystem,
+  readOnly: customFieldDefinitions.readOnly,
 };
+
+/** Checks a group belongs to this client account and object. */
+async function assertGroup(tx: UserTx, subAccountId: string, object: CustomFieldObject, groupId: string | null) {
+  if (!groupId) return;
+  const [g] = await tx
+    .select({ id: customFieldGroups.id })
+    .from(customFieldGroups)
+    .where(and(eq(customFieldGroups.subAccountId, subAccountId), eq(customFieldGroups.object, object), eq(customFieldGroups.id, groupId)));
+  if (!g) throw new UserFacingError("That group no longer exists.");
+}
 
 export async function listCustomFields(
   tx: UserTx,
@@ -95,6 +124,7 @@ export async function createCustomField(
     if (existing.some((f) => f.label.toLowerCase() === data.label.toLowerCase())) {
       throw new UserFacingError("A field with that name already exists.");
     }
+    await assertGroup(tx, scope.subAccountId, data.object, data.groupId);
     const taken = new Set(existing.map((f) => f.key));
     const base = fieldKey(data.label);
     let key = base;
@@ -112,7 +142,7 @@ export async function createCustomField(
         label: data.label,
         type: data.type,
         options: hasOptions(data.type) ? data.options : [],
-        folder: data.folder ?? null,
+        groupId: data.groupId,
         placeholder: data.placeholder ?? null,
         position: (top ?? -1) + 1,
       })
@@ -125,27 +155,31 @@ export async function createCustomField(
   }
 }
 
-/** Rename a field, change its choices, folder or placeholder. The type can't change (it would break values). */
+/**
+ * Rename a field, change its choices, group or placeholder. The type can't change (it would break
+ * values). `groupId` left out keeps the field where it is; null moves it to Ungrouped.
+ */
 export async function updateCustomField(
   tx: UserTx,
   subAccountId: string,
   fieldId: string,
-  input: { label: string; options?: string[]; folder?: string | null; placeholder?: string | null },
+  input: { label: string; options?: string[]; groupId?: string | null; placeholder?: string | null },
 ) {
   const label = z.string().trim().min(1, "Give the field a name").max(60).parse(input.label);
   const opts = options.parse(input.options ?? []);
-  const folder = optionalText(40).parse(input.folder ?? "");
   const placeholder = optionalText(100).parse(input.placeholder ?? "");
   const [field] = await tx
-    .select({ type: customFieldDefinitions.type })
+    .select({ type: customFieldDefinitions.type, object: customFieldDefinitions.object })
     .from(customFieldDefinitions)
     .where(and(eq(customFieldDefinitions.subAccountId, subAccountId), eq(customFieldDefinitions.id, fieldId)));
   if (!field) throw new UserFacingError("That field no longer exists.");
   if (hasOptions(field.type) && opts.length === 0) throw new UserFacingError("Add at least one choice");
+  const group = input.groupId === undefined ? {} : { groupId: groupIdInput.parse(input.groupId) };
+  if (group.groupId) await assertGroup(tx, subAccountId, field.object, group.groupId);
   try {
     const rows = await tx
       .update(customFieldDefinitions)
-      .set({ label, folder: folder ?? null, placeholder: placeholder ?? null, ...(hasOptions(field.type) ? { options: opts } : {}) })
+      .set({ label, placeholder: placeholder ?? null, ...group, ...(hasOptions(field.type) ? { options: opts } : {}) })
       .where(and(eq(customFieldDefinitions.subAccountId, subAccountId), eq(customFieldDefinitions.id, fieldId)))
       .returning({ id: customFieldDefinitions.id });
     if (rows.length === 0) throw new UserFacingError(MANAGE_ONLY);
@@ -157,6 +191,11 @@ export async function updateCustomField(
 
 /** Deletes a field and removes its values from every contact (or deal) in the sub-account. */
 export async function deleteCustomField(tx: UserTx, subAccountId: string, fieldId: string) {
+  const [sys] = await tx
+    .select({ isSystem: customFieldDefinitions.isSystem })
+    .from(customFieldDefinitions)
+    .where(and(eq(customFieldDefinitions.subAccountId, subAccountId), eq(customFieldDefinitions.id, fieldId)));
+  if (sys?.isSystem) throw new UserFacingError(SYSTEM_FIELD);
   try {
     const [field] = await tx
       .delete(customFieldDefinitions)
@@ -204,12 +243,12 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /**
  * Turns raw text inputs (from a form or a CSV) into typed custom-field values.
  * Empty inputs clear the value; unknown keys are ignored. Multi-choice inputs may be
- * separated by commas, semicolons or new lines.
+ * separated by commas, semicolons or new lines. Read-only fields (filled by the app) are skipped.
  */
 export function parseCustomValues(defs: CustomFieldDef[], raw: Record<string, string | undefined>): CustomValueResult {
   const out: CustomValueResult = { set: {}, clear: [], errors: [] };
   for (const def of defs) {
-    if (!(def.key in raw)) continue;
+    if (!(def.key in raw) || def.readOnly) continue;
     const value = (raw[def.key] ?? "").trim();
     if (def.type === "checkbox") {
       out.set[def.key] = TRUE_WORDS.has(value.toLowerCase());
@@ -281,6 +320,39 @@ export function parseCustomValues(defs: CustomFieldDef[], raw: Record<string, st
     }
   }
   return out;
+}
+
+/**
+ * A form question's answer, already checked against the question (its choices, a number, a date),
+ * as the value stored on the contact field it's saved to ("Save answers on the contact"). The field's
+ * own choices aren't re-checked: new choices are added to it when the form is saved. Null: nothing to store.
+ */
+export function answerToCustomValue(def: Pick<CustomFieldDef, "type">, answer: string | string[]): StoredCustomValue | null {
+  const list = (Array.isArray(answer) ? answer : [answer]).map((v) => v.trim()).filter(Boolean);
+  const str = list.join(", ");
+  if (!str) return null;
+  switch (def.type) {
+    case "multi_select":
+      return [...new Set(list.map((v) => v.slice(0, 200)))].slice(0, 100);
+    case "number":
+    case "monetary": {
+      const n = parseNumber(str);
+      if (!Number.isFinite(n)) return null;
+      return def.type === "monetary" ? Math.round(n * 100) / 100 : n;
+    }
+    case "date": {
+      const d = parseDate(str);
+      if (d) return d;
+      const t = Date.parse(str);
+      return Number.isNaN(t) ? null : new Date(t).toISOString().slice(0, 10);
+    }
+    case "checkbox":
+      return TRUE_WORDS.has(str.toLowerCase());
+    case "textarea":
+      return str.slice(0, 10_000);
+    default:
+      return str.slice(0, 1000);
+  }
 }
 
 /** How a stored custom value is shown to people. */
