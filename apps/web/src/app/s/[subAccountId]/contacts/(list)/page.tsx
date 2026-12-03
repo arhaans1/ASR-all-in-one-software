@@ -14,7 +14,7 @@ import {
   visibleModules,
   type ContactFilter,
 } from "@asr/core";
-import { ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, Upload, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, CopyCheck, Download, Search, SlidersHorizontal, Upload, Users } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, buttonClass, ButtonLink, EmptyState, formatDate, Input, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
@@ -43,6 +43,7 @@ export default async function ContactsPage({
   const manager = canManage(ctx.level);
   const can = (key: string) => ctx.level === "platform_admin" || ctx.permissions.includes(key);
   const canEdit = can("contacts.edit");
+  const canMerge = canEdit && can("contacts.delete");
   const canEnroll = can("automations.edit") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "automations");
   const pageNum = Math.max(1, Number.parseInt(page, 10) || 1);
 
@@ -98,6 +99,11 @@ export default async function ContactsPage({
         description={`${result.total.toLocaleString("en-IN")} ${active && !dirty ? `in ${active.name}` : filtered ? "matching" : "people in this account"}`}
         actions={
           <>
+            {canMerge ? (
+              <ButtonLink href={`${base}/duplicates`} variant="ghost" size="md">
+                <CopyCheck /> Duplicates
+              </ButtonLink>
+            ) : null}
             {manager ? (
               <ButtonLink href={`${base}/fields`} variant="ghost" size="md">
                 <SlidersHorizontal /> Custom fields
@@ -188,6 +194,7 @@ export default async function ContactsPage({
             subAccountId={subAccountId}
             canDelete={manager}
             canEdit={canEdit}
+            canMerge={canMerge}
             total={result.total}
             query={query}
             people={people.map((p) => ({ value: p.userId, label: p.name }))}
