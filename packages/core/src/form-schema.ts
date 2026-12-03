@@ -95,9 +95,10 @@ export const formSettingsSchema = z.object({
   notify: notifySchema.default({ userIds: [] }),
   /**
    * Lead validation (docs/FORMS.md): emails must be real (syntax, mail servers, no throwaway
-   * domains) and phones valid, not junk. On for new forms; forms made before it stay off until switched on.
+   * domains, no lookalikes of the big providers) and phones valid, not junk. On unless switched off:
+   * a form saved before the setting existed has it on too (only an explicit false turns it off).
    */
-  validateLeads: z.boolean().default(false),
+  validateLeads: z.boolean().default(true),
   /** Require a one-time code sent to the phone (only when an OTP provider is registered; off by default). */
   verifyPhoneOtp: z.boolean().default(false),
   /**
@@ -127,7 +128,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   primaryColor: null,
   disqualify: DEFAULT_DISQUALIFY,
   notify: { userIds: [] },
-  validateLeads: false,
+  validateLeads: true,
   verifyPhoneOtp: false,
   saveFirstStep: false,
   saveAnswers: false,
@@ -135,8 +136,8 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   metaEvent: "Lead",
 };
 
-/** What a brand-new form starts with: as the defaults, with lead validation and saving answers on. */
-export const NEW_FORM_SETTINGS: FormSettings = { ...DEFAULT_FORM_SETTINGS, validateLeads: true, saveAnswers: true };
+/** What a brand-new form starts with: as the defaults, with saving answers on. */
+export const NEW_FORM_SETTINGS: FormSettings = { ...DEFAULT_FORM_SETTINGS, saveAnswers: true };
 
 export function newField(kind: FieldKind, id: string): FormField {
   const label =

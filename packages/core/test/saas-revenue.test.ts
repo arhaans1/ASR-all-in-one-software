@@ -79,6 +79,8 @@ beforeAll(async () => {
   await t.admin.execute(sql`update sub_accounts set plan_id = ${planPro}, billing_subscription_id = ${pro1} where id = ${clientA}`);
   await t.admin.execute(sql`update sub_accounts set plan_id = ${planPro}, billing_subscription_id = ${pro2}, billing_paused_at = '2026-11-28T00:00:00Z', billing_pause_reason = 'cancelled' where id = ${clientB}`);
   await t.admin.execute(sql`update sub_accounts set plan_id = ${planStarter}, billing_paused_at = '2026-12-09T00:00:00Z', billing_pause_reason = 'payment_failed' where id = ${clientC}`);
+  // Fixed dates, so the counts don't depend on when the test runs (RANGE is the 30 days to NOW).
+  await t.admin.execute(sql`update sub_accounts set created_at = '2026-11-15T00:00:00Z' where id in (${clientA}, ${clientB})`);
   await t.admin.execute(sql`update sub_accounts set created_at = '2026-09-01T00:00:00Z' where id = ${clientC}`);
   await t.admin.execute(sql`
     insert into client_onboardings (agency_id, sub_account_id, source, source_ref, plan_id, status, created_at) values

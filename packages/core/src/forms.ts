@@ -20,7 +20,7 @@ import {
   type FormSettings,
   type FormValues,
 } from "./form-schema";
-import { checkLeadPhone, parseEmail } from "./lead-check";
+import { checkEmailTypo, checkLeadPhone, parseEmail } from "./lead-check";
 import { checkLeadEmail, getPhoneOtpHook, type MailboxChecker, type ResolveMx } from "./lead-check-server";
 import { safeHref } from "./page-schema";
 import { cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
@@ -232,7 +232,10 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
     switch (f.kind) {
       case "email": {
         const p = leads ? parseEmail(str) : EMAIL.test(str) ? ({ ok: true, email: str.toLowerCase() } as const) : ({ ok: false, error: "Enter a valid email address." } as const);
+        // Lead validation also turns away lookalikes of the big providers (gmaio.com: "Did you mean …@gmail.com?").
+        const typo = p.ok && leads ? checkEmailTypo(p.email) : null;
         if (!p.ok) errors[f.id] = p.error;
+        else if (typo && !typo.ok) errors[f.id] = typo.error;
         else {
           contact.email = p.email;
           fieldIds.email = f.id;

@@ -6,6 +6,7 @@ import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors
 import { POPUP_FORM_FIELDS } from "./form-schema";
 import { cleanTracking, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
+import { checkEmailTypo } from "./lead-check";
 import { createForm } from "./forms";
 import { blankSection, isHtmlPage, pageHtmlSchema, parsePageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
@@ -288,6 +289,10 @@ export async function submitSiteForm(tx: UserTx, pageId: string, raw: Record<str
   if (!/^[0-9a-f-]{36}$/i.test(pageId)) throw new UserFacingError("This form isn't available.");
   const { contact, fields } = siteFormFields(raw);
   if (contact.email && !z.email().safeParse(contact.email).success) throw new UserFacingError("Please enter a valid email address.");
+  if (contact.email) {
+    const typo = checkEmailTypo(contact.email);
+    if (!typo.ok) throw new UserFacingError(typo.error);
+  }
   if (!contact.email && !contact.phone) throw new UserFacingError("Please enter your email or phone number.");
   try {
     const [row] = await tx.execute<{ id: string }>(sql`select app.submit_site_form(${pageId}::uuid, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(fields)}::jsonb, ${JSON.stringify(cleanTracking(tracking))}::jsonb) as id`);

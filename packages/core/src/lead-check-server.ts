@@ -10,7 +10,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { guarded } from "./permissions";
-import { checkLeadPhone, isMainstreamEmailDomain, parseEmail, type CheckResult } from "./lead-check";
+import { checkEmailTypo, checkLeadPhone, isMainstreamEmailDomain, parseEmail, type CheckResult } from "./lead-check";
 import { UserFacingError } from "./errors";
 import { DEFAULT_COUNTRY, isCountryCode, type CountryCode } from "./phone";
 
@@ -56,12 +56,15 @@ export async function domainReceivesMail(domain: string, resolveMx: ResolveMx = 
 }
 
 /**
- * Full email check: syntax; mainstream providers pass; disposable domains are blocked; any other
+ * Full email check: syntax; lookalikes of the big providers are refused with the fix; mainstream providers pass; disposable domains are blocked; any other
  * domain needs mail servers (MX). Then the agency's paid checker, if any, may reject the mailbox.
  */
 export async function checkLeadEmail(raw: string, opts: { resolveMx?: ResolveMx; mailbox?: MailboxChecker | null } = {}): Promise<CheckResult & { email?: string }> {
   const p = parseEmail(raw);
   if (!p.ok) return p;
+  // Typo domains (gmaio.com) often have mail servers, so this comes before the MX lookup.
+  const typo = checkEmailTypo(p.email);
+  if (!typo.ok) return { ok: false, error: typo.error };
   if (!isMainstreamEmailDomain(p.domain)) {
     if (isDisposableEmailDomain(p.domain)) return { ok: false, error: DISPOSABLE };
     if (!(await domainReceivesMail(p.domain, opts.resolveMx))) return { ok: false, error: NO_MAIL };
