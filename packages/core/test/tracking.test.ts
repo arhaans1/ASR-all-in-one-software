@@ -1,0 +1,333 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildFbc,
+  buildFbp,
+  captureRequestTracking,
+  cleanTracking,
+  COOKIE,
+  decodeFields,
+  decodeState,
+  encodeFields,
+  encodeState,
+  fbcClickId,
+  fillFromBrowser,
+  injectTrackerIntoHtml,
+  isValidFbc,
+  isValidFbp,
+  isValidIp,
+  isValidValue,
+  mergeTracking,
+  nextFbc,
+  PAGE_KEYS,
+  parseTouch,
+  requestIp,
+  sanitizeIncoming,
+  shouldTrack,
+  STATE_MAX_BYTES,
+  trackerCode,
+  trackerScript,
+  trackingToFields,
+  visitTracking,
+  type TrackingState,
+} from "../src/tracking";
+import { TOUCH_KEYS, TRACKING_FIELDS, TRACKING_KEYS } from "../src/tracking-fields";
+
+const NOW = Date.parse("2026-12-03T10:00:00Z");
+const headers = (h: Record<string, string>) => new Headers(h);
+const jar = (c: Record<string, string>) => (name: string) => c[name];
+const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+describe("tracking fields catalog", () => {
+  it("has the brief's keys exactly: 16 touch keys, their first_ copies, Meta ids, page/visit and event id", () => {
+    expect(TOUCH_KEYS).toEqual(["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "utm_id", "utm_campaign_id", "utm_adset", "utm_adset_id", "utm_ad", "utm_ad_id", "placement", "device", "fbclid", "gclid", "msclkid"]);
+    expect(TRACKING_KEYS).toHaveLength(42);
+    expect(new Set(TRACKING_KEYS).size).toBe(42);
+    for (const k of TOUCH_KEYS) expect(TRACKING_KEYS).toContain(`first_${k}`);
+    for (const k of ["fbc", "fbp", "landing_page_url", "event_source_url", "initial_referrer", "visitor_id", "session_id", "user_agent", "ip_address", "event_id"]) expect(TRACKING_KEYS).toContain(k);
+    expect(TRACKING_FIELDS.filter((f) => f.type === "url").map((f) => f.key)).toEqual(["landing_page_url", "event_source_url", "initial_referrer"]);
+    expect(TRACKING_FIELDS.find((f) => f.key === "first_fbclid")!.label).toBe("First Facebook click id (fbclid)");
+  });
+});
+
+describe("parseTouch", () => {
+  const cases: [string, string, Record<string, string> | null][] = [
+    ["a full ad click", "https://x.in/p?utm_source=fb&utm_medium=paid&utm_campaign=Diwali%20Sale&fbclid=IwAR2xYz_AbC-123", { utm_source: "fb", utm_medium: "paid", utm_campaign: "Diwali Sale", fbclid: "IwAR2xYz_AbC-123" }],
+    ["no ad parameters (direct visit)", "https://x.in/p?ref=home", null],
+    ["unrendered merge tags are rejected", "https://x.in/p?utm_campaign={{campaign.name}}&utm_source=fb", { utm_source: "fb" }],
+    ["half a merge tag too", "https://x.in/p?utm_ad=x}}&utm_adset=%7B%7Badset.name", null],
+    ["empty, undefined and null values", "https://x.in/p?utm_source=&utm_medium=undefined&utm_campaign=null&utm_term=%20%20", null],
+    ["huge values are dropped, not cut", `https://x.in/p?utm_content=${"a".repeat(301)}&utm_term=ok`, { utm_term: "ok" }],
+    ["values are trimmed", "https://x.in/p?placement=%20Feed%20&device=m", { placement: "Feed", device: "m" }],
+    ["click ids keep their case", "https://x.in/p?fbclid=AbCdEf&gclid=Cj0KCQ&msclkid=XyZ", { fbclid: "AbCdEf", gclid: "Cj0KCQ", msclkid: "XyZ" }],
+    ["control characters are junk", "https://x.in/p?utm_source=a%0Ab", null],
+    ["a broken address", "not a url", null],
+  ];
+  it.each(cases)("%s", (_name, url, want) => {
+    expect(parseTouch(url)).toEqual(want);
+  });
+
+  it("isValidValue follows the same rules", () => {
+    expect(isValidValue("fb")).toBe(true);
+    expect(isValidValue("{{x}}")).toBe(false);
+    expect(isValidValue("NULL")).toBe(false);
+    expect(isValidValue(42)).toBe(false);
+    expect(isValidValue("x".repeat(300))).toBe(true);
+    expect(isValidValue("x".repeat(301))).toBe(false);
+  });
+});
+
+describe("Meta fbc and fbp", () => {
+  it("builds and validates fbc without changing the fbclid's case", () => {
+    const fbc = buildFbc("IwAR2xYz_AbC", NOW);
+    expect(fbc).toBe(`fb.1.${NOW}.IwAR2xYz_AbC`);
+    expect(isValidFbc(fbc)).toBe(true);
+    expect(fbcClickId(fbc)).toBe("IwAR2xYz_AbC");
+    // Set by the Pixel itself (subdomain index 0-2).
+    expect(isValidFbc(`fb.0.${NOW}.abc`)).toBe(true);
+    expect(isValidFbc(`fb.2.${NOW}.abc`)).toBe(true);
+    expect(isValidFbc(`fb.3.${NOW}.abc`)).toBe(false);
+    expect(isValidFbc("fb.1.123.abc")).toBe(false);
+    expect(isValidFbc(`fb.1.${NOW}.a b`)).toBe(false);
+  });
+
+  it("builds and validates fbp", () => {
+    const fbp = buildFbp(NOW, "1234567890");
+    expect(fbp).toBe(`fb.1.${NOW}.1234567890`);
+    expect(isValidFbp(fbp)).toBe(true);
+    expect(isValidFbp(`fb.1.${NOW}.abc`)).toBe(false);
+    expect(isValidFbp("fbp")).toBe(false);
+  });
+
+  it("makes a new fbc only for a new or different fbclid, never regenerates an unchanged one", () => {
+    const old = `fb.1.${NOW - 86_400_000}.AbC`;
+    expect(nextFbc(undefined, "AbC", NOW)).toBe(`fb.1.${NOW}.AbC`);
+    expect(nextFbc(old, "AbC", NOW)).toBe(old);
+    expect(nextFbc(old, "abc", NOW)).toBe(`fb.1.${NOW}.abc`); // case matters
+    expect(nextFbc(old, undefined, NOW)).toBe(old);
+    expect(nextFbc("garbage", undefined, NOW)).toBeNull();
+    expect(nextFbc("garbage", "New1", NOW)).toBe(`fb.1.${NOW}.New1`);
+  });
+});
+
+describe("mergeTracking: atomic latest touch, write-once first touch", () => {
+  const ad1 = { utm_source: "fb", utm_campaign: "diwali", utm_term: "teeth" };
+  const ad2 = { utm_source: "google", utm_campaign: "brand" };
+
+  it("the first ad visit is both first and latest touch; landing page and referrer are kept once", () => {
+    const s = mergeTracking(null, { touch: ad1, url: "https://x.in/p?utm_source=fb", referrer: "https://www.facebook.com/", host: "x.in" });
+    expect(s).toEqual({ f: ad1, l: ad1, lp: "https://x.in/p?utm_source=fb", ir: "https://www.facebook.com/" });
+  });
+
+  it("another ad replaces the whole latest touch (no mixing) and leaves the first touch alone", () => {
+    const s1 = mergeTracking(null, { touch: ad1, url: "https://x.in/a", referrer: "https://www.facebook.com/", host: "x.in" });
+    const s2 = mergeTracking(s1, { touch: ad2, url: "https://x.in/b", referrer: "https://www.google.com/", host: "x.in" });
+    expect(s2.l).toEqual(ad2); // utm_term from the first ad isn't carried over
+    expect(s2.f).toEqual(ad1);
+    expect(s2.lp).toBe("https://x.in/a");
+    expect(s2.ir).toBe("https://www.facebook.com/");
+  });
+
+  it("a direct visit changes nothing (same object back)", () => {
+    const s1 = mergeTracking(null, { touch: ad1, url: "https://x.in/a", host: "x.in" });
+    expect(mergeTracking(s1, { touch: null, url: "https://x.in/c", referrer: "https://x.in/a", host: "x.in" })).toBe(s1);
+    expect(mergeTracking(s1, { touch: { ...ad1 }, url: "https://x.in/c", host: "x.in" })).toBe(s1);
+  });
+
+  it("our own pages aren't a referrer; a first direct visit lets a later ad set the first touch", () => {
+    const s1 = mergeTracking(null, { touch: null, url: "https://x.in/", referrer: "https://x.in/other", host: "x.in" });
+    expect(s1).toEqual({ lp: "https://x.in/" });
+    const s2 = mergeTracking(s1, { touch: ad2, url: "https://x.in/b", host: "x.in" });
+    expect(s2).toMatchObject({ f: ad2, l: ad2, lp: "https://x.in/" });
+  });
+});
+
+describe("the state cookie", () => {
+  it("round-trips and reads anything malformed as no state", () => {
+    const s: TrackingState = { f: { utm_source: "fb" }, l: { utm_source: "google", gclid: "Cj0" }, lp: "https://x.in/", ir: "https://g.co/" };
+    expect(decodeState(encodeState(s))).toEqual(s);
+    expect(decodeState("%%%")).toBeNull();
+    expect(decodeState(encodeFields({ hello: "x" }))).toEqual({});
+    expect(decodeState(undefined)).toBeNull();
+    // Values from a tampered cookie are cleaned like address parameters.
+    const tampered = Buffer.from(JSON.stringify({ l: { utm_source: "{{x}}", utm_medium: "ok" }, lp: "javascript:alert(1)" })).toString("base64url");
+    expect(decodeState(tampered)).toEqual({ l: { utm_medium: "ok" } });
+  });
+
+  it("stays under the size limit (long addresses are shortened, touches kept)", () => {
+    const big = "https://x.in/?" + "q=".padEnd(990, "x");
+    const touch = Object.fromEntries(TOUCH_KEYS.map((k) => [k, "v".repeat(60)]));
+    const out = encodeState({ f: touch, l: touch, lp: big, ir: big });
+    expect(out.length).toBeLessThanOrEqual(STATE_MAX_BYTES);
+    expect(decodeState(out)!.f).toEqual(touch);
+  });
+});
+
+describe("visitTracking (the proxy's cookie rules)", () => {
+  const visit = (url: string, cookies: Record<string, string> = {}, referrer?: string) =>
+    visitTracking({ url, cookie: jar(cookies), referrer, host: "x.in", nowMs: NOW, rand: () => "1234567890", id: () => "11111111-2222-4333-8444-555555555555" });
+  const names = (r: ReturnType<typeof visit>) => r.set.map((c) => c.name).sort();
+
+  it("a first ad visit sets fbc, fbp, visitor, session and state", () => {
+    const r = visit("https://x.in/p/a?utm_source=fb&fbclid=AbC");
+    expect(names(r)).toEqual([COOKIE.fbc, COOKIE.fbp, COOKIE.state, COOKIE.session, COOKIE.visitor].sort());
+    expect(r.set.find((c) => c.name === "_fbc")).toMatchObject({ value: `fb.1.${NOW}.AbC`, httpOnly: false, maxAge: 90 * 86_400 });
+    expect(r.set.find((c) => c.name === "_fbp")).toMatchObject({ value: `fb.1.${NOW}.1234567890`, httpOnly: false });
+    expect(r.set.find((c) => c.name === "_asr_vid")).toMatchObject({ httpOnly: true, maxAge: 365 * 86_400 });
+    expect(r.set.find((c) => c.name === "_asr_sid")).toMatchObject({ httpOnly: true, maxAge: 1800 });
+    expect(r.fields).toMatchObject({ utm_source: "fb", first_utm_source: "fb", fbclid: "AbC", first_fbclid: "AbC", fbc: `fb.1.${NOW}.AbC`, landing_page_url: "https://x.in/p/a?utm_source=fb&fbclid=AbC" });
+  });
+
+  it("a return visit with the same fbclid keeps fbc, reuses fbp (the Pixel's own) and only renews the session", () => {
+    const first = visit("https://x.in/p/a?utm_source=fb&fbclid=AbC");
+    const cookies = Object.fromEntries(first.set.map((c) => [c.name, c.value]));
+    cookies._fbp = `fb.1.${NOW - 5000}.9999999999`; // set by the Meta Pixel
+    const again = visit("https://x.in/p/a?utm_source=fb&fbclid=AbC", cookies);
+    expect(names(again)).toEqual([COOKIE.session]);
+    expect(again.fields.fbp).toBe(cookies._fbp);
+    const other = visit("https://x.in/p/a?utm_source=fb&fbclid=New9", cookies);
+    expect(other.set.find((c) => c.name === "_fbc")!.value).toBe(`fb.1.${NOW}.New9`);
+  });
+});
+
+describe("shouldTrack", () => {
+  it("skips prefetches and robots", () => {
+    expect(shouldTrack(headers({ "user-agent": CHROME }))).toBe(true);
+    expect(shouldTrack(headers({ "user-agent": CHROME, "sec-purpose": "prefetch;prerender" }))).toBe(false);
+    expect(shouldTrack(headers({ "user-agent": CHROME, purpose: "prefetch" }))).toBe(false);
+    expect(shouldTrack(headers({ "user-agent": CHROME, "next-router-prefetch": "1" }))).toBe(false);
+    expect(shouldTrack(headers({ "user-agent": "facebookexternalhit/1.1" }))).toBe(false);
+    expect(shouldTrack(headers({ "user-agent": "Googlebot/2.1" }))).toBe(false);
+    expect(shouldTrack(headers({}))).toBe(false);
+  });
+});
+
+describe("submissions: what the server stores", () => {
+  it("sanitizes what the browser sends: tracking keys only, never IP or browser, valid fbc / fbp / ids", () => {
+    expect(
+      sanitizeIncoming({ utm_source: " fb ", ip_address: "1.2.3.4", user_agent: "spoofed", fbc: "bad", fbp: `fb.1.${NOW}.12`, visitor_id: "x", event_id: "evt-12345678", landing_page_url: "javascript:alert(1)", hello: "x", first_utm_source: "{{a}}" }),
+    ).toEqual({ utm_source: "fb", fbp: `fb.1.${NOW}.12`, event_id: "evt-12345678" });
+    expect(sanitizeIncoming(null)).toEqual({});
+    expect(sanitizeIncoming(["x"])).toEqual({});
+  });
+
+  it("fills gaps from the browser without mixing touches", () => {
+    const server = { utm_source: "fb", first_utm_source: "fb" };
+    expect(fillFromBrowser(server, { utm_source: "google", utm_campaign: "brand", fbp: "p" })).toEqual({ utm_source: "fb", first_utm_source: "fb", fbp: "p" });
+    // No server touch (an embed on another site): the browser's touch is the latest and the first.
+    expect(fillFromBrowser({}, { utm_source: "google", utm_campaign: "brand" })).toEqual({ utm_source: "google", utm_campaign: "brand", first_utm_source: "google", first_utm_campaign: "brand" });
+  });
+
+  it("takes the IP and browser from the request, makes fbc from an fbclid, keeps the browser's event id", () => {
+    const state = encodeState({ f: { utm_source: "fb", fbclid: "AbC" }, l: { utm_source: "fb", fbclid: "AbC" }, lp: "https://x.in/p" });
+    const t = captureRequestTracking({
+      headers: headers({ "x-forwarded-for": "2401:4900:1c1a::1, 10.0.0.1", "user-agent": CHROME, referer: "https://x.in/p/thanks" }),
+      cookie: jar({ [COOKIE.state]: state, _fbp: `fb.1.${NOW}.42`, _asr_vid: "vid-12345678", _asr_sid: "sid-12345678" }),
+      body: { ip_address: "6.6.6.6", user_agent: "spoof", event_id: "evt-abcdef12" },
+      nowMs: NOW,
+    });
+    expect(t).toEqual({
+      utm_source: "fb", first_utm_source: "fb", fbclid: "AbC", first_fbclid: "AbC", landing_page_url: "https://x.in/p",
+      fbp: `fb.1.${NOW}.42`, visitor_id: "vid-12345678", session_id: "sid-12345678",
+      fbc: `fb.1.${NOW}.AbC`, ip_address: "2401:4900:1c1a::1", user_agent: CHROME, event_source_url: "https://x.in/p/thanks", event_id: "evt-abcdef12",
+    });
+    const fresh = captureRequestTracking({ headers: headers({ "x-real-ip": "203.0.113.7" }), cookie: jar({}), body: {}, nowMs: NOW });
+    expect(fresh.ip_address).toBe("203.0.113.7");
+    expect(fresh.event_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("only real IP addresses count", () => {
+    expect(isValidIp("203.0.113.7")).toBe(true);
+    expect(isValidIp("2401:4900::1")).toBe(true);
+    expect(isValidIp("999.1.1.1")).toBe(false);
+    expect(isValidIp("1.2.3.4:80")).toBe(false);
+    expect(isValidIp("::1::2")).toBe(false);
+    expect(requestIp(headers({ "x-forwarded-for": "unknown, 198.51.100.1" }))).toBe("198.51.100.1");
+    expect(requestIp(headers({}))).toBeNull();
+  });
+
+  it("cleanTracking keeps catalog keys within each field's length", () => {
+    expect(cleanTracking({ utm_source: " fb ", user_agent: "u".repeat(501), x: "y", ip_address: "1.2.3.4" })).toEqual({ utm_source: "fb", ip_address: "1.2.3.4" });
+  });
+
+  it("trackingToFields maps state and ids to the catalog keys", () => {
+    expect(trackingToFields({ f: { gclid: "G1" }, l: { gclid: "G2" } }, { fbc: "bad", fbp: `fb.1.${NOW}.1`, visitorId: "short" })).toEqual({ gclid: "G2", first_gclid: "G1", fbp: `fb.1.${NOW}.1` });
+  });
+
+  it("the proxy → page header round-trips through the same sanitizer", () => {
+    expect(decodeFields(encodeFields({ utm_source: "fb", ip_address: "1.2.3.4" }))).toEqual({ utm_source: "fb" });
+    expect(decodeFields("!!")).toEqual({});
+  });
+});
+
+// A tiny DOM, enough for the tracker's form autofill.
+function fakeDom(forms: { action: string; inputs?: { name: string; value: string }[] }[]) {
+  const listeners: Record<string, (e: unknown) => void> = {};
+  const els = forms.map((f) => {
+    const inputs = (f.inputs ?? []).map((i) => ({ ...i, type: "text", attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v; }, hasAttribute(k: string) { return k in this.attrs; } }));
+    return {
+      tagName: "FORM",
+      inputs,
+      getAttribute: (n: string) => (n === "action" ? f.action : null),
+      querySelector(sel: string) {
+        const name = /name="([^"]+)"/.exec(sel)![1];
+        return this.inputs.find((i) => i.name === name) ?? null;
+      },
+      appendChild(el: (typeof inputs)[number]) {
+        this.inputs.push(el);
+      },
+    };
+  });
+  const document = {
+    readyState: "complete",
+    forms: els,
+    createElement: () => ({ type: "", name: "", value: "", attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v; }, hasAttribute(k: string) { return k in this.attrs; } }),
+    addEventListener: (type: string, fn: (e: unknown) => void) => (listeners[type] = fn),
+  };
+  return { document, forms: els, submit: (i: number) => listeners.submit!({ target: els[i] }) };
+}
+
+describe("website pages: the tracker script", () => {
+  it("goes right after <head>, else after <html>, else first", () => {
+    expect(injectTrackerIntoHtml("<!doctype html><html><head><title>x</title></head></html>", "<S>")).toBe("<!doctype html><html><head>\n<S><title>x</title></head></html>");
+    expect(injectTrackerIntoHtml('<html lang="en"><body><header>h</header></body></html>', "<S>")).toBe('<html lang="en">\n<S><body><header>h</header></body></html>');
+    expect(injectTrackerIntoHtml("<p>hi</p>", "<S>")).toBe("<S>\n<p>hi</p>");
+  });
+
+  it("can't be broken out of by a value, and never changes the address", () => {
+    const s = trackerScript({ utm_source: "</script><script>alert(1)</script>" });
+    expect(s.match(/<\/script>/g)).toHaveLength(1);
+    expect(s).toContain("\\u003c/script\\u003e");
+    expect(trackerCode({}, { autofill: true })).not.toMatch(/history|replaceState|pushState|location\.(href|search)\s*=/);
+  });
+
+  it("adds the tracking inputs to website forms once, renews the event id on each submit, leaves other forms and authors' values alone", () => {
+    const dom = fakeDom([
+      { action: "/api/forms/site/abc", inputs: [{ name: "email", value: "" }, { name: "utm_source", value: "author-set" }] },
+      { action: "https://elsewhere.example/subscribe" },
+    ]);
+    const code = trackerCode({ utm_campaign: "diwali", fbp: `fb.1.${NOW}.1`, ip_address: "1.2.3.4" }, { autofill: true });
+    const win: Record<string, unknown> = {};
+    (globalThis as { location?: unknown }).location = { href: "https://x.in/p/offer?utm_campaign=diwali" };
+    new Function("window", "document", code)(win, dom.document);
+    const form = dom.forms[0]!;
+    const value = (n: string) => form.inputs.find((i) => i.name === n)?.value;
+    expect(form.inputs).toHaveLength(2 + PAGE_KEYS.length - 1); // utm_source was already there
+    expect(value("utm_campaign")).toBe("diwali");
+    expect(value("utm_source")).toBe("author-set");
+    expect(value("ip_address")).toBeUndefined(); // the server adds IP and browser itself
+    expect(dom.forms[1]!.inputs).toHaveLength(0);
+
+    dom.submit(0);
+    const firstId = value("event_id");
+    expect(firstId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(value("event_source_url")).toBe("https://x.in/p/offer?utm_campaign=diwali");
+    dom.submit(0);
+    expect(form.inputs).toHaveLength(2 + PAGE_KEYS.length - 1);
+    expect(value("event_id")).not.toBe(firstId);
+    // window.asrTracking.get(): this visit's values with the page and a fresh event id.
+    const got = (win.asrTracking as { get: () => Record<string, string> }).get();
+    expect(got).toMatchObject({ utm_campaign: "diwali", fbp: `fb.1.${NOW}.1`, event_source_url: "https://x.in/p/offer?utm_campaign=diwali" });
+    expect(got.ip_address).toBeUndefined();
+    delete (globalThis as { location?: unknown }).location;
+  });
+});

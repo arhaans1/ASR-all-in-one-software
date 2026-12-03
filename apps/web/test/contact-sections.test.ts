@@ -18,10 +18,12 @@ const defs = [
   def("timeline", "b", 0),
   def("goal", "q", 0),
   def("first_utm_source", "t", 0, { readOnly: true, isSystem: true }),
+  def("utm_source", "t", 1, { readOnly: true, isSystem: true, label: "UTM source" }),
+  def("ip_address", "t", 2, { readOnly: true, isSystem: true, label: "IP address" }),
   def("stray", null, 0),
 ];
-const values = { amount: "5L", goal: "Whiter teeth", first_utm_source: "facebook" };
-const display = { amount: "5L", timeline: "", goal: "Whiter teeth", first_utm_source: "facebook", stray: "" };
+const values = { amount: "5L", goal: "Whiter teeth", first_utm_source: "facebook", utm_source: "google", ip_address: "203.0.113.9" };
+const display = { amount: "5L", timeline: "", goal: "Whiter teeth", first_utm_source: "facebook", utm_source: "google", ip_address: "203.0.113.9", stray: "" };
 const render = (hideEmpty: boolean) =>
   renderToStaticMarkup(
     createElement(ContactFieldSections, { sections: fieldSections(defs, groups), values, display, userId: "u1", subAccountId: "s1", action: async () => undefined, defaultHideEmpty: hideEmpty }),
@@ -33,7 +35,8 @@ describe("contact page sections", () => {
   it("shows one section per group in group order, then the ungrouped fields; empty groups are left out", () => {
     const html = render(false);
     expect(sectionsIn(html)).toEqual(["Qualifying details", "Tracking details", "Budget", "Ungrouped"]);
-    expect(fieldsIn(html)).toEqual(["goal", "first_utm_source", "timeline", "amount", "stray"]);
+    // Tracking details: one row per touch key (first and latest side by side), then the other fields.
+    expect(fieldsIn(html)).toEqual(["goal", "utm_source", "ip_address", "timeline", "amount", "stray"]);
     expect(html).toContain("Other details");
     expect(html).toContain("Search fields");
     expect(html).toContain("Hide empty fields");
@@ -47,9 +50,18 @@ describe("contact page sections", () => {
     expect(html).toContain('name="cf:goal"');
   });
 
+  it("tracking details show the first and the latest touch side by side", () => {
+    const html = render(false);
+    const row = /<tr[^>]*data-field="utm_source"[^>]*>(.*?)<\/tr>/.exec(html)![1]!;
+    expect([...row.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1])).toEqual(["UTM source", "facebook", "google"]);
+    expect(html).toContain("First touch");
+    expect(html).toContain("Latest touch");
+    expect(html).not.toContain('data-field="first_utm_source"');
+  });
+
   it("hide empty fields leaves out empty fields and sections with nothing filled in", () => {
     const html = render(true);
     expect(sectionsIn(html)).toEqual(["Qualifying details", "Tracking details", "Budget"]);
-    expect(fieldsIn(html)).toEqual(["goal", "first_utm_source", "amount"]);
+    expect(fieldsIn(html)).toEqual(["goal", "utm_source", "ip_address", "amount"]);
   });
 });

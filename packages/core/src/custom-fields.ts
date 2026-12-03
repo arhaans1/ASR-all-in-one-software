@@ -110,7 +110,8 @@ export async function listCustomFields(
     .select(COLUMNS)
     .from(customFieldDefinitions)
     .where(and(eq(customFieldDefinitions.subAccountId, subAccountId), eq(customFieldDefinitions.object, object)))
-    .orderBy(asc(customFieldDefinitions.position), asc(customFieldDefinitions.createdAt));
+    // People's own fields first; the app's system fields (tracking) after them.
+    .orderBy(asc(customFieldDefinitions.isSystem), asc(customFieldDefinitions.position), asc(customFieldDefinitions.createdAt));
 }
 
 export async function createCustomField(

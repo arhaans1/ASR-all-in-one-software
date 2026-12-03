@@ -10,7 +10,7 @@ import {
   type FormField,
   type FormSettings,
 } from "@asr/core/form-schema";
-import { ArrowDown, ArrowUp, Check, Copy, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, Loader2, Lock, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -175,6 +175,16 @@ export function FormBuilder({
                 </li>
               ))}
               {fields.length === 0 ? <li className="px-5 py-6 text-sm text-muted">No fields yet. Add one above.</li> : null}
+              {/* Locked: the native tracker captures these on every form (docs/FORMS.md "Tracking"). */}
+              <li className="flex items-start gap-2 bg-surface-muted/60 px-5 py-3" data-testid="tracking-row">
+                <Lock className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-ink">Tracking fields are captured automatically</p>
+                  <p className="text-xs text-muted">
+                    UTMs, ad and click ids (fbclid, gclid), Meta&apos;s fbc and fbp, landing page, referrer, IP and browser, first and latest touch. They&apos;re saved with each submission and in the contact&apos;s Tracking details. Add a hidden field only for your own link parameters.
+                  </p>
+                </div>
+              </li>
             </ul>
           </Card>
 

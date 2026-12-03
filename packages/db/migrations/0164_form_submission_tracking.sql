@@ -1,0 +1,1 @@
+ALTER TABLE "form_submissions" ADD COLUMN "tracking" jsonb DEFAULT '{}'::jsonb NOT NULL;

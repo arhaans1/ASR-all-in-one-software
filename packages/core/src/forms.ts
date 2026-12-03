@@ -23,6 +23,8 @@ import {
 import { checkLeadPhone, parseEmail } from "./lead-check";
 import { checkLeadEmail, getPhoneOtpHook, type MailboxChecker, type ResolveMx } from "./lead-check-server";
 import { safeHref } from "./page-schema";
+import { cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
+import { isTrackingKey } from "./tracking-fields";
 
 const nameInput = z.string().trim().min(1, "Give the form a name").max(120);
 
@@ -283,6 +285,9 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
         }
         break;
     }
+    // Hidden fields for tracking parameters (older popup forms have utm_*): the tracker stores
+    // those (submission + Tracking details), so they aren't kept twice as answers.
+    if (f.kind === "hidden" && f.param && isTrackingKey(f.param)) continue;
     if (!errors[f.id]) {
       answers.push({ label, value: f.kind === "consent" ? "Yes" : str });
       const def = ANSWER_FIELD_TYPES[f.kind] && f.customFieldKey ? answerDefs.get(f.customFieldKey) : undefined;
@@ -344,16 +349,28 @@ export async function saveFormLead(tx: UserTx, formId: string, raw: FormValues, 
   return true;
 }
 
-/** Records a visitor's submission (withAnon). Returns what to show next. */
-export async function submitForm(tx: UserTx, formId: string, raw: FormValues, meta: Record<string, string>, leadOpts: LeadCheckOptions = {}) {
+/**
+ * Records a visitor's submission (withAnon). Returns what to show next. `tracking` is what the
+ * submit route captured (captureRequestTracking): stored on the submission and, by the write
+ * rules in docs/FORMS.md "Tracking", on the contact.
+ */
+export async function submitForm(tx: UserTx, formId: string, raw: FormValues, meta: Record<string, string>, leadOpts: LeadCheckOptions = {}, tracking: TrackingValues = {}) {
   const form = await getPublicForm(tx, formId);
   if (!form || form.status !== "active") throw new UserFacingError("This form isn't accepting responses right now.");
   const checked = validateSubmission(form, raw);
   await checkLeads(form, raw, checked, leadOpts);
   const { contact, custom, answers, disqualified } = checked;
+  // Older forms have hidden fields for tracking parameters: their values fill the tracking when the
+  // tracker had no touch (a touch stays whole).
+  const hidden: TrackingValues = {};
+  for (const f of visibleFields(form.fields, raw)) {
+    const v = raw[f.id];
+    if (f.kind === "hidden" && f.param && isTrackingKey(f.param) && typeof v === "string" && v.trim()) hidden[f.param] = v.trim();
+  }
+  const fullTracking = Object.keys(hidden).length ? fillFromBrowser(cleanTracking(tracking), sanitizeIncoming(hidden)) : tracking;
   const cleanMeta = Object.fromEntries(Object.entries(meta).filter(([k, v]) => /^[a-z_]{1,40}$/.test(k) && typeof v === "string").map(([k, v]) => [k, v.slice(0, 300)]).slice(0, 15));
   await tx.execute(
-    sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified})`,
+    sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified}, ${JSON.stringify(cleanTracking(fullTracking))}::jsonb)`,
   );
   if (disqualified) {
     const d = form.settings.disqualify;

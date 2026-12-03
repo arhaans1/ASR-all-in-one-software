@@ -150,7 +150,7 @@ const template: FunnelTemplate = {
   2. Thank-you page: WhatsApp group button (`{{custom_values.whatsapp_group_link}}`), add to calendar, countdown.
   3. The webinar room and replay: our own room, Zoom or Meet.
   4. The offer link.
-- **Popup "Webinar registration":** name, WhatsApp number (India default, stored as E.164), email, consent and hidden UTM fields. It tags `fn-fw-registered` and redirects to the thank-you page.
+- **Popup "Webinar registration":** name, WhatsApp number (India default, stored as E.164), email and consent (UTMs and the rest are captured automatically, see FORMS.md → Tracking; funnels made earlier keep their hidden UTM fields). It tags `fn-fw-registered` and redirects to the thank-you page.
 - **W1, registered** (trigger: the form):
   - Tag the contact, register them for the linked webinar, and create the deal in Registered.
   - Confirmation by email and WhatsApp.
@@ -234,6 +234,7 @@ Admins manage it under **Pages → Tracking** (site-wide) and on a funnel's **Tr
     `</head>` / `</body>`), inside the CSP sandbox. On the client's own verified domain the sandbox adds
     `allow-same-origin` so tracking cookies work; on app hosts it stays opaque (`SITE_SANDBOX`).
   - For Meta, the domain should also be verified in Business Settings → Brand safety → Domains.
+- **Native tracker:** every public page also sets the first-party tracking cookies and fills the forms' tracking (see FORMS.md → Tracking). It needs no Pixel and runs on app addresses too.
 - Visitors' pages read all this through `app.published_page_tracking(page_id)` (anon, published pages
   only): the pixel id and the code, never the token.
 

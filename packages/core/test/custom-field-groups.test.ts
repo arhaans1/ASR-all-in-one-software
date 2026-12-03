@@ -146,7 +146,7 @@ describe("custom field groups", () => {
 
     const groups = await as(owner, (tx) => listCustomFieldGroups(tx, other));
     expect(groups.map((g) => g.name)).toEqual(["Qualifying details", "Tracking details", "Qualification", "Insurance"]);
-    const fields = await as(owner, (tx) => listCustomFields(tx, other));
+    const fields = (await as(owner, (tx) => listCustomFields(tx, other))).filter((f) => !f.isSystem); // not the tracking fields (T4)
     const byKey = Object.fromEntries(fields.map((f) => [f.key, groups.find((g) => g.id === f.groupId)?.name ?? null]));
     expect(byKey).toEqual({ budget: "Qualification", timeline: "Qualification", insurer: "Insurance", notes: null });
 
@@ -160,11 +160,13 @@ describe("custom field groups", () => {
   });
 
   it("system fields can't be deleted; read-only fields are skipped when people type values in", async () => {
+    // The tracking fields (T4) are seeded system fields in the Tracking details group.
     const tracking = (await as(owner, (tx) => listCustomFieldGroups(tx, subAccountId))).find((g) => g.systemKey === "tracking")!;
     const [sys] = await t.admin
-      .insert(customFieldDefinitions)
-      .values({ agencyId, subAccountId, key: "first_utm_source", label: "First UTM source", groupId: tracking.id, isSystem: true, readOnly: true })
-      .returning({ id: customFieldDefinitions.id });
+      .select({ id: customFieldDefinitions.id, groupId: customFieldDefinitions.groupId })
+      .from(customFieldDefinitions)
+      .where(and(eq(customFieldDefinitions.subAccountId, subAccountId), eq(customFieldDefinitions.key, "first_utm_source")));
+    expect(sys!.groupId).toBe(tracking.id);
     await expect(as(owner, (tx) => deleteCustomField(tx, subAccountId, sys!.id))).rejects.toThrow("made by the app");
     const defs = await as(owner, (tx) => listCustomFields(tx, subAccountId));
     expect(parseCustomValues(defs, { first_utm_source: "hacked", amount: "5L" }).set).toEqual({ amount: "5L" });

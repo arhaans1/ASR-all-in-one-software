@@ -4,6 +4,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isAppHost } from "@/lib/hosts";
 import { supabaseEnv } from "@/lib/supabase/env";
+import { pageVisit, TRACKED_PAGE, withVisitCookies } from "@/lib/tracker";
 
 const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
 
@@ -69,7 +70,8 @@ export async function proxy(request: NextRequest) {
         const to = await movedTo(site.subAccountId, slug!);
         if (to) return moved(request, `/${to}`);
       }
-      return NextResponse.rewrite(url);
+      const visit = pageVisit(request, host);
+      return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
     }
   }
   // Published pages, forms and booking pages are public; the MCP endpoint authenticates with its own access
@@ -82,12 +84,18 @@ export async function proxy(request: NextRequest) {
     if (kind === "html") {
       const url = request.nextUrl.clone();
       url.pathname = `/site/${pagePath[1]}/${pagePath[2]}`;
-      return NextResponse.rewrite(url);
+      const visit = pageVisit(request, host);
+      return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
     }
     if (kind === null) {
       const to = await movedTo(pagePath[1]!, pagePath[2]!);
       if (to) return moved(request, `/p/${pagePath[1]}/${to}`);
     }
+  }
+  // Visitor pages: the native tracker's first-party cookies (docs/FORMS.md "Tracking").
+  if (TRACKED_PAGE.test(p)) {
+    const visit = pageVisit(request, host);
+    return withVisitCookies(NextResponse.next({ request: { headers: visit.headers } }), visit);
   }
   if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|review|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/ai/jobs/run" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/geo" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
   let response = NextResponse.next({ request });

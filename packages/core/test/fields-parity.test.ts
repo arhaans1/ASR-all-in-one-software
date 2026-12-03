@@ -28,6 +28,9 @@ import {
   updateOpportunity,
 } from "../src";
 
+// Every account also has the tracking fields (T4, system fields); these tests are about people's own.
+const ownFields = <T extends { isSystem: boolean }>(defs: T[]) => defs.filter((d) => !d.isSystem);
+
 let t: TestDb;
 let owner: string;
 let member: string;
@@ -61,7 +64,7 @@ describe("new field types", () => {
     await make("Budget", "monetary");
     await make("Services", "multi_select", ["Implants", "Braces", "Whitening"]);
     await make("Preferred time", "radio", ["Morning", "Evening"]);
-    const defs = await as(owner, (tx) => listCustomFields(tx, subAccountId));
+    const defs = await as(owner, (tx) => listCustomFields(tx, subAccountId).then(ownFields));
     // The old folder text follows the group's name for one release.
     expect(defs.every((d) => d.groupId === groupId && d.folder === "Qualification" && d.placeholder === "e.g.")).toBe(true);
 
@@ -90,9 +93,9 @@ describe("new field types", () => {
 
   it("choice fields need choices; group and placeholder can be edited", async () => {
     await expect(as(owner, (tx) => createCustomField(tx, scope(), { label: "Size", type: "radio", options: [] }))).rejects.toThrow("at least one choice");
-    const [notes] = await as(owner, (tx) => listCustomFields(tx, subAccountId));
+    const [notes] = await as(owner, (tx) => listCustomFields(tx, subAccountId).then(ownFields));
     await as(owner, (tx) => updateCustomField(tx, subAccountId, notes!.id, { label: "Notes", groupId: null, placeholder: "Anything else?" }));
-    const [after] = await as(owner, (tx) => listCustomFields(tx, subAccountId));
+    const [after] = await as(owner, (tx) => listCustomFields(tx, subAccountId).then(ownFields));
     expect(after).toMatchObject({ groupId: null, folder: null, placeholder: "Anything else?" });
   });
 });
@@ -127,7 +130,7 @@ describe("deal (opportunity) custom fields", () => {
     await as(owner, (tx) => deleteCustomField(tx, subAccountId, dealFields[0]!.id));
     const [row] = await t.admin.select({ cf: opportunities.customFields }).from(opportunities).where(eq(opportunities.id, deal.id));
     expect(row?.cf).toEqual({ close_date: "2026-12-20" });
-    expect((await as(owner, (tx) => listCustomFields(tx, subAccountId))).some((f) => f.key === "budget")).toBe(true);
+    expect((await as(owner, (tx) => listCustomFields(tx, subAccountId).then(ownFields))).some((f) => f.key === "budget")).toBe(true);
   });
 });
 
@@ -149,7 +152,7 @@ describe("custom values and merge tags", () => {
 
   it("renders templates with contact fields, custom values, fallbacks and dates", async () => {
     const values = await as(owner, (tx) => listCustomValues(tx, subAccountId));
-    const fields = await as(owner, (tx) => listCustomFields(tx, subAccountId));
+    const fields = await as(owner, (tx) => listCustomFields(tx, subAccountId).then(ownFields));
     const ctx = buildMergeContext({
       contact: { firstName: "Priya", lastName: "Sharma", email: "priya@example.com", phone: "+91 98100 00001", companyName: null, customFields: { services: ["Implants"] } },
       contactFields: fields,

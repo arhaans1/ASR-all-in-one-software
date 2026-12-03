@@ -176,7 +176,6 @@ describe("popup form, video and countdown", () => {
     expect(form!.name).toBe("Free class popup");
     expect(form!.fields.map((f) => [f.kind, f.required])).toEqual([
       ["first_name", true], ["phone", true], ["email", true], ["consent", true],
-      ["hidden", false], ["hidden", false], ["hidden", false], ["hidden", false],
     ]);
     // The funnel sets tags and the thank-you redirect on the form; a visitor submits from the popup.
     await t.admin.execute(sql`update forms set settings = settings || '{"tags":["fn-fw-registered"],"redirectUrl":"https://example.com/thanks"}'::jsonb where id = ${formId}::uuid`);
@@ -184,11 +183,13 @@ describe("popup form, video and countdown", () => {
     const missing = await withAnon(t.admin, (tx) => submitForm(tx, formId, { name: "Asha", phone: "98765 43210", email: "asha@example.com" }, {})).catch((e: Error) => e);
     expect(missing).toBeInstanceOf(Error); // consent is required
     const res = await withAnon(t.admin, (tx) =>
-      submitForm(tx, formId, { name: "Asha", phone: "98765 43210", email: "asha@example.com", consent: "yes", utm_source: "meta" }, { utm_source: "meta" }),
+      submitForm(tx, formId, { name: "Asha", phone: "98765 43210", email: "asha@example.com", consent: "yes" }, {}, {}, { utm_source: "meta", first_utm_source: "meta" }),
     );
     expect(res).toMatchObject({ redirectUrl: "https://example.com/thanks" });
-    const [contact] = (await t.admin.execute(sql`select phone, tags from contacts where email = 'asha@example.com'`)) as unknown as { phone: string; tags: string[] }[];
+    const [contact] = (await t.admin.execute(sql`select phone, tags, custom_fields from contacts where email = 'asha@example.com'`)) as unknown as { phone: string; tags: string[]; custom_fields: Record<string, string> }[];
     expect(contact).toMatchObject({ phone: "+919876543210", tags: expect.arrayContaining(["fn-fw-registered"]) });
+    // UTMs come from the native tracker (no hidden fields needed).
+    expect(contact!.custom_fields).toMatchObject({ utm_source: "meta", first_utm_source: "meta" });
   });
 
   it("parses older pages without a popup, and the new video and countdown sections", () => {

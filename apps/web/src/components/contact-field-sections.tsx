@@ -2,6 +2,7 @@
 
 import type { CustomFieldDef } from "@asr/core";
 import { visibleFieldSections, type CustomFieldGroup, type FieldSection } from "@asr/core/custom-field-sections";
+import { firstKey, TOUCH_KEYS } from "@asr/core/tracking-fields";
 import { ChevronDown, Lock, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { ActionState } from "@/lib/actions";
@@ -113,9 +114,10 @@ export function ContactFieldSections({
             </button>
             {open ? (
               <div className="space-y-4 border-t border-line px-5 pt-4 pb-5">
-                {locked.length ? (
+                {s.group?.systemKey === "tracking" ? <TrackingTouches fields={locked} display={display} /> : null}
+                {(s.group?.systemKey === "tracking" ? locked.filter((f) => !TOUCH_SET.has(f.key) && !FIRST_SET.has(f.key)) : locked).length ? (
                   <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-                    {locked.map((f) => (
+                    {(s.group?.systemKey === "tracking" ? locked.filter((f) => !TOUCH_SET.has(f.key) && !FIRST_SET.has(f.key)) : locked).map((f) => (
                       <div key={f.id} className="contents" data-field={f.key}>
                         <dt className="flex items-center gap-1.5 text-muted">
                           <Lock className="size-3" aria-label="Read-only" /> {f.label}
@@ -144,5 +146,42 @@ export function ContactFieldSections({
         );
       })}
     </div>
+  );
+}
+
+const TOUCH_SET = new Set<string>(TOUCH_KEYS);
+const FIRST_SET = new Set<string>(TOUCH_KEYS.map(firstKey));
+
+/**
+ * Tracking details: the first and the latest touch side by side (UTMs, ad ids, click ids), only
+ * the rows with a value. The other tracking fields (fbc, fbp, pages, IP, browser) follow as a list.
+ */
+function TrackingTouches({ fields, display }: { fields: CustomFieldDef[]; display: Record<string, string> }) {
+  const byKey = new Map(fields.map((f) => [f.key, f]));
+  const rows = TOUCH_KEYS.filter((k) => (byKey.has(k) || byKey.has(firstKey(k))) && (display[k] || display[firstKey(k)]));
+  if (!rows.length) return null;
+  return (
+    <table className="w-full text-sm" data-testid="tracking-touches">
+      <thead>
+        <tr className="text-left text-xs text-muted">
+          <th className="py-1 pr-3 font-medium">
+            <span className="inline-flex items-center gap-1.5">
+              <Lock className="size-3" aria-label="Read-only" /> Touch
+            </span>
+          </th>
+          <th className="py-1 pr-3 font-medium">First touch</th>
+          <th className="py-1 font-medium">Latest touch</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((k) => (
+          <tr key={k} className="border-t border-line align-top" data-field={k}>
+            <td className="py-1.5 pr-3 text-muted">{byKey.get(k)?.label ?? k}</td>
+            <td className="py-1.5 pr-3 break-all text-ink">{display[firstKey(k)] || "—"}</td>
+            <td className="py-1.5 break-all text-ink">{display[k] || "—"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

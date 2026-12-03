@@ -1,6 +1,7 @@
 import { submitSiteForm, UserFacingError } from "@asr/core";
 import { getDatabase, withAnon } from "@asr/db";
 import { siteHeaders } from "@/lib/site-html";
+import { requestTracking } from "@/lib/tracker";
 
 export const dynamic = "force-dynamic";
 
@@ -79,7 +80,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ pag
   const ip = (request.headers.get("x-forwarded-for") ?? "").split(",")[0]!.trim() || "unknown";
   if (tooMany(`${pageId}:${ip}`)) return reply(429, "Too many submissions. Please try again later.");
   try {
-    await withAnon(getDatabase(), (tx) => submitSiteForm(tx, pageId, raw));
+    // The page's tracking inputs (added automatically), the cookies and the request's IP and browser.
+    const tracking = requestTracking(request, raw);
+    await withAnon(getDatabase(), (tx) => submitSiteForm(tx, pageId, raw, tracking));
     return reply(200, "We've got your details and will be in touch soon.", redirect);
   } catch (error) {
     if (error instanceof UserFacingError) return reply(400, error.message);

@@ -95,7 +95,9 @@ describe("forms", () => {
     expect(notes[0]!.body).not.toContain("ignored");
     const [sub] = await as(owner, (tx) => listSubmissions(tx, subAccountId, formId));
     expect(sub!.meta).toEqual({ utm_source: "facebook" });
-    expect(sub!.answers).toContainEqual({ label: "Campaign", value: "diwali" });
+    // A hidden field for a tracking parameter isn't kept twice: its value goes to the tracking.
+    expect(sub!.answers.map((a) => a.label)).not.toContain("Campaign");
+    expect(sub!.tracking).toMatchObject({ utm_campaign: "diwali", first_utm_campaign: "diwali" });
     expect((await as(owner, (tx) => listForms(tx, subAccountId)))[0]).toMatchObject({ submissions: 1 });
   });
 

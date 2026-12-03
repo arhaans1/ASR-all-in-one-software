@@ -160,7 +160,8 @@ export const POPUP_FORM_FIELDS: FormField[] = [
   { ...newField("phone", "phone"), label: "WhatsApp number", required: true },
   { ...newField("email", "email"), placeholder: "you@example.com", required: true },
   { ...newField("consent", "consent"), label: "I agree to receive updates about this by WhatsApp, SMS and email.", required: true },
-  ...(["utm_source", "utm_medium", "utm_campaign", "utm_content"] as const).map((param) => ({ ...newField("hidden", param), label: param, param })),
+  // No UTM hidden fields: the native tracker captures every tracking parameter on every form
+  // (forms made earlier keep theirs; their values aren't stored twice).
 ];
 
 export type FormValues = Record<string, string | string[] | undefined>;

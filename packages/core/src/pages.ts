@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { POPUP_FORM_FIELDS } from "./form-schema";
+import { cleanTracking, type TrackingValues } from "./tracking";
+import { isTrackingKey } from "./tracking-fields";
 import { createForm } from "./forms";
 import { blankSection, isHtmlPage, pageHtmlSchema, parsePageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
@@ -261,9 +263,10 @@ const CONTACT_KEYS: Record<string, "email" | "phone" | "name" | "first_name" | "
 export function siteFormFields(raw: Record<string, string>) {
   const contact: Record<string, string> = {};
   const fields: Record<string, string> = {};
-  for (const [key, value] of Object.entries(raw).slice(0, 60)) {
+  for (const [key, value] of Object.entries(raw).slice(0, 120)) {
     const v = String(value ?? "").trim();
-    if (!v || key.startsWith("_")) continue;
+    // Tracking inputs (added to every website form automatically) go to Tracking details, not the note.
+    if (!v || key.startsWith("_") || isTrackingKey(key)) continue;
     const norm = key.trim().toLowerCase().replace(/[\s-]+/g, "_");
     const as = CONTACT_KEYS[norm];
     if (as === "name") {
@@ -277,14 +280,17 @@ export function siteFormFields(raw: Record<string, string>) {
   return { contact, fields };
 }
 
-/** For visitors (withAnon): a form sent from a published website page. Returns the contact id. */
-export async function submitSiteForm(tx: UserTx, pageId: string, raw: Record<string, string>) {
+/**
+ * For visitors (withAnon): a form sent from a published website page. Returns the contact id.
+ * `tracking` is what the route captured (the page's tracking inputs, the request's IP and browser).
+ */
+export async function submitSiteForm(tx: UserTx, pageId: string, raw: Record<string, string>, tracking: TrackingValues = {}) {
   if (!/^[0-9a-f-]{36}$/i.test(pageId)) throw new UserFacingError("This form isn't available.");
   const { contact, fields } = siteFormFields(raw);
   if (contact.email && !z.email().safeParse(contact.email).success) throw new UserFacingError("Please enter a valid email address.");
   if (!contact.email && !contact.phone) throw new UserFacingError("Please enter your email or phone number.");
   try {
-    const [row] = await tx.execute<{ id: string }>(sql`select app.submit_site_form(${pageId}::uuid, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(fields)}::jsonb) as id`);
+    const [row] = await tx.execute<{ id: string }>(sql`select app.submit_site_form(${pageId}::uuid, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(fields)}::jsonb, ${JSON.stringify(cleanTracking(tracking))}::jsonb) as id`);
     return row!.id;
   } catch (error) {
     const code = (error as { code?: string; cause?: { code?: string } }).cause?.code ?? (error as { code?: string }).code;

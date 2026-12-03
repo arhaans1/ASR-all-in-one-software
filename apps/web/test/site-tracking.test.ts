@@ -57,6 +57,17 @@ describe("website pages: sandbox and tracking by host", () => {
     expect(tail.indexOf("<!--site body-->")).toBeLessThan(tail.indexOf("<!--page body-->"));
   });
 
+  it("puts the native tracker first in <head>, with the fields the proxy passed and form autofill on", async () => {
+    const fields = Buffer.from(JSON.stringify({ utm_source: "fb", fbc: "fb.1.1764000000000.AbC" })).toString("base64url");
+    const res = await GET(new Request(`https://client.example.com/site/${SUB}/offer`, { headers: { host: "client.example.com", "x-asr-trk": fields } }), { params: Promise.resolve({ subAccountId: SUB, slug: "offer" }) });
+    const html = await res.text();
+    expect(html).toMatch(/^<html><head>\s*<script data-asr-tracker>/);
+    expect(html.indexOf("data-asr-tracker")).toBeLessThan(html.indexOf("fbevents.js"));
+    expect(html.match(/data-asr-tracker/g)).toHaveLength(1);
+    expect(html).toContain('"utm_source":"fb"');
+    expect(html).toContain("/api/forms/site/");
+  });
+
   it("answers 404 with the strict sandbox for pages that aren't live", async () => {
     const res = await get("client.example.com", "missing");
     expect(res.status).toBe(404);
