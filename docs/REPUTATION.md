@@ -23,6 +23,15 @@ A client account asks its customers for reviews. The **Reputation** module (`rep
 5. **Reputation page**: the last 30 days (sent, opened, rated, the average rating, how many went to the review page,
    private notes), and every request with its rating and note. "Opened" can include link previews in WhatsApp.
 
+## Automations
+
+The **Ask for a review** step (Automations) sends the same request from a workflow, for example a few hours after an
+appointment is marked as showed or an order is paid. Choose WhatsApp (QR), the WhatsApp API or email; it uses the
+review link, message and subject from Reputation. The step is skipped, and the workflow carries on, when there's no
+review link, Reputation is off for the account, the contact was asked in the last 7 days, the channel isn't connected
+or the contact has no phone number or email (or unsubscribed from email). Requests sent by an automation have no
+sender (`sent_by` is empty). The runner records them through `app.workflow_review_request` (service only).
+
 ## Permissions
 
 | Key | What it allows |
@@ -46,6 +55,5 @@ Owners, admins and agency roles get all three; team members get them per module 
 
 ## Later
 
-- An automation step "Send review request" (for example after an appointment is marked as showed).
 - Bulk requests from a smart list.
 - Reading the reviews themselves from Google Business Profile (needs Google's API approval).

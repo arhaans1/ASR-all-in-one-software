@@ -543,6 +543,22 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
           </div>
         </div>
       );
+    case "request_review":
+      return (
+        <div className={box}>
+          <div className="max-w-sm">
+            <Label>Send by</Label>
+            <Select value={s.channel} disabled={disabled} aria-label="Send by" onChange={(e) => onChange({ channel: e.target.value as "email" })}>
+              <option value="whatsapp_qr">WhatsApp (QR)</option>
+              <option value="whatsapp">WhatsApp API</option>
+              <option value="email">Email</option>
+            </Select>
+          </div>
+          <p className="text-xs text-muted">
+            Uses the review link and message from Reputation. Skipped when no review link is set, the contact was asked in the last 7 days, or the channel isn&apos;t connected.
+          </p>
+        </div>
+      );
     case "grant_course":
       return (
         <div className={box}>

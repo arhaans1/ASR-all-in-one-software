@@ -17,6 +17,7 @@ import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
 import { roomToken, webinarJoinPath } from "./webinars";
 import { runMetaEventStep } from "./meta-events";
+import { DEFAULT_REVIEW_MESSAGE, DEFAULT_REVIEW_SUBJECT, newReviewToken, reviewLinkPath, reviewMessage } from "./reputation";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
@@ -404,6 +405,61 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
         }
         case "grant_course": {
           await run((tx) => tx.execute(sql`select app.workflow_grant_course(${e.id}, ${step.courseId}::uuid)`));
+          break;
+        }
+        case "request_review": {
+          // Reputation (docs/REPUTATION.md): the account's message with a private rating link, through the chosen channel.
+          const channel = step.channel;
+          const to = channel === "email" ? e.contact.email : e.contact.phone;
+          const skip = (why: string) => {
+            kind = "skipped";
+            detail = `${describeStep(step)}: ${why}`;
+          };
+          if (skipMessages) {
+            skip("skipped (event time passed)");
+            break;
+          }
+          if (!origin) {
+            skip("the app address isn't set");
+            break;
+          }
+          if (channel !== "email") {
+            const [ready] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.messaging_channel_ready(${e.sub_account_id}::uuid, ${channel}) as ok`));
+            if (!ready?.ok) {
+              skip(`${channel === "whatsapp_qr" ? "WhatsApp (QR)" : "WhatsApp"} isn't connected`);
+              break;
+            }
+          }
+          if (channel === "email" && e.contact.unsubscribed) {
+            skip("contact unsubscribed from email");
+            break;
+          }
+          if (!to || (channel !== "email" && to.replace(/\D/g, "").length < 8)) {
+            skip(`contact has no ${channel === "email" ? "email" : "phone number"}`);
+            break;
+          }
+          const token = newReviewToken();
+          const [row] = await run((tx) => tx.execute<{ r: { skip?: string; message?: string | null; subject?: string | null; business?: string | null } }>(sql`select app.workflow_review_request(${e.id}, ${channel}, ${token}) as r`));
+          const r = row?.r ?? { skip: "not_found" };
+          if (r.skip) {
+            skip(
+              { no_link: "add your review link under Reputation first", recent: "asked for a review in the last 7 days", off: "Reputation is turned off for this account" }[r.skip] ??
+                "contact not found",
+            );
+            break;
+          }
+          const subject = channel === "email" ? r.subject || DEFAULT_REVIEW_SUBJECT : null;
+          const body = reviewMessage(r.message || DEFAULT_REVIEW_MESSAGE, { firstName: e.contact.first_name, business: r.business || "us", link: `${origin}${reviewLinkPath(token)}` });
+          const limit = planOf(e.plan)[channel === "email" ? "email" : "whatsapp"];
+          const messageId = await run(async (tx) => {
+            const [m] = await tx.execute<{ id: string }>(sql`select app.workflow_queue_message(${e.id}, ${channel}, ${subject}, ${body}, ${limit}) as id`);
+            return m!.id;
+          });
+          const result = await run((tx) => deliverMessage(tx, { messageId, subAccountId: e.sub_account_id, channel, to, subject, body }, deps));
+          if (result === "failed") {
+            kind = "send_failed";
+            detail = `${describeStep(step)}: couldn't send (see the conversation)`;
+          } else detail = `${describeStep(step)}: sent`;
           break;
         }
         case "send_email":
