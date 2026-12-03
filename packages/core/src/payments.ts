@@ -1,11 +1,11 @@
-import { coupons, orders, paymentAccounts, products, type UserTx } from "@asr/db";
+import { coupons, orders, paymentAccounts, products, refunds, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { safeHref } from "./page-schema";
-import { checkPaid, createCheckout, parseWebhook, ProviderError, verifyCredentials, type ProviderKey } from "./payment-providers";
+import { checkPaid, createCheckout, createRefund, parseWebhook, ProviderError, verifyCredentials, type ProviderKey } from "./payment-providers";
 
 export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe" } as const;
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD"] as const;
@@ -124,7 +124,7 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       bumpHeadline: products.bumpHeadline,
       bumpDescription: products.bumpDescription,
       sales: sql<number>`(select count(*)::int from ${orders} o where o.product_id = products.id and o.status = 'paid')`,
-      revenue: sql<number>`(select coalesce(sum(o.amount), 0)::int from ${orders} o where o.product_id = products.id and o.status = 'paid')`,
+      revenue: sql<number>`(select coalesce(sum(o.amount - o.refunded_amount), 0)::int from ${orders} o where o.product_id = products.id and o.status = 'paid')`,
     })
     .from(products)
     .where(eq(products.subAccountId, subAccountId))
@@ -512,5 +512,107 @@ export async function handlePaymentWebhook(tx: UserTx, provider: ProviderKey, su
     const [paid] = await tx.execute<{ id: string | null }>(sql`select app.mark_order_paid(${subAccountId}, ${provider}, ${event.providerRef}, ${event.paymentId}) as id`);
     if (paid?.id) await afterPaid?.(paid.id);
   }
+  if (event.kind === "refund") {
+    await tx.execute(
+      sql`select app.record_provider_refund(${subAccountId}, ${provider}, ${event.paymentId}, ${event.providerRefundId}, ${event.amount}, ${event.appRefundId}, ${event.ok})`,
+    );
+  }
   return true;
+}
+
+// ── Refunds ─────────────────────────────────────────────────────────────────────────
+
+export const refundInput = z.object({
+  /** In the currency's main unit (e.g. 500 = ₹500). Empty: everything not refunded yet. */
+  amount: z.preprocess((v) => (v === "" || v === null || v === undefined ? undefined : v), z.coerce.number().positive("Enter the amount to refund").optional()),
+  reason: z.string().trim().max(500).optional(),
+  /** Full refunds only: take away the course and community this order gave. */
+  revokeAccess: z.boolean().default(false),
+});
+
+export async function listRefunds(tx: UserTx, subAccountId: string, opts: { orderId?: string; limit?: number } = {}) {
+  const where = [eq(refunds.subAccountId, subAccountId)];
+  if (opts.orderId) where.push(eq(refunds.orderId, opts.orderId));
+  return tx
+    .select()
+    .from(refunds)
+    .where(and(...where))
+    .orderBy(desc(refunds.createdAt))
+    .limit(Math.min(opts.limit ?? 100, 500));
+}
+
+/**
+ * Asks for a refund (needs payments.refund). The database checks the order is paid and the amount
+ * is within what's left; `processRefund` then sends it to the provider.
+ */
+export async function requestRefund(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, orderId: string, input: z.input<typeof refundInput>) {
+  const d = refundInput.parse(input);
+  const [o] = await tx.select().from(orders).where(and(eq(orders.subAccountId, scope.subAccountId), eq(orders.id, orderId)));
+  if (!o) throw new UserFacingError("Order not found.");
+  const left = o.amount - o.refundedAmount;
+  const amount = d.amount === undefined ? left : Math.round(d.amount * 100);
+  if (amount < 1) throw new UserFacingError("Nothing is left to refund on this order.");
+  try {
+    const [row] = await tx
+      .insert(refunds)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, orderId, amount, currency: o.currency, reason: d.reason || null, revokeAccess: d.revokeAccess, requestedBy: scope.userId })
+      .returning({ id: refunds.id });
+    return row!.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You don't have permission to refund payments.");
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+    throw error;
+  }
+}
+
+type ClaimRow = {
+  refund_id: string;
+  order_id: string;
+  sub_account_id: string;
+  provider: ProviderKey;
+  provider_ref: string;
+  provider_payment_id: string | null;
+  amount: number;
+  currency: string;
+  reason: string | null;
+  public_key: string | null;
+  encrypted_secret: string | null;
+};
+
+/**
+ * Sends a requested refund with the client's own keys (trusted server step). Each part runs in its
+ * own transaction: the request is claimed (so it's sent once), the provider is called outside any
+ * transaction, then the answer is saved. If the provider can't be reached the refund is marked
+ * failed; a later webhook corrects it if it did go through.
+ */
+export async function processRefund(
+  service: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  refundId: string,
+  f: typeof fetch = fetch,
+): Promise<{ status: "succeeded" | "failed" | "processing"; error: string | null }> {
+  const [c] = await service((tx) => tx.execute<ClaimRow>(sql`select * from app.refund_claim(${refundId})`));
+  if (!c) return { status: "processing", error: "This refund was already sent." };
+  const name = PAYMENT_PROVIDERS[c.provider] ?? c.provider;
+  const finish = async (ok: boolean, providerRefundId: string | null, error: string | null, paymentId: string | null) => {
+    await service((tx) => tx.execute(sql`select app.refund_finish(${refundId}, ${ok}, ${providerRefundId}, ${error}, ${paymentId})`));
+    return { status: ok ? ("succeeded" as const) : ("failed" as const), error };
+  };
+  if (!c.encrypted_secret) return finish(false, null, `${name} isn't connected any more. Connect it again, or refund in your ${name} dashboard.`, null);
+  const creds = { provider: c.provider, publicKey: c.public_key, secret: decryptSecret(c.encrypted_secret) };
+  let paymentId = c.provider_payment_id;
+  let foundId: string | null = null;
+  if (!paymentId) {
+    foundId = (await checkPaid(creds, c.provider_ref, f).catch(() => null))?.paymentId ?? null;
+    paymentId = foundId;
+  }
+  if (!paymentId) return finish(false, null, `Couldn't find this payment at ${name}. Refund it in your ${name} dashboard.`, null);
+  try {
+    const r = await createRefund(creds, { paymentId, amount: c.amount, refundId, reason: c.reason }, f);
+    return finish(r.ok, r.id, r.ok ? null : `${name} couldn't make this refund.`, foundId);
+  } catch (error) {
+    if (error instanceof ProviderError) return finish(false, null, `${name}: ${error.message}`, foundId);
+    console.error("refund: provider unreachable", error);
+    return finish(false, null, `Couldn't reach ${name}. Check your ${name} dashboard before trying again.`, foundId);
+  }
 }

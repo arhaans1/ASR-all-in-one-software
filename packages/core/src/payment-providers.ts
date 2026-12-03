@@ -96,6 +96,46 @@ export async function checkPaid(c: Credentials, providerRef: string, f: Fetch = 
   return { paid: body.payment_status === "paid", paymentId: (body.payment_intent as string | null) ?? null };
 }
 
+export type RefundRequest = { paymentId: string; amount: number; refundId: string; reason: string | null };
+
+/**
+ * Refunds (part of) a payment in the client's account. Our refund id goes in the provider's
+ * notes / metadata so its webhooks can be matched back; Stripe also uses it as the idempotency key.
+ * `ok` is false only when the provider says the refund failed.
+ */
+export async function createRefund(c: Credentials, req: RefundRequest, f: Fetch = fetch): Promise<{ id: string; ok: boolean }> {
+  if (!/^[\w-]{4,200}$/.test(req.paymentId)) throw new ProviderError("This payment can't be found at the provider.");
+  if (c.provider === "razorpay") {
+    const body = await json(
+      await f(`https://api.razorpay.com/v1/payments/${req.paymentId}/refund`, {
+        method: "POST",
+        headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amount: req.amount,
+          speed: "normal",
+          receipt: req.refundId.slice(0, 40),
+          notes: { refund_id: req.refundId, ...(req.reason ? { reason: req.reason.slice(0, 250) } : {}) },
+        }),
+      }),
+    );
+    return { id: String(body.id), ok: body.status !== "failed" };
+  }
+  const body = await json(
+    await f("https://api.stripe.com/v1/refunds", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `refund-${req.refundId}` },
+      body: form({
+        payment_intent: req.paymentId,
+        amount: req.amount,
+        reason: "requested_by_customer",
+        "metadata[refund_id]": req.refundId,
+        "metadata[reason]": req.reason?.slice(0, 450) ?? undefined,
+      }),
+    }),
+  );
+  return { id: String(body.id), ok: body.status !== "failed" && body.status !== "canceled" };
+}
+
 /** Checks the keys work (used when a client connects their account). */
 export async function verifyCredentials(c: Credentials, f: Fetch = fetch) {
   const res =
@@ -128,20 +168,49 @@ export function verifyStripeSignature(secret: string, rawBody: string, headers: 
   if (!ok || !Number.isFinite(t) || Math.abs(now / 1000 - t) > 300) throw new ProviderError("Bad signature");
 }
 
-export type WebhookEvent = { kind: "paid"; providerRef: string; paymentId: string | null } | { kind: "ignored" };
+export type WebhookEvent =
+  | { kind: "paid"; providerRef: string; paymentId: string | null }
+  /** A refund went through (ok) or failed. `appRefundId`: ours, when it was sent from the app. */
+  | { kind: "refund"; ok: boolean; paymentId: string | null; providerRefundId: string; amount: number; appRefundId: string | null }
+  | { kind: "ignored" };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ourRefundId = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v : null);
 
 /** Verifies a webhook's signature and extracts a "paid" event. Throws if the signature is wrong. */
 export function parseWebhook(provider: ProviderKey, secret: string, rawBody: string, headers: Headers, now = Date.now()): WebhookEvent {
   if (provider === "razorpay") {
     verifyRazorpaySignature(secret, rawBody, headers);
-    const body = JSON.parse(rawBody) as { event?: string; payload?: { payment_link?: { entity?: { id?: string } }; payment?: { entity?: { id?: string } } } };
+    const body = JSON.parse(rawBody) as {
+      event?: string;
+      payload?: {
+        payment_link?: { entity?: { id?: string } };
+        payment?: { entity?: { id?: string } };
+        refund?: { entity?: { id?: string; payment_id?: string; amount?: number; notes?: Record<string, unknown> | unknown[] } };
+      };
+    };
+    if (body.event === "refund.processed" || body.event === "refund.failed") {
+      const r = body.payload?.refund?.entity;
+      if (!r?.id) return { kind: "ignored" };
+      const notes = r.notes && !Array.isArray(r.notes) ? r.notes : {};
+      return { kind: "refund", ok: body.event === "refund.processed", paymentId: r.payment_id ?? null, providerRefundId: r.id, amount: Number(r.amount ?? 0), appRefundId: ourRefundId(notes.refund_id) };
+    }
     if (body.event !== "payment_link.paid") return { kind: "ignored" };
     const ref = body.payload?.payment_link?.entity?.id;
     return ref ? { kind: "paid", providerRef: ref, paymentId: body.payload?.payment?.entity?.id ?? null } : { kind: "ignored" };
   }
   verifyStripeSignature(secret, rawBody, headers, now);
-  const body = JSON.parse(rawBody) as { type?: string; data?: { object?: { id?: string; payment_status?: string; payment_intent?: string } } };
+  const body = JSON.parse(rawBody) as {
+    type?: string;
+    data?: { object?: { id?: string; object?: string; payment_status?: string; payment_intent?: string; status?: string; amount?: number; metadata?: Record<string, unknown> } };
+  };
   const obj = body.data?.object;
+  if (obj?.object === "refund" && obj.id && ["refund.created", "refund.updated", "refund.failed", "charge.refund.updated"].includes(body.type ?? "")) {
+    const ok = obj.status === "succeeded" && body.type !== "refund.failed";
+    const failed = body.type === "refund.failed" || obj.status === "failed" || obj.status === "canceled";
+    if (!ok && !failed) return { kind: "ignored" }; // pending or requires_action: wait for the next event
+    return { kind: "refund", ok, paymentId: obj.payment_intent ?? null, providerRefundId: obj.id, amount: Number(obj.amount ?? 0), appRefundId: ourRefundId(obj.metadata?.refund_id) };
+  }
   if ((body.type === "checkout.session.completed" || body.type === "checkout.session.async_payment_succeeded") && obj?.payment_status === "paid" && obj.id) {
     return { kind: "paid", providerRef: obj.id, paymentId: obj.payment_intent ?? null };
   }

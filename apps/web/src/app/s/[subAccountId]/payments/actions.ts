@@ -1,6 +1,7 @@
 "use server";
 
-import { connectPaymentAccount, createCoupon, createProduct, disconnectPaymentAccount, setCouponStatus, setOrderBump, setProductStatus, zonedTimeToUtc, type ProviderKey } from "@asr/core";
+import { connectPaymentAccount, createCoupon, createProduct, disconnectPaymentAccount, processRefund, requestRefund, setCouponStatus, setOrderBump, setProductStatus, UserFacingError, zonedTimeToUtc, type ProviderKey } from "@asr/core";
+import { getDatabase, withService, type UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
@@ -96,4 +97,22 @@ export async function setCouponStatusAction(subAccountId: string, couponId: stri
     await asUser((tx) => setCouponStatus(tx, subAccountId, couponId, status));
     revalidatePath(path(subAccountId));
   });
+}
+
+export async function refundOrderAction(subAccountId: string, orderId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "payments");
+    // The request goes through row-level security (payments.refund); the server then sends it.
+    const refundId = await asUser((tx) =>
+      requestRefund(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, orderId, {
+        amount: formText(form, "amount") || undefined,
+        reason: formText(form, "reason") || undefined,
+        revokeAccess: form.get("revokeAccess") === "on",
+      }),
+    );
+    const result = await processRefund(<T>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn), refundId);
+    revalidatePath(path(subAccountId));
+    if (result.status === "failed") throw new UserFacingError(result.error ?? "The refund didn't go through.");
+    return { message: "Refund sent. It usually reaches the buyer in 5–7 working days." };
+  }, "refundOrder");
 }

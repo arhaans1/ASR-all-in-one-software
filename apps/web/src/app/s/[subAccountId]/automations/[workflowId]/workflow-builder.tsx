@@ -159,7 +159,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
           ? { type, calendarId: null }
           : type === "module_completed"
             ? { type, courseId: null, moduleNumber: null }
-          : type === "order_paid"
+          : type === "order_paid" || type === "order_refunded"
             ? { type, productId: null }
             : type === "tag_added"
               ? { type, tag: "" }
@@ -232,7 +232,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   </div>
                 </>
               ) : null}
-              {trigger.type === "order_paid" ? refSelect("Product", trigger.productId, options.products, (v) => setTrigger({ ...trigger, productId: v }), "Any product") : null}
+              {trigger.type === "order_paid" || trigger.type === "order_refunded" ? refSelect("Product", trigger.productId, options.products, (v) => setTrigger({ ...trigger, productId: v }), "Any product") : null}
               {"webinarId" in trigger ? refSelect("Webinar", trigger.webinarId, options.webinars, (v) => setTrigger({ ...trigger, webinarId: v } as typeof trigger), "Any webinar") : null}
               {trigger.type === "trigger_link_clicked" ? refSelect("Link", trigger.linkId, options.links, (v) => setTrigger({ ...trigger, linkId: v }), "Any trigger link") : null}
               {trigger.type === "date_reminder" ? (
