@@ -38,6 +38,22 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - Branded login emails per agency will be sent through our own email service via Supabase's
   send-email hook (Supabase's built-in templates are one set per project).
 
+### White-label app domain
+- An agency owner sets `branding.appDomain` (e.g. `app.youragency.com`) in Agency settings. One
+  agency per hostname (unique index), and a hostname is never also a client's page domain (trigger
+  `app_domain_free` on both tables).
+- The app is served on any hostname that isn't a client page domain, so nothing changes in the proxy.
+  The sign-in page reads the agency's name, logo and colour through `app.resolve_app_domain` (anon).
+  Signed-in screens already use the agency's branding.
+- HTTPS: with `VERCEL_API_TOKEN`, `VERCEL_PROJECT_ID` (and `VERCEL_TEAM_ID`) the domain is added to
+  the Vercel project and checked like client domains (`appDomainStatus`, `appDomainDetail`,
+  `appDomainRecords` in branding). Without them the platform owner adds it in the Vercel dashboard.
+- Invitations from the agency link to `https://<appDomain>` once its status is `active`.
+- Email and password sign-in work on the domain straight away. Email links (magic link, sign-up
+  confirmation) and Google sign-in redirect back to the domain, so each domain must be added once
+  to Supabase Auth → URL Configuration → Redirect URLs (`https://app.youragency.com/**`).
+- Sessions are per domain: people sign in again on the agency's domain.
+
 ### 2. Data access: Drizzle + row-level security on every query
 - `packages/db` holds the Drizzle schema and migrations.
 - Every user-facing query runs inside `withUser(db, claims, fn)`: it sets the verified JWT

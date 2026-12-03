@@ -35,7 +35,7 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Activity: readable audit history for the agency, each client account (managers) and each contact
 
 ### Next
-- [ ] Custom app domain per agency (app.youragency.com) with its own login page
+- [x] Custom app domain per agency (app.youragency.com) with its own login page: set in Agency settings (owners), DNS records shown, automatic HTTPS through the Vercel API when `VERCEL_API_TOKEN` is set, sign-in page with the agency's name, logo and colour, invitations link there once live
 - [ ] Sentry error tracking
 
 ### Phase 2 (in progress, in this order)
@@ -134,7 +134,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 14. ~~crm.asrmediapro.com as the main address; platform email through Resend~~ (done); Google OAuth verification (YouTube, Calendar, Meet)
 15. 🧑🌐 WhatsApp QR worker go-live (Oracle signup, `wa.` DNS)
 16. Sentry error tracking (built; on once the DSN is added); 🧑 visibility hierarchy (super admin / agency / sub-account) discussion
-17. 🌐 Custom app domain per agency with white-label login
+17. ~~🌐 Custom app domain per agency with white-label login~~ (done; branded auth emails per agency later)
 
 ### Later (agreed to postpone)
 - [ ] Two-factor sign-in (Supabase MFA)

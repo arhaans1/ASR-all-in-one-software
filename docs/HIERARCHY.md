@@ -336,7 +336,7 @@ courses, webinars, products, WhatsApp templates.
   account's items, so re-pick them before switching on. These include calendars, products, courses,
   WhatsApp message templates and assigned users.
 - There's no per-account brand kit yet: the agency's branding applies to all its accounts.
-- Invite links use `APP_URL`, not a white-label domain.
+- Invite links use the agency's own app domain once it's live (see "White-label app domain" in ARCHITECTURE.md), otherwise `APP_URL`. Invites sent after a checkout still use `APP_URL`.
 
 ## Phase 5: support grants, log in as, audit
 
