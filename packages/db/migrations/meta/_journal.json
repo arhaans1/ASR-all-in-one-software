@@ -1205,6 +1205,13 @@
       "when": 1796302804720,
       "tag": "0171_meta_auto_events_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1796308256612,
+      "tag": "0172_meta_auto_event_names",
+      "breakpoints": true
     }
   ]
 }

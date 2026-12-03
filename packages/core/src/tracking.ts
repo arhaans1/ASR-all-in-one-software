@@ -448,8 +448,10 @@ export function trackerScript(fields: TrackingValues, options: TrackerOptions = 
  * - `pageToken`: the signed page token (meta-browser.ts) that lets `asrTracking.event` relay custom events to the
  *   Conversions API; without one, custom events go to the Pixel only.
  * - `lead`: false when the funnel / site turned off "Send Lead on form submit" (no browser Lead either).
+ * - `names`: automatic events renamed on the funnel / site (default name → name); `asrTracking.name('Schedule')` gives
+ *   the name to fire so the browser copy matches the server's.
  */
-export type TrackerOptions = { autofill?: boolean; pageToken?: string | null; lead?: boolean };
+export type TrackerOptions = { autofill?: boolean; pageToken?: string | null; lead?: boolean; names?: Record<string, string> };
 
 /** Where `asrTracking.event` relays custom events (public, rate limited). */
 export const TRACK_EVENT_PATH = "/api/track/event";
@@ -466,13 +468,16 @@ export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}
   const data: TrackingValues = {};
   for (const k of PAGE_KEYS) if (fields[k]) data[k] = fields[k]!;
   const token = typeof options.pageToken === "string" && /^[A-Za-z0-9._-]{10,120}$/.test(options.pageToken) ? options.pageToken : "";
-  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, l: options.lead !== false };
+  const names: Record<string, string> = {};
+  for (const [d, n] of Object.entries(options.names ?? {})) if (/^[A-Za-z]{1,40}$/.test(d) && typeof n === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n)) names[d] = n;
+  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, l: options.lead !== false, n: names };
   const core =
     "function id(){try{return crypto.randomUUID()}catch(e){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}}" +
     "var N=/^[A-Za-z][A-Za-z0-9_]{0,39}$/;" +
     "var t=w.asrTracking={data:data,get:function(){var o={};for(var k in data)o[k]=data[k];o.event_source_url=String(location.href).slice(0,1000);o.event_id=id();return o}," +
     "track:function(n,v,e){if(typeof n!=='string'||!N.test(n)||typeof w.fbq!=='function')return;try{w.fbq(c.s.indexOf(n)>=0?'track':'trackCustom',n,v&&typeof v==='object'?v:{},e?{eventID:String(e)}:{})}catch(x){}}," +
     "lead:function(n,e){if(c.l&&e)t.track(n||'Lead',{},e)}," +
+    "name:function(x){var v=c.n&&c.n[x];return typeof v==='string'&&N.test(v)?v:x}," +
     "event:function(n,v){if(typeof n!=='string'||!N.test(n))return null;var e=id();v=v&&typeof v==='object'?v:{};t.track(n,v,e);if(!c.k)return e;" +
     "var b=JSON.stringify({t:c.k,name:n,data:v,event_id:e,tracking:t.get()});" +
     "try{if(!(navigator.sendBeacon&&navigator.sendBeacon(c.u,new Blob([b],{type:'text/plain'}))))fetch(c.u,{method:'POST',body:b,keepalive:true,credentials:'omit',headers:{'content-type':'text/plain'}}).catch(function(){})}catch(x){}return e}};";

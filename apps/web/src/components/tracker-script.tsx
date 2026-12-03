@@ -7,7 +7,7 @@ import { headers } from "next/headers";
  * first-party cookies (docs/FORMS.md "Tracking"). Forms read it when they submit. Published pages
  * pass their signed page token so asrTracking.event can relay custom events (docs/FUNNELS.md "Meta events").
  */
-export async function TrackerScript({ pageToken, lead }: Pick<TrackerOptions, "pageToken" | "lead"> = {}) {
+export async function TrackerScript({ pageToken, lead, names }: Pick<TrackerOptions, "pageToken" | "lead" | "names"> = {}) {
   const fields = decodeFields((await headers()).get(TRACKING_HEADER));
-  return <script data-asr-tracker suppressHydrationWarning dangerouslySetInnerHTML={{ __html: trackerCode(fields, { pageToken, lead }) }} />;
+  return <script data-asr-tracker suppressHydrationWarning dangerouslySetInnerHTML={{ __html: trackerCode(fields, { pageToken, lead, names }) }} />;
 }

@@ -25,6 +25,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   ]);
   // The native tracker first (it fills every form's tracking inputs), then the Pixel and custom code.
   const withCode = injectTrackingIntoHtml(renderSiteHtml(page.content.html, page.id), buildTrackingParts(tracking, page.content, paid ? [paid] : []));
-  const html = injectTrackerIntoHtml(withCode, trackerScript(decodeFields(request.headers.get(TRACKING_HEADER)), { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false }));
+  const html = injectTrackerIntoHtml(withCode, trackerScript(decodeFields(request.headers.get(TRACKING_HEADER)), { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false, names: tracking?.names }));
   return new Response(html, { headers: siteHeaders({}, { clientDomain }) });
 }

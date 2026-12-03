@@ -167,8 +167,29 @@ export const AUTO_META_EVENTS = {
 export type AutoMetaEvent = keyof typeof AUTO_META_EVENTS;
 export const AUTO_META_EVENT_KEYS = Object.keys(AUTO_META_EVENTS) as AutoMetaEvent[];
 
-/** The switches as stored (a missing key: on when there's a dataset). `viewContent` is browser only (the Pixel). */
-export type AutoMetaSettings = Partial<Record<AutoMetaEvent | "viewContent", boolean>>;
+/** Automatic events that can be sent under another name (per switch), keyed by their default name. Lead uses the form's own event. */
+export const RENAMABLE_AUTO_EVENTS = { schedule: ["Schedule"], purchase: ["Purchase"], subscription: ["Subscribe", "StartTrial"], registration: ["CompleteRegistration"] } as const;
+export type RenamableAutoEvent = (typeof RENAMABLE_AUTO_EVENTS)[keyof typeof RENAMABLE_AUTO_EVENTS][number];
+export const RENAMABLE_AUTO_EVENT_NAMES = Object.values(RENAMABLE_AUTO_EVENTS).flat() as RenamableAutoEvent[];
+
+/**
+ * The switches as stored (a missing key: on when there's a dataset). `viewContent` is browser only (the Pixel).
+ * `names`: the name an automatic event is sent with instead of its default (only valid names, only when different).
+ */
+export type AutoMetaSettings = Partial<Record<AutoMetaEvent | "viewContent", boolean>> & { names?: Partial<Record<RenamableAutoEvent, string>> };
+
+/** Valid renames only (a blank or the default itself is dropped). */
+export function cleanAutoEventNames(raw: unknown): Partial<Record<RenamableAutoEvent, string>> {
+  const out: Partial<Record<RenamableAutoEvent, string>> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const d of RENAMABLE_AUTO_EVENT_NAMES) {
+    const v = (raw as Record<string, unknown>)[d];
+    if (typeof v !== "string") continue;
+    const name = v.trim();
+    if (name && name !== d && isValidMetaEventName(name)) out[d] = name;
+  }
+  return out;
+}
 
 export function cleanAutoMetaSettings(raw: unknown): AutoMetaSettings {
   const out: AutoMetaSettings = {};
@@ -177,16 +198,24 @@ export function cleanAutoMetaSettings(raw: unknown): AutoMetaSettings {
     const v = (raw as Record<string, unknown>)[k];
     if (typeof v === "boolean") out[k] = v;
   }
+  const names = cleanAutoEventNames((raw as Record<string, unknown>).names);
+  if (Object.keys(names).length) out.names = names;
   return out;
 }
 
 const optBool = z.boolean().optional().catch(undefined);
-/** The stored switches (unknown keys and non-booleans dropped). */
+/** The stored switches and names (unknown keys, non-booleans and invalid names dropped). */
 export const autoMetaSettingsSchema = z
-  .object({ lead: optBool, schedule: optBool, purchase: optBool, subscription: optBool, registration: optBool, viewContent: optBool })
+  .object({ lead: optBool, schedule: optBool, purchase: optBool, subscription: optBool, registration: optBool, viewContent: optBool, names: z.unknown().optional() })
   .catch({})
   .default({})
   .transform(cleanAutoMetaSettings);
+
+/** The name an automatic event is sent with: its rename, else the default. */
+export function autoMetaEventName(settings: AutoMetaSettings | null | undefined, defaultName: RenamableAutoEvent): string {
+  const v = settings?.names?.[defaultName];
+  return v && isValidMetaEventName(v) ? v : defaultName;
+}
 
 /** Whether an automatic event is on: its switch, or (untouched) whether there's a dataset. ViewContent is off unless switched on. */
 export function autoMetaEventOn(settings: AutoMetaSettings | null | undefined, kind: AutoMetaEvent | "viewContent", hasDataset: boolean): boolean {

@@ -288,7 +288,7 @@ describe("site, funnel and page tracking", () => {
     pageSlug = page.slug!;
     pageId = page.pageId!;
     const tracking = await anon((tx) => publishedPageTracking(tx, pageId));
-    expect(tracking).toEqual({ pixelId: "444444444444", siteHead: "<!--site head-->", siteBody: "<!--site body-->", funnelHead: "<!--funnel head-->", funnelBody: "", viewContent: false, lead: true });
+    expect(tracking).toEqual({ pixelId: "444444444444", siteHead: "<!--site head-->", siteBody: "<!--site body-->", funnelHead: "<!--funnel head-->", funnelBody: "", viewContent: false, lead: true, names: {} });
     expect(JSON.stringify(tracking)).not.toContain("encrypted");
     // A switched-off funnel dataset falls back to the site's.
     await as((tx) => setMetaDatasetEnabled(tx, subAccountId, funnelDataset, false));

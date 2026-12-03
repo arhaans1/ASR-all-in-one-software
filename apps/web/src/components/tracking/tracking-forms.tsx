@@ -1,9 +1,10 @@
 import type { MetaDatasetRow, TrackingSettings } from "@asr/core";
-import { AUTO_META_EVENT_KEYS, AUTO_META_EVENTS, autoMetaEventOn, type AutoMetaSettings } from "@asr/core/meta-event-schema";
+import { AUTO_META_EVENT_KEYS, AUTO_META_EVENTS, autoMetaEventName, autoMetaEventOn, RENAMABLE_AUTO_EVENTS, type AutoMetaSettings } from "@asr/core/meta-event-schema";
 import { Activity, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
+import { AutoEventNameField } from "@/components/tracking/meta-event-picker";
 import { Badge, Card, CardBody, CardHeader, Checkbox, Field, formatDate, Label, SelectField, Textarea } from "@/components/ui";
 import type { ActionState } from "@/lib/actions";
 import {
@@ -144,6 +145,9 @@ function AutoEventSwitches({ settings, disabled, scope }: { settings: AutoMetaSe
         <div key={k}>
           <Checkbox name={`auto.${k}`} label={AUTO_META_EVENTS[k].label} defaultChecked={autoMetaEventOn(settings, k, true)} disabled={disabled} />
           <p className="ml-6 text-xs text-muted">{AUTO_META_EVENTS[k].events}</p>
+          {k !== "lead"
+            ? RENAMABLE_AUTO_EVENTS[k].map((d) => <AutoEventNameField key={d} defaultName={d} initial={autoMetaEventName(settings, d)} disabled={disabled} />)
+            : <p className="ml-6 text-xs text-muted">Each form picks its own event name (form settings → Meta event).</p>}
         </div>
       ))}
       <div>
@@ -151,7 +155,8 @@ function AutoEventSwitches({ settings, disabled, scope }: { settings: AutoMetaSe
         <p className="ml-6 text-xs text-muted">PageView is always sent by the Pixel. Both run only where the Pixel runs (your own domain).</p>
       </div>
       <p className="text-xs text-muted">
-        An automation with a &quot;Send Meta event&quot; step for the same thing sends with the same event id; the second copy is skipped and shows in the Events log.
+        An automation with a &quot;Send Meta event&quot; step for the same thing (same event name) sends with the same event id; the second copy is skipped and shows in the
+        Events log. A renamed event is a custom event to Meta unless you pick another standard one.
       </p>
     </fieldset>
   );

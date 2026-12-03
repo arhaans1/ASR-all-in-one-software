@@ -1897,7 +1897,11 @@ describe("meta datasets and site tracking (T2)", () => {
     const tracking = (id: string) => withAnon(t.admin, (tx) => tx.execute<{ t: Record<string, unknown> | null }>(sql`select app.published_page_tracking(${id}::uuid) as t`)).then((r) => r[0]!.t);
     expect(await tracking(page!.id)).toBeNull(); // draft
     await as(ids.clientAdmin, (tx) => tx.update(pages).set({ publishedContent: content, publishedAt: new Date() }).where(eq(pages.id, page!.id)));
-    expect(await tracking(page!.id)).toEqual({ pixel_id: "123456789012", site_head: "", site_body: "", funnel_head: "", funnel_body: "", view_content: false, lead: true });
+    expect(await tracking(page!.id)).toEqual({ pixel_id: "123456789012", site_head: "", site_body: "", funnel_head: "", funnel_body: "", view_content: false, lead: true, names: null });
+    // Renamed automatic events: only known events and valid names reach visitors.
+    await t.admin.execute(sql`update public.site_tracking_settings set auto_events = '{"names":{"Schedule":"Booked_Call","Purchase":"bad name","Lead":"X"}}' where sub_account_id = ${ids.subA1}`);
+    expect((await tracking(page!.id))!.names).toEqual({ Schedule: "Booked_Call" });
+    await t.admin.execute(sql`update public.site_tracking_settings set auto_events = '{}' where sub_account_id = ${ids.subA1}`);
     // Deleting the dataset clears the site default (and is audited).
     await as(ids.clientAdmin, (tx) => tx.delete(metaDatasets).where(eq(metaDatasets.id, d!.id)));
     expect((await tracking(page!.id))!.pixel_id).toBeNull();
@@ -2137,6 +2141,7 @@ describe("Automatic Meta events queue (T7)", () => {
       sql`select app.meta_relay_target(gen_random_uuid())`,
       sql`select app.meta_thankyou_event('o', gen_random_uuid())`,
       sql`select app.queue_meta_auto_event(gen_random_uuid(), 'lead', 'Lead', 'form', gen_random_uuid(), null, null, now(), 'form', null)`,
+      sql`select app.meta_auto_event_name(gen_random_uuid(), null, 'Schedule')`,
     ]) {
       expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
       expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");

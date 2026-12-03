@@ -319,6 +319,12 @@ browser (Pixel) with the same event id, so Meta counts each once.
   The tick job's `runMetaAutoEvents` claims due rows (`app.meta_auto_claim`, `withService`), builds the
   event like the workflow step (customer information and tracking from the record) and records it in the
   delivery log with source `auto`. 5xx, rate limits and timeouts retry 3 times (1, 5, 15 minutes).
+- **Renaming**: each switch (except Lead, which uses the form's own "Meta event") has **Send … as**, the
+  same event picker: any standard event or a custom name. Stored as `autoEvents.names` keyed by the
+  default name (`{ "Schedule": "Booked_Call" }`); a funnel uses its own names, things outside funnels the
+  site's. `app.meta_auto_event_name` applies it when queueing and on the thank-you page, and published
+  pages pass it to the tracker (`asrTracking.name('Schedule')`), so the browser copy keeps the same name
+  and Meta still counts it once.
 - **Browser side** (same event id, only where the Pixel runs, i.e. the client's own domain):
   - Forms (section pages, popups, website pages) fire `Lead` (or the form's event name) after a
     successful submit with the submission's `event_id`; booking widgets fire `Schedule`.

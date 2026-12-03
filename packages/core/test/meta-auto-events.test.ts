@@ -1,4 +1,4 @@
-import { funnels, metaEventLog, metaEventQueue, withService, withUser, type UserTx } from "@asr/db";
+import { funnels, metaEventLog, metaEventQueue, withAnon, withService, withUser, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -23,6 +23,7 @@ import {
   newSimpleStep,
   pageEventToken,
   pixelEventCall,
+  publishedPageTracking,
   publishPage,
   recordEventId,
   registerForWebinar,
@@ -44,7 +45,7 @@ import {
   type WorkflowStep,
 } from "../src";
 import { buttonEventOf, cleanButtonEvents, pageContentSchema } from "../src/page-schema";
-import { coerceMetaParam, isValidMetaEventName, metaParamsForEvent, STANDARD_META_EVENTS } from "../src/meta-event-schema";
+import { autoMetaEventName, coerceMetaParam, isValidMetaEventName, metaParamsForEvent, STANDARD_META_EVENTS } from "../src/meta-event-schema";
 import { buildCapiEvent } from "../src/meta-capi";
 
 // T7: automatic Meta events (queue, switches, sender), dedup with the workflow step, browser events
@@ -403,6 +404,61 @@ describe("queueing (database triggers)", () => {
     await t.admin.execute(sql`select app.submit_site_form(${page.id}::uuid, ${JSON.stringify({ email: "site@example.com" })}::jsonb, '{}'::jsonb, ${JSON.stringify({ ...TRACKED, event_id: "evt-site-000001" })}::jsonb)`);
     const [q] = await t.admin.select().from(metaEventQueue).where(and(eq(metaEventQueue.recordType, "site_form"), eq(metaEventQueue.eventId, "evt-site-000001")));
     expect(q).toMatchObject({ kind: "lead", eventName: "Lead", datasetId: siteDs });
+  });
+});
+
+describe("renamed automatic events", () => {
+  it("keeps valid renames per switch (the default itself, bad names and unknown events are dropped)", () => {
+    const clean = cleanAutoMetaSettings({ schedule: true, names: { Schedule: " Booked_Call ", Purchase: "Purchase", Subscribe: "bad name", StartTrial: "Lead", Lead: "X", CompleteRegistration: 5 } });
+    expect(clean).toEqual({ schedule: true, names: { Schedule: "Booked_Call", StartTrial: "Lead" } });
+    expect(autoMetaSettingsSchema.parse({ names: "junk" })).toEqual({});
+    expect(autoMetaEventName(clean, "Schedule")).toBe("Booked_Call");
+    expect(autoMetaEventName(clean, "Purchase")).toBe("Purchase");
+    expect(autoMetaEventName(undefined, "CompleteRegistration")).toBe("CompleteRegistration");
+  });
+
+  it("the tracker gives the renamed name so the booking widget's Pixel copy matches the server's", () => {
+    const code = trackerCode({}, { names: { Schedule: "Booked_Call", Purchase: "bad name", "x');alert(1)//": "Y" } });
+    expect(code).not.toContain("alert");
+    const w: Record<string, unknown> = {};
+    new Function("window", "document", "navigator", "location", "Blob", "fetch", code)(w, { forms: [], readyState: "complete", addEventListener() {} }, {}, { href: "https://lc.example.com/p" }, class {}, () => Promise.resolve());
+    const tr = w.asrTracking as { name: (d: string) => string };
+    expect(tr.name("Schedule")).toBe("Booked_Call");
+    expect(tr.name("Purchase")).toBe("Purchase");
+  });
+
+  it("the site's names apply outside funnels, a funnel's inside it; Lead keeps the form's own name; the thank-you page and published pages match", async () => {
+    await as((tx) => saveSiteTracking(tx, { agencyId, subAccountId: siteSub }, { metaDatasetId: siteDs, autoEvents: { names: { Schedule: "Booked_Call", Purchase: "Course_Bought" } } }));
+    try {
+      const c = await contact(siteSub, "renamed@example.com");
+      const calendarId = await as((tx) => createCalendar(tx, scope(), "Strategy call"));
+      const appt = randomUUID();
+      await t.admin.execute(sql`insert into public.appointments (id, agency_id, sub_account_id, calendar_id, contact_id, starts_at, ends_at, source)
+        values (${appt}, ${agencyId}, ${siteSub}, ${calendarId}, ${c}, now() + interval '70 hours', now() + interval '71 hours', 'booking page')`);
+      expect(await queued(appt)).toMatchObject([{ kind: "schedule", eventName: "Booked_Call" }]);
+      const o = await paidOrder(siteSub, c);
+      expect(await queued(o)).toMatchObject([{ kind: "purchase", eventName: "Course_Bought", eventId: o }]);
+      expect(await thankYouPixelEvent(run, thankYouRef("o", o), siteSub)).toMatchObject({ eventName: "Course_Bought", eventId: o });
+      const formId = await as((tx) => createForm(tx, scope(), "Renamed enquiry"));
+      expect((await queued(await submit(siteSub, formId, c, "evt-rename-00001")))[0]!.eventName).toBe("Lead");
+
+      const page = await as((tx) => createPage(tx, scope(), { title: "Booking", content: { theme: { primaryColor: "#4f46e5", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [] } }));
+      await as((tx) => publishPage(tx, siteSub, page.id));
+      expect((await withAnon(t.admin, (tx) => publishedPageTracking(tx, page.id)))!.names).toEqual({ Schedule: "Booked_Call", Purchase: "Course_Bought" });
+
+      // A funnel uses its own names (none set: the defaults, not the site's).
+      const f = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "free_webinar", name: "Renamed class", settings: { eventStart: new Date(Date.now() + 6 * 86_400_000).toISOString() } }));
+      const name = async (d: string) => (await t.admin.execute<{ n: string }>(sql`select app.meta_auto_event_name(${siteSub}::uuid, ${f.id}::uuid, ${d}) as n`))[0]!.n;
+      expect(await name("Schedule")).toBe("Schedule");
+      await as((tx) => saveFunnelTracking(tx, siteSub, f.id, { metaDatasetId: "", autoEvents: { names: { CompleteRegistration: "Webinar_Signup", Schedule: "no spaces allowed" } } }));
+      expect(await name("CompleteRegistration")).toBe("Webinar_Signup");
+      expect(await name("Schedule")).toBe("Schedule");
+      // Hand-edited junk in the settings never gets through.
+      await t.admin.execute(sql`update public.funnels set settings = jsonb_set(settings, '{autoEvents,names,Subscribe}', '"1bad"') where id = ${f.id}`);
+      expect(await name("Subscribe")).toBe("Subscribe");
+    } finally {
+      await as((tx) => saveSiteTracking(tx, { agencyId, subAccountId: siteSub }, { metaDatasetId: siteDs, autoEvents: {} }));
+    }
   });
 });
 

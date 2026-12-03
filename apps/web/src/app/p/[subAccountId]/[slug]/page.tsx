@@ -47,7 +47,7 @@ export default async function PublicPage({ params, searchParams }: { params: Par
   const [forms, calendars, tracking] = await Promise.all([loadPageForms(subAccountId, page.content), loadPageCalendars(subAccountId, page.content), loadTracking(subAccountId, page.id, page.content, typeof ref === "string" ? ref : null)]);
   return (
     <>
-      <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} />
+      <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} names={tracking.names} />
       {tracking.head && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.head }} />}
       <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} />
       {tracking.body && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.body }} />}
@@ -62,12 +62,12 @@ export default async function PublicPage({ params, searchParams }: { params: Par
  * Purchase / Subscribe / StartTrial with the server event's id, so Meta counts it once.
  */
 async function loadTracking(subAccountId: string, pageId: string, content: { headCode?: string; bodyCode?: string }, thankYou: string | null) {
-  const none = { head: "", body: "", lead: true };
+  const none: { head: string; body: string; lead: boolean; names?: Record<string, string> } = { head: "", body: "", lead: true };
   if (!(await isOwnClientDomain(requestHost(await headers()), subAccountId))) return none;
   const [t, paid] = await Promise.all([
     withAnon(getDatabase(), (tx) => publishedPageTracking(tx, pageId)).catch(() => null),
     thankYou ? thankYouPixelEvent((fn) => withService(getDatabase(), fn), thankYou, subAccountId).catch(() => null) : null,
   ]);
   const events: BrowserPixelEvent[] = paid ? [paid] : [];
-  return { ...buildTrackingParts(t, content, events), lead: t?.lead !== false };
+  return { ...buildTrackingParts(t, content, events), lead: t?.lead !== false, names: t?.names };
 }

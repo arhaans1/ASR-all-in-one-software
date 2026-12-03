@@ -58,7 +58,7 @@ export const siteTrackingSettings = pgTable(
     headCode: text("head_code").notNull().default(""),
     bodyCode: text("body_code").notNull().default(""),
     /** Automatic Meta events for things outside funnels (T7): { lead, schedule, purchase, subscription, registration } -> boolean; a missing key is on when there's a dataset. */
-    autoEvents: jsonb("auto_events").$type<Record<string, boolean>>().notNull().default({}),
+    autoEvents: jsonb("auto_events").$type<Record<string, unknown>>().notNull().default({}),
     ...timestamps,
   },
   (t) => [

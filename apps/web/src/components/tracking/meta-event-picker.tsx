@@ -76,3 +76,17 @@ export function MetaEventPicker({
     </div>
   );
 }
+
+/**
+ * The name an automatic event is sent with (Tracking tab, per switch), for a plain form: the choice
+ * goes in a hidden `autoName.<default>` input. The default itself is saved as no rename.
+ */
+export function AutoEventNameField({ defaultName, initial, disabled = false }: { defaultName: string; initial?: string; disabled?: boolean }) {
+  const [value, setValue] = useState(initial || defaultName);
+  return (
+    <div className="ml-6">
+      <input type="hidden" name={`autoName.${defaultName}`} value={value === defaultName ? "" : value} />
+      <MetaEventPicker id={`autoName-${defaultName}`} label={`Send ${defaultName} as`} value={value} onChange={setValue} disabled={disabled} className="w-52" />
+    </div>
+  );
+}

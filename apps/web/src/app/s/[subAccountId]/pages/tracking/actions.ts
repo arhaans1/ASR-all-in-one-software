@@ -11,7 +11,7 @@ import {
   setMetaDatasetEnabled,
   UserFacingError,
 } from "@asr/core";
-import { AUTO_META_EVENT_KEYS } from "@asr/core/meta-event-schema";
+import { AUTO_META_EVENT_KEYS, RENAMABLE_AUTO_EVENT_NAMES } from "@asr/core/meta-event-schema";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -19,11 +19,17 @@ import { asUser, requireModule } from "@/lib/session";
 
 const ADMIN_ONLY = "Only admins can change tracking.";
 
-/** The automatic-event switches from the Tracking form (unchecked boxes aren't sent: each is saved as on or off). */
-function autoEventsFrom(form: FormData): Record<string, boolean> | undefined {
+/**
+ * The automatic-event switches from the Tracking form (unchecked boxes aren't sent: each is saved as on or off),
+ * and the names they're sent with (blank: the default; invalid names are dropped when saved).
+ */
+function autoEventsFrom(form: FormData): Record<string, unknown> | undefined {
   if (form.get("autoEventsShown") !== "1") return undefined;
-  const out: Record<string, boolean> = {};
+  const out: Record<string, unknown> = {};
   for (const k of [...AUTO_META_EVENT_KEYS, "viewContent"]) out[k] = form.get(`auto.${k}`) === "on";
+  const names: Record<string, string> = {};
+  for (const d of RENAMABLE_AUTO_EVENT_NAMES) names[d] = formText(form, `autoName.${d}`);
+  out.names = names;
   return out;
 }
 

@@ -4,6 +4,7 @@ type AsrTracking = {
   get?: () => TrackingValues;
   track?: (name: string, data?: Record<string, unknown>, eventId?: string) => void;
   lead?: (name: string, eventId?: string) => void;
+  name?: (defaultName: string) => string;
 };
 const tracker = () => (typeof window === "undefined" ? undefined : (window as unknown as { asrTracking?: AsrTracking }).asrTracking);
 
@@ -48,5 +49,15 @@ export function firePixelEvent(name: string, eventId: string | undefined, kind: 
     else t?.track?.(name, {}, eventId);
   } catch {
     // tracking never breaks a form
+  }
+}
+
+/** The name the funnel / site sends an automatic event with (renamed on its Tracking tab), so the Pixel copy matches the server's. */
+export function autoEventName(defaultName: string): string {
+  try {
+    const n = tracker()?.name?.(defaultName);
+    return typeof n === "string" && n ? n : defaultName;
+  } catch {
+    return defaultName;
   }
 }

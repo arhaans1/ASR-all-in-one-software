@@ -3,7 +3,7 @@
 import { availableSlots, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
 import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin, Video } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
-import { browserTracking, firePixelEvent } from "../../lib/tracker-client";
+import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
 import { cn } from "../ui/cn";
 import { useViewerTimeZone } from "./viewer-time-zone";
 
@@ -109,7 +109,7 @@ export function BookingWidget({
         setMeetingUrl(typeof body.meetingUrl === "string" && body.meetingUrl.startsWith("https://") ? body.meetingUrl : null);
         setManageUrl(typeof body.manageUrl === "string" && body.manageUrl.startsWith("http") ? body.manageUrl : null);
         setDone(slot);
-        firePixelEvent("Schedule", tracking.event_id); // same event id as the server's Schedule
+        firePixelEvent(autoEventName("Schedule"), tracking.event_id); // same name and event id as the server's Schedule
       }
       else setError(body.error ?? "Couldn't book. Please try again.");
     } catch {

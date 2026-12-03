@@ -2,7 +2,7 @@ import { funnels, metaDatasets, siteTrackingSettings, type UserTx } from "@asr/d
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { autoMetaSettingsSchema, cleanAutoMetaSettings, isStandardMetaEvent } from "./meta-event-schema";
+import { autoMetaSettingsSchema, cleanAutoEventNames, cleanAutoMetaSettings, isStandardMetaEvent } from "./meta-event-schema";
 import { trackingCodeSchema } from "./page-schema";
 import { CUSTOM_CODE_DENIED } from "./pages";
 
@@ -87,17 +87,17 @@ export async function saveFunnelTracking(tx: UserTx, subAccountId: string, funne
 
 // ── Published pages (visitors) ───────────────────────────────────────────────────────
 
-export type PublishedTracking = { pixelId: string | null; siteHead: string; siteBody: string; funnelHead: string; funnelBody: string; viewContent?: boolean; lead?: boolean };
+export type PublishedTracking = { pixelId: string | null; siteHead: string; siteBody: string; funnelHead: string; funnelBody: string; viewContent?: boolean; lead?: boolean; names?: Record<string, string> };
 
 /** What a published page loads besides its content (works signed out). Null when it isn't published. */
 export async function publishedPageTracking(tx: UserTx, pageId: string): Promise<PublishedTracking | null> {
   if (!z.string().uuid().safeParse(pageId).success) return null;
-  const [r] = await tx.execute<{ t: { pixel_id: string | null; site_head: string; site_body: string; funnel_head: string; funnel_body: string; view_content?: boolean; lead?: boolean } | null }>(
+  const [r] = await tx.execute<{ t: { pixel_id: string | null; site_head: string; site_body: string; funnel_head: string; funnel_body: string; view_content?: boolean; lead?: boolean; names?: unknown } | null }>(
     sql`select app.published_page_tracking(${pageId}::uuid) as t`,
   );
   const t = r?.t;
   if (!t) return null;
-  return { pixelId: t.pixel_id, siteHead: t.site_head, siteBody: t.site_body, funnelHead: t.funnel_head, funnelBody: t.funnel_body, viewContent: t.view_content === true, lead: t.lead !== false };
+  return { pixelId: t.pixel_id, siteHead: t.site_head, siteBody: t.site_body, funnelHead: t.funnel_head, funnelBody: t.funnel_body, viewContent: t.view_content === true, lead: t.lead !== false, names: cleanAutoEventNames(t.names) };
 }
 
 /** A browser event after the Pixel loads (thank-you page Purchase, ViewContent): same name and event id as the server's, so Meta counts it once. */
