@@ -1,6 +1,6 @@
-import { formatCertificateCode, studentCertificate, studentCourse, studentLesson, studentLessonComments, videoEmbed } from "@asr/core";
+import { formatCertificateCode, studentBundles, studentCertificate, studentCourse, studentLesson, studentLessonComments, videoEmbed } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
-import { ArrowLeft, Award, CheckCircle2, Circle, Download, Lock, MessagesSquare } from "lucide-react";
+import { ArrowLeft, Award, CheckCircle2, Circle, Download, Library, Lock, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
@@ -20,8 +20,10 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const portal = await requirePortal(subAccountId);
   const { contactId, home, color, space } = portal;
   const db = getDatabase();
-  const course = await withService(db, (tx) => studentCourse(tx, subAccountId, contactId, courseId));
+  const [course, bundles] = await withService(db, async (tx) => [await studentCourse(tx, subAccountId, contactId, courseId), await studentBundles(tx, subAccountId)] as const);
   const info = space.courses.find((c) => c.id === courseId);
+  // A bundle's included courses (published only), as the portal lists them.
+  const included = (bundles[courseId] ?? []).map((id) => space.courses.find((c) => c.id === id)).filter((c) => c !== undefined);
   if (!course) {
     // Not bought (or access ended): the course card with its price and a Pay button.
     if (!info) notFound();
@@ -34,7 +36,12 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
             <div className="p-5">
               <h1 className="text-xl font-bold">{info.title}</h1>
               {info.description ? <p className="mt-1 text-sm whitespace-pre-wrap text-black/65">{info.description}</p> : null}
-              <p className="mt-2 text-xs text-black/50">{info.lessons} {info.lessons === 1 ? "lesson" : "lessons"}{info.group_id ? " · comes with its discussion group" : ""}</p>
+              <p className="mt-2 text-xs text-black/50">{included.length ? `Bundle of ${included.length} courses` : `${info.lessons} ${info.lessons === 1 ? "lesson" : "lessons"}`}{info.group_id ? " · comes with its discussion group" : ""}</p>
+              {included.length ? (
+                <ul className="mt-3 space-y-1 text-sm">
+                  {included.map((c) => <li key={c.id} className="flex items-center gap-2"><Library className="size-4 shrink-0" style={{ color }} />{c.title}<span className="text-black/45">· {c.lessons} lessons</span></li>)}
+                </ul>
+              ) : null}
             </div>
           </div>
           <Locked sub={subAccountId} message={LOCKED_COURSE} offers={info.offers} from={`/learn/${subAccountId}/c/${courseId}`} color={color} business={home.business_name} />
@@ -69,7 +76,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
               <MessagesSquare className="size-4" /> <span className="hidden sm:inline">Discussion</span>
             </Link>
           ) : null}
-          <p className={`${groupOpen ? "" : "ml-auto "}shrink-0 text-sm text-black/50`}>{done}/{all.length} done</p>
+          <p className={`${groupOpen ? "" : "ml-auto "}shrink-0 text-sm text-black/50`}>{included.length && all.length === 0 ? `${included.length} courses` : `${done}/${all.length} done`}</p>
         </div>
         <div className="h-1 bg-black/5"><div className="h-full" style={{ width: `${all.length ? (done / all.length) * 100 : 0}%`, backgroundColor: color }} /></div>
       </div>
@@ -87,6 +94,27 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
           </div>
         </div>
       ) : null}
+      {included.length ? (
+        <div className="mx-auto max-w-6xl space-y-3 px-4 pt-5 sm:px-5">
+          <h2 className="font-semibold">Included in this bundle</h2>
+          <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-3">
+            {included.map((c) => {
+              const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
+              return (
+                <Link key={c.id} href={`/learn/${subAccountId}/c/${c.id}`} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 transition hover:shadow-md">
+                  <div className="aspect-video bg-cover bg-center" style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}33, ${color}0d)` }} />
+                  <div className="p-4">
+                    <p className="font-semibold">{c.title}</p>
+                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-black/5"><div className="h-full" style={{ width: `${pct}%`, backgroundColor: color }} /></div>
+                    <p className="mt-1.5 text-xs text-black/50">{c.completed} of {c.lessons} lessons · {pct}%</p>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+      {included.length && all.length === 0 ? null : (
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[300px_minmax(0,1fr)]">
         <nav className="order-2 space-y-4 lg:order-1" aria-label="Course outline">
           {course.modules.map((m) => (
@@ -148,6 +176,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
           )}
         </section>
       </div>
+      )}
     </PortalShell>
   );
 }

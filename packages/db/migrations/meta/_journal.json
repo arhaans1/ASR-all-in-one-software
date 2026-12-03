@@ -1303,6 +1303,20 @@
       "when": 1796319752622,
       "tag": "0185_lesson_comments_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1796320535489,
+      "tag": "0186_course_bundles",
+      "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1796320537929,
+      "tag": "0187_course_bundles_fns",
+      "breakpoints": true
     }
   ]
 }

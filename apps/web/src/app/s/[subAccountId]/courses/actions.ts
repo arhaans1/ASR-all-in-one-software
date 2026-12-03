@@ -12,6 +12,7 @@ import {
   enrollByEmail,
   moveItem,
   replyToLessonComment,
+  setBundleCourses,
   setEnrollmentStatus,
   updateCourse,
   updateLesson,
@@ -140,5 +141,16 @@ export async function deleteCommentAction(sub: string, courseId: string, comment
     await scope(sub);
     await asUser((tx) => deleteLessonComment(tx, sub, commentId));
     revalidatePath(path(sub, courseId));
+  });
+}
+
+export async function setBundleAction(sub: string, courseId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const s = await scope(sub);
+    const ids = form.getAll("courseIds").map(String);
+    await asUser((tx) => setBundleCourses(tx, s, courseId, ids));
+    revalidatePath(path(sub, courseId));
+    revalidatePath(path(sub));
+    return { message: ids.length ? "Bundle saved. Its students have the included courses now." : "This is a normal course again." };
   });
 }

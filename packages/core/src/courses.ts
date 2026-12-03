@@ -1,5 +1,5 @@
-import { communities, contacts, courseCertificates, courseEnrollments, courseLessons, courseModules, courses, lessonProgress, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { communities, contacts, courseBundleItems, courseCertificates, courseEnrollments, courseLessons, courseModules, courses, lessonProgress, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { contactDisplayName } from "./contacts";
@@ -27,6 +27,8 @@ export async function listCourses(tx: UserTx, subAccountId: string) {
       coverImageUrl: courses.coverImageUrl,
       lessons: sql<number>`(select count(*)::int from ${courseLessons} l where l.course_id = courses.id)`,
       students: sql<number>`(select count(*)::int from ${courseEnrollments} e where e.course_id = courses.id and e.status = 'active')`,
+      /** Courses this one includes when it's a bundle (0 = a normal course). */
+      bundleCourses: sql<number>`(select count(*)::int from ${courseBundleItems} b where b.bundle_id = courses.id)`,
     })
     .from(courses)
     .where(eq(courses.subAccountId, subAccountId))
@@ -39,7 +41,20 @@ export async function getCourse(tx: UserTx, subAccountId: string, courseId: stri
   const modules = await tx.select().from(courseModules).where(eq(courseModules.courseId, courseId)).orderBy(asc(courseModules.position), asc(courseModules.createdAt));
   const lessons = await tx.select().from(courseLessons).where(eq(courseLessons.courseId, courseId)).orderBy(asc(courseLessons.position), asc(courseLessons.createdAt));
   const [group] = await tx.select({ id: communities.id, name: communities.name, status: communities.status }).from(communities).where(eq(communities.courseId, courseId));
-  return { ...course, group: group ?? null, modules: modules.map((m) => ({ ...m, lessons: lessons.filter((l) => l.moduleId === m.id) })) };
+  const bundle = await tx
+    .select({ bundleId: courseBundleItems.bundleId, courseId: courseBundleItems.courseId })
+    .from(courseBundleItems)
+    .where(sql`${courseBundleItems.bundleId} = ${courseId} or ${courseBundleItems.courseId} = ${courseId}`)
+    .orderBy(asc(courseBundleItems.position), asc(courseBundleItems.createdAt));
+  return {
+    ...course,
+    group: group ?? null,
+    /** The courses this bundle includes, in order (empty for a normal course). */
+    bundleCourseIds: bundle.filter((b) => b.bundleId === courseId).map((b) => b.courseId),
+    /** Bundles that include this course. */
+    inBundles: bundle.filter((b) => b.courseId === courseId).map((b) => b.bundleId),
+    modules: modules.map((m) => ({ ...m, lessons: lessons.filter((l) => l.moduleId === m.id) })),
+  };
 }
 
 export async function createCourse(tx: UserTx, scope: Scope, title: string) {
@@ -191,7 +206,11 @@ export async function enrollByEmail(tx: UserTx, scope: Scope, courseId: string, 
     await tx
       .insert(courseEnrollments)
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, courseId, contactId: contact!.id, source: "manual" })
-      .onConflictDoUpdate({ target: [courseEnrollments.courseId, courseEnrollments.contactId], set: { status: "active" } });
+      .onConflictDoUpdate({
+        target: [courseEnrollments.courseId, courseEnrollments.contactId],
+        // Added by the team: it stays even if a bundle that also gave it is lost later.
+        set: { status: "active", source: sql`case when "course_enrollments"."source" = 'bundle' then 'manual' else "course_enrollments"."source" end` },
+      });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("You don't have access to courses here.");
     if (isUniqueViolation(error)) return contact!.id;
@@ -308,6 +327,40 @@ export async function submitQuiz(tx: UserTx, subAccountId: string, contactId: st
     if ((error as { cause?: { code?: string } }).cause?.code === "54000") throw new UserFacingError("That's a lot of tries for one day. Rewatch the lesson and try again tomorrow.");
     throw error;
   }
+}
+
+// ── Bundles ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Sets the courses a bundle includes, in order (docs/COURSES.md "Bundles"). Students with access to the bundle get
+ * added courses straight away and lose removed ones (unless something else gives them access). An empty list makes it
+ * a normal course again. Needs "Edit courses".
+ */
+export async function setBundleCourses(tx: UserTx, scope: Omit<Scope, "userId">, bundleId: string, courseIds: string[]) {
+  const ids = z.array(z.uuid()).max(50, "Up to 50 courses in a bundle").parse([...new Set(courseIds)].filter((id) => id !== bundleId));
+  try {
+    const current = await tx.select({ courseId: courseBundleItems.courseId }).from(courseBundleItems).where(eq(courseBundleItems.bundleId, bundleId));
+    const removed = current.map((c) => c.courseId).filter((id) => !ids.includes(id));
+    if (removed.length) await tx.delete(courseBundleItems).where(and(eq(courseBundleItems.bundleId, bundleId), inArray(courseBundleItems.courseId, removed)));
+    for (const [position, courseId] of ids.entries()) {
+      await tx
+        .insert(courseBundleItems)
+        .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, bundleId, courseId, position })
+        .onConflictDoUpdate({ target: [courseBundleItems.bundleId, courseBundleItems.courseId], set: { position } });
+    }
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You need \"Edit courses\" to change bundles.");
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    if (code === "23514") throw new UserFacingError("A bundle can't include another bundle, and a course in a bundle can't be a bundle itself.");
+    if (code === "23503") throw new UserFacingError("Pick courses from this account.");
+    throw error;
+  }
+}
+
+/** The account's published bundles and the published courses each includes: { bundleId: [courseId, …] }. Portal only. */
+export async function studentBundles(tx: UserTx, subAccountId: string): Promise<Record<string, string[]>> {
+  const [row] = await tx.execute<{ b: Record<string, string[]> }>(sql`select app.student_bundles(${subAccountId}) as b`);
+  return row?.b ?? {};
 }
 
 /** The student's certificate code for a finished course with certificates on (issued on the spot), or null. */
