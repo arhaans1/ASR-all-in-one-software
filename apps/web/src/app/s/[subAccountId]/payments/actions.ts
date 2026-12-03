@@ -5,14 +5,17 @@ import {
   createCoupon,
   createProduct,
   disconnectPaymentAccount,
+  processPlanChange,
   processRefund,
   processSubscriptionCancel,
   requestInvoice,
+  requestPlanChange,
   requestRefund,
   requestSubscriptionCancel,
   setCouponStatus,
   setOrderBump,
   setProductGst,
+  setProductPlanGroup,
   setProductStatus,
   UserFacingError,
   zonedTimeToUtc,
@@ -72,6 +75,7 @@ export async function createProductAction(subAccountId: string, _: ActionState, 
               billingIntervalCount: formText(form, "billingIntervalCount") || 1,
               instalmentCount: billing === "instalments" ? formText(form, "instalmentCount") || null : null,
               trialDays: billing === "subscription" ? formText(form, "trialDays") || null : null,
+              planGroup: billing === "subscription" ? formText(form, "planGroup") || null : null,
               endRevokesAccess: form.get("endRevokesAccess") === "on",
             }
           : {}),
@@ -162,6 +166,26 @@ export async function cancelSubscriptionAction(subAccountId: string, subscriptio
     revalidatePath(path(subAccountId));
     return { message: "Subscription cancelled." };
   }, "cancelSubscription");
+}
+
+export async function changePlanAction(subAccountId: string, subscriptionId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    // The request checks payments.manage in the database; the server then sends it with the client's keys.
+    await asUser((tx) => requestPlanChange(tx, subscriptionId, formText(form, "productId")));
+    const result = await processPlanChange(<T>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn), subscriptionId);
+    revalidatePath(path(subAccountId));
+    if (result.status === "failed") throw new UserFacingError(result.error ?? "The plan change didn't go through.");
+    return { message: result.status === "changed" ? "Plan changed. The provider charges the difference." : "Done. The new plan starts at the next renewal." };
+  }, "changePlan");
+}
+
+export async function setPlanGroupAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => setProductPlanGroup(tx, subAccountId, productId, formText(form, "planGroup")));
+    revalidatePath(path(subAccountId));
+  }, "setPlanGroup");
 }
 
 function gstFromForm(form: FormData) {

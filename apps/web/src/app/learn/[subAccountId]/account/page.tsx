@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { currentStudent } from "@/lib/learn";
 import { signOutAction } from "../actions";
 import { CancelSubscriptionButton } from "./cancel-button";
+import { ChangePlan } from "./change-plan";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "My account", robots: { index: false } };
@@ -56,6 +57,7 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                         {label}
                         {s.billing === "instalments" && s.total_count ? ` · ${s.paid_count} of ${s.total_count} paid` : ""}
                       </p>
+                      {s.switching_to ? <p className="mt-1 text-sm text-black/60">Switching to {s.switching_to} at your next renewal{end ? ` (${end})` : ""}.</p> : null}
                       <p className="mt-1 text-sm">
                         {!live
                           ? s.status === "completed"
@@ -74,9 +76,24 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
                                 : "Active."}
                       </p>
                     </div>
-                    {live && !s.ending && s.billing === "subscription" ? (
-                      <CancelSubscriptionButton subAccountId={subAccountId} subscriptionId={s.id} until={end} color={color} />
-                    ) : null}
+                    <div className="flex flex-wrap items-start gap-2">
+                      {s.plans.length > 0 ? (
+                        <ChangePlan
+                          subAccountId={subAccountId}
+                          subscriptionId={s.id}
+                          renews={end}
+                          color={color}
+                          plans={s.plans.map((p) => ({
+                            productId: p.product_id,
+                            now: p.mode === "now",
+                            label: `${p.name}: ${priceLabel(p.amount, p.currency, { billing: "subscription", interval: p.interval, intervalCount: p.interval_count, instalmentCount: null })}`,
+                          }))}
+                        />
+                      ) : null}
+                      {live && !s.ending && s.billing === "subscription" ? (
+                        <CancelSubscriptionButton subAccountId={subAccountId} subscriptionId={s.id} until={end} color={color} />
+                      ) : null}
+                    </div>
                   </div>
                 </li>
               );

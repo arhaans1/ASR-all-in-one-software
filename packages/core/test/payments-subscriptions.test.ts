@@ -19,8 +19,10 @@ import {
   listSubscriptions,
   parseWebhook,
   priceLabel,
+  processPlanChange,
   processRefund,
   processSubscriptionCancel,
+  requestPlanChange,
   requestRefund,
   requestSubscriptionCancel,
   saveWorkflow,
@@ -28,7 +30,9 @@ import {
   setWorkflowStatus,
   startCheckout,
   studentCancelSubscription,
+  studentChangePlan,
   studentSubscriptions,
+  subscriptionPlanOptions,
   updateProduct,
 } from "../src";
 
@@ -616,5 +620,124 @@ describe("free trials", () => {
     await webhook("stripe", zero, f);
     expect(await subscription(subId)).toMatchObject({ status: "active", paidCount: 0 });
     expect(await ordersOf(subId)).toHaveLength(0);
+  });
+});
+
+describe("plan changes", () => {
+  it("Razorpay: the buyer upgrades now (access follows the plan); the team downgrades from the next renewal; UPI can't change", async () => {
+    const proCourse = await as((tx) => createCourse(tx, scope(), "Pro lessons"));
+    const plan = (name: string, price: number, course: string) =>
+      as((tx) =>
+        createProduct(tx, { agencyId, subAccountId }, { ...base, name, price, currency: "INR", provider: "razorpay", courseId: course, billing: "subscription", billingInterval: "month", billingIntervalCount: 1, planGroup: "Club" }),
+      );
+    const basic = await plan("Club Basic", 499, courseId);
+    const pro = await plan("Club Pro", 999, proCourse);
+    const changedWf = await workflowOn("subscription_plan_changed", pro);
+
+    const p = fakeProviders();
+    const calls: Call[] = [];
+    let patchError: string | null = null;
+    const f = (async (url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") {
+        calls.push({ url, method: "PATCH", body: String(init.body) });
+        return patchError ? Response.json({ error: { description: patchError } }, { status: 400 }) : Response.json({ id: url.split("/").pop(), status: "active" });
+      }
+      return p.f(url, init);
+    }) as unknown as typeof fetch;
+    const { orderId: subId, url } = await service((tx) => startCheckout(tx, basic, { name: "Pia Plan", email: "pia.plan@buyer.test", phone: "" }, "https://app.test", f));
+    const rzp = { id: url.split("/").pop()!, ourId: subId };
+    await webhook("razorpay", rzpEvent("subscription.charged", rzp, { id: "pay_P1", amount: 49900 }), f);
+    const contactId = (await subscription(subId)).contactId!;
+    const proStatus = async () => (await t.admin.execute<{ status: string }>(sql`select status from course_enrollments where contact_id = ${contactId} and course_id = ${proCourse}`))[0]?.status;
+
+    const mine = (await service((tx) => studentSubscriptions(tx, subAccountId, contactId))).find((m) => m.id === subId)!;
+    expect(mine.plans).toEqual([expect.objectContaining({ product_id: pro, name: "Club Pro", amount: 99900, mode: "now" })]);
+
+    // Upgrade, by the buyer: Razorpay switches now.
+    expect(await service((tx) => studentChangePlan(tx, subAccountId, contactId, subId, pro))).toBe("now");
+    await expect(service((tx) => studentChangePlan(tx, subAccountId, contactId, subId, pro))).rejects.toThrow("A plan change is already on its way.");
+    expect(await processPlanChange(service, subId, f)).toEqual({ status: "changed", error: null });
+    expect(calls.at(-1)!.url).toBe(`https://api.razorpay.com/v1/subscriptions/${rzp.id}`);
+    expect(JSON.parse(calls.at(-1)!.body)).toMatchObject({ plan_id: expect.stringMatching(/^plan_/), schedule_change_at: "now" });
+    let s = await subscription(subId);
+    expect(s).toMatchObject({ productId: pro, productName: "Club Pro", amount: 99900, changeProductId: null });
+    expect(await courseStatus(contactId)).toBe("revoked");
+    expect(await proStatus()).toBe("active");
+    expect(await enrolled(changedWf, contactId)).toBe(1);
+    expect(await notes(contactId)).toContainEqual('Switched from "Club Basic" to "Club Pro"');
+    expect(await processPlanChange(service, subId, f)).toEqual({ status: "skipped", error: null });
+
+    // Downgrade, by the team: from the next renewal.
+    expect(await as((tx) => subscriptionPlanOptions(tx, subId))).toEqual([expect.objectContaining({ product_id: basic, mode: "cycle_end" })]);
+    expect(await as((tx) => requestPlanChange(tx, subId, basic))).toBe("cycle_end");
+    expect(await processPlanChange(service, subId, f)).toEqual({ status: "scheduled", error: null });
+    expect(JSON.parse(calls.at(-1)!.body)).toMatchObject({ schedule_change_at: "cycle_end" });
+    s = await subscription(subId);
+    expect(s).toMatchObject({ productId: pro, changeProductId: basic });
+    expect(s.changeConfirmedAt).toBeTruthy();
+    expect((await service((tx) => studentSubscriptions(tx, subAccountId, contactId))).find((m) => m.id === subId)).toMatchObject({ switching_to: "Club Basic", plans: [] });
+    // The renewal at the new price: the switch happens first, so the order is for the new plan.
+    await webhook("razorpay", rzpEvent("subscription.charged", rzp, { id: "pay_P2", amount: 49900 }), f);
+    s = await subscription(subId);
+    expect(s).toMatchObject({ productId: basic, amount: 49900, changeProductId: null, paidCount: 2 });
+    expect((await ordersOf(subId)).at(-1)).toMatchObject({ productId: basic, amount: 49900 });
+    expect(await courseStatus(contactId)).toBe("active");
+    expect(await proStatus()).toBe("revoked");
+
+    // Razorpay refuses (UPI): nothing changes, and the error says what to do.
+    patchError = "Subscription with UPI payment method cannot be updated";
+    await as((tx) => requestPlanChange(tx, subId, pro));
+    const failed = await processPlanChange(service, subId, f);
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toContain("cancel this one and subscribe to the new plan instead");
+    expect(await subscription(subId)).toMatchObject({ productId: basic, changeProductId: null, lastError: expect.stringContaining("UPI") });
+
+    // Not across groups, not for instalments.
+    await expect(as((tx) => requestPlanChange(tx, subId, membership))).rejects.toThrow("This subscription can't switch to that plan.");
+    const [inst] = await t.admin.execute<{ id: string }>(sql`select id from subscriptions where billing = 'instalments' and status = 'active' limit 1`);
+    if (inst) await expect(as((tx) => requestPlanChange(tx, inst.id, basic))).rejects.toThrow("Instalment plans can't change plan.");
+  });
+
+  it("Stripe: an upgrade is invoiced now with prorations, a downgrade changes the price with none", async () => {
+    const plan = (name: string, price: number) =>
+      as((tx) =>
+        createProduct(tx, { agencyId, subAccountId }, { ...base, name, price, currency: "USD", provider: "stripe", billing: "subscription", billingInterval: "month", billingIntervalCount: 1, planGroup: "Seats" }),
+      );
+    const small = await plan("Seats S", 10);
+    const large = await plan("Seats L", 30);
+    const p = fakeProviders();
+    const calls: Call[] = [];
+    const f = (async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const cs = url.match(/checkout\/sessions\/(cs_test_\w+)\?expand/)?.[1];
+      if (cs) {
+        return Response.json({
+          id: cs, status: "complete", payment_status: "paid", subscription: "sub_seats",
+          invoice: { id: "in_seats1", status: "paid", amount_paid: 1000, lines: { data: [{ period: { end: 1_800_000_000 } }] } },
+        });
+      }
+      if (url.includes("stripe.com/v1/subscriptions/sub_seats") || url.endsWith("/v1/prices")) {
+        calls.push({ url, method, body: String(init?.body ?? "") });
+        if (url.endsWith("/v1/prices")) return Response.json({ id: `price_${++seq}` });
+        return Response.json({ id: "sub_seats", status: "active", items: { data: [{ id: "si_1" }] } });
+      }
+      return p.f(url, init);
+    }) as unknown as typeof fetch;
+    const { orderId: subId } = await service((tx) => startCheckout(tx, small, { name: "Sam Seats", email: "sam.seats@buyer.test", phone: "" }, "https://app.test", f));
+    await service((tx) => confirmSubscription(tx, subId, f));
+    expect(await subscription(subId)).toMatchObject({ status: "active", providerSubscriptionId: "sub_seats" });
+
+    await as((tx) => requestPlanChange(tx, subId, large));
+    expect(await processPlanChange(service, subId, f)).toEqual({ status: "changed", error: null });
+    const price = new URLSearchParams(calls.find((c) => c.url.endsWith("/v1/prices"))!.body);
+    expect(Object.fromEntries(price)).toMatchObject({ currency: "usd", unit_amount: "3000", "recurring[interval]": "month", "product_data[name]": "Seats L" });
+    const update = new URLSearchParams(calls.filter((c) => c.method === "POST" && c.url.endsWith("/subscriptions/sub_seats")).at(-1)!.body);
+    expect(Object.fromEntries(update)).toMatchObject({ "items[0][id]": "si_1", "items[0][price]": expect.stringMatching(/^price_/), proration_behavior: "always_invoice" });
+    expect(await subscription(subId)).toMatchObject({ productId: large, amount: 3000 });
+
+    await as((tx) => requestPlanChange(tx, subId, small));
+    expect(await processPlanChange(service, subId, f)).toEqual({ status: "scheduled", error: null });
+    expect(new URLSearchParams(calls.filter((c) => c.method === "POST" && c.url.endsWith("/subscriptions/sub_seats")).at(-1)!.body).get("proration_behavior")).toBe("none");
+    expect(await subscription(subId)).toMatchObject({ productId: large, changeProductId: small });
   });
 });

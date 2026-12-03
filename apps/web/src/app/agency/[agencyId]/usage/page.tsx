@@ -24,7 +24,7 @@ import { UsageMeter } from "@/components/usage-meter";
 import { Badge, Card, CardBody, CardHeader, formatDate, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireAgency } from "@/lib/session";
-import { cancelSubscriptionAction, resumeEmailAction, saveBillingDetailsAction, subscribeAction } from "./actions";
+import { cancelSubscriptionAction, changePlanAction, resumeEmailAction, saveBillingDetailsAction, subscribeAction } from "./actions";
 import { AgencyBillingFields } from "./billing-fields";
 
 export const metadata = { title: "Plan & usage" };
@@ -110,7 +110,9 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
               subscription.status === "active"
                 ? inTrial
                   ? `${PLANS[subscription.plan as "starter"].label} plan · free trial until ${until ?? formatDate(subscription.trialEndsAt!)}. Your first payment is on that day.`
-                  : `${PLANS[subscription.plan as "starter"].label} plan${until ? ` · renews ${until}` : ""}`
+                  : `${PLANS[subscription.plan as "starter"].label} plan${until ? ` · renews ${until}` : ""}${
+                      subscription.pendingPlan ? `. Switches to ${PLANS[subscription.pendingPlan as "starter"].label} at the renewal` : ""
+                    }`
                 : subscription.status === "past_due"
                   ? "Your last payment didn't go through. Update your payment method with the provider to keep your plan."
                   : `Cancelled${until ? ` · ended ${until}` : ""}. You're on the Free plan.`
@@ -122,7 +124,20 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
             }
           />
           {subscribed && billing ? (
-            <CardBody>
+            <CardBody className="flex flex-wrap gap-2">
+              {subscription.status === "active" && !inTrial
+                ? (subscription.pendingPlan ? [subscription.plan as "starter"] : PAID_PLANS.filter((k) => k !== subscription.plan)).map((k) => {
+                    const up = k === "pro" && subscription.plan === "starter";
+                    const undo = k === subscription.plan;
+                    return (
+                      <ActionForm key={k} action={changePlanAction.bind(null, agencyId, k)}>
+                        <SubmitButton variant={up ? "primary" : "secondary"} size="sm">
+                          {undo ? `Stay on ${PLANS[k].label}` : up ? `Upgrade to ${PLANS[k].label} now` : `Switch to ${PLANS[k].label} at renewal`}
+                        </SubmitButton>
+                      </ActionForm>
+                    );
+                  })
+                : null}
               <ActionForm action={cancelSubscriptionAction.bind(null, agencyId)}>
                 <SubmitButton variant="secondary" size="sm">Cancel subscription</SubmitButton>
               </ActionForm>

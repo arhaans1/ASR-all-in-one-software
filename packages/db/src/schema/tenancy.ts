@@ -252,6 +252,8 @@ export const agencySubscriptions = pgTable(
     firstActiveAt: timestamp("first_active_at", { withTimezone: true }),
     /** The free trial on the current subscription ends (first charge), if it had one. */
     trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
+    /** A downgrade the owner asked for: switches at the next renewal. */
+    pendingPlan: text("pending_plan"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -259,6 +261,7 @@ export const agencySubscriptions = pgTable(
     unique("agency_subscriptions_provider_ref_key").on(t.provider, t.providerSubscriptionId),
     check("agency_subscriptions_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
     check("agency_subscriptions_plan_check", sql`${t.plan} in ('starter', 'pro')`),
+    check("agency_subscriptions_pending_plan_check", sql`${t.pendingPlan} is null or ${t.pendingPlan} in ('starter', 'pro')`),
     check("agency_subscriptions_status_check", sql`${t.status} in ('pending', 'active', 'past_due', 'cancelled')`),
   ],
 );

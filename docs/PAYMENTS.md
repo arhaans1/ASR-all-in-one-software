@@ -198,6 +198,28 @@ UPI/card mandate with the provider; the provider charges the rest automatically.
   - The buyer's "My account" shows "Free trial until …".
   - Cancelling in a trial ends it at the trial's end. Razorpay can't cancel "at cycle end" before
     the first charge, so a Razorpay trial is cancelled straight away (no charge is ever made).
+- **Plan changes:** subscription products with the same **plan group** (set when creating the
+  product, or "Plan group" on its row) and the same provider and currency can be switched between.
+  - Who: the buyer from My account ("Change plan"), or someone with `payments.manage` from
+    Subscriptions → "Change plan".
+  - A plan that costs more per day is an **upgrade** and switches now; the provider charges the
+    difference for the rest of the period:
+    - Razorpay: `PATCH /v1/subscriptions/:id` with the new plan and `schedule_change_at=now`.
+    - Stripe: a new price, then `items[0][price]` with `proration_behavior=always_invoice`. The
+      proration invoice arrives as a charge, which becomes an order.
+  - A cheaper plan is a **downgrade** and starts at the next renewal:
+    - Razorpay: `schedule_change_at=cycle_end`.
+    - Stripe: the price changes with `proration_behavior=none`.
+    - The app switches the subscription just before it records the next charge
+      (`app.apply_due_plan_change`), so that order is already for the new plan.
+  - Switching moves access: the old plan's course and community go (unless the new plan has them
+    or another live subscription does), the new plan's come.
+  - Starts "Subscription plan changed" automations for the new plan, and adds contact notes.
+  - Steps: `request_plan_change` (checks `payments.manage`) or `student_change_plan` (app_service,
+    after the student session), then `plan_change_claim` → provider → `plan_change_result`.
+  - Not allowed: instalments, during a free trial, while cancelling, or with another change pending.
+  - Razorpay can't change plans on subscriptions paid by UPI or a bank mandate. Its error is shown
+    with the advice to cancel and subscribe to the new plan.
 - **Setup help:** choosing Subscription or Instalments on a new product shows step-by-step setup
   for Razorpay (switch on Subscriptions, webhook URL, the events to tick) and Stripe, with copy
   buttons.
@@ -239,6 +261,16 @@ plan left out has no trial).
 - The billing page shows "Free trial until …" (`trial_ends_at`, `app.set_agency_trial`).
 - If the first charge fails and Razorpay or Stripe gives up, the agency drops to Free as usual.
 - Cancelling in a Razorpay trial ends it straight away.
+
+**Switching plans** (Plan & usage, while subscribed and not in a trial):
+- Starter → Pro switches now, and the provider charges the difference (Razorpay
+  `schedule_change_at=now`; Stripe `always_invoice`). The plan's limits change at once
+  (`app.agency_plan_changed`, app_service, after the provider accepted).
+- Pro → Starter is saved as `pending_plan` (Razorpay `cycle_end`; Stripe price with no proration).
+  It applies with the next plan charge (`app.apply_agency_pending_plan` in the webhook).
+- "Stay on Pro" undoes a scheduled switch (Razorpay `cancel_scheduled_changes`; Stripe sets the
+  price back).
+- A new checkout or a cancellation drops it.
 
 ASR's platform webhook (`/api/billing/webhook/razorpay` or `/api/billing/webhook/stripe`) needs
 these events:
@@ -336,5 +368,5 @@ running number for the platform per financial year).
 ## Not built yet
 
 - Credit notes for refunds of invoiced orders, and invoice emails
-- Plan changes (upgrade/downgrade) on subscriptions
+- Prorated credit for downgrades (a downgrade starts at the renewal instead)
 - 100%-off coupons (would need an order that's paid without a provider)
