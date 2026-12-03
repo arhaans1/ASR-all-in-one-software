@@ -14,8 +14,8 @@ vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
-    getPublishedPage: async (_tx: unknown, sub: string, slug: string) =>
-      sub === SUB && slug === "offer" ? { id: PAGE, title: "Offer", content: { html: "<html><head><title>Offer</title></head><body><h1>Hi</h1></body></html>", headCode: "<!--page head-->", bodyCode: "<!--page body-->" } } : null,
+    getPublishedPageForVisitor: async (_tx: unknown, sub: string, slug: string) =>
+      sub === SUB && slug === "offer" ? { id: PAGE, title: "Offer", content: { html: "<html><head><title>Offer</title></head><body><h1>Hi</h1></body></html>", headCode: "<!--page head-->", bodyCode: "<!--page body-->" }, abVariant: null } : null,
     publishedPageTracking: async () => ({ pixelId: "123456789012", siteHead: "<!--site head-->", siteBody: "<!--site body-->", funnelHead: "", funnelBody: "" }),
   };
 });

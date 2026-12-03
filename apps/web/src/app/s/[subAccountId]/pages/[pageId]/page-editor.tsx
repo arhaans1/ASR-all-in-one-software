@@ -2,8 +2,7 @@
 
 import { blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
-  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Globe, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Code2, Sparkles, Trash2,
-} from "lucide-react";
+  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Globe, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Code2, Sparkles, Trash2, FlaskConical } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -203,6 +202,11 @@ export function PageEditor({
             <DropdownItem asChild>
               <Link href={`/s/${subAccountId}/pages/${pageId}/tracking`}>
                 <Code2 /> Tracking code
+              </Link>
+            </DropdownItem>
+            <DropdownItem asChild>
+              <Link href={`/s/${subAccountId}/pages/${pageId}/split-test`}>
+                <FlaskConical /> A/B test
               </Link>
             </DropdownItem>
             <DropdownItem onSelect={() => setPopupOpen(true)}>

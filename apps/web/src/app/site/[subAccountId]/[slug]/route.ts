@@ -1,4 +1,4 @@
-import { buildTrackingParts, decodeFields, getPublishedPage, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, publishedPageTracking, renderSiteHtml, THANK_YOU_PARAM, thankYouPixelEvent, trackerScript, TRACKING_HEADER } from "@asr/core";
+import { buildTrackingParts, decodeFields, getPublishedPageForVisitor, injectTrackerIntoHtml, injectTrackingIntoHtml, pageEventToken, publishedPageTracking, renderSiteHtml, THANK_YOU_PARAM, thankYouPixelEvent, trackerScript, TRACKING_HEADER } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { isOwnClientDomain, requestHost } from "@/lib/hosts";
 import { siteHeaders } from "@/lib/site-html";
@@ -15,7 +15,9 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: Request, { params }: { params: Promise<{ subAccountId: string; slug: string }> }) {
   const { subAccountId, slug } = await params;
-  const page = await withAnon(getDatabase(), (tx) => getPublishedPage(tx, subAccountId, slug)).catch(() => null);
+  const fields = decodeFields(request.headers.get(TRACKING_HEADER));
+  // A running split test shows this visitor their variant at this address (docs/FUNNELS.md "A/B tests").
+  const page = await withAnon(getDatabase(), (tx) => getPublishedPageForVisitor(tx, subAccountId, slug, fields.visitor_id)).catch(() => null);
   if (!page?.content.html) return new Response("<!doctype html><title>Not found</title><p>This page isn't available.</p>", { status: 404, headers: siteHeaders() });
   const ref = new URL(request.url).searchParams.get(THANK_YOU_PARAM);
   const [clientDomain, tracking, paid] = await Promise.all([
@@ -25,6 +27,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   ]);
   // The native tracker first (it fills every form's tracking inputs), then the Pixel and custom code.
   const withCode = injectTrackingIntoHtml(renderSiteHtml(page.content.html, page.id), buildTrackingParts(tracking, page.content, paid ? [paid] : []));
-  const html = injectTrackerIntoHtml(withCode, trackerScript(decodeFields(request.headers.get(TRACKING_HEADER)), { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false, names: tracking?.names }));
+  const html = injectTrackerIntoHtml(withCode, trackerScript(fields, { autofill: true, pageToken: pageEventToken(page.id), lead: tracking?.lead !== false, names: tracking?.names }));
   return new Response(html, { headers: siteHeaders({}, { clientDomain }) });
 }

@@ -375,3 +375,33 @@ by an AI app (through MCP) or pasted in. They live under Pages with an "HTML" la
   **New Lead** in the sub-account's **Website Leads** pipeline (New Lead, Contacted, Qualified, Won,
   Lost), made on the first lead. Someone with an open deal there isn't given a second one. It then
   starts automations with the trigger **Website form submitted**.
+
+## A/B tests
+
+Any published page (built from sections, or HTML) can split its visitors between itself (A) and another
+page of the same kind (B), at A's own web address. Page editor → **More → A/B test**
+(`apps/web/src/app/s/[subAccountId]/pages/[pageId]/split-test`, `packages/core/src/ab-tests.ts`).
+
+- **Start:** B is a new draft copy of the page ("<title> (B)", address `<slug>-b`, without the page's own
+  tracking code) or another page of the same kind. Pick the share of new visitors who see B (1-99%,
+  default 50) and the goal: opt-ins (form submissions, webinar registrations and new contacts from
+  website forms), bookings or sales. Starting, changing and ending tests needs `funnels.publish`. One
+  running test per page; a page is in at most one running test (as A or B). Until B is published
+  everyone sees A.
+- **Splitting:** the proxy's first-party visitor id (`_asr_vid`, docs/FORMS.md "Tracking") decides.
+  `app.page_ab_variant` (granted to visitors) picks a version for a new visitor at the test's split and
+  records it in `page_ab_visits`; after that they always get the same one. Robots, link previews and
+  prefetches have no visitor id: they see A and aren't counted. B is served at A's address with A's id,
+  so its forms, website-form address, Meta dataset, Pixel and automatic events, funnel merge fields and
+  page tracking code are page A's; its sections or HTML and SEO are B's. B's own address still shows B.
+- **Results:** per version, visitors and how many of them opted in, booked or bought (each visitor once
+  per kind) between their first view and the end of the test, matched by the visitor id those records
+  carry; sales are paid orders net of refunds. Read as the signed-in person, so payments they can't open
+  aren't counted. A winner is called when each version has at least 100 visitors and a two-proportion
+  z-test gives 95% confidence or more.
+- **End:** pick a winner (or none). With B as the winner, "copy B's design into this page" copies B's
+  draft and live content into page A, which keeps its address, funnel step and tracking code. Ended
+  tests and their results stay listed.
+- **Not counted:** a website-form lead who was already a contact and submits from a new browser (website
+  forms keep the visitor id only on new contacts); headless forms (ROADMAP 8b) will count like built-in forms.
+

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -66,8 +66,71 @@ export const pages = pgTable(
       foreignColumns: [subAccounts.id, subAccounts.agencyId],
     }).onDelete("cascade"),
     unique("pages_slug_key").on(t.subAccountId, t.slug),
+    unique("pages_id_sub_account_key").on(t.id, t.subAccountId),
     check("pages_slug_check", sql`${t.slug} ~ '^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$'`),
     index("pages_sub_account_idx").on(t.subAccountId, t.updatedAt.desc()),
+  ],
+);
+
+/**
+ * A split test (A/B test) on a published page (docs/FUNNELS.md "A/B tests"): visitors to the page's
+ * address are split between the page itself (A) and another page of the same kind (B), at the same
+ * address. Each visitor keeps their variant (page_ab_visits). One running test per page.
+ */
+export const pageAbTests = pgTable(
+  "page_ab_tests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    pageId: uuid("page_id").notNull(),
+    variantPageId: uuid("variant_page_id").notNull(),
+    /** Share of new visitors shown B, in percent. */
+    splitPercent: integer("split_percent").notNull().default(50),
+    /** What counts as a win: an opt-in (form or webinar registration), a booking or a purchase. */
+    goal: text("goal").notNull().default("opt_in"),
+    status: text("status").notNull().default("running"),
+    winner: text("winner"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "page_ab_tests_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "page_ab_tests_page_fk", columns: [t.pageId, t.subAccountId], foreignColumns: [pages.id, pages.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "page_ab_tests_variant_fk", columns: [t.variantPageId, t.subAccountId], foreignColumns: [pages.id, pages.subAccountId] }).onDelete("cascade"),
+    unique("page_ab_tests_id_sub_account_key").on(t.id, t.subAccountId),
+    uniqueIndex("page_ab_tests_running_key").on(t.pageId).where(sql`${t.status} = 'running'`),
+    index("page_ab_tests_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
+    index("page_ab_tests_variant_idx").on(t.variantPageId),
+    check("page_ab_tests_pages_check", sql`${t.pageId} <> ${t.variantPageId}`),
+    check("page_ab_tests_split_check", sql`${t.splitPercent} between 1 and 99`),
+    check("page_ab_tests_goal_check", sql`${t.goal} in ('opt_in', 'booking', 'purchase')`),
+    check("page_ab_tests_status_check", sql`${t.status} in ('running', 'ended')`),
+    check("page_ab_tests_winner_check", sql`${t.winner} is null or ${t.winner} in ('a', 'b')`),
+  ],
+);
+
+/**
+ * Which variant each visitor (the first-party `_asr_vid` id) saw in a split test, written by the server
+ * on their first view (app.page_ab_variant). Their form submissions, webinar registrations, bookings and
+ * orders carry the same visitor id, which is how the results count conversions.
+ */
+export const pageAbVisits = pgTable(
+  "page_ab_visits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    testId: uuid("test_id").notNull(),
+    visitorId: uuid("visitor_id").notNull(),
+    variant: text("variant").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "page_ab_visits_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "page_ab_visits_test_fk", columns: [t.testId, t.subAccountId], foreignColumns: [pageAbTests.id, pageAbTests.subAccountId] }).onDelete("cascade"),
+    unique("page_ab_visits_visitor_key").on(t.testId, t.visitorId),
+    check("page_ab_visits_variant_check", sql`${t.variant} in ('a', 'b')`),
   ],
 );
 
