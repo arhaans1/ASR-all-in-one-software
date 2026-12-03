@@ -1,6 +1,21 @@
 "use server";
 
-import { LOGO_MAX_BYTES, LOGO_TYPES, saveMailboxChecker, setAgencyLogo, updateAgencySettings, updateOnboardingSettings, UserFacingError } from "@asr/core";
+import {
+  addDomainToVercel,
+  agencyAppDomain,
+  checkDomainOnVercel,
+  LOGO_MAX_BYTES,
+  LOGO_TYPES,
+  removeAgencyAppDomain,
+  removeDomainFromVercel,
+  saveMailboxChecker,
+  setAgencyAppDomain,
+  setAgencyAppDomainStatus,
+  setAgencyLogo,
+  updateAgencySettings,
+  updateOnboardingSettings,
+  UserFacingError,
+} from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -115,5 +130,44 @@ export async function saveMailboxCheckerAction(agencyId: string, _: ActionState,
     );
     revalidatePath(`/agency/${agencyId}/settings`);
     return { message: "Saved." };
+  });
+}
+
+// ── White-label app domain ───────────────────────────────────────────────────────────
+
+export async function setAppDomainAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireOwner(agencyId);
+    const previous = agencyAppDomain(ctx.agency.branding)?.hostname ?? null;
+    const hostname = await asUser((tx) => setAgencyAppDomain(tx, agencyId, formText(form, "hostname")));
+    // Register it with the host for automatic HTTPS (outside the database transaction).
+    if (previous && previous !== hostname) await removeDomainFromVercel(previous);
+    const check = await addDomainToVercel(hostname);
+    if (check) await asUser((tx) => setAgencyAppDomainStatus(tx, agencyId, hostname, check));
+    refresh(agencyId);
+    return { message: `${hostname} saved. Now add the DNS record shown.` };
+  });
+}
+
+export async function checkAppDomainAction(agencyId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireOwner(agencyId);
+    const domain = agencyAppDomain(ctx.agency.branding);
+    if (!domain) return;
+    const check = await checkDomainOnVercel(domain.hostname);
+    if (!check) return { message: "Automatic checks aren't set up yet. The domain works once ASR adds it on the hosting side and its DNS record is in place." };
+    await asUser((tx) => setAgencyAppDomainStatus(tx, agencyId, domain.hostname, check));
+    refresh(agencyId);
+    return { message: check.status === "active" ? `Connected. The app now runs at https://${domain.hostname}.` : (check.detail ?? "Still waiting for DNS.") };
+  });
+}
+
+export async function removeAppDomainAction(agencyId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireOwner(agencyId);
+    const removed = await asUser((tx) => removeAgencyAppDomain(tx, agencyId));
+    if (removed) await removeDomainFromVercel(removed);
+    refresh(agencyId);
+    return { message: "App domain removed." };
   });
 }

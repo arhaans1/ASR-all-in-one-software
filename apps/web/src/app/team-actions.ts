@@ -20,7 +20,7 @@ import { formText, runAction, type ActionState } from "@/lib/actions";
 import { appUrl } from "@/lib/app-url";
 import { asUser, requireAgency, requireSubAccount, requireUser } from "@/lib/session";
 
-const inviteLink = async (token: string) => `${await appUrl()}/invite/${token}`;
+const inviteLink = async (token: string, agencyBranding?: Record<string, unknown> | null) => `${await appUrl(agencyBranding)}/invite/${token}`;
 
 /**
  * Emails the invitation (through Resend) and says so; the link is shown too, so an invite still
@@ -64,7 +64,7 @@ export async function inviteAgencyMemberAction(agencyId: string, _: ActionState,
       }),
     );
     revalidatePath(`/agency/${agencyId}/team`);
-    const link = await inviteLink(token);
+    const link = await inviteLink(token, ctx.agency.branding);
     return { link, message: await sendInvite(email.trim().toLowerCase(), link, ctx.agency.name) };
   });
 }
@@ -101,7 +101,7 @@ export async function inviteSubAccountMemberAction(subAccountId: string, _: Acti
       }),
     );
     revalidatePath(`/s/${subAccountId}/team`);
-    const link = await inviteLink(token);
+    const link = await inviteLink(token, ctx.agency.branding);
     return { link, message: await sendInvite(email.trim().toLowerCase(), link, ctx.subAccount.name) };
   });
 }

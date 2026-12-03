@@ -1,4 +1,7 @@
+import { resolveAppDomain, type AppDomainBrand } from "@asr/core";
+import { getDatabase, withAnon } from "@asr/db";
 import { CheckCircle2, Mail } from "lucide-react";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { cn, Field } from "@/components/ui";
@@ -6,7 +9,18 @@ import { signIn, signInWithGoogle, signUp } from "./actions";
 import { GoogleButton } from "@/components/google-button";
 import { appMetadata } from "@/lib/pwa";
 
-export const metadata = { ...appMetadata, title: "Sign in" };
+/** On an agency's own app domain (white-label), the sign-in page carries its name, logo and colour. */
+async function agencyBrand(): Promise<AppDomainBrand | null> {
+  const h = await headers();
+  const host = (h.get("x-forwarded-host") ?? h.get("host") ?? "").split(":")[0]!.toLowerCase();
+  if (!host || host === "localhost") return null;
+  return withAnon(getDatabase(), (tx) => resolveAppDomain(tx, host)).catch(() => null);
+}
+
+export async function generateMetadata() {
+  const brand = await agencyBrand();
+  return brand ? { title: { absolute: `Sign in · ${brand.name}` } } : { ...appMetadata, title: "Sign in" };
+}
 
 const POINTS = [
   "Every client business in its own secure workspace",
@@ -20,6 +34,13 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string; error?: string; mode?: string }>;
 }) {
   const { next = "/", error, mode } = await searchParams;
+  const brand = await agencyBrand();
+  const name = brand?.name ?? "ASR All-in-One";
+  const mark = brand?.logoUrl ? (
+    <img src={brand.logoUrl} alt="" className="max-h-9 max-w-[120px] object-contain" />
+  ) : (
+    <span className="flex size-9 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/25">{name.slice(0, 1).toUpperCase()}</span>
+  );
   const signup = mode === "signup";
   const tab = (m: "signin" | "signup") => {
     const q = new URLSearchParams();
@@ -33,11 +54,15 @@ export default async function LoginPage({
     <main className="grid min-h-screen lg:grid-cols-2">
       <section
         className="relative hidden overflow-hidden p-12 text-white lg:flex lg:flex-col lg:justify-between"
-        style={{ background: "radial-gradient(120% 80% at 0% 0%, #6366f1 0%, #4338ca 45%, #1e1b4b 100%)" }}
+        style={{
+          background: brand?.primaryColor
+            ? `radial-gradient(120% 80% at 0% 0%, ${brand.primaryColor} 0%, color-mix(in srgb, ${brand.primaryColor} 70%, black) 55%, color-mix(in srgb, ${brand.primaryColor} 25%, black) 100%)`
+            : "radial-gradient(120% 80% at 0% 0%, #6366f1 0%, #4338ca 45%, #1e1b4b 100%)",
+        }}
       >
         <div className="flex items-center gap-2.5 text-lg font-semibold">
-          <span className="flex size-9 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/25">A</span>
-          ASR All-in-One
+          {mark}
+          {name}
         </div>
         <div>
           <h1 className="max-w-md text-4xl leading-tight font-semibold tracking-tight">Run every client's growth from one place.</h1>
@@ -49,14 +74,20 @@ export default async function LoginPage({
             ))}
           </ul>
         </div>
-        <p className="text-sm text-white/50">© {new Date().getFullYear()} ASR Media Pro</p>
+        <p className="text-sm text-white/50">© {new Date().getFullYear()} {brand?.name ?? "ASR Media Pro"}</p>
         <div className="pointer-events-none absolute -right-24 -bottom-24 size-96 rounded-full bg-white/5 blur-2xl" />
       </section>
 
       <section className="flex items-center justify-center px-4 py-12 sm:px-8">
         <div className="w-full max-w-sm">
           <div className="mb-8 lg:hidden">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-brand text-lg font-semibold text-white">A</span>
+            {brand?.logoUrl ? (
+              <img src={brand.logoUrl} alt={name} className="max-h-10 max-w-[160px] object-contain" />
+            ) : (
+              <span className="flex size-10 items-center justify-center rounded-xl bg-brand text-lg font-semibold text-white" style={brand?.primaryColor ? { background: brand.primaryColor } : undefined}>
+                {name.slice(0, 1).toUpperCase()}
+              </span>
+            )}
           </div>
           <h2 className="text-2xl font-semibold tracking-tight text-ink">{signup ? "Create your account" : "Welcome back"}</h2>
           <p className="mt-1 text-sm text-muted">

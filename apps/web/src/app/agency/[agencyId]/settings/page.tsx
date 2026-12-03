@@ -1,11 +1,11 @@
-import { DEFAULT_BRAND_COLOR, getMailboxChecker, onboardingSettings, resolveBranding } from "@asr/core";
+import { agencyAppDomain, DEFAULT_BRAND_COLOR, getMailboxChecker, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
 import { Globe, ImageIcon } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { BrandColorField } from "@/components/brand-color-field";
 import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
-import { removeLogoAction, saveMailboxCheckerAction, updateAgencySettingsAction, updateOnboardingSettingsAction, uploadLogoAction } from "./actions";
+import { checkAppDomainAction, removeAppDomainAction, removeLogoAction, saveMailboxCheckerAction, setAppDomainAction, updateAgencySettingsAction, updateOnboardingSettingsAction, uploadLogoAction } from "./actions";
 
 export const metadata = { title: "Agency settings" };
 
@@ -16,6 +16,8 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
   const brand = resolveBranding(ctx.agency.branding);
   const canManageTeam = ctx.permissions.includes("team.manage");
   const checker = canManageTeam ? await asUser((tx) => getMailboxChecker(tx, agencyId)) : null;
+  const appDomain = agencyAppDomain(ctx.agency.branding);
+  const automatic = vercelDomainsConfigured();
 
   return (
     <div className="max-w-3xl">
@@ -126,11 +128,57 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
           <CardHeader
             title={
               <span className="flex items-center gap-2">
-                <Globe className="size-4 text-muted" /> Custom app domain <Badge>Coming soon</Badge>
+                <Globe className="size-4 text-muted" /> Custom app domain
+                {appDomain ? <Badge tone={appDomain.status === "active" ? "success" : appDomain.status === "error" ? "danger" : "warning"}>{appDomain.status === "active" ? "Live" : appDomain.status === "error" ? "Problem" : "Waiting for DNS"}</Badge> : null}
               </span>
             }
-            description="Run the app on your own address (like app.youragency.com) with your own login page."
+            description="Run the app on your own address (like app.youragency.com): your team and clients sign in on a page with your name, logo and colour, and invitations link there."
           />
+          <CardBody className="space-y-4">
+            <ActionForm action={setAppDomainAction.bind(null, agencyId)} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <Field label="Domain" name="hostname" defaultValue={appDomain?.hostname ?? ""} placeholder="app.youragency.com" required />
+              </div>
+              <SubmitButton>{appDomain ? "Change" : "Connect"}</SubmitButton>
+            </ActionForm>
+            {appDomain ? (
+              <>
+                {appDomain.detail ? <p className="text-sm text-muted">{appDomain.detail}</p> : null}
+                {appDomain.status !== "active" ? (
+                  <div className="overflow-x-auto rounded-lg border border-line">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-surface-muted/50 text-xs text-muted">
+                        <tr><th className="px-3 py-2 font-medium">Type</th><th className="px-3 py-2 font-medium">Name</th><th className="px-3 py-2 font-medium">Value</th></tr>
+                      </thead>
+                      <tbody>
+                        {appDomain.records.map((r) => (
+                          <tr key={`${r.type}${r.name}${r.value}`} className="border-t border-line">
+                            <td className="px-3 py-2 font-mono text-xs">{r.type}</td>
+                            <td className="px-3 py-2 font-mono text-xs">{r.name}</td>
+                            <td className="px-3 py-2 font-mono text-xs break-all">{r.value}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : null}
+                <p className="text-xs text-muted">
+                  {automatic
+                    ? "Add the record at your domain registrar, then check. HTTPS is set up automatically once DNS is in place (changes can take up to an hour)."
+                    : "Add the record at your domain registrar and ask ASR to add the domain on the hosting side; HTTPS follows automatically."}{" "}
+                  Signing in with an email link or Google on your domain also needs ASR to allow it once; email and password work straight away.
+                </p>
+                <div className="flex gap-2">
+                  <ActionForm action={checkAppDomainAction.bind(null, agencyId)}>
+                    <SubmitButton variant="secondary" size="sm">Check now</SubmitButton>
+                  </ActionForm>
+                  <ActionForm action={removeAppDomainAction.bind(null, agencyId)}>
+                    <SubmitButton variant="ghost" size="sm">Remove</SubmitButton>
+                  </ActionForm>
+                </div>
+              </>
+            ) : null}
+          </CardBody>
         </Card>
       </div>
     </div>
