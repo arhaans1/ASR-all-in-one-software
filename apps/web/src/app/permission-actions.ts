@@ -192,7 +192,7 @@ export async function captureSnapshotAction(agencyId: string, input: { name: str
   return runDataAction(async () => {
     await requireAgency(agencyId);
     const id = await asUser((tx) => captureSnapshot(tx, agencyId, input as never));
-    revalidatePath(`/agency/${agencyId}/snapshots`);
+    revalidatePath(`/agency/${agencyId}/templates`);
     return id;
   });
 }
@@ -201,7 +201,7 @@ export async function deleteSnapshotAction(agencyId: string, snapshotId: string)
   return runDataAction(async () => {
     await requireAgency(agencyId);
     await asUser((tx) => deleteSnapshot(tx, snapshotId));
-    revalidatePath(`/agency/${agencyId}/snapshots`);
+    revalidatePath(`/agency/${agencyId}/templates`);
     return null;
   });
 }

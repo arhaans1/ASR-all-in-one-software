@@ -157,7 +157,7 @@ function ClientPlans({ agencyId, plans, snapshots, ent, canEdit, busy, run }: { 
                     </span>
                     {snapshots.length ? (
                       <Select aria-label={`Snapshot for ${p.name}`} className="mt-1 h-7 w-40 py-0 text-xs font-normal" value={p.snapshot_id ?? ""} disabled={!canEdit || busy} onChange={(e) => run(() => setPlanSnapshotAction(agencyId, p.id, e.target.value || null), "Saved.")}>
-                        <option value="">No snapshot</option>
+                        <option value="">No template</option>
                         {snapshots.map((s) => (
                           <option key={s.id} value={s.id}>
                             Loads {s.name}

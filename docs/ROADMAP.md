@@ -112,7 +112,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 - ~~Import the old app's data~~: not needed (Arhaan: the app starts fresh with new accounts)
 
 ### Next, in priority order (💰 money · 🧑 Arhaan's input · 🌐 needs crm.asrmediapro.com)
-0. ~~**Hierarchy, roles and permissions** (docs/HIERARCHY.md), one PR per phase: 1 catalog, system roles, memberships, `app.can`; 2 permission settings, agency custom roles, data scope; 3 plan and feature gating; 4 onboarding (manual, snapshot, checkout); 5 log in as, support grants, audit; 6 Project Studio review rails~~ (done)
+0. ~~**Hierarchy, roles and permissions** (docs/HIERARCHY.md), one PR per phase: 1 catalog, system roles, memberships, `app.can`; 2 permission settings, agency custom roles, data scope; 3 plan and feature gating; 4 onboarding (manual, template, checkout); 5 log in as, support grants, audit; 6 Project Studio review rails~~ (done)
 1. ~~MCP tools for projects~~ (done)
 2. ~~Importer~~: dropped (the app starts fresh)
 3. ~~Calendars: reminders, reschedule/cancel links, round-robin, own Google connection with Meet links, Zoom links, two-way moves~~ (done)

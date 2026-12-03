@@ -128,7 +128,7 @@ export const PERMISSIONS: PermissionDef[] = [
   agency("sub_accounts", "delete", "Delete client accounts", { sensitive: true }),
   agency("sub_accounts", "transfer", "Move a client account to another agency", { superadminOnly: true }),
   agency("team", "manage", "Invite and change agency staff", { sensitive: true }),
-  agency("snapshots", "manage", "Snapshots"),
+  agency("snapshots", "manage", "Templates"),
   agency("saas_plans", "manage", "Client plans"),
   agency("white_label", "manage", "White-label branding and domains", { sensitive: true }),
   agency("billing", "manage", "Agency billing", { sensitive: true }),

@@ -8,7 +8,7 @@ import { cn } from "../ui/cn";
 const AGENCY_GROUPS: Record<string, string> = {
   sub_accounts: "Client accounts",
   team: "Agency team",
-  snapshots: "Snapshots",
+  snapshots: "Templates",
   saas_plans: "Client plans",
   white_label: "White-label",
   billing: "Billing",

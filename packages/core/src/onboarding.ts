@@ -1,7 +1,18 @@
 import { type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
+import { UserFacingError } from "./errors";
 import { guarded } from "./permissions";
+
+/** "Snapshots" are called Templates in the app; the database's messages still say snapshot. */
+async function templateGuarded<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await guarded(run);
+  } catch (error) {
+    if (error instanceof UserFacingError) throw new UserFacingError(error.message.replace(/snapshot/g, "template").replace(/Snapshot/g, "Template"));
+    throw error;
+  }
+}
 import { newInviteToken } from "./team";
 
 /**
@@ -11,7 +22,7 @@ import { newInviteToken } from "./team";
  * in the database (app.onboard_client and friends). See docs/HIERARCHY.md.
  */
 
-// ── Snapshots (v1) ──────────────────────────────────────────────────────────────────────
+// ── Templates (snapshots in the database) ──────────────────────────────────────────────────────────────────────
 export const SNAPSHOT_CATEGORIES = [
   { key: "custom_fields", label: "Custom fields" },
   { key: "custom_values", label: "Custom values" },
@@ -25,7 +36,7 @@ export type SnapshotCategory = (typeof SNAPSHOT_CATEGORIES)[number]["key"];
 const categoryKeys = SNAPSHOT_CATEGORIES.map((c) => c.key) as [SnapshotCategory, ...SnapshotCategory[]];
 
 export const snapshotInput = z.object({
-  name: z.string().trim().min(1, "Name the snapshot").max(80),
+  name: z.string().trim().min(1, "Name the template").max(80),
   description: z.string().trim().max(500).optional(),
   sourceSubAccountId: z.uuid("Pick a client account"),
   categories: z.array(z.enum(categoryKeys)).min(1, "Pick at least one thing to copy"),
@@ -41,13 +52,13 @@ export async function listSnapshots(tx: UserTx, agencyId: string) {
 
 export const captureSnapshot = (tx: UserTx, agencyId: string, input: z.input<typeof snapshotInput>) => {
   const d = snapshotInput.parse(input);
-  return guarded(async () =>
+  return templateGuarded(async () =>
     (await tx.execute<{ id: string }>(sql`select app.capture_snapshot(${agencyId}::uuid, ${d.name}, ${d.description ?? null}, ${d.sourceSubAccountId}::uuid, ${`{${d.categories.join(",")}}`}::text[]) as id`))[0]!.id,
   );
 };
-export const deleteSnapshot = (tx: UserTx, snapshotId: string) => guarded(async () => void (await tx.execute(sql`select app.delete_snapshot(${snapshotId}::uuid)`)));
+export const deleteSnapshot = (tx: UserTx, snapshotId: string) => templateGuarded(async () => void (await tx.execute(sql`select app.delete_snapshot(${snapshotId}::uuid)`)));
 export const setPlanSnapshot = (tx: UserTx, planId: string, snapshotId: string | null) =>
-  guarded(async () => void (await tx.execute(sql`select app.set_plan_snapshot(${planId}::uuid, ${snapshotId}::uuid)`)));
+  templateGuarded(async () => void (await tx.execute(sql`select app.set_plan_snapshot(${planId}::uuid, ${snapshotId}::uuid)`)));
 
 // ── Onboarding ──────────────────────────────────────────────────────────────────────────
 const optionalId = z.preprocess((v) => (v === "" ? null : v), z.uuid().nullable().default(null));
@@ -67,7 +78,7 @@ export type OnboardResult = { status: "created" | "duplicate" | "failed"; subAcc
 export async function onboardClient(tx: UserTx, agencyId: string, input: z.input<typeof onboardInput>): Promise<OnboardResult> {
   const d = onboardInput.parse(input);
   const invite = d.ownerEmail ? newInviteToken() : null;
-  const r = await guarded(async () =>
+  const r = await templateGuarded(async () =>
     (await tx.execute<{ r: { status: OnboardResult["status"]; sub_account_id?: string; invitation_id?: string } }>(sql`
       select app.onboard_client(${agencyId}::uuid, ${d.name}, ${d.timezone}, ${d.kind}, ${d.planId}::uuid, ${d.snapshotId}::uuid,
         ${d.ownerEmail}, ${d.ownerName ?? null}, ${invite?.hash ?? null}) as r`))[0]!.r,
