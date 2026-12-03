@@ -1,4 +1,4 @@
-import { runAppointmentReminders, runBroadcasts, runDateTriggers, runDueWorkflows, runExternalMoves, runFormNotifications, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
+import { runAppointmentReminders, runBroadcasts, runCustomDomainChecks, runDateTriggers, runDueWorkflows, runExternalMoves, runFormNotifications, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -50,9 +50,11 @@ async function tick(request: Request) {
   total.emails += booking.sent;
   // Sending domains waiting for their DNS records (checked with Amazon SES every 10 minutes).
   const domains = await runSendingDomainChecks(run).catch((error) => (console.error("domain checks failed", error), 0));
+  // Clients' custom domains waiting for DNS (Vercel: HTTPS issued automatically), plus a daily re-check.
+  const customDomains = await runCustomDomainChecks(run).catch((error) => (console.error("custom domain checks failed", error), null));
   // Incoming email from clients' mailboxes (IMAP), while there's time left in this run.
   const inbox = await runInboxSync(run, { deadline: started + 48_000 }).catch((error) => (console.error("inbox sync failed", error), null));
-  return Response.json({ ...total, domains, inbox, moves, formAlerts });
+  return Response.json({ ...total, domains, customDomains, inbox, moves, formAlerts });
 }
 
 export const GET = tick;
