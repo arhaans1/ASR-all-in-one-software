@@ -1,4 +1,5 @@
 import { emailDesignSchema } from "./email-design";
+import { CUSTOM_EVENT_NAME, defaultActionSource, isValidMetaEventName, META_ACTION_SOURCES, META_IDENTITY_KEYS, type MetaActionSource, type MetaIdentityKey } from "./meta-event-schema";
 import { z } from "zod";
 
 /** Browser-safe workflow definitions: triggers and steps. */
@@ -153,6 +154,7 @@ export const STEP_TYPES = {
   stop_if: "Stop if…",
   if_else: "If / else",
   webhook: "Send webhook",
+  meta_event: "Send Meta event",
 } as const;
 export type StepType = keyof typeof STEP_TYPES;
 
@@ -275,6 +277,35 @@ const simpleSteps = [
     /** Optional: signs the body (X-ASR-Signature: sha256=HMAC) so the receiver can check it came from us. */
     secret: z.string().max(200).default(""),
   }),
+  /**
+   * Sends a Conversions API event to a Meta dataset (docs/FUNNELS.md "Meta events"). `datasetId` ""
+   * uses the dataset of the funnel this workflow belongs to. `value` may use merge fields.
+   * eventIdFrom "trigger": the form submission's event id or the order id (so it matches the browser
+   * Pixel's event), else the workflow id; "workflow": always `wf:<workflow>:<step>:<contact>:<run>`.
+   */
+  z
+    .object({
+      id,
+      type: z.literal("meta_event"),
+      datasetId: z.string().trim().max(64).default(""),
+      event: z.string().trim().max(40).default("Lead"),
+      actionSource: z.enum(["auto", ...(Object.keys(META_ACTION_SOURCES) as [MetaActionSource, ...MetaActionSource[]])]).default("auto"),
+      value: z.string().trim().max(200).default(""),
+      currency: z.string().trim().max(3).default("INR"),
+      customData: z.array(z.object({ key: z.string().trim().max(40), value: z.string().max(500) })).max(20).default([]),
+      eventIdFrom: z.enum(["trigger", "workflow"]).default("trigger"),
+      identity: z.enum(["auto", "custom"]).default("auto"),
+      mapping: z.partialRecord(z.enum(Object.keys(META_IDENTITY_KEYS) as [MetaIdentityKey, ...MetaIdentityKey[]]), z.string().max(500)).default({}),
+    })
+    .superRefine((s, ctx) => {
+      if (!isValidMetaEventName(s.event)) ctx.addIssue({ code: "custom", path: ["event"], message: "Pick a standard event or type a name with letters, digits and _ (up to 40, starting with a letter)" });
+      if (!/^[A-Za-z]{3}$/.test(s.currency)) ctx.addIssue({ code: "custom", path: ["currency"], message: "Use a 3-letter currency like INR" });
+      if (s.event === "Purchase" && !s.value) ctx.addIssue({ code: "custom", path: ["value"], message: "A Purchase needs a value" });
+      for (const row of s.customData) {
+        if (!CUSTOM_EVENT_NAME.test(row.key)) ctx.addIssue({ code: "custom", path: ["customData"], message: `“${row.key.slice(0, 40)}” isn't a valid key (letters, digits and _)` });
+        else if (["value", "currency", "order_id"].includes(row.key)) ctx.addIssue({ code: "custom", path: ["customData"], message: `Use the Value and Currency fields instead of “${row.key}”` });
+      }
+    }),
 ] as const;
 
 /** Steps that can go inside an If / else branch (everything except another If / else). */
@@ -372,7 +403,14 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, condition: "booked", tag: "" };
     case "webhook":
       return { id: stepId, type, url: "", secret: "" };
+    case "meta_event":
+      return { id: stepId, type, datasetId: "", event: "Lead", actionSource: "auto", value: "", currency: "INR", customData: [], eventIdFrom: "trigger", identity: "auto", mapping: {} };
   }
+}
+
+/** The action source a Meta event step sends: its own choice, or the default for the workflow's trigger. */
+export function metaActionSource(step: { actionSource: MetaActionSource | "auto" }, triggerType: string): MetaActionSource {
+  return step.actionSource === "auto" ? defaultActionSource(triggerType) : step.actionSource;
 }
 
 export function waitMs(step: Extract<WorkflowStep, { type: "wait" }>) {
@@ -416,6 +454,8 @@ export function describeStep(s: WorkflowStep): string {
       return `Stop if ${STOP_CONDITIONS[s.condition]}${s.condition.endsWith("tag") ? ` “${s.tag}”` : ""}`;
     case "webhook":
       return s.url ? `Webhook: ${s.url.replace(/^https:\/\//, "").slice(0, 60)}` : "Webhook (add the address)";
+    case "meta_event":
+      return `Meta event: ${s.event || "(choose)"}`;
     case "if_else": {
       const what =
         s.condition === "has_tag" || s.condition === "missing_tag"

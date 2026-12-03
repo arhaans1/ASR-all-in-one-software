@@ -19,6 +19,8 @@ import {
   getBusyTimes,
   getCalendar,
   getPublicCalendar,
+  joinWebinar,
+  joinWebinarByEmail,
   linkClickTracking,
   registerForWebinar,
   saveConversionTracking,
@@ -107,6 +109,43 @@ describe("webinar registrations", () => {
     const [reg] = await t.admin.select({ tracking: webinarRegistrations.tracking }).from(webinarRegistrations).where(eq(webinarRegistrations.id, verifyRoomToken(token)!));
     expect(reg!.tracking).toMatchObject({ utm_source: "fb", utm_ad_id: "77", fbc: `fb.1.${T0}.Web1`, ip_address: "203.0.113.61", event_id: "evt-webinar-0001" });
     expect(await fieldsOf("riya@example.com")).toMatchObject({ utm_campaign: "masterclass", first_utm_campaign: "masterclass", fbclid: "Web1", user_agent: CHROME, event_id: "evt-webinar-0001" });
+  });
+});
+
+describe("the tracked webinar join link (/w/join)", () => {
+  it("saves the visit on a registration that has none yet (made by an automation), once, and updates the contact", async () => {
+    const id = await as((tx) => createWebinar(tx, { agencyId, subAccountId, userId: owner }, "Join test"));
+    const startsAt = new Date(Date.now() + 2 * DAY);
+    startsAt.setSeconds(0, 0);
+    await as((tx) =>
+      updateWebinar(tx, subAccountId, id, { title: "Join test", description: "", kind: "live", status: "published", videoUrl: "https://youtu.be/dQw4w9WgXcQ", joinUrl: "", durationMinutes: 60, timezone: "Asia/Kolkata", startsAt: startsAt.toISOString(), dailyTimes: [], replayHours: 24, tags: [] }),
+    );
+    // Registered without a visit (as an automation's "Register for webinar" step does).
+    const token = await server((tx) => registerForWebinar(tx, id, { name: "Joy Das", email: "joy@example.com", phone: "", sessionAt: startsAt.toISOString() }, "https://app.test", {}));
+    const regId = verifyRoomToken(token)!;
+    const snap = async () => (await t.admin.select({ tracking: webinarRegistrations.tracking }).from(webinarRegistrations).where(eq(webinarRegistrations.id, regId)))[0]!.tracking;
+    expect(await snap()).toEqual({});
+
+    const b = browser("203.0.113.71");
+    b.visit(`https://lc.example.com/w/join/${id}?t=${token}&utm_source=wa&utm_campaign=reminder`, T0);
+    expect(await server((tx) => joinWebinar(tx, id, token, b.capture(T0 + 500, { event_id: "evt-join-0001" })))).toMatchObject({ state: "early" });
+    expect(await snap()).toMatchObject({ utm_source: "wa", utm_campaign: "reminder", ip_address: "203.0.113.71", event_id: "evt-join-0001" });
+    expect(await fieldsOf("joy@example.com")).toMatchObject({ utm_source: "wa", first_utm_source: "wa", ip_address: "203.0.113.71" });
+
+    // A second join from another link keeps the first snapshot; the contact's latest touch moves.
+    b.visit(`https://lc.example.com/w/join/${id}?t=${token}&utm_source=email`, T0 + DAY);
+    await server((tx) => joinWebinar(tx, id, token, b.capture(T0 + DAY + 500)));
+    expect(await snap()).toMatchObject({ utm_source: "wa" });
+    expect(await fieldsOf("joy@example.com")).toMatchObject({ utm_source: "email", first_utm_source: "wa" });
+
+    // The email step registers and saves the visit too.
+    const c = browser("203.0.113.72");
+    c.visit(`https://lc.example.com/w/join/${id}?utm_source=ig&fbclid=Join2`, T0);
+    const r = await server((tx) => joinWebinarByEmail(tx, id, { email: "mia@example.com", name: "Mia K" }, c.capture(T0 + 500)));
+    expect("token" in r).toBe(true);
+    const [reg] = await t.admin.select({ tracking: webinarRegistrations.tracking }).from(webinarRegistrations).where(eq(webinarRegistrations.id, verifyRoomToken((r as { token: string }).token)!));
+    expect(reg!.tracking).toMatchObject({ utm_source: "ig", fbc: `fb.1.${T0}.Join2` });
+    expect(await fieldsOf("mia@example.com")).toMatchObject({ fbclid: "Join2", ip_address: "203.0.113.72" });
   });
 });
 

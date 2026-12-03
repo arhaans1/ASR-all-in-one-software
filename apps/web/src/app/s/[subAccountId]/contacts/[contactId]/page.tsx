@@ -12,8 +12,10 @@ import {
   listNotes,
   visibleModules,
   listAccountPeople,
+  listMetaEventLog,
 } from "@asr/core";
 import { ActivityFeed } from "@/components/activity-feed";
+import { MetaEventLogList } from "@/components/tracking/meta-event-log";
 import { openConversationAction } from "../../conversations/actions";
 import { AppointmentList } from "@/components/appointment-list";
 import { ArrowLeft, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2, MessagesSquare } from "lucide-react";
@@ -48,10 +50,12 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     // RLS returns history only to managers (agency staff, client admins); others get [].
     const history = canManage(ctx.level) ? await listAuditLog(tx, { agencyId: ctx.agency.id, entityId: contactId }, { limit: 20 }) : [];
     const people = await listAccountPeople(tx, ctx.agency.id, subAccountId);
-    return { contact, notes, deals, fields, groups, history, appts, people };
+    // Meta events sent about this contact (admins only, like History).
+    const metaEvents = canManage(ctx.level) ? await listMetaEventLog(tx, subAccountId, { contactId, limit: 10 }) : [];
+    return { contact, notes, deals, fields, groups, history, appts, people, metaEvents };
   });
   if (!data) notFound();
-  const { contact: c, notes, deals, fields, groups, history, appts, people } = data;
+  const { contact: c, notes, deals, fields, groups, history, appts, people, metaEvents } = data;
   const name = contactDisplayName(c);
   const values = (c.customFields ?? {}) as Record<string, unknown>;
   const display = Object.fromEntries(fields.map((f) => [f.key, formatCustomValue(f, values[f.key])]));
@@ -218,6 +222,12 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
               <CardHeader title="History" description="Changes to this contact." />
               <CardBody>
                 <ActivityFeed entries={history} compact />
+                {metaEvents.length ? (
+                  <div className="mt-5 border-t border-line pt-4">
+                    <p className="mb-1 text-xs font-medium tracking-wide text-muted uppercase">Meta events</p>
+                    <MetaEventLogList entries={metaEvents} subAccountId={subAccountId} showContact={false} />
+                  </div>
+                ) : null}
               </CardBody>
             </Card>
           ) : null}

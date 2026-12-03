@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { isValidMetaEventName, type MetaActionSource } from "./meta-event-schema";
+import { buildFbc, isValidFbc, isValidFbp, isValidIp } from "./tracking";
 
 /**
  * Meta Conversions API: sending server events to a dataset (pixel). One event per call, as Meta
@@ -92,4 +94,177 @@ export function testCapiEvent(now = new Date(), url = "https://example.com/asr-t
     // A fixed, anonymous visitor: Meta needs some customer information, and this matches nobody.
     user_data: { client_user_agent: "ASR All-in-One test event", client_ip_address: "203.0.113.10", external_id: [createHash("sha256").update("asr-test-visitor").digest("hex")] },
   };
+}
+
+// ── Building an event (pure) ────────────────────────────────────────────────────────────────
+
+const sha256 = (v: string) => createHash("sha256").update(v, "utf8").digest("hex");
+const HASHED = /^[0-9a-f]{64}$/;
+/** Hashes a normalised value; a value that's already a SHA-256 hash is kept as it is. */
+const hashOnce = (v: string) => (HASHED.test(v) ? v : sha256(v));
+
+/** Emails: trimmed and lowercase. */
+export function normalizeCapiEmail(v: string): string | null {
+  const e = v.trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : null;
+}
+
+/**
+ * Phones: digits only, with the country code. A number written with + or 00 keeps its own code; a
+ * national number (10 digits or fewer, a leading 0 dropped) gets `defaultCountry` (e.g. "91", "1").
+ */
+export function normalizeCapiPhone(v: string, defaultCountry = "91"): string | null {
+  const raw = v.trim();
+  let d = raw.replace(/\D/g, "");
+  if (!d) return null;
+  if (raw.startsWith("+")) return d.length >= 8 && d.length <= 15 ? d : null;
+  if (d.startsWith("00")) d = d.slice(2);
+  else {
+    d = d.replace(/^0+/, "");
+    const cc = defaultCountry.replace(/\D/g, "");
+    if (d.length <= 10 && cc) d = cc + d;
+  }
+  return d.length >= 8 && d.length <= 15 ? d : null;
+}
+
+/** Names, city, state: lowercase, no spaces, punctuation or symbols (letters in any language stay). */
+export function normalizeText(v: string): string | null {
+  const t = v.normalize("NFC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
+  return t || null;
+}
+
+/** PIN / ZIP codes: lowercase, no spaces or dashes. */
+export function normalizeZip(v: string): string | null {
+  const z = v.toLowerCase().replace(/[\s-]/g, "");
+  return /^[a-z0-9]{2,10}$/.test(z) ? z : null;
+}
+
+const COUNTRY_NAMES: Record<string, string> = { india: "in", bharat: "in", unitedstates: "us", usa: "us", unitedstatesofamerica: "us", unitedkingdom: "gb", uk: "gb", england: "gb", uae: "ae", unitedarabemirates: "ae", canada: "ca", australia: "au", singapore: "sg", nepal: "np", srilanka: "lk", bangladesh: "bd" };
+/** Countries: the two-letter ISO code, lowercase ("India" becomes "in"). */
+export function normalizeCountry(v: string): string | null {
+  const t = v.toLowerCase().replace(/[^a-z]/g, "");
+  if (/^[a-z]{2}$/.test(t)) return t;
+  return COUNTRY_NAMES[t] ?? null;
+}
+
+type Many = string | string[] | null | undefined;
+const list = (v: Many) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => String(x)).filter((x) => x.trim());
+
+/** Who the event is about. Hashed fields are normalised and hashed here; IP, browser, fbc and fbp never are. */
+export type CapiIdentity = {
+  email?: Many;
+  phone?: Many;
+  firstName?: string | null;
+  lastName?: string | null;
+  city?: string | null;
+  state?: string | null;
+  zip?: string | null;
+  country?: string | null;
+  externalId?: Many;
+  fbc?: string | null;
+  fbp?: string | null;
+  /** Used only when there's no fbc: fbc is rebuilt from the click id and when it was first seen (never "now"). */
+  fbclid?: string | null;
+  fbclidSeenMs?: number | null;
+  ip?: string | null;
+  userAgent?: string | null;
+};
+
+/** user_data for the Conversions API, and the names of the keys it carries (for the delivery log). */
+export function buildUserData(id: CapiIdentity, defaultCountry = "91"): { userData: Record<string, unknown>; matchKeys: string[] } {
+  const u: Record<string, unknown> = {};
+  const many = (key: string, values: (string | null)[]) => {
+    const hashed = [...new Set(values.filter((x): x is string => !!x).map(hashOnce))];
+    if (hashed.length) u[key] = hashed;
+  };
+  const one = (key: string, value: string | null) => {
+    if (value) u[key] = hashOnce(value);
+  };
+  many("em", list(id.email).map((e) => (HASHED.test(e.trim()) ? e.trim() : normalizeCapiEmail(e))));
+  many("ph", list(id.phone).map((p) => (HASHED.test(p.trim()) ? p.trim() : normalizeCapiPhone(p, defaultCountry))));
+  one("fn", id.firstName ? normalizeText(id.firstName) : null);
+  one("ln", id.lastName ? normalizeText(id.lastName) : null);
+  one("ct", id.city ? normalizeText(id.city) : null);
+  one("st", id.state ? normalizeText(id.state) : null);
+  one("zp", id.zip ? normalizeZip(id.zip) : null);
+  one("country", id.country ? normalizeCountry(id.country) : null);
+  many("external_id", list(id.externalId).map((x) => x.trim().toLowerCase().slice(0, 200)));
+  // Sent as they are (Meta's rule): IP, browser, fbc, fbp.
+  if (id.ip && isValidIp(id.ip.trim())) u.client_ip_address = id.ip.trim();
+  if (id.userAgent && id.userAgent.trim()) u.client_user_agent = id.userAgent.trim().slice(0, 500);
+  const fbc = id.fbc?.trim();
+  if (fbc && isValidFbc(fbc)) u.fbc = fbc;
+  else if (id.fbclid && /^[A-Za-z0-9_-]{1,390}$/.test(id.fbclid) && id.fbclidSeenMs && id.fbclidSeenMs > 1e12) u.fbc = buildFbc(id.fbclid, id.fbclidSeenMs);
+  const fbp = id.fbp?.trim();
+  if (fbp && isValidFbp(fbp)) u.fbp = fbp;
+  return { userData: u, matchKeys: Object.keys(u).sort() };
+}
+
+export type CapiEventInput = {
+  eventName: string;
+  /** When it happened (the trigger's time). */
+  eventTime: Date;
+  now: Date;
+  actionSource: MetaActionSource;
+  eventId: string;
+  eventSourceUrl?: string | null;
+  identity: CapiIdentity;
+  /** Calling code for phone numbers written without one. */
+  defaultCountry?: string;
+  value?: number | null;
+  currency?: string | null;
+  orderId?: string | null;
+  customData?: Record<string, string>;
+};
+
+export type BuiltCapiEvent = { ok: true; event: CapiServerEvent; matchKeys: string[] } | { ok: false; status: "skipped" | "failed"; reason: string };
+
+export const MAX_EVENT_AGE_MS = 7 * 86_400_000;
+const CUSTOM_KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+const RESERVED = new Set(["value", "currency", "order_id"]);
+
+/** The deterministic event id when nothing upstream gave one: the same run of the same step always sends the same id. */
+export const workflowEventId = (p: { workflowId: string; stepId: string; contactId: string; enrollmentId: string }) => `wf:${p.workflowId}:${p.stepId}:${p.contactId}:${p.enrollmentId}`;
+
+/**
+ * One Conversions API event, or why it isn't sent: older than 7 days or without enough customer
+ * information (an email, a phone, or IP + browser) is skipped; a bad name or a Purchase without a
+ * value and currency fails.
+ */
+export function buildCapiEvent(input: CapiEventInput): BuiltCapiEvent {
+  if (!isValidMetaEventName(input.eventName)) return { ok: false, status: "failed", reason: `“${input.eventName.slice(0, 50)}” isn't a valid event name` };
+  const nowMs = input.now.getTime();
+  const at = Math.min(input.eventTime.getTime(), nowMs);
+  if (!Number.isFinite(at)) return { ok: false, status: "failed", reason: "No event time" };
+  if (nowMs - at > MAX_EVENT_AGE_MS) return { ok: false, status: "skipped", reason: "older than 7 days (Meta doesn't accept it)" };
+  const currency = (input.currency ?? "").trim().toUpperCase();
+  const value = typeof input.value === "number" && Number.isFinite(input.value) && input.value >= 0 ? Math.round(input.value * 100) / 100 : null;
+  if (input.eventName === "Purchase" && (value === null || !/^[A-Z]{3}$/.test(currency))) return { ok: false, status: "failed", reason: "Purchase needs a value and a currency" };
+  const { userData, matchKeys } = buildUserData(input.identity, input.defaultCountry);
+  const enough = userData.em || userData.ph || (userData.client_ip_address && userData.client_user_agent);
+  if (!enough) return { ok: false, status: "skipped", reason: "not enough customer information (needs an email, a phone, or IP and browser)" };
+
+  const custom: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input.customData ?? {})) {
+    if (!CUSTOM_KEY.test(k) || RESERVED.has(k)) continue;
+    const s = String(v ?? "").trim().slice(0, 500);
+    if (s) custom[k] = s;
+  }
+  if (value !== null && /^[A-Z]{3}$/.test(currency)) {
+    custom.value = value;
+    custom.currency = currency;
+  }
+  if (input.orderId) custom.order_id = String(input.orderId).slice(0, 100);
+
+  const event: CapiServerEvent = {
+    event_name: input.eventName,
+    event_time: Math.floor(at / 1000),
+    action_source: input.actionSource,
+    event_id: input.eventId.slice(0, 200),
+    user_data: userData,
+  };
+  const url = input.eventSourceUrl?.trim();
+  if (url && /^https?:\/\/[^\s]+$/i.test(url) && url.length <= 1000) event.event_source_url = url;
+  if (Object.keys(custom).length) event.custom_data = custom;
+  return { ok: true, event, matchKeys };
 }

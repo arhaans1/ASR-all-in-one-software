@@ -12,10 +12,11 @@ import type { TemplateChoice } from "@asr/core";
 import { TemplatePicker } from "@/components/whatsapp/template-picker";
 import { EmailDesigner } from "@/components/email-designer";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
+import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-event-step";
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 
 type Opt = { id: string; name: string };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; pipelines: (Opt & { stages: Opt[] })[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; pipelines: (Opt & { stages: Opt[] })[]; datasets: DatasetOpt[]; funnel: FunnelDataset };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -102,7 +103,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               </>
             ) : null}
           </div>
-          {open === s.id ? <StepEditor step={s} options={options} disabled={!canEdit} onChange={(p) => update(s.id, p)} /> : null}
+          {open === s.id ? <StepEditor step={s} options={options} triggerType={trigger.type} disabled={!canEdit} onChange={(p) => update(s.id, p)} /> : null}
           {s.type === "if_else" ? (
             <div className="grid gap-3 border-t border-line p-3 md:grid-cols-2">
               {(["yes", "no"] as const).map((branch) => (
@@ -407,7 +408,7 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
   );
 }
 
-function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowStep; options: Options; disabled: boolean; onChange: (p: Partial<WorkflowStep>) => void }) {
+function StepEditor({ step: s, options, triggerType, disabled, onChange }: { step: WorkflowStep; options: Options; triggerType: TriggerType; disabled: boolean; onChange: (p: Partial<WorkflowStep>) => void }) {
   const box = "space-y-3 border-t border-line bg-surface-muted/50 px-5 py-4";
   const f = (id: string) => `${s.id}-${id}`;
   switch (s.type) {
@@ -566,6 +567,8 @@ function StepEditor({ step: s, options, disabled, onChange }: { step: WorkflowSt
           </p>
         </div>
       );
+    case "meta_event":
+      return <MetaEventEditor step={s} datasets={options.datasets} funnel={options.funnel} triggerType={triggerType} disabled={disabled} onChange={onChange} />;
     case "if_else":
       return (
         <div className={cn(box, "flex flex-wrap items-end gap-3")}>

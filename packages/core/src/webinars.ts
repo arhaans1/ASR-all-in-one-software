@@ -318,11 +318,16 @@ export type JoinResult = { state: "early" | "open" | "ended"; url: string; sessi
  * Someone with a signed link (or the join cookie) opens the join page: logs attendance when the
  * session is open (fires "Attended a webinar") and says where to send them: the outside link, or our room.
  */
-export async function joinWebinar(tx: UserTx, webinarId: string, token: string): Promise<JoinResult | null> {
+/**
+ * `tracking` (the visitor's, from the request): saved on the registration if it has none yet (e.g.
+ * registered by an automation) and applied to the contact, like a registration (T5).
+ */
+export async function joinWebinar(tx: UserTx, webinarId: string, token: string, tracking: Record<string, string> = {}): Promise<JoinResult | null> {
   const id = verifyRoomToken(token);
   if (!id || !/^[0-9a-f-]{36}$/i.test(webinarId)) return null;
   const r = await one<{ state: JoinResult["state"]; join_url: string | null; session_at: string }>(tx, sql`app.webinar_join(${id}::uuid, ${webinarId}::uuid)`);
   if (!r) return null;
+  if (Object.keys(tracking).length) await saveConversionTracking(tx, "webinar_registration", id, tracking);
   return { state: r.state, url: r.join_url ?? `/w/room/${token}`, sessionAt: r.session_at, token };
 }
 
@@ -336,7 +341,7 @@ export const joinByEmailInput = z.object({
  * The email step for people without a link: their registration, or (live webinars) a new contact
  * and registration. `register` when there's nothing to join yet (evergreen: pick a session first).
  */
-export async function joinWebinarByEmail(tx: UserTx, webinarId: string, input: z.input<typeof joinByEmailInput>): Promise<JoinResult | { register: string }> {
+export async function joinWebinarByEmail(tx: UserTx, webinarId: string, input: z.input<typeof joinByEmailInput>, tracking: Record<string, string> = {}): Promise<JoinResult | { register: string }> {
   const d = joinByEmailInput.parse(input);
   if (!/^[0-9a-f-]{36}$/i.test(webinarId)) throw new UserFacingError("This webinar isn't available.");
   const [first, ...rest] = d.name.split(/\s+/);
@@ -353,7 +358,7 @@ export async function joinWebinarByEmail(tx: UserTx, webinarId: string, input: z
     throw error;
   }
   if (!id) return { register: `/w/${webinarId}` };
-  const joined = await joinWebinar(tx, webinarId, roomToken(id));
+  const joined = await joinWebinar(tx, webinarId, roomToken(id), tracking);
   if (!joined) throw new UserFacingError("This webinar isn't available.");
   return joined;
 }

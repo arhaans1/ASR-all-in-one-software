@@ -238,6 +238,52 @@ Admins manage it under **Pages → Tracking** (site-wide) and on a funnel's **Tr
 - Visitors' pages read all this through `app.published_page_tracking(page_id)` (anon, published pages
   only): the pixel id and the code, never the token.
 
+### Meta events (the "Send Meta event" workflow step)
+
+An automation step that sends one Conversions API event (`meta_event` in `workflow-schema.ts`; runner in
+`meta-events.ts`; payload built by the pure `buildCapiEvent` in `meta-capi.ts`).
+
+- **Dataset**: the step's own, or (left empty) the dataset of the funnel the workflow belongs to. A
+  workflow can't be turned on without one. A dataset with a test event code shows a **Test mode** badge
+  and its events go to Events Manager → Test events.
+- **Event**: a standard event from the list, or a custom name (`^[A-Za-z][A-Za-z0-9_]{0,39}$`). The
+  builder points out a custom name that looks like a standard one ("lead" → Lead), since Meta counts
+  them separately.
+- **Action source**: automatic (`website` for form, booking, checkout, webinar sign-up and link-click
+  triggers; `system_generated` for tags, pipeline and other triggers) or picked by hand.
+- **Value and currency** (INR by default; a Purchase needs a value). Merge fields work, and `₹1,999`
+  reads as 1999. On "Payment received", an empty value sends the order's amount and currency, and
+  `order_id` is always added. Extra `custom_data` rows (key / value, merge fields in values).
+- **Event id** (deduplication with the browser Pixel): "from the trigger" uses the form submission's
+  `event_id` (website forms: the contact's latest, set by the same submission) or the order id; otherwise,
+  and with "unique to this run", `wf:<workflow>:<step>:<contact>:<enrollment>`, so a retry never counts
+  twice.
+- **Customer information**: automatic (email, phone, first and last name, city, state, PIN code,
+  country from the contact; the contact id as `external_id`; `fbc`, `fbp`, IP and browser from the
+  tracking of the record that started the run, else the contact's tracking fields) or a custom mapping
+  with merge fields (IP and browser still from tracking). Without `fbc` but with `fbclid`, `fbc` is
+  rebuilt as `fb.1.<when the click was first seen>.<fbclid>`, never with the time of sending.
+  Normalising follows Meta: emails trimmed and lowercase; phones digits with the country code (+91
+  added to 10-digit numbers); names and places lowercase without spaces or punctuation; countries as
+  two-letter codes. Everything is SHA-256 hashed except IP, browser, `fbc` and `fbp`.
+- **event_source_url**: the tracking's last page, else the landing page. **event_time**: when the
+  contact entered the workflow (the trigger's time).
+- **Outcomes**: sent; *skipped* when the dataset is missing, off or has no token, the event is older
+  than 7 days, or there isn't enough customer information (needs an email, a phone, or IP and browser);
+  *failed* on a 4xx (no retry) or a bad Purchase. A 5xx, rate limit (429 / throttling codes) or timeout
+  (10 s) is retried 3 times, 1, 5 and 15 minutes later (the enrollment waits on the step), then given up.
+  The workflow always carries on, and a step that was already sent isn't sent again.
+- **Delivery log** (`meta_event_log`, migration 0169): one line per attempt with the dataset, workflow,
+  step, contact, run, source (`workflow`; `auto` and `browser_relay` come with T7), event name and id,
+  action source, status, test mode, HTTP status, events received, fbtrace id, error (up to 500
+  characters, tokens masked) and `match_keys` (which kinds of information matched, e.g. `em`, `fbc`;
+  never the hashes, payload or token). Written only by `app.record_meta_event` (`withService`); read by
+  account admins (RLS); audited; kept 90 days (`app.meta_event_log_prune` from the tick job). Shown under
+  **Pages → Tracking → Recent events**, as "Meta events" under a contact's History, and in the
+  workflow's activity ("Meta event: Lead: sent (test mode), matched on …").
+- **MCP**: `list_meta_datasets` (read-only: datasets without tokens, test mode, recent events), and
+  `get_workflow` lists the step types including `meta_event`.
+
 ## Website (HTML) pages
 
 Besides pages built from sections, a page can be a whole HTML document: a custom website page written

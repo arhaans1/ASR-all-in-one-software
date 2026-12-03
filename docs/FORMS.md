@@ -188,6 +188,9 @@ the form builder shows a locked row "Tracking fields are captured automatically"
   - Trigger-link clicks (`/l/<token>`): the link's destination counts as a touch (its UTMs), plus the
     cookies this browser already has and its IP and browser. Link scanners and previews (bots) add
     nothing, and a click never makes up a visitor id or Meta browser id.
+  - The tracked webinar join link (`/w/join/<id>`, T6): joining (by the signed link, the device's
+    cookie or the email step) saves the visit on the registration if it has none yet (e.g. one made by
+    an automation) and updates the contact. Joining is a POST from the page, so link scanners add nothing.
   - All go through `app.save_conversion_tracking` (server only). Each snapshot is written once; the
     contact gets the same write rules as a form. Webinar registration and booking also return the
     `eventId` for T7.

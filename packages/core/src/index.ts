@@ -79,6 +79,8 @@ export * from "./meta-ads";
 export * from "./meta-ads-metrics";
 export * from "./meta-capi";
 export * from "./meta-datasets";
+export * from "./meta-event-schema";
+export * from "./meta-events";
 export * from "./tracking-code";
 export * from "./tracking";
 export * from "./conversion-tracking";

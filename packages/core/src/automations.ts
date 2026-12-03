@@ -1,4 +1,4 @@
-import { contacts, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
+import { contacts, metaDatasets, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray } from "./contacts";
@@ -16,6 +16,7 @@ import { ymdInZone, zonedTimeToUtc } from "./availability";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
 import { roomToken, webinarJoinPath } from "./webinars";
+import { runMetaEventStep } from "./meta-events";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
@@ -84,8 +85,29 @@ export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subA
   }
 }
 
+/**
+ * "Send Meta event" steps need a dataset: the step's own (one of this account's), or the dataset of
+ * the funnel the workflow belongs to. `strict` (turning on) also requires the funnel's dataset.
+ */
+async function metaStepProblem(tx: UserTx, subAccountId: string, workflowId: string, steps: WorkflowStep[], strict: boolean): Promise<string | null> {
+  const meta = allSteps(steps).filter((s): s is Extract<WorkflowStep, { type: "meta_event" }> => s.type === "meta_event");
+  if (!meta.length) return null;
+  const datasets = await tx.select({ id: metaDatasets.id }).from(metaDatasets).where(eq(metaDatasets.subAccountId, subAccountId));
+  const ids = new Set(datasets.map((d) => d.id));
+  for (const s of meta) if (s.datasetId && !ids.has(s.datasetId)) return `The Meta dataset in “${describeStep(s)}” doesn't exist any more. Choose another.`;
+  if (!strict || meta.every((s) => s.datasetId)) return null;
+  const [f] = await tx.execute<{ ds: string | null }>(
+    sql`select f.settings ->> 'metaDatasetId' as ds from public.funnels f where f.sub_account_id = ${subAccountId} and (f.assets -> 'workflowIds') ? ${workflowId} order by f.created_at limit 1`,
+  );
+  if (!f) return "Choose a Meta dataset in the “Send Meta event” step (this automation isn't part of a funnel).";
+  if (!f.ds || !ids.has(f.ds)) return "The funnel this automation belongs to has no Meta dataset. Pick one on the funnel's Tracking tab, or choose one in the step.";
+  return null;
+}
+
 export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId: string, input: z.input<typeof workflowInput>) {
   const d = workflowInput.parse(input);
+  const problem = await metaStepProblem(tx, subAccountId, workflowId, d.steps, false);
+  if (problem) throw new UserFacingError(problem);
   await tx.update(workflows).set({ name: d.name, trigger: withTriggerRefs(d.trigger, triggerRefs(d.trigger)), steps: d.steps, exitOn: d.exitOn }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
 }
 
@@ -98,6 +120,8 @@ export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workfl
       (s) => !stepSchema.safeParse(s).success || (s.type === "send_whatsapp_template" && !s.template) || ((s.type === "add_tag" || s.type === "remove_tag") && !s.tag) || (s.type === "webhook" && !s.url),
     );
     if (bad) throw new UserFacingError(`Finish the step “${describeStep(bad)}” first.`);
+    const problem = await metaStepProblem(tx, subAccountId, workflowId, wf.steps, true);
+    if (problem) throw new UserFacingError(problem);
   }
   await tx.update(workflows).set({ status }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
 }
@@ -162,14 +186,14 @@ type Claimed = {
   custom_values: Record<string, string>;
 };
 
-export type RunDeps = { fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup; notify?: typeof sendPlatformEmail };
+export type RunDeps = { fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup; notify?: typeof sendPlatformEmail; metaTimeoutMs?: number };
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
 function mergeContext(e: Claimed): MergeContext {
   const c = e.contact;
   const name = [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || c.phone || "";
   return {
-    contact: { first_name: c.first_name ?? "", last_name: c.last_name ?? "", name, email: c.email ?? "", phone: c.phone ?? "", company_name: c.company_name ?? "", ...Object.fromEntries(Object.entries(c.custom_fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : String(v ?? "")])) },
+    contact: { id: e.contact_id, first_name: c.first_name ?? "", last_name: c.last_name ?? "", name, email: c.email ?? "", phone: c.phone ?? "", company_name: c.company_name ?? "", ...Object.fromEntries(Object.entries(c.custom_fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : String(v ?? "")])) },
     custom_values: e.custom_values ?? {},
     location: { name: e.location_name },
   };
@@ -344,6 +368,17 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
             kind = "send_failed";
             detail = `${describeStep(step)}: ${res.error}`;
           } else detail = `${describeStep(step)}: delivered (${res.status})`;
+          break;
+        }
+        case "meta_event": {
+          const r = await runMetaEventStep(run, e.id, step, render, { fetch: deps.fetch, now, timeoutMs: deps.metaTimeoutMs });
+          if (r.retryAt) {
+            // Server error, rate limit or timeout: this step runs again later.
+            await advance(i, "active", r.retryAt, null, "send_failed", r.detail);
+            return "waiting";
+          }
+          kind = r.kind;
+          detail = r.detail;
           break;
         }
         case "register_webinar": {

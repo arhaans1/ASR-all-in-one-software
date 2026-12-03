@@ -1,4 +1,4 @@
-import { runAppointmentReminders, runBroadcasts, runCustomDomainChecks, runDateTriggers, runDueWorkflows, runExternalMoves, runFormNotifications, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
+import { pruneMetaEventLog, runAppointmentReminders, runBroadcasts, runCustomDomainChecks, runDateTriggers, runDueWorkflows, runExternalMoves, runFormNotifications, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -54,7 +54,9 @@ async function tick(request: Request) {
   const customDomains = await runCustomDomainChecks(run).catch((error) => (console.error("custom domain checks failed", error), null));
   // Incoming email from clients' mailboxes (IMAP), while there's time left in this run.
   const inbox = await runInboxSync(run, { deadline: started + 48_000 }).catch((error) => (console.error("inbox sync failed", error), null));
-  return Response.json({ ...total, domains, customDomains, inbox, moves, formAlerts });
+  // The Meta events delivery log keeps 90 days.
+  const metaLogPruned = await pruneMetaEventLog(run).catch((error) => (console.error("meta log prune failed", error), 0));
+  return Response.json({ ...total, domains, customDomains, inbox, moves, formAlerts, metaLogPruned });
 }
 
 export const GET = tick;

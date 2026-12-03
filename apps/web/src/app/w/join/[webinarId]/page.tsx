@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { joinCookieName } from "@/lib/webinar-join";
+import { TrackerScript } from "@/components/tracker-script";
 import { JoinClient } from "./join-client";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +31,7 @@ export default async function JoinPage({ params, searchParams }: { params: Promi
   const color = w.branding?.primaryColor && /^#[0-9a-f]{6}$/i.test(w.branding.primaryColor) ? w.branding.primaryColor : "#4f46e5";
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#f6f6f8] px-4 py-10 text-[#0b0b10]">
+      <TrackerScript />
       <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8">
         <p className="text-sm font-semibold uppercase tracking-wide" style={{ color }}>
           {w.host ? `With ${w.host}` : w.business_name}

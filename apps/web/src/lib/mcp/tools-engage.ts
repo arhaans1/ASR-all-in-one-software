@@ -12,6 +12,8 @@ import {
   listCalendars,
   listConversations,
   listForms,
+  listMetaDatasets,
+  listMetaEventLog,
   listSubmissions,
   listWorkflows,
   openConversation,
@@ -19,6 +21,7 @@ import {
   setAppointmentStatus,
   setConversationStatus,
   setWorkflowStatus,
+  STEP_TYPES,
   UserFacingError,
   workflowProgress,
 } from "@asr/core";
@@ -139,13 +142,13 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     return ctx.as((tx) => listWorkflows(tx, a.scope.subAccountId));
   }, { readOnly: true });
 
-  tool("get_workflow", "A workflow's trigger, steps and recent activity.", { ...subArg, workflow_id: z.uuid() }, async ({ sub_account_id, workflow_id }) => {
+  tool("get_workflow", "A workflow's trigger, steps and recent activity. Step types: wait, wait_event, send_email, send_whatsapp, add_tag, if_else, webhook, meta_event (Send Meta event: datasetId, event, actionSource, value, currency, customData, eventIdFrom, identity), and more (see step_types).", { ...subArg, workflow_id: z.uuid() }, async ({ sub_account_id, workflow_id }) => {
     const a = await ctx.account(sub_account_id);
     return ctx.as(async (tx) => {
       const wf = await getWorkflow(tx, a.scope.subAccountId, workflow_id);
       if (!wf) throw new UserFacingError("No workflow with that id.");
       const progress = await workflowProgress(tx, workflow_id);
-      return { ...wf, progress, url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}` };
+      return { ...wf, progress, step_types: STEP_TYPES, url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}` };
     });
   }, { readOnly: true });
 
@@ -154,6 +157,26 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as((tx) => setWorkflowStatus(tx, a.scope.subAccountId, workflow_id, status));
     return { ok: true };
   });
+
+  // ── Meta datasets ──
+  tool(
+    "list_meta_datasets",
+    "Meta datasets (pixels) for the Conversions API: name, pixel id, whether a token is saved (never the token), test mode, on/off, and the latest events sent by automations (status and which customer information matched; no customer data).",
+    { ...subArg, recent_events: z.number().int().min(0).max(50).default(10) },
+    async ({ sub_account_id, recent_events }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as(async (tx) => {
+        const datasets = await listMetaDatasets(tx, a.scope.subAccountId);
+        const events = recent_events ? await listMetaEventLog(tx, a.scope.subAccountId, { limit: recent_events }).catch(() => []) : [];
+        return {
+          datasets: datasets.map((d) => ({ id: d.id, name: d.name, pixel_id: d.pixelId, has_token: d.hasToken, test_mode: Boolean(d.testEventCode), enabled: d.enabled, last_test_at: d.lastTestAt ? iso(d.lastTestAt) : null, last_test_status: d.lastTestStatus })),
+          recent_events: events.map((e) => ({ at: iso(e.createdAt), dataset_id: e.datasetId, event_name: e.eventName, status: e.status, test: e.test, source: e.source, match_keys: e.matchKeys, error: e.error, workflow_id: e.workflowId, contact_id: e.contactId })),
+          url: `${ctx.origin}/s/${a.scope.subAccountId}/pages/tracking`,
+        };
+      });
+    },
+    { readOnly: true },
+  );
 
   // ── Forms ──
   tool("list_forms", "Lead forms with submission counts (also usable on pages as a form section).", { ...subArg }, async ({ sub_account_id }) => {

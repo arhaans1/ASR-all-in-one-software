@@ -1177,6 +1177,20 @@
       "when": 1796297993769,
       "tag": "0167_conversion_tracking_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1796300487092,
+      "tag": "0168_meta_event_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1796300508869,
+      "tag": "0169_meta_event_log_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,7 @@
 
 import { CalendarClock, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { browserTracking } from "@/lib/tracker-client";
 
 type Answer = { state?: "early" | "open" | "ended"; url?: string; sessionAt?: string; needEmail?: boolean; register?: string; error?: string };
 type View = { kind: "joining" } | { kind: "email"; error?: string } | { kind: "early"; at: string } | { kind: "ended" };
@@ -18,7 +19,7 @@ export function JoinClient({ webinarId, token, hasCookie, color, hasPassword, st
   const send = useCallback(
     async (body: Record<string, unknown>) => {
       last.current = body;
-      const res = await fetch(`/api/webinars/${webinarId}/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+      const res = await fetch(`/api/webinars/${webinarId}/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, tracking: browserTracking() }) }).catch(() => null);
       const a = ((await res?.json().catch(() => null)) ?? { error: "Couldn't connect. Please try again." }) as Answer;
       if (a.register) return void window.location.assign(a.register);
       if (a.needEmail) return setView({ kind: "email" });
