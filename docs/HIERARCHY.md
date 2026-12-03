@@ -6,7 +6,7 @@ the model is built for many agencies.
 | Level | What it is |
 |---|---|
 | Platform | ASR: plans, entitlements, support grants, audit. Platform staff are rows in `platform_admins` (`role`: owner, admin, support). |
-| Agency | A tenant: its staff, client accounts, snapshots, client plans, white-label, AI settings. |
+| Agency | A tenant: its staff, client accounts, templates, client plans, white-label, AI settings. |
 | Sub-account | `kind = 'client'` (a client business: CRM, funnels, automations, Project Studio) or `kind = 'internal'` (the agency's own workspace). `status`: active or suspended. |
 | End customers | Contacts, students and community members. `profiles.kind = 'customer'`, portal access only, **never a staff membership**, so every staff policy fails closed for them. |
 
@@ -17,7 +17,7 @@ the model is built for many agencies.
 | 1 | Catalog, system roles, memberships (backfilled), `app.can` / `app.in_scope`, this doc | Done |
 | 2 | Permission settings UI, agency custom roles, assigned client accounts, data scope enforced on contacts, notes, deals, conversations, messages, appointments; memberships become the source of access | Done |
 | 3 | Plans and feature gating (enabled / locked / hidden) joins the ceiling | Done |
-| 4 | Onboarding: manual, from a snapshot, after checkout | Done |
+| 4 | Onboarding: manual, from a template, after checkout | Done |
 | 5 | Log in as (impersonation), platform support grants, audit with the real actor | Done |
 | 6 | Project Studio scoping and review rails (guest review links) | Done |
 
@@ -72,7 +72,7 @@ Only the **platform owner** can switch these on for an agency (`agency_superadmi
 | Platform admin | platform | Agencies and plans; **no tenant data without a grant** |
 | Platform support | platform | Tenant access only while a grant is active (phase 5) |
 | Agency owner | agency | Everything in the agency and its client accounts (billing, white-label, transfer) |
-| Agency admin | agency | All client accounts, users, snapshots and plans; not billing, white-label, transfer or tenant export/delete |
+| Agency admin | agency | All client accounts, users, templates and plans; not billing, white-label, transfer or tenant export/delete |
 | Agency manager | agency | Admin in the client accounts they're assigned to; impersonation only if granted |
 | Agency staff | agency | Assigned client accounts, non-sensitive module rights |
 | Account owner | sub-account | The client's primary login: everything, including billing |
@@ -250,16 +250,16 @@ Every path runs `app.onboard_client_internal`, which:
 
 1. creates a `kind = 'client'` (or `'internal'`) account on the chosen client plan, so the plan's
    features apply at once;
-2. loads the snapshot: the one picked, else the plan's (`plans.snapshot_id`);
-3. adds the starter pipeline if the snapshot brought none;
+2. loads the template: the one picked, else the plan's (`plans.snapshot_id`);
+3. adds the starter pipeline if the template brought none;
 4. invites the owner on the existing invitation flow (Google, password or magic link). Accepting
    gives the **Account owner** role (`invitations.membership_role = 'sub_owner'`);
 5. records a `client_onboardings` row.
 
 | Path | How |
 |---|---|
-| Manual | Agency → Client accounts → **New client account**: name, client or own workspace, time zone, plan, snapshot, owner's email and name (`app.onboard_client`; needs `sub_accounts.create`, checks the agency's account limit) |
-| From a snapshot | The same form with a snapshot picked |
+| Manual | Agency → Client accounts → **New client account**: name, client or own workspace, time zone, plan, template, owner's email and name (`app.onboard_client`; needs `sub_accounts.create`, checks the agency's account limit) |
+| From a template | The same form with a template picked |
 | After checkout | In the agency's own (**internal**) account, a product can **sell a client plan** (`products.saas_plan_id`; only people with `saas_plans.manage`, only in internal accounts). When its order becomes paid on a **live** payment account (`test_mode = 0`), the `onboard_on_order_paid` trigger creates the account. The webhook or return page then issues the owner's invitation once (`app.onboarding_issue_invite`) and emails it. |
 
 **Checkout is idempotent.** The trigger only fires when an order turns paid, and
@@ -305,9 +305,9 @@ access and see a banner. Published pages, forms and bookings keep working.
 Signed-in people can update only `sub_accounts.name` and `timezone` directly (column grants). Kind,
 plan, status and billing state change only through the checked functions.
 
-### Snapshots (v1)
+### Templates (v1; `snapshots` in the database)
 
-Agency → **Snapshots** captures, from one client account:
+Agency → **Templates** captures, from one client account:
 - custom fields and values;
 - pipelines and stages;
 - forms;
@@ -318,7 +318,7 @@ Agency → **Snapshots** captures, from one client account:
 Picking an item brings what it depends on: a funnel brings its pages, forms, automations, pipelines,
 fields and values.
 
-The snapshot is a frozen copy (`snapshots.contents`, max 5 MB). Deleting one is a soft delete
+The template is a frozen copy (`snapshots.contents`, max 5 MB). Deleting one is a soft delete
 (`deleted_at`): it disappears from lists, plans stop loading it, and its name is free again. Loading it into a new account
 (`app.apply_snapshot_internal`):
 - gives every copied row a fresh id, and references between copied items follow (the id is swapped
@@ -330,11 +330,11 @@ The snapshot is a frozen copy (`snapshots.contents`, max 5 MB). Deleting one is 
 courses, webinars, products, WhatsApp templates.
 
 **v1 gaps:**
-- Snapshots load only into a new account.
-- Push-updates to accounts made from a snapshot aren't supported.
+- Templates load only into a new account.
+- Push-updates to accounts made from a template aren't supported.
 - Copied automations and pages that point at things that aren't copied keep pointing at the template
   account's items, so re-pick them before switching on. These include calendars, products, courses,
-  templates and assigned users.
+  WhatsApp message templates and assigned users.
 - There's no per-account brand kit yet: the agency's branding applies to all its accounts.
 - Invite links use `APP_URL`, not a white-label domain.
 

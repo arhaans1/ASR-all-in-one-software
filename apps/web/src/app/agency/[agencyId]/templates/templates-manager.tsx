@@ -20,7 +20,7 @@ const LABELS: Record<string, string> = {
   funnels: "funnels",
 };
 
-export function SnapshotsManager({ agencyId, snapshots, accounts, categories, canManage }: { agencyId: string; snapshots: Snapshot[]; accounts: { id: string; name: string }[]; categories: { key: string; label: string }[]; canManage: boolean }) {
+export function TemplatesManager({ agencyId, snapshots, accounts, categories, canManage }: { agencyId: string; snapshots: Snapshot[]; accounts: { id: string; name: string }[]; categories: { key: string; label: string }[]; canManage: boolean }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [source, setSource] = useState(accounts[0]?.id ?? "");
@@ -30,7 +30,7 @@ export function SnapshotsManager({ agencyId, snapshots, accounts, categories, ca
 
   const create = canManage ? (
     <Button onClick={() => setOpen(true)}>
-      <Camera /> New snapshot
+      <Camera /> New template
     </Button>
   ) : null;
 
@@ -38,8 +38,8 @@ export function SnapshotsManager({ agencyId, snapshots, accounts, categories, ca
     <>
       <div className="mb-4 flex justify-end">{create}</div>
       {snapshots.length === 0 ? (
-        <EmptyState icon={Layers} title="No snapshots yet" action={create}>
-          Set up one client account the way you like it, then snapshot it to start new clients from the same setup.
+        <EmptyState icon={Layers} title="No templates yet" action={create}>
+          Set up one client account the way you like it, then save it as a template to start new clients from the same setup.
         </EmptyState>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -63,7 +63,7 @@ export function SnapshotsManager({ agencyId, snapshots, accounts, categories, ca
                       start(async () => {
                         const res = await deleteSnapshotAction(agencyId, s.id);
                         if (!res.ok) return void toast.error(res.error);
-                        toast.success("Snapshot deleted.");
+                        toast.success("Template deleted.");
                         router.refresh();
                       })
                     }
@@ -86,7 +86,7 @@ export function SnapshotsManager({ agencyId, snapshots, accounts, categories, ca
           ))}
         </div>
       )}
-      <Dialog open={open} onOpenChange={setOpen} title="New snapshot" description="What to copy from the account, as it is right now. New accounts get drafts: pages unpublished, automations off.">
+      <Dialog open={open} onOpenChange={setOpen} title="New template" description="What to copy from the account, as it is right now. New accounts get drafts: pages unpublished, automations off.">
         <form
           className="space-y-4"
           onSubmit={(e) => {
@@ -94,7 +94,7 @@ export function SnapshotsManager({ agencyId, snapshots, accounts, categories, ca
             start(async () => {
               const res = await captureSnapshotAction(agencyId, { name, sourceSubAccountId: source, categories: picked });
               if (!res.ok) return void toast.error(res.error);
-              toast.success("Snapshot saved.");
+              toast.success("Template saved.");
               setOpen(false);
               setName("");
               router.refresh();
@@ -130,7 +130,7 @@ export function SnapshotsManager({ agencyId, snapshots, accounts, categories, ca
           </fieldset>
           <div className="flex justify-end">
             <Button type="submit" disabled={busy || !picked.length || !source}>
-              Save snapshot
+              Save template
             </Button>
           </div>
         </form>

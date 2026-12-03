@@ -22,7 +22,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
         { href: `${base}/team`, label: "Team", icon: "team" },
         { href: `${base}/roles`, label: "Roles", icon: "values" },
         { href: `${base}/features`, label: "Plans & features", icon: "payments" },
-        { href: `${base}/snapshots`, label: "Snapshots", icon: "snapshots" },
+        { href: `${base}/templates`, label: "Templates", icon: "snapshots" },
         { href: `${base}/support`, label: "Support access", icon: "admin" },
         { href: `${base}/ai`, label: "AI settings", icon: "project_studio", exact: true },
         { href: `${base}/ai/spend`, label: "AI spend", icon: "usage" },

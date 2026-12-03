@@ -32,7 +32,7 @@ const ENTITY_LABEL: Record<string, string> = {
   memberships: "permissions",
   membership_overrides: "permission exception",
   roles: "role",
-  snapshots: "snapshot",
+  snapshots: "template",
   client_onboardings: "client onboarding",
 };
 

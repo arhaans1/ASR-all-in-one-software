@@ -53,8 +53,8 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
         </SelectField>
       ) : null}
       {snaps.length ? (
-        <SelectField label="Start from a snapshot" name="snapshotId" defaultValue="">
-          <option value="">Blank (or the plan&apos;s snapshot)</option>
+        <SelectField label="Start from a template" name="snapshotId" defaultValue="">
+          <option value="">Blank (or the plan&apos;s template)</option>
           {snaps.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}

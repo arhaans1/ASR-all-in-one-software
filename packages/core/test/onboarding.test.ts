@@ -284,8 +284,8 @@ describe("deleting a snapshot", () => {
     const [row] = await t.admin.select().from(snapshots).where(eq(snapshots.id, id));
     expect(row!.deletedAt).not.toBeNull();
     expect((await as(u.owner, (tx) => tx.execute<{ snapshot_id: string | null }>(sql`select snapshot_id from plans where id = ${plan}::uuid`)))[0]!.snapshot_id).toBeNull();
-    expect(await errorOf(as(u.owner, (tx) => onboardClient(tx, agencyId, { name: "From deleted", snapshotId: id })))).toMatch(/pick one of your snapshots/i);
-    expect(await errorOf(as(u.owner, (tx) => setPlanSnapshot(tx, plan, id)))).toMatch(/pick one of your snapshots/i);
+    expect(await errorOf(as(u.owner, (tx) => onboardClient(tx, agencyId, { name: "From deleted", snapshotId: id })))).toMatch(/pick one of your templates/i);
+    expect(await errorOf(as(u.owner, (tx) => setPlanSnapshot(tx, plan, id)))).toMatch(/pick one of your templates/i);
     await as(u.owner, (tx) => captureSnapshot(tx, agencyId, { name: "Throwaway", sourceSubAccountId: templateSub, categories: ["forms"] }));
   });
 });
