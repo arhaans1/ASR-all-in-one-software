@@ -30,7 +30,7 @@ designs where usage (AI, sending) is billed to the client.
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `resolve_api_token`, `resolve_domain`, `get_public_form`,
   `submit_form`, `get_public_calendar`, `calendar_busy`, `book_appointment`, `calendar_team_busy`,
-  `book_team_appointment`, `published_page_values`, `save_form_lead` (two-step forms that turned it on), and the guest review links `review_guest_open`,
+  `book_team_appointment`, `published_page_values`, website (HTML) pages `published_page_kind` and `submit_site_form`, `save_form_lead` (two-step forms that turned it on), and the guest review links `review_guest_open`,
   `review_guest_comment`, `review_guest_decide`, which check the link token and password); never grant `anon` table rows.
 - Trusted server steps (reading clients' encrypted payment keys, recording checkouts, applying
   payment/billing events after a verified webhook or provider check) use `withService` (role

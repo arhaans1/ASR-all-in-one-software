@@ -166,3 +166,32 @@ is faked.
 Forms with `redirectSetting` (paid webinar and CAM: the checkout) follow that setting whenever the
 settings are saved. Until it's set, they go to the next page. Links to the funnel's own pages, such
 as the booking page in call recovery messages, are written into the messages as full addresses.
+
+## Website (HTML) pages
+
+Besides pages built from sections, a page can be a whole HTML document: a custom website page written
+by an AI app (through MCP) or pasted in. They live under Pages with an "HTML" label.
+
+- **Build:** MCP tools `create_website_page` (title, optional web address, HTML), `update_website_page`,
+  `get_page` (returns the HTML), `publish_page`, `unpublish_page`. One page per web address (home,
+  about, contact…); pages link to each other by web address alone (`href="about"`), which works on the
+  app's links and on the client's own domain. In the app: **New HTML page** (paste HTML), and an editor
+  with the code, a live preview, Save draft, Publish / Update live page, Unpublish, details and delete.
+- **Serving:** published HTML pages are served exactly as written (no merge fields except
+  `{{form_action}}`) from `/site/<sub-account>/<slug>`; the proxy sends `/p/<sub-account>/<slug>` and
+  the client's domain there (`app.published_page_kind`, cached 30 s). The response carries a
+  `Content-Security-Policy: sandbox …` header: the page runs as an opaque origin, so its scripts can't
+  read the app's cookies or call the app as the signed-in person, while links, forms, popups and
+  scripts still work. The app's own previews use the same sandbox in an iframe.
+- **Forms:** `<form method="post" action="{{form_action}}">` (it becomes `/api/forms/site/<page>`).
+  Fields named `name` (or `first_name` / `last_name`), `email` and `phone` (also `mobile`,
+  `whatsapp`…) fill the contact; any other fields are saved as a note. Email or phone is required.
+  Optional hidden fields: `_redirect` (a path like `/thank-you` or an https link to go to after
+  sending) and `_hp` (a honeypot left empty). Without `_redirect` people see a short thank-you page.
+  Script-sent forms (JSON, or `Accept: application/json`) get JSON back (CORS open, since the page is an
+  opaque origin). Rate limit: 10 per page per IP in 10 minutes. Files are never accepted.
+- **Leads:** `app.submit_site_form` creates or updates the contact (matched by email, then phone
+  digits; tag `website-lead`, source "Website: <page>"), adds the note, and gives them a deal at
+  **New Lead** in the sub-account's **Website Leads** pipeline (New Lead, Contacted, Qualified, Won,
+  Lost), made on the first lead. Someone with an open deal there isn't given a second one. It then
+  starts automations with the trigger **Website form submitted**.

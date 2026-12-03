@@ -1,4 +1,4 @@
-import { resolveDomain } from "@asr/core/domains";
+import { publishedPageKind, resolveDomain } from "@asr/core/domains";
 import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
@@ -25,6 +25,20 @@ async function lookupDomain(host: string) {
   return value;
 }
 
+// Website pages (whole HTML documents) are served raw from /site/…; the rest render from sections.
+// Cached briefly: a page that just went live may render once through /p, which frames it.
+const kindCache = new Map<string, { value: "html" | "sections" | null; expires: number }>();
+async function pageKind(subAccountId: string, slug: string) {
+  const key = `${subAccountId}/${slug}`;
+  const hit = kindCache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await withAnon(getDatabase(), (tx) => publishedPageKind(tx, subAccountId, slug)).catch(() => null);
+  if (kindCache.size > 5000) kindCache.clear();
+  kindCache.set(key, { value, expires: Date.now() + 30_000 });
+  return value;
+}
+const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-z0-9-]{1,64})$/;
+
 /** Refreshes the Supabase session cookie on every request and sends signed-out users to /login. */
 export async function proxy(request: NextRequest) {
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
@@ -37,6 +51,7 @@ export async function proxy(request: NextRequest) {
       const slug = path === "/" ? site.homeSlug : path.slice(1);
       const url = request.nextUrl.clone();
       url.pathname = slug && /^[a-z0-9-]{1,64}$/.test(slug) ? `/p/${site.subAccountId}/${slug}` : "/p/none/none";
+      if (slug && /^[a-z0-9-]{1,64}$/.test(slug) && (await pageKind(site.subAccountId, slug)) === "html") url.pathname = `/site/${site.subAccountId}/${slug}`;
       return NextResponse.rewrite(url);
     }
   }
@@ -44,7 +59,13 @@ export async function proxy(request: NextRequest) {
   // keys or OAuth tokens, and the OAuth endpoints and discovery documents are public by design. Guest review
   // links (/review/<token>) check their own token and password in the database.
   const p = request.nextUrl.pathname;
-  if (/^\/(p|f|u|w|l|book|pay|learn|invoice|review|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/ai/jobs/run" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/geo" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
+  const pagePath = PAGE_PATH.exec(p);
+  if (pagePath && (await pageKind(pagePath[1]!, pagePath[2]!)) === "html") {
+    const url = request.nextUrl.clone();
+    url.pathname = `/site/${pagePath[1]}/${pagePath[2]}`;
+    return NextResponse.rewrite(url);
+  }
+  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|review|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/ai/jobs/run" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/geo" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { POPUP_FORM_FIELDS } from "./form-schema";
 import { createForm } from "./forms";
-import { blankSection, parsePageContent, type PageContent, type Section, type StoredSection } from "./page-schema";
+import { blankSection, isHtmlPage, pageHtmlSchema, parsePageContent, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { appOrigin } from "./trigger-links";
@@ -38,6 +38,7 @@ export async function listPages(tx: UserTx, subAccountId: string) {
       updatedAt: pages.updatedAt,
       publishedAt: pages.publishedAt,
       hasUnpublishedChanges: sql<boolean>`${pages.publishedContent} is distinct from ${pages.content}`,
+      isHtml: sql<boolean>`(${pages.content} ->> 'html') is not null`,
     })
     .from(pages)
     .where(eq(pages.subAccountId, subAccountId))
@@ -177,8 +178,8 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   const r = rows[0];
   if (!r) return null;
   let content = parsePageContent(r.content);
-  // {{custom_values.*}}, {{location.name}} and, on a funnel's pages, {{funnel.*}}.
-  if (JSON.stringify(content).includes("{{")) {
+  // {{custom_values.*}}, {{location.name}} and, on a funnel's pages, {{funnel.*}}. (HTML pages are served as written.)
+  if (!isHtmlPage(content) && JSON.stringify(content).includes("{{")) {
     const [v] = await tx.execute<{ v: { custom_values: Record<string, string>; funnel: { name: string; settings: unknown; webinar_id?: string | null } | null } | null }>(sql`select app.published_page_values(${r.id}::uuid) as v`);
     const values = v?.v;
     const ctx: MergeContext = {
@@ -196,4 +197,77 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
     businessName: r.sub_account_name,
     branding: r.branding ?? {},
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Website pages: a whole HTML document (content.html), e.g. written by an AI through MCP.
+
+/** Where a website page's forms post: written as {{form_action}} in the HTML. */
+export const siteFormPath = (pageId: string) => `/api/forms/site/${pageId}`;
+
+/** The HTML as served to visitors: {{form_action}} becomes this page's form address. */
+export function renderSiteHtml(html: string, pageId: string) {
+  return html.replace(/\{\{\s*form_action\s*\}\}/g, siteFormPath(pageId));
+}
+
+/** Creates a draft website page from a whole HTML document. */
+export async function createHtmlPage(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: { title: string; slug?: string; html: string }) {
+  const html = pageHtmlSchema.parse(input.html);
+  return createPage(tx, scope, { title: input.title, slug: input.slug || undefined, content: { theme: { primaryColor: "#4f46e5", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [], html } });
+}
+
+/** Replaces a website page's draft HTML (publish to make it live). */
+export async function saveHtmlPage(tx: UserTx, subAccountId: string, pageId: string, html: string) {
+  const page = await getPage(tx, subAccountId, pageId);
+  if (!page) throw new UserFacingError("That page no longer exists.");
+  if (!isHtmlPage(page.content)) throw new UserFacingError("This page is built from sections, not HTML.");
+  await savePageContent(tx, subAccountId, pageId, { ...page.content, html: pageHtmlSchema.parse(html) });
+}
+
+const CONTACT_KEYS: Record<string, "email" | "phone" | "name" | "first_name" | "last_name"> = {
+  email: "email", email_address: "email", mail: "email",
+  phone: "phone", phone_number: "phone", mobile: "phone", mobile_number: "phone", whatsapp: "phone", whatsapp_number: "phone", tel: "phone", telephone: "phone",
+  name: "name", full_name: "name", fullname: "name", your_name: "name",
+  first_name: "first_name", firstname: "first_name", fname: "first_name",
+  last_name: "last_name", lastname: "last_name", lname: "last_name", surname: "last_name",
+};
+
+/**
+ * A website form's fields: the contact's details (by common field names) and everything else
+ * (saved as a note). Fields starting with "_" are controls (_redirect, _hp), not answers.
+ */
+export function siteFormFields(raw: Record<string, string>) {
+  const contact: Record<string, string> = {};
+  const fields: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw).slice(0, 60)) {
+    const v = String(value ?? "").trim();
+    if (!v || key.startsWith("_")) continue;
+    const norm = key.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const as = CONTACT_KEYS[norm];
+    if (as === "name") {
+      const [first, ...rest] = v.split(/\s+/);
+      contact.first_name ??= first!.slice(0, 100);
+      if (rest.length) contact.last_name ??= rest.join(" ").slice(0, 100);
+    } else if (as && !contact[as]) contact[as] = v.slice(0, as === "email" ? 254 : 100);
+    else if (Object.keys(fields).length < 40) fields[key.slice(0, 64)] = v.slice(0, 5000);
+  }
+  if (contact.email) contact.email = contact.email.toLowerCase();
+  return { contact, fields };
+}
+
+/** For visitors (withAnon): a form sent from a published website page. Returns the contact id. */
+export async function submitSiteForm(tx: UserTx, pageId: string, raw: Record<string, string>) {
+  if (!/^[0-9a-f-]{36}$/i.test(pageId)) throw new UserFacingError("This form isn't available.");
+  const { contact, fields } = siteFormFields(raw);
+  if (contact.email && !z.email().safeParse(contact.email).success) throw new UserFacingError("Please enter a valid email address.");
+  if (!contact.email && !contact.phone) throw new UserFacingError("Please enter your email or phone number.");
+  try {
+    const [row] = await tx.execute<{ id: string }>(sql`select app.submit_site_form(${pageId}::uuid, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(fields)}::jsonb) as id`);
+    return row!.id;
+  } catch (error) {
+    const code = (error as { code?: string; cause?: { code?: string } }).cause?.code ?? (error as { code?: string }).code;
+    if (code === "P0002") throw new UserFacingError("This form isn't available.");
+    if (code === "22023") throw new UserFacingError("Please enter your email or phone number.");
+    throw error;
+  }
 }
