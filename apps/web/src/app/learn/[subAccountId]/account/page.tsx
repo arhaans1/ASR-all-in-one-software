@@ -1,9 +1,13 @@
-import { priceLabel, studentSubscriptions } from "@asr/core";
+import { levelFor, priceLabel, studentProfile, studentSubscriptions } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
+import Link from "next/link";
+import { ActionForm, SubmitButton } from "@/components/action-form";
 import { requirePortal } from "../_ui/load";
+import { Avatar } from "../_ui/level";
 import { PortalShell } from "../_ui/shell";
 import { CancelSubscriptionButton } from "./cancel-button";
 import { ChangePlan } from "./change-plan";
+import { saveProfileAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "My account", robots: { index: false } };
@@ -15,13 +19,50 @@ const day = (iso: string | null) => (iso ? DATE.format(new Date(iso)) : null);
 export default async function LearnAccount({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const { contactId, home, color } = await requirePortal(subAccountId);
-  const subs = await withService(getDatabase(), (tx) => studentSubscriptions(tx, subAccountId, contactId));
+  const { subs, profile } = await withService(getDatabase(), async (tx) => ({
+    subs: await studentSubscriptions(tx, subAccountId, contactId),
+    profile: await studentProfile(tx, subAccountId, contactId),
+  }));
+  const lv = levelFor(profile?.points ?? 0);
 
   return (
     <PortalShell sub={subAccountId} tab="profile" home={home}>
       <div className="mx-auto max-w-3xl px-4 py-6 sm:px-5">
-        <h1 className="text-xl font-bold">{home.student.first_name ? home.student.first_name : "My account"}</h1>
-        <p className="mt-1 text-sm text-black/60">{home.student.email}</p>
+        <div className="flex items-center gap-4">
+          <Avatar name={profile?.name ?? home.student.first_name ?? "?"} level={lv.level} color={color} size="lg" />
+          <div className="min-w-0">
+            <h1 className="truncate text-xl font-bold">{profile?.name ?? home.student.first_name ?? "My account"}</h1>
+            <p className="truncate text-sm text-black/60">{home.student.email}</p>
+            <Link href={`/learn/${subAccountId}/leaderboard`} className="text-sm font-medium hover:underline" style={{ color }}>
+              Level {lv.level} · {profile?.points ?? 0} points
+            </Link>
+          </div>
+        </div>
+
+        {profile ? (
+          <ActionForm action={saveProfileAction.bind(null, subAccountId)} className="mt-6 space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5">
+            <h2 className="font-semibold">Profile</h2>
+            <label className="block text-sm font-medium">
+              About you
+              <textarea name="bio" rows={3} maxLength={500} defaultValue={profile.bio ?? ""} placeholder="A line or two other members will see" className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2 text-[15px] font-normal outline-none" />
+            </label>
+            <label className="block text-sm font-medium">
+              Website or social link
+              <input name="link" type="text" inputMode="url" maxLength={300} defaultValue={profile.link ?? ""} placeholder="instagram.com/yourname" className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2 text-[15px] font-normal outline-none" />
+            </label>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Email me when</legend>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="notifyReplies" defaultChecked={profile.notify_replies} className="size-4" /> someone replies to my posts
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="notifyAnnouncements" defaultChecked={profile.notify_announcements} className="size-4" /> {home.business_name} posts an announcement
+              </label>
+            </fieldset>
+            <p className="text-xs text-black/50">Other members see your first name, last initial, level, and what you write here. Never your email.</p>
+            <SubmitButton size="sm">Save</SubmitButton>
+          </ActionForm>
+        ) : null}
 
         <h2 className="mt-8 font-semibold">Subscriptions and payment plans</h2>
         {subs.length === 0 ? (

@@ -141,3 +141,29 @@ export const communityLikes = pgTable(
     foreignKey({ name: "community_likes_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
   ],
 );
+
+/**
+ * A member's own portal profile and email settings (one per contact). Written only by the member
+ * portal (server functions); the team can read it.
+ */
+export const memberProfiles = pgTable(
+  "member_profiles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    contactId: uuid("contact_id").notNull(),
+    bio: text("bio"),
+    link: text("link"),
+    notifyReplies: boolean("notify_replies").notNull().default(true),
+    notifyAnnouncements: boolean("notify_announcements").notNull().default(true),
+    lastReplyEmailAt: timestamp("last_reply_email_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "member_profiles_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("member_profiles_contact_key").on(t.contactId),
+    check("member_profiles_bio_check", sql`length(${t.bio}) <= 500`),
+    check("member_profiles_link_check", sql`${t.link} ~ '^https?://' and length(${t.link}) <= 300`),
+  ],
+);

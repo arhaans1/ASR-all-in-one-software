@@ -11,14 +11,16 @@ import {
   deleteCommunity,
   deletePost,
   linkGroupToCourse,
+  sendReplyNotice,
   saveChannel,
   setMemberStatus,
   setPostPinned,
   updateCommunity,
 } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { formText, runAction, type ActionState } from "@/lib/actions";
+import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 
 const path = (sub: string, id?: string) => `/s/${sub}/community${id ? `/${id}` : ""}`;
@@ -100,8 +102,15 @@ export async function deletePostAction(sub: string, id: string, postId: string, 
 export async function teamCommentAction(sub: string, id: string, postId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
-    await asUser((tx) => addTeamComment(tx, s, postId, String(form.get("body") ?? "")));
+    const commentId = await asUser((tx) => addTeamComment(tx, s, postId, String(form.get("body") ?? "")));
     revalidatePath(`${path(sub, id)}/p/${postId}`);
+    // Email the member who wrote the post (if they want it); a failed email never fails the comment.
+    try {
+      const origin = await requestOrigin();
+      await withService(getDatabase(), (tx) => sendReplyNotice(tx, commentId, origin));
+    } catch (error) {
+      console.error("reply email failed", error);
+    }
   });
 }
 
