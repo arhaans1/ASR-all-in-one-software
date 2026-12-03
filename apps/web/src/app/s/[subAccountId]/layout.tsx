@@ -1,4 +1,4 @@
-import { canManage, MODULES, modulePath, visibleModules } from "@asr/core";
+import { canManage, isPaused, MODULES, modulePath, PAUSE_REASONS, visibleModules } from "@asr/core";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavIcon, NavSection } from "@/components/shell/icons";
@@ -71,6 +71,20 @@ export default async function SubAccountLayout({
     });
   }
 
+  // SaaS mode: paused for the client's own people (agency staff keep access), or about to be.
+  const paused = isPaused(ctx.billing);
+  const lockedOut = paused && ctx.permissions.length === 0;
+  const pauseDate = ctx.billing.pausedAt?.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: ctx.subAccount.timezone });
+  const banner = lockedOut ? null : paused ? (
+    <div role="status" className="mb-6 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-ink">
+      This account is paused for its client&apos;s team ({PAUSE_REASONS[ctx.billing.reason ?? "manual"].toLowerCase()}). You can still open it because you&apos;re agency staff.
+    </div>
+  ) : ctx.billing.pausedAt ? (
+    <div role="status" className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-ink">
+      The latest payment for this account didn&apos;t go through. It will be paused on {pauseDate} unless the payment is made. Contact {ctx.agency.name} if you need help.
+    </div>
+  ) : null;
+
   return (
     <AppShell
       sections={sections}
@@ -78,7 +92,24 @@ export default async function SubAccountLayout({
       currentHref={base}
       branding={ctx.agency.branding}
     >
-      {children}
+      {lockedOut ? (
+        <div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-surface p-6 text-center shadow-xs">
+          <h1 className="text-lg font-semibold text-ink">This account is paused</h1>
+          <p className="mt-2 text-sm text-muted">
+            {ctx.billing.reason === "manual"
+              ? `${ctx.agency.name} has paused this account.`
+              : ctx.billing.reason === "cancelled"
+                ? "The subscription for this account has ended."
+                : "The payment for this account didn't go through."}{" "}
+            Your data is kept safe. Contact {ctx.agency.name} to turn it back on.
+          </p>
+        </div>
+      ) : (
+        <>
+          {banner}
+          {children}
+        </>
+      )}
     </AppShell>
   );
 }

@@ -1,6 +1,7 @@
 import { confirmRazorpaySubscriptionCallback } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { requestOrigin } from "@/lib/actions";
+import { inviteOnboardedOwner } from "@/lib/checkout-onboarding";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sub
   if (paymentId && signature) {
     try {
       const ok = await withService(getDatabase(), (tx) =>
-        confirmRazorpaySubscriptionCallback(tx, subscriptionId, { paymentId, subscriptionId: providerSubscriptionId, signature }),
+        confirmRazorpaySubscriptionCallback(tx, subscriptionId, { paymentId, subscriptionId: providerSubscriptionId, signature }, fetch, inviteOnboardedOwner(tx)),
       );
       if (!ok) console.warn("razorpay subscription callback: signature didn't check out", subscriptionId);
     } catch (error) {

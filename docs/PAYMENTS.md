@@ -223,8 +223,8 @@ UPI/card mandate with the provider; the provider charges the rest automatically.
 - **Setup help:** choosing Subscription or Instalments on a new product shows step-by-step setup
   for Razorpay (switch on Subscriptions, webhook URL, the events to tick) and Stripe, with copy
   buttons.
-- No order bump and no coupons on recurring products, and they can't be another product's bump or
-  sell a client plan (`app.check_product_billing`).
+- No order bump and no coupons on recurring products, and they can't be another product's bump
+  (`app.check_product_billing`). They can sell a client plan: see docs/HIERARCHY.md "SaaS mode".
 
 How each provider runs it:
 

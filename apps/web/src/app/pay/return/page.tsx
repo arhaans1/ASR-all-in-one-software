@@ -18,7 +18,7 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   const order = typeof query.order === "string" ? query.order : undefined;
   const subscription = typeof query.subscription === "string" ? query.subscription : undefined;
   const result = subscription
-    ? await withService(getDatabase(), (tx) => confirmSubscription(tx, subscription))
+    ? await withService(getDatabase(), (tx) => confirmSubscription(tx, subscription, fetch, inviteOnboardedOwner(tx)))
     : order
       ? await withService(getDatabase(), (tx) => confirmOrder(tx, order, fetch, inviteOnboardedOwner(tx), query))
       : null;

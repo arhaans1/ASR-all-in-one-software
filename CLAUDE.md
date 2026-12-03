@@ -35,7 +35,7 @@ designs where usage (AI, sending) is billed to the client.
 - Trusted server steps (reading clients' encrypted payment keys, recording checkouts, applying
   payment/billing events after a verified webhook or provider check) use `withService` (role
   `app_service`, which only the app's own database login can assume): `get_checkout`,
-  `create_order`, `get_checkout_extras`, `price_checkout`, `create_checkout_order` (order bumps and coupons), `refund_claim`, `refund_finish`, `record_provider_refund` (refunds),
+  `create_order`, `get_checkout_extras`, `price_checkout`, `create_checkout_order` (order bumps and coupons), the owner invitation for a client account sold on a subscription (`subscription_onboarding_invite`), `refund_claim`, `refund_finish`, `record_provider_refund` (refunds),
   GST invoices (`product_gst`, `get_invoice` after checking the signed invoice link, `order_invoice_id`, `subscription_invoice_id`; invoices themselves are issued by the `issue_invoice` trigger; ASR's invoices to agencies by `issue_agency_invoice` after a verified billing webhook),
   subscriptions and instalments (`get_billing`, `save_razorpay_plan`, `create_subscription_checkout`, `get_subscription_checkout`, `subscription_charged`,
   `subscription_status`, `subscription_cancel_claim`, `subscription_cancel_result`, free trials `product_trial_days`, `set_subscription_trial`, `subscription_trial_info`, `subscription_trial_started`, plan changes `student_change_plan`, `plan_change_claim`, `plan_change_result`, `apply_due_plan_change`, `agency_plan_changed`, `apply_agency_pending_plan`), `get_order`, `get_webhook_secret`, `mark_order_paid`, `apply_billing_event`,
