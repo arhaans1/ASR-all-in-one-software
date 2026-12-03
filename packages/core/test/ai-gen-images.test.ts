@@ -23,7 +23,6 @@ import {
   saveAgencyAiKey,
   sendForReview,
   setAgencySuperadminKey,
-  setRouting,
   sizeFor,
   type BatchClient,
   type CamInputs,
@@ -116,7 +115,7 @@ beforeAll(async () => {
   await t.admin.insert(platformAdmins).values({ userId: u.platform, role: "owner" });
   await as(u.platform, (tx) => setAgencySuperadminKey(tx, agencyId, "project_studio.generate", true));
   await as(u.owner, (tx) => saveAgencyAiKey(tx, agencyId, { provider: "anthropic", apiKey: "sk-ant-test-1234567890" }));
-  await as(u.owner, (tx) => saveAgencyAiKey(tx, agencyId, { provider: "xai", apiKey: "xai-test-1234567890" }));
+  await as(u.owner, (tx) => saveAgencyAiKey(tx, agencyId, { provider: "openai", apiKey: "sk-openai-test-1234567890" })); // OpenAI makes images by default
   funnelId = (await as(u.owner, (tx) => instantiateFunnelTemplate(tx, { agencyId, subAccountId: subA, userId: u.owner }, { type: "cam", name: "Smile CAM" }))).id;
   for (const slug of ["cam-digital-product-mockup-creator", "cam-image-ad-designer"]) {
     await t.admin.insert(aiSkills).values({ slug, title: slug, kind: "image", jobType: "image", systemPrompt: `You are the ${slug} skill. Follow the layout reference.`, storagePrefix: `${slug}/v1/` });
@@ -184,7 +183,7 @@ describe("image generators", () => {
     expect(f.imageCalls[1]!.prompt).toContain("Fix these problems from the last attempt: Title misspelt");
     expect(f.imageCalls[2]!.references).toHaveLength(2); // later boxes: the accepted master + logo
     expect(f.imageCalls[6]!.references).toHaveLength(3); // bundle: master, logo, the skill's layout reference
-    expect(f.imageCalls[0]).toMatchObject({ provider: "xai", aspectRatio: "3:4", quality: "medium" });
+    expect(f.imageCalls[0]).toMatchObject({ provider: "openai", size: "1024x1536", quality: "medium" });
     // Vision checks see the image, the real logo and (after the master) the master.
     expect(f.textCalls[1]!.images).toHaveLength(2);
     expect(f.textCalls[3]!.images).toHaveLength(3);
@@ -201,10 +200,10 @@ describe("image generators", () => {
     ]);
     const bundle = list.find((i) => i.key === "mega_bundle")!;
     expect(await sharp(store.files.get(bundle.path!)!).metadata()).toMatchObject({ width: 1536, height: 768 });
-    // Cost: 7 images at the price book's $0.04 (medium), plus the text calls.
+    // Cost: 7 images at the price book's OpenAI $0.03 (medium), plus the text calls.
     const [usage] = await t.admin.execute<{ images: number; qa: number }>(sql`select sum(image_count)::int as images, count(*) filter (where job_type = 'vision_qa')::int as qa from ai_usage_events where job_id = ${mockJob}`);
     expect(usage).toEqual({ images: 7, qa: 7 });
-    expect(Number(job!.costUsd)).toBeGreaterThan(0.28);
+    expect(Number(job!.costUsd)).toBeGreaterThan(0.21);
   });
 
   it("redo re-runs only the chosen images with the note; approve re-renders at high quality and keeps the draft", async () => {
@@ -241,8 +240,7 @@ describe("image generators", () => {
   });
 
   it("image ads, Batch path: the square runs now, the other sizes go to OpenAI Batch at half price, then are checked and saved", async () => {
-    await as(u.owner, (tx) => saveAgencyAiKey(tx, agencyId, { provider: "openai", apiKey: "sk-openai-test-1234567890" }));
-    await as(u.owner, (tx) => setRouting(tx, agencyId, "image", "openai", "gpt-image-2.6"));
+    // No routing saved: OpenAI is the default image provider, so Batch is available.
     // Approved ad copy for this funnel.
     const [ad] = await t.admin
       .insert(studioItems)

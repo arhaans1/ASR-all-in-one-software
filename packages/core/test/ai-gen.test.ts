@@ -73,7 +73,7 @@ describe("keys and routing", () => {
 
   it("routing defaults to Sonnet for copy, Opus for pages, Grok Imagine for images; owners change it", async () => {
     const r = await as(u.staff, (tx) => getRouting(tx, agencyId));
-    expect(r).toMatchObject({ copy: { model: "claude-sonnet-5-5", custom: false }, page_build: { model: "claude-opus-5-5" }, image: { provider: "xai", model: "grok-imagine-image-2.0" } });
+    expect(r).toMatchObject({ copy: { model: "claude-sonnet-5-5", custom: false }, page_build: { model: "claude-opus-5-5" }, image: { provider: "openai", model: "gpt-image-2.6", custom: false } });
     await as(u.owner, (tx) => setRouting(tx, agencyId, "image", "openai", "gpt-image-2.6"));
     expect((await as(u.owner, (tx) => getRouting(tx, agencyId))).image).toEqual({ provider: "openai", model: "gpt-image-2.6", custom: true });
     expect(await errorOf(as(u.clientAdmin, (tx) => setRouting(tx, agencyId, "copy", "openai", "gpt-5")))).toMatch(/permission/);
