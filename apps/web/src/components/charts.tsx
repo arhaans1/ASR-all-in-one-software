@@ -5,13 +5,13 @@ import { cn } from "./ui/cn";
  * it), thin bars with 4px rounded tops anchored to a baseline, 2px gaps, recessive grid, and a
  * hover tooltip per bar (bigger hit area than the bar).
  */
-export function DailyBars({ points, format, label, xLabel }: { points: { day: string; value: number }[]; format: (v: number) => string; label: string; xLabel?: (key: string) => string }) {
+export function DailyBars({ points, format, label, xLabel, every }: { points: { day: string; value: number }[]; format: (v: number) => string; label: string; xLabel?: (key: string) => string; every?: number }) {
   const max = Math.max(1, ...points.map((p) => p.value));
   const total = points.reduce((s, p) => s + p.value, 0);
   const fmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
   const dayFmt = { format: (d: Date) => fmt.format(d) };
   const name = (key: string) => (xLabel ? xLabel(key) : dayFmt.format(new Date(`${key}T00:00:00Z`)));
-  const labelEvery = points.length > 31 ? 14 : points.length > 7 ? 7 : 1;
+  const labelEvery = every ?? (points.length > 31 ? 14 : points.length > 7 ? 7 : 1);
   return (
     <figure>
       <div className="relative h-40" role="img" aria-label={`${label}: ${format(total)} in total`}>

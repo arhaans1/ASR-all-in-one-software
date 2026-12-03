@@ -1,0 +1,2 @@
+ALTER TABLE "products" ADD COLUMN "sales_role" text;--> statement-breakpoint
+ALTER TABLE "products" ADD CONSTRAINT "products_sales_role_check" CHECK ("products"."sales_role" is null or "products"."sales_role" in ('l1', 'course', 'upsell', 'bump', 'subscription', 'other'));

@@ -97,6 +97,8 @@ export const products = pgTable(
     gstInclusive: boolean("gst_inclusive").notNull().default(true),
     /** Overrides the account's HSN/SAC code on invoices. */
     hsnSac: text("hsn_sac"),
+    /** Revenue reports: l1 | course | upsell | bump | subscription | other (null: worked out from how it's used). */
+    salesRole: text("sales_role"),
     status: text("status").notNull().default("active"),
     ...timestamps,
   },
@@ -110,6 +112,7 @@ export const products = pgTable(
     check("products_currency_check", sql`${t.currency} in ('INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'AUD')`),
     check("products_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
     check("products_status_check", sql`${t.status} in ('active', 'archived')`),
+    check("products_sales_role_check", sql`${t.salesRole} is null or ${t.salesRole} in ('l1', 'course', 'upsell', 'bump', 'subscription', 'other')`),
     check("products_gst_check", sql`(not ${t.gstApplicable} or ${t.currency} = 'INR') and (${t.hsnSac} is null or ${t.hsnSac} ~ '^[0-9]{4,8}$')`),
     check(
       "products_billing_check",

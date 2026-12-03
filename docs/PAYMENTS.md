@@ -240,6 +240,36 @@ How each provider runs it:
   and records the first charge; `invoice.paid` records the rest. Stripe has no instalment count, so
   after the last instalment the server sets `cancel_at_period_end` on the Stripe subscription.
 
+## Revenue report
+
+Payments → **Revenue report** (`/s/<id>/payments/revenue`, needs the Payments module; read with the
+viewer's own permissions, so RLS applies to every number).
+
+- **Date range**: presets (last 7/30/90 days, this or last month, last 12 months, this or last
+  financial year from 1 April) or a custom from/to (up to 3 years, never past today). Days are India
+  time. Every headline number is compared with the same length of time just before.
+- **Totals** (the account's main currency; other currencies are noted and stay in the CSV): net
+  revenue (sales minus refunds), gross sales with the GST inside them, refunds (by refund date),
+  orders and average order, one-time vs recurring payments, courses sold (main product or bump that
+  gives a course), subscriptions sold (first payments) and renewals. Amounts include GST; "net of GST
+  and refunds" is shown underneath.
+- **Month on month**: bars and a table (orders, one-time, recurring, refunds, net), at least 6
+  months, at most 36.
+- **By sales role and per product**: each product's units, revenue and refunds; the order bump is its
+  own line and refunds count against the main product. The role (L1 offer, course, upsell, order
+  bump, subscription, other) is set per product (Payments → product → **Sales role**), or worked
+  out: a product offered as an order bump is a bump, a funnel's offer product is an L1 offer,
+  subscriptions and instalments are subscriptions, a product that gives a course is a course.
+- **Subscriptions and instalments**: MRR now (renewing subscriptions only; not ones set to cancel at
+  the period end) and ARR, active subscriptions, active trials and the MRR they add if they convert,
+  instalments still due, renewals in the next 30 days (date, buyer, product, amount), expected
+  revenue for the next 30/60/90 days (renewals, trials ending and instalments, assuming each charge
+  succeeds), and stopped plans in the range: cancelled (lost MRR and churn rate), finished
+  instalment plans, and failing payments now (MRR at risk). Client subscriptions have no paused
+  state; paused client accounts are in the agency's SaaS report.
+- **CSV**: paid orders in the range (paid time in IST, buyer, product, order bump, one-time or
+  subscription payment number, amount, bump, GST, refunded, status).
+
 ## Agency billing (ASR charging agencies)
 
 Same idea with ASR's own keys (`PLATFORM_RAZORPAY_*` / `PLATFORM_STRIPE_*`, see

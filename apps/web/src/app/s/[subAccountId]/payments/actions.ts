@@ -16,6 +16,7 @@ import {
   setCouponStatus,
   setOrderBump,
   setProductGst,
+  setProductSalesRole,
   setProductPlanGroup,
   setProductStatus,
   UserFacingError,
@@ -195,6 +196,15 @@ export async function setProductAccessAction(subAccountId: string, productId: st
     await asUser((tx) => setProductAccess(tx, subAccountId, productId, { courseId: formText(form, "courseId"), communityId: formText(form, "communityId") }));
     revalidatePath(path(subAccountId));
   }, "setProductAccess");
+}
+
+export async function setProductSalesRoleAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => setProductSalesRole(tx, subAccountId, productId, formText(form, "salesRole") || null));
+    revalidatePath(path(subAccountId));
+    return { message: "Saved." };
+  });
 }
 
 function gstFromForm(form: FormData) {
