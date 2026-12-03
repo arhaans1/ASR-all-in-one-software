@@ -37,7 +37,7 @@ Defaults, editable per job type in Agency → AI settings:
 |---|---|
 | Copy | Anthropic `claude-sonnet-5-5` |
 | Page build | Anthropic `claude-opus-5-5` |
-| Images | xAI `grok-imagine-image-2.0` (or OpenAI `gpt-image-2.6`) |
+| Images | OpenAI `gpt-image-2.6`, including Batch (Arhaan's decision; xAI `grok-imagine-image-2.0` can still be picked) |
 | Image checks (vision QA) | Anthropic `claude-sonnet-5-5` |
 
 A job may override the image provider.
@@ -219,7 +219,7 @@ invented. The four standard inclusions get no box and no banner.
   library file. The medium draft is kept in `draft_path` (`app.approve_ai_images`).
 - The job is `completed` once every image is high quality.
 
-**Batch, cheaper, later** (OpenAI only, half price via `batch_multiplier`):
+**Batch, cheaper, later** (OpenAI, the default image provider; half price via `batch_multiplier`):
 - Masters (the first box, the course banner, each concept's square) run straight away.
 - The rest go to the OpenAI Batch API together: `/v1/images/edits` with the references as URLs, or
   `/v1/images/generations` when there are none.

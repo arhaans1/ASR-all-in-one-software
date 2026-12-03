@@ -8,8 +8,8 @@ export type JobType = (typeof JOB_TYPES)[number];
 export const DEFAULT_ROUTING: Record<JobType, { provider: GenProvider; model: string }> = {
   copy: { provider: "anthropic", model: "claude-sonnet-5-5" },
   page_build: { provider: "anthropic", model: "claude-opus-5-5" },
-  image: { provider: "xai", model: "grok-imagine-image-2.0" },
+  image: { provider: "openai", model: "gpt-image-2.6" },
   vision_qa: { provider: "anthropic", model: "claude-sonnet-5-5" },
 };
 export const JOB_LABELS: Record<JobType, string> = { copy: "Copy", page_build: "Page build", image: "Images", vision_qa: "Image checks" };
-export const IMAGE_MODELS: Record<string, string[]> = { xai: ["grok-imagine-image-2.0"], openai: ["gpt-image-2.6"] };
+export const IMAGE_MODELS: Record<string, string[]> = { openai: ["gpt-image-2.6"], xai: ["grok-imagine-image-2.0"] };
