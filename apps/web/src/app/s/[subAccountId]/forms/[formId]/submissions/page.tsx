@@ -3,6 +3,7 @@ import { ArrowLeft, Inbox } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
+import { TrackingSnapshot, trackingSource } from "@/components/tracking-snapshot";
 import { asUser, requireModule } from "@/lib/session";
 
 export const metadata = { title: "Submissions" };
@@ -38,6 +39,7 @@ export default async function SubmissionsPage({ params }: { params: Promise<{ su
                   <th key={l} className={table.th}>{l}</th>
                 ))}
                 <th className={table.th}>Source</th>
+                <th className={table.th}>Tracking</th>
                 <th className={table.th}><span className="sr-only">Contact</span></th>
               </tr>
             </thead>
@@ -53,7 +55,10 @@ export default async function SubmissionsPage({ params }: { params: Promise<{ su
                       {r.answers.find((a) => a.label === l)?.value ?? ""}
                     </td>
                   ))}
-                  <td className={`${table.td} text-xs text-muted`}>{r.meta.utm_source ?? (r.meta.page ? new URL(r.meta.page).pathname : "")}</td>
+                  <td className={`${table.td} max-w-48 truncate text-xs text-muted`}>{trackingSource(r.tracking, r.meta)}</td>
+                  <td className={`${table.td} align-top`}>
+                    <TrackingSnapshot tracking={r.tracking} />
+                  </td>
                   <td className={`${table.td} text-right`}>
                     {r.contactId ? (
                       <Link href={`/s/${subAccountId}/contacts/${r.contactId}`} className="text-sm font-medium text-brand hover:underline">

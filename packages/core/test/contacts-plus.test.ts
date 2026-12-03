@@ -25,6 +25,9 @@ import {
   updateCustomField,
 } from "../src";
 
+// Every account also has the tracking fields (T4, system fields); these tests are about people's own.
+const ownFields = <T extends { isSystem: boolean }>(defs: T[]) => defs.filter((d) => !d.isSystem);
+
 let t: TestDb;
 let owner: string;
 let member: string;
@@ -53,7 +56,7 @@ describe("custom fields", () => {
     await as(owner, (tx) => createCustomField(tx, { agencyId, subAccountId }, { label: "Lead stage", type: "select", options: ["Cold", "Warm", "Hot", "Warm"] }));
     await as(owner, (tx) => createCustomField(tx, { agencyId, subAccountId }, { label: "Next call", type: "date" }));
     await as(owner, (tx) => createCustomField(tx, { agencyId, subAccountId }, { label: "Paid", type: "checkbox" }));
-    const defs = await as(member, (tx) => listCustomFields(tx, subAccountId));
+    const defs = await as(member, (tx) => listCustomFields(tx, subAccountId).then(ownFields));
     expect(defs.map((d) => [d.key, d.type])).toEqual([
       ["budget", "number"],
       ["lead_stage", "select"],
@@ -70,7 +73,7 @@ describe("custom fields", () => {
   });
 
   it("parses typed values and reports bad ones", async () => {
-    const defs = await as(owner, (tx) => listCustomFields(tx, subAccountId));
+    const defs = await as(owner, (tx) => listCustomFields(tx, subAccountId).then(ownFields));
     const r = parseCustomValues(defs, { budget: "₹1,50,000", lead_stage: "hot", next_call: "05/12/2026", paid: "Yes", unknown: "x" });
     expect(r).toEqual({ set: { budget: 150000, lead_stage: "Hot", next_call: "2026-12-05", paid: true }, clear: [], errors: [] });
     const bad = parseCustomValues(defs, { budget: "lots", lead_stage: "Frozen", next_call: "31/02/2026", paid: "" });
@@ -87,9 +90,9 @@ describe("custom fields", () => {
     await as(owner, (tx) => updateContact(tx, subAccountId, c.id, { firstName: "Priya" }, { set: { budget: 2000 }, clear: ["paid"] }));
     expect((await as(owner, (tx) => getContact(tx, subAccountId, c.id)))?.customFields).toEqual({ budget: 2000 });
 
-    const [budget] = await as(owner, (tx) => listCustomFields(tx, subAccountId));
+    const [budget] = await as(owner, (tx) => listCustomFields(tx, subAccountId).then(ownFields));
     await as(owner, (tx) => updateCustomField(tx, subAccountId, budget!.id, { label: "Monthly budget" }));
-    expect((await as(owner, (tx) => listCustomFields(tx, subAccountId)))[0]).toMatchObject({ key: "budget", label: "Monthly budget" });
+    expect((await as(owner, (tx) => listCustomFields(tx, subAccountId).then(ownFields)))[0]).toMatchObject({ key: "budget", label: "Monthly budget" });
     await as(owner, (tx) => deleteCustomField(tx, subAccountId, budget!.id));
     expect((await as(owner, (tx) => getContact(tx, subAccountId, c.id)))?.customFields).toEqual({});
     await as(owner, (tx) => createCustomField(tx, { agencyId, subAccountId }, { label: "Budget", type: "number" }));

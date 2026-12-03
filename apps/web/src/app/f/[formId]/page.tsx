@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { PublicForm } from "@/components/forms/public-form";
+import { TrackerScript } from "@/components/tracker-script";
 import { cn } from "@/components/ui/cn";
 import { toClientForm } from "@/lib/page-forms";
 
@@ -23,6 +24,7 @@ export default async function HostedForm({ params, searchParams }: { params: Pro
   const embed = (await searchParams).embed === "1";
   return (
     <main className={cn("min-h-screen text-[#0b0b10]", embed ? "bg-transparent p-1" : "bg-[#f6f6f8] px-4 py-10 sm:py-16")}>
+      <TrackerScript />
       <div className={cn("mx-auto w-full", !embed && "max-w-lg rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8")}>
         {!embed ? (
           <div className="mb-6">

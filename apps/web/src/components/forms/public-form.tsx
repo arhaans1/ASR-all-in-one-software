@@ -5,6 +5,7 @@ import { CheckCircle2, Loader2 } from "lucide-react";
 import { checkLeadPhone, parseEmail } from "@asr/core/lead-check";
 import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { browserTracking } from "@/lib/tracker-client";
 import { cn } from "../ui/cn";
 
 export type PublicFormData = {
@@ -19,15 +20,11 @@ export type PublicFormData = {
 const inputCls =
   "w-full rounded-xl border border-current/15 bg-white/90 px-3.5 py-2.5 text-[15px] text-[#0b0b10] shadow-xs outline-none placeholder:text-black/35 focus:border-[var(--fp)] focus:ring-2 focus:ring-[var(--fp)]/25";
 
+/** The page and referrer (kept on the submission as before; ad parameters now come with `tracking`). */
 function captureMeta(): Record<string, string> {
   if (typeof window === "undefined") return {};
   const meta: Record<string, string> = { page: window.location.href.slice(0, 300) };
   if (document.referrer) meta.referrer = document.referrer.slice(0, 300);
-  const params = new URLSearchParams(window.location.search);
-  for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "gclid", "fbclid"]) {
-    const v = params.get(k);
-    if (v) meta[k] = v;
-  }
   return meta;
 }
 
@@ -127,7 +124,7 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
       const res = await fetch(`/api/forms/${form.id}/submit`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ values, meta: captureMeta(), hp }),
+        body: JSON.stringify({ values, meta: captureMeta(), tracking: browserTracking(), hp }),
       });
       const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null };
       if (res.ok) {

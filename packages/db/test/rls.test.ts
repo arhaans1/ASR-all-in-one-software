@@ -276,7 +276,9 @@ describe("custom field definitions", () => {
     await as(ids.ownerA, (tx) =>
       tx.insert(customFieldDefinitions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "budget", label: "Budget", type: "number" }),
     );
-    expect(await as(ids.clientUser, (tx) => tx.select().from(customFieldDefinitions))).toHaveLength(1);
+    // (Every account also has the seeded tracking fields, T4: only people's own fields are counted here.)
+    const own = eq(customFieldDefinitions.isSystem, false);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(customFieldDefinitions).where(own))).toHaveLength(1);
     const code = await pgError(
       as(ids.clientUser, (tx) =>
         tx.insert(customFieldDefinitions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "x", label: "X" }),
@@ -286,7 +288,8 @@ describe("custom field definitions", () => {
     await as(ids.clientAdmin, (tx) =>
       tx.insert(customFieldDefinitions).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "city", label: "City" }),
     );
-    expect(await as(ids.ownerB, (tx) => tx.select().from(customFieldDefinitions))).toHaveLength(0);
+    const seen = await as(ids.ownerB, (tx) => tx.select({ sub: customFieldDefinitions.subAccountId }).from(customFieldDefinitions));
+    expect(seen.filter((r) => r.sub === ids.subA1)).toHaveLength(0);
   });
 });
 
@@ -374,7 +377,7 @@ describe("pages and AI keys", () => {
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_public_calendar", "get_public_form",
       "get_published_page", "page_slug_redirect", "published_page_kind", "published_page_tracking", "published_page_values", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
-      "review_guest_open", "save_form_lead", "submit_form", "submit_site_form",
+      "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
   });
 
@@ -1966,7 +1969,8 @@ describe("custom field groups (T3)", () => {
   it("system and read-only fields are made by the app only and can't be deleted by people", async () => {
     const { customFieldDefinitions: d } = await import("../src/schema");
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(d).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "utm_x", label: "UTM X", isSystem: true })))).toBe("42501");
-    const [sys] = await t.admin.insert(d).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, key: "first_utm_source", label: "First UTM source", isSystem: true, readOnly: true }).returning({ id: d.id });
+    // The tracking fields (T4) are seeded system fields.
+    const [sys] = await t.admin.select({ id: d.id }).from(d).where(and(eq(d.subAccountId, ids.subA1), eq(d.key, "first_utm_source"), eq(d.isSystem, true), eq(d.readOnly, true)));
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(d).set({ readOnly: false }).where(eq(d.id, sys!.id))))).toBe("42501");
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(d).set({ key: "renamed" }).where(eq(d.id, sys!.id))))).toBe("42501");
     await as(ids.clientAdmin, (tx) => tx.update(d).set({ label: "First source" }).where(eq(d.id, sys!.id)));
@@ -2000,5 +2004,46 @@ describe("custom field groups (T3)", () => {
     // Again: nothing new (same keys).
     expect(await call(ids.ownerA)).toEqual(m);
     expect((await t.admin.select({ id: d.id }).from(d).where(and(eq(d.subAccountId, ids.subA1), sql`${d.key} like 'monthly_budget%'`))).length).toBe(1);
+  });
+});
+
+describe("native tracking (T4)", () => {
+  it("every client account has the system tracking fields; the helpers are server-only; visitors' tracking stays in its account", async () => {
+    const { customFieldDefinitions: d, forms, formSubmissions } = await import("../src/schema");
+    for (const sub of [ids.subA1, ids.subA2]) { // (agency B is deleted earlier in this file)
+      const sys = await t.admin.select({ key: d.key }).from(d).where(and(eq(d.subAccountId, sub), eq(d.isSystem, true), eq(d.readOnly, true)));
+      expect(sys.map((r) => r.key)).toEqual(expect.arrayContaining(["utm_source", "fbc", "fbp", "ip_address", "event_id", "first_utm_campaign"]));
+      expect(sys).toHaveLength(42);
+    }
+    // Nobody calls the helpers directly: not visitors, not signed-in people.
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    for (const q of [
+      sql`select app.apply_contact_tracking(gen_random_uuid(), '{}'::jsonb)`,
+      sql`select app.seed_tracking_fields(${ids.subA1}::uuid)`,
+      sql`select * from app.tracking_field_catalog()`,
+      sql`select app.clean_tracking('{}'::jsonb)`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+    }
+
+    const [form] = await as(ids.clientAdmin, (tx) => tx.insert(forms).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Tracked" }).returning({ id: forms.id }));
+    const submit = (email: string, tracking: object) =>
+      anon((tx) => tx.execute<{ id: string }>(sql`select app.submit_form(${form!.id}::uuid, ${JSON.stringify({ email })}::jsonb, '{}'::jsonb, '[]'::jsonb, '{}'::jsonb, false, ${JSON.stringify(tracking)}::jsonb) as id`));
+    const [r] = await submit("tracked@example.com", { utm_source: "fb", utm_campaign: "a", first_utm_source: "fb", first_utm_campaign: "a", ip_address: "203.0.113.9" });
+    // Another ad later: the touch is replaced as a whole; first_* and the landing page stay.
+    await submit("tracked@example.com", { utm_source: "google", gclid: "Cj0", first_utm_source: "google" });
+    const [c] = await t.admin.select({ cf: contacts.customFields }).from(contacts).where(eq(contacts.id, r!.id));
+    expect(c!.cf).toMatchObject({ utm_source: "google", gclid: "Cj0", first_utm_source: "fb", first_utm_campaign: "a", ip_address: "203.0.113.9" });
+    expect(c!.cf).not.toHaveProperty("utm_campaign");
+    // Oversized payloads are refused.
+    expect(await pgError(submit("big@example.com", { utm_source: "x".repeat(25_000) }))).toBeDefined();
+
+    const own = await as(ids.clientAdmin, (tx) => tx.select({ tracking: formSubmissions.tracking }).from(formSubmissions).where(eq(formSubmissions.formId, form!.id)));
+    expect(own.map((s) => s.tracking.utm_source).sort()).toEqual(["fb", "google"]);
+    expect(await as(ids.ownerB, (tx) => tx.select({ tracking: formSubmissions.tracking }).from(formSubmissions).where(eq(formSubmissions.formId, form!.id)))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select({ tracking: formSubmissions.tracking }).from(formSubmissions).where(eq(formSubmissions.formId, form!.id)))).toEqual([]);
+    // People can't rewrite a submission's tracking.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(formSubmissions).set({ tracking: {} }).where(eq(formSubmissions.formId, form!.id))))).toBe("42501");
   });
 });

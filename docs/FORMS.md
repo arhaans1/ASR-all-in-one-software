@@ -142,3 +142,43 @@ Agency settings → **Email checking on forms**:
 - With no email match, it updates the contact with the same phone number. Numbers are compared by their digits (the last 10, or the whole number when shorter), so `+91 98765 43210`, `098765-43210` and `9876543210` match. When several contacts match, the one with the exact same text wins, then the oldest.
 - Otherwise it creates a new contact.
 - Bookings, checkouts, webinar registrations and inbound messages use the same rule (`app.match_contact`).
+
+## Tracking (native tracker)
+Every form, popup and website-page form saves where the lead came from. Nothing to set up per form:
+the form builder shows a locked row "Tracking fields are captured automatically".
+
+- **Fields** (`packages/core/src/tracking-fields.ts`, 42 of them): seeded as system, read-only custom
+  fields in the **Tracking details** group of every client account (`app.seed_tracking_fields`, run for
+  new accounts by `app.seed_sub_account_field_groups` and backfilled once). A field someone had made
+  with the same key (say `utm_source`) is adopted, keeping its values.
+  - The touch: `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`, `utm_id`,
+    `utm_campaign_id`, `utm_adset`, `utm_adset_id`, `utm_ad`, `utm_ad_id`, `placement`, `device`,
+    `fbclid`, `gclid`, `msclkid`, and a `first_…` copy of each.
+  - Meta: `fbc`, `fbp`. Visit: `landing_page_url`, `event_source_url`, `initial_referrer`,
+    `visitor_id`, `session_id`, `user_agent`, `ip_address`, `event_id`.
+- **Write rules** (`app.apply_contact_tracking`):
+  - A touch is atomic. When a submission carries any touch key, the contact's whole latest touch is
+    replaced, so a Google visit never keeps the term or fbclid of an earlier Facebook ad.
+  - `first_…`, `landing_page_url`, `initial_referrer` and `visitor_id` are written once, never changed.
+  - The rest (`fbc`, `fbp`, IP, browser, event id…) take the newest non-empty value. An empty value
+    never blanks a field.
+  - Values are checked and dropped (never cut) when empty, `null`/`undefined`, a template left
+    unfilled (`{{…}}`), too long or malformed. `fbc` must look like `fb.1.<ms>.<fbclid>`.
+- **The snapshot** of each submission is kept on `form_submissions.tracking` and shown on the
+  Submissions page (Source and Tracking columns). The contact page shows Tracking details as a
+  first touch / latest touch table plus the visit fields.
+- **How it's captured** (server first, the visitor's address is never changed):
+  - The proxy (`apps/web/src/lib/tracker.ts`) sets cookies on public page visits (`/p`, `/site`, `/f`,
+    `/w`, `/book`, `/pay` and clients' own domains): `_fbc` only for a new or different `fbclid`,
+    `_fbp` only if missing (both 90 days, readable by Meta's Pixel), and HttpOnly `_asr_vid` (1 year),
+    `_asr_sid` (30 minutes, rolling) and `_asr_t` (the first/latest touch, landing page and referrer).
+    All `Path=/; Secure; SameSite=Lax`. No cookies for prefetches, prerenders or bots.
+  - It passes the fields to the page in the `x-asr-trk` request header (any copy sent by the visitor
+    is removed). Pages put them in `window.asrTracking`; website (HTML) pages also get hidden inputs
+    added to their forms, without touching inputs the author filled.
+  - The submit routes add the IP (`x-forwarded-for`) and browser from the request, never from the
+    form, and make an `event_id` (returned to the page for T7's browser events).
+  - An embedded form on another site only sees its own address and the parent's referrer.
+- **Privacy:** IP address and browser are personal data under India's DPDP Act. They're stored only
+  on the contact and submission, for ad attribution and the Conversions API, and are covered by the
+  client's own privacy notice. A "wait for consent" switch comes with the Pixel events (T7).

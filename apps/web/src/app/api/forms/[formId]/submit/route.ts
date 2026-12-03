@@ -1,5 +1,6 @@
 import { FormValidationError, formMailboxChecker, submitForm, UserFacingError } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
+import { requestTracking } from "@/lib/tracker";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
   const { formId } = await params;
   const text = await request.text();
   if (text.length > 100_000) return Response.json({ error: "Too much data." }, { status: 413 });
-  let body: { values?: unknown; meta?: unknown; hp?: unknown };
+  let body: { values?: unknown; meta?: unknown; hp?: unknown; tracking?: unknown };
   try {
     body = JSON.parse(text);
   } catch {
@@ -38,8 +39,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ for
       console.warn("mailbox checker lookup failed", (error as Error).message);
       return null;
     });
-    const result = await withAnon(getDatabase(), (tx) => submitForm(tx, formId, values, meta, { mailbox }));
-    return Response.json({ ok: true, ...result });
+    // The visitor's tracking: cookies first, gaps from the browser, IP and browser from the headers.
+    const tracking = requestTracking(request, body.tracking);
+    const result = await withAnon(getDatabase(), (tx) => submitForm(tx, formId, values, meta, { mailbox }, tracking));
+    // The event id the browser's Meta Pixel event uses (the same one is stored, for deduplication).
+    return Response.json({ ok: true, ...result, eventId: tracking.event_id });
   } catch (error) {
     if (error instanceof FormValidationError) return Response.json({ errors: error.fieldErrors }, { status: 422 });
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 400 });

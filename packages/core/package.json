@@ -34,7 +34,9 @@
     "./funnel-settings": "./src/funnel-settings.ts",
     "./permissions-catalog": "./src/permissions-catalog.ts",
     "./lead-check": "./src/lead-check.ts",
-    "./revenue-range": "./src/revenue-range.ts"
+    "./revenue-range": "./src/revenue-range.ts",
+    "./tracking": "./src/tracking.ts",
+    "./tracking-fields": "./src/tracking-fields.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

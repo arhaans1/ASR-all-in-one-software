@@ -6,6 +6,7 @@ import { headers } from "next/headers";
 import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
 import { PageRenderer } from "@/components/page/page-renderer";
+import { TrackerScript } from "@/components/tracker-script";
 import { isOwnClientDomain, requestHost } from "@/lib/hosts";
 import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
@@ -44,6 +45,7 @@ export default async function PublicPage({ params }: { params: Params }) {
   const [forms, calendars, tracking] = await Promise.all([loadPageForms(subAccountId, page.content), loadPageCalendars(subAccountId, page.content), loadTracking(subAccountId, page.id, page.content)]);
   return (
     <>
+      <TrackerScript />
       {tracking.head && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.head }} />}
       <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} />
       {tracking.body && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.body }} />}

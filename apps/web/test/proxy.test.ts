@@ -62,3 +62,75 @@ describe("proxy: old page addresses (funnel editor)", () => {
     expect(res.headers.get("x-middleware-rewrite")).toContain(`/site/${SUB}/about`);
   });
 });
+
+describe("proxy: native tracker cookies (T4)", () => {
+  const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+  const visit = (url: string, headers: Record<string, string> = {}) =>
+    proxy(new NextRequest(url, { headers: { host: new URL(url).host, "user-agent": CHROME, ...headers } }));
+  /** name -> full Set-Cookie line */
+  const setCookies = (res: Response) =>
+    Object.fromEntries(res.headers.getSetCookie().map((c) => [c.slice(0, c.indexOf("=")), c]));
+  const value = (line: string) => decodeURIComponent(line.slice(line.indexOf("=") + 1, line.indexOf(";")));
+  const forwarded = (res: Response) => res.headers.get("x-middleware-request-x-asr-trk");
+
+  beforeEach(() => {
+    live.clear();
+    live.set(`${SUB}/welcome`, "sections");
+    live.set(`${SUB}/home`, "sections");
+  });
+
+  it("a page visit from an ad sets _fbc, _fbp and the visit cookies, and passes the fields to the page; the URL is untouched", async () => {
+    const res = await visit(`https://crm.example.test/p/${SUB}/welcome?utm_source=fb&utm_campaign=x&fbclid=AbC`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("location")).toBeNull();
+    const c = setCookies(res);
+    expect(Object.keys(c).sort()).toEqual(["_asr_sid", "_asr_t", "_asr_vid", "_fbc", "_fbp"]);
+    expect(value(c._fbc!)).toMatch(/^fb\.1\.\d{13}\.AbC$/);
+    expect(value(c._fbp!)).toMatch(/^fb\.1\.\d{13}\.\d{10}$/);
+    for (const line of Object.values(c)) expect(line).toMatch(/Path=\/;.*Secure;.*SameSite=lax/i);
+    expect(c._fbc).not.toMatch(/HttpOnly/i); // Meta's own pixel reads these
+    expect(c._fbp).not.toMatch(/HttpOnly/i);
+    expect(c._asr_t).toMatch(/HttpOnly/i);
+    expect(c._asr_vid).toMatch(/HttpOnly/i);
+    const fields = JSON.parse(Buffer.from(forwarded(res)!, "base64url").toString()) as Record<string, string>;
+    expect(fields).toMatchObject({ utm_source: "fb", utm_campaign: "x", fbclid: "AbC", first_utm_source: "fb", fbc: value(c._fbc!) });
+  });
+
+  it("_fbc changes only with a new fbclid; an existing _fbp is reused", async () => {
+    const fbc = "fb.1.1764000000000.AbC";
+    const fbp = "fb.1.1764000000000.1234567890";
+    const same = setCookies(await visit(`https://crm.example.test/p/${SUB}/welcome?fbclid=AbC`, { cookie: `_fbc=${fbc}; _fbp=${fbp}` }));
+    expect(same._fbc).toBeUndefined();
+    expect(same._fbp).toBeUndefined();
+    const other = setCookies(await visit(`https://crm.example.test/p/${SUB}/welcome?fbclid=NewOne`, { cookie: `_fbc=${fbc}; _fbp=${fbp}` }));
+    expect(value(other._fbc!)).toMatch(/^fb\.1\.\d{13}\.NewOne$/);
+    expect(other._fbp).toBeUndefined();
+  });
+
+  it("no cookies for prefetches or bots, and a visitor can't send their own tracking header", async () => {
+    const url = `https://crm.example.test/p/${SUB}/welcome?utm_source=fb&fbclid=AbC`;
+    for (const h of [{ purpose: "prefetch" }, { "next-router-prefetch": "1" }, { "sec-purpose": "prefetch;prerender" }, { "user-agent": "facebookexternalhit/1.1" }, { "user-agent": "Googlebot/2.1" }]) {
+      const res = await visit(url, h);
+      expect(res.headers.getSetCookie()).toEqual([]);
+      expect(forwarded(res) ?? "").toBe("");
+    }
+    const spoof = Buffer.from(JSON.stringify({ utm_source: "spoofed" })).toString("base64url");
+    const res = await visit(`https://crm.example.test/p/${SUB}/welcome`, { "x-asr-trk": spoof, purpose: "prefetch" });
+    expect(forwarded(res) ?? "").toBe("");
+    const real = await visit(`https://crm.example.test/p/${SUB}/welcome?utm_source=fb`, { "x-asr-trk": spoof });
+    expect(Buffer.from(forwarded(real)!, "base64url").toString()).not.toContain("spoofed");
+  });
+
+  it("a client's own domain gets the cookies too", async () => {
+    const res = await visit("https://client.example.com/?utm_source=ig&fbclid=Dom1");
+    expect(res.headers.get("x-middleware-rewrite")).toContain(`/p/${SUB}/home`);
+    const c = setCookies(res);
+    expect(value(c._fbc!)).toMatch(/\.Dom1$/);
+    expect(c._asr_vid).toBeDefined();
+  });
+
+  it("app pages (not public pages) are left alone", async () => {
+    const res = await visit("https://crm.example.test/login?fbclid=AbC");
+    expect(res.headers.getSetCookie().filter((l) => /^_(fbc|fbp|asr_)/.test(l))).toEqual([]);
+  });
+});
