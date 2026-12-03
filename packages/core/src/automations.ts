@@ -15,7 +15,7 @@ import type { TransportFactory } from "./messaging-providers";
 import { ymdInZone, zonedTimeToUtc } from "./availability";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
-import { roomToken } from "./webinars";
+import { roomToken, webinarJoinPath } from "./webinars";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
@@ -185,9 +185,14 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
   const origin = appOrigin();
   // {{funnel.*}}: the settings of the funnel this workflow belongs to (and the contact's own room link).
   const loadFunnel = async () => {
-    const [row] = await run((tx) => tx.execute<{ f: { name: string; settings: unknown; registration_id: string | null } | null }>(sql`select app.workflow_funnel(${e.id}) as f`));
+    const [row] = await run((tx) => tx.execute<{ f: { name: string; settings: unknown; webinar_id: string | null; registration_id: string | null } | null }>(sql`select app.workflow_funnel(${e.id}) as f`));
     const f = row?.f;
-    (ctx as Record<string, unknown>).funnel = f ? funnelMergeFields(f.name, parseFunnelSettings(f.settings), f.registration_id && origin ? `${origin}/w/room/${roomToken(f.registration_id)}` : null) : {};
+    (ctx as Record<string, unknown>).funnel = f ? funnelMergeFields(
+          f.name,
+          parseFunnelSettings(f.settings),
+          f.registration_id && origin ? `${origin}/w/room/${roomToken(f.registration_id)}` : null,
+          f.webinar_id && origin ? `${origin}${webinarJoinPath(f.webinar_id, f.registration_id)}` : null,
+        ) : {};
   };
   const usesFunnel = JSON.stringify(e.steps).includes("funnel.");
   if (usesFunnel) await loadFunnel().catch((error) => console.error("funnel merge fields", error));

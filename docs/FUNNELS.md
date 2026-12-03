@@ -21,7 +21,7 @@ transaction (as the signed-in admin, so RLS applies) and creates, in order:
 
 1. the funnel row (the name is made unique: "March class (2)"), checked against the plan's funnel limit (`FUNNEL_LIMITS`);
 2. the pipeline and its stages;
-3. the linked webinar (our own room only), as a live webinar at the event time with its **built-in reminder emails off**, since the funnel's automations send them;
+3. the linked webinar (any room; with Zoom or Meet it holds the outside link), as a live webinar at the event time with its **built-in reminder emails off**, since the funnel's automations send them;
 4. the forms (paused);
 5. the pages (drafts, with unique slugs: `<funnel>`, `<funnel>-thank-you`, …), wiring the popup form (lead validation is on for these forms, see docs/FORMS.md);
 6. the forms' redirect to their next step (e.g. the thank-you page);
@@ -70,7 +70,7 @@ registered keep their room link. Deleting a funnel deletes only the funnel recor
 const template: FunnelTemplate = {
   type: "free_webinar",
   ready: true,                       // false = scaffold; unfinished parts are checklist items with todo: true
-  webinar: true,                     // create a linked live webinar when the room is our own
+  webinar: true,                     // create a linked live webinar (any room)
   defaults: (now) => ({ eventStart: nextEventStart(...), room: "in_app", whatsappChannel: "qr" }),
   tags: ["fn-fw-registered", ...],
   pipeline: { stages: [{ key: "registered", name: "Registered" }, ...] },
@@ -114,13 +114,13 @@ const template: FunnelTemplate = {
   4. The offer link.
 - **Popup "Webinar registration":** name, WhatsApp number (India default, stored as E.164), email, consent and hidden UTM fields. It tags `fn-fw-registered` and redirects to the thank-you page.
 - **W1, registered** (trigger: the form):
-  - Tag the contact, register them for the webinar (our own room), and create the deal in Registered.
+  - Tag the contact, register them for the linked webinar, and create the deal in Registered.
   - Confirmation by email and WhatsApp.
   - Reminders at T-1 day, 09:00 on the day, T-3 h (WhatsApp), T-1 h, T-15 min and T. Each is skipped if already past.
 - **W2, attended** (Attended stage): replay and offer at +2 h, then objection (+1 d), proof (+2 d) and closing (+3 d). Stops if they book or pay.
 - **W3, missed** (No-show stage): replay at +1 h, replay expiry at +1 d, softer offer at +3 d. Stops if they book or pay.
 - **W4, offer clicked** (Offer clicked stage): notify the team, WhatsApp at +30 min (QR only), FAQ email at +1 d. Stops if they pay or book.
-- **Zoom and Meet:** attendance isn't tracked, so W2, W3 and W4 start from the tags `fn-fw-attended`, `fn-fw-no-show` and `fn-fw-offer-clicked`. Add them by hand or by import.
+- **Zoom and Meet:** `{{funnel.join_link}}` is the linked webinar's tracked join link (`/w/join/<webinar>`, with the contact's signed token in automations). Joining through it marks them as attended and sends them to the Zoom or Meet link, so W2 and W3 start from attendance and no-shows as with our own room. Funnels made before this keep the tags `fn-fw-attended`, `fn-fw-no-show` and `fn-fw-offer-clicked` until they get a linked webinar (saving the settings while a draft adds one).
 - **Pipeline:** Registered, Attended, No-show, Offer clicked, Booked, Won, Lost.
 - **WhatsApp API templates:** `webinar_registered`, `webinar_reminder_24h`, `webinar_reminder_1h` (also used for the morning, 3 h and 15 min reminders with a "when" parameter), `webinar_live_now` and `webinar_replay`. Their texts appear on the funnel page.
 

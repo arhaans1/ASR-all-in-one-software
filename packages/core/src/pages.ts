@@ -8,6 +8,8 @@ import { createForm } from "./forms";
 import { blankSection, parsePageContent, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { appOrigin } from "./trigger-links";
+import { webinarJoinPath } from "./webinars";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 
 export const withIds = (sections: Section[]): StoredSection[] => sections.map((s) => ({ ...s, id: randomUUID().slice(0, 8) }));
@@ -177,12 +179,12 @@ export async function getPublishedPage(tx: UserTx, subAccountId: string, slug: s
   let content = parsePageContent(r.content);
   // {{custom_values.*}}, {{location.name}} and, on a funnel's pages, {{funnel.*}}.
   if (JSON.stringify(content).includes("{{")) {
-    const [v] = await tx.execute<{ v: { custom_values: Record<string, string>; funnel: { name: string; settings: unknown } | null } | null }>(sql`select app.published_page_values(${r.id}::uuid) as v`);
+    const [v] = await tx.execute<{ v: { custom_values: Record<string, string>; funnel: { name: string; settings: unknown; webinar_id?: string | null } | null } | null }>(sql`select app.published_page_values(${r.id}::uuid) as v`);
     const values = v?.v;
     const ctx: MergeContext = {
       custom_values: values?.custom_values ?? {},
       location: { name: r.sub_account_name },
-      ...(values?.funnel ? { funnel: funnelMergeFields(values.funnel.name, parseFunnelSettings(values.funnel.settings)) } : {}),
+      ...(values?.funnel ? { funnel: funnelMergeFields(values.funnel.name, parseFunnelSettings(values.funnel.settings), null, values.funnel.webinar_id && appOrigin() ? `${appOrigin()}${webinarJoinPath(values.funnel.webinar_id)}` : null) } : {}),
     } as MergeContext;
     content = fillPageContent(content, ctx);
   }

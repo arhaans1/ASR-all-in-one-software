@@ -106,9 +106,10 @@ export function addToCalendarLink(title: string, start: Date, minutes: number, d
 
 /**
  * {{funnel.*}} merge fields. `roomLink`: the contact's own webinar room link (in-app room), when known.
+ * `trackedJoin`: Zoom / Meet rooms, the linked webinar's tracked join link (used instead of the raw link).
  * event_start reads like "Saturday, 14 March, 7:00 pm IST".
  */
-export function funnelMergeFields(name: string, settings: FunnelSettings, roomLink?: string | null): Record<string, string> {
+export function funnelMergeFields(name: string, settings: FunnelSettings, roomLink?: string | null, trackedJoin?: string | null): Record<string, string> {
   const zone = safeZone(settings.timezone);
   const start = settings.eventStart ? new Date(settings.eventStart) : null;
   const valid = start && !Number.isNaN(start.getTime()) ? start : null;
@@ -117,7 +118,7 @@ export function funnelMergeFields(name: string, settings: FunnelSettings, roomLi
   const date = fmt({ weekday: "long", day: "numeric", month: "long" });
   const time = fmt({ hour: "numeric", minute: "2-digit" }).replace(/\s?(am|pm)$/i, (m) => ` ${m.trim().toLowerCase()}`);
   const title = settings.eventTitle || name;
-  const join = settings.room === "in_app" ? (roomLink ?? "") : settings.joinLink;
+  const join = settings.room === "in_app" ? (roomLink ?? "") : settings.joinLink ? (trackedJoin ?? settings.joinLink) : "";
   return {
     name,
     event_title: title,
@@ -137,7 +138,7 @@ export function funnelMergeFields(name: string, settings: FunnelSettings, roomLi
     upsell_price: settings.upsellPrice,
     upsell_link: settings.upsellLink,
     resource_link: settings.resourceLink,
-    calendar_link: valid ? addToCalendarLink(title, valid, settings.durationMinutes, settings.room === "in_app" ? "Your joining link is in your email and WhatsApp." : settings.joinLink) : "",
+    calendar_link: valid ? addToCalendarLink(title, valid, settings.durationMinutes, settings.room === "in_app" ? "Your joining link is in your email and WhatsApp." : join) : "",
   };
 }
 

@@ -71,6 +71,8 @@ export const webinarInput = z
     kind: z.enum(["live", "evergreen"]),
     status: z.enum(["draft", "published"]),
     videoUrl: httpsUrl,
+    /** Live on an outside platform: the Zoom / Meet / other link the tracked join link sends people to. */
+    joinUrl: httpsUrl.default(""),
     durationMinutes: z.coerce.number().int().min(5).max(600),
     timezone: z.string().min(1),
     startsAt: z.string().nullable(),
@@ -92,7 +94,7 @@ export const webinarInput = z
     if (v.kind === "live" && (!v.startsAt || Number.isNaN(Date.parse(v.startsAt)))) ctx.addIssue({ code: "custom", message: "Pick the date and time of the live session", path: ["startsAt"] });
     if (v.kind === "evergreen" && v.dailyTimes.length === 0 && v.schedule.specificDates.length === 0 && !v.schedule.instantWatch && !v.schedule.justInTime.enabled)
       ctx.addIssue({ code: "custom", message: "Add at least one session time, date, \"just in time\" or \"watch now\"", path: ["dailyTimes"] });
-    if (v.status === "published" && !v.videoUrl) ctx.addIssue({ code: "custom", message: "Add the video or stream link before publishing", path: ["videoUrl"] });
+    if (v.status === "published" && !v.videoUrl && !(v.kind === "live" && v.joinUrl)) ctx.addIssue({ code: "custom", message: "Add the video or stream link (or, for a live webinar, the Zoom or Meet link) before publishing", path: ["videoUrl"] });
     if (v.passwordMode === "set" && v.password.trim().length < 4) ctx.addIssue({ code: "custom", message: "Use a password of at least 4 characters", path: ["password"] });
     const ids = new Set<string>();
     for (const i of v.interactions) {
@@ -119,6 +121,7 @@ export async function updateWebinar(tx: UserTx, subAccountId: string, id: string
       kind: d.kind,
       status: d.status,
       videoUrl: d.videoUrl || null,
+      joinUrl: d.kind === "live" && d.joinUrl ? d.joinUrl : null,
       durationMinutes: d.durationMinutes,
       timezone: d.timezone,
       startsAt: d.kind === "live" && d.startsAt ? new Date(d.startsAt) : null,
@@ -261,6 +264,8 @@ type RawRoom = {
     description: string | null;
     kind: string;
     video_url: string | null;
+    /** Held on an outside platform: the room page sends people through the tracked join link instead. */
+    join_url?: string | null;
     duration_minutes: number;
     timezone: string;
     offer: { label: string; url: string; atMinute: number } | null;
@@ -293,6 +298,57 @@ export async function webinarRoom(tx: UserTx, token: string): Promise<WebinarRoo
   // A live webinar's replay shows what happened live: its chat, offers, polls and handouts at the same seconds.
   const moments = w.kind === "live" ? (live.status === "ended" ? replicaMoments(live, prepared, live_chat ?? []) : prepared) : prepared;
   return { ...r, webinar: { ...w, schedule: cleanSchedule(schedule), room: parseRoomSettings(room), interactions: moments, live_state: live } };
+}
+
+// ── Tracked join link (/w/join/<webinar>) ───────────────────────────────────────────────────
+
+/** The join link for messages: with a registration, people go straight in; without one, they type their email first. */
+export const webinarJoinPath = (webinarId: string, registrationId?: string | null) => `/w/join/${webinarId}${registrationId ? `?t=${roomToken(registrationId)}` : ""}`;
+
+export type JoinResult = { state: "early" | "open" | "ended"; url: string; sessionAt: string; token: string };
+
+/**
+ * Someone with a signed link (or the join cookie) opens the join page: logs attendance when the
+ * session is open (fires "Attended a webinar") and says where to send them: the outside link, or our room.
+ */
+export async function joinWebinar(tx: UserTx, webinarId: string, token: string): Promise<JoinResult | null> {
+  const id = verifyRoomToken(token);
+  if (!id || !/^[0-9a-f-]{36}$/i.test(webinarId)) return null;
+  const r = await one<{ state: JoinResult["state"]; join_url: string | null; session_at: string }>(tx, sql`app.webinar_join(${id}::uuid, ${webinarId}::uuid)`);
+  if (!r) return null;
+  return { state: r.state, url: r.join_url ?? `/w/room/${token}`, sessionAt: r.session_at, token };
+}
+
+export const joinByEmailInput = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")),
+  name: z.string().trim().max(120).default(""),
+  password: z.string().max(100).default(""),
+});
+
+/**
+ * The email step for people without a link: their registration, or (live webinars) a new contact
+ * and registration. `register` when there's nothing to join yet (evergreen: pick a session first).
+ */
+export async function joinWebinarByEmail(tx: UserTx, webinarId: string, input: z.input<typeof joinByEmailInput>): Promise<JoinResult | { register: string }> {
+  const d = joinByEmailInput.parse(input);
+  if (!/^[0-9a-f-]{36}$/i.test(webinarId)) throw new UserFacingError("This webinar isn't available.");
+  const [first, ...rest] = d.name.split(/\s+/);
+  let id: string | null;
+  try {
+    id = await one<string>(
+      tx,
+      sql`app.webinar_join_by_email(${webinarId}::uuid, ${JSON.stringify({ email: d.email, first_name: first || null, last_name: rest.join(" ") || null })}::jsonb, ${d.password.trim() ? hashWebinarPassword(d.password) : null})`,
+    );
+  } catch (error) {
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    if (code === "28P01") throw new UserFacingError(d.password.trim() ? "That password isn't right." : "Enter the webinar password.");
+    if (code === "P0002") throw new UserFacingError("This webinar isn't open right now.");
+    throw error;
+  }
+  if (!id) return { register: `/w/${webinarId}` };
+  const joined = await joinWebinar(tx, webinarId, roomToken(id));
+  if (!joined) throw new UserFacingError("This webinar isn't available.");
+  return joined;
 }
 
 export async function trackWebinar(tx: UserTx, token: string, event: "seen" | "offer" | "handout", offsetSeconds = 0) {

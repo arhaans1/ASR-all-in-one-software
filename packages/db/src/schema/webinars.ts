@@ -21,6 +21,8 @@ export const webinars = pgTable(
     kind: text("kind").notNull().default("evergreen"),
     status: text("status").notNull().default("draft"),
     videoUrl: text("video_url"),
+    /** Live webinars held on an outside platform (Zoom, Google Meet…): the tracked join link logs attendance, then sends people here. */
+    joinUrl: text("join_url"),
     durationMinutes: integer("duration_minutes").notNull().default(60),
     timezone: text("timezone").notNull().default("Asia/Kolkata"),
     /** live: the session time. */
@@ -56,6 +58,7 @@ export const webinars = pgTable(
     unique("webinars_id_sub_account_key").on(t.id, t.subAccountId),
     check("webinars_kind_check", sql`${t.kind} in ('live', 'evergreen')`),
     check("webinars_status_check", sql`${t.status} in ('draft', 'published')`),
+    check("webinars_join_url_check", sql`${t.joinUrl} is null or (${t.kind} = 'live' and ${t.joinUrl} ~ '^https://')`),
     check("webinars_numbers_check", sql`${t.durationMinutes} between 5 and 600 and ${t.replayHours} between 0 and 720`),
   ],
 );

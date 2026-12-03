@@ -41,7 +41,8 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
   const w = await asUser((tx) => getWebinar(tx, subAccountId, webinarId));
   if (!w) notFound();
   const manager = canManage(ctx.level);
-  const url = `${await requestOrigin()}/w/${w.id}`;
+  const origin = await requestOrigin();
+  const url = `${origin}/w/${w.id}`;
   const base = `/s/${subAccountId}/webinars/${w.id}`;
   const [regs, questions, analytics] = await asUser((tx) =>
     Promise.all([tab === "registrants" ? listRegistrations(tx, webinarId) : Promise.resolve([]), tab === "questions" ? listQuestions(tx, webinarId) : Promise.resolve([]), webinarAnalytics(tx, subAccountId, webinarId)]),
@@ -53,6 +54,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
     kind: w.kind === "live" ? "live" : "evergreen",
     status: w.status === "published" ? "published" : "draft",
     videoUrl: w.videoUrl ?? "",
+    joinUrl: w.joinUrl ?? "",
     durationMinutes: w.durationMinutes,
     timezone: w.timezone,
     startsAtLocal: localValue(w.startsAt, w.timezone),
@@ -100,7 +102,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
       {tab === "setup" || tab === "moments" ? (
         manager ? (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
-            <WebinarEditor initial={initial} tab={tab} onSave={saveWebinarAction.bind(null, subAccountId, w.id)} />
+            <WebinarEditor initial={initial} joinLink={`${origin}/w/join/${w.id}`} tab={tab} onSave={saveWebinarAction.bind(null, subAccountId, w.id)} />
             <div className="space-y-6">
               {w.kind === "live" && tab === "setup" ? await asUser((tx) => YouTubeCard({ tx, subAccountId, webinar: w, notice: sp.youtube })) : null}
               <Card>
