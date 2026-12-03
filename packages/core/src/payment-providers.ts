@@ -16,6 +16,8 @@ export type CheckoutRequest = {
   customer: { name: string; email: string; phone: string };
   returnUrl: string;
   cancelUrl: string;
+  /** Stripe: keep the card on a customer so an upsell after this payment can be one click (off-session). */
+  saveCard?: boolean;
 };
 export type CheckoutResult = { providerRef: string; url: string };
 
@@ -77,6 +79,7 @@ export async function createCheckout(c: Credentials, req: CheckoutRequest, f: Fe
         "line_items[0][price_data][unit_amount]": req.amount,
         "line_items[0][price_data][product_data][name]": req.productName,
         "line_items[0][price_data][product_data][description]": req.description ?? undefined,
+        ...(req.saveCard ? { customer_creation: "always", "payment_intent_data[setup_future_usage]": "off_session" } : {}),
       }),
     }),
   );
@@ -102,8 +105,68 @@ export async function checkPaid(c: Credentials, providerRef: string, f: Fetch = 
     const body = await json(await f(`https://api.stripe.com/v1/invoices/${providerRef}`, { headers: { Authorization: `Bearer ${c.secret}` } }));
     return { paid: body.status === "paid", paymentId: invoicePaymentId(body) };
   }
+  if (providerRef.startsWith("pi_")) {
+    // A one-click upsell: charged straight to the saved card.
+    const body = await json(await f(`https://api.stripe.com/v1/payment_intents/${providerRef}`, { headers: { Authorization: `Bearer ${c.secret}` } }));
+    return { paid: body.status === "succeeded", paymentId: body.status === "succeeded" ? providerRef : null };
+  }
   const body = await json(await f(`https://api.stripe.com/v1/checkout/sessions/${providerRef}`, { headers: { Authorization: `Bearer ${c.secret}` } }));
   return { paid: body.payment_status === "paid", paymentId: (body.payment_intent as string | null) ?? null };
+}
+
+// ── One-click offers (Stripe) ─────────────────────────────────────────────────────────
+
+export type SavedCard = { customer: string; paymentMethod: string };
+
+/** The card a paid Stripe checkout kept for later (only when it was started with `saveCard`). */
+export async function stripeSavedCard(c: Credentials, sessionId: string, f: Fetch = fetch): Promise<SavedCard | null> {
+  if (c.provider !== "stripe" || !/^cs_\w{4,200}$/.test(sessionId)) return null;
+  const body = await json(
+    await f(`https://api.stripe.com/v1/checkout/sessions/${sessionId}?expand[]=payment_intent`, { headers: { Authorization: `Bearer ${c.secret}` } }),
+  );
+  const pi = body.payment_intent as { payment_method?: unknown; setup_future_usage?: unknown } | null;
+  const customer = typeof body.customer === "string" ? body.customer : null;
+  const pm = pi && typeof pi.payment_method === "string" ? pi.payment_method : null;
+  if (body.payment_status !== "paid" || !customer || !pm || pi?.setup_future_usage !== "off_session") return null;
+  return { customer, paymentMethod: pm };
+}
+
+/** Step 1: a payment intent on the saved card, not charged yet (so the order is recorded before any money moves). */
+export async function createSavedCardPayment(
+  c: Credentials,
+  req: { card: SavedCard; amount: number; currency: string; description: string; orderId: string },
+  f: Fetch = fetch,
+): Promise<string> {
+  const body = await json(
+    await f("https://api.stripe.com/v1/payment_intents", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `offer-${req.orderId}` },
+      body: form({
+        amount: req.amount,
+        currency: req.currency.toLowerCase(),
+        customer: req.card.customer,
+        payment_method: req.card.paymentMethod,
+        description: req.description.slice(0, 500),
+        "metadata[order_id]": req.orderId,
+      }),
+    }),
+  );
+  return String(body.id);
+}
+
+/**
+ * Step 2: charge it without the buyer present. Succeeded, or why not (a card that needs the buyer to
+ * confirm, or a decline): the buyer then pays on a normal checkout page instead.
+ */
+export async function confirmSavedCardPayment(c: Credentials, paymentIntentId: string, card: SavedCard, f: Fetch = fetch): Promise<{ ok: boolean; reason: string | null }> {
+  const res = await f(`https://api.stripe.com/v1/payment_intents/${paymentIntentId}/confirm`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": `confirm-${paymentIntentId}` },
+    body: form({ payment_method: card.paymentMethod, off_session: "true" }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { status?: string; error?: { code?: string } };
+  if (res.ok && body.status === "succeeded") return { ok: true, reason: null };
+  return { ok: false, reason: body.error?.code ?? body.status ?? `status ${res.status}` };
 }
 
 /** The payment intent (or, on older accounts, the charge) behind a Stripe invoice, when the invoice says. */

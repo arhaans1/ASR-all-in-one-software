@@ -41,6 +41,7 @@ import {
   refundOrderAction,
   setCouponStatusAction,
   setOrderBumpAction,
+  setProductOffersAction,
   setProductGstAction,
   setProductSalesRoleAction,
   setProductStatusAction,
@@ -275,6 +276,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       </span>
                     ) : null}
                     {p.bumpProductId ? <span className="block text-xs text-muted">Order bump: {productName.get(p.bumpProductId) ?? "another product"}</span> : null}
+                    {p.upsellProductId ? <span className="block text-xs text-muted">Upsell: {productName.get(p.upsellProductId) ?? "another product"}{p.downsellProductId ? `, downsell: ${productName.get(p.downsellProductId) ?? "another product"}` : ""}</span> : null}
                     {p.status === "archived" ? <Badge className="ml-2">Archived</Badge> : null}
                     {!connected.has(p.provider as "razorpay") && manager ? <Badge tone="warning" className="ml-2">Connect {PAYMENT_PROVIDERS[p.provider as "razorpay"]}</Badge> : null}
                     {p.billing !== "one_time" && connected.has(p.provider as "razorpay") && !withWebhook.has(p.provider as "razorpay") && manager ? (
@@ -312,6 +314,42 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                             <Label htmlFor={`bd-${p.id}`} hint="optional">Why they want it</Label>
                             <Textarea id={`bd-${p.id}`} name="description" defaultValue={p.bumpDescription ?? ""} maxLength={1000} rows={3} placeholder="One or two lines on what it adds." />
                           </div>
+                        </FormDialog>
+                        ) : null}
+                        {p.billing === "one_time" ? (
+                        <FormDialog
+                          trigger="Upsell"
+                          triggerVariant="ghost"
+                          title={`Upsell and downsell after ${p.name}`}
+                          description="Shown after the payment, before the thank-you page. The upsell first; if they say no, the downsell. With Stripe, yes charges the card they just used (one click); with Razorpay, a checkout opens with their details filled in. Both must be one-time products with the same currency and payment provider."
+                          action={setProductOffersAction.bind(null, subAccountId, p.id)}
+                          submitLabel="Save"
+                        >
+                          {(["upsell", "downsell"] as const).map((step) => {
+                            const current = step === "upsell" ? p.upsellProductId : p.downsellProductId;
+                            return (
+                              <div key={step} className="space-y-3 rounded-lg border border-line p-3">
+                                <SelectField label={step === "upsell" ? "Upsell" : "Downsell (if they say no)"} name={`${step}ProductId`} defaultValue={current ?? ""}>
+                                  <option value="">{step === "upsell" ? "No upsell" : "No downsell"}</option>
+                                  {items
+                                    .filter((b) => b.id !== p.id && b.billing === "one_time" && b.currency === p.currency && b.provider === p.provider && (b.status === "active" || b.id === current))
+                                    .map((b) => <option key={b.id} value={b.id}>{b.name} ({formatMoney(b.amount, b.currency)})</option>)}
+                                </SelectField>
+                                <Field
+                                  label="Headline"
+                                  name={`${step}Headline`}
+                                  defaultValue={(step === "upsell" ? p.upsellHeadline : p.downsellHeadline) ?? ""}
+                                  maxLength={200}
+                                  hint="optional"
+                                  placeholder={step === "upsell" ? "Wait! Get the VIP recordings for just ₹999" : "Not ready for VIP? Get the replay for ₹299"}
+                                />
+                                <div>
+                                  <Label htmlFor={`${step}-${p.id}`} hint="optional, else the product's description">Why they want it</Label>
+                                  <Textarea id={`${step}-${p.id}`} name={`${step}Description`} defaultValue={(step === "upsell" ? p.upsellDescription : p.downsellDescription) ?? ""} maxLength={2000} rows={3} />
+                                </div>
+                              </div>
+                            );
+                          })}
                         </FormDialog>
                         ) : null}
                         {courseList.length || communityList.length ? (

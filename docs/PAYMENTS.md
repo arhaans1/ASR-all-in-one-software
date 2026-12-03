@@ -56,6 +56,36 @@ Set it per product: Payments → Order bump.
   communities, and "Payment received" automations run for each product.
 - Sales per product count orders of the main product (the bump revenue is inside the order amount).
 
+## Upsells and downsells
+
+Offers shown **after** a one-time product is paid, before its thank-you page (Payments → Upsell on
+the product). The upsell first; if the buyer says no, the downsell; then the product's thank-you
+message or redirect.
+
+- Both are other **one-time** products of the same account with the **same currency and provider**,
+  not a client plan, and not the same product twice (`app.check_product_offers`, a trigger; composite
+  foreign keys keep them inside the account). A downsell needs an upsell. Offers follow one-time
+  products only, and not purchases made from the member portal.
+- `/pay/return` confirms the main payment as before, then sends the buyer to
+  `/pay/offer/<token>`, where the token is the paid order id and the step, signed with
+  `APP_ENCRYPTION_KEY` (`offerToken`). An offer can be taken for two hours after the payment.
+  "No thanks" goes to the downsell or to `/pay/return?order=<main>&offers=done` (the thank-you).
+- **Yes** posts to `/api/pay/offer/<token>` (`acceptOffer`, `withService`):
+  - **Stripe**: when an upsell or downsell follows, the main checkout keeps the card
+    (`setup_future_usage=off_session`, Stripe says so on its page). Yes creates a payment intent on
+    that card, records the pending order (`app.create_offer_order`), then confirms it off-session.
+    Succeeded: the order is marked paid right away (`mark_order_paid`). If the card needs the buyer
+    (3-D Secure) or is declined, a normal Stripe checkout opens instead.
+  - **Razorpay** (no saved cards): a payment link opens with the buyer's name, email and phone filled
+    in; it comes back to `/pay/return` like any order.
+  - The offer's order has `parent_order_id` and `offer_step`; there is one per main order and step
+    (a unique key), the database prices it again, and it copies the buyer and their tracking from the
+    main order. Saying yes again while it's pending reuses the open checkout; once paid it can't be
+    bought twice (Stripe calls also carry idempotency keys).
+- A paid offer is a normal paid order: tags, course, community, "Payment received" automations, GST
+  invoice, refunds and revenue all work as for any order. After it, the buyer lands on the main
+  product's thank-you page.
+
 ## Coupons
 
 Payments → Coupons → New coupon.

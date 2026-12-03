@@ -1,4 +1,4 @@
-import { confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, portalReturnPath, thankYouRef, withThankYouRef } from "@asr/core";
+import { afterOrderOffers, confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, portalReturnPath, thankYouRef, withThankYouRef } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { CheckCircle2, Clock } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
@@ -12,7 +12,8 @@ export const metadata = { title: "Payment", robots: { index: false } };
  * Where buyers land after the provider's payment page (Stripe's success URL, Razorpay's payment link
  * callback with its signed razorpay_* parameters, or our Razorpay Checkout callback). Confirms the
  * payment server-side, then sends the buyer to the product's thank-you URL if it has one (with ?asr_ty=,
- * so a published thank-you page can fire the matching browser Meta event).
+ * so a published thank-you page can fire the matching browser Meta event). A product with an upsell /
+ * downsell shows those first (/pay/offer); `offers=done` skips them.
  */
 export default async function PaymentReturn({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = await searchParams;
@@ -28,6 +29,9 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   // Bought from the member portal: straight back there, with access already granted.
   const portal = paid ? portalReturnPath(query.back, result.subAccountId) : null;
   if (portal) redirect(`${portal}?paid=1`);
+  // Upsell / downsell: a paid order goes to its offer first; a paid offer back to the main thank-you.
+  const offers = order ? await withService(getDatabase(), (tx) => afterOrderOffers(tx, order, paid, query.offers === "done")) : null;
+  if (offers?.redirect) redirect(offers.redirect);
   // The thank-you page fires the browser Purchase / Subscribe / StartTrial with the server event's id (signed reference).
   if (result.redirectUrl) redirect(paid ? withThankYouRef(result.redirectUrl, subscription ? thankYouRef("s", subscription) : thankYouRef("o", order!)) : result.redirectUrl);
   const trialEnds = "trialEndsAt" in result && result.trialEndsAt instanceof Date ? DAY.format(result.trialEndsAt) : null;
@@ -47,6 +51,11 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
             ? (result.successMessage ?? `Thank you! ${result.businessName} will be in touch.`)
             : "If you completed the payment, it can take a minute to confirm. Refresh this page shortly. If you cancelled, you haven't been charged."}
         </p>
+        {offers?.continueUrl ? (
+          <a href={offers.continueUrl} className="mt-6 block text-sm font-medium underline">
+            No thanks, continue
+          </a>
+        ) : null}
         {invoice ? (
           <a href={`/invoice/${invoice}`} className="mt-6 inline-block text-sm font-medium underline">
             View your GST invoice

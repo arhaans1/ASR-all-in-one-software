@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { productHasOffers } from "./offers";
 import { safeHref } from "./page-schema";
 import {
   cancelRecurring,
@@ -236,6 +237,12 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       bumpProductId: products.bumpProductId,
       bumpHeadline: products.bumpHeadline,
       bumpDescription: products.bumpDescription,
+      upsellProductId: products.upsellProductId,
+      upsellHeadline: products.upsellHeadline,
+      upsellDescription: products.upsellDescription,
+      downsellProductId: products.downsellProductId,
+      downsellHeadline: products.downsellHeadline,
+      downsellDescription: products.downsellDescription,
       courseId: products.courseId,
       communityId: products.communityId,
       sales: sql<number>`(select count(*)::int from ${orders} o where o.product_id = products.id and o.status = 'paid')`,
@@ -366,6 +373,46 @@ export async function setOrderBump(tx: UserTx, subAccountId: string, productId: 
       tx
         .update(products)
         .set({ bumpProductId: d.bumpProductId, bumpHeadline: d.bumpProductId ? d.headline || null : null, bumpDescription: d.bumpProductId ? d.description || null : null })
+        .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))),
+    );
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    throw error;
+  }
+}
+
+export const productOffersInput = z.object({
+  /** null: none. */
+  upsellProductId: z.preprocess(emptyNull, z.uuid().nullable()).optional(),
+  upsellHeadline: z.string().trim().max(200).nullable().default(null),
+  upsellDescription: z.string().trim().max(2000).nullable().default(null),
+  downsellProductId: z.preprocess(emptyNull, z.uuid().nullable()).optional(),
+  downsellHeadline: z.string().trim().max(200).nullable().default(null),
+  downsellDescription: z.string().trim().max(2000).nullable().default(null),
+});
+
+/**
+ * After-payment offers (docs/PAYMENTS.md "Upsells and downsells"): once this one-time product is paid,
+ * the buyer sees the upsell, and the downsell if they say no. The database checks both are one-time
+ * products of the account with the same currency and provider.
+ */
+export async function setProductOffers(tx: UserTx, subAccountId: string, productId: string, input: z.input<typeof productOffersInput>) {
+  const parsed = productOffersInput.parse(input);
+  const d = { ...parsed, upsellProductId: parsed.upsellProductId ?? null, downsellProductId: parsed.downsellProductId ?? null };
+  if (d.upsellProductId === productId || d.downsellProductId === productId) throw new UserFacingError("A product can't be offered after itself.");
+  if (!d.upsellProductId && d.downsellProductId) throw new UserFacingError("Pick an upsell first: the downsell is shown when the buyer says no to it.");
+  try {
+    await saasPlanGuard(() =>
+      tx
+        .update(products)
+        .set({
+          upsellProductId: d.upsellProductId,
+          upsellHeadline: d.upsellProductId ? d.upsellHeadline || null : null,
+          upsellDescription: d.upsellProductId ? d.upsellDescription || null : null,
+          downsellProductId: d.downsellProductId,
+          downsellHeadline: d.downsellProductId ? d.downsellHeadline || null : null,
+          downsellDescription: d.downsellProductId ? d.downsellDescription || null : null,
+        })
         .where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))),
     );
   } catch (error) {
@@ -678,7 +725,8 @@ export async function startCheckout(
   try {
     result = await createCheckout(
       { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret) },
-      { orderId, amount: quote.amount, currency: r.currency, productName, description, customer, returnUrl: ret, cancelUrl },
+      // Stripe keeps the card when an upsell or downsell follows, so saying yes to it is one click.
+      { orderId, amount: quote.amount, currency: r.currency, productName, description, customer, returnUrl: ret, cancelUrl, saveCard: r.provider === "stripe" && !back && (await productHasOffers(tx, productId)) },
       f,
     );
   } catch (error) {

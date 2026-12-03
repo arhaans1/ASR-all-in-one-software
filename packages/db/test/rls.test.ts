@@ -702,6 +702,43 @@ describe("payments", () => {
     expect(price).toMatchObject({ discount: 99980, amount: 399920 });
   });
 
+  it("upsells and downsells: same-account one-time products only; offer orders are written by the server alone", async () => {
+    const { products, orders } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const [main] = await as(ids.clientAdmin, (tx) => tx.insert(products).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Offer main", amount: 1900 }).returning());
+    const [up] = await as(ids.clientAdmin, (tx) => tx.insert(products).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Offer up", amount: 99900 }).returning());
+    const [theirs] = await t.admin.insert(products).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Other account offer", amount: 1000 }).returning();
+    const setUp = (user: string, id: string) => as(user, (tx) => tx.update(products).set({ upsellProductId: id }).where(eq(products.id, main!.id)));
+    expect(await pgError(setUp(ids.clientAdmin, theirs!.id))).toBe("22023"); // another account's product
+    expect(await pgError(setUp(ids.clientAdmin, main!.id))).toBe("23514"); // itself
+    // A plain client user can't change products at all (the update touches nothing).
+    await setUp(ids.clientUser, up!.id);
+    expect((await t.admin.select({ u: products.upsellProductId }).from(products).where(eq(products.id, main!.id)))[0]!.u).toBeNull();
+    await setUp(ids.clientAdmin, up!.id);
+    // Offer orders: nobody writes orders directly; the parent must be the same account's; one per step.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(orders).set({ offerStep: "upsell" })))).toBe("42501");
+    const order = (id: string, sub: string, extra: Record<string, unknown> = {}) =>
+      t.admin.insert(orders).values({ id, agencyId: ids.agencyA, subAccountId: sub, productId: sub === ids.subA1 ? main!.id : null, productName: "x", amount: 1900, currency: "INR", provider: "razorpay", providerRef: `plink_${id.slice(0, 8)}`, ...extra });
+    const parent = crypto.randomUUID();
+    await order(parent, ids.subA1, { status: "paid", paidAt: new Date() });
+    expect(await pgError(order(crypto.randomUUID(), ids.subA2, { parentOrderId: parent, offerStep: "upsell" }))).toBe("23503");
+    expect(await pgError(order(crypto.randomUUID(), ids.subA1, { parentOrderId: parent }))).toBe("23514"); // step missing
+    await order(crypto.randomUUID(), ids.subA1, { parentOrderId: parent, offerStep: "upsell" });
+    expect(await pgError(order(crypto.randomUUID(), ids.subA1, { parentOrderId: parent, offerStep: "upsell" }))).toBe("23505");
+    for (const q of [
+      sql`select app.get_offer(${parent}::uuid, 'upsell')`,
+      sql`select app.create_offer_order(gen_random_uuid(), ${parent}::uuid, 'upsell', 'plink_x', null, 1)`,
+      sql`select app.order_offer_state(${parent}::uuid)`,
+      sql`select app.product_has_offers(${main!.id}::uuid)`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    const [state] = await service((tx) => tx.execute<{ s: { first_offer: string } }>(sql`select app.order_offer_state(${parent}::uuid) as s`));
+    expect(state!.s.first_offer).toBe("upsell");
+  });
+
   it("refunds: only people with payments.refund ask for one; the server sends it and sets the result", async () => {
     const { refunds, orders } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
