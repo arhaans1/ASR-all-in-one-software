@@ -99,3 +99,11 @@ export async function resolveAppDomain(tx: UserTx, hostname: string): Promise<Ap
     primaryColor: r.primary_color && /^#[0-9a-f]{6}$/i.test(r.primary_color) ? r.primary_color : null,
   };
 }
+
+/** The agency's look for platform emails, but only once its own app domain is live (white-label). */
+export function agencyEmailBrand(name: string, branding: Record<string, unknown> | null | undefined): { name: string; logoUrl: string | null; primaryColor: string | null } | null {
+  if (!agencyAppOrigin(branding)) return null;
+  const logo = typeof branding?.logoUrl === "string" && /^https:\/\//.test(branding.logoUrl) ? branding.logoUrl : null;
+  const color = typeof branding?.primaryColor === "string" && /^#[0-9a-f]{6}$/i.test(branding.primaryColor) ? branding.primaryColor : null;
+  return { name, logoUrl: logo, primaryColor: color };
+}

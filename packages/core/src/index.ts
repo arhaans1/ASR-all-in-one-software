@@ -40,6 +40,7 @@ export * from "./calendar-payments";
 export * from "./calendar-notifications";
 export * from "./calendar-reminders";
 export * from "./platform-email";
+export * from "./auth-emails";
 export * from "./zoom";
 export * from "./webhook-out";
 export * from "./trigger-links";

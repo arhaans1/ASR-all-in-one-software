@@ -143,7 +143,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 14. ~~crm.asrmediapro.com as the main address; platform email through Resend~~ (done); Google OAuth verification (YouTube, Calendar, Meet)
 15. 🧑🌐 WhatsApp QR worker go-live (Oracle signup, `wa.` DNS)
 16. Sentry error tracking (built; on once the DSN is added); 🧑 visibility hierarchy (super admin / agency / sub-account) discussion
-17. ~~🌐 Custom app domain per agency with white-label login~~ (done; branded auth emails per agency later)
+17. ~~🌐 Custom app domain per agency with white-label login~~ (done; ~~branded auth emails per agency~~ done, docs/ARCHITECTURE.md "Branded sign-in emails": on once the Send Email Hook is set in Supabase)
 
 ### Later (agreed to postpone)
 - [ ] Two-factor sign-in (Supabase MFA)

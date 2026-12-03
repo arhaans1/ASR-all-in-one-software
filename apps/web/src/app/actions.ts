@@ -1,6 +1,6 @@
 "use server";
 
-import { createAgency, createSubAccount, INVITE_VALID_DAYS, invitationEmail, onboardClient, sendPlatformEmail, slugify, UserFacingError } from "@asr/core";
+import { agencyEmailBrand, createAgency, createSubAccount, INVITE_VALID_DAYS, invitationEmail, onboardClient, sendPlatformEmail, slugify, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -63,7 +63,7 @@ export async function onboardClientAction(agencyId: string, _: ActionState, form
       const meta = (user.user_metadata ?? {}) as { full_name?: string };
       const link = `${await appUrl(ctx.agency.branding)}/invite/${r.token}`;
       await sendPlatformEmail(
-        invitationEmail({ to: formText(form, "ownerEmail").trim().toLowerCase(), link, teamName: formText(form, "name").trim(), invitedBy: meta.full_name || ctx.agency.name, validDays: INVITE_VALID_DAYS }),
+        invitationEmail({ to: formText(form, "ownerEmail").trim().toLowerCase(), link, teamName: formText(form, "name").trim(), invitedBy: meta.full_name || ctx.agency.name, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(ctx.agency.name, ctx.agency.branding) }),
       ).catch((error) => console.error("onboarding invite email failed", error));
     }
     target = r.token ? `/s/${r.subAccountId}/team` : `/s/${r.subAccountId}/contacts`;

@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  agencyEmailBrand,
   canManage,
   INVITE_VALID_DAYS,
   invitationEmail,
@@ -26,11 +27,11 @@ const inviteLink = async (token: string, agencyBranding?: Record<string, unknown
  * Emails the invitation (through Resend) and says so; the link is shown too, so an invite still
  * works when email isn't set up or the message lands in spam.
  */
-async function sendInvite(to: string, link: string, teamName: string): Promise<string> {
+async function sendInvite(to: string, link: string, teamName: string, agency: { name: string; branding?: Record<string, unknown> | null }): Promise<string> {
   const user = await requireUser();
   const meta = (user.user_metadata ?? {}) as { full_name?: string };
   try {
-    const sent = await sendPlatformEmail(invitationEmail({ to, link, teamName, invitedBy: meta.full_name || user.email || null, validDays: INVITE_VALID_DAYS }));
+    const sent = await sendPlatformEmail(invitationEmail({ to, link, teamName, invitedBy: meta.full_name || user.email || null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(agency.name, agency.branding) }));
     return sent ? `Invitation emailed to ${to}. You can also send them this link:` : "Invitation created. Send them this link:";
   } catch (error) {
     console.error("invite email failed", error);
@@ -65,7 +66,7 @@ export async function inviteAgencyMemberAction(agencyId: string, _: ActionState,
     );
     revalidatePath(`/agency/${agencyId}/team`);
     const link = await inviteLink(token, ctx.agency.branding);
-    return { link, message: await sendInvite(email.trim().toLowerCase(), link, ctx.agency.name) };
+    return { link, message: await sendInvite(email.trim().toLowerCase(), link, ctx.agency.name, ctx.agency) };
   });
 }
 
@@ -102,7 +103,7 @@ export async function inviteSubAccountMemberAction(subAccountId: string, _: Acti
     );
     revalidatePath(`/s/${subAccountId}/team`);
     const link = await inviteLink(token, ctx.agency.branding);
-    return { link, message: await sendInvite(email.trim().toLowerCase(), link, ctx.subAccount.name) };
+    return { link, message: await sendInvite(email.trim().toLowerCase(), link, ctx.subAccount.name, ctx.agency) };
   });
 }
 
