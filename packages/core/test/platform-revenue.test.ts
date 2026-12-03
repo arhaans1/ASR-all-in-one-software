@@ -40,7 +40,12 @@ describe("platform revenue (platform owner only)", () => {
     await t.admin.execute(sql`
       insert into agency_subscriptions (agency_id, provider, plan, provider_subscription_id, status, current_period_end, trial_ends_at, pending_plan)
       values (${agency}, 'razorpay', ${p.plan}, ${`sub_r3_${agency}`}, ${p.status}, ${p.periodEnd ?? null}::timestamptz, ${p.trialEnds ?? null}::timestamptz, ${p.pending ?? null})`);
-    if (p.updatedAt) await t.admin.execute(sql`update agency_subscriptions set updated_at = ${p.updatedAt}::timestamptz where agency_id = ${agency}`);
+    if (p.updatedAt) {
+      // The set_updated_at trigger would stamp the real time, so back-date with it off (the test's clock is fixed).
+      await t.admin.execute(sql`alter table agency_subscriptions disable trigger set_updated_at`);
+      await t.admin.execute(sql`update agency_subscriptions set updated_at = ${p.updatedAt}::timestamptz where agency_id = ${agency}`);
+      await t.admin.execute(sql`alter table agency_subscriptions enable trigger set_updated_at`);
+    }
   }
 
   beforeAll(async () => {
