@@ -1,4 +1,4 @@
-import { confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor } from "@asr/core";
+import { confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, portalReturnPath } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { CheckCircle2, Clock } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
@@ -23,8 +23,11 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
       ? await withService(getDatabase(), (tx) => confirmOrder(tx, order, fetch, inviteOnboardedOwner(tx), query))
       : null;
   if (!result) notFound();
-  if (result.redirectUrl) redirect(result.redirectUrl);
   const paid = result.status === "paid" || result.status === "active" || result.status === "completed";
+  // Bought from the member portal: straight back there, with access already granted.
+  const portal = paid ? portalReturnPath(query.back, result.subAccountId) : null;
+  if (portal) redirect(`${portal}?paid=1`);
+  if (result.redirectUrl) redirect(result.redirectUrl);
   const trialEnds = "trialEndsAt" in result && result.trialEndsAt instanceof Date ? DAY.format(result.trialEndsAt) : null;
   const price: string = "price" in result && typeof result.price === "string" ? result.price : formatMoney(result.amount, result.currency);
   const invoice = paid ? await withService(getDatabase(), (tx) => invoiceTokenFor(tx, subscription ? { subscriptionId: subscription } : { orderId: order })) : null;

@@ -26,6 +26,8 @@ export function CheckoutForm({
   payLabel,
   recurringNote,
   quoteOnLoad = false,
+  back,
+  prefill,
 }: {
   productId: string;
   amount: number;
@@ -39,6 +41,10 @@ export function CheckoutForm({
   recurringNote?: string;
   /** GST is added at checkout: ask the server for the total straight away. */
   quoteOnLoad?: boolean;
+  /** Bought from the member portal: the page to come back to after paying. */
+  back?: string;
+  /** The signed-in member's details; the email is fixed so access goes to their account. */
+  prefill?: { name: string; email: string };
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +91,7 @@ export function CheckoutForm({
       const res = await fetch(`/api/pay/${productId}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone"), bump: withBump, coupon: applied }),
+        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), bump: withBump, coupon: applied, back }),
       });
       const body = (await res.json().catch(() => ({}))) as { url?: string; razorpay?: RazorpayOptions; error?: string };
       if (res.ok && body.razorpay && (await openRazorpayCheckout(body.razorpay, () => setBusy(false)))) return;
@@ -102,8 +108,16 @@ export function CheckoutForm({
 
   return (
     <form onSubmit={submit} className="space-y-4" style={{ "--cp": color } as React.CSSProperties}>
-      <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" className={inputCls} /></label>
-      <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={inputCls} /></label>
+      <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" defaultValue={prefill?.name} className={inputCls} /></label>
+      {prefill ? (
+        <p className="text-sm">
+          <span className="font-medium">Email</span>
+          <span className="mt-1.5 block rounded-xl bg-black/5 px-3.5 py-2.5 text-[15px] text-black/70">{prefill.email}</span>
+          <span className="mt-1 block text-xs text-black/50">Access is added to this account.</span>
+        </p>
+      ) : (
+        <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={inputCls} /></label>
+      )}
       <label className="block text-sm font-medium">Phone<input name="phone" type="tel" autoComplete="tel" className={inputCls} /></label>
 
       {bump ? (

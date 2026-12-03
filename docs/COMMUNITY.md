@@ -35,6 +35,32 @@ community and the courses, Skool-style. This page describes how it fits together
 products for a course and its group; products granting the group itself), cheapest first, only when
 the product's payment provider is connected.
 
+## Portal tabs
+
+Signing in lands on the **Community** tab. The tabs are (`apps/web/src/app/learn/[subAccountId]`):
+
+| Tab | Path | What it shows |
+| --- | --- | --- |
+| Community | `/learn/<sub>` | The main community's feed (channels, post box, posts), plus "Continue learning" and "Your groups". Someone with nothing open sees a pointer to Learning. |
+| Groups | `/learn/<sub>/groups[/<id>]` | Every group down the side (chips on phones); open groups show their feed, locked ones the lock message and Pay buttons. |
+| Learning | `/learn/<sub>/learning` | Every course as a thumbnail: open ones with progress, locked ones with a lock and the lowest price. A locked course (`/c/<id>`) shows its card, the lock message and Pay buttons. |
+| Profile | `/learn/<sub>/account` | Subscriptions and payment plans (cancel, change plan). |
+
+Posts open at `/learn/<sub>/community/<communityId>/p/<postId>`; the older `/community/<id>` links
+redirect to the Community tab or the group. The shared pieces are in `_ui/` (`PortalShell`, `Feed`,
+`Locked`, and `requirePortal`, which loads the member's home and space once per page).
+
+## Paying from the portal
+
+1. A Pay button links to `/learn/<sub>/buy/<product>?from=<portal path>`: the normal checkout card,
+   with the member's name and email filled in (the email is fixed, so access goes to this account).
+2. The checkout sends `back` with the order. `portalReturnPath` accepts only `/learn/<the product's
+   own account>/...` paths (no other accounts or sites). Razorpay / Stripe come back to
+   `/pay/return?order=…&back=…` (subscriptions: `?subscription=…`, and the Razorpay callback keeps
+   `back`); cancelling goes straight back to the portal page.
+3. `/pay/return` confirms the payment with the provider first (that grants the course, which grants
+   its group), then sends the member to `back?paid=1`, which shows "Payment received".
+
 ## Database functions (portal, `withService` after the signed session)
 
 `student_space`, `student_communities` (what the member can open), `community_feed` / `community_post`

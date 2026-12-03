@@ -1,46 +1,75 @@
-import { studentCourse, studentHome, studentLesson, videoEmbed } from "@asr/core";
+import { studentCourse, studentLesson, videoEmbed } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
-import { ArrowLeft, CheckCircle2, Circle, Download, Lock } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Circle, Download, Lock, MessagesSquare } from "lucide-react";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
-import { currentStudent } from "@/lib/learn";
+import { requirePortal } from "../../_ui/load";
+import { LOCKED_COURSE, Locked } from "../../_ui/locked";
+import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { setLessonDoneAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
 const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
 
-export default async function CoursePlayer({ params, searchParams }: { params: Promise<{ subAccountId: string; courseId: string }>; searchParams: Promise<{ l?: string }> }) {
+export default async function CoursePlayer({ params, searchParams }: { params: Promise<{ subAccountId: string; courseId: string }>; searchParams: Promise<{ l?: string; paid?: string }> }) {
   const { subAccountId, courseId } = await params;
-  const contactId = await currentStudent(subAccountId);
-  if (!contactId) redirect(`/learn/${subAccountId}`);
+  const portal = await requirePortal(subAccountId);
+  const { contactId, home, color, space } = portal;
   const db = getDatabase();
-  const [course, home] = await Promise.all([withService(db, (tx) => studentCourse(tx, subAccountId, contactId, courseId)), withService(db, (tx) => studentHome(tx, subAccountId, contactId))]);
-  if (!course) notFound();
+  const course = await withService(db, (tx) => studentCourse(tx, subAccountId, contactId, courseId));
+  const info = space.courses.find((c) => c.id === courseId);
+  if (!course) {
+    // Not bought (or access ended): the course card with its price and a Pay button.
+    if (!info) notFound();
+    return (
+      <PortalShell sub={subAccountId} tab="learning" home={home}>
+        <div className="mx-auto max-w-2xl space-y-4 px-4 py-5 sm:px-5">
+          <Link href={`/learn/${subAccountId}/learning`} className="inline-flex items-center gap-1.5 text-sm text-black/60 hover:text-black"><ArrowLeft className="size-4" /> All courses</Link>
+          <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+            <div className="aspect-video bg-cover bg-center" style={info.cover_image_url ? { backgroundImage: `url(${JSON.stringify(info.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}33, ${color}0d)` }} />
+            <div className="p-5">
+              <h1 className="text-xl font-bold">{info.title}</h1>
+              {info.description ? <p className="mt-1 text-sm whitespace-pre-wrap text-black/65">{info.description}</p> : null}
+              <p className="mt-2 text-xs text-black/50">{info.lessons} {info.lessons === 1 ? "lesson" : "lessons"}{info.group_id ? " · comes with its discussion group" : ""}</p>
+            </div>
+          </div>
+          <Locked sub={subAccountId} message={LOCKED_COURSE} offers={info.offers} from={`/learn/${subAccountId}/c/${courseId}`} color={color} business={home.business_name} />
+        </div>
+      </PortalShell>
+    );
+  }
   const unlockedLessons = course.modules.filter((m) => m.unlocked).flatMap((m) => m.lessons);
-  const requested = (await searchParams).l;
+  const sp = await searchParams;
+  const requested = sp.l;
+  const groupOpen = !!info?.group_id && space.groups.some((g) => g.id === info.group_id && g.access);
   const firstOpen = unlockedLessons.find((l) => !l.completed) ?? unlockedLessons[0];
   const lessonId = requested ?? firstOpen?.id;
   const lesson = lessonId ? await withService(db, (tx) => studentLesson(tx, subAccountId, contactId, lessonId)) : null;
   const all = course.modules.flatMap((m) => m.lessons);
   const done = all.filter((l) => l.completed).length;
-  const color = home?.branding?.primaryColor ?? "#4f46e5";
   const idx = unlockedLessons.findIndex((l) => l.id === lesson?.id);
   const next = idx >= 0 ? unlockedLessons[idx + 1] : undefined;
   const embed = videoEmbed(lesson?.video_url);
 
   return (
-    <main className="min-h-screen bg-[#f6f6f8] text-[#0b0b10]">
-      <header className="border-b border-black/5 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3">
-          <Link href={`/learn/${subAccountId}`} className="text-black/50 hover:text-black" aria-label="All courses"><ArrowLeft className="size-5" /></Link>
-          <p className="truncate font-semibold">{course.title}</p>
-          <p className="ml-auto shrink-0 text-sm text-black/50">{done}/{all.length} done</p>
+    <PortalShell sub={subAccountId} tab="learning" home={home} wide>
+      <div className="border-b border-black/5 bg-white">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-5">
+          <Link href={`/learn/${subAccountId}/learning`} className="text-black/50 hover:text-black" aria-label="All courses"><ArrowLeft className="size-5" /></Link>
+          <p className="min-w-0 truncate font-semibold">{course.title}</p>
+          {groupOpen ? (
+            <Link href={`/learn/${subAccountId}/groups/${info!.group_id}`} className="ml-auto inline-flex shrink-0 items-center gap-1 text-sm text-black/60 hover:text-black">
+              <MessagesSquare className="size-4" /> <span className="hidden sm:inline">Discussion</span>
+            </Link>
+          ) : null}
+          <p className={`${groupOpen ? "" : "ml-auto "}shrink-0 text-sm text-black/50`}>{done}/{all.length} done</p>
         </div>
         <div className="h-1 bg-black/5"><div className="h-full" style={{ width: `${all.length ? (done / all.length) * 100 : 0}%`, backgroundColor: color }} /></div>
-      </header>
-      <div className="mx-auto grid max-w-6xl gap-6 px-5 py-6 lg:grid-cols-[300px_minmax(0,1fr)]">
+      </div>
+      {sp.paid === "1" ? <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-5"><PaidBanner show what="this course and its group" /></div> : null}
+      <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[300px_minmax(0,1fr)]">
         <nav className="order-2 space-y-4 lg:order-1" aria-label="Course outline">
           {course.modules.map((m) => (
             <div key={m.id} className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-black/5">
@@ -93,6 +122,6 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
           )}
         </section>
       </div>
-    </main>
+    </PortalShell>
   );
 }

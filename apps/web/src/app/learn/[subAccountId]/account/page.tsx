@@ -1,9 +1,7 @@
-import { priceLabel, studentHome, studentSubscriptions } from "@asr/core";
+import { priceLabel, studentSubscriptions } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
-import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
-import { currentStudent } from "@/lib/learn";
-import { signOutAction } from "../actions";
+import { requirePortal } from "../_ui/load";
+import { PortalShell } from "../_ui/shell";
 import { CancelSubscriptionButton } from "./cancel-button";
 import { ChangePlan } from "./change-plan";
 
@@ -16,27 +14,13 @@ const day = (iso: string | null) => (iso ? DATE.format(new Date(iso)) : null);
 /** The buyer's own account page: their subscriptions and instalment plans, and cancelling a subscription. */
 export default async function LearnAccount({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
-  const contactId = await currentStudent(subAccountId);
-  if (!contactId) redirect(`/learn/${subAccountId}`);
-  const { home, subs } = await withService(getDatabase(), async (tx) => ({
-    home: await studentHome(tx, subAccountId, contactId),
-    subs: await studentSubscriptions(tx, subAccountId, contactId),
-  }));
-  if (!home?.student) redirect(`/learn/${subAccountId}`);
-  const color = home.branding?.primaryColor ?? "#4f46e5";
+  const { contactId, home, color } = await requirePortal(subAccountId);
+  const subs = await withService(getDatabase(), (tx) => studentSubscriptions(tx, subAccountId, contactId));
 
   return (
-    <main className="min-h-screen bg-[#f6f6f8] text-[#0b0b10]">
-      <header className="border-b border-black/5 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
-          <Link href={`/learn/${subAccountId}`} className="font-semibold">{home.business_name}</Link>
-          <form action={signOutAction.bind(null, subAccountId)}><button className="text-sm text-black/60 hover:text-black">Sign out</button></form>
-        </div>
-      </header>
-      <div className="mx-auto max-w-3xl px-5 py-10">
-        <Link href={`/learn/${subAccountId}`} className="text-sm text-black/60 hover:underline">← My courses</Link>
-        <h1 className="mt-3 text-2xl font-bold">My account</h1>
+    <PortalShell sub={subAccountId} tab="profile" home={home}>
+      <div className="mx-auto max-w-3xl px-4 py-6 sm:px-5">
+        <h1 className="text-xl font-bold">{home.student.first_name ? home.student.first_name : "My account"}</h1>
         <p className="mt-1 text-sm text-black/60">{home.student.email}</p>
 
         <h2 className="mt-8 font-semibold">Subscriptions and payment plans</h2>
@@ -102,6 +86,6 @@ export default async function LearnAccount({ params }: { params: Promise<{ subAc
         )}
         <p className="mt-6 text-xs text-black/50">To change how you pay or for anything else about a payment, contact {home.business_name}.</p>
       </div>
-    </main>
+    </PortalShell>
   );
 }

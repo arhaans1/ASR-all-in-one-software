@@ -15,9 +15,11 @@ import {
   listPaymentAccounts,
   listProducts,
   parseWebhook,
+  portalReturnPath,
   startCheckout,
 } from "../src";
 
+const randomUUIDLike = () => "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
 let t: TestDb;
@@ -29,12 +31,12 @@ const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.adm
 const visitor = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn); // the server, on a visitor's behalf
 
 /** A fake Razorpay that records calls; payment link "paid" once `paid` is set. */
-function fakeRazorpay() {
+function fakeRazorpay(link = "plink_ABC123") {
   const state = { calls: [] as { url: string; init?: RequestInit }[], paid: false };
   const f = (async (url: string, init?: RequestInit) => {
     state.calls.push({ url, init });
-    if (url.endsWith("/payment_links") && init?.method === "POST") return Response.json({ id: "plink_ABC123", short_url: "https://rzp.io/i/abc" });
-    if (url.includes("/payment_links/plink_ABC123")) return Response.json({ id: "plink_ABC123", status: state.paid ? "paid" : "created", payments: state.paid ? [{ payment_id: "pay_999", status: "captured" }] : null });
+    if (url.endsWith("/payment_links") && init?.method === "POST") return Response.json({ id: link, short_url: "https://rzp.io/i/abc" });
+    if (url.includes(`/payment_links/${link}`)) return Response.json({ id: link, status: state.paid ? "paid" : "created", payments: state.paid ? [{ payment_id: "pay_999", status: "captured" }] : null });
     return Response.json({ items: [] });
   }) as unknown as typeof fetch;
   return { state, f };
@@ -88,6 +90,30 @@ describe("payments", () => {
     const { rows } = await as(owner, (tx) => listContacts(tx, subAccountId, { q: "kiran" }));
     expect(rows[0]!.tags.sort()).toEqual(["customer", "whitening"]);
     expect((await as(owner, (tx) => listProducts(tx, subAccountId)))[0]).toMatchObject({ sales: 1, revenue: 499900 });
+  });
+
+  it("only accepts portal return paths for the product's own account", () => {
+    const sub = "11111111-2222-3333-4444-555555555555";
+    expect(portalReturnPath(`/learn/${sub}`, sub)).toBe(`/learn/${sub}`);
+    expect(portalReturnPath(`/learn/${sub}/groups/${sub}`, sub)).toBe(`/learn/${sub}/groups/${sub}`);
+    expect(portalReturnPath(`/learn/${sub}/c/abc`, sub.toUpperCase())).toBe(`/learn/${sub}/c/abc`);
+    for (const bad of [`/learn/${sub.replace("1", "9")}`, `https://evil.test/learn/${sub}`, `//evil.test/learn/${sub}`, `/learn/${sub}//evil.test`, `/learn/${sub}/x?y=1`, `/learn/${sub}/../x`, `/pay/${sub}`, 42, null, `/learn/${sub}/${"a".repeat(200)}`]) {
+      expect(portalReturnPath(bad, sub)).toBeNull();
+    }
+  });
+
+  it("a member buying from the portal comes back to the page they paid from", async () => {
+    const rzp = fakeRazorpay("plink_PORTAL1");
+    const back = `/learn/${subAccountId}/groups/${subAccountId}`;
+    const { orderId } = await visitor((tx) => startCheckout(tx, productId, { name: "Kiran Rao", email: "kiran@example.com", phone: "", back }, "https://app.test", rzp.f));
+    const sent = JSON.parse(String(rzp.state.calls[0]!.init!.body));
+    expect(sent.callback_url).toBe(`https://app.test/pay/return?order=${orderId}&back=${encodeURIComponent(back)}`);
+    // Another account's portal (or any other site) is ignored: the normal thank-you page.
+    const other = fakeRazorpay("plink_PORTAL2");
+    const { orderId: o2 } = await visitor((tx) => startCheckout(tx, productId, { name: "Kiran Rao", email: "kiran@example.com", phone: "", back: `/learn/${randomUUIDLike()}` }, "https://app.test", other.f));
+    expect(JSON.parse(String(other.state.calls[0]!.init!.body)).callback_url).toBe(`https://app.test/pay/return?order=${o2}`);
+    // /pay/return checks the path against the order's account before sending the member back.
+    expect(await visitor((tx) => confirmOrder(tx, orderId, rzp.f))).toMatchObject({ status: "pending", subAccountId });
   });
 
   it("webhooks are accepted only with a valid signature, and are idempotent", async () => {
