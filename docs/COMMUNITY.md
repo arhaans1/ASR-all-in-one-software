@@ -90,7 +90,31 @@ on posts (first name and last initial), level, points, bio and link, never email
 email from the account's own email channel with a link to the post. Not for their own comments, not
 when they turned replies off, and at most one every 30 minutes (`community_reply_notice`, then
 `queue_system_email`). A failed email never fails the comment. The "announcements" setting is used by
-the team's announcement emails (C4).
+the team's announcement emails (below).
+
+## Admin tools (team side, `/s/<sub>/community`)
+
+- **Community page:** the main community and every group, plus **Recent activity**: the latest 15
+  posts and comments across every space (`recentCommunityActivity`), each linking to its post, with
+  Delete for admins.
+- **A group's Feed:** post as the team (optionally **"Also email it to members"**), and on each post Pin,
+  Delete and, for the team's own posts, **Email members**. Posts that went out show "Emailed".
+- **A group's Settings:** details and visibility, the course link (groups), **Who gets access** (the
+  products that give it directly, which admins can remove or add, and products that give it through
+  its course), channels, and Delete group.
+- **Payments → a product's Access:** what buying it gives: a course (which brings its group) and/or a
+  community or group (`setProductAccess`; only this account's courses and communities). The product
+  list shows "Gives: …". A product gives at most one community or group directly; changes apply to new
+  buyers, and people who already bought keep what they have.
+
+**Announcement emails** (`app.community_announce(post, origin)`, admins only, once per post, team posts
+only, the community must be live): the post goes out as an email **broadcast** (it shows under
+Broadcasts with its delivery counts and is sent by the broadcasts runner, so the unsubscribe link,
+skipping unsubscribed contacts and the plan's email limits all apply). The subject is the post's title
+(or "<community>: a new announcement") and the body ends with a link to the post in the portal. It
+goes to `app.community_audience(community)`: the main community's members (`portal_members`), or a
+group's active members and its course's students, who have an email address, haven't unsubscribed and
+haven't turned announcement emails off. `community_posts.broadcast_id` records the broadcast.
 
 ## Database functions (portal, `withService` after the signed session)
 

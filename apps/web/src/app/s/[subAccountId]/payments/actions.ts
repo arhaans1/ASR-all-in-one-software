@@ -10,6 +10,7 @@ import {
   processSubscriptionCancel,
   requestInvoice,
   requestPlanChange,
+  setProductAccess,
   requestRefund,
   requestSubscriptionCancel,
   setCouponStatus,
@@ -186,6 +187,14 @@ export async function setPlanGroupAction(subAccountId: string, productId: string
     await asUser((tx) => setProductPlanGroup(tx, subAccountId, productId, formText(form, "planGroup")));
     revalidatePath(path(subAccountId));
   }, "setPlanGroup");
+}
+
+export async function setProductAccessAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => setProductAccess(tx, subAccountId, productId, { courseId: formText(form, "courseId"), communityId: formText(form, "communityId") }));
+    revalidatePath(path(subAccountId));
+  }, "setProductAccess");
 }
 
 function gstFromForm(form: FormData) {

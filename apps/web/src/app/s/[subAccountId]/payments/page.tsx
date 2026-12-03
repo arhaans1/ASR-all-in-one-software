@@ -43,6 +43,7 @@ import {
   setProductGstAction,
   setProductStatusAction,
   setPlanGroupAction,
+  setProductAccessAction,
 } from "./actions";
 import { BillingFields } from "./billing-fields";
 import { GstFields } from "./gst-fields";
@@ -93,6 +94,9 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const withWebhook = new Set(accounts.filter((a) => a.hasWebhookSecret).map((a) => a.provider));
   const paid = recent.filter((o) => o.status === "paid");
   const productName = new Map(items.map((p) => [p.id, p.name]));
+  const courseTitle = new Map(courseList.map((c) => [c.id, c.title]));
+  const communityName = new Map(communityList.map((c) => [c.id, c.name]));
+  const communityLabel = (c: (typeof communityList)[number]) => (c.kind === "general" ? `${c.name} (main community)` : c.courseTitle ? `${c.name} (comes with "${c.courseTitle}")` : c.name);
   // The latest refund of each order (refunds come newest first).
   const lastRefund = new Map<string, (typeof refundList)[number]>();
   for (const r of refundList) if (!lastRefund.has(r.orderId)) lastRefund.set(r.orderId, r);
@@ -159,7 +163,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
       {communityList.length ? (
         <SelectField label="Gives access to community" name="communityId" defaultValue="">
           <option value="">No community</option>
-          {communityList.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {communityList.map((c) => <option key={c.id} value={c.id}>{communityLabel(c)}</option>)}
         </SelectField>
       ) : null}
       {clientPlans.length ? (
@@ -254,6 +258,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                 <tr key={p.id} className={table.row}>
                   <td className={table.td}>
                     <span className="font-medium text-ink">{p.name}</span>
+                    {p.courseId || p.communityId ? (
+                      <span className="block text-xs text-muted">
+                        Gives: {[p.courseId ? (courseTitle.get(p.courseId) ?? "a course") : null, p.communityId ? (communityName.get(p.communityId) ?? "a community") : null].filter(Boolean).join(" + ")}
+                      </span>
+                    ) : null}
                     {p.bumpProductId ? <span className="block text-xs text-muted">Order bump: {productName.get(p.bumpProductId) ?? "another product"}</span> : null}
                     {p.status === "archived" ? <Badge className="ml-2">Archived</Badge> : null}
                     {!connected.has(p.provider as "razorpay") && manager ? <Badge tone="warning" className="ml-2">Connect {PAYMENT_PROVIDERS[p.provider as "razorpay"]}</Badge> : null}
@@ -293,6 +302,25 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                             <Textarea id={`bd-${p.id}`} name="description" defaultValue={p.bumpDescription ?? ""} maxLength={1000} rows={3} placeholder="One or two lines on what it adds." />
                           </div>
                         </FormDialog>
+                        ) : null}
+                        {courseList.length || communityList.length ? (
+                          <FormDialog
+                            trigger="Access"
+                            triggerVariant="ghost"
+                            title={`What ${p.name} gives`}
+                            description="Buying it gives the course (which brings its group) and/or a community or group. Cancelling, refunds with access removal and subscriptions ending take it away. Changes apply to new buyers; people who already bought keep what they have."
+                            action={setProductAccessAction.bind(null, subAccountId, p.id)}
+                            submitLabel="Save"
+                          >
+                            <SelectField label="Course" name="courseId" defaultValue={p.courseId ?? ""}>
+                              <option value="">No course</option>
+                              {courseList.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                            </SelectField>
+                            <SelectField label="Community or group" name="communityId" defaultValue={p.communityId ?? ""}>
+                              <option value="">None (a course brings its own group)</option>
+                              {communityList.map((c) => <option key={c.id} value={c.id}>{communityLabel(c)}</option>)}
+                            </SelectField>
+                          </FormDialog>
                         ) : null}
                         <FormDialog
                           trigger="GST"

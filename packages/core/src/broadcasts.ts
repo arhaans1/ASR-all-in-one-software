@@ -91,13 +91,18 @@ export async function audienceSize(tx: UserTx, subAccountId: string, audience: {
   return row?.n ?? 0;
 }
 
-export async function startBroadcast(tx: UserTx, subAccountId: string, id: string, origin: string, scheduledAt: Date | null) {
-  const [b] = await tx.select({ channel: broadcasts.channel }).from(broadcasts).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id)));
-  const kind = b?.channel === "whatsapp" ? "whatsapp" : "email";
+/** Throws a clear message when the account can't send this kind of broadcast yet. */
+export async function assertSendingReady(tx: UserTx, subAccountId: string, kind: "email" | "whatsapp") {
   const builtin = kind === "email" && (await getEmailSettings(tx, subAccountId)).provider === "builtin_ses";
   if (builtin && !builtinEmailReady()) throw new UserFacingError("The built-in email service isn't switched on yet. Connect an email account under Conversations → Channels to send now.");
   const [channel] = builtin ? [{ id: null }] : await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, kind)));
   if (!channel) throw new UserFacingError(kind === "email" ? "Connect an email account under Conversations → Channels first." : "Connect the WhatsApp API under Conversations → Channels first.");
+}
+
+export async function startBroadcast(tx: UserTx, subAccountId: string, id: string, origin: string, scheduledAt: Date | null) {
+  const [b] = await tx.select({ channel: broadcasts.channel }).from(broadcasts).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id)));
+  const kind = b?.channel === "whatsapp" ? "whatsapp" : "email";
+  await assertSendingReady(tx, subAccountId, kind);
   if (scheduledAt && scheduledAt.getTime() < Date.now() - 60_000) throw new UserFacingError("Pick a time in the future.");
   try {
     const [row] = await tx.execute<{ n: number }>(sql`select app.start_broadcast(${id}, ${origin}, ${scheduledAt?.toISOString() ?? null}::timestamptz) as n`);

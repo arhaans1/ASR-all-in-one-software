@@ -1,0 +1,2 @@
+ALTER TABLE "community_posts" ADD COLUMN "broadcast_id" uuid;--> statement-breakpoint
+ALTER TABLE "community_posts" ADD CONSTRAINT "community_posts_broadcast_id_broadcasts_id_fk" FOREIGN KEY ("broadcast_id") REFERENCES "public"."broadcasts"("id") ON DELETE set null ON UPDATE no action;

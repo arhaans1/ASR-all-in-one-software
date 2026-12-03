@@ -3,6 +3,7 @@
 import {
   addMemberByEmail,
   addTeamComment,
+  announcePost,
   createCommunity,
   createCourseGroup,
   createTeamPost,
@@ -13,9 +14,11 @@ import {
   linkGroupToCourse,
   sendReplyNotice,
   saveChannel,
+  setProductAccess,
   setMemberStatus,
   setPostPinned,
   updateCommunity,
+  UserFacingError,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
@@ -76,9 +79,52 @@ export async function deleteChannelAction(sub: string, id: string, channelId: st
 export async function teamPostAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
-    await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? "") }));
+    const postId = await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? "") }));
     revalidatePath(path(sub, id));
-    return { message: "Posted." };
+    if (form.get("emailMembers") !== "on") return { message: "Posted." };
+    // The post stays even if the email can't go out; it can be emailed later from the post's card.
+    const origin = await requestOrigin();
+    try {
+      const n = await asUser((tx) => announcePost(tx, sub, postId, origin));
+      revalidatePath(path(sub, id));
+      return { message: `Posted and emailing ${n} member${n === 1 ? "" : "s"}.` };
+    } catch (error) {
+      if (error instanceof UserFacingError) return { error: `Posted, but not emailed: ${error.message}` };
+      throw error;
+    }
+  });
+}
+
+export async function announceAction(sub: string, id: string, postId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const origin = await requestOrigin();
+    const n = await asUser((tx) => announcePost(tx, sub, postId, origin));
+    revalidatePath(path(sub, id));
+    return { message: `Emailing ${n} member${n === 1 ? "" : "s"}. Track it under Broadcasts.` };
+  });
+}
+
+/** Gives (or stops giving) access to this community through a product. */
+export async function productGrantAction(sub: string, id: string, productId: string | null, _: ActionState, form?: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const target = productId ?? formText(form ?? new FormData(), "productId");
+    if (!target) return { error: "Pick a product." };
+    await asUser((tx) => setProductAccess(tx, sub, target, { communityId: productId ? null : id }));
+    revalidatePath(path(sub, id));
+    revalidatePath(`/s/${sub}/payments`);
+    return { message: productId ? "Removed." : "Added. New buyers of that product get this group." };
+  });
+}
+
+/** Deletes a post or comment from the moderation list on the Community page. */
+export async function moderateAction(sub: string, kind: "post" | "comment", id: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => (kind === "post" ? deletePost(tx, sub, id) : deleteComment(tx, sub, id)));
+    revalidatePath(path(sub));
+    return { message: "Deleted." };
   });
 }
 

@@ -87,7 +87,7 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Community + courses blend, C1: one main community per account (everyone with access) plus groups; every course gets its own group, and course access (payments, refunds, cancellations, automations, the team) drives group access; groups link/unlink to courses; locked groups and courses come with what to buy (docs/COMMUNITY.md)
 - [x] Community + courses blend, C2: Skool-style portal tabs (Community, Groups, Learning, Profile), locked groups and courses with Pay buttons that open the checkout and come back to the portal with access
 - [x] Community + courses blend, C3: Members and Leaderboard tabs, points (posts, comments, likes, lessons) and levels 1-9, member profiles (bio, link) and email settings, reply emails
-- [ ] Community + courses blend, C4: admin tools (groups, moderation, product grants, announcement emails)
+- [x] Community + courses blend, C4: admin tools (which products give each group, a product's Access, announcement emails, delete from the feed and a recent-activity list)
 - [ ] Community later: mentions, events calendar, image uploads
 - [ ] Courses later: quizzes, certificates, comments, course bundles. Videos stay unlisted YouTube links through the wrapped player (no video uploads)
 

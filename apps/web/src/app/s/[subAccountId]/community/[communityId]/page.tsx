@@ -1,5 +1,5 @@
-import { canManage, getCommunity, listCourses, listMembers, listPosts } from "@asr/core";
-import { ArrowLeft, Heart, MessageCircle, Pin } from "lucide-react";
+import { canManage, getCommunity, listCourses, listMembers, listPosts, listProducts, productsForCommunity } from "@asr/core";
+import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -8,7 +8,7 @@ import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Sel
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
-import { addMemberAction, deleteChannelAction, deleteCommunityAction, linkGroupAction, pinAction, saveChannelAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
+import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deletePostAction, linkGroupAction, pinAction, productGrantAction, saveChannelAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 
 export const metadata = { title: "Community" };
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -27,10 +27,12 @@ export default async function CommunityPage({ params, searchParams }: { params: 
       posts: tab === "feed" ? await listPosts(tx, communityId, channelId) : [],
       members: tab === "members" ? await listMembers(tx, communityId) : [],
       courses: tab === "settings" && c.kind === "group" ? await listCourses(tx, subAccountId).catch(() => []) : [],
+      grants: tab === "settings" ? await productsForCommunity(tx, subAccountId, communityId) : [],
+      products: tab === "settings" ? await listProducts(tx, subAccountId).catch(() => []) : [],
     };
   });
   if (!data) notFound();
-  const { c, posts, members, courses } = data;
+  const { c, posts, members, courses, grants, products } = data;
   const manager = canManage(ctx.level);
   const base = `/s/${subAccountId}/community/${communityId}`;
   const chName = Object.fromEntries(c.channels.map((x) => [x.id, x.name]));
@@ -65,7 +67,14 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <Input name="title" placeholder="Title (optional)" aria-label="Title" />
                   </div>
                   <Textarea name="body" rows={3} required placeholder="Share an update with members…" aria-label="Post" />
-                  <div className="flex justify-end"><SubmitButton size="sm">Post as team</SubmitButton></div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {manager ? (
+                      <label className="flex items-center gap-1.5 text-xs text-muted">
+                        <input type="checkbox" name="emailMembers" className="accent-brand" /> Also email it to members{c.status === "published" ? "" : " (once the community is live)"}
+                      </label>
+                    ) : <span />}
+                    <SubmitButton size="sm">Post as team</SubmitButton>
+                  </div>
                 </ActionForm>
               </CardBody>
             </Card>
@@ -85,10 +94,21 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   <div className="flex items-center gap-4 pt-1 text-xs text-muted">
                     <span className="inline-flex items-center gap-1"><Heart className="size-3.5" /> {p.likeCount}</span>
                     <Link href={`${base}/p/${p.id}`} className="inline-flex items-center gap-1 hover:text-ink"><MessageCircle className="size-3.5" /> {p.commentCount} comments</Link>
+                    {p.broadcastId ? <span className="inline-flex items-center gap-1" title="Emailed to members"><Mail className="size-3.5" /> Emailed</span> : null}
                     {manager ? (
-                      <ActionForm action={pinAction.bind(null, subAccountId, communityId, p.id, !p.pinned)} className="ml-auto">
-                        <SubmitButton variant="ghost" size="sm" className="h-6 text-xs">{p.pinned ? "Unpin" : "Pin"}</SubmitButton>
-                      </ActionForm>
+                      <div className="ml-auto flex items-center gap-1">
+                        {p.authorIsTeam && !p.broadcastId && c.status === "published" ? (
+                          <ActionForm action={announceAction.bind(null, subAccountId, communityId, p.id)}>
+                            <SubmitButton variant="ghost" size="sm" className="h-6 text-xs">Email members</SubmitButton>
+                          </ActionForm>
+                        ) : null}
+                        <ActionForm action={pinAction.bind(null, subAccountId, communityId, p.id, !p.pinned)}>
+                          <SubmitButton variant="ghost" size="sm" className="h-6 text-xs">{p.pinned ? "Unpin" : "Pin"}</SubmitButton>
+                        </ActionForm>
+                        <ActionForm action={deletePostAction.bind(null, subAccountId, communityId, p.id)}>
+                          <SubmitButton variant="ghost" size="sm" className="h-6 text-xs text-danger">Delete</SubmitButton>
+                        </ActionForm>
+                      </div>
                     ) : null}
                   </div>
                 </CardBody>
@@ -165,6 +185,41 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               <CardHeader title="Main community" description="Everyone with access to any of your courses or groups can open it. It's the first thing members see in the portal." />
             </Card>
           )}
+          <Card>
+            <CardHeader
+              title="Who gets access"
+              description={c.kind === "general" ? "Anyone with access to a course or group gets the main community too. Products can also give it on its own." : "Buying any of these products gives this group. Products that give the group's course give the group too."}
+            />
+            <ul className="divide-y divide-line">
+              {grants.length === 0 ? <li className="px-5 py-3 text-sm text-muted">{c.kind === "general" ? "No products give it on its own." : "No products give this group yet."}</li> : null}
+              {grants.map((g) => (
+                <li key={g.id} className="flex flex-wrap items-center gap-2 px-5 py-2 text-sm">
+                  <span className="font-medium text-ink">{g.name}</span>
+                  {g.status === "archived" ? <Badge>Archived</Badge> : null}
+                  <span className="text-xs text-muted">{g.via === "course" ? "through the course" : "gives this directly"}</span>
+                  {g.via === "direct" ? (
+                    <ActionForm action={productGrantAction.bind(null, subAccountId, communityId, g.id)} className="ml-auto">
+                      <SubmitButton variant="ghost" size="sm" className="text-danger">Remove</SubmitButton>
+                    </ActionForm>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {products.some((p) => p.status === "active" && !grants.some((g) => g.id === p.id && g.via === "direct")) ? (
+              <CardBody>
+                <ActionForm action={productGrantAction.bind(null, subAccountId, communityId, null)} className="flex flex-wrap items-center gap-2">
+                  <Select name="productId" defaultValue="" aria-label="Product" className="w-auto max-w-72">
+                    <option value="" disabled>Pick a product…</option>
+                    {products.filter((p) => p.status === "active" && !grants.some((g) => g.id === p.id && g.via === "direct")).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </Select>
+                  <SubmitButton variant="secondary" size="sm">Give access</SubmitButton>
+                </ActionForm>
+                <p className="mt-2 text-xs text-muted">A product gives one community or group directly (picking it here replaces any other). People who already bought keep what they have. Manage products under <Link href={`/s/${subAccountId}/payments`} className="underline">Payments</Link>.</p>
+              </CardBody>
+            ) : (
+              <CardBody><p className="text-xs text-muted">Add products under <Link href={`/s/${subAccountId}/payments`} className="underline">Payments</Link>.</p></CardBody>
+            )}
+          </Card>
           <Card>
             <CardHeader title="Channels" description="“Team only” channels: only your team starts posts; members can still comment and like." />
             <ul className="divide-y divide-line">
