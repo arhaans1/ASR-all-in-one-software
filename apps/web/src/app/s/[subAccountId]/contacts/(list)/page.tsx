@@ -1,11 +1,29 @@
-import { canManage, contactDisplayName, listContacts, listCustomFields, listTags } from "@asr/core";
+import {
+  canManage,
+  cleanFilter,
+  contactDisplayName,
+  decodeFilter,
+  describeFilter,
+  encodeFilter,
+  listAccountPeople,
+  listContacts,
+  listCustomFields,
+  listSmartLists,
+  listTags,
+  listWorkflows,
+  visibleModules,
+  type ContactFilter,
+} from "@asr/core";
 import { ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal, Upload, Users } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
-import { buttonClass, ButtonLink, EmptyState, formatDate, Input, PageHeader } from "@/components/ui";
+import { Badge, buttonClass, ButtonLink, EmptyState, formatDate, Input, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { createContactAction } from "../actions";
 import { ContactFields } from "../contact-fields";
 import { ContactsTable } from "./contacts-table";
+import { FilterBuilder } from "./filter-builder";
+import { contactsHref } from "./query";
+import { SmartListsBar } from "./smart-lists-bar";
 import { TagFilter } from "./tag-filter";
 
 export const metadata = { title: "Contacts" };
@@ -16,25 +34,49 @@ export default async function ContactsPage({
   searchParams,
 }: {
   params: Promise<{ subAccountId: string }>;
-  searchParams: Promise<{ q?: string; tag?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; tag?: string; page?: string; f?: string; list?: string }>;
 }) {
   const { subAccountId } = await params;
-  const { q = "", tag = "", page = "1" } = await searchParams;
+  const sp = await searchParams;
+  const { tag = "", page = "1" } = sp;
   const ctx = await requireModule(subAccountId, "contacts");
   const manager = canManage(ctx.level);
+  const can = (key: string) => ctx.level === "platform_admin" || ctx.permissions.includes(key);
+  const canEdit = can("contacts.edit");
+  const canEnroll = can("automations.edit") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "automations");
   const pageNum = Math.max(1, Number.parseInt(page, 10) || 1);
-  const { result, tags, fields } = await asUser(async (tx) => ({
-    result: await listContacts(tx, subAccountId, { q, tag, limit: PAGE_SIZE, offset: (pageNum - 1) * PAGE_SIZE }),
+
+  const { lists, tags, fields, people, workflows } = await asUser(async (tx) => ({
+    lists: await listSmartLists(tx, subAccountId),
     tags: await listTags(tx, subAccountId),
     fields: await listCustomFields(tx, subAccountId),
+    people: await listAccountPeople(tx, ctx.agency.id, subAccountId),
+    workflows: canEnroll ? (await listWorkflows(tx, subAccountId)).filter((w) => w.status === "active") : null,
   }));
+  // The open smart list's filters, unless the address has edited ones (`f=`); a search (`q=`) replaces the filters' search.
+  const active = sp.list ? (lists.find((l) => l.id === sp.list) ?? null) : null;
+  const baseFilter: ContactFilter = sp.f !== undefined ? decodeFilter(sp.f) : (active?.filter ?? {});
+  const filter = cleanFilter(sp.q !== undefined ? { ...baseFilter, q: sp.q } : baseFilter);
+  const q = filter.q ?? "";
+  // What "Save as smart list" saves: the filters plus the tag dropdown's tag.
+  const saveFilter = cleanFilter(tag ? { ...filter, tagsAll: [...(filter.tagsAll ?? []), tag] } : filter);
+  const dirty = Boolean(active && encodeFilter(saveFilter) !== encodeFilter(active.filter));
+  const query = { ...filter, ...(tag ? { tag } : {}) };
+  const result = await asUser((tx) => listContacts(tx, subAccountId, { ...query, limit: PAGE_SIZE, offset: (pageNum - 1) * PAGE_SIZE }));
+
   const base = `/s/${subAccountId}/contacts`;
-  const filters = { ...(q ? { q } : {}), ...(tag ? { tag } : {}) };
+  const here = contactsHref(base, { list: active?.id, filter, listFilter: active?.filter, tag });
   const lastPage = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
-  const pageHref = (p: number) => `?${new URLSearchParams({ ...filters, page: String(p) })}`;
+  const pageHref = (p: number) => `${here}${here.includes("?") ? "&" : "?"}page=${p}`;
   const from = result.total === 0 ? 0 : (pageNum - 1) * PAGE_SIZE + 1;
   const to = Math.min(pageNum * PAGE_SIZE, result.total);
-  const filtered = Boolean(q || tag);
+  const filtered = Boolean(tag) || Object.keys(filter).length > 0;
+  const fieldLabel = new Map(fields.map((f) => [f.key, f.label]));
+  const personName = new Map(people.map((p) => [p.userId, p.name]));
+  const chips = describeFilter({ ...filter, q: undefined }, { field: (k) => fieldLabel.get(k) ?? k, person: (id) => personName.get(id) ?? "someone" });
+  const exportParams = new URLSearchParams({ ...(encodeFilter(filter) ? { f: encodeFilter(filter) } : {}), ...(tag ? { tag } : {}) });
+  // On an edited smart list, "Clear filters" goes back to the list's own filters; otherwise to all contacts.
+  const clearHref = active && dirty ? `${base}?list=${active.id}` : base;
 
   const addButton = (
     <FormDialog
@@ -53,7 +95,7 @@ export default async function ContactsPage({
     <>
       <PageHeader
         title="Contacts"
-        description={`${result.total.toLocaleString("en-IN")} ${filtered ? "matching" : "people in this account"}`}
+        description={`${result.total.toLocaleString("en-IN")} ${active && !dirty ? `in ${active.name}` : filtered ? "matching" : "people in this account"}`}
         actions={
           <>
             {manager ? (
@@ -64,7 +106,7 @@ export default async function ContactsPage({
             <ButtonLink href={`${base}/import`} variant="secondary">
               <Upload /> Import
             </ButtonLink>
-            <a href={`${base}/export?${new URLSearchParams(filters)}`} className={buttonClass("secondary")} download>
+            <a href={`${base}/export?${exportParams}`} className={buttonClass("secondary")} download>
               <Download /> Export
             </a>
             {addButton}
@@ -72,24 +114,56 @@ export default async function ContactsPage({
         }
       />
 
+      <SmartListsBar
+        subAccountId={subAccountId}
+        base={base}
+        lists={lists.map((l) => ({ id: l.id, name: l.name, count: l.count }))}
+        activeId={active?.id ?? null}
+        filter={saveFilter}
+        filtered={Object.keys(saveFilter).length > 0}
+        dirty={dirty}
+        canEdit={canEdit}
+      />
+
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <form className="relative w-full max-w-md flex-1">
+          {active ? <input type="hidden" name="list" value={active.id} /> : null}
+          {sp.f !== undefined || dirty ? <input type="hidden" name="f" value={encodeFilter({ ...filter, q: undefined })} /> : null}
           {tag ? <input type="hidden" name="tag" value={tag} /> : null}
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
-          <Input name="q" defaultValue={q} placeholder="Search name, email, phone or company" className="pl-9" aria-label="Search contacts" />
+          <Input key={q} name="q" defaultValue={q} placeholder="Search name, email, phone or company" className="pl-9" aria-label="Search contacts" />
         </form>
-        <TagFilter tags={tags} current={tag} q={q} />
+        <FilterBuilder
+          base={base}
+          list={active?.id ?? null}
+          listFilter={active?.filter ?? null}
+          filter={filter}
+          tag={tag}
+          tags={tags.map((t) => t.tag)}
+          fields={fields.map((f) => ({ value: f.key, label: f.label }))}
+          people={people.map((p) => ({ value: p.userId, label: p.name }))}
+        />
+        <TagFilter tags={tags} current={tag} href={contactsHref(base, { list: active?.id, filter, listFilter: active?.filter })} />
         {filtered ? (
-          <ButtonLink href={base} variant="ghost" size="sm">
+          <ButtonLink href={clearHref} variant="ghost" size="sm">
             Clear filters
           </ButtonLink>
+        ) : null}
+        {chips.length ? (
+          <div className="flex w-full flex-wrap gap-1.5">
+            {chips.map((c) => (
+              <Badge key={c} tone="brand">
+                {c}
+              </Badge>
+            ))}
+          </div>
         ) : null}
       </div>
 
       {result.rows.length === 0 ? (
         filtered ? (
-          <EmptyState icon={Search} title="No contacts match" action={<ButtonLink href={base} variant="secondary">Clear filters</ButtonLink>}>
-            Try a different search or tag.
+          <EmptyState icon={Search} title="No contacts match" action={<ButtonLink href={clearHref} variant="secondary">Clear filters</ButtonLink>}>
+            Try a different search or filter.
           </EmptyState>
         ) : (
           <EmptyState
@@ -110,8 +184,14 @@ export default async function ContactsPage({
       ) : (
         <>
           <ContactsTable
+            key={`${here}|${pageNum}`}
             subAccountId={subAccountId}
             canDelete={manager}
+            canEdit={canEdit}
+            total={result.total}
+            query={query}
+            people={people.map((p) => ({ value: p.userId, label: p.name }))}
+            workflows={workflows ? workflows.map((w) => ({ value: w.id, label: w.name })) : null}
             knownTags={tags.map((t) => t.tag)}
             rows={result.rows.map((c) => ({
               id: c.id,

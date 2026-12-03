@@ -2,6 +2,7 @@ import { contactNotes, contacts, profiles, type UserTx } from "@asr/db";
 import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isUniqueViolation, UserFacingError } from "./errors";
+import { cleanFilter, type ContactFilter } from "./contact-filter";
 import { assertWithinLimit } from "./plans";
 import { normalizeStoredPhone } from "./phone";
 
@@ -43,27 +44,72 @@ export function toPrefixQuery(q: string): string | null {
   return words.slice(0, 8).map((w) => `${w.toLowerCase()}:*`).join(" & ");
 }
 
-export type ContactFilter = { q?: string; tag?: string };
+/** The list's filters (contact-filter.ts) plus the old single-tag filter from the address (`tag=`). */
+export type ContactQuery = ContactFilter & { tag?: string };
 
-function contactWhere(subAccountId: string, opts: ContactFilter): SQL {
+/** "2026-12-31" as the start of that day in India (contacts' dates are shown in India time). */
+const istDay = (d: string, plusDays = 0) => sql`((${d}::date + ${plusDays}::int)::timestamp at time zone 'Asia/Kolkata')`;
+
+function fieldValue(key: string): SQL {
+  switch (key) {
+    case "first_name":
+      return sql`${contacts.firstName}`;
+    case "last_name":
+      return sql`${contacts.lastName}`;
+    case "email":
+      return sql`${contacts.email}`;
+    case "phone":
+      return sql`${contacts.phone}`;
+    case "company_name":
+      return sql`${contacts.companyName}`;
+    case "source":
+      return sql`${contacts.source}`;
+    default:
+      return sql`(${contacts.customFields} ->> ${key})`;
+  }
+}
+
+const likeEscape = (v: string) => `%${v.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
+  const opts: ContactQuery = { ...cleanFilter(input), ...(input.tag?.trim() ? { tag: input.tag.trim() } : {}) };
   const filters: SQL[] = [eq(contacts.subAccountId, subAccountId)];
   const q = opts.q?.trim();
   if (q) {
     const tsq = toPrefixQuery(q);
-    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const like = likeEscape(q);
     filters.push(
       sql`(${tsq ? sql`${contacts.search} @@ to_tsquery('simple', ${tsq}) or ` : sql``}${contacts.email} ilike ${like} or ${contacts.phone} ilike ${like})`,
     );
   }
-  const tag = opts.tag?.trim();
-  if (tag) filters.push(sql`${contacts.tags} @> array[${tag}]::text[]`);
+  const all = [...(opts.tagsAll ?? []), ...(opts.tag ? [opts.tag] : [])];
+  if (all.length) filters.push(sql`${contacts.tags} @> ${textArray(all)}`);
+  if (opts.tagsAny?.length) filters.push(sql`${contacts.tags} && ${textArray(opts.tagsAny)}`);
+  if (opts.tagsNone?.length) filters.push(sql`not (${contacts.tags} && ${textArray(opts.tagsNone)})`);
+  if (opts.source) filters.push(sql`lower(${contacts.source}) = lower(${opts.source})`);
+  if (opts.createdFrom) filters.push(sql`${contacts.createdAt} >= ${istDay(opts.createdFrom)}`);
+  if (opts.createdTo) filters.push(sql`${contacts.createdAt} < ${istDay(opts.createdTo, 1)}`);
+  if (opts.createdWithinDays) filters.push(sql`${contacts.createdAt} >= now() - make_interval(days => ${opts.createdWithinDays}::int)`);
+  for (const h of opts.has ?? []) filters.push(sql`coalesce(btrim(${h === "email" ? contacts.email : contacts.phone}), '') <> ''`);
+  for (const m of opts.missing ?? []) filters.push(sql`coalesce(btrim(${m === "email" ? contacts.email : contacts.phone}), '') = ''`);
+  if (opts.emailable) filters.push(sql`(coalesce(btrim(${contacts.email}), '') <> '' and ${contacts.unsubscribedAt} is null and ${contacts.emailStatus} = 'ok')`);
+  if (opts.owner === "none") filters.push(sql`${contacts.ownerUserId} is null`);
+  else if (opts.owner) filters.push(eq(contacts.ownerUserId, opts.owner));
+  for (const c of opts.fields ?? []) {
+    const v = fieldValue(c.key);
+    if (c.op === "empty") filters.push(sql`coalesce(btrim(${v}), '') = ''`);
+    else if (c.op === "not_empty") filters.push(sql`coalesce(btrim(${v}), '') <> ''`);
+    else if (c.op === "is") filters.push(sql`lower(btrim(${v})) = lower(${c.value})`);
+    else if (c.op === "is_not") filters.push(sql`coalesce(lower(btrim(${v})), '') <> lower(${c.value})`);
+    else filters.push(sql`${v} ilike ${likeEscape(c.value)}`);
+  }
   return and(...filters)!;
 }
 
 export async function listContacts(
   tx: UserTx,
   subAccountId: string,
-  opts: ContactFilter & { limit?: number; offset?: number } = {},
+  opts: ContactQuery & { limit?: number; offset?: number } = {},
 ) {
   const limit = Math.min(opts.limit ?? 50, 500);
   const offset = Math.max(opts.offset ?? 0, 0);
@@ -212,7 +258,9 @@ export function contactDisplayName(c: {
 
 // ── Bulk actions ────────────────────────────────────────────────────────────────────
 
-const bulkIds = z.array(z.uuid()).min(1, "Select at least one contact").max(500, "Select up to 500 contacts at a time");
+/** Bulk actions take up to 5,000 contacts (a page's selection, or every contact matching the filters). */
+export const BULK_LIMIT = 5000;
+const bulkIds = z.array(z.uuid()).min(1, "Select at least one contact").max(BULK_LIMIT, "Pick up to 5,000 contacts at a time");
 const tagName = z.string().trim().min(1, "Enter a tag").max(50, "Tags can be up to 50 characters");
 
 export async function bulkAddTag(tx: UserTx, subAccountId: string, ids: string[], tag: string): Promise<number> {
@@ -246,12 +294,50 @@ export async function bulkDeleteContacts(tx: UserTx, subAccountId: string, ids: 
   return rows.length;
 }
 
+/** Ids of every contact matching the filters, for "select all matching" (at most BULK_LIMIT, else an error). */
+export async function matchingContactIds(tx: UserTx, subAccountId: string, filter: ContactQuery): Promise<string[]> {
+  const rows = await tx.select({ id: contacts.id }).from(contacts).where(contactWhere(subAccountId, filter)).orderBy(desc(contacts.createdAt)).limit(BULK_LIMIT + 1);
+  if (rows.length > BULK_LIMIT) throw new UserFacingError("That's more than 5,000 contacts. Narrow the filters and try again.");
+  return rows.map((r) => r.id);
+}
+
+/** Sets (or clears) the owner of many contacts. The owner must be someone who can open the account. */
+export async function bulkSetOwner(tx: UserTx, scope: { agencyId: string; subAccountId: string }, ids: string[], userId: string | null): Promise<number> {
+  const list = bulkIds.parse(ids);
+  if (userId) {
+    const [ok] = await tx.execute<{ ok: boolean }>(sql`select exists (
+      select 1 from public.memberships m where m.agency_id = ${scope.agencyId} and m.user_id = ${userId} and m.status = 'active'
+        and (m.sub_account_id = ${scope.subAccountId} or m.sub_account_id is null)) as ok`);
+    if (!ok?.ok) throw new UserFacingError("Pick someone on this account's team.");
+  }
+  const rows = await tx
+    .update(contacts)
+    .set({ ownerUserId: userId })
+    .where(and(eq(contacts.subAccountId, scope.subAccountId), inArray(contacts.id, list)))
+    .returning({ id: contacts.id });
+  return rows.length;
+}
+
+/** Starts an active automation for the contacts ("Add to automation"). Returns how many were added. */
+export async function bulkEnroll(tx: UserTx, workflowId: string, ids: string[]): Promise<number> {
+  const list = bulkIds.parse(ids);
+  try {
+    const [r] = await tx.execute<{ n: number }>(sql`select app.enroll_contacts_manually(${workflowId}::uuid, ${textArray(list)}::uuid[]) as n`);
+    return r?.n ?? 0;
+  } catch (error) {
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    if (code === "22023") throw new UserFacingError("Turn the automation on first.");
+    if (code === "42501") throw new UserFacingError("You can't add contacts to this automation.");
+    throw error;
+  }
+}
+
 // ── Export ──────────────────────────────────────────────────────────────────────────
 
 export const EXPORT_LIMIT = 50_000;
 
 /** All contacts matching the filter (up to EXPORT_LIMIT), oldest first, for CSV export. */
-export async function exportContacts(tx: UserTx, subAccountId: string, filter: ContactFilter = {}) {
+export async function exportContacts(tx: UserTx, subAccountId: string, filter: ContactQuery = {}) {
   return tx
     .select()
     .from(contacts)

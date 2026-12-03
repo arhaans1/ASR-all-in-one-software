@@ -14,6 +14,7 @@
     "./media-client": "./src/media-client.ts",
     "./domains": "./src/domains.ts",
     "./form-schema": "./src/form-schema.ts",
+    "./contact-filter": "./src/contact-filter.ts",
     "./availability": "./src/availability.ts",
     "./calendar-notifications": "./src/calendar-notifications.ts",
     "./workflow-schema": "./src/workflow-schema.ts",

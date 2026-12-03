@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { cn } from "@/components/ui";
 import { inputClass } from "@/components/ui/form";
 
-/** Dropdown to filter contacts by tag (keeps the current search). */
-export function TagFilter({ tags, current, q }: { tags: { tag: string; count: number }[]; current: string; q: string }) {
+/** Dropdown to filter contacts by tag (keeps the current list, search and filters: `href` is the address without a tag). */
+export function TagFilter({ tags, current, href }: { tags: { tag: string; count: number }[]; current: string; href: string }) {
   const router = useRouter();
   if (tags.length === 0) return null;
   return (
@@ -16,8 +16,8 @@ export function TagFilter({ tags, current, q }: { tags: { tag: string; count: nu
       <select
         value={current}
         onChange={(e) => {
-          const params = new URLSearchParams({ ...(q ? { q } : {}), ...(e.target.value ? { tag: e.target.value } : {}) });
-          router.push(`?${params}`);
+          const tag = e.target.value;
+          router.push(tag ? `${href}${href.includes("?") ? "&" : "?"}tag=${encodeURIComponent(tag)}` : href);
         }}
         className={cn(inputClass, "h-9 w-48 pl-9", current && "border-brand text-brand")}
       >

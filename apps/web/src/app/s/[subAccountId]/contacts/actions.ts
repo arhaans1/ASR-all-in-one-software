@@ -4,8 +4,17 @@ import {
   addNote,
   bulkAddTag,
   bulkDeleteContacts,
+  bulkEnroll,
   bulkRemoveTag,
+  bulkSetOwner,
   canManage,
+  cleanFilter,
+  createSmartList,
+  deleteSmartList,
+  matchingContactIds,
+  moveSmartList,
+  updateSmartList,
+  type ContactQuery,
   createContact,
   createCustomField,
   createCustomFieldGroup,
@@ -115,22 +124,103 @@ export async function addNoteAction(
 
 // ── Bulk actions (called directly from the contacts table) ──────────────────────────
 
-export async function bulkTagAction(subAccountId: string, ids: string[], tag: string, mode: "add" | "remove"): Promise<ActionState> {
+/** The table's selection: ticked rows, or every contact matching the list's filters ("Select all matching"). */
+export type BulkTarget = { ids: string[] } | { query: ContactQuery };
+
+async function targetIds(tx: UserTx, subAccountId: string, target: BulkTarget): Promise<string[]> {
+  if ("ids" in target) return target.ids;
+  const tag = typeof target.query?.tag === "string" ? target.query.tag : undefined;
+  return matchingContactIds(tx, subAccountId, { ...cleanFilter(target.query), ...(tag ? { tag } : {}) });
+}
+
+const people = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "contact" : "contacts"}`;
+
+export async function bulkTagAction(subAccountId: string, target: BulkTarget, tag: string, mode: "add" | "remove"): Promise<ActionState> {
   return runAction(async () => {
     await requireModule(subAccountId, "contacts");
-    const n = await asUser((tx) => (mode === "add" ? bulkAddTag : bulkRemoveTag)(tx, subAccountId, ids, tag));
+    const n = await asUser(async (tx) => {
+      const ids = await targetIds(tx, subAccountId, target);
+      return ids.length ? (mode === "add" ? bulkAddTag : bulkRemoveTag)(tx, subAccountId, ids, tag) : 0;
+    });
     revalidatePath(listPath(subAccountId));
-    return { message: `${mode === "add" ? "Tagged" : "Untagged"} ${n} ${n === 1 ? "contact" : "contacts"}.` };
+    return { message: `${mode === "add" ? "Tagged" : "Untagged"} ${people(n)}.` };
   });
 }
 
-export async function bulkDeleteAction(subAccountId: string, ids: string[]): Promise<ActionState> {
+export async function bulkDeleteAction(subAccountId: string, target: BulkTarget): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireModule(subAccountId, "contacts");
     if (!canManage(ctx.level)) throw new UserFacingError("Only admins can delete contacts.");
-    const n = await asUser((tx) => bulkDeleteContacts(tx, subAccountId, ids));
+    const n = await asUser(async (tx) => {
+      const ids = await targetIds(tx, subAccountId, target);
+      return ids.length ? bulkDeleteContacts(tx, subAccountId, ids) : 0;
+    });
     revalidatePath(listPath(subAccountId));
-    return { message: `Deleted ${n} ${n === 1 ? "contact" : "contacts"}.` };
+    return { message: `Deleted ${people(n)}.` };
+  });
+}
+
+/** Assigns an owner (a person on the account's team), or clears it with null. */
+export async function bulkOwnerAction(subAccountId: string, target: BulkTarget, userId: string | null): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    const n = await asUser(async (tx) => {
+      const ids = await targetIds(tx, subAccountId, target);
+      return ids.length ? bulkSetOwner(tx, { agencyId: ctx.agency.id, subAccountId }, ids, userId) : 0;
+    });
+    revalidatePath(listPath(subAccountId));
+    return { message: userId ? `Assigned ${people(n)}.` : `Removed the owner from ${people(n)}.` };
+  });
+}
+
+/** Starts an active automation for the contacts. Contacts already in it are skipped. */
+export async function bulkEnrollAction(subAccountId: string, target: BulkTarget, workflowId: string): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    const { n, total } = await asUser(async (tx) => {
+      const ids = await targetIds(tx, subAccountId, target);
+      return { n: ids.length ? await bulkEnroll(tx, workflowId, ids) : 0, total: ids.length };
+    });
+    revalidatePath(listPath(subAccountId));
+    const skipped = total - n;
+    return { message: `Added ${people(n)} to the automation.${skipped > 0 ? ` ${people(skipped)} already in it were skipped.` : ""}` };
+  });
+}
+
+// ── Smart lists (saved filters) ─────────────────────────────────────────────────────
+
+export async function createSmartListAction(subAccountId: string, name: string, filter: ContactQuery): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    const id = await asUser((tx) => createSmartList(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, name, filter));
+    revalidatePath(listPath(subAccountId));
+    return { message: "Smart list saved.", link: `${listPath(subAccountId)}?list=${id}` };
+  });
+}
+
+export async function updateSmartListAction(subAccountId: string, id: string, input: { name?: string; filter?: ContactQuery }): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    await asUser((tx) => updateSmartList(tx, subAccountId, id, input));
+    revalidatePath(listPath(subAccountId));
+    return { message: input.filter ? "Smart list updated." : "Smart list renamed.", link: `${listPath(subAccountId)}?list=${id}` };
+  });
+}
+
+export async function deleteSmartListAction(subAccountId: string, id: string): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    await asUser((tx) => deleteSmartList(tx, subAccountId, id));
+    revalidatePath(listPath(subAccountId));
+    return { message: "Smart list deleted.", link: listPath(subAccountId) };
+  });
+}
+
+export async function moveSmartListAction(subAccountId: string, id: string, direction: "up" | "down"): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    await asUser((tx) => moveSmartList(tx, subAccountId, id, direction));
+    revalidatePath(listPath(subAccountId));
   });
 }
 

@@ -1240,6 +1240,20 @@
       "when": 1796311967670,
       "tag": "0176_ab_tests_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1796315715753,
+      "tag": "0177_contact_smart_lists",
+      "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1796315718038,
+      "tag": "0178_contact_smart_lists_fns",
+      "breakpoints": true
     }
   ]
 }

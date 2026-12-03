@@ -1,16 +1,18 @@
-import { exportContacts, formatCustomValue, listCustomFields, toCsv } from "@asr/core";
+import { decodeFilter, exportContacts, formatCustomValue, listCustomFields, toCsv } from "@asr/core";
 import type { NextRequest } from "next/server";
 import { asUser, requireModule } from "@/lib/session";
 
-/** Downloads the contacts matching ?q= and ?tag= as a CSV file (opens in Excel / Google Sheets). */
+/** Downloads the contacts matching the list's filters (?f=, ?q=, ?tag=) as a CSV file (opens in Excel / Google Sheets). */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "contacts");
-  const q = request.nextUrl.searchParams.get("q") ?? undefined;
-  const tag = request.nextUrl.searchParams.get("tag") ?? undefined;
+  const sp = request.nextUrl.searchParams;
+  const filter = decodeFilter(sp.get("f"));
+  const q = sp.get("q") ?? filter.q;
+  const tag = sp.get("tag") ?? undefined;
 
   const { rows, fields } = await asUser(async (tx) => ({
-    rows: await exportContacts(tx, subAccountId, { q, tag }),
+    rows: await exportContacts(tx, subAccountId, { ...filter, q, tag }),
     fields: await listCustomFields(tx, subAccountId),
   }));
 
