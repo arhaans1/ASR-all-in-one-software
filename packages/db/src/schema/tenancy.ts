@@ -38,8 +38,10 @@ export const agencies = pgTable("agencies", {
   /** White-label settings: logo URL, colours, custom app domain, sender domain. */
   branding: jsonb("branding").$type<AgencyBranding>().notNull().default({}),
   plan: text("plan").notNull().default("free"),
+  /** SaaS mode: days a client account keeps working after its plan's payment fails, before it's paused. */
+  clientGraceDays: integer("client_grace_days").notNull().default(7),
   ...timestamps,
-});
+}, (t) => [check("agencies_client_grace_days_check", sql`${t.clientGraceDays} between 0 and 60`)]);
 
 export type AgencyBranding = {
   logoUrl?: string;
@@ -92,9 +94,16 @@ export const subAccounts = pgTable(
     status: text("status").notNull().default("active"),
     /** The agency's client plan (plans.level = 'sub_account'), if any. */
     planId: uuid("plan_id"),
+    /** SaaS mode: the subscription (in the agency's own account) that pays for this account. FK in SQL (0141). */
+    billingSubscriptionId: uuid("billing_subscription_id"),
+    /** SaaS mode: when the account is (or will be) paused for its client's people; agency staff keep access. */
+    billingPausedAt: timestamp("billing_paused_at", { withTimezone: true }),
+    billingPauseReason: text("billing_pause_reason"),
     ...timestamps,
   },
   (t) => [
+    check("sub_accounts_billing_pause_reason_check", sql`${t.billingPauseReason} is null or ${t.billingPauseReason} in ('payment_failed', 'cancelled', 'manual')`),
+    index("sub_accounts_billing_subscription_idx").on(t.billingSubscriptionId),
     check("sub_accounts_kind_check", sql`${t.kind} in ('client', 'internal')`),
     check("sub_accounts_status_check", sql`${t.status} in ('active', 'suspended')`),
     // Target for the composite foreign keys on every tenant table.

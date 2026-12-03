@@ -120,6 +120,7 @@ allowed = key exists
               (role has it or override allows, and no override denies)
        && (key is "<module>.view" || they can open the module)
        && every feature gating the key is enabled in the sub-account (phase 3)
+       && the sub-account isn't paused (SaaS mode), unless the membership is agency-wide
 then rows are filtered by app.in_scope(sub_account_id, module, owner_user_id)
 ```
 
@@ -277,6 +278,32 @@ These show under **Needs attention** on Client accounts until dismissed.
 **Request upgrade:** a locked feature's page has a button (`app.request_upgrade`, once per feature
 until resolved). The agency sees it under Needs attention. Client self-upgrade comes later.
 Converting an existing account to a plan: Agency → Plans & features → client accounts.
+
+### SaaS mode: selling client accounts on a subscription
+
+The agency sells client accounts from its own (**internal**) workspace, where its Razorpay or
+Stripe keys are. A product there can sell a client plan as a one-time price, a **subscription**
+(optionally with a free trial) or **instalments**. Agency → **Plans & features → Sell client
+accounts** lists these products with their checkout links, how many accounts each pays for, and
+the grace period.
+
+| Event | What happens |
+|---|---|
+| First charge, or a free trial starts | `saas_subscription_sync` (trigger on `subscriptions`) runs `app.saas_onboard_subscription`: a new account on the plan (live payment accounts only), linked by `sub_accounts.billing_subscription_id`. `client_onboardings.source_ref` is `subscription:<id>`, so renewals never create another. The server then issues the owner's invitation once (`app.subscription_onboarding_invite`) and emails it. |
+| The same buyer subscribes again after their account was paused | Their paused account is relinked to the new subscription, moved to its plan and turned back on. No new account, no new invitation. |
+| A payment fails (`past_due`) | `billing_paused_at` = now + the agency's grace period (`agencies.client_grace_days`, default 7, 0–60), reason `payment_failed`. Everyone sees a warning until then. |
+| The subscription is cancelled | Paused now, reason `cancelled` (a cancellation at the period end arrives when the period ends). |
+| A payment goes through, or the instalments are all paid | A `payment_failed` pause is cleared. |
+| A plan change to another product that sells a client plan | The account moves to that plan. |
+| Agency pauses or resumes by hand | Client accounts → **Pause account** / **Resume account** (`app.set_client_paused`, Client plans permission). Reason `manual`; payments don't undo it. |
+
+**Paused** means `billing_paused_at <= now()`, worked out when it's read, so no job has to run when the
+grace period ends. `app.can` then refuses memberships of that account, so the client's people see a
+"This account is paused" page and their data is closed. Agency-wide memberships (owner, staff) keep
+access and see a banner. Published pages, forms and bookings keep working.
+
+Signed-in people can update only `sub_accounts.name` and `timezone` directly (column grants). Kind,
+plan, status and billing state change only through the checked functions.
 
 ### Snapshots (v1)
 
@@ -441,6 +468,7 @@ WhatsApp is a share link (wa.me) for now.
 | `teams`, `team_members`, `contact_assignees` | Teams and extra people on a contact (phase 2) |
 | `features`, `plans`, `plan_features`, `agency_feature_overrides`, `sub_account_features`, `sub_accounts.plan_id` | Feature gating (phase 3) |
 | `snapshots`, `client_onboardings`, `upgrade_requests`, `plans.snapshot_id`, `products.saas_plan_id`, `invitations.membership_role` | Onboarding (phase 4) |
+| `sub_accounts.billing_subscription_id`, `billing_paused_at`, `billing_pause_reason`, `agencies.client_grace_days` | SaaS mode: the subscription paying for an account, and pausing |
 | `support_grants`, `impersonation_sessions`, `audit_log.impersonator_user_id` | Support access and log in as (phase 5); `support_grants.kind` marks platform owner visits |
 | `studio_items`, `review_requests`, `review_links`, `review_comments` | Project Studio rails (phase 6) |
 

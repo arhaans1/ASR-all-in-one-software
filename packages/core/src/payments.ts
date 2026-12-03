@@ -165,7 +165,6 @@ export const productInput = z
     if (d.billingInterval === "year" && (d.billingIntervalCount ?? 1) !== 1) ctx.addIssue({ code: "custom", path: ["billingIntervalCount"], message: "Yearly plans are charged every year" });
     if (d.trialDays && d.billing !== "subscription") ctx.addIssue({ code: "custom", path: ["trialDays"], message: "Free trials are for subscriptions only" });
     if (d.billing === "instalments" && !d.instalmentCount) ctx.addIssue({ code: "custom", path: ["instalmentCount"], message: "How many instalments?" });
-    if (d.saasPlanId) ctx.addIssue({ code: "custom", path: ["saasPlanId"], message: "A product that sells a client plan must be a one-time price" });
   });
 
 function billingRow(d: z.infer<typeof productInput>) {
@@ -735,6 +734,12 @@ type OrderRow = {
 };
 
 /**
+ * Runs after a payment (inside the trusted transaction): an order was paid, or a subscription's
+ * first charge (or free trial) went through. Used to invite the owner of a client account it created.
+ */
+export type AfterPaid = (ref: string, kind?: "order" | "subscription") => Promise<void>;
+
+/**
  * After the visitor returns from checkout: asks the provider whether it was paid (never trusts
  * the return URL alone) and marks the order paid if so.
  */
@@ -742,7 +747,7 @@ export async function confirmOrder(
   tx: UserTx,
   orderId: string,
   f: typeof fetch = fetch,
-  afterPaid?: (orderId: string) => Promise<void>,
+  afterPaid?: AfterPaid,
   callback?: Record<string, string | string[] | undefined>,
 ) {
   if (!/^[0-9a-f-]{36}$/i.test(orderId)) return null;
@@ -796,7 +801,7 @@ export async function handlePaymentWebhook(
   subAccountId: string,
   rawBody: string,
   headers: Headers,
-  afterPaid?: (orderId: string) => Promise<void>,
+  afterPaid?: AfterPaid,
   f: typeof fetch = fetch,
 ) {
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) return false;
@@ -818,10 +823,10 @@ export async function handlePaymentWebhook(
     );
   }
   if (event.kind === "subscription_charge") {
-    await recordCharge(tx, subAccountId, provider, event.providerSubscriptionId, event.ourId, event, f);
+    await recordCharge(tx, subAccountId, provider, event.providerSubscriptionId, event.ourId, event, f, afterPaid);
   }
   if (event.kind === "subscription_trial") {
-    await startTrial(tx, subAccountId, provider, event.providerSubscriptionId, event.ourId, event.trialEnd);
+    await startTrial(tx, subAccountId, provider, event.providerSubscriptionId, event.ourId, event.trialEnd, afterPaid);
   }
   if (event.kind === "subscription_status") {
     await tx.execute(
@@ -842,6 +847,7 @@ async function recordCharge(
   ourId: string | null,
   c: { chargeRef: string; paymentId: string | null; amount: number; periodEnd: Date | null },
   f: typeof fetch,
+  afterPaid?: AfterPaid,
 ) {
   // A downgrade scheduled for the next renewal takes effect now, before the charge is recorded.
   await tx.execute(sql`select app.apply_due_plan_change(${subAccountId}, ${provider}, ${providerSubscriptionId}, ${ourId}::uuid)`);
@@ -849,14 +855,24 @@ async function recordCharge(
     sql`select * from app.subscription_charged(${subAccountId}, ${provider}, ${providerSubscriptionId}, ${ourId}::uuid, ${c.chargeRef}, ${c.paymentId}, ${c.amount}, ${c.periodEnd?.toISOString() ?? null}::timestamptz)`,
   );
   if (row?.needs_cancel) await processSubscriptionCancel((fn) => fn(tx), row.subscription_id, f);
+  if (row && row.seq === 1) await afterPaid?.(row.subscription_id, "subscription");
   return row ?? null;
 }
 
 /** The buyer finished a free-trial checkout: access now, first charge when the trial ends (idempotent). */
-async function startTrial(tx: UserTx, subAccountId: string, provider: ProviderKey, providerSubscriptionId: string | null, ourId: string | null, trialEnd: Date | null) {
-  await tx.execute(
-    sql`select app.subscription_trial_started(${subAccountId}, ${provider}, ${providerSubscriptionId}, ${ourId}::uuid, ${trialEnd?.toISOString() ?? null}::timestamptz)`,
+async function startTrial(
+  tx: UserTx,
+  subAccountId: string,
+  provider: ProviderKey,
+  providerSubscriptionId: string | null,
+  ourId: string | null,
+  trialEnd: Date | null,
+  afterPaid?: AfterPaid,
+) {
+  const [row] = await tx.execute<{ id: string | null }>(
+    sql`select app.subscription_trial_started(${subAccountId}, ${provider}, ${providerSubscriptionId}, ${ourId}::uuid, ${trialEnd?.toISOString() ?? null}::timestamptz) as id`,
   );
+  if (row?.id) await afterPaid?.(row.id, "subscription");
 }
 
 type TrialInfo = { trial_days: number | null; trial_ends_at: Date | string | null; paid_count: number };
@@ -899,6 +915,7 @@ export async function confirmRazorpaySubscriptionCallback(
   subscriptionId: string,
   form: { paymentId: string; subscriptionId: string; signature: string },
   f: typeof fetch = fetch,
+  afterPaid?: AfterPaid,
 ) {
   if (!/^[0-9a-f-]{36}$/i.test(subscriptionId)) return false;
   const [s] = await tx.execute<SubscriptionCheckoutRow>(sql`select * from app.get_subscription_checkout(${subscriptionId})`);
@@ -911,13 +928,13 @@ export async function confirmRazorpaySubscriptionCallback(
     // A free trial: the payment was only Razorpay's refunded card or mandate check, not a charge.
     const rs = await getRazorpaySubscription(creds, s.provider_subscription_id, f).catch(() => null);
     if (rs && (rs.status === "authenticated" || rs.status === "active") && rs.paidCount === 0) {
-      await startTrial(tx, s.sub_account_id, "razorpay", s.provider_subscription_id, s.id, rs.startAt);
+      await startTrial(tx, s.sub_account_id, "razorpay", s.provider_subscription_id, s.id, rs.startAt, afterPaid);
     }
     return true;
   }
   const pay = await getRazorpayPayment(creds, form.paymentId, f).catch(() => null);
   if (pay?.status === "captured") {
-    await recordCharge(tx, s.sub_account_id, "razorpay", s.provider_subscription_id, s.id, { chargeRef: form.paymentId, paymentId: form.paymentId, amount: pay.amount, periodEnd: null }, f);
+    await recordCharge(tx, s.sub_account_id, "razorpay", s.provider_subscription_id, s.id, { chargeRef: form.paymentId, paymentId: form.paymentId, amount: pay.amount, periodEnd: null }, f, afterPaid);
   }
   return true;
 }
@@ -927,7 +944,7 @@ export async function confirmRazorpaySubscriptionCallback(
  * first charge (renewals arrive by webhook). Razorpay's first charge is recorded by its signed
  * callback (confirmRazorpaySubscriptionCallback) or its webhook.
  */
-export async function confirmSubscription(tx: UserTx, subscriptionId: string, f: typeof fetch = fetch) {
+export async function confirmSubscription(tx: UserTx, subscriptionId: string, f: typeof fetch = fetch, afterPaid?: AfterPaid) {
   if (!/^[0-9a-f-]{36}$/i.test(subscriptionId)) return null;
   const [s] = await tx.execute<SubscriptionCheckoutRow>(sql`select * from app.get_subscription_checkout(${subscriptionId})`);
   if (!s) return null;
@@ -935,10 +952,10 @@ export async function confirmSubscription(tx: UserTx, subscriptionId: string, f:
   if (status === "pending" && s.paid_count === 0 && s.provider === "stripe" && s.encrypted_secret) {
     const res = await checkRecurringCheckout({ provider: s.provider, publicKey: s.public_key, secret: decryptSecret(s.encrypted_secret) }, s.provider_ref, f).catch(() => null);
     if (res?.paid && res.charge) {
-      const row = await recordCharge(tx, s.sub_account_id, s.provider, res.providerSubscriptionId, s.id, res.charge, f);
+      const row = await recordCharge(tx, s.sub_account_id, s.provider, res.providerSubscriptionId, s.id, res.charge, f, afterPaid);
       if (row) status = row.completed ? "completed" : "active";
     } else if (res?.trialEnd && res.providerSubscriptionId) {
-      await startTrial(tx, s.sub_account_id, s.provider, res.providerSubscriptionId, s.id, res.trialEnd);
+      await startTrial(tx, s.sub_account_id, s.provider, res.providerSubscriptionId, s.id, res.trialEnd, afterPaid);
     }
   }
   const trial = await trialInfo(tx, s.id);

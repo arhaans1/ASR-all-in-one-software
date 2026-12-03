@@ -1,11 +1,13 @@
-import { listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests } from "@asr/core";
+import { listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests, PAUSE_REASONS } from "@asr/core";
 import { ArrowUpRight, Building2 } from "lucide-react";
 import Link from "next/link";
+import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
 import { onboardClientAction } from "../../actions";
 import { NeedsAttention } from "./attention";
+import { setClientPausedAction } from "./features/actions";
 
 export const metadata = { title: "Client accounts" };
 
@@ -13,6 +15,8 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
   const { agencyId } = await params;
   const ctx = await requireAgency(agencyId);
   const canCreate = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.create");
+  const canPause = ctx.role === "platform_admin" || ctx.permissions.includes("saas_plans.manage");
+  const now = new Date();
   const { subs, plans, snaps, onboardings, requests } = await asUser(async (tx) => ({
     subs: await listSubAccounts(tx, agencyId),
     plans: canCreate ? await listClientPlans(tx, agencyId) : [],
@@ -80,27 +84,36 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
         </EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {subs.map((s) => (
-            <Link
-              key={s.id}
-              href={`/s/${s.id}`}
-              className="group rounded-xl border border-line bg-surface p-5 shadow-xs transition hover:border-line-strong hover:shadow-sm"
-            >
-              <div className="flex items-start justify-between">
-                <span className="flex size-10 items-center justify-center rounded-lg bg-brand-soft text-base font-semibold text-brand">
-                  {s.name.slice(0, 1).toUpperCase()}
-                </span>
-                <ArrowUpRight className="size-4 text-subtle transition group-hover:text-ink" />
+          {subs.map((s) => {
+            const paused = s.billingPausedAt !== null && s.billingPausedAt <= now;
+            const reason = s.billingPauseReason ? PAUSE_REASONS[s.billingPauseReason as keyof typeof PAUSE_REASONS] : null;
+            return (
+              <div key={s.id} className="flex flex-col rounded-xl border border-line bg-surface shadow-xs transition hover:border-line-strong hover:shadow-sm">
+                <Link href={`/s/${s.id}`} className="group flex-1 p-5">
+                  <div className="flex items-start justify-between">
+                    <span className="flex size-10 items-center justify-center rounded-lg bg-brand-soft text-base font-semibold text-brand">
+                      {s.name.slice(0, 1).toUpperCase()}
+                    </span>
+                    <ArrowUpRight className="size-4 text-subtle transition group-hover:text-ink" />
+                  </div>
+                  <p className="mt-4 font-semibold text-ink">{s.name}</p>
+                  <p className="mt-0.5 text-xs text-muted">Added {formatDate(s.createdAt)}</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {pendingOwner.has(s.id) ? <Badge tone="warning">Owner invited, not joined yet</Badge> : null}
+                    {paused ? <Badge tone="danger">Paused{reason ? `: ${reason.toLowerCase()}` : ""}</Badge> : null}
+                    {s.billingPausedAt && !paused ? <Badge tone="warning">Payment failed: pauses {formatDate(s.billingPausedAt)}</Badge> : null}
+                  </div>
+                </Link>
+                {canPause && s.kind === "client" ? (
+                  <ActionForm action={setClientPausedAction.bind(null, agencyId, s.id, !paused)} successMessage={paused ? "Account resumed" : "Account paused"} className="border-t border-line px-5 py-2.5">
+                    <SubmitButton variant="ghost" size="sm">
+                      {paused ? "Resume account" : s.billingPausedAt ? "Pause now" : "Pause account"}
+                    </SubmitButton>
+                  </ActionForm>
+                ) : null}
               </div>
-              <p className="mt-4 font-semibold text-ink">{s.name}</p>
-              <p className="mt-0.5 text-xs text-muted">Added {formatDate(s.createdAt)}</p>
-              {pendingOwner.has(s.id) ? (
-                <Badge tone="warning" className="mt-2">
-                  Owner invited, not joined yet
-                </Badge>
-              ) : null}
-            </Link>
-          ))}
+            );
+          })}
         </div>
       )}
     </>

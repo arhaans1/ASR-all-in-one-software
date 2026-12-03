@@ -109,7 +109,14 @@ export type SubAccountAccess = {
   permissions: string[];
   /** Each feature's state here: hidden ones are gone, locked ones show with an upgrade prompt. */
   features: Record<string, "enabled" | "locked" | "hidden">;
+  /** SaaS mode: when the account is (or will be) paused for its client's people, and why. */
+  billing: ClientBilling;
 };
+
+export type ClientBilling = { pausedAt: Date | null; reason: "payment_failed" | "cancelled" | "manual" | null };
+
+/** Paused now (not just scheduled after a failed payment). */
+export const isPaused = (b: ClientBilling, now = new Date()) => b.pausedAt !== null && b.pausedAt <= now;
 
 /** What this user may do inside one sub-account (from their memberships), or null if they can't open it. */
 export async function getSubAccountAccess(
@@ -123,6 +130,8 @@ export async function getSubAccountAccess(
       name: subAccounts.name,
       timezone: subAccounts.timezone,
       kind: subAccounts.kind,
+      billingPausedAt: subAccounts.billingPausedAt,
+      billingPauseReason: subAccounts.billingPauseReason,
       agencyId: agencies.id,
       agencyName: agencies.name,
       branding: agencies.branding,
@@ -158,6 +167,7 @@ export async function getSubAccountAccess(
     modules: MODULES.filter((m) => (level === "platform_admin" ? features[m.key] !== "hidden" && features[m.key] !== "locked" : permissions.includes(`${m.key}.view`))).map((m) => m.key),
     permissions,
     features,
+    billing: { pausedAt: row.billingPausedAt, reason: row.billingPauseReason as ClientBilling["reason"] },
   };
 }
 
@@ -193,7 +203,15 @@ export async function getAgencyAccess(tx: UserTx, userId: string, agencyId: stri
 
 export async function listSubAccounts(tx: UserTx, agencyId: string) {
   return tx
-    .select({ id: subAccounts.id, name: subAccounts.name, createdAt: subAccounts.createdAt })
+    .select({
+      id: subAccounts.id,
+      name: subAccounts.name,
+      kind: subAccounts.kind,
+      createdAt: subAccounts.createdAt,
+      billingPausedAt: subAccounts.billingPausedAt,
+      billingPauseReason: subAccounts.billingPauseReason,
+      billingSubscriptionId: subAccounts.billingSubscriptionId,
+    })
     .from(subAccounts)
     .where(eq(subAccounts.agencyId, agencyId))
     .orderBy(asc(subAccounts.name));

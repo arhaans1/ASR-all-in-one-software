@@ -80,6 +80,7 @@ export * from "./permissions-catalog";
 export * from "./permissions";
 export * from "./media";
 export * from "./onboarding";
+export * from "./saas";
 export * from "./support";
 export * from "./lead-check";
 export * from "./lead-check-server";

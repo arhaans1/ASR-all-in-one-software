@@ -87,6 +87,18 @@ export async function issueCheckoutInvite(tx: UserTx, orderId: string) {
   return row ? { email: row.email, ownerName: row.owner_name, accountName: row.account_name, agencyName: row.agency_name, token: invite.token } : null;
 }
 
+/**
+ * After a subscription that sells a client plan went live (first charge or free trial; trusted,
+ * app_service): issue the new account owner's invitation once. Returns what the email needs, or null.
+ */
+export async function issueSubscriptionInvite(tx: UserTx, subscriptionId: string) {
+  const invite = newInviteToken();
+  const [row] = await tx.execute<{ email: string; owner_name: string | null; account_name: string; agency_name: string }>(
+    sql`select * from app.subscription_onboarding_invite(${subscriptionId}::uuid, ${invite.hash})`,
+  );
+  return row ? { email: row.email, ownerName: row.owner_name, accountName: row.account_name, agencyName: row.agency_name, token: invite.token } : null;
+}
+
 export type OnboardingRow = {
   id: string;
   source: "manual" | "snapshot" | "checkout";
