@@ -163,8 +163,72 @@ function fieldsOf(obj: Obj, onChange: (key: string, v: unknown) => void) {
 /** The button link is edited with its button (video, countdown). */
 const withoutLink = ({ ctaHref: _, ...rest }: Obj) => rest;
 
-/** Links, images, layout and list items for one section. Text itself is edited on the page. */
-export function SectionSettings({
+/** The section's buttons that can carry a Meta event: key (as the renderer names it) → what the person sees. */
+export function sectionButtons(section: StoredSection): { key: string; label: string }[] {
+  const s = section as unknown as Obj;
+  const out: { key: string; label: string }[] = [];
+  const add = (key: string, label: unknown) => {
+    if (typeof label === "string" && label.trim()) out.push({ key, label: label.trim() });
+  };
+  add("ctaLabel", s.ctaLabel);
+  add("secondaryCtaLabel", s.secondaryCtaLabel);
+  if (section.type === "pricing") section.plans.forEach((p, i) => add(`plans.${i}.ctaLabel`, p.ctaLabel ? `${p.name}: ${p.ctaLabel}` : null));
+  return out;
+}
+
+const EVENT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+
+/** "Track click as Meta event" for each button (empty = not tracked). */
+function ButtonEvents({ section, onChange }: { section: StoredSection; onChange: (s: StoredSection) => void }) {
+  const buttons = sectionButtons(section);
+  if (!buttons.length) return null;
+  const events = section.events ?? {};
+  const set = (key: string, value: string) => {
+    const next = { ...events };
+    const v = value.trim();
+    if (v) next[key] = v;
+    else delete next[key];
+    onChange({ ...section, events: Object.keys(next).length ? next : undefined });
+  };
+  return (
+    <div className="space-y-3 rounded-lg border border-line p-3">
+      <div>
+        <p className="text-sm font-semibold text-ink">Track click as Meta event</p>
+        <p className="mt-0.5 text-xs text-muted">
+          Optional. A click sends this event to the Meta Pixel and the Conversions API with the same event id (published pages with a Meta dataset). Use a standard event such as
+          Contact or a custom name like BookCallClick.
+        </p>
+      </div>
+      {buttons.map((b) => {
+        const value = events[b.key] ?? "";
+        return (
+          <div key={b.key}>
+            <Label>{b.label}</Label>
+            <Input value={value} maxLength={40} placeholder="Not tracked" onChange={(e) => set(b.key, e.target.value.replace(/[^A-Za-z0-9_]/g, ""))} />
+            {value && !EVENT_NAME.test(value) ? <p className="mt-1 text-xs text-danger">Start with a letter; letters, numbers and _ only.</p> : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Links, images, layout, list items and button events for one section. Text itself is edited on the page. */
+export function SectionSettings(props: {
+  section: StoredSection;
+  onChange: (s: StoredSection) => void;
+  formOptions: { id: string; name: string }[];
+  calendarOptions: { id: string; name: string }[];
+}) {
+  return (
+    <div className="space-y-5">
+      <SectionFields {...props} />
+      <ButtonEvents section={props.section} onChange={props.onChange} />
+    </div>
+  );
+}
+
+function SectionFields({
   section,
   onChange,
   formOptions,

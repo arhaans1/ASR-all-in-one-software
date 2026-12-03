@@ -1,4 +1,4 @@
-import { confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, portalReturnPath } from "@asr/core";
+import { confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, portalReturnPath, thankYouRef, withThankYouRef } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { CheckCircle2, Clock } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
@@ -11,7 +11,8 @@ export const metadata = { title: "Payment", robots: { index: false } };
 /**
  * Where buyers land after the provider's payment page (Stripe's success URL, Razorpay's payment link
  * callback with its signed razorpay_* parameters, or our Razorpay Checkout callback). Confirms the
- * payment server-side, then sends the buyer to the product's thank-you URL if it has one.
+ * payment server-side, then sends the buyer to the product's thank-you URL if it has one (with ?asr_ty=,
+ * so a published thank-you page can fire the matching browser Meta event).
  */
 export default async function PaymentReturn({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = await searchParams;
@@ -27,7 +28,8 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   // Bought from the member portal: straight back there, with access already granted.
   const portal = paid ? portalReturnPath(query.back, result.subAccountId) : null;
   if (portal) redirect(`${portal}?paid=1`);
-  if (result.redirectUrl) redirect(result.redirectUrl);
+  // The thank-you page fires the browser Purchase / Subscribe / StartTrial with the server event's id (signed reference).
+  if (result.redirectUrl) redirect(paid ? withThankYouRef(result.redirectUrl, subscription ? thankYouRef("s", subscription) : thankYouRef("o", order!)) : result.redirectUrl);
   const trialEnds = "trialEndsAt" in result && result.trialEndsAt instanceof Date ? DAY.format(result.trialEndsAt) : null;
   const price: string = "price" in result && typeof result.price === "string" ? result.price : formatMoney(result.amount, result.currency);
   const invoice = paid ? await withService(getDatabase(), (tx) => invoiceTokenFor(tx, subscription ? { subscriptionId: subscription } : { orderId: order })) : null;

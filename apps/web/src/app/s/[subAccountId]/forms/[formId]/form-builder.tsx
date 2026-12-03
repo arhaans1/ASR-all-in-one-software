@@ -265,6 +265,29 @@ export function FormBuilder({
           </Card>
 
           <Card>
+            <CardHeader title="Meta event" description="The event a submission sends to Meta: the Pixel in the browser and the Conversions API from the server, with the same event id." />
+            <CardBody>
+              <Label htmlFor="metaEvent">Browser and server event name</Label>
+              <Input
+                id="metaEvent"
+                list="meta-event-names"
+                maxLength={40}
+                value={settings.metaEvent}
+                onChange={(e) => setS({ ...settings, metaEvent: e.target.value.replace(/[^A-Za-z0-9_]/g, "") })}
+                placeholder="Lead"
+              />
+              <datalist id="meta-event-names">
+                {["Lead", "CompleteRegistration", "SubmitApplication", "Contact", "Schedule"].map((n) => (
+                  <option key={n} value={n} />
+                ))}
+              </datalist>
+              <p className="mt-1 text-xs text-muted">
+                Usually Lead. Sent when the page&apos;s funnel (or the site) has a Meta dataset and &ldquo;Lead on form submit&rdquo; is on. A custom name starts with a letter; letters, numbers and _ only.
+              </p>
+            </CardBody>
+          </Card>
+
+          <Card>
             <CardHeader title="After submitting" />
             <CardBody className="grid gap-4 sm:grid-cols-2">
               <div>

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ymdInZone, zonedTimeToUtc } from "./availability";
+import { autoMetaSettingsSchema } from "./meta-event-schema";
 
 /**
  * Browser-safe funnel basics: the funnel types, the settings every funnel has (event time,
@@ -63,6 +64,8 @@ export const funnelSettingsSchema = z.object({
   /** Code added to every page of the funnel (head and end of body), e.g. Microsoft Clarity. Needs funnels.custom_code to change. */
   headCode: z.string().max(20000, "Keep the code under 20,000 characters").default(""),
   bodyCode: z.string().max(20000, "Keep the code under 20,000 characters").default(""),
+  /** Automatic Meta events (T7), by switch; a missing switch is on when the funnel has a dataset. */
+  autoEvents: autoMetaSettingsSchema,
 });
 export type FunnelSettings = z.infer<typeof funnelSettingsSchema>;
 

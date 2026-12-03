@@ -186,8 +186,26 @@ export type AiPage = z.infer<typeof aiPageSchema>;
 /** What an AI model returns when rewriting or adding one section. */
 export const aiSectionSchema = z.object({ section: sectionSchema });
 
-/** A stored section: the same fields plus a stable id for editing. */
-export type StoredSection = Section & { id: string };
+/**
+ * "Track click as Meta event" on a section's buttons: button key ("ctaLabel", "secondaryCtaLabel",
+ * "plans.0.ctaLabel") → event name. A click fires window.asrTracking.event(name), which goes to the
+ * Pixel and, through the page's signed token, to the Conversions API with the same event id.
+ */
+export type ButtonEvents = Record<string, string>;
+/** Invalid keys or names are dropped (never fail a save); at most 20 per section. */
+export function cleanButtonEvents(raw: unknown): ButtonEvents | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: ButtonEvents = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(out).length >= 20) break;
+    if (/^[A-Za-z0-9_.]{1,40}$/.test(k) && typeof v === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v.trim())) out[k] = v.trim();
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+export const buttonEventsSchema = z.unknown().transform(cleanButtonEvents);
+
+/** A stored section: the same fields plus a stable id for editing (and its buttons' Meta events, if any). */
+export type StoredSection = Section & { id: string; events?: ButtonEvents };
 
 /** The link that opens a page's popup form from any button. */
 export const POPUP_HREF = "#popup";
@@ -224,7 +242,7 @@ export const isHtmlPage = (content: Pick<PageContent, "html">): boolean => typeo
 export const pageContentSchema = z.object({
   theme: themeSchema,
   seo: seoSchema,
-  sections: z.array(z.intersection(sectionSchema, z.object({ id: z.string().min(1).max(64) }))).max(40),
+  sections: z.array(z.intersection(sectionSchema, z.object({ id: z.string().min(1).max(64), events: buttonEventsSchema.optional() }))).max(40),
   popup: popupSchema.nullable().optional(),
   html: pageHtmlSchema.optional(),
   headCode: trackingCodeSchema.optional(),

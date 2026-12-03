@@ -61,6 +61,11 @@ describe("proxy: old page addresses (funnel editor)", () => {
     const res = await get(`https://crm.example.test/p/${SUB}/about`);
     expect(res.headers.get("x-middleware-rewrite")).toContain(`/site/${SUB}/about`);
   });
+
+  it("the custom-event relay (/api/track/event) isn't rewritten to a page on a client's domain (T7)", async () => {
+    const res = await get("https://client.example.com/api/track/event");
+    expect(res.headers.get("x-middleware-rewrite") ?? "").not.toContain("/p/");
+  });
 });
 
 describe("proxy: native tracker cookies (T4)", () => {

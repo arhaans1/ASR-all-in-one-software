@@ -27,10 +27,25 @@ function onColor(hex: string) {
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.4 ? "#0b0b0f" : "#ffffff";
 }
 
+/** A section's "Track click as Meta event" settings (button key → event name). */
+const ButtonEventsContext = createContext<Record<string, string> | undefined>(undefined);
+
+/** The click's Meta event: the Pixel and the Conversions API (same event id), through window.asrTracking. */
+function trackClick(name: string | undefined) {
+  if (!name) return;
+  try {
+    (window as unknown as { asrTracking?: { event?: (n: string, d?: Record<string, unknown>) => unknown } }).asrTracking?.event?.(name, {});
+  } catch {
+    // tracking never blocks a click
+  }
+}
+
 function Button({ label, href, path, labelKey, variant = "primary" }: { label: string | null; href: string | null; path: (string | number)[]; labelKey: string; variant?: "primary" | "ghost" }) {
   const editing = useEditing();
   const popup = usePopup();
+  const metaEvent = useContext(ButtonEventsContext)?.[[...path, labelKey].join(".")];
   if (!label && !editing) return null;
+  const onTrack = metaEvent && !editing ? () => trackClick(metaEvent) : undefined;
   const cls = cn(
     "inline-flex items-center justify-center rounded-full px-6 py-3 text-sm font-semibold transition-transform hover:-translate-y-0.5",
     variant === "primary" ? "bg-[var(--p)] text-[var(--on-p)] shadow-lg shadow-[var(--p)]/25" : "ring-1 ring-current/20 hover:ring-current/40",
@@ -39,11 +54,18 @@ function Button({ label, href, path, labelKey, variant = "primary" }: { label: s
   // "#popup" opens the page's popup form; without one it goes to the last section instead.
   if (!editing && href?.trim() === POPUP_HREF) {
     return popup.enabled ? (
-      <button type="button" className={cls} onClick={popup.open}>
+      <button
+        type="button"
+        className={cls}
+        onClick={() => {
+          onTrack?.();
+          popup.open();
+        }}
+      >
         {text}
       </button>
     ) : (
-      <a className={cls} href="#contact">
+      <a className={cls} href="#contact" onClick={onTrack}>
         {text}
       </a>
     );
@@ -51,7 +73,7 @@ function Button({ label, href, path, labelKey, variant = "primary" }: { label: s
   const safe = safeHref(href);
   if (editing || !safe) return <span className={cls}>{text}</span>;
   return (
-    <a className={cls} href={safe} {...(safe.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+    <a className={cls} href={safe} onClick={onTrack} {...(safe.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
       {text}
     </a>
   );
@@ -382,10 +404,12 @@ export function PageRenderer({
         const firstOfType = content.sections.findIndex((x) => x.type === s.type) === i;
         const body = (
           <SectionIdContext.Provider value={s.id}>
+          <ButtonEventsContext.Provider value={s.events}>
             {i === content.sections.length - 1 ? <span id="contact" className="block scroll-mt-4" /> : null}
             <div id={firstOfType ? s.type : undefined} className="scroll-mt-4">
               <SectionBody s={s} />
             </div>
+          </ButtonEventsContext.Provider>
           </SectionIdContext.Provider>
         );
         return <div key={s.id}>{frame ? frame(s, i, body) : body}</div>;

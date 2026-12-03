@@ -1,4 +1,4 @@
-import { canEditCustomCode, canManage, getSiteTracking, listDomains, listMetaDatasets, listMetaEventLog } from "@asr/core";
+import { canEditCustomCode, canManage, getSiteTracking, listDomains, listMetaDatasets, listMetaEventLog, metaDatasetLastEvents } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,12 +15,13 @@ export default async function TrackingPage({ params }: { params: Promise<{ subAc
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "funnels");
   if (!canManage(ctx.level)) notFound();
-  const { datasets, site, canCode, domains, events } = await asUser(async (tx) => ({
+  const { datasets, site, canCode, domains, events, lastEvents } = await asUser(async (tx) => ({
     datasets: await listMetaDatasets(tx, subAccountId),
     site: await getSiteTracking(tx, subAccountId),
     canCode: await canEditCustomCode(tx, subAccountId),
     domains: await listDomains(tx, subAccountId),
     events: await listMetaEventLog(tx, subAccountId, { limit: 30 }),
+    lastEvents: await metaDatasetLastEvents(tx, subAccountId),
   }));
   return (
     <>
@@ -30,10 +31,10 @@ export default async function TrackingPage({ params }: { params: Promise<{ subAc
       <PageHeader title="Tracking" description="Meta datasets (Pixel and Conversions API) and code for every published page, like Microsoft Clarity or a Google tag." />
       <div className="max-w-3xl space-y-6">
         <TrackingDomainNote subAccountId={subAccountId} hasDomain={domains.some((d) => d.status === "active")} />
-        <MetaDatasetsCard subAccountId={subAccountId} datasets={datasets} />
+        <MetaDatasetsCard subAccountId={subAccountId} datasets={datasets} lastEvents={lastEvents} />
         {datasets.length ? (
           <Card>
-            <CardHeader title="Recent events" description="Conversions API events from your automations: sent, skipped or failed, and why. Kept for 90 days." />
+            <CardHeader title="Recent events" description="Conversions API events (automatic, from automations and from page events): sent, skipped or failed, and why. Kept for 90 days." />
             <CardBody>
               <MetaEventLogList entries={events} datasets={Object.fromEntries(datasets.map((d) => [d.id, d.name]))} subAccountId={subAccountId} />
             </CardBody>

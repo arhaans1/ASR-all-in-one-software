@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -57,6 +57,8 @@ export const siteTrackingSettings = pgTable(
     metaDatasetId: uuid("meta_dataset_id"),
     headCode: text("head_code").notNull().default(""),
     bodyCode: text("body_code").notNull().default(""),
+    /** Automatic Meta events for things outside funnels (T7): { lead, schedule, purchase, subscription, registration } -> boolean; a missing key is on when there's a dataset. */
+    autoEvents: jsonb("auto_events").$type<Record<string, boolean>>().notNull().default({}),
     ...timestamps,
   },
   (t) => [
@@ -105,5 +107,46 @@ export const metaEventLog = pgTable(
     index("meta_event_log_contact_idx").on(t.contactId, t.createdAt.desc()),
     index("meta_event_log_enrollment_idx").on(t.enrollmentId, t.stepId),
     index("meta_event_log_created_idx").on(t.createdAt),
+    index("meta_event_log_event_idx").on(t.datasetId, t.eventName, t.eventId),
+  ],
+);
+
+/**
+ * Automatic Meta events waiting to be sent (T7): written by database triggers when a form is
+ * submitted, a booking made, an order paid, a subscription or trial started or a webinar
+ * registration made, in a funnel (or site) that has the event switched on. The tick job sends them
+ * through the Conversions API and records the result in meta_event_log. Never readable by API roles
+ * except managers (select); rows are cleared two days after they're done.
+ */
+export const metaEventQueue = pgTable(
+  "meta_event_queue",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    /** Same client account only (composite FK in custom SQL); null when the dataset goes (the send is then skipped). */
+    datasetId: uuid("dataset_id"),
+    /** lead | schedule | purchase | subscription | registration: the switch that queued it. */
+    kind: text("kind").notNull(),
+    eventName: text("event_name").notNull(),
+    /** form | site_form | appointment | order | subscription | webinar_registration */
+    recordType: text("record_type").notNull(),
+    recordId: uuid("record_id").notNull(),
+    contactId: uuid("contact_id"),
+    /** Known up front for some records (order id, website form's event id); else read from the record when sent. */
+    eventId: text("event_id"),
+    eventTime: timestamp("event_time", { withTimezone: true }).notNull().defaultNow(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull().defaultNow(),
+    attempts: integer("attempts").notNull().default(0),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "meta_event_queue_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("meta_event_queue_kind_check", sql`${t.kind} in ('lead', 'schedule', 'purchase', 'subscription', 'registration')`),
+    check("meta_event_queue_record_check", sql`${t.recordType} in ('form', 'site_form', 'appointment', 'order', 'subscription', 'webinar_registration')`),
+    check("meta_event_queue_event_name_check", sql`${t.eventName} ~ '^[A-Za-z][A-Za-z0-9_]{0,39}$'`),
+    unique("meta_event_queue_record_key").on(t.recordType, t.recordId, t.eventName),
+    index("meta_event_queue_due_idx").on(t.dueAt).where(sql`${t.doneAt} is null`),
+    index("meta_event_queue_done_idx").on(t.doneAt),
   ],
 );

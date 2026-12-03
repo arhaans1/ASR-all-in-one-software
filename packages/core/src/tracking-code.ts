@@ -2,6 +2,7 @@ import { funnels, metaDatasets, siteTrackingSettings, type UserTx } from "@asr/d
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { autoMetaSettingsSchema, cleanAutoMetaSettings, isStandardMetaEvent } from "./meta-event-schema";
 import { trackingCodeSchema } from "./page-schema";
 import { CUSTOM_CODE_DENIED } from "./pages";
 
@@ -17,6 +18,8 @@ export const trackingInput = z.object({
   metaDatasetId: datasetIdSchema.default(""),
   headCode: trackingCodeSchema.default(""),
   bodyCode: trackingCodeSchema.default(""),
+  /** Automatic Meta events (T7): a missing switch is on when there's a dataset. */
+  autoEvents: autoMetaSettingsSchema,
 });
 export type TrackingSettings = z.infer<typeof trackingInput>;
 
@@ -38,17 +41,18 @@ function denied(error: unknown, adminOnly: string): never {
 
 export async function getSiteTracking(tx: UserTx, subAccountId: string): Promise<TrackingSettings> {
   const [r] = await tx
-    .select({ metaDatasetId: siteTrackingSettings.metaDatasetId, headCode: siteTrackingSettings.headCode, bodyCode: siteTrackingSettings.bodyCode })
+    .select({ metaDatasetId: siteTrackingSettings.metaDatasetId, headCode: siteTrackingSettings.headCode, bodyCode: siteTrackingSettings.bodyCode, autoEvents: siteTrackingSettings.autoEvents })
     .from(siteTrackingSettings)
     .where(eq(siteTrackingSettings.subAccountId, subAccountId));
-  return { metaDatasetId: r?.metaDatasetId ?? "", headCode: r?.headCode ?? "", bodyCode: r?.bodyCode ?? "" };
+  return { metaDatasetId: r?.metaDatasetId ?? "", headCode: r?.headCode ?? "", bodyCode: r?.bodyCode ?? "", autoEvents: cleanAutoMetaSettings(r?.autoEvents) };
 }
 
 /** Admins only. Changing the code also needs the custom-code permission (checked by the database). */
 export async function saveSiteTracking(tx: UserTx, scope: { agencyId: string; subAccountId: string }, input: z.input<typeof trackingInput>) {
   const data = trackingInput.parse(input);
   await assertDataset(tx, scope.subAccountId, data.metaDatasetId);
-  const values = { metaDatasetId: data.metaDatasetId || null, headCode: data.headCode, bodyCode: data.bodyCode };
+  // Switches not sent (an older form): keep the saved ones.
+  const values = { metaDatasetId: data.metaDatasetId || null, headCode: data.headCode, bodyCode: data.bodyCode, ...(input.autoEvents !== undefined ? { autoEvents: data.autoEvents } : {}) };
   const adminOnly = "Only admins can change the site's tracking.";
   try {
     // Update first: an upsert would check the code as if it were new.
@@ -72,7 +76,7 @@ export async function saveFunnelTracking(tx: UserTx, subAccountId: string, funne
   try {
     const rows = await tx
       .update(funnels)
-      .set({ settings: sql`coalesce(${funnels.settings}, '{}'::jsonb) || ${JSON.stringify(data)}::jsonb` })
+      .set({ settings: sql`coalesce(${funnels.settings}, '{}'::jsonb) || ${JSON.stringify(input.autoEvents !== undefined ? data : { ...data, autoEvents: undefined })}::jsonb` })
       .where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, z.string().uuid().parse(funnelId))))
       .returning({ id: funnels.id });
     if (!rows[0]) throw new UserFacingError(adminOnly);
@@ -83,29 +87,43 @@ export async function saveFunnelTracking(tx: UserTx, subAccountId: string, funne
 
 // ── Published pages (visitors) ───────────────────────────────────────────────────────
 
-export type PublishedTracking = { pixelId: string | null; siteHead: string; siteBody: string; funnelHead: string; funnelBody: string };
+export type PublishedTracking = { pixelId: string | null; siteHead: string; siteBody: string; funnelHead: string; funnelBody: string; viewContent?: boolean; lead?: boolean };
 
 /** What a published page loads besides its content (works signed out). Null when it isn't published. */
 export async function publishedPageTracking(tx: UserTx, pageId: string): Promise<PublishedTracking | null> {
   if (!z.string().uuid().safeParse(pageId).success) return null;
-  const [r] = await tx.execute<{ t: { pixel_id: string | null; site_head: string; site_body: string; funnel_head: string; funnel_body: string } | null }>(
+  const [r] = await tx.execute<{ t: { pixel_id: string | null; site_head: string; site_body: string; funnel_head: string; funnel_body: string; view_content?: boolean; lead?: boolean } | null }>(
     sql`select app.published_page_tracking(${pageId}::uuid) as t`,
   );
   const t = r?.t;
   if (!t) return null;
-  return { pixelId: t.pixel_id, siteHead: t.site_head, siteBody: t.site_body, funnelHead: t.funnel_head, funnelBody: t.funnel_body };
+  return { pixelId: t.pixel_id, siteHead: t.site_head, siteBody: t.site_body, funnelHead: t.funnel_head, funnelBody: t.funnel_body, viewContent: t.view_content === true, lead: t.lead !== false };
 }
 
-/** The Meta Pixel base code for a dataset, with a PageView. Only digits get through as the id. */
-export function pixelSnippet(pixelId: string): string {
+/** A browser event after the Pixel loads (thank-you page Purchase, ViewContent): same name and event id as the server's, so Meta counts it once. */
+export type BrowserPixelEvent = { eventName: string; eventId?: string | null; value?: number | null; currency?: string | null };
+
+/** fbq call for one event: standard names with track, others with trackCustom. Only safe values get through. */
+export function pixelEventCall(e: BrowserPixelEvent): string {
+  if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(e.eventName)) return "";
+  const data: Record<string, unknown> = {};
+  if (typeof e.value === "number" && Number.isFinite(e.value) && e.value >= 0) data.value = Math.round(e.value * 100) / 100;
+  if (e.currency && /^[A-Za-z]{3}$/.test(e.currency)) data.currency = e.currency.toUpperCase();
+  const opts = e.eventId && /^[A-Za-z0-9_.:-]{1,200}$/.test(e.eventId) ? `,{eventID:${JSON.stringify(e.eventId)}}` : "";
+  return `fbq('${isStandardMetaEvent(e.eventName) ? "track" : "trackCustom"}',${JSON.stringify(e.eventName)},${JSON.stringify(data)}${opts});`;
+}
+
+/** The Meta Pixel base code for a dataset, with a PageView (and ViewContent / extra events when asked). Only digits get through as the id. */
+export function pixelSnippet(pixelId: string, options: { viewContent?: boolean; events?: BrowserPixelEvent[] } = {}): string {
   if (!/^[0-9]{5,20}$/.test(pixelId)) return "";
+  const extra = [options.viewContent ? "fbq('track','ViewContent');" : "", ...(options.events ?? []).map(pixelEventCall)].join("");
   return [
     "<!-- Meta Pixel -->",
     "<script>",
     "!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};",
     "if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;",
     "t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');",
-    `fbq('init','${pixelId}');fbq('track','PageView');`,
+    `fbq('init','${pixelId}');fbq('track','PageView');${extra}`,
     "</script>",
     `<noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=${pixelId}&amp;ev=PageView&amp;noscript=1"/></noscript>`,
     "<!-- End Meta Pixel -->",
@@ -115,10 +133,10 @@ export function pixelSnippet(pixelId: string): string {
 export type TrackingParts = { head: string; body: string };
 
 /** Puts the levels together: the Pixel first, then site, funnel and page code. */
-export function buildTrackingParts(t: PublishedTracking | null, page: { headCode?: string; bodyCode?: string } = {}): TrackingParts {
+export function buildTrackingParts(t: PublishedTracking | null, page: { headCode?: string; bodyCode?: string } = {}, events: BrowserPixelEvent[] = []): TrackingParts {
   const join = (parts: (string | undefined | null)[]) => parts.map((p) => (p ?? "").trim()).filter(Boolean).join("\n");
   return {
-    head: join([t?.pixelId ? pixelSnippet(t.pixelId) : "", t?.siteHead, t?.funnelHead, page.headCode]),
+    head: join([t?.pixelId ? pixelSnippet(t.pixelId, { viewContent: t.viewContent, events }) : "", t?.siteHead, t?.funnelHead, page.headCode]),
     body: join([t?.siteBody, t?.funnelBody, page.bodyCode]),
   };
 }

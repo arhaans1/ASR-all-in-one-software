@@ -82,6 +82,7 @@ export * from "./meta-datasets";
 export * from "./meta-event-schema";
 export * from "./meta-events";
 export * from "./tracking-code";
+export * from "./meta-browser";
 export * from "./tracking";
 export * from "./conversion-tracking";
 export * from "./tracking-fields";

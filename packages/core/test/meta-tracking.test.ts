@@ -248,7 +248,7 @@ describe("site, funnel and page tracking", () => {
   it("saves the site's dataset without the code permission, but code needs it", async () => {
     expect(await as((tx) => canEditCustomCode(tx, subAccountId))).toBe(false);
     await as((tx) => saveSiteTracking(tx, { agencyId, subAccountId }, { metaDatasetId: datasetId }));
-    expect(await as((tx) => getSiteTracking(tx, subAccountId))).toEqual({ metaDatasetId: datasetId, headCode: "", bodyCode: "" });
+    expect(await as((tx) => getSiteTracking(tx, subAccountId))).toEqual({ metaDatasetId: datasetId, headCode: "", bodyCode: "", autoEvents: {} });
     await expect(as((tx) => saveSiteTracking(tx, { agencyId, subAccountId }, { metaDatasetId: datasetId, headCode: "<script>clarity()</script>" }))).rejects.toThrow(CUSTOM_CODE_DENIED);
 
     await grantCode();
@@ -288,7 +288,7 @@ describe("site, funnel and page tracking", () => {
     pageSlug = page.slug!;
     pageId = page.pageId!;
     const tracking = await anon((tx) => publishedPageTracking(tx, pageId));
-    expect(tracking).toEqual({ pixelId: "444444444444", siteHead: "<!--site head-->", siteBody: "<!--site body-->", funnelHead: "<!--funnel head-->", funnelBody: "" });
+    expect(tracking).toEqual({ pixelId: "444444444444", siteHead: "<!--site head-->", siteBody: "<!--site body-->", funnelHead: "<!--funnel head-->", funnelBody: "", viewContent: false, lead: true });
     expect(JSON.stringify(tracking)).not.toContain("encrypted");
     // A switched-off funnel dataset falls back to the site's.
     await as((tx) => setMetaDatasetEnabled(tx, subAccountId, funnelDataset, false));

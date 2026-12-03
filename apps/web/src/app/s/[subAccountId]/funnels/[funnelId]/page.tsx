@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, formatMoney, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
 import { Dialog } from "@/components/ui/overlay";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
@@ -270,7 +271,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
         </div>
       ) : null}
 
-      {tab === "tracking" ? <FunnelTracking subAccountId={subAccountId} funnelId={f.id} admin={admin} initial={{ metaDatasetId: f.settings.metaDatasetId, headCode: f.settings.headCode, bodyCode: f.settings.bodyCode }} /> : null}
+      {tab === "tracking" ? <FunnelTracking subAccountId={subAccountId} funnelId={f.id} admin={admin} initial={{ metaDatasetId: f.settings.metaDatasetId, headCode: f.settings.headCode, bodyCode: f.settings.bodyCode, autoEvents: f.settings.autoEvents }} /> : null}
 
       {tab === "publishing" ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
@@ -321,7 +322,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
 }
 
 /** The funnel's Meta dataset (else the site's) and head / body code for all its pages. */
-async function FunnelTracking({ subAccountId, funnelId, admin, initial }: { subAccountId: string; funnelId: string; admin: boolean; initial: { metaDatasetId: string; headCode: string; bodyCode: string } }) {
+async function FunnelTracking({ subAccountId, funnelId, admin, initial }: { subAccountId: string; funnelId: string; admin: boolean; initial: { metaDatasetId: string; headCode: string; bodyCode: string; autoEvents?: AutoMetaSettings } }) {
   const { datasets, canCode, domains } = await asUser(async (tx) => ({
     datasets: await listMetaDatasets(tx, subAccountId),
     canCode: await canEditCustomCode(tx, subAccountId),

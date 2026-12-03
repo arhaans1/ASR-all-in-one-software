@@ -1,6 +1,6 @@
 "use client";
 
-import { defaultActionSource, isStandardMetaEvent, META_ACTION_SOURCES, META_IDENTITY_KEYS, standardLookalike, STANDARD_META_EVENTS, type MetaActionSource, type MetaIdentityKey } from "@asr/core/meta-event-schema";
+import { AUTO_META_EVENTS, autoMetaEventForTrigger, defaultActionSource, isStandardMetaEvent, META_ACTION_SOURCES, META_IDENTITY_KEYS, standardLookalike, STANDARD_META_EVENTS, type MetaActionSource, type MetaIdentityKey } from "@asr/core/meta-event-schema";
 import type { WorkflowStep } from "@asr/core/workflow-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -35,6 +35,7 @@ export function MetaEventEditor({ step: s, datasets, funnel, triggerType, disabl
   const auto = defaultActionSource(triggerType);
   const mapped = (k: MetaIdentityKey) => Boolean(s.mapping[k]?.trim());
   const noBrowserIds = s.identity === "custom" && !mapped("fbc") && !mapped("fbp") && !mapped("fbclid");
+  const overlap = autoMetaEventForTrigger(triggerType);
   const setRow = (i: number, patch: Partial<{ key: string; value: string }>) => onChange({ customData: s.customData.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
 
   return (
@@ -57,6 +58,13 @@ export function MetaEventEditor({ step: s, datasets, funnel, triggerType, disabl
       {!s.datasetId && !funnel ? <p className="text-xs text-red-600">Choose a dataset: this automation isn&apos;t part of a funnel.</p> : null}
       {!s.datasetId && funnel && !funnelDs ? <p className="text-xs text-red-600">The funnel “{funnel.funnelName}” has no dataset yet. Pick one on its Tracking tab, or choose one here.</p> : null}
       {chosen?.test ? <p className="text-xs text-muted">This dataset has a test event code, so events go to Events Manager → Test events. Remove the code on the Tracking page when you&apos;re done testing.</p> : null}
+      {overlap ? (
+        <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          Heads up: the app already sends &ldquo;{AUTO_META_EVENTS[overlap].label}&rdquo; automatically ({AUTO_META_EVENTS[overlap].events}) when the funnel or site has a dataset and that
+          switch is on (funnel Tracking tab, or Pages → Tracking). With &ldquo;Event id from the trigger&rdquo; both use the same id: Meta counts one, and whichever comes second is skipped and
+          shows as skipped in the Events log. Turn one of them off if you want only this step.
+        </p>
+      ) : null}
       {datasets.length === 0 ? <p className="text-xs text-muted">Add a dataset (pixel id and Conversions API token) under Pages → Tracking.</p> : null}
 
       <div className="flex flex-wrap items-end gap-3">

@@ -4,6 +4,7 @@
  * first-party cookies set with HTTP headers, and form submissions add the IP and browser from the
  * request. The page address is never changed.
  */
+import { STANDARD_META_EVENTS } from "./meta-event-schema";
 import { firstKey, TOUCH_KEYS, TOUCH_MAX, trackingField, TRACKING_FIELDS, type TouchKey } from "./tracking-fields";
 
 export type Touch = Partial<Record<TouchKey, string>>;
@@ -438,28 +439,55 @@ export const PAGE_KEYS = TRACKING_FIELDS.map((f) => f.key).filter((k) => k !== "
  * form posting to a website-form address gets hidden inputs for the tracking keys (added once, the
  * event id renewed on each submit), so pages need no tracking markup. Never touches the address bar.
  */
-export function trackerScript(fields: TrackingValues, options: { autofill?: boolean } = {}): string {
+export function trackerScript(fields: TrackingValues, options: TrackerOptions = {}): string {
   return `<script data-asr-tracker>${trackerCode(fields, options)}</script>`;
 }
 
-/** The tracker's JavaScript (without the <script> element), for React pages. */
-export function trackerCode(fields: TrackingValues, options: { autofill?: boolean } = {}): string {
+/**
+ * - `autofill`: website pages (fills their forms' tracking inputs and fires the Pixel Lead with the submission's event id).
+ * - `pageToken`: the signed page token (meta-browser.ts) that lets `asrTracking.event` relay custom events to the
+ *   Conversions API; without one, custom events go to the Pixel only.
+ * - `lead`: false when the funnel / site turned off "Send Lead on form submit" (no browser Lead either).
+ */
+export type TrackerOptions = { autofill?: boolean; pageToken?: string | null; lead?: boolean };
+
+/** Where `asrTracking.event` relays custom events (public, rate limited). */
+export const TRACK_EVENT_PATH = "/api/track/event";
+
+/**
+ * The tracker's JavaScript (without the <script> element), for React pages.
+ *
+ * `asrTracking.track(name, data, eventId)` fires the Pixel only (standard names with track, others with trackCustom) and
+ * does nothing when the page has no Pixel. `asrTracking.event(name, data)` also sends it to the server, which relays it
+ * to the dataset of the page (from the signed token, never from the browser) with the same event id. `asrTracking.lead`
+ * is what forms call after a submission.
+ */
+export function trackerCode(fields: TrackingValues, options: TrackerOptions = {}): string {
   const data: TrackingValues = {};
   for (const k of PAGE_KEYS) if (fields[k]) data[k] = fields[k]!;
+  const token = typeof options.pageToken === "string" && /^[A-Za-z0-9._-]{10,120}$/.test(options.pageToken) ? options.pageToken : "";
+  const cfg = { s: STANDARD_META_EVENTS, k: token, u: TRACK_EVENT_PATH, l: options.lead !== false };
   const core =
     "function id(){try{return crypto.randomUUID()}catch(e){return 'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,12)}}" +
-    "var t=w.asrTracking={data:data,get:function(){var o={};for(var k in data)o[k]=data[k];o.event_source_url=String(location.href).slice(0,1000);o.event_id=id();return o}};";
+    "var N=/^[A-Za-z][A-Za-z0-9_]{0,39}$/;" +
+    "var t=w.asrTracking={data:data,get:function(){var o={};for(var k in data)o[k]=data[k];o.event_source_url=String(location.href).slice(0,1000);o.event_id=id();return o}," +
+    "track:function(n,v,e){if(typeof n!=='string'||!N.test(n)||typeof w.fbq!=='function')return;try{w.fbq(c.s.indexOf(n)>=0?'track':'trackCustom',n,v&&typeof v==='object'?v:{},e?{eventID:String(e)}:{})}catch(x){}}," +
+    "lead:function(n,e){if(c.l&&e)t.track(n||'Lead',{},e)}," +
+    "event:function(n,v){if(typeof n!=='string'||!N.test(n))return null;var e=id();v=v&&typeof v==='object'?v:{};t.track(n,v,e);if(!c.k)return e;" +
+    "var b=JSON.stringify({t:c.k,name:n,data:v,event_id:e,tracking:t.get()});" +
+    "try{if(!(navigator.sendBeacon&&navigator.sendBeacon(c.u,new Blob([b],{type:'text/plain'}))))fetch(c.u,{method:'POST',body:b,keepalive:true,credentials:'omit',headers:{'content-type':'text/plain'}}).catch(function(){})}catch(x){}return e}};";
   const fill = options.autofill
     ? "var keys=" + scriptJson(PAGE_KEYS) + ";" +
       "function ours(f){return (f.getAttribute('action')||'').indexOf('/api/forms/site/')>=0}" +
-      "function fill(f,v){if(!ours(f))return;for(var i=0;i<keys.length;i++){var k=keys[i],el=f.querySelector('input[name=\"'+k+'\"]');" +
+      "function fill(f,v){if(!ours(f))return false;for(var i=0;i<keys.length;i++){var k=keys[i],el=f.querySelector('input[name=\"'+k+'\"]');" +
       "if(!el){el=d.createElement('input');el.type='hidden';el.name=k;el.setAttribute('data-asr','');f.appendChild(el)}" +
-      "if(el.hasAttribute('data-asr')||!el.value)el.value=v[k]||''}}" +
+      "if(el.hasAttribute('data-asr')||!el.value)el.value=v[k]||''}return true}" +
       "function all(){for(var i=0;i<d.forms.length;i++)fill(d.forms[i],data)}" +
-      "d.addEventListener('submit',function(e){var f=e.target;if(f&&f.tagName==='FORM')fill(f,t.get())},true);" +
+      "d.addEventListener('submit',function(e){var f=e.target;if(!f||f.tagName!=='FORM'||e.defaultPrevented)return;var v=t.get();if(!fill(f,v))return;" +
+      "var el=f.querySelector('input[name=\"event_id\"]');t.lead('Lead',el&&el.value||v.event_id)},true);" +
       "if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',all);else all();"
     : "";
-  return `(function(w,d,data){${core}${fill}})(window,document,${scriptJson(data)});`;
+  return `(function(w,d,data,c){${core}${fill}})(window,document,${scriptJson(data)},${scriptJson(cfg)});`;
 }
 
 /** Puts the tracker first in a website page: right after <head>, else after <html>, else at the top. */

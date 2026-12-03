@@ -1,6 +1,11 @@
 import { isValidFbc, isValidFbp, newId, parseTouch, type TrackingValues } from "@asr/core/tracking";
 
-type AsrTracking = { get?: () => TrackingValues };
+type AsrTracking = {
+  get?: () => TrackingValues;
+  track?: (name: string, data?: Record<string, unknown>, eventId?: string) => void;
+  lead?: (name: string, eventId?: string) => void;
+};
+const tracker = () => (typeof window === "undefined" ? undefined : (window as unknown as { asrTracking?: AsrTracking }).asrTracking);
 
 function readCookie(name: string): string | undefined {
   const hit = document.cookie.split(";").map((c) => c.trim()).find((c) => c.startsWith(`${name}=`));
@@ -15,7 +20,7 @@ function readCookie(name: string): string | undefined {
  */
 export function browserTracking(): TrackingValues {
   if (typeof window === "undefined") return {};
-  const fromPage = (window as unknown as { asrTracking?: AsrTracking }).asrTracking?.get?.();
+  const fromPage = tracker()?.get?.();
   if (fromPage && typeof fromPage === "object") return { ...fromPage, event_id: fromPage.event_id || newId() };
   const out: TrackingValues = { ...(parseTouch(window.location.href) ?? {}) };
   const here = window.location.href.slice(0, 1000);
@@ -28,4 +33,20 @@ export function browserTracking(): TrackingValues {
   if (isValidFbp(fbp)) out.fbp = fbp;
   out.event_id = newId();
   return out;
+}
+
+/**
+ * After a submission the server accepted: the Pixel event with the submission's event id, so Meta
+ * counts the browser and Conversions API copies once. Does nothing on pages without the Pixel.
+ * Forms use `lead` (it respects the funnel's "Send Lead on form submit" switch).
+ */
+export function firePixelEvent(name: string, eventId: string | undefined, kind: "lead" | "other" = "other") {
+  if (!eventId) return;
+  try {
+    const t = tracker();
+    if (kind === "lead") t?.lead?.(name, eventId);
+    else t?.track?.(name, {}, eventId);
+  } catch {
+    // tracking never breaks a form
+  }
 }
