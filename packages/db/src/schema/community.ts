@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -7,7 +7,11 @@ const tenantColumns = {
   subAccountId: uuid("sub_account_id").notNull(),
 };
 
-/** A members-only community (shown in the student portal). */
+/**
+ * A sub-account's community space. The portal has one "general" space (the Community tab, open to
+ * everyone with any access) and any number of groups. A course's group (course_id) follows the
+ * course: enrolling gives the group too, revoking takes it away (database triggers).
+ */
 export const communities = pgTable(
   "communities",
   {
@@ -16,6 +20,12 @@ export const communities = pgTable(
     name: text("name").notNull(),
     description: text("description"),
     status: text("status").notNull().default("draft"),
+    /** general (one per sub-account) or group */
+    kind: text("kind").notNull().default("group"),
+    /** The course this group belongs to (ON DELETE SET NULL in SQL: the group stays when the course goes). */
+    courseId: uuid("course_id"),
+    coverImageUrl: text("cover_image_url"),
+    position: integer("position").notNull().default(0),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -24,6 +34,9 @@ export const communities = pgTable(
     foreignKey({ name: "communities_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("communities_id_sub_account_key").on(t.id, t.subAccountId),
     check("communities_status_check", sql`${t.status} in ('draft', 'published')`),
+    check("communities_kind_check", sql`${t.kind} = 'group' or (${t.kind} = 'general' and ${t.courseId} is null)`),
+    uniqueIndex("communities_general_key").on(t.subAccountId).where(sql`kind = 'general'`),
+    uniqueIndex("communities_course_key").on(t.courseId).where(sql`course_id is not null`),
   ],
 );
 

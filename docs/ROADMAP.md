@@ -84,7 +84,9 @@ Five phases; each ends with a real client using it end to end before the next st
 ### Phase 4 (done)
 - [x] Courses: modules (drip: unlock N days after enrollment) and lessons with embedded video from the client's own YouTube / Vimeo / Bunny / Loom / Drive, notes and downloads; access manually, on payment (product → course) or by an automation step; student portal with sign-in links sent from the client's email account, progress, locked modules; student list with progress
 - [x] Community: members-only spaces in the student portal with channels (team-only announcements), posts, comments, likes, pinning and moderation; members join manually, on payment (product → community) or by an automation step; members delete their own posts
-- [ ] Community later: member profiles, mentions/notifications, events calendar, leaderboard/levels, image uploads
+- [x] Community + courses blend, C1: one main community per account (everyone with access) plus groups; every course gets its own group, and course access (payments, refunds, cancellations, automations, the team) drives group access; groups link/unlink to courses; locked groups and courses come with what to buy (docs/COMMUNITY.md)
+- [ ] Community + courses blend, C2–C4: Skool-style portal tabs (Community, Groups, Learning, Members, Leaderboard, Profile), Pay buttons that return to the portal, points and levels, member profiles and notifications, admin tools
+- [ ] Community later: mentions, events calendar, image uploads
 - [ ] Courses later: quizzes, certificates, comments, course bundles. Videos stay unlisted YouTube links through the wrapped player (no video uploads)
 
 ### Phase 5 (in progress)

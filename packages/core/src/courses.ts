@@ -1,4 +1,4 @@
-import { contacts, courseEnrollments, courseLessons, courseModules, courses, lessonProgress, type UserTx } from "@asr/db";
+import { communities, contacts, courseEnrollments, courseLessons, courseModules, courses, lessonProgress, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -36,7 +36,8 @@ export async function getCourse(tx: UserTx, subAccountId: string, courseId: stri
   if (!course) return null;
   const modules = await tx.select().from(courseModules).where(eq(courseModules.courseId, courseId)).orderBy(asc(courseModules.position), asc(courseModules.createdAt));
   const lessons = await tx.select().from(courseLessons).where(eq(courseLessons.courseId, courseId)).orderBy(asc(courseLessons.position), asc(courseLessons.createdAt));
-  return { ...course, modules: modules.map((m) => ({ ...m, lessons: lessons.filter((l) => l.moduleId === m.id) })) };
+  const [group] = await tx.select({ id: communities.id, name: communities.name, status: communities.status }).from(communities).where(eq(communities.courseId, courseId));
+  return { ...course, group: group ?? null, modules: modules.map((m) => ({ ...m, lessons: lessons.filter((l) => l.moduleId === m.id) })) };
 }
 
 export async function createCourse(tx: UserTx, scope: Scope, title: string) {

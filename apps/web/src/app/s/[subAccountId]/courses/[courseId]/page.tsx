@@ -8,6 +8,7 @@ import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select, Te
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
+import { createCourseGroupAction } from "../../community/actions";
 import { deleteCourseAction, enrollAction, setEnrollmentAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
 
@@ -123,7 +124,24 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             </CardBody>
           </Card>
           <Card>
-            <CardHeader title="Delete course" description="Removes all modules, lessons, enrollments and progress." />
+            <CardHeader title="Discussion group" description="The course's group in your community. Students get it with the course and lose it if their access is revoked or their subscription ends." />
+            <CardBody>
+              {course.group ? (
+                <p className="text-sm">
+                  <Link href={`/s/${subAccountId}/community/${course.group.id}`} className="font-medium text-brand hover:underline">{course.group.name}</Link>
+                  {course.group.status === "published" ? null : <span className="text-muted"> · Draft</span>}
+                  <span className="block text-xs text-muted">Unlink it or pick another group in that group's settings.</span>
+                </p>
+              ) : (
+                <ActionForm action={createCourseGroupAction.bind(null, subAccountId, courseId)} className="flex flex-wrap items-center gap-3">
+                  <span className="text-sm text-muted">This course has no group.</span>
+                  <SubmitButton variant="secondary" size="sm">Create its group</SubmitButton>
+                </ActionForm>
+              )}
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Delete course" description="Removes all modules, lessons, enrollments and progress. Its discussion group stays, unlinked." />
             <CardBody>
               <ActionForm action={deleteCourseAction.bind(null, subAccountId, courseId)}>
                 <SubmitButton variant="danger" size="sm">Delete course</SubmitButton>
