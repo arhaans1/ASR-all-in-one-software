@@ -44,7 +44,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
         origin,
       ),
     );
-    return Response.json({ url: result.url });
+    return Response.json({ url: result.url, ...("razorpay" in result && result.razorpay ? { razorpay: result.razorpay } : {}) });
   } catch (error) {
     if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 400 });

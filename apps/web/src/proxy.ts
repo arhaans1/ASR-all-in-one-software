@@ -44,7 +44,7 @@ export async function proxy(request: NextRequest) {
   // keys or OAuth tokens, and the OAuth endpoints and discovery documents are public by design. Guest review
   // links (/review/<token>) check their own token and password in the database.
   const p = request.nextUrl.pathname;
-  if (/^\/(p|f|u|w|l|book|pay|learn|review|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/ai/jobs/run" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/geo" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
+  if (/^\/(p|f|u|w|l|book|pay|learn|review|api\/webinars|api\/forms|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/ai/jobs/run" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/geo" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

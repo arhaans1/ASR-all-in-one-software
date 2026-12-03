@@ -13,11 +13,15 @@ import {
   createRazorpayPlan,
   createRecurringCheckout,
   createRefund,
+  getRazorpayPayment,
   parseWebhook,
   ProviderError,
   verifyCredentials,
+  verifyRazorpayLinkCallback,
+  verifyRazorpaySubscriptionCallback,
   type BillingInterval,
   type ProviderKey,
+  type RazorpayLinkCallback,
 } from "./payment-providers";
 
 export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe" } as const;
@@ -586,6 +590,9 @@ async function startRecurringCheckout(
         planId,
         returnUrl: `${origin}/pay/return?subscription=${subscriptionId}`,
         cancelUrl: `${origin}/pay/${r.id}`,
+        callbackUrl: `${origin}/api/pay/razorpay/callback/${subscriptionId}`,
+        businessName: r.business_name,
+        themeColor: /^#[0-9a-f]{6}$/i.test(r.branding?.primaryColor ?? "") ? r.branding!.primaryColor! : null,
       },
       f,
     );
@@ -599,7 +606,9 @@ async function startRecurringCheckout(
       sql`select app.create_subscription_checkout(${subscriptionId}, ${r.id}, ${result.providerRef}, ${result.providerSubscriptionId}, ${JSON.stringify(customer)}::jsonb, ${r.amount})`,
     ),
   );
-  return { orderId: subscriptionId, url: result.url };
+  // Razorpay: the page opens Checkout with these options so Razorpay posts the signed result back
+  // to us and the buyer lands on the thank-you page. `url` (the hosted page) is the fallback.
+  return { orderId: subscriptionId, url: result.url, razorpay: result.razorpay ?? null };
 }
 
 /** The database re-prices the order; if something changed in between, say so plainly. */
@@ -633,13 +642,26 @@ type OrderRow = {
  * After the visitor returns from checkout: asks the provider whether it was paid (never trusts
  * the return URL alone) and marks the order paid if so.
  */
-export async function confirmOrder(tx: UserTx, orderId: string, f: typeof fetch = fetch, afterPaid?: (orderId: string) => Promise<void>) {
+export async function confirmOrder(
+  tx: UserTx,
+  orderId: string,
+  f: typeof fetch = fetch,
+  afterPaid?: (orderId: string) => Promise<void>,
+  callback?: Record<string, string | string[] | undefined>,
+) {
   if (!/^[0-9a-f-]{36}$/i.test(orderId)) return null;
   const [o] = await tx.execute<OrderRow>(sql`select * from app.get_order(${orderId})`);
   if (!o) return null;
   let status = o.status;
   if (status === "pending" && o.encrypted_secret) {
-    const res = await checkPaid({ provider: o.provider, publicKey: o.public_key, secret: decryptSecret(o.encrypted_secret) }, o.provider_ref, f).catch(() => null);
+    const creds = { provider: o.provider, publicKey: o.public_key, secret: decryptSecret(o.encrypted_secret) };
+    // Razorpay's payment link sends the buyer back with a signed result. A valid signature for
+    // this order's link is proof of payment; otherwise we ask Razorpay (as for Stripe).
+    const signed = o.provider === "razorpay" ? razorpayLinkCallback(callback) : null;
+    const res =
+      signed && signed.linkId === o.provider_ref && signed.status === "paid" && verifyRazorpayLinkCallback(creds.secret, signed)
+        ? { paid: true, paymentId: signed.paymentId }
+        : await checkPaid(creds, o.provider_ref, f).catch(() => null);
     if (res?.paid) {
       await tx.execute(sql`select app.mark_order_paid(${o.sub_account_id}, ${o.provider}, ${o.provider_ref}, ${res.paymentId})`);
       status = "paid";
@@ -654,6 +676,20 @@ export async function confirmOrder(tx: UserTx, orderId: string, f: typeof fetch 
     businessName: o.business_name,
     successMessage: o.success_message,
     redirectUrl: status === "paid" && o.redirect_url ? safeHref(o.redirect_url) : null,
+  };
+}
+
+const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : Array.isArray(v) ? (v[0] ?? "") : "");
+
+/** The razorpay_* query parameters a payment link adds to its callback URL, when present. */
+function razorpayLinkCallback(q?: Record<string, string | string[] | undefined>): RazorpayLinkCallback | null {
+  if (!q || !one(q.razorpay_signature)) return null;
+  return {
+    paymentId: one(q.razorpay_payment_id),
+    linkId: one(q.razorpay_payment_link_id),
+    referenceId: one(q.razorpay_payment_link_reference_id),
+    status: one(q.razorpay_payment_link_status),
+    signature: one(q.razorpay_signature),
   };
 }
 
@@ -738,9 +774,34 @@ type SubscriptionCheckoutRow = {
 };
 
 /**
- * After the buyer returns from Stripe's subscription checkout: asks Stripe whether it was paid and
- * records the first charge (renewals arrive by webhook). Razorpay sends no buyer back; its webhook
- * records the charge.
+ * Razorpay Checkout posts here (redirect: true) after the buyer pays a subscription's first charge.
+ * Records the charge only when the signature checks out with the client's key secret and Razorpay
+ * says the payment was captured; the webhook would record it too, and both are idempotent.
+ * Returns whether it was verified; the caller then sends the buyer to the thank-you page.
+ */
+export async function confirmRazorpaySubscriptionCallback(
+  tx: UserTx,
+  subscriptionId: string,
+  form: { paymentId: string; subscriptionId: string; signature: string },
+  f: typeof fetch = fetch,
+) {
+  if (!/^[0-9a-f-]{36}$/i.test(subscriptionId)) return false;
+  const [s] = await tx.execute<SubscriptionCheckoutRow>(sql`select * from app.get_subscription_checkout(${subscriptionId})`);
+  if (!s || s.provider !== "razorpay" || !s.encrypted_secret || !s.provider_subscription_id) return false;
+  if (form.subscriptionId !== s.provider_subscription_id) return false;
+  const creds = { provider: s.provider, publicKey: s.public_key, secret: decryptSecret(s.encrypted_secret) };
+  if (!verifyRazorpaySubscriptionCallback(creds.secret, form)) return false;
+  const pay = await getRazorpayPayment(creds, form.paymentId, f).catch(() => null);
+  if (pay?.status === "captured") {
+    await recordCharge(tx, s.sub_account_id, "razorpay", s.provider_subscription_id, s.id, { chargeRef: form.paymentId, paymentId: form.paymentId, amount: pay.amount, periodEnd: null }, f);
+  }
+  return true;
+}
+
+/**
+ * After the buyer returns from checkout: for Stripe, asks Stripe whether it was paid and records the
+ * first charge (renewals arrive by webhook). Razorpay's first charge is recorded by its signed
+ * callback (confirmRazorpaySubscriptionCallback) or its webhook.
  */
 export async function confirmSubscription(tx: UserTx, subscriptionId: string, f: typeof fetch = fetch) {
   if (!/^[0-9a-f-]{36}$/i.test(subscriptionId)) return null;

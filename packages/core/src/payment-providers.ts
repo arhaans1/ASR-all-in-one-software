@@ -173,6 +173,11 @@ export type RecurringCheckoutRequest = {
   cancelUrl: string;
   /** Razorpay only: the plan for this price (createRazorpayPlan). */
   planId?: string | null;
+  /** Razorpay only: where Checkout posts the signed result (then the buyer goes to the thank-you page). */
+  callbackUrl?: string | null;
+  /** Razorpay only: the name and colour shown on Checkout. */
+  businessName?: string | null;
+  themeColor?: string | null;
 };
 
 /**
@@ -212,7 +217,7 @@ export async function createRecurringCheckout(
   c: Credentials,
   req: RecurringCheckoutRequest,
   f: Fetch = fetch,
-): Promise<{ providerRef: string; providerSubscriptionId: string | null; url: string }> {
+): Promise<{ providerRef: string; providerSubscriptionId: string | null; url: string; razorpay?: RazorpayCheckoutOptions | null }> {
   if (c.provider === "razorpay") {
     if (!req.planId) throw new ProviderError("No Razorpay plan for this price.");
     const body = await json(
@@ -228,7 +233,23 @@ export async function createRecurringCheckout(
         }),
       }),
     );
-    return { providerRef: String(body.id), providerSubscriptionId: String(body.id), url: String(body.short_url) };
+    return {
+      providerRef: String(body.id),
+      providerSubscriptionId: String(body.id),
+      url: String(body.short_url),
+      razorpay: req.callbackUrl
+        ? {
+            key: c.publicKey ?? "",
+            subscription_id: String(body.id),
+            name: (req.businessName ?? req.productName).slice(0, 100),
+            description: req.productName.slice(0, 250),
+            callback_url: req.callbackUrl,
+            redirect: true as const,
+            prefill: { name: req.customer.name, email: req.customer.email, ...(req.customer.phone ? { contact: req.customer.phone } : {}) },
+            ...(req.themeColor ? { theme: { color: req.themeColor } } : {}),
+          }
+        : null,
+    };
   }
   const body = await json(
     await f("https://api.stripe.com/v1/checkout/sessions", {
@@ -320,6 +341,51 @@ const safeEqual = (a: string, b: string) => {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
+};
+
+/** What Razorpay appends to a payment link's callback URL (callback_method "get"). */
+export type RazorpayLinkCallback = { paymentId: string; linkId: string; referenceId: string; status: string; signature: string };
+/** What Razorpay Checkout posts to callback_url after a subscription payment (redirect: true). */
+export type RazorpaySubscriptionCallback = { paymentId: string; subscriptionId: string; signature: string };
+
+const hmacHex = (secret: string, payload: string) => createHmac("sha256", secret).update(payload).digest("hex");
+
+/**
+ * A payment link's callback is signed with the account's key secret over
+ * "<link id>|<reference id>|<status>|<payment id>". True only when it matches.
+ */
+export function verifyRazorpayLinkCallback(keySecret: string, cb: RazorpayLinkCallback) {
+  if (!cb.signature || !cb.paymentId || !cb.linkId) return false;
+  return safeEqual(cb.signature, hmacHex(keySecret, `${cb.linkId}|${cb.referenceId}|${cb.status}|${cb.paymentId}`));
+}
+
+/** A subscription checkout's callback is signed with the key secret over "<payment id>|<subscription id>". */
+export function verifyRazorpaySubscriptionCallback(keySecret: string, cb: RazorpaySubscriptionCallback) {
+  if (!cb.signature || !cb.paymentId || !cb.subscriptionId) return false;
+  return safeEqual(cb.signature, hmacHex(keySecret, `${cb.paymentId}|${cb.subscriptionId}`));
+}
+
+/** A Razorpay payment's status and amount (captured = the money is taken). */
+export async function getRazorpayPayment(c: Credentials, paymentId: string, f: Fetch = fetch): Promise<{ status: string; amount: number }> {
+  if (!/^pay_\w{4,60}$/.test(paymentId)) throw new ProviderError("Unknown payment.");
+  const body = await json(await f(`https://api.razorpay.com/v1/payments/${paymentId}`, { headers: { Authorization: razorpayAuth(c) } }));
+  return { status: String(body.status ?? ""), amount: Number(body.amount ?? 0) };
+}
+
+/**
+ * Options for Razorpay Checkout (checkout.razorpay.com/v1/checkout.js) on a subscription. With
+ * `redirect: true` Razorpay posts the signed result to `callback_url`, which verifies it before
+ * sending the buyer to the thank-you page.
+ */
+export type RazorpayCheckoutOptions = {
+  key: string;
+  subscription_id: string;
+  name: string;
+  description: string;
+  callback_url: string;
+  redirect: true;
+  prefill: { name?: string; email?: string; contact?: string };
+  theme?: { color: string };
 };
 
 /** Razorpay webhook signature: hex HMAC-SHA256 of the raw body. */
