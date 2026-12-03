@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { PublicForm, type PublicFormData } from "@/components/forms/public-form";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
+import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { deleteFormAction, saveFormAction, setFormStatusAction } from "../actions";
@@ -261,6 +262,16 @@ export function FormBuilder({
                   </span>
                 </span>
               </label>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Meta event" description="The event a submission sends to Meta: the Pixel in the browser and the Conversions API from the server, with the same event id." />
+            <CardBody>
+              <MetaEventPicker id="metaEvent" label="Browser and server event" value={settings.metaEvent} onChange={(metaEvent) => setS({ ...settings, metaEvent })} />
+              <p className="mt-1 text-xs text-muted">
+                Usually Lead; any standard event (SubmitApplication, Contact, CompleteRegistration…) or a custom name. Sent when the page&apos;s funnel (or the site) has a Meta dataset and &ldquo;Lead on form submit&rdquo; is on.
+              </p>
             </CardBody>
           </Card>
 

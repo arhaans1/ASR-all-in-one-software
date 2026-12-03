@@ -2,7 +2,7 @@ import { metaEventLog, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { buildCapiEvent, type CapiIdentity, sendCapiEvent, workflowEventId } from "./meta-capi";
 import { getMetaDatasetSecret } from "./meta-datasets";
-import type { MetaActionSource } from "./meta-event-schema";
+import { isValidMetaEventName, type MetaActionSource } from "./meta-event-schema";
 import { isValidEventId } from "./tracking";
 import { metaActionSource, type SimpleStep } from "./workflow-schema";
 
@@ -108,6 +108,18 @@ export async function listMetaEventLog(tx: UserTx, subAccountId: string, filter:
   }));
 }
 
+/** When each dataset last had an event accepted by Meta (any source), for "last event received". Admins; RLS. */
+export async function metaDatasetLastEvents(tx: UserTx, subAccountId: string): Promise<Record<string, Date>> {
+  const rows = await tx
+    .select({ datasetId: metaEventLog.datasetId, at: sql<string>`max(${metaEventLog.createdAt})` })
+    .from(metaEventLog)
+    .where(and(eq(metaEventLog.subAccountId, subAccountId), eq(metaEventLog.status, "sent")))
+    .groupBy(metaEventLog.datasetId);
+  const out: Record<string, Date> = {};
+  for (const r of rows) if (r.datasetId && r.at) out[r.datasetId] = new Date(r.at);
+  return out;
+}
+
 /** Keeps 90 days of log (tick job). */
 export async function pruneMetaEventLog(run: Runner, limit = 2000) {
   const [r] = await run((tx) => tx.execute<{ n: number }>(sql`select app.meta_event_log_prune(${limit}) as n`));
@@ -115,6 +127,19 @@ export async function pruneMetaEventLog(run: Runner, limit = 2000) {
 }
 
 // ── The workflow step ───────────────────────────────────────────────────────────────────────
+
+/** The record an event is about (form submission, order, booking…), with the visitor's tracking snapshot. */
+export type MetaRecord = {
+  kind: "submission" | "site_form" | "order" | "appointment" | "webinar_registration" | "subscription";
+  id: string;
+  at: string | null;
+  event_id?: string | null;
+  amount?: number;
+  currency?: string;
+  status?: string;
+  tracking?: Record<string, string> | null;
+};
+type MetaContact = { email: string | null; phone: string | null; first_name: string | null; last_name: string | null; custom_fields: Record<string, unknown> | null };
 
 type Context = {
   enrollment_id: string;
@@ -125,8 +150,8 @@ type Context = {
   trigger_at: string;
   dataset_id: string | null;
   dataset_from: "step" | "funnel" | "none";
-  contact: { email: string | null; phone: string | null; first_name: string | null; last_name: string | null; custom_fields: Record<string, unknown> | null } | null;
-  record: { kind: "submission" | "order" | "appointment" | "webinar_registration" | "subscription"; id: string; at: string | null; event_id?: string | null; amount?: number; currency?: string; tracking: Record<string, string> | null } | null;
+  contact: MetaContact | null;
+  record: MetaRecord | null;
   failures: number;
   sent: boolean;
 };
@@ -149,15 +174,42 @@ export function parseMetaValue(text: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** The visitor ids for an event: the record's own snapshot first (the visit that converted), then the contact's latest tracking. */
+function trackingIdentity(contact: MetaContact | null, record: MetaRecord | null, at: string) {
+  const cf = (contact?.custom_fields ?? {}) as Record<string, unknown>;
+  const snap = record?.tracking ?? {};
+  const t = (k: string) => first(snap[k], cf[k]);
+  const seen = Date.parse(record?.at ?? at);
+  return { fbc: t("fbc"), fbp: t("fbp"), fbclid: t("fbclid"), fbclidSeenMs: Number.isFinite(seen) ? seen : null, ip: t("ip_address"), userAgent: t("user_agent") };
+}
+
+/** Automatic customer information: the contact's details (the contact id as external id) and the visitor ids. */
+export function autoIdentity(contact: MetaContact | null, contactId: string | null, record: MetaRecord | null, at: string): CapiIdentity {
+  const cf = (contact?.custom_fields ?? {}) as Record<string, unknown>;
+  return {
+    email: contact?.email ?? null,
+    phone: contact?.phone ?? null,
+    firstName: contact?.first_name ?? null,
+    lastName: contact?.last_name ?? null,
+    city: first(cf.city),
+    state: first(cf.state),
+    zip: first(cf.zip, cf.pincode, cf.pin_code, cf.postal_code, cf.zip_code),
+    country: first(cf.country),
+    externalId: contactId,
+    ...trackingIdentity(contact, record, at),
+  };
+}
+
+/** Where the event happened: the record's page, else the contact's latest. */
+function sourceUrl(contact: MetaContact | null, record: MetaRecord | null): string | null {
+  const tracking = record?.tracking ?? {};
+  const cf = (contact?.custom_fields ?? {}) as Record<string, unknown>;
+  return first(tracking.event_source_url, tracking.landing_page_url, cf.event_source_url, cf.landing_page_url) || null;
+}
+
 /** Customer information for the event: automatic (contact + tracking) or the step's own mapping. */
 function identityFor(step: MetaStep, ctx: Context, render: (t: string) => string): CapiIdentity {
-  const c = ctx.contact;
-  const cf = (c?.custom_fields ?? {}) as Record<string, unknown>;
-  const snap = ctx.record?.tracking ?? {};
-  // The event's own snapshot first (the visit that converted), then the contact's latest tracking.
-  const t = (k: string) => first(snap[k], cf[k]);
-  const seen = Date.parse(ctx.record?.at ?? ctx.trigger_at);
-  const tracking = { fbc: t("fbc"), fbp: t("fbp"), fbclid: t("fbclid"), fbclidSeenMs: Number.isFinite(seen) ? seen : null, ip: t("ip_address"), userAgent: t("user_agent") };
+  const tracking = trackingIdentity(ctx.contact, ctx.record, ctx.trigger_at);
   if (step.identity === "custom") {
     const m = (k: keyof MetaStep["mapping"]) => (step.mapping[k] ? render(step.mapping[k]!).trim() : "");
     return {
@@ -178,32 +230,44 @@ function identityFor(step: MetaStep, ctx: Context, render: (t: string) => string
       userAgent: tracking.userAgent,
     };
   }
-  return {
-    email: c?.email ?? null,
-    phone: c?.phone ?? null,
-    firstName: c?.first_name ?? null,
-    lastName: c?.last_name ?? null,
-    city: first(cf.city),
-    state: first(cf.state),
-    zip: first(cf.zip, cf.pincode, cf.pin_code, cf.postal_code, cf.zip_code),
-    country: first(cf.country),
-    externalId: ctx.contact_id,
-    ...tracking,
-  };
+  return autoIdentity(ctx.contact, ctx.contact_id, ctx.record, ctx.trigger_at);
 }
+
+/**
+ * The event id a record stands for, the same for the browser Pixel, the automatic event and a
+ * workflow step on the same trigger (so Meta, and our own check, count it once): a form
+ * submission's or booking's / webinar registration's browser event id, an order's id, trial:<id>
+ * for a trial; else a stable id made from the record.
+ */
+export function recordEventId(r: MetaRecord | null, hint: { trial?: boolean } = {}): string | null {
+  if (!r) return null;
+  if (r.kind === "order") return r.id;
+  if (r.kind === "subscription") return `${hint.trial ? "trial" : "sub"}:${r.id}`;
+  const browser = r.kind === "submission" ? r.event_id : r.tracking?.event_id;
+  if (isValidEventId(browser)) return browser!;
+  if (r.kind === "submission") return `form:${r.id}`;
+  if (r.kind === "appointment") return `appt:${r.id}`;
+  if (r.kind === "webinar_registration") return `reg:${r.id}`;
+  return `site:${r.id}`;
+}
+
+/** Whether this dataset already got this event (same name and id) and from where: workflow | auto | browser_relay. */
+export async function metaEventAlreadySent(run: Runner, datasetId: string, eventName: string, eventId: string): Promise<string | null> {
+  const [r] = await run((tx) => tx.execute<{ s: string | null }>(sql`select app.meta_event_sent(${datasetId}::uuid, ${eventName}, ${eventId}) as s`));
+  return r?.s ?? null;
+}
+
+const SENT_BY: Record<string, string> = { auto: "automatically", workflow: "by an automation", browser_relay: "from the page" };
 
 /** The event id: the submission's (so it matches the browser Pixel's), the order id, or the run's own. */
 function eventIdFor(step: MetaStep, ctx: Context): string {
   const fallback = workflowEventId({ workflowId: ctx.workflow_id, stepId: step.id, contactId: ctx.contact_id, enrollmentId: ctx.enrollment_id });
   if (step.eventIdFrom === "workflow") return fallback;
-  const r = ctx.record;
-  if (r?.kind === "submission" && isValidEventId(r.event_id)) return r.event_id!;
-  if (r?.kind === "order") return r.id;
   if (ctx.trigger_type === "website_form_submitted") {
     const id = (ctx.contact?.custom_fields ?? {}).event_id;
     if (isValidEventId(id)) return id;
   }
-  return fallback;
+  return recordEventId(ctx.record, { trial: ctx.trigger_type === "subscription_trial_started" }) ?? fallback;
 }
 
 /**
@@ -241,16 +305,17 @@ export async function runMetaEventStep(run: Runner, enrollmentId: string, step: 
     currency = order.currency ?? currency;
   }
   const custom = Object.fromEntries(step.customData.filter((r) => r.key).map((r) => [r.key, render(r.value)]));
-  const tracking = ctx.record?.tracking ?? {};
-  const cf = (ctx.contact?.custom_fields ?? {}) as Record<string, unknown>;
   const eventId = eventIdFor(step, ctx);
+  // The same event (name + id) already went out (an automatic event, another step): don't send it twice.
+  const already = await metaEventAlreadySent(run, ds.id, step.event, eventId).catch(() => null);
+  if (already) return skip(`already sent ${SENT_BY[already] ?? already} with the same event id (Meta would count it once)`, ds.id, { eventId, test });
   const built = buildCapiEvent({
     eventName: step.event,
     eventTime: new Date(ctx.trigger_at),
     now,
     actionSource,
     eventId,
-    eventSourceUrl: first(tracking.event_source_url, tracking.landing_page_url, cf.event_source_url, cf.landing_page_url) || null,
+    eventSourceUrl: sourceUrl(ctx.contact, ctx.record),
     identity: identityFor(step, ctx, render),
     value,
     currency,
@@ -287,4 +352,188 @@ export async function workflowFunnelDataset(tx: UserTx, subAccountId: string, wo
     )
     .catch(() => []);
   return f ? { funnelName: f.name, datasetId: f.ds && /^[0-9a-f-]{36}$/i.test(f.ds) ? f.ds : null } : null;
+}
+
+// ── Automatic events (T7) ───────────────────────────────────────────────────────────────────
+
+type AutoContext = {
+  id: string;
+  sub_account_id: string;
+  dataset_id: string | null;
+  kind: string;
+  event_name: string;
+  record_type: string;
+  record_id: string;
+  contact_id: string | null;
+  event_id: string | null;
+  event_time: string;
+  attempts: number;
+  contact: MetaContact | null;
+  record: MetaRecord | null;
+};
+
+export type MetaAutoResult = { claimed: number; sent: number; skipped: number; failed: number; retrying: number };
+
+/**
+ * Sends the automatic events that are due (tick job): Lead, Schedule, Purchase, Subscribe /
+ * StartTrial and CompleteRegistration, queued by the database when they happened. Skips an event a
+ * workflow step (or the page) already sent with the same name and id, logs every attempt, and tries
+ * again after a server error, rate limit or timeout (1, 5 and 15 minutes later).
+ */
+export async function runMetaAutoEvents(run: Runner, deps: MetaStepDeps & { limit?: number } = {}): Promise<MetaAutoResult> {
+  const [row] = await run((tx) => tx.execute<{ c: AutoContext[] | null }>(sql`select app.meta_auto_claim(${deps.limit ?? 25}) as c`));
+  const items = (row?.c ?? []).filter(Boolean);
+  const out: MetaAutoResult = { claimed: items.length, sent: 0, skipped: 0, failed: 0, retrying: 0 };
+  for (const ctx of items) {
+    const r = await sendAutoEvent(run, ctx, deps).catch((error) => {
+      console.error("meta auto event failed", (error as Error).message);
+      return "failed" as const;
+    });
+    out[r] += 1;
+  }
+  return out;
+}
+
+async function sendAutoEvent(run: Runner, ctx: AutoContext, deps: MetaStepDeps): Promise<"sent" | "skipped" | "failed" | "retrying"> {
+  const now = deps.now?.() ?? new Date();
+  const finish = (retryAt: Date | null) => run((tx) => tx.execute(sql`select app.meta_auto_finish(${ctx.id}::uuid, ${retryAt ? retryAt.toISOString() : null}::timestamptz)`));
+  const base = { subAccountId: ctx.sub_account_id, source: "auto" as const, contactId: ctx.contact_id, eventName: ctx.event_name, actionSource: "website" as const };
+  const skip = async (reason: string, datasetId: string | null, extra: Partial<MetaLogRow> = {}) => {
+    await run((tx) => recordMetaEvent(tx, { ...base, datasetId, status: "skipped", error: reason, ...extra }));
+    await finish(null);
+    return "skipped" as const;
+  };
+
+  if (!ctx.dataset_id) return skip("the dataset was removed", null);
+  const ds = await run((tx) => getMetaDatasetSecret(tx, ctx.dataset_id!)).catch(() => null);
+  if (!ds || ds.subAccountId !== ctx.sub_account_id) return skip("the dataset was removed", null);
+  if (!ds.enabled) return skip("the dataset is turned off", ds.id);
+  if (!ds.token) return skip("the dataset has no Conversions API token", ds.id);
+  const test = Boolean(ds.testEventCode);
+  if (!ctx.record) return skip(`the ${ctx.record_type.replace("_", " ")} no longer exists`, ds.id, { test });
+
+  const eventId = ctx.event_id || recordEventId(ctx.record, { trial: ctx.event_name === "StartTrial" }) || `${ctx.record_type}:${ctx.record_id}`;
+  const already = await metaEventAlreadySent(run, ds.id, ctx.event_name, eventId).catch(() => null);
+  if (already) return skip(`already sent ${SENT_BY[already] ?? already} with the same event id (Meta would count it once)`, ds.id, { eventId, test });
+
+  const paid = ctx.record.kind === "order" || ctx.record.kind === "subscription";
+  const amount = paid && typeof ctx.record.amount === "number" ? ctx.record.amount / 100 : null;
+  const built = buildCapiEvent({
+    eventName: ctx.event_name,
+    eventTime: new Date(ctx.record.at ?? ctx.event_time),
+    now,
+    actionSource: "website",
+    eventId,
+    eventSourceUrl: sourceUrl(ctx.contact, ctx.record),
+    identity: autoIdentity(ctx.contact, ctx.contact_id, ctx.record, ctx.event_time),
+    value: amount,
+    currency: paid ? (ctx.record.currency ?? null) : null,
+    orderId: ctx.record.kind === "order" ? ctx.record.id : null,
+  });
+  if (!built.ok) {
+    if (built.status === "skipped") return skip(built.reason, ds.id, { eventId, test });
+    await run((tx) => recordMetaEvent(tx, { ...base, datasetId: ds.id, eventId, status: "failed", test, error: built.reason }));
+    await finish(null);
+    return "failed";
+  }
+
+  const res = await sendCapiEvent({ pixelId: ds.pixelId, token: ds.token, event: built.event, testEventCode: ds.testEventCode }, { fetch: deps.fetch, timeoutMs: deps.timeoutMs, env: deps.env });
+  const common = { ...base, datasetId: ds.id, eventId, test, matchKeys: built.matchKeys, httpStatus: res.status || null, fbtraceId: res.fbtraceId };
+  if (res.ok) {
+    await run((tx) => recordMetaEvent(tx, { ...common, status: "sent", eventsReceived: res.eventsReceived }));
+    await finish(null);
+    return "sent";
+  }
+  const failures = Math.max(ctx.attempts - 1, 0);
+  const again = res.retryable && failures < META_RETRY_MINUTES.length;
+  await run((tx) => recordMetaEvent(tx, { ...common, status: "failed", error: again ? `${res.error} (trying again)` : `${res.error}${res.retryable ? " (gave up after 3 retries)" : ""}` }));
+  if (again) {
+    await finish(new Date(now.getTime() + META_RETRY_MINUTES[failures]! * 60_000));
+    return "retrying";
+  }
+  await finish(null);
+  return "failed";
+}
+
+// ── Browser events relayed from pages (window.asrTracking.event) ─────────────────────────────
+
+export type RelayInput = {
+  /** The published page, from the server-signed page token (never a dataset id from the browser). */
+  pageId: string;
+  eventName: string;
+  data?: unknown;
+  eventId: string;
+  /** The visitor's tracking (cookies, IP and browser from the request headers). */
+  tracking: Record<string, string | undefined>;
+};
+export type RelayResult = { ok: boolean; status: "sent" | "skipped" | "failed" | "ignored"; reason?: string };
+
+const DATA_KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+
+/** A page event's details, cleaned: at most 20 keys, text / numbers / yes-no only, 500 characters each; value and currency apart. */
+export function cleanRelayData(raw: unknown): { custom: Record<string, string>; value: number | null; currency: string | null } {
+  const custom: Record<string, string> = {};
+  let value: number | null = null;
+  let currency: string | null = null;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { custom, value, currency };
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 40)) {
+    if (k === "value") {
+      const n = typeof v === "number" ? v : typeof v === "string" ? parseMetaValue(v) : null;
+      if (n !== null && Number.isFinite(n) && n >= 0) value = n;
+      continue;
+    }
+    if (k === "currency") {
+      if (typeof v === "string" && /^[A-Za-z]{3}$/.test(v.trim())) currency = v.trim().toUpperCase();
+      continue;
+    }
+    if (!DATA_KEY.test(k) || Object.keys(custom).length >= 20) continue;
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+      const s = String(v).trim().slice(0, 500);
+      if (s) custom[k] = s;
+    }
+  }
+  return { custom, value, currency };
+}
+
+/**
+ * Sends a page's browser event (window.asrTracking.event) through the Conversions API with the same
+ * event id the Pixel used, so Meta counts it once. The dataset comes from the page (its funnel's, else
+ * the site's). Pages without a dataset are ignored quietly; each send is logged (source browser_relay).
+ */
+export async function relayBrowserEvent(run: Runner, input: RelayInput, deps: MetaStepDeps = {}): Promise<RelayResult> {
+  const now = deps.now?.() ?? new Date();
+  if (!isValidMetaEventName(input.eventName)) return { ok: false, status: "ignored", reason: "invalid event name" };
+  if (!isValidEventId(input.eventId)) return { ok: false, status: "ignored", reason: "invalid event id" };
+  const [row] = await run((tx) => tx.execute<{ t: { page_id: string; sub_account_id: string; dataset_id: string | null } | null }>(sql`select app.meta_relay_target(${input.pageId}::uuid) as t`));
+  const target = row?.t;
+  if (!target?.dataset_id) return { ok: false, status: "ignored", reason: "no dataset for this page" };
+  const ds = await run((tx) => getMetaDatasetSecret(tx, target.dataset_id!)).catch(() => null);
+  if (!ds || ds.subAccountId !== target.sub_account_id || !ds.enabled || !ds.token) return { ok: false, status: "ignored", reason: "dataset unavailable" };
+  const test = Boolean(ds.testEventCode);
+  const base = { subAccountId: target.sub_account_id, datasetId: ds.id, source: "browser_relay" as const, eventName: input.eventName, eventId: input.eventId, actionSource: "website" as const, test };
+  if (await metaEventAlreadySent(run, ds.id, input.eventName, input.eventId).catch(() => null)) return { ok: true, status: "skipped", reason: "already sent" };
+
+  const t = input.tracking;
+  const { custom, value, currency } = cleanRelayData(input.data);
+  const built = buildCapiEvent({
+    eventName: input.eventName,
+    eventTime: now,
+    now,
+    actionSource: "website",
+    eventId: input.eventId,
+    eventSourceUrl: t.event_source_url ?? null,
+    identity: { fbc: t.fbc, fbp: t.fbp, fbclid: t.fbclid, fbclidSeenMs: null, ip: t.ip_address, userAgent: t.user_agent },
+    value,
+    currency,
+    customData: custom,
+  });
+  if (!built.ok) {
+    await run((tx) => recordMetaEvent(tx, { ...base, status: built.status, error: built.reason }));
+    return { ok: false, status: built.status, reason: built.reason };
+  }
+  const res = await sendCapiEvent({ pixelId: ds.pixelId, token: ds.token, event: built.event, testEventCode: ds.testEventCode }, { fetch: deps.fetch, timeoutMs: deps.timeoutMs ?? 5_000, env: deps.env });
+  await run((tx) =>
+    recordMetaEvent(tx, { ...base, matchKeys: built.matchKeys, httpStatus: res.status || null, fbtraceId: res.fbtraceId, ...(res.ok ? { status: "sent", eventsReceived: res.eventsReceived } : { status: "failed", error: res.error }) }),
+  );
+  return res.ok ? { ok: true, status: "sent" } : { ok: false, status: "failed", reason: res.error };
 }

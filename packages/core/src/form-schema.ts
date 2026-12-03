@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidMetaEventName } from "./meta-event-schema";
 import type { CustomFieldType } from "./field-types";
 
 /** Browser-safe form definitions: field kinds, settings and show/hide logic. */
@@ -111,6 +112,11 @@ export const formSettingsSchema = z.object({
    */
   saveAnswers: z.boolean().default(false),
   answersGroup: z.enum(["form", "qualifying"]).default("form"),
+  /**
+   * The Meta event a submission counts as (T7): the browser Pixel fires it with the submission's
+   * event id and the automatic server event uses the same name, so Meta counts it once.
+   */
+  metaEvent: z.string().trim().max(40).refine(isValidMetaEventName, "Use a standard event or letters, digits and _ (start with a letter)").catch("Lead").default("Lead"),
 });
 export type FormSettings = z.infer<typeof formSettingsSchema>;
 
@@ -127,6 +133,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   saveFirstStep: false,
   saveAnswers: false,
   answersGroup: "form",
+  metaEvent: "Lead",
 };
 
 /** What a brand-new form starts with: as the defaults, with saving answers on. */

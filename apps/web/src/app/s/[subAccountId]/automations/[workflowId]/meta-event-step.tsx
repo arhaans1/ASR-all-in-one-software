@@ -1,10 +1,10 @@
 "use client";
 
-import { defaultActionSource, isStandardMetaEvent, META_ACTION_SOURCES, META_IDENTITY_KEYS, standardLookalike, STANDARD_META_EVENTS, type MetaActionSource, type MetaIdentityKey } from "@asr/core/meta-event-schema";
+import { AUTO_META_EVENTS, autoMetaEventForTrigger, defaultActionSource, META_ACTION_SOURCES, META_CONTENT_PARAMS, META_IDENTITY_KEYS, metaParamsForEvent, type MetaActionSource, type MetaIdentityKey } from "@asr/core/meta-event-schema";
 import type { WorkflowStep } from "@asr/core/workflow-schema";
 import { Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
 import { Badge, Button, Input, Label, Select } from "@/components/ui";
+import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 
 type MetaStep = Extract<WorkflowStep, { type: "meta_event" }>;
 export type DatasetOpt = { id: string; name: string; test: boolean; enabled: boolean; hasToken: boolean };
@@ -28,14 +28,16 @@ const MAPPING_PLACEHOLDER: Record<MetaIdentityKey, string> = {
 /** The "Send Meta event" step's settings. */
 export function MetaEventEditor({ step: s, datasets, funnel, triggerType, disabled, onChange }: { step: MetaStep; datasets: DatasetOpt[]; funnel: FunnelDataset; triggerType: string; disabled: boolean; onChange: (p: Partial<MetaStep>) => void }) {
   const f = (id: string) => `${s.id}-${id}`;
-  const [custom, setCustom] = useState(!isStandardMetaEvent(s.event));
   const funnelDs = funnel?.datasetId ? datasets.find((d) => d.id === funnel.datasetId) : undefined;
   const chosen = s.datasetId ? datasets.find((d) => d.id === s.datasetId) : funnelDs;
-  const lookalike = custom ? standardLookalike(s.event) : null;
   const auto = defaultActionSource(triggerType);
   const mapped = (k: MetaIdentityKey) => Boolean(s.mapping[k]?.trim());
   const noBrowserIds = s.identity === "custom" && !mapped("fbc") && !mapped("fbp") && !mapped("fbclid");
+  const overlap = autoMetaEventForTrigger(triggerType);
   const setRow = (i: number, patch: Partial<{ key: string; value: string }>) => onChange({ customData: s.customData.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
+  // Meta's documented parameters for this event that aren't added yet (one tap adds the row).
+  const suggested = metaParamsForEvent(s.event).filter((k) => !s.customData.some((r) => r.key === k));
+  const paramInfo = (key: string) => (META_CONTENT_PARAMS as Record<string, { label: string; hint: string } | undefined>)[key];
 
   return (
     <div className="space-y-4 border-t border-line bg-surface-muted/50 px-5 py-4">
@@ -57,38 +59,17 @@ export function MetaEventEditor({ step: s, datasets, funnel, triggerType, disabl
       {!s.datasetId && !funnel ? <p className="text-xs text-red-600">Choose a dataset: this automation isn&apos;t part of a funnel.</p> : null}
       {!s.datasetId && funnel && !funnelDs ? <p className="text-xs text-red-600">The funnel “{funnel.funnelName}” has no dataset yet. Pick one on its Tracking tab, or choose one here.</p> : null}
       {chosen?.test ? <p className="text-xs text-muted">This dataset has a test event code, so events go to Events Manager → Test events. Remove the code on the Tracking page when you&apos;re done testing.</p> : null}
+      {overlap ? (
+        <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          Heads up: the app already sends &ldquo;{AUTO_META_EVENTS[overlap].label}&rdquo; automatically ({AUTO_META_EVENTS[overlap].events}) when the funnel or site has a dataset and that
+          switch is on (funnel Tracking tab, or Pages → Tracking). With &ldquo;Event id from the trigger&rdquo; both use the same id: Meta counts one, and whichever comes second is skipped and
+          shows as skipped in the Events log. Turn one of them off if you want only this step.
+        </p>
+      ) : null}
       {datasets.length === 0 ? <p className="text-xs text-muted">Add a dataset (pixel id and Conversions API token) under Pages → Tracking.</p> : null}
 
-      <div className="flex flex-wrap items-end gap-3">
-        <div>
-          <Label htmlFor={f("ev")}>Event</Label>
-          <Select
-            id={f("ev")}
-            value={custom ? "__custom" : s.event}
-            disabled={disabled}
-            className="w-56"
-            onChange={(e) => {
-              if (e.target.value === "__custom") {
-                setCustom(true);
-                onChange({ event: "" });
-              } else {
-                setCustom(false);
-                onChange({ event: e.target.value });
-              }
-            }}
-          >
-            {STANDARD_META_EVENTS.map((ev) => (
-              <option key={ev} value={ev}>{ev}</option>
-            ))}
-            <option value="__custom">Custom event…</option>
-          </Select>
-        </div>
-        {custom ? (
-          <div className="w-56">
-            <Label htmlFor={f("evn")} hint="letters, digits, _">Custom event name</Label>
-            <Input id={f("evn")} value={s.event} maxLength={40} disabled={disabled} placeholder="Webinar_Attended" onChange={(e) => onChange({ event: e.target.value.trim() })} />
-          </div>
-        ) : null}
+      <div className="flex flex-wrap items-start gap-3">
+        <MetaEventPicker id={f("ev")} value={s.event} disabled={disabled} onChange={(event) => onChange({ event })} />
         <div>
           <Label htmlFor={f("src")}>Action source</Label>
           <Select id={f("src")} value={s.actionSource} disabled={disabled} className="w-60" onChange={(e) => onChange({ actionSource: e.target.value as MetaActionSource | "auto" })}>
@@ -99,14 +80,6 @@ export function MetaEventEditor({ step: s, datasets, funnel, triggerType, disabl
           </Select>
         </div>
       </div>
-      {lookalike ? (
-        <p className="text-xs text-amber-700">
-          “{s.event}” looks like the standard event <strong>{lookalike}</strong>. Meta treats custom names as separate events, so pick {lookalike} from the list to have it count for ads optimised for it.{" "}
-          <button type="button" className="font-medium underline" disabled={disabled} onClick={() => (setCustom(false), onChange({ event: lookalike }))}>
-            Use {lookalike}
-          </button>
-        </p>
-      ) : null}
 
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-56">
@@ -126,17 +99,26 @@ export function MetaEventEditor({ step: s, datasets, funnel, triggerType, disabl
           {s.customData.map((r, i) => (
             <div key={i} className="flex gap-2">
               <Input aria-label="Key" value={r.key} disabled={disabled} placeholder="content_name" className="w-48" onChange={(e) => setRow(i, { key: e.target.value.trim() })} />
-              <Input aria-label="Value" value={r.value} disabled={disabled} placeholder="{{funnel.name}}" onChange={(e) => setRow(i, { value: e.target.value })} />
+              <Input aria-label="Value" value={r.value} disabled={disabled} placeholder={paramInfo(r.key)?.hint ?? "{{funnel.name}}"} title={paramInfo(r.key)?.hint} onChange={(e) => setRow(i, { value: e.target.value })} />
               <Button type="button" variant="ghost" size="sm" aria-label="Remove" disabled={disabled} onClick={() => onChange({ customData: s.customData.filter((_, j) => j !== i) })}>
                 <Trash2 className="size-4" />
               </Button>
             </div>
           ))}
           {s.customData.length < 20 ? (
-            <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={() => onChange({ customData: [...s.customData, { key: "", value: "" }] })}>
-              <Plus className="size-4" /> Add a detail
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={() => onChange({ customData: [...s.customData, { key: "", value: "" }] })}>
+                <Plus className="size-4" /> Add a detail
+              </Button>
+              {suggested.length ? <span className="text-xs text-muted">Suggested for {s.event || "this event"}:</span> : null}
+              {suggested.map((k) => (
+                <Button key={k} type="button" variant="ghost" size="sm" disabled={disabled} title={paramInfo(k)?.hint} onClick={() => onChange({ customData: [...s.customData, { key: k, value: "" }] })}>
+                  <Plus className="size-3.5" /> {paramInfo(k)?.label ?? k}
+                </Button>
+              ))}
+            </div>
           ) : null}
+          <p className="text-xs text-muted">Content ids are sent as a list (separate them with commas); number of items and predicted lifetime value as numbers.</p>
         </div>
       </div>
 

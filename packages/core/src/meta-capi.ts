@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isValidMetaEventName, type MetaActionSource } from "./meta-event-schema";
+import { coerceMetaParam, isValidMetaEventName, type MetaActionSource } from "./meta-event-schema";
 import { buildFbc, isValidFbc, isValidFbp, isValidIp } from "./tracking";
 
 /**
@@ -247,8 +247,9 @@ export function buildCapiEvent(input: CapiEventInput): BuiltCapiEvent {
   const custom: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(input.customData ?? {})) {
     if (!CUSTOM_KEY.test(k) || RESERVED.has(k)) continue;
-    const s = String(v ?? "").trim().slice(0, 500);
-    if (s) custom[k] = s;
+    // Standard parameters in Meta's types (content_ids a list, num_items a number); others as text.
+    const c = coerceMetaParam(k, String(v ?? ""));
+    if (c !== null) custom[k] = c;
   }
   if (value !== null && /^[A-Z]{3}$/.test(currency)) {
     custom.value = value;

@@ -1,9 +1,11 @@
 import type { MetaDatasetRow, TrackingSettings } from "@asr/core";
+import { AUTO_META_EVENT_KEYS, AUTO_META_EVENTS, autoMetaEventName, autoMetaEventOn, RENAMABLE_AUTO_EVENTS, type AutoMetaSettings } from "@asr/core/meta-event-schema";
 import { Activity, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, CardBody, CardHeader, Field, formatDate, Label, SelectField, Textarea } from "@/components/ui";
+import { AutoEventNameField } from "@/components/tracking/meta-event-picker";
+import { Badge, Card, CardBody, CardHeader, Checkbox, Field, formatDate, Label, SelectField, Textarea } from "@/components/ui";
 import type { ActionState } from "@/lib/actions";
 import {
   deleteMetaDatasetAction,
@@ -34,7 +36,7 @@ function DatasetFields({ d }: { d?: MetaDatasetRow }) {
 }
 
 /** The client account's Meta datasets: add, edit, test, switch off, remove. Admins only. */
-export function MetaDatasetsCard({ subAccountId, datasets }: { subAccountId: string; datasets: MetaDatasetRow[] }) {
+export function MetaDatasetsCard({ subAccountId, datasets, lastEvents = {} }: { subAccountId: string; datasets: MetaDatasetRow[]; lastEvents?: Record<string, Date> }) {
   const add = (
     <FormDialog trigger="Add dataset" title="Add a Meta dataset" description="The dataset (pixel) your pages and automations send events to." action={saveMetaDatasetAction.bind(null, subAccountId, null)} submitLabel="Add dataset">
       <DatasetFields />
@@ -59,6 +61,7 @@ export function MetaDatasetsCard({ subAccountId, datasets }: { subAccountId: str
                   <p className="text-xs text-muted">
                     {d.testEventCode ? `Test code ${d.testEventCode}` : "No test code"}
                     {d.lastTestAt ? ` · Last test ${formatDate(d.lastTestAt, "short")}: ${d.lastTestStatus ?? ""}` : ""}
+                    {` · ${lastEvents[d.id] ? `Last event received ${formatDate(lastEvents[d.id]!, "short")}` : "No events received yet"}`}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -123,7 +126,43 @@ export function TrackingDomainNote({ subAccountId, hasDomain }: { subAccountId: 
   );
 }
 
-/** Dataset choice plus head / body code, for the site, a funnel or one page. */
+/**
+ * Automatic Meta events (Conversions API, no automation needed): one switch each. A switch nobody
+ * has touched shows on; nothing is sent without a dataset. PageView (and ViewContent, if on) come from
+ * the Pixel in the browser only.
+ */
+function AutoEventSwitches({ settings, disabled, scope }: { settings: AutoMetaSettings | undefined; disabled: boolean; scope: "site" | "funnel" }) {
+  return (
+    <fieldset className="space-y-2 rounded-lg border border-line p-3">
+      <input type="hidden" name="autoEventsShown" value="1" />
+      <legend className="px-1 text-sm font-semibold text-ink">Automatic Meta events</legend>
+      <p className="text-xs text-muted">
+        Sent to the {scope === "funnel" ? "funnel's" : "site's"} dataset by the server (Conversions API), with the same event id as the Pixel, so Meta counts each once.{" "}
+        {scope === "site" ? "These apply to things outside funnels; a funnel has its own switches." : "Things in this funnel use these switches, not the site's."} Nothing is sent
+        without a dataset.
+      </p>
+      {AUTO_META_EVENT_KEYS.map((k) => (
+        <div key={k}>
+          <Checkbox name={`auto.${k}`} label={AUTO_META_EVENTS[k].label} defaultChecked={autoMetaEventOn(settings, k, true)} disabled={disabled} />
+          <p className="ml-6 text-xs text-muted">{AUTO_META_EVENTS[k].events}</p>
+          {k !== "lead"
+            ? RENAMABLE_AUTO_EVENTS[k].map((d) => <AutoEventNameField key={d} defaultName={d} initial={autoMetaEventName(settings, d)} disabled={disabled} />)
+            : <p className="ml-6 text-xs text-muted">Each form picks its own event name (form settings → Meta event).</p>}
+        </div>
+      ))}
+      <div>
+        <Checkbox name="auto.viewContent" label="ViewContent on every page (browser only)" defaultChecked={autoMetaEventOn(settings, "viewContent", true)} disabled={disabled} />
+        <p className="ml-6 text-xs text-muted">PageView is always sent by the Pixel. Both run only where the Pixel runs (your own domain).</p>
+      </div>
+      <p className="text-xs text-muted">
+        An automation with a &quot;Send Meta event&quot; step for the same thing (same event name) sends with the same event id; the second copy is skipped and shows in the
+        Events log. A renamed event is a custom event to Meta unless you pick another standard one.
+      </p>
+    </fieldset>
+  );
+}
+
+/** Dataset choice, automatic events and head / body code, for the site or a funnel (one page: code only). */
 export function TrackingCodeForm({
   action,
   datasets,
@@ -135,7 +174,7 @@ export function TrackingCodeForm({
 }: {
   action: Action;
   datasets: MetaDatasetRow[] | null;
-  initial: TrackingSettings;
+  initial: Omit<TrackingSettings, "autoEvents"> & { autoEvents?: AutoMetaSettings };
   /** May add or change head / body code (the superadmin-gated permission). */
   canCode: boolean;
   canSave: boolean;
@@ -155,6 +194,7 @@ export function TrackingCodeForm({
           ))}
         </SelectField>
       ) : null}
+      {datasets ? <AutoEventSwitches settings={initial.autoEvents} disabled={!canSave} scope={datasetChoice} /> : null}
       <div>
         <Label htmlFor="headCode" hint="Added inside <head>">
           Head code

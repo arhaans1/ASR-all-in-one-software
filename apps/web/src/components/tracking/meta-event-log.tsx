@@ -7,11 +7,11 @@ const TONE = { sent: "success", failed: "danger", skipped: "warning" } as const;
 const SOURCE: Record<string, string> = { workflow: "automation", auto: "automatic", browser_relay: "browser" };
 
 /**
- * Conversions API events we sent, skipped or failed (no customer data: only which kinds of
- * information matched). `datasets` names the dataset per line; `subAccountId` links contacts.
+ * Conversions API events we sent, skipped or failed, from every source (automatic, automation,
+ * browser relay; no customer data: only which kinds of information matched). `datasets` names the dataset per line; `subAccountId` links contacts.
  */
 export function MetaEventLogList({ entries, datasets, subAccountId, showContact = true }: { entries: MetaEventLogEntry[]; datasets?: Record<string, string>; subAccountId: string; showContact?: boolean }) {
-  if (!entries.length) return <p className="text-sm text-muted">No events yet. Automations with a “Send Meta event” step show up here.</p>;
+  if (!entries.length) return <p className="text-sm text-muted">No events yet. Automatic events (form submits, bookings, payments, webinar sign-ups), automations with a “Send Meta event” step and page events from window.asrTracking.event show up here.</p>;
   return (
     <ul className="divide-y divide-line text-sm">
       {entries.map((e) => (

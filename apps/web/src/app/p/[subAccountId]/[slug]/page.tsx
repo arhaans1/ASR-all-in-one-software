@@ -1,6 +1,6 @@
-import { buildTrackingParts, getPublishedPage, publishedPageTracking } from "@asr/core";
+import { buildTrackingParts, getPublishedPage, pageEventToken, publishedPageTracking, THANK_YOU_PARAM, thankYouPixelEvent, type BrowserPixelEvent } from "@asr/core";
 import { pageSlugRedirect } from "@asr/core/domains";
-import { getDatabase, withAnon } from "@asr/db";
+import { getDatabase, withAnon, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -12,6 +12,7 @@ import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
 import { SITE_IFRAME_SANDBOX } from "@/lib/site-html";
 
 type Params = Promise<{ subAccountId: string; slug: string }>;
+type Search = Promise<Record<string, string | string[] | undefined>>;
 
 export const dynamic = "force-dynamic"; // booking slots must be fresh
 
@@ -29,8 +30,9 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   };
 }
 
-export default async function PublicPage({ params }: { params: Params }) {
+export default async function PublicPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { subAccountId, slug } = await params;
+  const ref = (await searchParams)[THANK_YOU_PARAM];
   const page = await load(subAccountId, slug);
   if (!page) {
     // An old address (the proxy usually answers these first, with a 308).
@@ -40,12 +42,12 @@ export default async function PublicPage({ params }: { params: Params }) {
   }
   // A website page that went live seconds ago (the proxy serves these raw from /site once it knows).
   if (page.content.html) {
-    return <iframe src={`/site/${subAccountId}/${slug}`} title={page.title} sandbox={SITE_IFRAME_SANDBOX} className="fixed inset-0 h-full w-full border-0" />;
+    return <iframe src={`/site/${subAccountId}/${slug}${typeof ref === "string" ? `?${THANK_YOU_PARAM}=${encodeURIComponent(ref)}` : ""}`} title={page.title} sandbox={SITE_IFRAME_SANDBOX} className="fixed inset-0 h-full w-full border-0" />;
   }
-  const [forms, calendars, tracking] = await Promise.all([loadPageForms(subAccountId, page.content), loadPageCalendars(subAccountId, page.content), loadTracking(subAccountId, page.id, page.content)]);
+  const [forms, calendars, tracking] = await Promise.all([loadPageForms(subAccountId, page.content), loadPageCalendars(subAccountId, page.content), loadTracking(subAccountId, page.id, page.content, typeof ref === "string" ? ref : null)]);
   return (
     <>
-      <TrackerScript />
+      <TrackerScript pageToken={pageEventToken(page.id)} lead={tracking.lead} names={tracking.names} />
       {tracking.head && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.head }} />}
       <PageRenderer content={page.content} businessName={page.businessName} forms={forms} calendars={calendars} />
       {tracking.body && <div hidden suppressHydrationWarning dangerouslySetInnerHTML={{ __html: tracking.body }} />}
@@ -56,10 +58,16 @@ export default async function PublicPage({ params }: { params: Params }) {
 /**
  * The Meta Pixel and head / body code run only on the client's own verified domain. On the app's
  * addresses (where people are signed in) built pages run no custom code: see docs/FUNNELS.md "Tracking".
+ * A thank-you page reached after a payment (?asr_ty=<signed reference>) also fires the browser
+ * Purchase / Subscribe / StartTrial with the server event's id, so Meta counts it once.
  */
-async function loadTracking(subAccountId: string, pageId: string, content: { headCode?: string; bodyCode?: string }) {
-  const none = { head: "", body: "" };
+async function loadTracking(subAccountId: string, pageId: string, content: { headCode?: string; bodyCode?: string }, thankYou: string | null) {
+  const none: { head: string; body: string; lead: boolean; names?: Record<string, string> } = { head: "", body: "", lead: true };
   if (!(await isOwnClientDomain(requestHost(await headers()), subAccountId))) return none;
-  const t = await withAnon(getDatabase(), (tx) => publishedPageTracking(tx, pageId)).catch(() => null);
-  return buildTrackingParts(t, content);
+  const [t, paid] = await Promise.all([
+    withAnon(getDatabase(), (tx) => publishedPageTracking(tx, pageId)).catch(() => null),
+    thankYou ? thankYouPixelEvent((fn) => withService(getDatabase(), fn), thankYou, subAccountId).catch(() => null) : null,
+  ]);
+  const events: BrowserPixelEvent[] = paid ? [paid] : [];
+  return { ...buildTrackingParts(t, content, events), lead: t?.lead !== false, names: t?.names };
 }

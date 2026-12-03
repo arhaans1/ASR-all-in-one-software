@@ -1897,7 +1897,11 @@ describe("meta datasets and site tracking (T2)", () => {
     const tracking = (id: string) => withAnon(t.admin, (tx) => tx.execute<{ t: Record<string, unknown> | null }>(sql`select app.published_page_tracking(${id}::uuid) as t`)).then((r) => r[0]!.t);
     expect(await tracking(page!.id)).toBeNull(); // draft
     await as(ids.clientAdmin, (tx) => tx.update(pages).set({ publishedContent: content, publishedAt: new Date() }).where(eq(pages.id, page!.id)));
-    expect(await tracking(page!.id)).toEqual({ pixel_id: "123456789012", site_head: "", site_body: "", funnel_head: "", funnel_body: "" });
+    expect(await tracking(page!.id)).toEqual({ pixel_id: "123456789012", site_head: "", site_body: "", funnel_head: "", funnel_body: "", view_content: false, lead: true, names: null });
+    // Renamed automatic events: only known events and valid names reach visitors.
+    await t.admin.execute(sql`update public.site_tracking_settings set auto_events = '{"names":{"Schedule":"Booked_Call","Purchase":"bad name","Lead":"X"}}' where sub_account_id = ${ids.subA1}`);
+    expect((await tracking(page!.id))!.names).toEqual({ Schedule: "Booked_Call" });
+    await t.admin.execute(sql`update public.site_tracking_settings set auto_events = '{}' where sub_account_id = ${ids.subA1}`);
     // Deleting the dataset clears the site default (and is audited).
     await as(ids.clientAdmin, (tx) => tx.delete(metaDatasets).where(eq(metaDatasets.id, d!.id)));
     expect((await tracking(page!.id))!.pixel_id).toBeNull();
@@ -2110,5 +2114,48 @@ describe("Meta events delivery log (T6)", () => {
     // Logged in the audit trail.
     const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'meta_event_log'`);
     expect(audited[0]!.n).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("Automatic Meta events queue (T7)", () => {
+  it("only database triggers fill it; account admins read it; the sender's helpers are server-only", async () => {
+    const { metaEventQueue } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const [ds] = await t.admin.execute<{ id: string }>(sql`insert into public.meta_datasets (agency_id, sub_account_id, name, pixel_id, encrypted_token) values (${ids.agencyA}, ${ids.subA1}, 'Queue test', '987654321098', 'sealed') returning id`);
+    await t.admin.execute(sql`insert into public.meta_event_queue (agency_id, sub_account_id, dataset_id, kind, event_name, record_type, record_id, due_at)
+      values (${ids.agencyA}, ${ids.subA1}, ${ds!.id}, 'purchase', 'Purchase', 'order', gen_random_uuid(), now())`);
+    // Other tests in this file queue events too: look at this dataset's rows only.
+    const mine = sql`${metaEventQueue.datasetId} = ${ds!.id}`;
+    expect(await as(ids.ownerA, (tx) => tx.select().from(metaEventQueue).where(mine))).toHaveLength(1);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(metaEventQueue).where(mine))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(metaEventQueue))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(metaEventQueue))).toEqual([]);
+    expect(await anon((tx) => tx.select().from(metaEventQueue)).catch(() => [])).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(metaEventQueue).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "lead", eventName: "Lead", recordType: "form", recordId: ids.subA1, dueAt: new Date() })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(metaEventQueue).set({ doneAt: new Date() })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(metaEventQueue)))).toBe("42501");
+    for (const q of [
+      sql`select app.meta_auto_claim(5)`,
+      sql`select app.meta_auto_finish(gen_random_uuid(), null)`,
+      sql`select app.meta_event_sent(gen_random_uuid(), 'Lead', 'x')`,
+      sql`select app.meta_relay_target(gen_random_uuid())`,
+      sql`select app.meta_thankyou_event('o', gen_random_uuid())`,
+      sql`select app.queue_meta_auto_event(gen_random_uuid(), 'lead', 'Lead', 'form', gen_random_uuid(), null, null, now(), 'form', null)`,
+      sql`select app.meta_auto_event_name(gen_random_uuid(), null, 'Schedule')`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    // A dataset of another client account can't be referenced; removing the dataset keeps the row (dataset cleared).
+    await expect(
+      t.admin.execute(sql`insert into public.meta_event_queue (agency_id, sub_account_id, dataset_id, kind, event_name, record_type, record_id, due_at)
+        values (${ids.agencyA}, ${ids.subA2}, ${ds!.id}, 'lead', 'Lead', 'form', gen_random_uuid(), now())`),
+    ).rejects.toMatchObject({ cause: { code: "23503" } });
+    const [row] = await t.admin.select().from(metaEventQueue).where(mine);
+    await t.admin.execute(sql`delete from public.meta_datasets where id = ${ds!.id}`);
+    const [left] = await t.admin.select().from(metaEventQueue).where(sql`${metaEventQueue.id} = ${row!.id}`);
+    expect(left!.datasetId).toBeNull();
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'meta_event_queue'`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(1);
   });
 });

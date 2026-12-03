@@ -368,7 +368,13 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
     if (!f) throw new UserFacingError("That funnel no longer exists.");
     const prev = parseFunnelSettings(f.settings);
     // Tracking (dataset, head/body code) is saved from its own tab; a settings save that doesn't send it keeps it.
-    next = { ...next, metaDatasetId: input.metaDatasetId ?? prev.metaDatasetId, headCode: input.headCode ?? prev.headCode, bodyCode: input.bodyCode ?? prev.bodyCode };
+    next = {
+      ...next,
+      metaDatasetId: input.metaDatasetId ?? prev.metaDatasetId,
+      headCode: input.headCode ?? prev.headCode,
+      bodyCode: input.bodyCode ?? prev.bodyCode,
+      autoEvents: input.autoEvents ? next.autoEvents : prev.autoEvents,
+    };
     const template = isFunnelKind(f.type) ? TEMPLATES[f.type] : undefined;
     const assets: FunnelAssets = { ...(f.assets ?? {}) };
     const structural = prev.room !== next.room || prev.whatsappChannel !== next.whatsappChannel;

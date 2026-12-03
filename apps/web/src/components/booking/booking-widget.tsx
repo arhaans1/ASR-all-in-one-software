@@ -3,7 +3,7 @@
 import { availableSlots, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
 import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin, Video } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
-import { browserTracking } from "../../lib/tracker-client";
+import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
 import { cn } from "../ui/cn";
 import { useViewerTimeZone } from "./viewer-time-zone";
 
@@ -98,16 +98,18 @@ export function BookingWidget({
     setBusy(true);
     setError(null);
     try {
+      const tracking = browserTracking();
       const res = await fetch(`/api/book/${calendar.id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", hp: fd.get("company_website") ?? "", tracking: browserTracking() }),
+        body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", hp: fd.get("company_website") ?? "", tracking }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string };
       if (res.ok) {
         setMeetingUrl(typeof body.meetingUrl === "string" && body.meetingUrl.startsWith("https://") ? body.meetingUrl : null);
         setManageUrl(typeof body.manageUrl === "string" && body.manageUrl.startsWith("http") ? body.manageUrl : null);
         setDone(slot);
+        firePixelEvent(autoEventName("Schedule"), tracking.event_id); // same name and event id as the server's Schedule
       }
       else setError(body.error ?? "Couldn't book. Please try again.");
     } catch {

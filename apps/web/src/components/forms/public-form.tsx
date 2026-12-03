@@ -5,14 +5,14 @@ import { CheckCircle2, Loader2 } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
 import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { browserTracking } from "@/lib/tracker-client";
+import { browserTracking, firePixelEvent } from "@/lib/tracker-client";
 import { cn } from "../ui/cn";
 
 export type PublicFormData = {
   id: string;
   fields: FormField[];
   /** validateLeads: emails and phones are checked as people leave the field, and again on the server. */
-  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean };
+  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean; metaEvent?: string };
   customDefs: { key: string; label: string; type: string; options: string[]; placeholder: string | null }[];
   status: string;
 };
@@ -124,14 +124,17 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
     try {
       if (!(await checkStep())) return;
       const hp = (new FormData(formEl).get("company_website") as string) ?? "";
+      const tracking = browserTracking();
       const res = await fetch(`/api/forms/${form.id}/submit`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ values, meta: captureMeta(), tracking: browserTracking(), hp }),
+        body: JSON.stringify({ values, meta: captureMeta(), tracking, hp }),
       });
       const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null };
       if (res.ok) {
         onSuccess?.();
+        // The browser copy of the server's Lead (same event id: Meta counts it once).
+        if (!preview) firePixelEvent(form.settings.metaEvent || "Lead", tracking.event_id, "lead");
         if (body.redirectUrl) {
           try {
             (window.top ?? window).location.href = body.redirectUrl; // leave an embedding iframe too

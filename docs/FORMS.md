@@ -214,4 +214,12 @@ the form builder shows a locked row "Tracking fields are captured automatically"
     `eventId` for T7.
 - **Privacy:** IP address and browser are personal data under India's DPDP Act. They're stored only
   on the contact and submission, for ad attribution and the Conversions API, and are covered by the
-  client's own privacy notice. A "wait for consent" switch comes with the Pixel events (T7).
+  client's own privacy notice. A "wait for consent" switch for the Pixel isn't built yet.
+
+## Meta event
+
+Each form has a **Meta event** setting in the form builder (default `Lead`; a standard event or a
+custom name). After a successful submit on the client's own domain the page fires that Pixel event with
+the submission's `event_id`, and the server sends the same event (automatic Meta events, see
+`docs/FUNNELS.md` "Automatic Meta events"), so Meta counts it once. The site's or funnel's "Lead on form
+submit" switch turns both off.

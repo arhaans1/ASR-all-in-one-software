@@ -1,11 +1,12 @@
 "use client";
 
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
-import { ICONS, POPUP_HREF, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, ICONS, POPUP_HREF, type ButtonEvent, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button, Input, Label, Select } from "@/components/ui";
 import { MediaPicker } from "@/components/media-picker";
+import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 
 type Obj = Record<string, unknown>;
 
@@ -163,8 +164,89 @@ function fieldsOf(obj: Obj, onChange: (key: string, v: unknown) => void) {
 /** The button link is edited with its button (video, countdown). */
 const withoutLink = ({ ctaHref: _, ...rest }: Obj) => rest;
 
-/** Links, images, layout and list items for one section. Text itself is edited on the page. */
-export function SectionSettings({
+/** The section's buttons that can carry a Meta event: key (as the renderer names it) → what the person sees. */
+export function sectionButtons(section: StoredSection): { key: string; label: string }[] {
+  const s = section as unknown as Obj;
+  const out: { key: string; label: string }[] = [];
+  const add = (key: string, label: unknown) => {
+    if (typeof label === "string" && label.trim()) out.push({ key, label: label.trim() });
+  };
+  add("ctaLabel", s.ctaLabel);
+  add("secondaryCtaLabel", s.secondaryCtaLabel);
+  if (section.type === "pricing") section.plans.forEach((p, i) => add(`plans.${i}.ctaLabel`, p.ctaLabel ? `${p.name}: ${p.ctaLabel}` : null));
+  return out;
+}
+
+function ButtonEvents({ section, onChange }: { section: StoredSection; onChange: (s: StoredSection) => void }) {
+  const buttons = sectionButtons(section);
+  if (!buttons.length) return null;
+  const events = section.events ?? {};
+  const set = (key: string, patch: { name?: string; value?: string; currency?: string }) => {
+    const cur = buttonEventOf(events[key]) ?? { name: "" };
+    const name = patch.name ?? cur.name;
+    const value = patch.value !== undefined ? patch.value : cur.value !== undefined ? String(cur.value) : "";
+    const currency = patch.currency ?? cur.currency ?? "INR";
+    const next: Record<string, ButtonEvent> = { ...events };
+    // Kept as typed while it's being edited; the save drops anything invalid.
+    if (!name) delete next[key];
+    else next[key] = value.trim() ? ({ name, value: value as unknown as number, currency } as ButtonEvent) : name;
+    onChange({ ...section, events: Object.keys(next).length ? next : undefined });
+  };
+  return (
+    <div className="space-y-3 rounded-lg border border-line p-3">
+      <div>
+        <p className="text-sm font-semibold text-ink">Track click as Meta event</p>
+        <p className="mt-0.5 text-xs text-muted">
+          Optional. A click sends this event to the Meta Pixel and the Conversions API with the same event id (published pages with a Meta dataset): any standard event such as
+          Contact or AddToCart, or a custom name like BookCallClick. Add a value for events that are worth money.
+        </p>
+      </div>
+      {buttons.map((b) => {
+        const stored = events[b.key];
+        const e = buttonEventOf(stored);
+        const name = typeof stored === "string" ? stored : (stored?.name ?? "");
+        const rawValue = stored && typeof stored === "object" && stored.value !== undefined ? String(stored.value) : "";
+        return (
+          <div key={b.key} className="space-y-2">
+            <MetaEventPicker id={`btn-ev-${section.id}-${b.key}`} label={b.label} value={name} noneLabel="Not tracked" onChange={(n) => set(b.key, { name: n })} className="w-48" />
+            {name ? (
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="w-32">
+                  <Label htmlFor={`btn-val-${section.id}-${b.key}`} hint="optional">
+                    Value
+                  </Label>
+                  <Input id={`btn-val-${section.id}-${b.key}`} inputMode="decimal" value={rawValue} placeholder="1999" onChange={(ev) => set(b.key, { value: ev.target.value })} />
+                </div>
+                <div className="w-20">
+                  <Label htmlFor={`btn-cur-${section.id}-${b.key}`}>Currency</Label>
+                  <Input id={`btn-cur-${section.id}-${b.key}`} maxLength={3} value={(stored && typeof stored === "object" ? stored.currency : undefined) ?? "INR"} onChange={(ev) => set(b.key, { currency: ev.target.value.toUpperCase() })} />
+                </div>
+                {rawValue && e?.value === undefined ? <p className="text-xs text-danger">Use a number, like 1999.</p> : null}
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Links, images, layout, list items and button events for one section. Text itself is edited on the page. */
+export function SectionSettings(props: {
+  section: StoredSection;
+  onChange: (s: StoredSection) => void;
+  formOptions: { id: string; name: string }[];
+  calendarOptions: { id: string; name: string }[];
+}) {
+  return (
+    <div className="space-y-5">
+      <SectionFields {...props} />
+      <ButtonEvents section={props.section} onChange={props.onChange} />
+    </div>
+  );
+}
+
+function SectionFields({
   section,
   onChange,
   formOptions,

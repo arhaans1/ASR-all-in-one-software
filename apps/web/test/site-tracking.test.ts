@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
 // The /site route (website pages) and the host check, without a database: which sandbox each host gets
@@ -19,6 +20,7 @@ vi.mock("@asr/core", async (importOriginal) => {
   };
 });
 process.env.APP_URL = "https://crm.example.test";
+process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
 const { GET } = await import("../src/app/site/[subAccountId]/[slug]/route");
 const { isAppHost, isOwnClientDomain, requestHost } = await import("../src/lib/hosts");
@@ -66,6 +68,9 @@ describe("website pages: sandbox and tracking by host", () => {
     expect(html.match(/data-asr-tracker/g)).toHaveLength(1);
     expect(html).toContain('"utm_source":"fb"');
     expect(html).toContain("/api/forms/site/");
+    // T7: the signed page token for custom events (window.asrTracking.event) and the Lead switch.
+    expect(html).toContain(`"k":"${PAGE}.`);
+    expect(html).toContain('"l":true');
   });
 
   it("answers 404 with the strict sandbox for pages that aren't live", async () => {
