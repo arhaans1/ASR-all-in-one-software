@@ -867,6 +867,26 @@ describe("payments", () => {
     await as(ids.ownerA, (tx) => tx.execute(trial)); // no pending checkout: changes nothing
   });
 
+  it("Plan changes: only payments.manage (or the server for the member portal) asks; only the server sends and applies", async () => {
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    for (const q of [
+      sql`select app.student_change_plan(${ids.subA1}, gen_random_uuid(), gen_random_uuid(), gen_random_uuid())`,
+      sql`select * from app.plan_change_claim(gen_random_uuid())`,
+      sql`select app.plan_change_result(gen_random_uuid(), true, null)`,
+      sql`select app.apply_due_plan_change(${ids.subA1}, 'razorpay', 'sub_x', null)`,
+      sql`select app.apply_plan_change(gen_random_uuid())`,
+      sql`select app.agency_plan_changed('razorpay', 'sub_x', 'pro', true)`,
+      sql`select app.apply_agency_pending_plan('razorpay', 'sub_x')`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    const ask = sql`select app.request_plan_change(gen_random_uuid(), gen_random_uuid())`;
+    expect(await pgError(anon((tx) => tx.execute(ask)))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(ask)))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.execute(sql`select app.subscription_plan_options(gen_random_uuid()) as o`))).toEqual([{ o: [] }]);
+  });
+
   it("Agency GST: owners keep their billing details; ASR's details are the platform owner's; agency invoices only come from the database", async () => {
     const { agencyBillingProfiles, agencyInvoices, platformTaxProfile } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

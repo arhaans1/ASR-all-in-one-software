@@ -36,6 +36,15 @@ export function BillingFields({ webhookMissing, webhookUrls, provider }: { webho
               </p>
             </div>
           ) : null}
+          {billing === "subscription" ? (
+            <div>
+              <Field label="Plan group" name="planGroup" maxLength={60} placeholder="e.g. Membership" hint="Optional" />
+              <p className="mt-1 text-xs text-muted">
+                Subscriptions with the same plan group can be switched between by the buyer (My account) or your team: a pricier plan straight away
+                (the provider charges the difference), a cheaper one from the next renewal.
+              </p>
+            </div>
+          ) : null}
           <p className="text-xs text-muted">The price above is charged each time. The buyer pays the first one at checkout (or when the free trial ends); the rest are charged automatically.</p>
           <Checkbox
             name="endRevokesAccess"

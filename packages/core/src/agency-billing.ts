@@ -67,13 +67,13 @@ export async function getAgencySubscription(tx: UserTx, agencyId: string) {
   return row ?? null;
 }
 
-async function call(cfg: BillingConfig, path: string, body: Record<string, unknown> | URLSearchParams | null, f: typeof fetch) {
+async function call(cfg: BillingConfig, path: string, body: Record<string, unknown> | URLSearchParams | null, f: typeof fetch, method = "POST") {
   const isRzp = cfg.provider === "razorpay";
   const auth = isRzp ? `Basic ${Buffer.from(`${cfg.keyId}:${cfg.secret}`).toString("base64")}` : `Bearer ${cfg.secret}`;
   let res: Response;
   try {
     res = await f(`${isRzp ? "https://api.razorpay.com/v1" : "https://api.stripe.com/v1"}${path}`, {
-      method: "POST",
+      method,
       headers: { Authorization: auth, "Content-Type": isRzp ? "application/json" : "application/x-www-form-urlencoded" },
       body: body === null ? undefined : isRzp ? JSON.stringify(body) : String(body),
     });
@@ -168,6 +168,62 @@ export async function cancelAgencySubscription(tx: UserTx, agencyId: string, f: 
       await call(cfg, `/subscriptions/${sub.providerSubscriptionId}/cancel`, { cancel_at_cycle_end: 0 }, f);
     }
   } else await call(cfg, `/subscriptions/${sub.providerSubscriptionId}`, new URLSearchParams({ cancel_at_period_end: "true" }), f);
+}
+
+/** Pro is the bigger plan: moving to it is an upgrade. */
+const PLAN_RANK: Record<PaidPlan, number> = { starter: 1, pro: 2 };
+
+/**
+ * Owner switches plan while subscribed. An upgrade takes effect now and the provider charges the
+ * difference (Razorpay schedule_change_at=now; Stripe always_invoice prorations); a downgrade from
+ * the next renewal (Razorpay cycle_end; Stripe the price changes with no proration). `service`
+ * records it once the provider has accepted.
+ */
+export async function changeAgencyPlan(
+  tx: UserTx,
+  service: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  agencyId: string,
+  plan: PaidPlan,
+  f: typeof fetch = fetch,
+  cfg = billingConfig(),
+): Promise<"now" | "next_renewal"> {
+  if (!cfg) throw new UserFacingError("Online billing isn't switched on.");
+  z.enum(PAID_PLANS).parse(plan);
+  const [own] = await tx.execute<{ ok: boolean }>(sql`select app.is_agency_owner(${agencyId}::uuid) as ok`);
+  if (!own?.ok) throw new UserFacingError("Only agency owners can change the plan.");
+  const sub = await getAgencySubscription(tx, agencyId);
+  if (!sub || sub.status !== "active") throw new UserFacingError("You need an active subscription to switch plans.");
+  if (sub.provider !== cfg.provider) throw new UserFacingError("This subscription is with a different provider. Contact ASR to change it.");
+  if (sub.trialEndsAt && sub.trialEndsAt.getTime() > Date.now()) throw new UserFacingError("You can switch plans after your free trial.");
+  if (!/^[\w-]{4,200}$/.test(sub.providerSubscriptionId)) throw new UserFacingError("Contact ASR to change this subscription.");
+  const current = sub.plan as PaidPlan;
+  if (plan === current && !sub.pendingPlan) throw new UserFacingError("You're already on this plan.");
+  const now = PLAN_RANK[plan] > PLAN_RANK[current];
+  if (plan === current) {
+    // Undo a scheduled downgrade: back to the current plan at the next renewal too.
+    if (cfg.provider === "razorpay") await call(cfg, `/subscriptions/${sub.providerSubscriptionId}/cancel_scheduled_changes`, {}, f);
+    else await stripeSetPrice(cfg, sub.providerSubscriptionId, cfg.plans[plan], "none", f);
+  } else if (cfg.provider === "razorpay") {
+    try {
+      await call(cfg, `/subscriptions/${sub.providerSubscriptionId}`, { plan_id: cfg.plans[plan], schedule_change_at: now ? "now" : "cycle_end", customer_notify: 1 }, f, "PATCH");
+    } catch (error) {
+      if (error instanceof UserFacingError && /upi|mandate|nach|not allowed|cannot be updated/i.test(error.message)) {
+        throw new UserFacingError(`${error.message}. Plans paid by UPI or a bank mandate can't be switched at Razorpay: cancel this subscription, then subscribe to the new plan when it ends.`);
+      }
+      throw error;
+    }
+  } else {
+    await stripeSetPrice(cfg, sub.providerSubscriptionId, cfg.plans[plan], now ? "always_invoice" : "none", f);
+  }
+  await service((s) => s.execute(sql`select app.agency_plan_changed(${cfg.provider}, ${sub.providerSubscriptionId}, ${plan}, ${now})`));
+  return now ? "now" : "next_renewal";
+}
+
+async function stripeSetPrice(cfg: BillingConfig, subscriptionId: string, price: string, proration: "always_invoice" | "none", f: typeof fetch) {
+  const sub = await call(cfg, `/subscriptions/${subscriptionId}`, null, f, "GET");
+  const itemId = ((sub.items as { data?: { id?: string }[] } | undefined)?.data ?? [])[0]?.id;
+  if (!itemId) throw new UserFacingError("Contact ASR to change this subscription.");
+  await call(cfg, `/subscriptions/${subscriptionId}`, new URLSearchParams({ "items[0][id]": itemId, "items[0][price]": price, proration_behavior: proration }), f);
 }
 
 /** A plan charge to issue ASR's GST invoice for (amount in paise/cents, GST included). */
@@ -272,6 +328,8 @@ export async function handleBillingWebhook(tx: UserTx, provider: ProviderKey, ra
     );
   }
   if (event?.charge) {
+    // A downgrade scheduled for the next renewal takes effect with its charge.
+    await tx.execute(sql`select app.apply_agency_pending_plan(${provider}, ${event.subscriptionId})`);
     // Never fails the webhook: the function returns null when it can't issue (e.g. ASR's GST details missing).
     await tx.execute(
       sql`select app.issue_agency_invoice(${provider}, ${event.subscriptionId}, ${event.charge.paymentId}, ${event.charge.amount}::int, ${event.charge.currency})`,

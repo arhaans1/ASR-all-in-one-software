@@ -1,11 +1,12 @@
 import { agencies, subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   billingConfig,
   cancelAgencySubscription,
+  changeAgencyPlan,
   confirmAgencyRazorpayCallback,
   isRazorpayLink,
   createAgency,
@@ -180,6 +181,50 @@ describe("agency billing", () => {
       if (before === undefined) delete process.env.PLATFORM_PLAN_TRIALS;
       else process.env.PLATFORM_PLAN_TRIALS = before;
     }
+  });
+
+  it("switching plans: Pro now, Starter at the next renewal (applied with its charge), and undoing a scheduled switch", async () => {
+    const o = await t.createUser("switch-owner@example.com");
+    const ag = await as(o, (tx) => createAgency(tx, { name: "Switch Agency", slug: "switch-agency" }));
+    await t.admin.update(agencies).set({ plan: "free" }).where(eq(agencies.id, ag));
+    await t.admin.execute(sql`insert into agency_subscriptions (agency_id, provider, plan, provider_subscription_id, status) values (${ag}, 'razorpay', 'starter', 'sub_SW1', 'active')`);
+    await t.admin.update(agencies).set({ plan: "starter" }).where(eq(agencies.id, ag));
+    const planOf = async () => (await t.admin.select({ plan: agencies.plan }).from(agencies).where(eq(agencies.id, ag)))[0]!.plan;
+    const calls: { url: string; method: string; body: Record<string, unknown> | null }[] = [];
+    const f = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
+      return Response.json({ id: "sub_SW1", status: "active" });
+    }) as unknown as typeof fetch;
+    const change = (who: string, plan: "starter" | "pro") => as(who, (tx) => changeAgencyPlan(tx, server, ag, plan, f, cfg));
+
+    await expect(change(owner, "pro")).rejects.toThrow("Only agency owners");
+    expect(await change(o, "pro")).toBe("now");
+    expect(calls.at(-1)).toMatchObject({ url: "https://api.razorpay.com/v1/subscriptions/sub_SW1", method: "PATCH", body: { plan_id: "plan_pro", schedule_change_at: "now" } });
+    expect(await planOf()).toBe("pro");
+    await expect(change(o, "pro")).rejects.toThrow("already on this plan");
+
+    expect(await change(o, "starter")).toBe("next_renewal");
+    expect(calls.at(-1)!.body).toMatchObject({ plan_id: "plan_starter", schedule_change_at: "cycle_end" });
+    expect(await planOf()).toBe("pro");
+    expect(await as(o, (tx) => getAgencySubscription(tx, ag))).toMatchObject({ plan: "pro", pendingPlan: "starter" });
+
+    // Changed my mind: stay on Pro.
+    expect(await change(o, "pro")).toBe("next_renewal");
+    expect(calls.at(-1)).toMatchObject({ url: "https://api.razorpay.com/v1/subscriptions/sub_SW1/cancel_scheduled_changes", method: "POST" });
+    expect(await as(o, (tx) => getAgencySubscription(tx, ag))).toMatchObject({ plan: "pro", pendingPlan: null });
+
+    // Downgrade again; the renewal charge applies it.
+    await change(o, "starter");
+    const body = JSON.stringify({
+      event: "subscription.charged",
+      payload: {
+        subscription: { entity: { id: "sub_SW1", current_end: 1_900_000_000, notes: { agency_id: ag, plan: "pro" } } },
+        payment: { entity: { id: "pay_SW2", amount: 299900, currency: "INR", status: "captured" } },
+      },
+    });
+    await server((tx) => handleBillingWebhook(tx, "razorpay", body, new Headers({ "x-razorpay-signature": createHmac("sha256", "platform_wh").update(body).digest("hex") }), cfg));
+    expect(await planOf()).toBe("starter");
+    expect(await as(o, (tx) => getAgencySubscription(tx, ag))).toMatchObject({ plan: "starter", pendingPlan: null, status: "active" });
   });
 
   it("maps Stripe events", () => {

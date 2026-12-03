@@ -18,6 +18,8 @@ import {
   PAYMENT_PROVIDERS,
   priceLabel,
   SUBSCRIPTION_STATUSES,
+  subscriptionPlanOptions,
+  type PlanOption,
 } from "@asr/core";
 import { CreditCard, TicketPercent } from "lucide-react";
 import Link from "next/link";
@@ -29,6 +31,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import {
   cancelSubscriptionAction,
+  changePlanAction,
   connectAccountAction,
   createCouponAction,
   createProductAction,
@@ -39,6 +42,7 @@ import {
   setOrderBumpAction,
   setProductGstAction,
   setProductStatusAction,
+  setPlanGroupAction,
 } from "./actions";
 import { BillingFields } from "./billing-fields";
 import { GstFields } from "./gst-fields";
@@ -69,6 +73,17 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
     tax: await getTaxProfile(tx, subAccountId),
     invoiceList: await listInvoices(tx, subAccountId, 500),
   }));
+  // Plans each live subscription can switch to (only those whose product is in a plan group).
+  const grouped = new Set(items.filter((p) => p.planGroup).map((p) => p.id));
+  const planOptions = new Map<string, PlanOption[]>(
+    perms.includes("payments.manage")
+      ? await asUser((tx) =>
+          Promise.all(
+            subs.filter((x) => x.status === "active" && x.productId && grouped.has(x.productId)).map(async (x) => [x.id, await subscriptionPlanOptions(tx, x.id)] as const),
+          ),
+        )
+      : [],
+  );
   const invoiceOf = new Map(invoiceList.map((i) => [i.orderId, i]));
   const profileHref = `/s/${subAccountId}/profile`;
   const gstNeedsProfile = items.some((p) => p.gstApplicable && p.status === "active") && !tax.complete;
@@ -250,6 +265,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {priceLabel(p.amount, p.currency, { billing: p.billing, interval: p.billingInterval, intervalCount: p.billingIntervalCount, instalmentCount: p.instalmentCount })}
                     {p.gstApplicable ? <span className="block text-xs text-muted">{p.gstInclusive ? "incl." : `+ ${tax.gstRate}%`} GST</span> : null}
                     {p.trialDays ? <span className="block text-xs text-muted">{p.trialDays}-day free trial</span> : null}
+                    {p.planGroup ? <span className="block text-xs text-muted">Plan group: {p.planGroup}</span> : null}
                   </td>
                   <td className={table.td}>{p.sales} · {formatMoney(p.revenue, p.currency)}</td>
                   <td className={table.td}><CopyLink url={`${origin}/pay/${p.id}`} /></td>
@@ -289,6 +305,18 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                           <GstFields profileHref={profileHref} registered={tax.complete} rate={tax.gstRate} defaults={{ gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac }} />
                           {p.billing !== "one_time" ? <p className="text-xs text-muted">Changing GST on a subscription applies to new buyers. Existing subscriptions keep charging what they started with.</p> : null}
                         </FormDialog>
+                        {p.billing === "subscription" ? (
+                          <FormDialog
+                            trigger="Plan group"
+                            triggerVariant="ghost"
+                            title={`Plan group for ${p.name}`}
+                            description="Subscriptions with the same plan group (same provider and currency) can be switched between: a pricier plan straight away, with the provider charging the difference; a cheaper one from the next renewal."
+                            action={setPlanGroupAction.bind(null, subAccountId, p.id)}
+                            submitLabel="Save"
+                          >
+                            <Field label="Plan group" name="planGroup" defaultValue={p.planGroup ?? ""} maxLength={60} placeholder="e.g. Membership" hint="empty: none" />
+                          </FormDialog>
+                        ) : null}
                         <ActionForm action={setProductStatusAction.bind(null, subAccountId, p.id, p.status === "active" ? "archived" : "active")}>
                           <SubmitButton variant="ghost" size="sm">{p.status === "active" ? "Archive" : "Restore"}</SubmitButton>
                         </ActionForm>
@@ -397,9 +425,35 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                         <Badge tone={SUB_TONE[x.status as "active"] ?? "neutral"}>{SUBSCRIPTION_STATUSES[x.status as "active"] ?? x.status}</Badge>
                       )}
                       {x.cancelAtPeriodEnd && live ? <span className="block text-xs text-muted">Cancels at period end</span> : null}
+                      {x.changeProductId ? (
+                        <span className="block text-xs text-muted">
+                          {x.changeConfirmedAt ? "Switches to" : "Switching to"} {productName.get(x.changeProductId) ?? "another plan"}
+                          {x.changeConfirmedAt && x.currentPeriodEnd ? ` on ${DAY.format(x.currentPeriodEnd)}` : ""}
+                        </span>
+                      ) : null}
                       {x.lastError ? <span className="block max-w-56 text-xs text-danger">{x.lastError}</span> : null}
                     </td>
                     <td className={`${table.td} text-right`}>
+                      {(planOptions.get(x.id) ?? []).length > 0 ? (
+                        <FormDialog
+                          trigger="Change plan"
+                          triggerVariant="ghost"
+                          title={`Change ${who}'s plan`}
+                          description="A pricier plan starts now and the provider charges the difference for the rest of this period. A cheaper one starts at the next renewal."
+                          action={changePlanAction.bind(null, subAccountId, x.id)}
+                          submitLabel="Change plan"
+                        >
+                          <SelectField label="New plan" name="productId" required defaultValue="">
+                            <option value="" disabled>Pick a plan</option>
+                            {(planOptions.get(x.id) ?? []).map((o) => (
+                              <option key={o.product_id} value={o.product_id}>
+                                {o.name}: {priceLabel(o.amount, o.currency, { billing: "subscription", interval: o.interval, intervalCount: o.interval_count, instalmentCount: null })}
+                                {o.mode === "now" ? " (upgrade, now)" : " (from the next renewal)"}
+                              </option>
+                            ))}
+                          </SelectField>
+                        </FormDialog>
+                      ) : null}
                       {canCancel && live && !(x.cancelAtPeriodEnd && x.status !== "pending") ? (
                         <FormDialog
                           trigger="Cancel"

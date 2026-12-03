@@ -7,6 +7,7 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 import { safeHref } from "./page-schema";
 import {
   cancelRecurring,
+  changeRecurringPlan,
   checkPaid,
   checkRecurringCheckout,
   createCheckout,
@@ -121,6 +122,7 @@ export async function disconnectPaymentAccount(tx: UserTx, subAccountId: string,
 // ── Products ────────────────────────────────────────────────────────────────────────
 
 const emptyNull = (v: unknown) => (v === "" || v === null || v === undefined ? null : v);
+const planGroupField = z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), z.string().trim().max(60, "At most 60 characters").nullable());
 
 export const productInput = z
   .object({
@@ -149,6 +151,8 @@ export const productInput = z
   endRevokesAccess: z.boolean().optional(),
   /** Subscriptions: days free before the first charge (null: no trial; undefined = leave as is). */
   trialDays: z.preprocess(emptyNull, z.coerce.number().int().min(1, "At least 1 day").max(365, "At most 365 days").nullable()).optional(),
+  /** Subscriptions with the same plan group can be switched between (undefined = leave as is). */
+  planGroup: planGroupField.optional(),
   /** GST (INR only): whether it applies, whether the price includes it, and an HSN/SAC override (undefined = leave as is). */
   gstApplicable: z.boolean().optional(),
   gstInclusive: z.boolean().optional(),
@@ -174,6 +178,7 @@ function billingRow(d: z.infer<typeof productInput>) {
     instalmentCount: d.billing === "instalments" ? (d.instalmentCount ?? null) : null,
     ...(d.endRevokesAccess !== undefined ? { endRevokesAccess: d.endRevokesAccess } : {}),
     trialDays: d.billing === "subscription" ? (d.trialDays ?? null) : null,
+    ...(d.planGroup !== undefined || d.billing !== "subscription" ? { planGroup: d.billing === "subscription" ? (d.planGroup ?? null) : null } : {}),
   };
 }
 
@@ -209,6 +214,7 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       billingIntervalCount: products.billingIntervalCount,
       instalmentCount: products.instalmentCount,
       trialDays: products.trialDays,
+      planGroup: products.planGroup,
       gstApplicable: products.gstApplicable,
       gstInclusive: products.gstInclusive,
       hsnSac: products.hsnSac,
@@ -388,6 +394,15 @@ export async function setCouponStatus(tx: UserTx, subAccountId: string, couponId
       throw error;
     });
   if (!rows.length) throw new UserFacingError("Coupon not found.");
+}
+
+/** Subscriptions only: the plan group buyers can switch within (null: none). */
+export async function setProductPlanGroup(tx: UserTx, subAccountId: string, productId: string, group: unknown) {
+  const planGroup = planGroupField.parse(group);
+  const [p] = await tx.select({ billing: products.billing }).from(products).where(and(eq(products.id, productId), eq(products.subAccountId, subAccountId)));
+  if (!p) throw new UserFacingError("Product not found.");
+  if (p.billing !== "subscription" && planGroup) throw new UserFacingError("Only subscriptions can be in a plan group.");
+  await tx.update(products).set({ planGroup }).where(and(eq(products.id, productId), eq(products.subAccountId, subAccountId)));
 }
 
 export async function setProductStatus(tx: UserTx, subAccountId: string, productId: string, status: "active" | "archived") {
@@ -636,15 +651,7 @@ async function startRecurringCheckout(
   const trialDays = b.billing === "subscription" ? await productTrialDays(tx, r.id, customer.email) : 0;
   let result;
   try {
-    let planId: string | null = null;
-    if (r.provider === "razorpay") {
-      const key = `${amount}|${r.currency}|${b.billing_interval}|${intervalCount}`;
-      planId = b.razorpay_plan_key === key ? b.razorpay_plan_id : null;
-      if (!planId) {
-        planId = await createRazorpayPlan(creds, { amount, currency: r.currency, interval: b.billing_interval, intervalCount, productName: r.name, description: r.description }, f);
-        await tx.execute(sql`select app.save_razorpay_plan(${r.id}, ${planId}, ${key})`);
-      }
-    }
+    const planId = r.provider === "razorpay" ? await razorpayPlanFor(tx, creds, r, b, amount, f) : null;
     result = await createRecurringCheckout(
       creds,
       {
@@ -681,6 +688,23 @@ async function startRecurringCheckout(
   // Razorpay: the page opens Checkout with these options so Razorpay posts the signed result back
   // to us and the buyer lands on the thank-you page. `url` (the hosted page) is the fallback.
   return { orderId: subscriptionId, url: result.url, razorpay: result.razorpay ?? null };
+}
+
+/** The Razorpay plan for a product's price: made once, cached on the product, remade when the price changes. */
+async function razorpayPlanFor(
+  tx: UserTx,
+  creds: Parameters<typeof createRazorpayPlan>[0],
+  r: { id: string; name: string; description: string | null; currency: string },
+  b: BillingRow,
+  amount: number,
+  f: typeof fetch,
+) {
+  const intervalCount = b.billing_interval_count ?? 1;
+  const key = `${amount}|${r.currency}|${b.billing_interval}|${intervalCount}`;
+  if (b.razorpay_plan_key === key && b.razorpay_plan_id) return b.razorpay_plan_id;
+  const planId = await createRazorpayPlan(creds, { amount, currency: r.currency, interval: b.billing_interval!, intervalCount, productName: r.name, description: r.description }, f);
+  await tx.execute(sql`select app.save_razorpay_plan(${r.id}, ${planId}, ${key})`);
+  return planId;
 }
 
 /** The database re-prices the order; if something changed in between, say so plainly. */
@@ -819,6 +843,8 @@ async function recordCharge(
   c: { chargeRef: string; paymentId: string | null; amount: number; periodEnd: Date | null },
   f: typeof fetch,
 ) {
+  // A downgrade scheduled for the next renewal takes effect now, before the charge is recorded.
+  await tx.execute(sql`select app.apply_due_plan_change(${subAccountId}, ${provider}, ${providerSubscriptionId}, ${ourId}::uuid)`);
   const [row] = await tx.execute<ChargeRow>(
     sql`select * from app.subscription_charged(${subAccountId}, ${provider}, ${providerSubscriptionId}, ${ourId}::uuid, ${c.chargeRef}, ${c.paymentId}, ${c.amount}, ${c.periodEnd?.toISOString() ?? null}::timestamptz)`,
   );
@@ -985,7 +1011,14 @@ export type StudentSubscription = {
   ending: boolean;
   /** Still in its free trial: when it ends (the first charge). */
   trial_ends_at: string | null;
+  /** Plans it can switch to (the product's plan group). */
+  plans: PlanOption[];
+  /** A plan change on its way or scheduled for the next renewal: the new plan's name. */
+  switching_to: string | null;
 };
+
+/** A plan a subscription can switch to: `now` = an upgrade (the difference is charged now), `cycle_end` = from the next renewal. */
+export type PlanOption = { product_id: string; name: string; amount: number; currency: string; interval: string; interval_count: number; mode: "now" | "cycle_end" };
 
 /** The signed-in buyer's subscriptions and instalment plans (withService, after checking the student session). */
 export async function studentSubscriptions(service: UserTx, subAccountId: string, contactId: string): Promise<StudentSubscription[]> {
@@ -1043,6 +1076,80 @@ export async function processSubscriptionCancel(
     if (error instanceof ProviderError) return finish(false, `${name}: ${error.message}`);
     console.error("subscription cancel: provider unreachable", error);
     return finish(false, `Couldn't reach ${name}. Try again, or cancel in your ${name} dashboard.`);
+  }
+}
+
+// ── Plan changes ────────────────────────────────────────────────────────────────────
+
+function planChangeError(error: unknown): never {
+  const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+  if (cause?.code === "42501" || isPermissionDenied(error)) throw new UserFacingError("You don't have permission to change subscriptions.");
+  if (cause?.code === "P0002") throw new UserFacingError("Subscription not found.");
+  if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+  throw error;
+}
+
+/** The plans a buyer's subscription can switch to (needs payments.manage; empty otherwise). */
+export async function subscriptionPlanOptions(tx: UserTx, subscriptionId: string): Promise<PlanOption[]> {
+  const [r] = await tx.execute<{ o: PlanOption[] }>(sql`select app.subscription_plan_options(${subscriptionId}) as o`);
+  return r?.o ?? [];
+}
+
+/** Someone with payments.manage switches a buyer's plan. Run `processPlanChange` next. */
+export async function requestPlanChange(tx: UserTx, subscriptionId: string, productId: string): Promise<"now" | "cycle_end"> {
+  if (!/^[0-9a-f-]{36}$/i.test(productId)) throw new UserFacingError("Pick a plan.");
+  try {
+    const [r] = await tx.execute<{ m: "now" | "cycle_end" }>(sql`select app.request_plan_change(${subscriptionId}, ${productId}) as m`);
+    return r!.m;
+  } catch (error) {
+    return planChangeError(error);
+  }
+}
+
+/** The buyer switches plan from the member portal (withService, after checking the student session). */
+export async function studentChangePlan(service: UserTx, subAccountId: string, contactId: string, subscriptionId: string, productId: string): Promise<"now" | "cycle_end"> {
+  if (!/^[0-9a-f-]{36}$/i.test(subscriptionId) || !/^[0-9a-f-]{36}$/i.test(productId)) throw new UserFacingError("Pick a plan.");
+  try {
+    const [r] = await service.execute<{ m: "now" | "cycle_end" }>(sql`select app.student_change_plan(${subAccountId}, ${contactId}, ${subscriptionId}, ${productId}) as m`);
+    return r!.m;
+  } catch (error) {
+    return planChangeError(error);
+  }
+}
+
+type PlanClaimRow = { id: string; provider: ProviderKey; provider_subscription_id: string; mode: "now" | "cycle_end"; product_id: string; public_key: string | null; encrypted_secret: string | null };
+
+/** Sends a plan change with the client's own keys (trusted server step; claimed once). */
+export async function processPlanChange(
+  service: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  subscriptionId: string,
+  f: typeof fetch = fetch,
+): Promise<{ status: "changed" | "scheduled" | "failed" | "skipped"; error: string | null }> {
+  const [c] = await service((tx) => tx.execute<PlanClaimRow>(sql`select * from app.plan_change_claim(${subscriptionId})`));
+  if (!c) return { status: "skipped", error: null };
+  const name = PAYMENT_PROVIDERS[c.provider] ?? c.provider;
+  const finish = async (ok: boolean, error: string | null) => {
+    const [r] = await service((tx) => tx.execute<{ r: string }>(sql`select app.plan_change_result(${subscriptionId}, ${ok}, ${error}) as r`));
+    return { status: (r?.r ?? "failed") as "changed" | "scheduled" | "failed", error };
+  };
+  if (!c.encrypted_secret) return finish(false, `${name} isn't connected any more. Connect it again to change plans.`);
+  const creds = { provider: c.provider, publicKey: c.public_key, secret: decryptSecret(c.encrypted_secret) };
+  try {
+    const target = await service(async (tx) => ({ r: await checkoutRow(tx, c.product_id), b: await billingRowOf(tx, c.product_id), gst: await productGst(tx, c.product_id) }));
+    if (!target.r || !target.b?.billing_interval) return finish(false, "The new plan isn't available any more.");
+    const amount = target.gst?.charge ?? target.r.amount;
+    const planId = c.provider === "razorpay" ? await service((tx) => razorpayPlanFor(tx, creds, target.r!, target.b!, amount, f)) : null;
+    await changeRecurringPlan(
+      creds,
+      c.provider_subscription_id,
+      { mode: c.mode, planId, amount, currency: target.r.currency, interval: target.b.billing_interval, intervalCount: target.b.billing_interval_count ?? 1, productName: target.r.name },
+      f,
+    );
+    return finish(true, null);
+  } catch (error) {
+    if (error instanceof ProviderError) return finish(false, `${name}: ${error.message}`);
+    console.error("plan change: provider unreachable", error);
+    return finish(false, `Couldn't reach ${name}. Try again in a minute.`);
   }
 }
 

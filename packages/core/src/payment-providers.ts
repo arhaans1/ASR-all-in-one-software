@@ -345,6 +345,71 @@ export async function cancelRecurring(c: Credentials, providerSubscriptionId: st
   );
 }
 
+/**
+ * Moves a buyer's subscription to another price. `now` (an upgrade): the provider charges the
+ * difference straight away (Razorpay: schedule_change_at=now; Stripe: always_invoice prorations).
+ * `cycle_end` (a downgrade): the new price applies from the next renewal (Razorpay:
+ * schedule_change_at=cycle_end; Stripe: the price changes now with no proration, so the next invoice
+ * is at the new price).
+ */
+export async function changeRecurringPlan(
+  c: Credentials,
+  providerSubscriptionId: string,
+  req: { mode: "now" | "cycle_end"; planId?: string | null; amount: number; currency: string; interval: BillingInterval; intervalCount: number; productName: string },
+  f: Fetch = fetch,
+) {
+  if (!/^[\w-]{4,200}$/.test(providerSubscriptionId)) throw new ProviderError("This subscription can't be found at the provider.");
+  if (c.provider === "razorpay") {
+    if (!req.planId) throw new ProviderError("No Razorpay plan for the new price.");
+    try {
+      await json(
+        await f(`https://api.razorpay.com/v1/subscriptions/${providerSubscriptionId}`, {
+          method: "PATCH",
+          headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
+          body: JSON.stringify({ plan_id: req.planId, schedule_change_at: req.mode, customer_notify: 1 }),
+        }),
+      );
+    } catch (error) {
+      // Razorpay can't move subscriptions paid by UPI or a bank mandate to another plan.
+      if (error instanceof ProviderError && /upi|mandate|nach|not allowed|cannot be updated/i.test(error.message)) {
+        throw new ProviderError(
+          `${error.message}. Subscriptions paid by UPI or a bank mandate can't change plan at Razorpay: cancel this one and subscribe to the new plan instead.`,
+        );
+      }
+      throw error;
+    }
+    return;
+  }
+  const auth = { Authorization: `Bearer ${c.secret}` };
+  const sub = await json(await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, { headers: auth }));
+  const itemId = ((sub.items as { data?: { id?: string }[] } | undefined)?.data ?? [])[0]?.id;
+  if (!itemId) throw new ProviderError("This subscription has no price at Stripe.");
+  const price = await json(
+    await f("https://api.stripe.com/v1/prices", {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/x-www-form-urlencoded" },
+      body: form({
+        currency: req.currency.toLowerCase(),
+        unit_amount: req.amount,
+        "recurring[interval]": req.interval,
+        "recurring[interval_count]": req.intervalCount,
+        "product_data[name]": req.productName,
+      }),
+    }),
+  );
+  await json(
+    await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/x-www-form-urlencoded" },
+      body: form({
+        "items[0][id]": itemId,
+        "items[0][price]": String(price.id),
+        proration_behavior: req.mode === "now" ? "always_invoice" : "none",
+      }),
+    }),
+  );
+}
+
 /** Checks the keys work (used when a client connects their account). */
 export async function verifyCredentials(c: Credentials, f: Fetch = fetch) {
   const res =

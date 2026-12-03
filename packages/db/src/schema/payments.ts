@@ -87,6 +87,8 @@ export const products = pgTable(
     endRevokesAccess: boolean("end_revokes_access").notNull().default(true),
     /** Subscriptions only: days free before the first charge (one trial per buyer per product). */
     trialDays: integer("trial_days"),
+    /** Subscriptions with the same plan group: buyers can switch between them (upgrade / downgrade). */
+    planGroup: text("plan_group"),
     /** Razorpay needs a plan per price; made on the first checkout and remade when the price changes. */
     razorpayPlanId: text("razorpay_plan_id"),
     razorpayPlanKey: text("razorpay_plan_key"),
@@ -161,6 +163,16 @@ export const subscriptions = pgTable(
     cancelRequestedBy: uuid("cancel_requested_by").references(() => profiles.id, { onDelete: "set null" }),
     cancelMode: text("cancel_mode"),
     cancelSentAt: timestamp("cancel_sent_at", { withTimezone: true }),
+    /**
+     * A plan change asked for (to another product in the plan group): mode now (upgrade, charged the
+     * difference) or cycle_end (downgrade, from the next renewal). Sent by the server; a confirmed
+     * cycle_end change is applied just before the next charge is recorded.
+     */
+    changeProductId: uuid("change_product_id").references(() => products.id, { onDelete: "set null" }),
+    changeMode: text("change_mode"),
+    changeRequestedAt: timestamp("change_requested_at", { withTimezone: true }),
+    changeSentAt: timestamp("change_sent_at", { withTimezone: true }),
+    changeConfirmedAt: timestamp("change_confirmed_at", { withTimezone: true }),
     lastError: text("last_error"),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
@@ -180,6 +192,7 @@ export const subscriptions = pgTable(
     check("subscriptions_counts_check", sql`${t.paidCount} >= 0 and (${t.totalCount} is null or ${t.totalCount} between 2 and 60)`),
     check("subscriptions_cancel_mode_check", sql`${t.cancelMode} is null or ${t.cancelMode} in ('now', 'period_end')`),
     check("subscriptions_trial_check", sql`${t.trialDays} is null or ${t.trialDays} between 1 and 365`),
+    check("subscriptions_change_mode_check", sql`${t.changeMode} is null or ${t.changeMode} in ('now', 'cycle_end')`),
   ],
 );
 

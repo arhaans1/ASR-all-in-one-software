@@ -1,6 +1,7 @@
 "use server";
 
-import { cancelAgencySubscription, resumeEmailSending, saveAgencyBillingProfile, startAgencySubscription, type PaidPlan } from "@asr/core";
+import { cancelAgencySubscription, changeAgencyPlan, resumeEmailSending, saveAgencyBillingProfile, startAgencySubscription, type PaidPlan } from "@asr/core";
+import { getDatabase, withService, type UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
@@ -43,6 +44,16 @@ export async function cancelSubscriptionAction(agencyId: string, _: ActionState)
     await asUser((tx) => cancelAgencySubscription(tx, agencyId));
     revalidatePath(`/agency/${agencyId}/usage`);
     return { message: "Cancellation requested. Your plan stays until the end of the paid period." };
+  });
+}
+
+/** Owner switches Starter ⇄ Pro while subscribed: Pro now (the difference is charged), Starter from the next renewal. */
+export async function changePlanAction(agencyId: string, plan: PaidPlan, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireAgency(agencyId);
+    const when = await asUser((tx) => changeAgencyPlan(tx, <T>(fn: (s: UserTx) => Promise<T>) => withService(getDatabase(), fn), agencyId, plan));
+    revalidatePath(`/agency/${agencyId}/usage`);
+    return { message: when === "now" ? "Plan changed. The difference for this period is charged now." : "Done. The change applies from your next renewal." };
   });
 }
 

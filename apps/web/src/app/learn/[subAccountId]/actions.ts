@@ -4,10 +4,12 @@ import {
   addMemberComment,
   createMemberPost,
   deleteOwn,
+  processPlanChange,
   processSubscriptionCancel,
   sendStudentLink,
   setLessonDone,
   studentCancelSubscription,
+  studentChangePlan,
   toggleLike,
   UserFacingError,
 } from "@asr/core";
@@ -91,6 +93,23 @@ export async function deleteOwnAction(subAccountId: string, communityId: string,
 }
 
 /** The buyer cancels their own subscription: it ends at the end of the paid period. */
+export async function changeMyPlanAction(subAccountId: string, subscriptionId: string, productId: string): Promise<{ error?: string }> {
+  const contactId = await member(subAccountId);
+  const db = getDatabase();
+  try {
+    await withService(db, (tx) => studentChangePlan(tx, subAccountId, contactId, subscriptionId, productId));
+    const sent = await processPlanChange((fn) => withService(db, fn), subscriptionId);
+    if (sent.status === "failed") {
+      console.error("member plan change failed", subscriptionId, sent.error);
+      return { error: /UPI or a bank mandate/.test(sent.error ?? "") ? "This subscription is paid by UPI or a bank mandate, which can't change plan. Cancel it and subscribe to the new plan instead." : "Couldn't change the plan right now. Please try again in a few minutes, or contact the business." };
+    }
+  } catch (error) {
+    return { error: error instanceof UserFacingError ? error.message : "Couldn't change the plan right now. Please try again." };
+  }
+  revalidatePath(`/learn/${subAccountId}/account`);
+  return {};
+}
+
 export async function cancelMySubscriptionAction(subAccountId: string, subscriptionId: string): Promise<{ error?: string }> {
   const contactId = await member(subAccountId);
   const db = getDatabase();
