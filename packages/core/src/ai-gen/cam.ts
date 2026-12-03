@@ -40,6 +40,12 @@ export const camInputsSchema = z.object({
   conceptCount: z.number().int().min(1).max(10).default(5),
 });
 export type CamInputs = z.infer<typeof camInputsSchema>;
+/** A partial update of the CAM inputs: the same fields, all optional and without defaults (so left-out fields stay as saved). */
+export const camInputsPatch = z.object(
+  Object.fromEntries(Object.entries(camInputsSchema.shape).map(([k, v]) => [k, (v instanceof z.ZodDefault ? v.unwrap() : v).optional()])) as unknown as {
+    [K in keyof typeof camInputsSchema.shape]: z.ZodOptional<z.ZodType<CamInputs[K]>>;
+  },
+);
 
 const IMAGE_REQUIRED: { key: keyof CamInputs; label: string }[] = [
   { key: "courseName", label: "Course name" },

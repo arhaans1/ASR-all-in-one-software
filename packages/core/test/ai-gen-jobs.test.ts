@@ -13,10 +13,12 @@ import {
   createSubAccount,
   enqueueJob,
   extractJson,
+  getCamInputs,
   getStudioItem,
   getJob,
   instantiateFunnelTemplate,
   listSkills,
+  patchCamInputs,
   readSkillFolder,
   reviewDecide,
   reviseJob,
@@ -249,5 +251,16 @@ describe("helpers", () => {
     const c = toDraftPage(page("x") as never, { popupFormId: "f1", everyCtaToPopup: true });
     expect(c.popup).toMatchObject({ formId: "f1" });
     expect(c.sections.every((s) => typeof s.id === "string")).toBe(true);
+  });
+
+  it("patching the CAM inputs changes only the fields given (the MCP connector's save_cam_inputs)", async () => {
+    const scope = { agencyId, subAccountId: subA, userId: u.owner };
+    const [other] = await t.admin.execute<{ id: string }>(sql`select id from funnels where sub_account_id = ${subA} limit 1`);
+    const fid = other!.id;
+    await as(u.owner, (tx) => patchCamInputs(tx, scope, fid, { courseName: "Glow Up", modules: ["One", "Two"], price: "₹999" }));
+    const saved = await as(u.owner, (tx) => patchCamInputs(tx, scope, fid, { umName: "The Glow Loop" }));
+    expect(saved).toMatchObject({ courseName: "Glow Up", umName: "The Glow Loop", modules: ["One", "Two"], price: "₹999", conceptCount: 5 });
+    expect((await as(u.owner, (tx) => getCamInputs(tx, subA, fid))).inputs).toMatchObject({ courseName: "Glow Up", umName: "The Glow Loop", price: "₹999" });
+    await expect(as(u.owner, (tx) => patchCamInputs(tx, scope, fid, { brandColors: ["red"] }))).rejects.toThrow();
   });
 });

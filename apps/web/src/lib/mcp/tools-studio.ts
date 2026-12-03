@@ -1,0 +1,187 @@
+import "server-only";
+import {
+  approveImages,
+  camInputsPatch,
+  cancelJob,
+  enqueueJob,
+  getCamInputs,
+  getJob,
+  getStudioItem,
+  isImageKind,
+  JOB_KIND_LABELS,
+  listJobs,
+  mediaPublicUrl,
+  missingInputs,
+  patchCamInputs,
+  redoImages,
+  reviseJob,
+  UserFacingError,
+  visibleModules,
+  type ImageItem,
+  type JobKind,
+} from "@asr/core";
+import { z } from "zod";
+import { iso, subArg, type McpCtx, type ToolFn } from "./context";
+
+const KINDS = ["sales_copy", "ad_copy", "page_build", "mockups", "lms_banners", "image_ads"] as const satisfies readonly JobKind[];
+const LIVE = new Set(["queued", "running", "revising"]);
+const funnelArg = { funnel_id: z.uuid().optional().describe("The CAM funnel (project) the work is for; page builds and images need one") };
+const imageKeys = z.array(z.string().min(1).max(80)).min(1).max(60).describe("Image keys from get_generator_job (e.g. module_box:1, ad:2:4x5)");
+
+/**
+ * Project Studio's CAM generators (docs/AI-GENERATORS.md): the same steps as the Studio page, as the signed-in person.
+ * The database checks `project_studio.generate` and the account's AI budget; runs are paid with the account's own AI keys.
+ */
+export function studioTools(tool: ToolFn, ctx: McpCtx) {
+  const studio = async (subAccountId?: string) => {
+    const a = await ctx.account(subAccountId);
+    if (!visibleModules(a.level, a.modules).some((m) => m.key === "project_studio")) throw new UserFacingError("Project Studio isn't turned on for you in this client account.");
+    return a;
+  };
+  /** The job must be in this client account (the database also checks the person may generate there). */
+  const ownJob = async (subAccountId: string | undefined, jobId: string) => {
+    const a = await studio(subAccountId);
+    if (!(await ctx.as((tx) => getJob(tx, a.scope.subAccountId, jobId)))) throw new UserFacingError("No generator job with that id in this client account.");
+    return a;
+  };
+  const jobUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/project-studio/jobs/${id}`;
+  const summary = (sub: string, j: { id: string; kind: string; status: string; costUsd: string; funnelId: string | null; error: string | null; createdAt: Date }) => ({
+    id: j.id,
+    kind: j.kind,
+    label: JOB_KIND_LABELS[j.kind as JobKind] ?? j.kind,
+    status: j.status,
+    done: !LIVE.has(j.status),
+    costUsd: Number(j.costUsd),
+    funnelId: j.funnelId,
+    error: j.error,
+    createdAt: iso(j.createdAt),
+    url: jobUrl(sub, j.id),
+  });
+
+  tool(
+    "get_cam_inputs",
+    "The CAM inputs (course facts the generators use: course and UM name, price, modules, bonuses, story, credentials, testimonials, brand, logo) for a funnel, and what each generator still needs.",
+    { ...subArg, ...funnelArg },
+    async ({ sub_account_id, funnel_id }) => {
+      const a = await studio(sub_account_id);
+      const { inputs } = await ctx.as((tx) => getCamInputs(tx, a.scope.subAccountId, funnel_id ?? null));
+      return { inputs, missing: Object.fromEntries(KINDS.map((k) => [k, missingInputs(k, inputs)])) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "save_cam_inputs",
+    "Update the CAM inputs for a funnel. Only the fields you pass change. Use only facts from the user or their documents: the generators never invent modules, prices, testimonials or results.",
+    { ...subArg, ...funnelArg, inputs: camInputsPatch.describe("Fields to change") },
+    async ({ sub_account_id, funnel_id, inputs }) => {
+      const a = await studio(sub_account_id);
+      const next = await ctx.as((tx) => patchCamInputs(tx, a.scope, funnel_id ?? null, inputs));
+      return { saved: true, missing: Object.fromEntries(KINDS.map((k) => [k, missingInputs(k, next)])) };
+    },
+  );
+
+  tool(
+    "start_generator",
+    "Start a CAM generator from the saved CAM inputs: sales_copy, ad_copy (image ad copy), page_build (sales + thank-you draft pages; needs approved sales copy), mockups, lms_banners (needs mockups), image_ads (needs approved ad copy). It runs in the background and costs money on the account's AI keys: confirm with the user first. Poll get_generator_job until done.",
+    { ...subArg, ...funnelArg, kind: z.enum(KINDS), batch: z.boolean().default(false).describe("Images only: OpenAI Batch, about half the price, results within 24 hours") },
+    async ({ sub_account_id, funnel_id, kind, batch }) => {
+      const a = await studio(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const id = await ctx.as(async (tx) => enqueueJob(tx, sub, { kind, funnelId: funnel_id ?? null, inputs: (await getCamInputs(tx, sub, funnel_id ?? null)).inputs, batch }));
+      return { jobId: id, status: "queued", url: jobUrl(sub, id), next: "Call get_generator_job in a minute or two to see progress." };
+    },
+  );
+
+  tool(
+    "list_generator_jobs",
+    "Recent generator runs in this client account (newest first, up to 50) with status and cost.",
+    { ...subArg, ...funnelArg },
+    async ({ sub_account_id, funnel_id }) => {
+      const a = await studio(sub_account_id);
+      const jobs = await ctx.as((tx) => listJobs(tx, a.scope.subAccountId));
+      return jobs.filter((j) => !funnel_id || j.funnelId === funnel_id).map((j) => summary(a.scope.subAccountId, j));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_generator_job",
+    "A generator run: status and current step, cost, playbook score, and its outputs: the copy document (title and content), the draft sales and thank-you page ids, or each image with its key, status, problems found and link.",
+    { ...subArg, job_id: z.uuid() },
+    async ({ sub_account_id, job_id }) => {
+      const a = await studio(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const job = await getJob(tx, sub, job_id);
+        if (!job) throw new UserFacingError("No generator job with that id in this client account.");
+        const state = job.state as { step?: string; items?: ImageItem[]; batches?: unknown[]; batchNote?: string };
+        const out = job.output as { itemId?: string; score?: number; weakSections?: string[]; notes?: string; salesPageId?: string; thankYouPageId?: string };
+        const doc = out.itemId ? await getStudioItem(tx, sub, out.itemId) : null;
+        return {
+          ...summary(sub, job),
+          step: LIVE.has(job.status) ? (state.step ?? null) : null,
+          feedback: job.feedback,
+          score: out.score ?? null,
+          weakSections: out.weakSections ?? [],
+          scoreNotes: out.notes ?? null,
+          document: doc ? { id: doc.item.id, title: doc.item.title, content: doc.item.content, review: doc.current?.status ?? null, url: `${ctx.origin}/s/${sub}/project-studio/${doc.item.id}` } : null,
+          pages: out.salesPageId
+            ? { salesPageId: out.salesPageId, thankYouPageId: out.thankYouPageId ?? null, salesPageUrl: `${ctx.origin}/s/${sub}/pages/${out.salesPageId}` }
+            : null,
+          images: isImageKind(job.kind)
+            ? (state.items ?? []).map((i) => ({ key: i.key, label: i.label, title: i.title, status: i.status, highQuality: !!i.hq, issues: i.issues, size: `${i.w}x${i.h}`, url: i.path ? mediaPublicUrl(i.path) : null }))
+            : null,
+          waitingForBatch: !!state.batches?.length,
+          batchNote: state.batchNote ?? null,
+        };
+      });
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "revise_generator_job",
+    "Ask a finished copy or page-build run for a revision with your feedback (what to change). Runs again in the background and costs money on the account's AI keys.",
+    { ...subArg, job_id: z.uuid(), feedback: z.string().trim().min(3).max(4000) },
+    async ({ sub_account_id, job_id, feedback }) => {
+      const a = await ownJob(sub_account_id, job_id);
+      await ctx.as((tx) => reviseJob(tx, job_id, feedback));
+      return { ok: true, url: jobUrl(a.scope.subAccountId, job_id) };
+    },
+  );
+
+  tool(
+    "redo_generator_images",
+    "Remake some images of an image run, with an optional note (images you don't name are kept). Costs money on the account's AI keys.",
+    { ...subArg, job_id: z.uuid(), keys: imageKeys, feedback: z.string().trim().max(2000).default("") },
+    async ({ sub_account_id, job_id, keys, feedback }) => {
+      const a = await ownJob(sub_account_id, job_id);
+      await ctx.as((tx) => redoImages(tx, job_id, keys, feedback));
+      return { ok: true, url: jobUrl(a.scope.subAccountId, job_id) };
+    },
+  );
+
+  tool(
+    "approve_generator_images",
+    "Approve images: each is re-made at high quality and replaces its file in the media library. Costs money on the account's AI keys.",
+    { ...subArg, job_id: z.uuid(), keys: imageKeys },
+    async ({ sub_account_id, job_id, keys }) => {
+      const a = await ownJob(sub_account_id, job_id);
+      await ctx.as((tx) => approveImages(tx, job_id, keys));
+      return { ok: true, url: jobUrl(a.scope.subAccountId, job_id) };
+    },
+  );
+
+  tool(
+    "cancel_generator_job",
+    "Stop a generator run that is queued or running (what it already made is kept).",
+    { ...subArg, job_id: z.uuid() },
+    async ({ sub_account_id, job_id }) => {
+      await ownJob(sub_account_id, job_id);
+      await ctx.as((tx) => cancelJob(tx, job_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+}
