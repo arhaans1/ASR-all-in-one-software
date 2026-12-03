@@ -1,22 +1,32 @@
-import { amountInWords, formatMoney, stateName, type Invoice } from "@asr/core";
+import { amountInWords, formatMoney, stateName, type CreditNote, type Invoice } from "@asr/core";
 import { PrintButton } from "./print-button";
 
 const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 
-/** A GST tax invoice, laid out for printing or saving as PDF (the browser's print dialog). */
-export function InvoiceView({ invoice: i }: { invoice: Invoice }) {
+/**
+ * A GST tax invoice, laid out for printing or saving as PDF (the browser's print dialog). With
+ * `note`, the same layout as a credit note for a refund, naming the invoice it adjusts.
+ */
+export function InvoiceView({ invoice: i, note }: { invoice: Invoice; note?: Pick<CreditNote, "invoiceNumber" | "invoiceDate" | "reason" | "cancelledAt"> }) {
   const money = (n: number) => formatMoney(n, i.currency);
   const intra = i.igst === 0;
   return (
     <div className="mx-auto max-w-3xl bg-white p-6 text-[13px] text-[#0b0b10] sm:p-10 print:p-0">
       <div className="mb-6 flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold">Tax invoice</h1>
+          <h1 className="text-xl font-bold">{note ? "Credit note" : "Tax invoice"}</h1>
           <p className="mt-1 text-black/60">Original for recipient</p>
+          {note?.cancelledAt ? <p className="mt-1 font-semibold text-[#b42318]">Cancelled on {DATE.format(note.cancelledAt)}: the refund didn&apos;t go through</p> : null}
         </div>
         <div className="text-right">
           <p className="font-semibold">{i.number}</p>
           <p className="text-black/60">Date: {DATE.format(i.issuedAt)}</p>
+          {note ? (
+            <p className="mt-1 text-black/60">
+              Against invoice {note.invoiceNumber}
+              <span className="block">dated {DATE.format(note.invoiceDate)}</span>
+            </p>
+          ) : null}
         </div>
       </div>
       <div className="mb-6 grid gap-6 sm:grid-cols-2">
@@ -89,7 +99,12 @@ export function InvoiceView({ invoice: i }: { invoice: Invoice }) {
         <div className="flex justify-between border-t border-black/15 pt-1 text-base font-semibold"><span>Total</span><span>{money(i.total)}</span></div>
       </div>
       <p className="mt-4 text-black/70">{amountInWords(i.total)}</p>
-      <p className="mt-6 text-xs text-black/50">Paid online. This is a computer-generated invoice and needs no signature. Tax payable on reverse charge: No.</p>
+      {note?.reason ? <p className="mt-2 text-black/70">Reason: {note.reason}</p> : null}
+      <p className="mt-6 text-xs text-black/50">
+        {note
+          ? "Refund of an online payment. This is a computer-generated credit note and needs no signature."
+          : "Paid online. This is a computer-generated invoice and needs no signature. Tax payable on reverse charge: No."}
+      </p>
       <div className="mt-6 print:hidden">
         <PrintButton />
       </div>

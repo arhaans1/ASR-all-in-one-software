@@ -876,6 +876,39 @@ describe("payments", () => {
     expect((await t.admin.select().from(orders).where(eq(orders.id, orderId)))[0]).toMatchObject({ taxAmount: 0, taxLines: [{ rate: 18, gross: 118000 }] });
     const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type in ('invoices', 'tax_profiles')`);
     expect(audited[0]!.n).toBeGreaterThanOrEqual(2);
+
+    // Credit notes: a refund made in the provider's dashboard gets SMI/CN<fy>/0001 for half the invoice.
+    const { creditNotes } = await import("../src/schema");
+    const [rid] = await service((tx) => tx.execute<{ id: string }>(sql`select app.record_provider_refund(${ids.subA1}, 'razorpay', 'pay_gst1', 'rfnd_gst1', 59000, null, true) as id`));
+    const [cn] = await as(ids.clientAdmin, (tx) => tx.select().from(creditNotes).where(eq(creditNotes.refundId, rid!.id)));
+    expect(cn).toMatchObject({ invoiceId: inv!.id, invoiceNumber: inv!.number, seq: 1, total: 59000, taxable: 50000, cgst: 4500, sgst: 4500, igst: 0, cancelledAt: null });
+    expect(cn!.number).toMatch(/^SMI\/CN\d{4}\/0001$/);
+    expect(cn!.number.length).toBeLessThanOrEqual(16);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(creditNotes))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(creditNotes))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(creditNotes)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(creditNotes).set({ total: 1 })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(creditNotes)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(creditNotes).values({ ...cn!, id: crypto.randomUUID(), seq: 2 })))).toBe("42501");
+    for (const q of [sql`select app.issue_credit_note(${rid!.id})`]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.request_credit_note(${rid!.id})`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.request_credit_note(${rid!.id})`)))).toBe("42501");
+    const [cnAgain] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(sql`select app.request_credit_note(${rid!.id}) as id`));
+    expect(cnAgain!.id).toBe(cn!.id);
+    // The provider then says the refund failed: the note is kept, marked cancelled; confirmed again, it stands.
+    await service((tx) => tx.execute(sql`select app.record_provider_refund(${ids.subA1}, 'razorpay', 'pay_gst1', 'rfnd_gst1', 59000, null, false)`));
+    expect((await t.admin.select().from(creditNotes).where(eq(creditNotes.id, cn!.id)))[0]!.cancelledAt).not.toBeNull();
+    await service((tx) => tx.execute(sql`select app.record_provider_refund(${ids.subA1}, 'razorpay', 'pay_gst1', 'rfnd_gst1', 59000, null, true)`));
+    expect((await t.admin.select().from(creditNotes).where(eq(creditNotes.id, cn!.id)))[0]!.cancelledAt).toBeNull();
+    // The rest refunded: the second note takes what's left of the invoice, numbered 0002.
+    const [rid2] = await service((tx) => tx.execute<{ id: string }>(sql`select app.record_provider_refund(${ids.subA1}, 'razorpay', 'pay_gst1', 'rfnd_gst2', 59000, null, true) as id`));
+    const [cn2] = await t.admin.select().from(creditNotes).where(eq(creditNotes.refundId, rid2!.id));
+    expect(cn2).toMatchObject({ seq: 2, total: 59000, taxable: 50000, cgst: 4500, sgst: 4500 });
+    const cnAudited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'credit_notes'`);
+    expect(cnAudited[0]!.n).toBeGreaterThanOrEqual(2);
   });
 
   it("Member portal subscriptions: only the server (after checking the student session) lists or cancels them", async () => {

@@ -336,6 +336,7 @@ export const refunds = pgTable(
     foreignKey({ name: "refunds_order_fk", columns: [t.orderId, t.subAccountId], foreignColumns: [orders.id, orders.subAccountId] }).onDelete("cascade"),
     uniqueIndex("refunds_provider_refund_key").on(t.subAccountId, t.providerRefundId).where(sql`${t.providerRefundId} is not null`),
     index("refunds_order_idx").on(t.orderId),
+    unique("refunds_id_sub_account_key").on(t.id, t.subAccountId),
     check("refunds_amount_check", sql`${t.amount} > 0`),
     check("refunds_source_check", sql`${t.source} in ('app', 'provider')`),
     check("refunds_status_check", sql`${t.status} in ('pending', 'processing', 'succeeded', 'failed')`),
@@ -404,8 +405,56 @@ export const invoices = pgTable(
     foreignKey({ name: "invoices_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "invoices_order_fk", columns: [t.orderId, t.subAccountId], foreignColumns: [orders.id, orders.subAccountId] }).onDelete("cascade"),
     unique("invoices_order_key").on(t.orderId),
+    unique("invoices_id_sub_account_key").on(t.id, t.subAccountId),
     unique("invoices_number_key").on(t.subAccountId, t.fy, t.seq),
     index("invoices_sub_account_idx").on(t.subAccountId, t.issuedAt.desc()),
+  ],
+);
+
+/**
+ * A GST credit note for a refund of an invoiced order (docs/PAYMENTS.md "Credit notes"), issued by
+ * the database when the refund succeeds. Its own number series per account and financial year
+ * (PREFIX/CN2627/0001), the refund split across the invoice's lines with GST worked back out.
+ * Never deleted: a refund the provider later reverses marks it cancelled.
+ */
+export const creditNotes = pgTable(
+  "credit_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    invoiceId: uuid("invoice_id").notNull(),
+    refundId: uuid("refund_id").notNull(),
+    number: text("number").notNull(),
+    fy: text("fy").notNull(),
+    seq: integer("seq").notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The invoice it adjusts, copied for the printed note. */
+    invoiceNumber: text("invoice_number").notNull(),
+    invoiceDate: timestamp("invoice_date", { withTimezone: true }).notNull(),
+    reason: text("reason"),
+    seller: jsonb("seller").$type<InvoiceSeller>().notNull(),
+    buyer: jsonb("buyer").$type<InvoiceBuyer>().notNull(),
+    placeOfSupply: text("place_of_supply").notNull(),
+    lines: jsonb("lines").$type<InvoiceLineRow[]>().notNull(),
+    currency: text("currency").notNull(),
+    taxable: integer("taxable").notNull(),
+    cgst: integer("cgst").notNull(),
+    sgst: integer("sgst").notNull(),
+    igst: integer("igst").notNull(),
+    total: integer("total").notNull(),
+    /** Set when the provider reversed the refund after the note was issued. */
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "credit_notes_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "credit_notes_invoice_fk", columns: [t.invoiceId, t.subAccountId], foreignColumns: [invoices.id, invoices.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "credit_notes_refund_fk", columns: [t.refundId, t.subAccountId], foreignColumns: [refunds.id, refunds.subAccountId] }).onDelete("cascade"),
+    unique("credit_notes_refund_key").on(t.refundId),
+    unique("credit_notes_number_key").on(t.subAccountId, t.fy, t.seq),
+    index("credit_notes_invoice_idx").on(t.invoiceId),
+    index("credit_notes_sub_account_idx").on(t.subAccountId, t.issuedAt.desc()),
+    check("credit_notes_total_check", sql`${t.total} > 0`),
   ],
 );
 

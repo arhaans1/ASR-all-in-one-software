@@ -8,6 +8,7 @@ import {
   processPlanChange,
   processRefund,
   processSubscriptionCancel,
+  requestCreditNote,
   requestInvoice,
   requestPlanChange,
   setProductAccess,
@@ -238,6 +239,15 @@ export async function setProductGstAction(subAccountId: string, productId: strin
     await asUser((tx) => setProductGst(tx, subAccountId, productId, gstFromForm(form)));
     revalidatePath(path(subAccountId));
     return { message: "GST settings saved." };
+  });
+}
+
+export async function issueCreditNoteAction(subAccountId: string, refundId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => requestCreditNote(tx, refundId));
+    revalidatePath(path(subAccountId));
+    return { message: "Credit note issued." };
   });
 }
 

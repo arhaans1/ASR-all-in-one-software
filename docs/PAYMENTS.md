@@ -399,6 +399,34 @@ or save as PDF"). Orders paid before the profile was complete have **Issue invoi
 paid. Buyers get "View your GST invoice" on the thank-you page: `/invoice/<id>.<signature>`
 (signed with APP_ENCRYPTION_KEY, read through `app.get_invoice` with `withService`).
 
+### Credit notes
+
+A refund of an invoiced order gets a GST credit note, so the client can lower the tax they owe on
+the invoice.
+
+- **Issued by the database** when a refund succeeds (the `issue_credit_note` trigger on `refunds`
+  runs `app.issue_credit_note`). This covers refunds sent from the app and refunds made in the
+  provider's dashboard (seen by webhook). One note per refund, so a part refund gets its own note
+  and a later refund gets another.
+- **Numbers**: their own series per account and financial year, `PREFIX/CN2627/0001` (within GST's
+  16 characters). Numbering locks the business profile row, as invoices do, and numbers are never
+  reused.
+- **Amounts**: the refund includes GST, as the order did.
+  - It's shared across the invoice's lines in proportion to their totals; the last line takes what
+    rounding leaves.
+  - Each line's GST is worked back out at its rate, split CGST + SGST like the invoice.
+  - Seller, buyer and place of supply are copied from the invoice, and the note names the invoice
+    number and date it adjusts, plus the refund's reason.
+  - The notes never add up to more than the invoice.
+- **Reversed refunds**: if the provider later says a refund failed, the note isn't deleted.
+  `cancelled_at` is set and the printed note says "Cancelled". If the provider then confirms the
+  refund after all, the note stands again.
+- **Seeing them**: Payments → Recent orders shows each note's number next to the invoice (a struck
+  through number means cancelled). It opens a printable page at `/s/<id>/payments/credit-notes/<id>`.
+- **Refunds with no credit note** (made before the order had its invoice, or before credit notes
+  existed) show **Issue credit note** (`app.request_credit_note`, needs `payments.manage`).
+- Orders without an invoice get no credit note.
+
 ### Agency billing (ASR → agencies, B2B)
 
 ASR issues its own tax invoice for every plan payment, numbered `ASR/2026-27/0001` onwards (one
@@ -435,14 +463,15 @@ running number for the platform per financial year).
   (`create_subscription_checkout`, `subscription_charged`, `subscription_status`, the cancel claim and
   result) change it after a signed webhook or a check with the provider. Admins can see whether a
   provider's webhook secret is saved (`payment_accounts.has_webhook_secret`), never the secret.
-- `tax_profiles` and `invoices` are tenant tables (composite foreign key, RLS, audit and updated_at
-  triggers). Nobody writes `invoices` directly; the database issues them.
+- `tax_profiles`, `invoices` and `credit_notes` are tenant tables (composite foreign key, RLS, audit
+  and updated_at triggers). Payments users read invoices and credit notes; nobody writes them
+  directly, because the database issues them.
 - `refunds` is a tenant table too. Payments users read it; people with `payments.refund` can only
   insert a `pending` request in their own name. Status, results and source are set by the server's
   `app_service` functions (`refund_claim`, `refund_finish`, `record_provider_refund`).
 
 ## Not built yet
 
-- Credit notes for refunds of invoiced orders, and invoice emails
+- Invoice and credit note emails
 - Prorated credit for downgrades (a downgrade starts at the renewal instead)
 - 100%-off coupons (would need an order that's paid without a provider)

@@ -8,6 +8,7 @@ import {
   listCoupons,
   listCommunities,
   listCourses,
+  listCreditNotes,
   listInvoices,
   listOrders,
   listPaymentAccounts,
@@ -37,6 +38,7 @@ import {
   createCouponAction,
   createProductAction,
   disconnectAccountAction,
+  issueCreditNoteAction,
   issueInvoiceAction,
   refundOrderAction,
   setCouponStatusAction,
@@ -63,7 +65,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const manager = canManage(ctx.level);
   const origin = await requestOrigin();
   const sellsPlans = manager && ctx.subAccount.kind === "internal";
-  const { accounts, items, couponList, recent, refundList, subs, perms, courseList, communityList, clientPlans, tax, invoiceList } = await asUser(async (tx) => ({
+  const { accounts, items, couponList, recent, refundList, subs, perms, courseList, communityList, clientPlans, tax, invoiceList, creditNoteList } = await asUser(async (tx) => ({
     accounts: manager ? await listPaymentAccounts(tx, subAccountId) : [],
     items: await listProducts(tx, subAccountId),
     couponList: await listCoupons(tx, subAccountId),
@@ -76,6 +78,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
     clientPlans: sellsPlans ? await listClientPlans(tx, ctx.agency.id) : [],
     tax: await getTaxProfile(tx, subAccountId),
     invoiceList: await listInvoices(tx, subAccountId, 500),
+    creditNoteList: await listCreditNotes(tx, subAccountId, 500),
   }));
   // Plans each live subscription can switch to (only those whose product is in a plan group).
   const grouped = new Set(items.filter((p) => p.planGroup).map((p) => p.id));
@@ -89,6 +92,10 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
       : [],
   );
   const invoiceOf = new Map(invoiceList.map((i) => [i.orderId, i]));
+  const creditNoteOf = new Map(creditNoteList.map((c) => [c.refundId, c]));
+  // Each order's refunds that went through, oldest first (for its credit notes).
+  const doneRefunds = new Map<string, (typeof refundList)[number][]>();
+  for (const r of [...refundList].reverse()) if (r.status === "succeeded") doneRefunds.set(r.orderId, [...(doneRefunds.get(r.orderId) ?? []), r]);
   const profileHref = `/s/${subAccountId}/profile`;
   const gstNeedsProfile = items.some((p) => p.gstApplicable && p.status === "active") && !tax.complete;
   const canRefund = perms.includes("payments.refund");
@@ -636,6 +643,23 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                         <SubmitButton variant="ghost" size="sm">Issue invoice</SubmitButton>
                       </ActionForm>
                     ) : null}
+                    {invoiceOf.get(o.id)
+                      ? (doneRefunds.get(o.id) ?? []).map((r) => {
+                          const cn = creditNoteOf.get(r.id);
+                          if (cn) {
+                            return (
+                              <Link key={r.id} href={`/s/${subAccountId}/payments/credit-notes/${cn.id}`} className={`mr-2 text-sm hover:underline ${cn.cancelledAt ? "text-muted line-through" : "text-brand"}`} title={`Credit note for ${formatMoney(cn.total, cn.currency)}`}>
+                                {cn.number}
+                              </Link>
+                            );
+                          }
+                          return canCancel ? (
+                            <ActionForm key={r.id} action={issueCreditNoteAction.bind(null, subAccountId, r.id)} className="mr-1 inline-block">
+                              <SubmitButton variant="ghost" size="sm">Issue credit note</SubmitButton>
+                            </ActionForm>
+                          ) : null;
+                        })
+                      : null}
                     {canRefund && o.status === "paid" && o.refundedAmount < o.amount ? (
                       <FormDialog
                         trigger="Refund"

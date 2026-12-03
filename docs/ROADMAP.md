@@ -70,7 +70,7 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] SaaS mode: agencies sell client accounts on a subscription (free trial optional) or instalments from their own workspace; the first charge or trial creates the account and invites the owner; a failed payment pauses it after a grace period, a cancellation pauses it at once, a payment brings it back; pause/resume by hand; "Sell client accounts" on Plans & features
 - [x] GST invoices for client accounts: GSTIN, legal name, address, HSN/SAC, rate and invoice prefix on the Business profile; per-product GST (inclusive or exclusive, HSN/SAC override); invoices PREFIX/2026-27/0001 issued when a GST order is paid (subscription charges included), printable, with a signed link for the buyer (docs/PAYMENTS.md)
 - [x] GST on agency billing: buyer state and GSTIN asked at upgrade, ASR/2026-27/0001 invoices per plan payment (IGST or CGST + SGST), ASR's details in Super admin (docs/PAYMENTS.md)
-- [ ] Payments later: credit notes for refunds
+- [x] Payments later: GST credit notes for refunds of invoiced orders. Issued when the refund succeeds (from the app or the provider's dashboard), numbered PREFIX/CN2627/0001, split across the invoice's lines, cancelled if the provider reverses the refund, printable, and "Issue credit note" for older refunds (docs/PAYMENTS.md)
 
 ### Phase 3 (in progress, in this order)
 - [x] Conversations inbox: one thread per contact; clients connect their own email (SMTP) and WhatsApp Business (Cloud API) accounts; incoming WhatsApp via signed webhooks (new contacts created by phone), replies within the 24-hour window, delivery/read ticks, email from the contact page, internal notes; usage counted against the plan

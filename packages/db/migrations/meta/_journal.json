@@ -1387,6 +1387,20 @@
       "when": 1796325616705,
       "tag": "0197_reputation_workflow",
       "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1796329821323,
+      "tag": "0198_gst_credit_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1796329826697,
+      "tag": "0199_gst_credit_notes_fns",
+      "breakpoints": true
     }
   ]
 }

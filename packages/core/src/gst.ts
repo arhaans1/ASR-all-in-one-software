@@ -1,4 +1,4 @@
-import { agencies, agencyBillingProfiles, agencyInvoices, invoices, platformTaxProfile, subAccounts, taxProfiles, type InvoiceBuyer, type UserTx } from "@asr/db";
+import { agencies, agencyBillingProfiles, agencyInvoices, creditNotes, invoices, platformTaxProfile, subAccounts, taxProfiles, type InvoiceBuyer, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -268,6 +268,54 @@ export async function requestInvoice(tx: UserTx, orderId: string) {
     return r.id;
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("You don't have permission to issue invoices.");
+    throw error;
+  }
+}
+
+// ── Credit notes ────────────────────────────────────────────────────────────────────
+
+/** A GST credit note for a refund (issued by the database; docs/PAYMENTS.md "Credit notes"). */
+export type CreditNote = Invoice & {
+  invoiceId: string;
+  refundId: string;
+  invoiceNumber: string;
+  invoiceDate: Date;
+  reason: string | null;
+  cancelledAt: Date | null;
+};
+
+export async function listCreditNotes(tx: UserTx, subAccountId: string, limit = 500) {
+  return tx
+    .select({
+      id: creditNotes.id,
+      invoiceId: creditNotes.invoiceId,
+      refundId: creditNotes.refundId,
+      number: creditNotes.number,
+      issuedAt: creditNotes.issuedAt,
+      total: creditNotes.total,
+      currency: creditNotes.currency,
+      cancelledAt: creditNotes.cancelledAt,
+    })
+    .from(creditNotes)
+    .where(eq(creditNotes.subAccountId, subAccountId))
+    .orderBy(desc(creditNotes.issuedAt))
+    .limit(Math.min(limit, 1000));
+}
+
+export async function getCreditNote(tx: UserTx, subAccountId: string, creditNoteId: string): Promise<CreditNote | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(creditNoteId)) return null;
+  const [r] = await tx.select().from(creditNotes).where(and(eq(creditNotes.subAccountId, subAccountId), eq(creditNotes.id, creditNoteId)));
+  return r ?? null;
+}
+
+/** Payments → Orders → Issue credit note (refunds made before the order had its invoice). */
+export async function requestCreditNote(tx: UserTx, refundId: string) {
+  try {
+    const [r] = await tx.execute<{ id: string | null }>(sql`select app.request_credit_note(${refundId}) as id`);
+    if (!r?.id) throw new UserFacingError("No credit note: the refund needs to have gone through, and the order needs a tax invoice first.");
+    return r.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You don't have permission to issue credit notes.");
     throw error;
   }
 }
