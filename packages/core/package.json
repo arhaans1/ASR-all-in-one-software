@@ -32,7 +32,8 @@
     "./phone": "./src/phone.ts",
     "./funnel-settings": "./src/funnel-settings.ts",
     "./permissions-catalog": "./src/permissions-catalog.ts",
-    "./lead-check": "./src/lead-check.ts"
+    "./lead-check": "./src/lead-check.ts",
+    "./revenue-range": "./src/revenue-range.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

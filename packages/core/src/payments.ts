@@ -167,6 +167,8 @@ export const productInput = z
   gstApplicable: z.boolean().optional(),
   gstInclusive: z.boolean().optional(),
   hsnSac: z.preprocess(emptyNull, z.string().trim().regex(/^[0-9]{4,8}$/, "HSN/SAC is 4 to 8 digits").nullable()).optional(),
+  /** Revenue reports: what part of the sales path this is (null: worked out; undefined = leave as is). */
+  salesRole: z.preprocess(emptyNull, z.enum(["l1", "course", "upsell", "bump", "subscription", "other"]).nullable()).optional(),
 })
   .superRefine((d, ctx) => {
     if (d.gstApplicable && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["gstApplicable"], message: "GST applies to INR prices only" });
@@ -207,6 +209,7 @@ const toRow = (d: z.infer<typeof productInput>) => ({
   ...(d.gstApplicable !== undefined ? { gstApplicable: d.gstApplicable && d.currency === "INR" } : {}),
   ...(d.gstInclusive !== undefined ? { gstInclusive: d.gstInclusive } : {}),
   ...(d.hsnSac !== undefined ? { hsnSac: d.hsnSac } : {}),
+  ...(d.salesRole !== undefined ? { salesRole: d.salesRole } : {}),
 });
 
 export async function listProducts(tx: UserTx, subAccountId: string) {
@@ -227,6 +230,7 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       gstApplicable: products.gstApplicable,
       gstInclusive: products.gstInclusive,
       hsnSac: products.hsnSac,
+      salesRole: products.salesRole,
       bumpProductId: products.bumpProductId,
       bumpHeadline: products.bumpHeadline,
       bumpDescription: products.bumpDescription,
@@ -326,6 +330,19 @@ export const productGstInput = z.object({
 });
 
 /** Payments → product → GST: whether GST applies, whether the price includes it, and an HSN/SAC override. */
+/** Revenue reports: what part of the sales path a product is (null: worked out from how it's used). Admins only. */
+export async function setProductSalesRole(tx: UserTx, subAccountId: string, productId: string, role: string | null) {
+  const salesRole = z.enum(["l1", "course", "upsell", "bump", "subscription", "other"]).nullable().parse(role || null);
+  let rows: { id: string }[];
+  try {
+    rows = await tx.update(products).set({ salesRole }).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId))).returning({ id: products.id });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change products.");
+    throw error;
+  }
+  if (!rows.length) throw new UserFacingError("Only admins can change products.");
+}
+
 export async function setProductGst(tx: UserTx, subAccountId: string, productId: string, input: z.input<typeof productGstInput>) {
   const d = productGstInput.parse(input);
   const [p] = await tx.select({ currency: products.currency }).from(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, productId)));

@@ -17,6 +17,7 @@ import {
   myPermissions,
   PAYMENT_PROVIDERS,
   priceLabel,
+  SALES_ROLES,
   SUBSCRIPTION_STATUSES,
   subscriptionPlanOptions,
   type PlanOption,
@@ -41,6 +42,7 @@ import {
   setCouponStatusAction,
   setOrderBumpAction,
   setProductGstAction,
+  setProductSalesRoleAction,
   setProductStatusAction,
   setPlanGroupAction,
   setProductAccessAction,
@@ -179,7 +181,16 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
 
   return (
     <>
-      <PageHeader title="Payments" description="Take payments into your own Razorpay or Stripe account. Every sale creates or updates the contact." actions={newProduct} />
+      <PageHeader
+        title="Payments"
+        description="Take payments into your own Razorpay or Stripe account. Every sale creates or updates the contact."
+        actions={
+          <>
+            <Link href={`/s/${subAccountId}/payments/revenue`} className="text-sm font-medium text-brand hover:underline">Revenue report</Link>
+            {newProduct}
+          </>
+        }
+      />
       {gstNeedsProfile ? (
         <div role="status" className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-ink">
           Some products have GST turned on, but the business profile isn&apos;t complete, so no GST is added and no invoices are issued.{" "}
@@ -332,6 +343,23 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                         >
                           <GstFields profileHref={profileHref} registered={tax.complete} rate={tax.gstRate} defaults={{ gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac }} />
                           {p.billing !== "one_time" ? <p className="text-xs text-muted">Changing GST on a subscription applies to new buyers. Existing subscriptions keep charging what they started with.</p> : null}
+                        </FormDialog>
+                        <FormDialog
+                          trigger="Sales role"
+                          triggerVariant="ghost"
+                          title={`Sales role for ${p.name}`}
+                          description="Used by the Revenue page to split sales into L1 offers, courses, upsells and order bumps. Leave it on automatic to work it out from your funnels and order bumps."
+                          action={setProductSalesRoleAction.bind(null, subAccountId, p.id)}
+                          submitLabel="Save"
+                        >
+                          <SelectField label="Role" name="salesRole" defaultValue={p.salesRole ?? ""}>
+                            <option value="">Automatic</option>
+                            {Object.entries(SALES_ROLES).map(([k, v]) => (
+                              <option key={k} value={k}>
+                                {v}
+                              </option>
+                            ))}
+                          </SelectField>
                         </FormDialog>
                         {p.billing === "subscription" ? (
                           <FormDialog
