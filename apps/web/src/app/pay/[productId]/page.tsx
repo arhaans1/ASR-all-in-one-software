@@ -1,4 +1,4 @@
-import { formatMoney, getPublicProduct, PAYMENT_PROVIDERS } from "@asr/core";
+import { billingEvery, formatMoney, getPublicProduct, PAYMENT_PROVIDERS, priceLabel } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -21,7 +21,18 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   const couponParam = typeof sp.coupon === "string" && /^[A-Za-z0-9_-]{3,30}$/.test(sp.coupon) ? sp.coupon.toUpperCase() : "";
   if (!p) notFound();
   const color = p.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(p.branding.primaryColor) ? p.branding.primaryColor : "#4f46e5";
-  const price = formatMoney(p.amount, p.currency);
+  const price = priceLabel(p.amount, p.currency, p.billing);
+  const each = formatMoney(p.amount, p.currency);
+  const every = p.billing.interval ? billingEvery(p.billing.interval, p.billing.intervalCount ?? 1) : "";
+  const recurring =
+    p.billing.billing === "subscription"
+      ? { payLabel: `Subscribe for ${price}`, note: `You pay ${each} now, then ${each} ${every} until you cancel.` }
+      : p.billing.billing === "instalments"
+        ? {
+            payLabel: `Pay the first instalment of ${each}`,
+            note: `${p.billing.instalmentCount} payments of ${each} in all: one now, then ${every}. They're charged automatically.`,
+          }
+        : null;
   return (
     <main className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10] sm:py-16">
       <div className="mx-auto w-full max-w-md rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8">
@@ -39,6 +50,8 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
               bump={p.bump}
               hasCoupons={p.hasCoupons || !!couponParam}
               initialCoupon={couponParam}
+              payLabel={recurring?.payLabel}
+              recurringNote={recurring?.note}
             />
           ) : (
             <p className="rounded-xl bg-black/5 p-5 text-center text-sm text-black/60">This product isn't available for purchase right now.</p>

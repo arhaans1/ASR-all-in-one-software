@@ -1,6 +1,21 @@
 "use server";
 
-import { connectPaymentAccount, createCoupon, createProduct, disconnectPaymentAccount, processRefund, requestRefund, setCouponStatus, setOrderBump, setProductStatus, UserFacingError, zonedTimeToUtc, type ProviderKey } from "@asr/core";
+import {
+  connectPaymentAccount,
+  createCoupon,
+  createProduct,
+  disconnectPaymentAccount,
+  processRefund,
+  processSubscriptionCancel,
+  requestRefund,
+  requestSubscriptionCancel,
+  setCouponStatus,
+  setOrderBump,
+  setProductStatus,
+  UserFacingError,
+  zonedTimeToUtc,
+  type ProviderKey,
+} from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -32,6 +47,8 @@ export async function disconnectAccountAction(subAccountId: string, provider: Pr
 export async function createProductAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireModule(subAccountId, "payments");
+    const billing = (["subscription", "instalments"] as const).find((b) => b === formText(form, "billing")) ?? "one_time";
+    const recurring = billing !== "one_time";
     await asUser((tx) =>
       createProduct(tx, { agencyId: ctx.agency.id, subAccountId }, {
         name: formText(form, "name"),
@@ -45,6 +62,15 @@ export async function createProductAction(subAccountId: string, _: ActionState, 
         courseId: formText(form, "courseId") || null,
         communityId: formText(form, "communityId") || null,
         ...(form.has("saasPlanId") ? { saasPlanId: formText(form, "saasPlanId") || null } : {}),
+        billing,
+        ...(recurring
+          ? {
+              billingInterval: formText(form, "billingInterval") as "month",
+              billingIntervalCount: formText(form, "billingIntervalCount") || 1,
+              instalmentCount: billing === "instalments" ? formText(form, "instalmentCount") || null : null,
+              endRevokesAccess: form.get("endRevokesAccess") === "on",
+            }
+          : {}),
       }),
     );
     revalidatePath(path(subAccountId));
@@ -115,4 +141,21 @@ export async function refundOrderAction(subAccountId: string, orderId: string, _
     if (result.status === "failed") throw new UserFacingError(result.error ?? "The refund didn't go through.");
     return { message: "Refund sent. It usually reaches the buyer in 5–7 working days." };
   }, "refundOrder");
+}
+
+export async function cancelSubscriptionAction(subAccountId: string, subscriptionId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    const atPeriodEnd = formText(form, "when") !== "now";
+    // The request checks payments.manage in the database; the server then sends it with the client's keys.
+    const asked = await asUser((tx) => requestSubscriptionCancel(tx, subscriptionId, atPeriodEnd));
+    if (asked === "requested") {
+      const result = await processSubscriptionCancel(<T>(fn: (tx: UserTx) => Promise<T>) => withService(getDatabase(), fn), subscriptionId);
+      revalidatePath(path(subAccountId));
+      if (result.status === "failed") throw new UserFacingError(result.error ?? "The cancellation didn't go through.");
+      return { message: result.status === "period_end" ? "Cancelled. It ends at the end of the paid period." : "Subscription cancelled." };
+    }
+    revalidatePath(path(subAccountId));
+    return { message: "Subscription cancelled." };
+  }, "cancelSubscription");
 }

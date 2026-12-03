@@ -6,8 +6,8 @@ server to create a hosted checkout and to confirm payments.
 
 ## How a sale works
 
-1. **Product** (Payments → New product): a one-time price in one currency, collected with Razorpay
-   or Stripe. Optional: tags for buyers, a course or community it gives access to, a client plan it
+1. **Product** (Payments → New product): a price in one currency, collected with Razorpay or
+   Stripe, charged once, as a subscription or in instalments (below). Optional: tags for buyers, a course or community it gives access to, a client plan it
    sells (agency's own account only), a thank-you message or redirect.
 2. **Checkout page** `/pay/<productId>` (public): buyer's name, email and phone, the order bump
    tick-box and the coupon box. The server (`withService`) reads the product through
@@ -113,6 +113,61 @@ isn't given back automatically; the note says so). The Payments page lists which
 Revenue on the Payments page subtracts refunds. Fully refunded orders no longer count towards a
 coupon's uses.
 
+## Subscriptions and instalments
+
+Payments → New product → **Billing**:
+
+| Billing | What the buyer pays |
+|---|---|
+| One-time payment | The price, once (the default) |
+| Subscription | The price every 1–12 weeks or months, or every year, until cancelled ("₹999 / month") |
+| Instalments | The price every period, 2–60 times ("6 payments of ₹5,000 every month") |
+
+The price is per charge. The buyer pays the first charge on the checkout and sets up the card or
+UPI/card mandate with the provider; the provider charges the rest automatically.
+
+- **Webhooks are required.** Renewals are only confirmed by the provider's signed webhook, so a
+  recurring product can't be bought until the account's webhook secret is saved (the checkout says
+  it isn't available, and the Payments page shows "Add the webhook secret"). Events to enable:
+  - Razorpay: `subscription.activated`, `subscription.charged`, `subscription.pending`,
+    `subscription.halted`, `subscription.cancelled`, `subscription.completed` (Razorpay
+    Subscriptions must be switched on in the client's Razorpay account).
+  - Stripe: `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`,
+    `customer.subscription.deleted`.
+- **Every charge is a paid order** (`orders.subscription_id`, `subscription_seq` = 1, 2, 3…), recorded
+  once per charge (Razorpay payment id / Stripe invoice id). So buyers get the product's tags, a
+  contact note (`Paid INR 999.00 for "Membership" (payment 2 of 6) …`), the course and community
+  (granted again on each charge), revenue counts it, and any charge can be refunded like an order.
+- **Automations:** the first charge starts "Payment received". Later charges start "Subscription or
+  instalment renewed". "Subscription payment failed" starts when a renewal fails (the provider
+  retries it). "Subscription ended" starts when it's cancelled (by the account, the buyer at the
+  provider, or the provider after failed retries) or when every instalment is paid.
+- **Ending:** a cancelled subscription, or instalments that stop early, take away the course and
+  community access the product gave through a payment (untick "Remove … access" to keep it). Paying
+  every instalment keeps the access. Access stays while another live subscription to the same
+  product exists.
+- **Cancel** (Payments → Subscriptions and instalments → Cancel, needs `payments.manage`): at the end
+  of the paid period (default) or straight away. The request is recorded through
+  `app.request_subscription_cancel` (checks `app.can(…, 'payments.manage')`), then the server sends
+  it with the client's keys (`subscription_cancel_claim` → provider → `subscription_cancel_result`).
+  Payments already made aren't refunded automatically.
+- No order bump and no coupons on recurring products, and they can't be another product's bump or
+  sell a client plan (`app.check_product_billing`).
+
+How each provider runs it:
+
+- **Razorpay** needs a plan per price: the first checkout creates one (`POST /v1/plans`) and saves it
+  on the product (`razorpay_plan_id`); changing the price or interval makes a new one. Each checkout
+  creates a subscription (`POST /v1/subscriptions`, our id in `notes.subscription_id`) and sends the
+  buyer to its payment link. Razorpay has no "until cancelled": subscriptions ask for about ten years
+  of charges (120 monthly, 520 weekly, 10 yearly), after which Razorpay completes them. Razorpay
+  doesn't send the buyer back to the site, so the thank-you message and redirect aren't shown;
+  `subscription.charged` records each charge.
+- **Stripe**: a Checkout Session in `subscription` mode with the price and interval, our id in the
+  subscription's metadata. The buyer returns to `/pay/return?subscription=<id>`, which asks Stripe
+  and records the first charge; `invoice.paid` records the rest. Stripe has no instalment count, so
+  after the last instalment the server sets `cancel_at_period_end` on the Stripe subscription.
+
 ## Data and access
 
 - `coupons` is a tenant table (agency_id, sub_account_id, composite foreign key, RLS, audit and
@@ -121,12 +176,20 @@ coupon's uses.
   which only the server's `app_service` role can run, like `get_checkout_extras` and
   `create_checkout_order`.
 - Products are written by client admins (`can_manage_sub_account`).
+- `subscriptions` is a tenant table (composite foreign key, RLS, audit and updated_at triggers).
+  Payments users read it; nobody writes it directly. The server's `app_service` functions
+  (`create_subscription_checkout`, `subscription_charged`, `subscription_status`, the cancel claim and
+  result) change it after a signed webhook or a check with the provider. Admins can see whether a
+  provider's webhook secret is saved (`payment_accounts.has_webhook_secret`), never the secret.
 - `refunds` is a tenant table too. Payments users read it; people with `payments.refund` can only
   insert a `pending` request in their own name. Status, results and source are set by the server's
   `app_service` functions (`refund_claim`, `refund_finish`, `record_provider_refund`).
 
 ## Not built yet
 
-- Subscriptions and instalments for client products
-- GST invoices
+- GST invoices (needs decisions: tax-inclusive or exclusive prices, where the client's GSTIN, legal
+  name and address come from, invoice numbering, HSN/SAC per product, and asking the buyer's state
+  and GSTIN at checkout for CGST+SGST vs IGST)
+- Trials, plan changes, and buyers cancelling their own subscription from the site (they can cancel
+  with Razorpay or their bank today; Stripe has no customer portal link yet)
 - 100%-off coupons (would need an order that's paid without a provider)

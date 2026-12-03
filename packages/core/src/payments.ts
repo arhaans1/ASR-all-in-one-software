@@ -1,11 +1,24 @@
-import { coupons, orders, paymentAccounts, products, refunds, type UserTx } from "@asr/db";
+import { coupons, orders, paymentAccounts, products, refunds, subscriptions, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { safeHref } from "./page-schema";
-import { checkPaid, createCheckout, createRefund, parseWebhook, ProviderError, verifyCredentials, type ProviderKey } from "./payment-providers";
+import {
+  cancelRecurring,
+  checkPaid,
+  checkRecurringCheckout,
+  createCheckout,
+  createRazorpayPlan,
+  createRecurringCheckout,
+  createRefund,
+  parseWebhook,
+  ProviderError,
+  verifyCredentials,
+  type BillingInterval,
+  type ProviderKey,
+} from "./payment-providers";
 
 export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe" } as const;
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD"] as const;
@@ -13,6 +26,24 @@ export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD"] as c
 /** "₹4,999.00" from 499900 paise. */
 export function formatMoney(amount: number, currency: string) {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(amount / 100);
+}
+
+export const BILLING_KINDS = { one_time: "One-time payment", subscription: "Subscription", instalments: "Instalments" } as const;
+export type BillingKind = keyof typeof BILLING_KINDS;
+export type Billing = { billing: string; interval: string | null; intervalCount: number | null; instalmentCount: number | null };
+
+/** "every month" / "every 3 weeks". */
+export function billingEvery(interval: string, count: number) {
+  return count === 1 ? `every ${interval}` : `every ${count} ${interval}s`;
+}
+
+/** "₹999.00", "₹999.00 / month", "₹999.00 every 3 months", "6 payments of ₹5,000.00 every month". */
+export function priceLabel(amount: number, currency: string, b: Billing) {
+  const money = formatMoney(amount, currency);
+  if (b.billing === "one_time" || !b.interval) return money;
+  const count = b.intervalCount ?? 1;
+  if (b.billing === "instalments") return `${b.instalmentCount} payments of ${money} ${billingEvery(b.interval, count)}`;
+  return count === 1 ? `${money} / ${b.interval}` : `${money} ${billingEvery(b.interval, count)}`;
 }
 
 // ── Connected accounts ──────────────────────────────────────────────────────────────
@@ -33,7 +64,14 @@ export const paymentAccountInput = z.discriminatedUnion("provider", [
 
 export async function listPaymentAccounts(tx: UserTx, subAccountId: string) {
   return tx
-    .select({ provider: paymentAccounts.provider, publicKey: paymentAccounts.publicKey, keyHint: paymentAccounts.keyHint, testMode: paymentAccounts.testMode, updatedAt: paymentAccounts.updatedAt })
+    .select({
+      provider: paymentAccounts.provider,
+      publicKey: paymentAccounts.publicKey,
+      keyHint: paymentAccounts.keyHint,
+      testMode: paymentAccounts.testMode,
+      hasWebhookSecret: paymentAccounts.hasWebhookSecret,
+      updatedAt: paymentAccounts.updatedAt,
+    })
     .from(paymentAccounts)
     .where(eq(paymentAccounts.subAccountId, subAccountId));
 }
@@ -77,7 +115,10 @@ export async function disconnectPaymentAccount(tx: UserTx, subAccountId: string,
 
 // ── Products ────────────────────────────────────────────────────────────────────────
 
-export const productInput = z.object({
+const emptyNull = (v: unknown) => (v === "" || v === null || v === undefined ? null : v);
+
+export const productInput = z
+  .object({
   name: z.string().trim().min(1, "Name the product").max(200),
   description: z.string().trim().max(2000).nullable(),
   price: z.coerce.number().min(1, "Price must be at least 1").max(1_000_000),
@@ -95,7 +136,32 @@ export const productInput = z.object({
   communityId: z.string().uuid().nullable().default(null),
   /** Agency only: buying this creates a client account on this client plan (undefined = leave as is). */
   saasPlanId: z.preprocess((v) => (v === "" ? null : v), z.uuid().nullable().optional()),
-});
+  /** One-time (default), a subscription, or instalments (undefined = leave as is on updates). */
+  billing: z.enum(["one_time", "subscription", "instalments"]).optional(),
+  billingInterval: z.preprocess(emptyNull, z.enum(["week", "month", "year"]).nullable()).optional(),
+  billingIntervalCount: z.preprocess(emptyNull, z.coerce.number().int().min(1, "At least 1").max(12, "At most 12").nullable()).optional(),
+  instalmentCount: z.preprocess(emptyNull, z.coerce.number().int().min(2, "At least 2 instalments").max(60, "At most 60 instalments").nullable()).optional(),
+  endRevokesAccess: z.boolean().optional(),
+})
+  .superRefine((d, ctx) => {
+    if (!d.billing || d.billing === "one_time") return;
+    if (!d.billingInterval) ctx.addIssue({ code: "custom", path: ["billingInterval"], message: "Pick how often to charge" });
+    if (d.billingInterval === "year" && (d.billingIntervalCount ?? 1) !== 1) ctx.addIssue({ code: "custom", path: ["billingIntervalCount"], message: "Yearly plans are charged every year" });
+    if (d.billing === "instalments" && !d.instalmentCount) ctx.addIssue({ code: "custom", path: ["instalmentCount"], message: "How many instalments?" });
+    if (d.saasPlanId) ctx.addIssue({ code: "custom", path: ["saasPlanId"], message: "A product that sells a client plan must be a one-time price" });
+  });
+
+function billingRow(d: z.infer<typeof productInput>) {
+  if (d.billing === undefined) return {};
+  const recurring = d.billing !== "one_time";
+  return {
+    billing: d.billing,
+    billingInterval: recurring ? (d.billingInterval ?? null) : null,
+    billingIntervalCount: recurring ? (d.billingIntervalCount ?? 1) : null,
+    instalmentCount: d.billing === "instalments" ? (d.instalmentCount ?? null) : null,
+    ...(d.endRevokesAccess !== undefined ? { endRevokesAccess: d.endRevokesAccess } : {}),
+  };
+}
 
 const toRow = (d: z.infer<typeof productInput>) => ({
   name: d.name,
@@ -109,6 +175,7 @@ const toRow = (d: z.infer<typeof productInput>) => ({
   courseId: d.courseId,
   communityId: d.communityId,
   ...(d.saasPlanId !== undefined ? { saasPlanId: d.saasPlanId } : {}),
+  ...billingRow(d),
 });
 
 export async function listProducts(tx: UserTx, subAccountId: string) {
@@ -120,6 +187,10 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       currency: products.currency,
       provider: products.provider,
       status: products.status,
+      billing: products.billing,
+      billingInterval: products.billingInterval,
+      billingIntervalCount: products.billingIntervalCount,
+      instalmentCount: products.instalmentCount,
       bumpProductId: products.bumpProductId,
       bumpHeadline: products.bumpHeadline,
       bumpDescription: products.bumpDescription,
@@ -314,7 +385,30 @@ export type PublicProduct = {
   bump: { productId: string; name: string; amount: number; headline: string | null; description: string | null } | null;
   /** Show the coupon box (the account has an active coupon that can apply here). */
   hasCoupons: boolean;
+  /** How it's charged (one-time, subscription or instalments). */
+  billing: Billing;
 };
+
+type BillingRow = {
+  billing: string;
+  billing_interval: BillingInterval | null;
+  billing_interval_count: number | null;
+  instalment_count: number | null;
+  end_revokes_access: boolean;
+  razorpay_plan_id: string | null;
+  razorpay_plan_key: string | null;
+  has_webhook_secret: boolean;
+};
+
+async function billingRowOf(tx: UserTx, productId: string): Promise<BillingRow | null> {
+  const [b] = await tx.execute<BillingRow>(sql`select * from app.get_billing(${productId})`);
+  return b ?? null;
+}
+
+const toBilling = (b: BillingRow | null): Billing =>
+  b && b.billing !== "one_time"
+    ? { billing: b.billing, interval: b.billing_interval, intervalCount: b.billing_interval_count, instalmentCount: b.instalment_count }
+    : { billing: "one_time", interval: null, intervalCount: null, instalmentCount: null };
 
 type CheckoutRow = {
   id: string;
@@ -346,9 +440,13 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
   const [x] = await tx.execute<{ bump_product_id: string | null; bump_name: string | null; bump_amount: number | null; bump_headline: string | null; bump_description: string | null; has_coupons: boolean }>(
     sql`select * from app.get_checkout_extras(${productId})`,
   );
+  const b = await billingRowOf(tx, productId);
+  const recurring = !!b && b.billing !== "one_time";
   return {
-    bump: x?.bump_product_id ? { productId: x.bump_product_id, name: x.bump_name!, amount: x.bump_amount!, headline: x.bump_headline, description: x.bump_description } : null,
-    hasCoupons: !!x?.has_coupons,
+    // Recurring products are one product per charge, at its own price.
+    bump: !recurring && x?.bump_product_id ? { productId: x.bump_product_id, name: x.bump_name!, amount: x.bump_amount!, headline: x.bump_headline, description: x.bump_description } : null,
+    hasCoupons: !recurring && !!x?.has_coupons,
+    billing: toBilling(b),
     id: r.id,
     subAccountId: r.sub_account_id,
     name: r.name,
@@ -359,7 +457,8 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
     status: r.status,
     businessName: r.business_name,
     branding: r.branding ?? {},
-    ready: r.status === "active" && !!r.encrypted_secret,
+    // Renewals only arrive by webhook, so a recurring product needs the webhook secret saved.
+    ready: r.status === "active" && !!r.encrypted_secret && (!recurring || b.has_webhook_secret),
   };
 }
 
@@ -410,6 +509,8 @@ export async function startCheckout(
   const extras = quoteInput.parse({ bump: input.bump === true, coupon: input.coupon ?? "" });
   const r = await checkoutRow(tx, productId);
   if (!r || r.status !== "active" || !r.encrypted_secret) throw new UserFacingError("This product can't be bought right now.");
+  const billing = await billingRowOf(tx, productId);
+  if (billing && billing.billing !== "one_time") return startRecurringCheckout(tx, r, billing, customer, origin, f);
   const quote = await quoteCheckout(tx, productId, extras);
   if (!quote) throw new UserFacingError("This product can't be bought right now.");
   if (quote.couponError) throw new UserFacingError(quote.couponError);
@@ -440,6 +541,65 @@ export async function startCheckout(
     ),
   );
   return { orderId, url: result.url };
+}
+
+/**
+ * A subscription or instalment plan: the buyer pays the first charge on the provider's page and the
+ * provider charges the rest. Razorpay needs a plan per price, made once and cached on the product.
+ */
+async function startRecurringCheckout(
+  tx: UserTx,
+  r: CheckoutRow,
+  b: BillingRow,
+  customer: z.infer<typeof checkoutInput>,
+  origin: string,
+  f: typeof fetch,
+) {
+  if (!b.has_webhook_secret || !b.billing_interval) throw new UserFacingError("This product can't be bought right now.");
+  const creds = { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret!) };
+  const intervalCount = b.billing_interval_count ?? 1;
+  const totalCount = b.billing === "instalments" ? b.instalment_count : null;
+  const subscriptionId = randomUUID();
+  let result;
+  try {
+    let planId: string | null = null;
+    if (r.provider === "razorpay") {
+      const key = `${r.amount}|${r.currency}|${b.billing_interval}|${intervalCount}`;
+      planId = b.razorpay_plan_key === key ? b.razorpay_plan_id : null;
+      if (!planId) {
+        planId = await createRazorpayPlan(creds, { amount: r.amount, currency: r.currency, interval: b.billing_interval, intervalCount, productName: r.name, description: r.description }, f);
+        await tx.execute(sql`select app.save_razorpay_plan(${r.id}, ${planId}, ${key})`);
+      }
+    }
+    result = await createRecurringCheckout(
+      creds,
+      {
+        subscriptionId,
+        amount: r.amount,
+        currency: r.currency,
+        productName: r.name,
+        description: r.description,
+        interval: b.billing_interval,
+        intervalCount,
+        totalCount,
+        customer,
+        planId,
+        returnUrl: `${origin}/pay/return?subscription=${subscriptionId}`,
+        cancelUrl: `${origin}/pay/${r.id}`,
+      },
+      f,
+    );
+  } catch (error) {
+    if (error instanceof ProviderError) throw new UserFacingError(`Payment couldn't start: ${error.message}`);
+    console.error("payment provider unreachable", error);
+    throw new UserFacingError("Payment couldn't start. Please try again in a minute.");
+  }
+  await guardedOrder(() =>
+    tx.execute(
+      sql`select app.create_subscription_checkout(${subscriptionId}, ${r.id}, ${result.providerRef}, ${result.providerSubscriptionId}, ${JSON.stringify(customer)}::jsonb, ${r.amount})`,
+    ),
+  );
+  return { orderId: subscriptionId, url: result.url };
 }
 
 /** The database re-prices the order; if something changed in between, say so plainly. */
@@ -498,7 +658,15 @@ export async function confirmOrder(tx: UserTx, orderId: string, f: typeof fetch 
 }
 
 /** Webhook from the client's provider account. Returns false if the signature doesn't check out. */
-export async function handlePaymentWebhook(tx: UserTx, provider: ProviderKey, subAccountId: string, rawBody: string, headers: Headers, afterPaid?: (orderId: string) => Promise<void>) {
+export async function handlePaymentWebhook(
+  tx: UserTx,
+  provider: ProviderKey,
+  subAccountId: string,
+  rawBody: string,
+  headers: Headers,
+  afterPaid?: (orderId: string) => Promise<void>,
+  f: typeof fetch = fetch,
+) {
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) return false;
   const [row] = await tx.execute<{ secret: string | null }>(sql`select app.get_webhook_secret(${subAccountId}, ${provider}) as secret`);
   if (!row?.secret) return false;
@@ -517,7 +685,146 @@ export async function handlePaymentWebhook(tx: UserTx, provider: ProviderKey, su
       sql`select app.record_provider_refund(${subAccountId}, ${provider}, ${event.paymentId}, ${event.providerRefundId}, ${event.amount}, ${event.appRefundId}, ${event.ok})`,
     );
   }
+  if (event.kind === "subscription_charge") {
+    await recordCharge(tx, subAccountId, provider, event.providerSubscriptionId, event.ourId, event, f);
+  }
+  if (event.kind === "subscription_status") {
+    await tx.execute(
+      sql`select app.subscription_status(${subAccountId}, ${provider}, ${event.providerSubscriptionId}, ${event.ourId}::uuid, ${event.status}, ${event.periodEnd?.toISOString() ?? null}::timestamptz, ${event.cancelAtPeriodEnd})`,
+    );
+  }
   return true;
+}
+
+type ChargeRow = { subscription_id: string; order_id: string; seq: number; completed: boolean; needs_cancel: boolean; is_new: boolean };
+
+/** Records a subscription charge as a paid order. After the last Stripe instalment, asks Stripe to stop. */
+async function recordCharge(
+  tx: UserTx,
+  subAccountId: string,
+  provider: ProviderKey,
+  providerSubscriptionId: string | null,
+  ourId: string | null,
+  c: { chargeRef: string; paymentId: string | null; amount: number; periodEnd: Date | null },
+  f: typeof fetch,
+) {
+  const [row] = await tx.execute<ChargeRow>(
+    sql`select * from app.subscription_charged(${subAccountId}, ${provider}, ${providerSubscriptionId}, ${ourId}::uuid, ${c.chargeRef}, ${c.paymentId}, ${c.amount}, ${c.periodEnd?.toISOString() ?? null}::timestamptz)`,
+  );
+  if (row?.needs_cancel) await processSubscriptionCancel((fn) => fn(tx), row.subscription_id, f);
+  return row ?? null;
+}
+
+type SubscriptionCheckoutRow = {
+  id: string;
+  sub_account_id: string;
+  status: string;
+  provider: ProviderKey;
+  provider_ref: string;
+  provider_subscription_id: string | null;
+  amount: number;
+  currency: string;
+  product_name: string;
+  billing: string;
+  interval: string;
+  interval_count: number;
+  total_count: number | null;
+  paid_count: number;
+  success_message: string | null;
+  redirect_url: string | null;
+  business_name: string;
+  encrypted_secret: string | null;
+  public_key: string | null;
+};
+
+/**
+ * After the buyer returns from Stripe's subscription checkout: asks Stripe whether it was paid and
+ * records the first charge (renewals arrive by webhook). Razorpay sends no buyer back; its webhook
+ * records the charge.
+ */
+export async function confirmSubscription(tx: UserTx, subscriptionId: string, f: typeof fetch = fetch) {
+  if (!/^[0-9a-f-]{36}$/i.test(subscriptionId)) return null;
+  const [s] = await tx.execute<SubscriptionCheckoutRow>(sql`select * from app.get_subscription_checkout(${subscriptionId})`);
+  if (!s) return null;
+  let status = s.status;
+  if (status === "pending" && s.paid_count === 0 && s.provider === "stripe" && s.encrypted_secret) {
+    const res = await checkRecurringCheckout({ provider: s.provider, publicKey: s.public_key, secret: decryptSecret(s.encrypted_secret) }, s.provider_ref, f).catch(() => null);
+    if (res?.paid && res.charge) {
+      const row = await recordCharge(tx, s.sub_account_id, s.provider, res.providerSubscriptionId, s.id, res.charge, f);
+      if (row) status = row.completed ? "completed" : "active";
+    }
+  }
+  const live = status === "active" || status === "completed";
+  return {
+    status,
+    productName: s.product_name,
+    amount: s.amount,
+    currency: s.currency,
+    price: priceLabel(s.amount, s.currency, { billing: s.billing, interval: s.interval, intervalCount: s.interval_count, instalmentCount: s.total_count }),
+    businessName: s.business_name,
+    successMessage: s.success_message,
+    redirectUrl: live && s.redirect_url ? safeHref(s.redirect_url) : null,
+  };
+}
+
+// ── Subscriptions (admin) ───────────────────────────────────────────────────────────
+
+export const SUBSCRIPTION_STATUSES = { pending: "Checkout started", active: "Active", past_due: "Payment failed", cancelled: "Cancelled", completed: "Completed" } as const;
+
+export async function listSubscriptions(tx: UserTx, subAccountId: string, opts: { contactId?: string; limit?: number; includePending?: boolean } = {}) {
+  const where = [eq(subscriptions.subAccountId, subAccountId)];
+  if (opts.contactId) where.push(eq(subscriptions.contactId, opts.contactId));
+  // Checkouts nobody finished are noise; they're kept for a day in the list.
+  if (!opts.includePending) where.push(sql`(${subscriptions.status} <> 'pending' or ${subscriptions.createdAt} > now() - interval '1 day')`);
+  return tx
+    .select()
+    .from(subscriptions)
+    .where(and(...where))
+    .orderBy(desc(subscriptions.createdAt))
+    .limit(Math.min(opts.limit ?? 100, 500));
+}
+
+/**
+ * Cancels a buyer's subscription (needs payments.manage), now or at the end of the paid period.
+ * Returns "cancelled" when nothing needs sending (an unfinished checkout); otherwise run
+ * `processSubscriptionCancel` to send it to the provider.
+ */
+export async function requestSubscriptionCancel(tx: UserTx, subscriptionId: string, atPeriodEnd: boolean): Promise<"cancelled" | "requested"> {
+  try {
+    const [row] = await tx.execute<{ r: "cancelled" | "requested" }>(sql`select app.request_subscription_cancel(${subscriptionId}, ${atPeriodEnd}) as r`);
+    return row!.r;
+  } catch (error) {
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "42501" || isPermissionDenied(error)) throw new UserFacingError("You don't have permission to cancel subscriptions.");
+    if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+    throw error;
+  }
+}
+
+type CancelClaimRow = { id: string; provider: ProviderKey; provider_subscription_id: string; cancel_mode: "now" | "period_end"; public_key: string | null; encrypted_secret: string | null };
+
+/** Sends a cancellation with the client's own keys (trusted server step; claimed once). */
+export async function processSubscriptionCancel(
+  service: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  subscriptionId: string,
+  f: typeof fetch = fetch,
+): Promise<{ status: "cancelled" | "period_end" | "failed" | "skipped"; error: string | null }> {
+  const [c] = await service((tx) => tx.execute<CancelClaimRow>(sql`select * from app.subscription_cancel_claim(${subscriptionId})`));
+  if (!c) return { status: "skipped", error: null };
+  const name = PAYMENT_PROVIDERS[c.provider] ?? c.provider;
+  const finish = async (ok: boolean, error: string | null) => {
+    const [r] = await service((tx) => tx.execute<{ r: string }>(sql`select app.subscription_cancel_result(${subscriptionId}, ${ok}, ${error}) as r`));
+    return { status: (r?.r ?? "failed") as "cancelled" | "period_end" | "failed", error };
+  };
+  if (!c.encrypted_secret) return finish(false, `${name} isn't connected any more. Connect it again, or cancel in your ${name} dashboard.`);
+  try {
+    await cancelRecurring({ provider: c.provider, publicKey: c.public_key, secret: decryptSecret(c.encrypted_secret) }, c.provider_subscription_id, c.cancel_mode === "period_end", f);
+    return finish(true, null);
+  } catch (error) {
+    if (error instanceof ProviderError) return finish(false, `${name}: ${error.message}`);
+    console.error("subscription cancel: provider unreachable", error);
+    return finish(false, `Couldn't reach ${name}. Try again, or cancel in your ${name} dashboard.`);
+  }
 }
 
 // ── Refunds ─────────────────────────────────────────────────────────────────────────

@@ -737,6 +737,60 @@ describe("payments", () => {
     const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'refunds' and entity_id = ${r!.id}`);
     expect(audited[0]!.n).toBeGreaterThan(0);
   });
+
+  it("subscriptions: payments users read them, only the server writes them; payments.manage asks to cancel", async () => {
+    const { subscriptions, products } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const [plan] = await as(ids.clientAdmin, (tx) =>
+      tx
+        .insert(products)
+        .values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Membership", amount: 99900, billing: "subscription", billingInterval: "month", billingIntervalCount: 1 })
+        .returning(),
+    );
+    // A recurring product can't be (or have) an order bump.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(products).set({ bumpProductId: plan!.id }).where(eq(products.name, "Whitening"))))).toBe("22023");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(products).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Bad", amount: 1000, billing: "subscription" })))).toBe("23514");
+
+    const row = { id: crypto.randomUUID(), agencyId: ids.agencyA, subAccountId: ids.subA1, productName: "x", provider: "razorpay", providerRef: "sub_x", billing: "subscription", amount: 1, currency: "INR", interval: "month", intervalCount: 1 };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(subscriptions).values(row)))).toBe("42501");
+    for (const q of [
+      sql`select app.create_subscription_checkout(gen_random_uuid(), ${plan!.id}, 'sub_1', 'sub_1', '{"name":"Asha","email":"asha@example.com"}'::jsonb, 99900)`,
+      sql`select * from app.get_billing(${plan!.id})`,
+      sql`select * from app.subscription_charged(${ids.subA1}, 'razorpay', 'sub_1', null, 'pay_s1', 'pay_s1', 99900, null)`,
+      sql`select app.subscription_status(${ids.subA1}, 'razorpay', 'sub_1', null, 'cancelled', null, null)`,
+      sql`select * from app.subscription_cancel_claim(gen_random_uuid())`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    const subId = crypto.randomUUID();
+    await service((tx) => tx.execute(sql`select app.create_subscription_checkout(${subId}, ${plan!.id}, 'sub_1', 'sub_1', '{"name":"Asha Rao","email":"asha@example.com"}'::jsonb, 99900)`));
+    // The amount must be the product's price.
+    expect(await pgError(service((tx) => tx.execute(sql`select app.create_subscription_checkout(gen_random_uuid(), ${plan!.id}, 'sub_2', 'sub_2', '{}'::jsonb, 100)`)))).toBe("22023");
+    // Another account's webhook can't touch it.
+    expect(await service((tx) => tx.execute(sql`select * from app.subscription_charged(${ids.subB1}, 'razorpay', 'sub_1', ${subId}, 'pay_s0', 'pay_s0', 99900, null)`))).toHaveLength(0);
+    const [charge] = await service((tx) => tx.execute<{ seq: number; is_new: boolean }>(sql`select * from app.subscription_charged(${ids.subA1}, 'razorpay', 'sub_1', null, 'pay_s1', 'pay_s1', 99900, null)`));
+    expect(charge).toMatchObject({ seq: 1, is_new: true });
+
+    const [s] = await as(ids.clientAdmin, (tx) => tx.select().from(subscriptions).where(eq(subscriptions.id, subId)));
+    expect(s).toMatchObject({ status: "active", paidCount: 1, amount: 99900, interval: "month", totalCount: null });
+    expect(await as(ids.ownerB, (tx) => tx.select().from(subscriptions))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(subscriptions))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(subscriptions)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(subscriptions).set({ status: "cancelled" })))).toBe("42501");
+
+    const cancel = (user: string) => as(user, (tx) => tx.execute<{ r: string }>(sql`select app.request_subscription_cancel(${subId}, true) as r`));
+    expect(await pgError(cancel(ids.ownerB))).toBe("42501");
+    expect(await pgError(cancel(ids.clientUser))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.request_subscription_cancel(${subId}, true)`)))).toBe("42501");
+    expect((await cancel(ids.clientAdmin))[0]!.r).toBe("requested");
+    const claimed = await service((tx) => tx.execute<{ cancel_mode: string; provider_subscription_id: string }>(sql`select * from app.subscription_cancel_claim(${subId})`));
+    expect(claimed[0]).toMatchObject({ cancel_mode: "period_end", provider_subscription_id: "sub_1" });
+    expect(await service((tx) => tx.execute(sql`select * from app.subscription_cancel_claim(${subId})`))).toHaveLength(0); // claimed once
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'subscriptions' and entity_id = ${subId}`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
+  });
 });
 
 describe("agency billing", () => {

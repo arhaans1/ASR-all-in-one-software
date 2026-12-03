@@ -1,4 +1,22 @@
-import { canManage, CURRENCIES, describeCoupon, formatMoney, listClientPlans, listCoupons, listCommunities, listCourses, listOrders, listPaymentAccounts, listProducts, listRefunds, myPermissions, PAYMENT_PROVIDERS } from "@asr/core";
+import {
+  canManage,
+  CURRENCIES,
+  describeCoupon,
+  formatMoney,
+  listClientPlans,
+  listCoupons,
+  listCommunities,
+  listCourses,
+  listOrders,
+  listPaymentAccounts,
+  listProducts,
+  listRefunds,
+  listSubscriptions,
+  myPermissions,
+  PAYMENT_PROVIDERS,
+  priceLabel,
+  SUBSCRIPTION_STATUSES,
+} from "@asr/core";
 import { CreditCard, TicketPercent } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -7,12 +25,24 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
-import { connectAccountAction, createCouponAction, createProductAction, disconnectAccountAction, refundOrderAction, setCouponStatusAction, setOrderBumpAction, setProductStatusAction } from "./actions";
+import {
+  cancelSubscriptionAction,
+  connectAccountAction,
+  createCouponAction,
+  createProductAction,
+  disconnectAccountAction,
+  refundOrderAction,
+  setCouponStatusAction,
+  setOrderBumpAction,
+  setProductStatusAction,
+} from "./actions";
+import { BillingFields } from "./billing-fields";
 
 export const metadata = { title: "Payments" };
 const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 const STATUS_TONE = { paid: "success", pending: "warning", failed: "danger", refunded: "neutral" } as const;
 const DAY = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
+const SUB_TONE = { pending: "neutral", active: "success", past_due: "danger", cancelled: "neutral", completed: "success" } as const;
 
 export default async function PaymentsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
@@ -20,24 +50,29 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const manager = canManage(ctx.level);
   const origin = await requestOrigin();
   const sellsPlans = manager && ctx.subAccount.kind === "internal";
-  const { accounts, items, couponList, recent, refundList, canRefund, courseList, communityList, clientPlans } = await asUser(async (tx) => ({
+  const { accounts, items, couponList, recent, refundList, subs, perms, courseList, communityList, clientPlans } = await asUser(async (tx) => ({
     accounts: manager ? await listPaymentAccounts(tx, subAccountId) : [],
     items: await listProducts(tx, subAccountId),
     couponList: await listCoupons(tx, subAccountId),
     recent: await listOrders(tx, subAccountId, { limit: 50 }),
     refundList: await listRefunds(tx, subAccountId, { limit: 200 }),
-    canRefund: (await myPermissions(tx, subAccountId)).includes("payments.refund"),
+    subs: await listSubscriptions(tx, subAccountId, { limit: 100 }),
+    perms: await myPermissions(tx, subAccountId),
     courseList: manager ? await listCourses(tx, subAccountId).catch(() => []) : [],
     communityList: manager ? await listCommunities(tx, subAccountId).catch(() => []) : [],
     clientPlans: sellsPlans ? await listClientPlans(tx, ctx.agency.id) : [],
   }));
+  const canRefund = perms.includes("payments.refund");
+  const canCancel = perms.includes("payments.manage");
   const connected = new Set(accounts.map((a) => a.provider));
+  const withWebhook = new Set(accounts.filter((a) => a.hasWebhookSecret).map((a) => a.provider));
   const paid = recent.filter((o) => o.status === "paid");
   const productName = new Map(items.map((p) => [p.id, p.name]));
   // The latest refund of each order (refunds come newest first).
   const lastRefund = new Map<string, (typeof refundList)[number]>();
   for (const r of refundList) if (!lastRefund.has(r.orderId)) lastRefund.set(r.orderId, r);
   const now = Date.now();
+  const subTotal = new Map(subs.map((x) => [x.id, x.totalCount]));
 
   const newCoupon = manager ? (
     <FormDialog trigger="New coupon" triggerVariant="secondary" title="New coupon" description="Buyers type the code on the checkout page. You can also share a link that fills it in: add ?coupon=CODE to a checkout link." action={createCouponAction.bind(null, subAccountId)} submitLabel="Create coupon">
@@ -70,7 +105,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   ) : null;
 
   const newProduct = manager ? (
-    <FormDialog trigger="New product" title="New product" description="A one-time payment. Share its checkout link or use it as a button link on your pages." action={createProductAction.bind(null, subAccountId)} submitLabel="Create product">
+    <FormDialog trigger="New product" title="New product" description="A one-time payment, a subscription or instalments. Share its checkout link or use it as a button link on your pages." action={createProductAction.bind(null, subAccountId)} submitLabel="Create product">
       <Field label="Name" name="name" required placeholder="e.g. Teeth whitening session" />
       <Field label="Description" name="description" hint="optional" />
       <div className="grid grid-cols-2 gap-3">
@@ -83,6 +118,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         <option value="razorpay">Razorpay{connected.has("razorpay") ? "" : " (not connected yet)"}</option>
         <option value="stripe">Stripe{connected.has("stripe") ? "" : " (not connected yet)"}</option>
       </SelectField>
+      <BillingFields webhookMissing={accounts.length === 0 || accounts.some((a) => !a.hasWebhookSecret)} />
       <Field label="Tag buyers" name="tags" hint="comma-separated" placeholder="whitening-customer" />
       {courseList.length ? (
         <SelectField label="Gives access to course" name="courseId" defaultValue="">
@@ -129,8 +165,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       <CopyLink url={`${origin}/api/payments/webhook/${p}/${subAccountId}`} />
                       <p className="text-xs text-muted">
                         Events to send:{" "}
-                        {p === "razorpay" ? "payment_link.paid, refund.processed, refund.failed" : "checkout.session.completed, checkout.session.async_payment_succeeded, refund.updated, refund.failed"}
-                        {" "}(the refund events keep refunds made in your dashboard in step).
+                        {p === "razorpay"
+                          ? "payment_link.paid, refund.processed, refund.failed, subscription.activated, subscription.charged, subscription.pending, subscription.halted, subscription.cancelled, subscription.completed"
+                          : "checkout.session.completed, checkout.session.async_payment_succeeded, refund.updated, refund.failed, invoice.paid, invoice.payment_failed, customer.subscription.updated, customer.subscription.deleted"}
+                        {" "}(refund events keep refunds made in your dashboard in step; subscription events record renewals).
+                        {acc.hasWebhookSecret ? null : <span className="mt-1 block text-warning">No webhook secret saved: subscriptions and instalments can't be sold until you add one (Replace keys).</span>}
                       </p>
                       <ActionForm action={disconnectAccountAction.bind(null, subAccountId, p)}>
                         <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
@@ -182,13 +221,19 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {p.bumpProductId ? <span className="block text-xs text-muted">Order bump: {productName.get(p.bumpProductId) ?? "another product"}</span> : null}
                     {p.status === "archived" ? <Badge className="ml-2">Archived</Badge> : null}
                     {!connected.has(p.provider as "razorpay") && manager ? <Badge tone="warning" className="ml-2">Connect {PAYMENT_PROVIDERS[p.provider as "razorpay"]}</Badge> : null}
+                    {p.billing !== "one_time" && connected.has(p.provider as "razorpay") && !withWebhook.has(p.provider as "razorpay") && manager ? (
+                      <Badge tone="warning" className="ml-2">Add the webhook secret</Badge>
+                    ) : null}
                   </td>
-                  <td className={table.td}>{formatMoney(p.amount, p.currency)}</td>
+                  <td className={table.td}>
+                    {priceLabel(p.amount, p.currency, { billing: p.billing, interval: p.billingInterval, intervalCount: p.billingIntervalCount, instalmentCount: p.instalmentCount })}
+                  </td>
                   <td className={table.td}>{p.sales} · {formatMoney(p.revenue, p.currency)}</td>
                   <td className={table.td}><CopyLink url={`${origin}/pay/${p.id}`} /></td>
                   <td className={`${table.td} text-right`}>
                     {manager ? (
                       <div className="flex items-center justify-end gap-1">
+                        {p.billing === "one_time" ? (
                         <FormDialog
                           trigger="Order bump"
                           triggerVariant="ghost"
@@ -200,7 +245,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                           <SelectField label="Offer" name="bumpProductId" defaultValue={p.bumpProductId ?? ""}>
                             <option value="">No order bump</option>
                             {items
-                              .filter((b) => b.id !== p.id && b.currency === p.currency && b.provider === p.provider && (b.status === "active" || b.id === p.bumpProductId))
+                              .filter((b) => b.id !== p.id && b.billing === "one_time" && b.currency === p.currency && b.provider === p.provider && (b.status === "active" || b.id === p.bumpProductId))
                               .map((b) => <option key={b.id} value={b.id}>{b.name} (+{formatMoney(b.amount, b.currency)})</option>)}
                           </SelectField>
                           <Field label="Headline" name="headline" defaultValue={p.bumpHeadline ?? ""} maxLength={200} hint="optional" placeholder="Yes! Add the workbook for just ₹199" />
@@ -209,6 +254,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                             <Textarea id={`bd-${p.id}`} name="description" defaultValue={p.bumpDescription ?? ""} maxLength={1000} rows={3} placeholder="One or two lines on what it adds." />
                           </div>
                         </FormDialog>
+                        ) : null}
                         <ActionForm action={setProductStatusAction.bind(null, subAccountId, p.id, p.status === "active" ? "archived" : "active")}>
                           <SubmitButton variant="ghost" size="sm">{p.status === "active" ? "Archive" : "Restore"}</SubmitButton>
                         </ActionForm>
@@ -272,6 +318,82 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         )}
       </Card>
 
+      {subs.length ? (
+        <Card className="mb-6">
+          <CardHeader title="Subscriptions and instalments" description="Each payment also appears under Recent orders." />
+          <div className="overflow-x-auto"><table className={table.table}>
+            <thead className={table.head}>
+              <tr>
+                <th className={table.th}>Buyer</th>
+                <th className={table.th}>Product</th>
+                <th className={table.th}>Payments</th>
+                <th className={table.th}>Status</th>
+                <th className={table.th}><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {subs.map((x) => {
+                const label = priceLabel(x.amount, x.currency, { billing: x.billing, interval: x.interval, intervalCount: x.intervalCount, instalmentCount: x.totalCount });
+                const live = x.status === "active" || x.status === "past_due" || x.status === "pending";
+                const who = x.customer.name || x.customer.email || "this buyer";
+                return (
+                  <tr key={x.id} className={table.row}>
+                    <td className={table.td}>
+                      {x.contactId ? (
+                        <Link href={`/s/${subAccountId}/contacts/${x.contactId}`} className="font-medium text-ink hover:underline">{who}</Link>
+                      ) : (
+                        <span>{who}</span>
+                      )}
+                      <span className="block text-xs text-muted">Since {DAY.format(x.startedAt ?? x.createdAt)}</span>
+                    </td>
+                    <td className={table.td}>
+                      {x.productName}
+                      <span className="block text-xs text-muted">{label}</span>
+                    </td>
+                    <td className={table.td}>
+                      {x.paidCount}{x.totalCount ? ` of ${x.totalCount}` : ""}
+                      {x.currentPeriodEnd && live ? (
+                        <span className="block text-xs text-muted">{x.cancelAtPeriodEnd ? "Ends" : "Next"} {DAY.format(x.currentPeriodEnd)}</span>
+                      ) : null}
+                    </td>
+                    <td className={table.td}>
+                      <Badge tone={SUB_TONE[x.status as "active"] ?? "neutral"}>{SUBSCRIPTION_STATUSES[x.status as "active"] ?? x.status}</Badge>
+                      {x.cancelAtPeriodEnd && live ? <span className="block text-xs text-muted">Cancels at period end</span> : null}
+                      {x.lastError ? <span className="block max-w-56 text-xs text-danger">{x.lastError}</span> : null}
+                    </td>
+                    <td className={`${table.td} text-right`}>
+                      {canCancel && live && !(x.cancelAtPeriodEnd && x.status !== "pending") ? (
+                        <FormDialog
+                          trigger="Cancel"
+                          triggerVariant="ghost"
+                          title={`Cancel ${who}'s ${x.billing === "instalments" ? "instalment plan" : "subscription"}`}
+                          description={`No more payments will be taken through ${PAYMENT_PROVIDERS[x.provider as "razorpay"] ?? x.provider}. Payments already made aren't refunded (refund them under Recent orders).`}
+                          action={cancelSubscriptionAction.bind(null, subAccountId, x.id)}
+                          submitLabel="Cancel it"
+                          submitVariant="danger"
+                        >
+                          <SelectField label="When" name="when" defaultValue="period_end">
+                            <option value="period_end">At the end of the paid period</option>
+                            <option value="now">Straight away</option>
+                          </SelectField>
+                          <p className="text-xs text-muted">
+                            {x.endRevokesAccess && x.billing === "subscription"
+                              ? "Course and community access from this product is removed when it ends."
+                              : x.endRevokesAccess
+                                ? "Course and community access is removed when it ends, unless every instalment was paid."
+                                : "Access from this product stays."}
+                          </p>
+                        </FormDialog>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table></div>
+        </Card>
+      ) : null}
+
       <Card>
         <CardHeader title="Recent orders" />
         {recent.length === 0 ? (
@@ -301,6 +423,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                   </td>
                   <td className={table.td}>
                     {o.productName}
+                    {o.subscriptionSeq ? <span className="block text-xs text-muted">Payment {o.subscriptionSeq}{subTotal.get(o.subscriptionId!) ? ` of ${subTotal.get(o.subscriptionId!)}` : ""}</span> : null}
                     {o.bumpProductId ? <span className="block text-xs text-muted">+ {productName.get(o.bumpProductId) ?? "order bump"} ({formatMoney(o.bumpAmount, o.currency)})</span> : null}
                     {o.couponCode ? <span className="block text-xs text-muted">Coupon {o.couponCode}: −{formatMoney(o.discount, o.currency)}</span> : null}
                   </td>
