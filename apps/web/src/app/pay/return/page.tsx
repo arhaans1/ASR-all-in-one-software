@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { inviteOnboardedOwner } from "@/lib/checkout-onboarding";
 
 export const dynamic = "force-dynamic";
+const DAY = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 export const metadata = { title: "Payment", robots: { index: false } };
 
 /**
@@ -24,16 +25,18 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   if (!result) notFound();
   if (result.redirectUrl) redirect(result.redirectUrl);
   const paid = result.status === "paid" || result.status === "active" || result.status === "completed";
+  const trialEnds = "trialEndsAt" in result && result.trialEndsAt instanceof Date ? DAY.format(result.trialEndsAt) : null;
   const price: string = "price" in result && typeof result.price === "string" ? result.price : formatMoney(result.amount, result.currency);
   const invoice = paid ? await withService(getDatabase(), (tx) => invoiceTokenFor(tx, subscription ? { subscriptionId: subscription } : { orderId: order })) : null;
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#f6f6f8] px-4 text-[#0b0b10]">
       <div className="w-full max-w-md rounded-3xl bg-white p-8 text-center shadow-sm ring-1 ring-black/5">
         {paid ? <CheckCircle2 className="mx-auto size-12 text-emerald-500" /> : <Clock className="mx-auto size-12 text-amber-500" />}
-        <h1 className="mt-4 text-2xl font-bold">{paid ? "Payment received" : "Payment not confirmed yet"}</h1>
+        <h1 className="mt-4 text-2xl font-bold">{trialEnds ? "Your free trial has started" : paid ? "Payment received" : "Payment not confirmed yet"}</h1>
         <p className="mt-2 text-black/60">
           {result.productName} · {price}
         </p>
+        {trialEnds ? <p className="mt-2 text-sm text-black/60">Your first payment is on {trialEnds}. Cancel before then and you won&apos;t be charged.</p> : null}
         <p className="mt-4 text-[15px] whitespace-pre-line">
           {paid
             ? (result.successMessage ?? `Thank you! ${result.businessName} will be in touch.`)

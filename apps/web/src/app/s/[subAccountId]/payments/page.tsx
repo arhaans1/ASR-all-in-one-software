@@ -187,8 +187,8 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       <p className="text-xs text-muted">
                         Events to send:{" "}
                         {p === "razorpay"
-                          ? "payment_link.paid, refund.processed, refund.failed, subscription.activated, subscription.charged, subscription.pending, subscription.halted, subscription.cancelled, subscription.completed"
-                          : "checkout.session.completed, checkout.session.async_payment_succeeded, refund.updated, refund.failed, invoice.paid, invoice.payment_failed, customer.subscription.updated, customer.subscription.deleted"}
+                          ? "payment_link.paid, refund.processed, refund.failed, subscription.authenticated, subscription.activated, subscription.charged, subscription.pending, subscription.halted, subscription.cancelled, subscription.completed"
+                          : "checkout.session.completed, checkout.session.async_payment_succeeded, refund.updated, refund.failed, invoice.paid, invoice.payment_failed, customer.subscription.created, customer.subscription.updated, customer.subscription.deleted"}
                         {" "}(refund events keep refunds made in your dashboard in step; subscription events record renewals).
                         {acc.hasWebhookSecret ? null : <span className="mt-1 block text-warning">No webhook secret saved: subscriptions and instalments can't be sold until you add one (Replace keys).</span>}
                       </p>
@@ -249,6 +249,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                   <td className={table.td}>
                     {priceLabel(p.amount, p.currency, { billing: p.billing, interval: p.billingInterval, intervalCount: p.billingIntervalCount, instalmentCount: p.instalmentCount })}
                     {p.gstApplicable ? <span className="block text-xs text-muted">{p.gstInclusive ? "incl." : `+ ${tax.gstRate}%`} GST</span> : null}
+                    {p.trialDays ? <span className="block text-xs text-muted">{p.trialDays}-day free trial</span> : null}
                   </td>
                   <td className={table.td}>{p.sales} · {formatMoney(p.revenue, p.currency)}</td>
                   <td className={table.td}><CopyLink url={`${origin}/pay/${p.id}`} /></td>
@@ -390,7 +391,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       ) : null}
                     </td>
                     <td className={table.td}>
-                      <Badge tone={SUB_TONE[x.status as "active"] ?? "neutral"}>{SUBSCRIPTION_STATUSES[x.status as "active"] ?? x.status}</Badge>
+                      {x.status === "active" && x.paidCount === 0 && x.trialEndsAt ? (
+                        <Badge tone="neutral">Free trial</Badge>
+                      ) : (
+                        <Badge tone={SUB_TONE[x.status as "active"] ?? "neutral"}>{SUBSCRIPTION_STATUSES[x.status as "active"] ?? x.status}</Badge>
+                      )}
                       {x.cancelAtPeriodEnd && live ? <span className="block text-xs text-muted">Cancels at period end</span> : null}
                       {x.lastError ? <span className="block max-w-56 text-xs text-danger">{x.lastError}</span> : null}
                     </td>

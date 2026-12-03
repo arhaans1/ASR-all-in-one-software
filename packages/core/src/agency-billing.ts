@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { getAgencyBillingProfile } from "./gst";
-import { getRazorpayPayment, ProviderError, verifyRazorpaySignature, verifyRazorpaySubscriptionCallback, verifyStripeSignature, type ProviderKey } from "./payment-providers";
+import { getRazorpayPayment, getRazorpaySubscription, ProviderError, verifyRazorpaySignature, verifyRazorpaySubscriptionCallback, verifyStripeSignature, type ProviderKey } from "./payment-providers";
 
 /**
  * Agencies paying ASR for their plan, through ASR's own Razorpay or Stripe account. Switched off
@@ -13,6 +13,7 @@ import { getRazorpayPayment, ProviderError, verifyRazorpaySignature, verifyRazor
  *   Stripe:   PLATFORM_STRIPE_SECRET_KEY, PLATFORM_STRIPE_WEBHOOK_SECRET,
  *             PLATFORM_STRIPE_PRICE_STARTER, PLATFORM_STRIPE_PRICE_PRO (recurring price ids)
  *   Optional: PLATFORM_PLAN_PRICES='{"starter":"₹2,999 / month","pro":"₹9,999 / month"}' (display only)
+ *             PLATFORM_PLAN_TRIALS='{"starter":14,"pro":7}' (free trial days per plan; one trial per agency)
  */
 export const PAID_PLANS = ["starter", "pro"] as const;
 export type PaidPlan = (typeof PAID_PLANS)[number];
@@ -45,6 +46,20 @@ export function planPriceLabels(env: Record<string, string | undefined> = proces
   } catch {
     return {};
   }
+}
+
+/** Free trial days per plan (PLATFORM_PLAN_TRIALS), 1 to 365; plans without one are left out. */
+export function planTrialDays(env: Record<string, string | undefined> = process.env): Partial<Record<PaidPlan, number>> {
+  try {
+    return z.partialRecord(z.enum(PAID_PLANS), z.number().int().min(1).max(365)).parse(JSON.parse(env.PLATFORM_PLAN_TRIALS ?? "{}"));
+  } catch {
+    return {};
+  }
+}
+
+/** Whether this agency can still have a free trial (it has never had a live paid plan). */
+export function trialEligible(sub: { firstActiveAt: Date | null } | null) {
+  return !sub || sub.firstActiveAt === null;
 }
 
 export async function getAgencySubscription(tx: UserTx, agencyId: string) {
@@ -85,10 +100,24 @@ export async function startAgencySubscription(tx: UserTx, agencyId: string, plan
   if (!own?.ok) throw new UserFacingError("Only agency owners can change the plan.");
   if (!(await getAgencyBillingProfile(tx, agencyId))) throw new UserFacingError("Add your billing details (state, and GSTIN if you have one) first.");
   const back = `${origin}/agency/${agencyId}/usage`;
+  const trialDays = trialEligible(current) ? (planTrialDays()[plan] ?? 0) : 0;
   let ref: string;
   let url: string;
   if (cfg.provider === "razorpay") {
-    const body = await call(cfg, "/subscriptions", { plan_id: cfg.plans[plan], total_count: 120, quantity: 1, customer_notify: 1, notes: { agency_id: agencyId, plan } }, f);
+    const body = await call(
+      cfg,
+      "/subscriptions",
+      {
+        plan_id: cfg.plans[plan],
+        total_count: 120,
+        quantity: 1,
+        customer_notify: 1,
+        // A free trial: Razorpay first charges on start_at (Checkout only checks the card or mandate).
+        ...(trialDays ? { start_at: Math.floor(Date.now() / 1000) + trialDays * 86_400 } : {}),
+        notes: { agency_id: agencyId, plan },
+      },
+      f,
+    );
     ref = String(body.id);
     // Our page opens Razorpay Checkout with callback_url + redirect: true, so the owner comes back
     // to a verified "you're subscribed" screen. The hosted link is kept as the page's fallback.
@@ -107,6 +136,7 @@ export async function startAgencySubscription(tx: UserTx, agencyId: string, plan
       "subscription_data[metadata][agency_id]": agencyId,
       "subscription_data[metadata][plan]": plan,
     });
+    if (trialDays) p.set("subscription_data[trial_period_days]", String(trialDays));
     const body = await call(cfg, "/checkout/sessions", p, f);
     ref = String(body.id);
     url = String(body.url);
@@ -118,6 +148,7 @@ export async function startAgencySubscription(tx: UserTx, agencyId: string, plan
     if (isUniqueViolation(error)) throw new UserFacingError("You already have a subscription. Cancel it first to switch plans.");
     throw error;
   }
+  if (trialDays) await tx.execute(sql`select app.set_agency_trial(${agencyId}, ${trialDays})`);
   return url;
 }
 
@@ -128,8 +159,15 @@ export async function cancelAgencySubscription(tx: UserTx, agencyId: string, f: 
   if (!sub || sub.status === "cancelled" || sub.status === "pending") throw new UserFacingError("There's no active subscription to cancel.");
   if (sub.provider !== cfg.provider) throw new UserFacingError("This subscription is with a different provider. Contact ASR to cancel it.");
   if (!/^[\w-]{4,200}$/.test(sub.providerSubscriptionId)) throw new UserFacingError("Contact ASR to cancel this subscription.");
-  if (cfg.provider === "razorpay") await call(cfg, `/subscriptions/${sub.providerSubscriptionId}/cancel`, { cancel_at_cycle_end: 1 }, f);
-  else await call(cfg, `/subscriptions/${sub.providerSubscriptionId}`, new URLSearchParams({ cancel_at_period_end: "true" }), f);
+  if (cfg.provider === "razorpay") {
+    try {
+      await call(cfg, `/subscriptions/${sub.providerSubscriptionId}/cancel`, { cancel_at_cycle_end: 1 }, f);
+    } catch (error) {
+      // Razorpay can't cancel "at the end of the cycle" before the first charge (a free trial): end it now.
+      if (!(error instanceof UserFacingError) || !sub.trialEndsAt || sub.trialEndsAt.getTime() <= Date.now()) throw error;
+      await call(cfg, `/subscriptions/${sub.providerSubscriptionId}/cancel`, { cancel_at_cycle_end: 0 }, f);
+    }
+  } else await call(cfg, `/subscriptions/${sub.providerSubscriptionId}`, new URLSearchParams({ cancel_at_period_end: "true" }), f);
 }
 
 /** A plan charge to issue ASR's GST invoice for (amount in paise/cents, GST included). */
@@ -164,9 +202,14 @@ export function parseBillingWebhook(provider: ProviderKey, secret: string, rawBo
       "subscription.cancelled": "cancelled",
       "subscription.completed": "cancelled",
     };
+    const notes = (sub.notes ?? {}) as Record<string, unknown>;
+    // A free trial: the card or mandate is set up and the first charge is on start_at.
+    const startAt = unix(sub.start_at);
+    if (body.event === "subscription.authenticated" && startAt && startAt.getTime() > now) {
+      return { subscriptionId: String(sub.id), status: "active", periodEnd: startAt, agencyId: uuidOrNull(notes.agency_id), plan: planOrNull(notes.plan) };
+    }
     const status = map[body.event ?? ""];
     if (!status) return null;
-    const notes = (sub.notes ?? {}) as Record<string, unknown>;
     const pay = body.payload?.payment?.entity;
     const charge =
       body.event === "subscription.charged" && pay && typeof pay.id === "string" && typeof pay.amount === "number" && pay.status === "captured"
@@ -261,10 +304,17 @@ export async function confirmAgencyRazorpayCallback(
 ): Promise<string | null> {
   if (!cfg || cfg.provider !== "razorpay") return null;
   if (!verifyRazorpaySubscriptionCallback(cfg.secret, form)) return null;
-  const pay = await getRazorpayPayment({ provider: "razorpay", publicKey: cfg.keyId, secret: cfg.secret }, form.paymentId, f).catch(() => null);
-  if (pay?.status !== "captured") return null;
+  const creds = { provider: "razorpay" as const, publicKey: cfg.keyId, secret: cfg.secret };
+  const pay = await getRazorpayPayment(creds, form.paymentId, f).catch(() => null);
+  let periodEnd: Date | null = null;
+  if (pay?.status !== "captured") {
+    // A free trial: the payment was only Razorpay's refunded check; the subscription starts later.
+    const rs = await getRazorpaySubscription(creds, form.subscriptionId, f).catch(() => null);
+    if (!rs || rs.status !== "authenticated" || !rs.startAt || rs.startAt.getTime() <= Date.now()) return null;
+    periodEnd = rs.startAt;
+  }
   const [row] = await service.execute<{ agency_id: string | null }>(
-    sql`select app.apply_billing_event('razorpay', ${form.subscriptionId}, 'active', null) as agency_id`,
+    sql`select app.apply_billing_event('razorpay', ${form.subscriptionId}, 'active', ${periodEnd?.toISOString() ?? null}::timestamptz) as agency_id`,
   );
   return row?.agency_id ?? null;
 }

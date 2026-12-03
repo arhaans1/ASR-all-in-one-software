@@ -168,6 +168,8 @@ export type RecurringCheckoutRequest = {
   intervalCount: number;
   /** Instalments: the number of charges. Null: until cancelled. */
   totalCount: number | null;
+  /** Subscriptions: days free before the first charge (0 or undefined: none). */
+  trialDays?: number;
   customer: { name: string; email: string; phone: string };
   returnUrl: string;
   cancelUrl: string;
@@ -229,6 +231,9 @@ export async function createRecurringCheckout(
           total_count: req.totalCount ?? razorpayCycles(req.interval, req.intervalCount),
           quantity: 1,
           customer_notify: 1,
+          // A free trial: the first charge is on start_at; Checkout only checks the card or mandate
+          // with a small amount Razorpay refunds.
+          ...(req.trialDays ? { start_at: Math.floor(Date.now() / 1000) + req.trialDays * 86_400 } : {}),
           notes: { subscription_id: req.subscriptionId, name: req.customer.name.slice(0, 250), email: req.customer.email.slice(0, 250) },
         }),
       }),
@@ -263,6 +268,7 @@ export async function createRecurringCheckout(
         client_reference_id: req.subscriptionId,
         "metadata[subscription_id]": req.subscriptionId,
         "subscription_data[metadata][subscription_id]": req.subscriptionId,
+        "subscription_data[trial_period_days]": req.trialDays || undefined,
         "line_items[0][quantity]": 1,
         "line_items[0][price_data][currency]": req.currency.toLowerCase(),
         "line_items[0][price_data][unit_amount]": req.amount,
@@ -287,20 +293,32 @@ function invoiceCharge(inv: Record<string, unknown>): SubscriptionCharge | null 
   return { chargeRef: inv.id, paymentId: invoicePaymentId(inv), amount: Number(inv.amount_paid ?? 0), periodEnd: unixDate(line?.period?.end) };
 }
 
-/** Stripe: after the buyer's return, whether the subscription checkout was paid and its first charge. */
+/**
+ * Stripe: after the buyer's return, whether the subscription checkout was paid and its first charge,
+ * or (a free trial) that it's finished and when the trial ends.
+ */
 export async function checkRecurringCheckout(
   c: Credentials,
   providerRef: string,
   f: Fetch = fetch,
-): Promise<{ paid: boolean; providerSubscriptionId: string | null; charge: SubscriptionCharge | null }> {
-  if (c.provider !== "stripe" || !/^[\w-]{4,200}$/.test(providerRef)) return { paid: false, providerSubscriptionId: null, charge: null };
+): Promise<{ paid: boolean; providerSubscriptionId: string | null; charge: SubscriptionCharge | null; trialEnd: Date | null }> {
+  if (c.provider !== "stripe" || !/^[\w-]{4,200}$/.test(providerRef)) return { paid: false, providerSubscriptionId: null, charge: null, trialEnd: null };
   const body = await json(
-    await f(`https://api.stripe.com/v1/checkout/sessions/${providerRef}?expand[]=invoice`, { headers: { Authorization: `Bearer ${c.secret}` } }),
+    await f(`https://api.stripe.com/v1/checkout/sessions/${providerRef}?expand[]=invoice&expand[]=subscription`, { headers: { Authorization: `Bearer ${c.secret}` } }),
   );
   const sub = body.subscription;
-  const subId = typeof sub === "string" ? sub : sub && typeof sub === "object" ? String((sub as { id?: string }).id ?? "") || null : null;
+  const subObj = sub && typeof sub === "object" ? (sub as { id?: string; status?: string; trial_end?: number }) : null;
+  const subId = typeof sub === "string" ? sub : subObj ? String(subObj.id ?? "") || null : null;
   const inv = body.invoice && typeof body.invoice === "object" ? invoiceCharge(body.invoice as Record<string, unknown>) : null;
-  return { paid: body.status === "complete" && body.payment_status === "paid", providerSubscriptionId: subId, charge: inv };
+  const trialEnd = body.status === "complete" && subObj?.status === "trialing" ? unixDate(subObj.trial_end) : null;
+  return { paid: body.status === "complete" && body.payment_status === "paid", providerSubscriptionId: subId, charge: inv && inv.amount > 0 ? inv : null, trialEnd };
+}
+
+/** Razorpay: a subscription's state, and when its first charge is (a free trial: start_at). */
+export async function getRazorpaySubscription(c: Credentials, subscriptionId: string, f: Fetch = fetch) {
+  if (!/^sub_\w{1,60}$/.test(subscriptionId)) throw new ProviderError("Unknown subscription.");
+  const body = await json(await f(`https://api.razorpay.com/v1/subscriptions/${subscriptionId}`, { headers: { Authorization: razorpayAuth(c) } }));
+  return { status: String(body.status ?? ""), startAt: unixDate(body.start_at), paidCount: Number(body.paid_count ?? 0) };
 }
 
 /** Cancels a buyer's subscription in the client's account, now or at the end of the paid period. */
@@ -410,6 +428,8 @@ export type WebhookEvent =
   | { kind: "refund"; ok: boolean; paymentId: string | null; providerRefundId: string; amount: number; appRefundId: string | null }
   /** A subscription or instalment charge went through. `ourId`: our subscription id from the notes / metadata. */
   | ({ kind: "subscription_charge"; providerSubscriptionId: string; ourId: string | null } & SubscriptionCharge)
+  /** The buyer finished a free-trial checkout (card or mandate set up, nothing charged yet). */
+  | { kind: "subscription_trial"; providerSubscriptionId: string; ourId: string | null; trialEnd: Date | null }
   | {
       kind: "subscription_status";
       providerSubscriptionId: string;
@@ -441,13 +461,19 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
       const notes = r.notes && !Array.isArray(r.notes) ? r.notes : {};
       return { kind: "refund", ok: body.event === "refund.processed", paymentId: r.payment_id ?? null, providerRefundId: r.id, amount: Number(r.amount ?? 0), appRefundId: ourRefundId(notes.refund_id) };
     }
-    const sub = (body.payload as { subscription?: { entity?: { id?: string; notes?: Record<string, unknown> | unknown[]; current_end?: number } } } | undefined)?.subscription?.entity;
+    const sub = (body.payload as { subscription?: { entity?: { id?: string; notes?: Record<string, unknown> | unknown[]; current_end?: number; start_at?: number } } } | undefined)
+      ?.subscription?.entity;
     if (body.event?.startsWith("subscription.") && sub?.id) {
       const notes = sub.notes && !Array.isArray(sub.notes) ? sub.notes : {};
       const base = { providerSubscriptionId: sub.id, ourId: ourRefundId(notes.subscription_id), periodEnd: unixDate(sub.current_end) };
       if (body.event === "subscription.charged") {
         const pay = (body.payload?.payment?.entity ?? {}) as { id?: string; amount?: number };
         return pay.id ? { kind: "subscription_charge", ...base, chargeRef: pay.id, paymentId: pay.id, amount: Number(pay.amount ?? 0) } : { kind: "ignored" };
+      }
+      if (body.event === "subscription.authenticated") {
+        // Only a free trial starts later; otherwise the first charge follows straight away.
+        const startAt = unixDate(sub.start_at);
+        return startAt && startAt.getTime() > now ? { kind: "subscription_trial", providerSubscriptionId: sub.id, ourId: base.ourId, trialEnd: startAt } : { kind: "ignored" };
       }
       const status = (
         {
@@ -492,12 +518,18 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
     if (!charge || charge.amount <= 0) return { kind: "ignored" };
     return { kind: "subscription_charge", providerSubscriptionId: subId, ourId, ...charge };
   }
-  if (raw.object === "subscription" && typeof raw.id === "string" && (body.type === "customer.subscription.updated" || body.type === "customer.subscription.deleted")) {
+  const subEvents = ["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"];
+  if (raw.object === "subscription" && typeof raw.id === "string" && subEvents.includes(body.type ?? "")) {
     const st = String(raw.status ?? "");
+    const ourSubId = ourRefundId((raw.metadata as Record<string, unknown> | undefined)?.subscription_id);
+    if (st === "trialing" && body.type !== "customer.subscription.deleted") {
+      return { kind: "subscription_trial", providerSubscriptionId: raw.id, ourId: ourSubId, trialEnd: unixDate(raw.trial_end) };
+    }
+    if (body.type === "customer.subscription.created") return { kind: "ignored" };
     const status =
       body.type === "customer.subscription.deleted" || st === "canceled" || st === "incomplete_expired"
         ? ("cancelled" as const)
-        : st === "active" || st === "trialing"
+        : st === "active"
           ? ("active" as const)
           : st === "past_due" || st === "unpaid"
             ? ("past_due" as const)
@@ -507,7 +539,7 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
     return {
       kind: "subscription_status",
       providerSubscriptionId: raw.id,
-      ourId: ourRefundId((raw.metadata as Record<string, unknown> | undefined)?.subscription_id),
+      ourId: ourSubId,
       status,
       periodEnd: unixDate(raw.current_period_end ?? item?.current_period_end),
       cancelAtPeriodEnd: typeof raw.cancel_at_period_end === "boolean" ? raw.cancel_at_period_end : null,

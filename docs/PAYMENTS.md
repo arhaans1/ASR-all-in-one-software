@@ -143,11 +143,12 @@ UPI/card mandate with the provider; the provider charges the rest automatically.
 - **Webhooks are required.** Renewals are only confirmed by the provider's signed webhook, so a
   recurring product can't be bought until the account's webhook secret is saved (the checkout says
   it isn't available, and the Payments page shows "Add the webhook secret"). Events to enable:
-  - Razorpay: `subscription.activated`, `subscription.charged`, `subscription.pending`,
-    `subscription.halted`, `subscription.cancelled`, `subscription.completed` (Razorpay
-    Subscriptions must be switched on in the client's Razorpay account).
-  - Stripe: `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`,
-    `customer.subscription.deleted`.
+  - Razorpay: `subscription.authenticated` (free trials), `subscription.activated`,
+    `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`,
+    `subscription.completed` (Razorpay Subscriptions must be switched on in the client's Razorpay
+    account).
+  - Stripe: `invoice.paid`, `invoice.payment_failed`, `customer.subscription.created` (free
+    trials), `customer.subscription.updated`, `customer.subscription.deleted`.
 - **Every charge is a paid order** (`orders.subscription_id`, `subscription_seq` = 1, 2, 3…), recorded
   once per charge (Razorpay payment id / Stripe invoice id). So buyers get the product's tags, a
   contact note (`Paid INR 999.00 for "Membership" (payment 2 of 6) …`), the course and community
@@ -171,6 +172,32 @@ UPI/card mandate with the provider; the provider charges the rest automatically.
   then, then it's removed as above). It goes through `app.student_cancel_subscription`
   (app_service, after checking the student session; adds a contact note) and the same
   claim/provider/result steps as an admin cancel. Instalment plans can't be stopped by the buyer.
+- **Free trials** (subscriptions only): "Free trial (days)", 1–365, on the product. The checkout says
+  "Start your 7-day free trial" and that nothing is charged today. The buyer sets up the card or
+  mandate and pays nothing; the provider makes the first charge when the trial ends:
+  - Razorpay: the subscription gets `start_at` = now + the trial. Checkout checks the card or
+    mandate with a small amount Razorpay refunds, and the subscription is `authenticated` until
+    `start_at`.
+  - Stripe: `subscription_data[trial_period_days]`. The session completes with
+    `no_payment_required`, the subscription is `trialing`, and a $0 invoice is ignored.
+
+  When the checkout finishes (the Razorpay callback, the Stripe return, or the
+  `subscription.authenticated` / `customer.subscription.created` webhook),
+  `app.subscription_trial_started` does the following, idempotently:
+  - creates the contact (product tags + `trial`);
+  - gives the course and community straight away;
+  - sets the subscription active, with `trial_ends_at` = the first charge date;
+  - adds a contact note;
+  - starts "Free trial started" automations.
+
+  The first charge after the trial is payment 1, so it starts "Payment received". If the trial ends
+  without a payment (the first charge fails and the provider gives up, or the subscription is
+  cancelled), the access goes even when "Remove … access" is unticked.
+  - One trial per buyer per product: an email that already had a subscription to it gets none
+    (`app.product_trial_days`).
+  - The buyer's "My account" shows "Free trial until …".
+  - Cancelling in a trial ends it at the trial's end. Razorpay can't cancel "at cycle end" before
+    the first charge, so a Razorpay trial is cancelled straight away (no charge is ever made).
 - **Setup help:** choosing Subscription or Instalments on a new product shows step-by-step setup
   for Razorpay (switch on Subscriptions, webhook URL, the events to tick) and Stripe, with copy
   buttons.
@@ -202,9 +229,20 @@ with `PLATFORM_RAZORPAY_KEY_SECRET`) and that the payment was captured, switches
 (`app.apply_billing_event`, `withService`) and sends the owner to the usage page with a "Payment
 received" note. Renewals, failed payments and cancellations still come by signed webhook.
 
+**Free trials on ASR's plans:** `PLATFORM_PLAN_TRIALS='{"starter":14,"pro":7}'` (days, 1–365; a
+plan left out has no trial).
+- Plan cards show "14-day free trial" and the button says "Start free trial".
+- Razorpay gets `start_at` (the callback accepts the `authenticated` subscription and switches the
+  plan on until `start_at`). Stripe gets `trial_period_days`.
+- One trial per agency: once an agency has had a live paid plan
+  (`agency_subscriptions.first_active_at`, set by a trigger), it isn't offered another.
+- The billing page shows "Free trial until …" (`trial_ends_at`, `app.set_agency_trial`).
+- If the first charge fails and Razorpay or Stripe gives up, the agency drops to Free as usual.
+- Cancelling in a Razorpay trial ends it straight away.
+
 ASR's platform webhook (`/api/billing/webhook/razorpay` or `/api/billing/webhook/stripe`) needs
 these events:
-- Razorpay: `subscription.activated`, `subscription.charged` (also issues ASR's GST invoice),
+- Razorpay: `subscription.authenticated` (free trials), `subscription.activated`, `subscription.charged` (also issues ASR's GST invoice),
   `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`,
   `subscription.resumed`.
 - Stripe: `checkout.session.completed`, `customer.subscription.updated`,
@@ -297,7 +335,6 @@ running number for the platform per financial year).
 
 ## Not built yet
 
-- Credit notes for refunds of invoiced orders, invoice emails, and GST on agency billing (next PR)
-- Trials, plan changes, and buyers cancelling their own subscription from the site (they can cancel
-  with Razorpay or their bank today; Stripe has no customer portal link yet)
+- Credit notes for refunds of invoiced orders, and invoice emails
+- Plan changes (upgrade/downgrade) on subscriptions
 - 100%-off coupons (would need an order that's paid without a provider)

@@ -38,7 +38,7 @@ designs where usage (AI, sending) is billed to the client.
   `create_order`, `get_checkout_extras`, `price_checkout`, `create_checkout_order` (order bumps and coupons), `refund_claim`, `refund_finish`, `record_provider_refund` (refunds),
   GST invoices (`product_gst`, `get_invoice` after checking the signed invoice link, `order_invoice_id`, `subscription_invoice_id`; invoices themselves are issued by the `issue_invoice` trigger; ASR's invoices to agencies by `issue_agency_invoice` after a verified billing webhook),
   subscriptions and instalments (`get_billing`, `save_razorpay_plan`, `create_subscription_checkout`, `get_subscription_checkout`, `subscription_charged`,
-  `subscription_status`, `subscription_cancel_claim`, `subscription_cancel_result`), `get_order`, `get_webhook_secret`, `mark_order_paid`, `apply_billing_event`,
+  `subscription_status`, `subscription_cancel_claim`, `subscription_cancel_result`, free trials `product_trial_days`, `set_subscription_trial`, `subscription_trial_info`, `subscription_trial_started`), `get_order`, `get_webhook_secret`, `mark_order_paid`, `apply_billing_event`,
   `get_calendar_connection`, `save_calendar_tokens`, `get_appointment_for_sync`, `set_appointment_external_event`, `set_appointment_sync`, two-way moves (`appointments_external_due`, `apply_external_move`), form team notifications (`form_notifications_due`), the agency's paid mailbox checker for form submissions (`form_mailbox_checker`),
   people's own calendars (`get_user_calendar_connection`, `save_user_calendar_tokens`, `calendar_host_connections`),
   Zoom via Composio (`get_user_meeting_connection`, `set_meeting_connection_error`, `calendar_zoom_hosts`, `set_appointment_meeting`),

@@ -248,6 +248,10 @@ export const agencySubscriptions = pgTable(
     providerSubscriptionId: text("provider_subscription_id").notNull(),
     status: text("status").notNull(),
     currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+    /** When this agency first had a live paid plan (set by a trigger): no free trial after that. */
+    firstActiveAt: timestamp("first_active_at", { withTimezone: true }),
+    /** The free trial on the current subscription ends (first charge), if it had one. */
+    trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -848,6 +848,25 @@ describe("payments", () => {
     expect(await pgError(withService(t.admin, (tx) => tx.execute(sql`select app.student_cancel_subscription(${ids.subA1}, gen_random_uuid(), gen_random_uuid())`)))).toBe("P0002");
   });
 
+  it("Free trials: only the server starts a buyer's trial; only the agency owner marks a plan trial", async () => {
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    for (const q of [
+      sql`select app.product_trial_days(gen_random_uuid(), 'x@y.test')`,
+      sql`select app.set_subscription_trial(gen_random_uuid(), 7)`,
+      sql`select * from app.subscription_trial_info(gen_random_uuid())`,
+      sql`select app.subscription_trial_started(${ids.subA1}, 'razorpay', 'sub_x', gen_random_uuid(), now())`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    expect(await withService(t.admin, (tx) => tx.execute(sql`select app.subscription_trial_started(${ids.subA1}, 'razorpay', 'sub_none', null, now()) as id`))).toEqual([{ id: null }]);
+    const trial = sql`select app.set_agency_trial(${ids.agencyA}, 14)`;
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(trial)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(trial)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(trial)))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.execute(trial)); // no pending checkout: changes nothing
+  });
+
   it("Agency GST: owners keep their billing details; ASR's details are the platform owner's; agency invoices only come from the database", async () => {
     const { agencyBillingProfiles, agencyInvoices, platformTaxProfile } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

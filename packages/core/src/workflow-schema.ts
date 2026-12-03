@@ -14,6 +14,7 @@ export const TRIGGER_TYPES = {
   subscription_renewed: "Subscription or instalment renewed",
   subscription_payment_failed: "Subscription payment failed",
   subscription_ended: "Subscription ended (cancelled or all instalments paid)",
+  subscription_trial_started: "Free trial started",
   module_completed: "Course module completed",
   contact_created: "Contact created",
   tag_added: "Tag added",
@@ -44,6 +45,7 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("subscription_payment_failed"), productId: z.string().nullable() }),
   /** Cancelled (by you, the buyer or the provider after failed retries) or every instalment paid. */
   z.object({ type: z.literal("subscription_ended"), productId: z.string().nullable() }),
+  z.object({ type: z.literal("subscription_trial_started"), productId: z.string().nullable() }),
   z.object({ type: z.literal("contact_created") }),
   z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
   z.object({ type: z.literal("webinar_registered"), webinarId: z.string().nullable() }),
@@ -62,7 +64,7 @@ export const triggerSchema = z.discriminatedUnion("type", [
 ]);
 
 /** Triggers that can be narrowed to one product. */
-export const PRODUCT_TRIGGERS = ["order_paid", "order_refunded", "subscription_renewed", "subscription_payment_failed", "subscription_ended"] as const;
+export const PRODUCT_TRIGGERS = ["order_paid", "order_refunded", "subscription_renewed", "subscription_payment_failed", "subscription_ended", "subscription_trial_started"] as const;
 export const isProductTrigger = (t: string): t is (typeof PRODUCT_TRIGGERS)[number] => (PRODUCT_TRIGGERS as readonly string[]).includes(t);
 
 /** Triggers that can be narrowed to one webinar. */

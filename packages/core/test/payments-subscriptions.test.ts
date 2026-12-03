@@ -455,3 +455,166 @@ describe("Razorpay thank-you redirect", () => {
     if (inst) await expect(service((tx) => studentCancelSubscription(tx, subAccountId, inst.contact_id, inst.id))).rejects.toThrow("Instalment plans can't be cancelled here");
   });
 });
+
+describe("free trials", () => {
+  const inDays = (d: number) => Math.floor(Date.now() / 1000) + d * 86_400;
+  /** Razorpay with a trial: the Checkout payment is only a refunded check; the subscription waits until start_at. */
+  function razorpayTrial(startAt: number) {
+    const p = fakeProviders();
+    let cancelAtCycleEndFails = false;
+    const f = (async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (url.match(/\/v1\/payments\/pay_T\w+$/)) return Response.json({ id: url.split("/").pop(), status: "refunded", amount: 500 });
+      if (method === "GET" && url.match(/razorpay\.com\/v1\/subscriptions\/sub_r\w+$/)) return Response.json({ id: url.split("/").pop(), status: "authenticated", start_at: startAt, paid_count: 0 });
+      if (url.endsWith("/cancel") && cancelAtCycleEndFails && String(init?.body).includes('"cancel_at_cycle_end":1')) {
+        p.calls.push({ url, method, body: String(init?.body) });
+        return Response.json({ error: { description: "Subscription cannot be cancelled at cycle end in authenticated state" } }, { status: 400 });
+      }
+      return p.f(url, init);
+    }) as unknown as typeof fetch;
+    return { ...p, f, failCycleEnd: () => (cancelAtCycleEndFails = true) };
+  }
+  const sign = (payload: string) => createHmac("sha256", "secret_value_1").update(payload).digest("hex");
+
+  it("only subscriptions can have a trial", async () => {
+    await expect(
+      as((tx) =>
+        createProduct(tx, { agencyId, subAccountId }, { ...base, name: "Bad", price: 100, currency: "INR", provider: "razorpay", billing: "instalments", billingInterval: "month", billingIntervalCount: 1, instalmentCount: 3, trialDays: 7 }),
+      ),
+    ).rejects.toThrow("Free trials are for subscriptions only");
+  });
+
+  it("Razorpay: Checkout sets up the mandate, the trial gives access straight away, the first charge comes when it ends; one trial per buyer", async () => {
+    const product = await as((tx) =>
+      createProduct(tx, { agencyId, subAccountId }, { ...base, name: "Trial club", price: 499, currency: "INR", provider: "razorpay", courseId, billing: "subscription", billingInterval: "month", billingIntervalCount: 1, trialDays: 7 }),
+    );
+    const trialWf = await workflowOn("subscription_trial_started", product);
+    const paidWf = await workflowOn("order_paid", product);
+    expect(await service((tx) => getPublicProduct(tx, product))).toMatchObject({ trialDays: 7 });
+
+    const startAt = inDays(7);
+    const p = razorpayTrial(startAt);
+    const started = await service((tx) => startCheckout(tx, product, { name: "Tara Trial", email: "tara@buyer.test", phone: "" }, "https://app.test", p.f));
+    const created = JSON.parse(p.calls.find((c) => c.url.endsWith("/v1/subscriptions"))!.body);
+    expect(created.start_at).toBeGreaterThan(inDays(7) - 60);
+    expect(created.start_at).toBeLessThan(inDays(7) + 60);
+    const subId = started.orderId;
+    const rzpSub = started.url.split("/").pop()!;
+    expect(await subscription(subId)).toMatchObject({ status: "pending", trialDays: 7, trialEndsAt: null });
+
+    // The signed Checkout result: the payment was refunded (only a check), the subscription is authenticated.
+    const form = { paymentId: "pay_T1check", subscriptionId: rzpSub, signature: sign(`pay_T1check|${rzpSub}`) };
+    expect(await service((tx) => confirmRazorpaySubscriptionCallback(tx, subId, form, p.f))).toBe(true);
+    let s = await subscription(subId);
+    expect(s).toMatchObject({ status: "active", paidCount: 0 });
+    expect(s.trialEndsAt?.getTime()).toBe(startAt * 1000);
+    expect(s.currentPeriodEnd?.getTime()).toBe(startAt * 1000);
+    const contactId = s.contactId!;
+    expect(await courseStatus(contactId)).toBe("active");
+    expect(await enrolled(trialWf, contactId)).toBe(1);
+    expect(await enrolled(paidWf, contactId)).toBe(0);
+    expect(await ordersOf(subId)).toHaveLength(0);
+    expect((await notes(contactId)).some((n) => n.startsWith('Started a 7-day free trial of "Trial club"'))).toBe(true);
+    const [tagged] = await t.admin.execute<{ tags: string[] }>(sql`select tags from contacts where id = ${contactId}`);
+    expect(tagged!.tags).toContain("trial");
+    const back = await service((tx) => confirmSubscription(tx, subId, p.f));
+    expect(back).toMatchObject({ status: "active" });
+    expect(back?.trialEndsAt?.getTime()).toBe(startAt * 1000);
+    expect((await service((tx) => studentSubscriptions(tx, subAccountId, contactId))).find((m) => m.id === subId)?.trial_ends_at).toBeTruthy();
+
+    // The webhook for the same step changes nothing.
+    const auth = JSON.stringify({ event: "subscription.authenticated", payload: { subscription: { entity: { id: rzpSub, notes: { subscription_id: subId }, start_at: startAt } } } });
+    await webhook("razorpay", auth, p.f);
+    expect(await enrolled(trialWf, contactId)).toBe(1);
+
+    // The trial ends: Razorpay makes the first charge.
+    await webhook("razorpay", rzpEvent("subscription.charged", { id: rzpSub, ourId: subId }, { id: "pay_T1first", amount: 49900 }), p.f);
+    s = await subscription(subId);
+    expect(s).toMatchObject({ status: "active", paidCount: 1 });
+    expect(await enrolled(paidWf, contactId)).toBe(1);
+    expect((await service((tx) => studentSubscriptions(tx, subAccountId, contactId))).find((m) => m.id === subId)?.trial_ends_at).toBeNull();
+
+    // The same buyer doesn't get a second trial.
+    const p2 = razorpayTrial(startAt);
+    await service((tx) => startCheckout(tx, product, { name: "Tara Trial", email: "TARA@buyer.test", phone: "" }, "https://app.test", p2.f));
+    expect(JSON.parse(p2.calls.find((c) => c.url.endsWith("/v1/subscriptions"))!.body).start_at).toBeUndefined();
+  });
+
+  it("a trial that ends without a payment takes the access away; cancelling in a Razorpay trial cancels straight away", async () => {
+    const product = await as((tx) =>
+      createProduct(tx, { agencyId, subAccountId }, {
+        ...base,
+        name: "Keep-access club",
+        price: 299,
+        currency: "INR",
+        provider: "razorpay",
+        courseId,
+        billing: "subscription",
+        billingInterval: "month",
+        billingIntervalCount: 1,
+        trialDays: 3,
+        endRevokesAccess: false,
+      }),
+    );
+    const startAt = inDays(3);
+    // Started by the webhook alone (the buyer closed the tab before the callback).
+    const p = razorpayTrial(startAt);
+    const a = await service((tx) => startCheckout(tx, product, { name: "Uma", email: "uma.trial@buyer.test", phone: "" }, "https://app.test", p.f));
+    const subA = { id: a.url.split("/").pop()!, ourId: a.orderId };
+    await webhook("razorpay", JSON.stringify({ event: "subscription.authenticated", payload: { subscription: { entity: { id: subA.id, notes: { subscription_id: subA.ourId }, start_at: startAt } } } }), p.f);
+    const contactA = (await subscription(a.orderId)).contactId!;
+    expect(await courseStatus(contactA)).toBe("active");
+    await webhook("razorpay", rzpEvent("subscription.halted", subA), p.f);
+    expect(await subscription(a.orderId)).toMatchObject({ status: "cancelled" });
+    expect(await courseStatus(contactA)).toBe("revoked");
+
+    // The buyer cancels in the trial; Razorpay refuses "at cycle end", so it's cancelled now.
+    const b = await service((tx) => startCheckout(tx, product, { name: "Vani", email: "vani.trial@buyer.test", phone: "" }, "https://app.test", p.f));
+    const rzpB = b.url.split("/").pop()!;
+    await service((tx) => confirmRazorpaySubscriptionCallback(tx, b.orderId, { paymentId: "pay_T2check", subscriptionId: rzpB, signature: sign(`pay_T2check|${rzpB}`) }, p.f));
+    const contactB = (await subscription(b.orderId)).contactId!;
+    expect(await service((tx) => studentCancelSubscription(tx, subAccountId, contactB, b.orderId))).toBe("requested");
+    p.failCycleEnd();
+    p.calls.length = 0;
+    expect((await processSubscriptionCancel(service, b.orderId, p.f)).error).toBeNull();
+    expect(p.calls.map((c) => JSON.parse(c.body))).toEqual([{ cancel_at_cycle_end: 1 }, { cancel_at_cycle_end: 0 }]);
+  });
+
+  it("Stripe: trial_period_days at checkout; the return and the webhooks start the trial, a $0 invoice is ignored", async () => {
+    const product = await as((tx) =>
+      createProduct(tx, { agencyId, subAccountId }, { ...base, name: "Stripe trial", price: 20, currency: "USD", provider: "stripe", courseId, billing: "subscription", billingInterval: "month", billingIntervalCount: 1, trialDays: 14 }),
+    );
+    const trialEnd = inDays(14);
+    const p = fakeProviders();
+    const f = (async (url: string, init?: RequestInit) => {
+      const cs = url.match(/checkout\/sessions\/(cs_test_\w+)\?expand/)?.[1];
+      if (cs) {
+        return Response.json({
+          id: cs,
+          status: "complete",
+          payment_status: "no_payment_required",
+          subscription: { id: "sub_trial1", status: "trialing", trial_end: trialEnd },
+          invoice: { id: "in_0", status: "paid", amount_paid: 0, lines: { data: [{ period: { end: trialEnd } }] } },
+        });
+      }
+      return p.f(url, init);
+    }) as unknown as typeof fetch;
+    const { orderId: subId } = await service((tx) => startCheckout(tx, product, { name: "Wes", email: "wes.trial@buyer.test", phone: "" }, "https://app.test", f));
+    expect(new URLSearchParams(p.calls.find((c) => c.url.endsWith("/v1/checkout/sessions"))!.body).get("subscription_data[trial_period_days]")).toBe("14");
+
+    const created = JSON.stringify({ type: "customer.subscription.created", data: { object: { object: "subscription", id: "sub_trial1", status: "trialing", trial_end: trialEnd, metadata: { subscription_id: subId } } } });
+    expect(parseWebhook("stripe", "whsec_s", created, signStripe(created))).toEqual({ kind: "subscription_trial", providerSubscriptionId: "sub_trial1", ourId: subId, trialEnd: new Date(trialEnd * 1000) });
+
+    expect(await service((tx) => confirmSubscription(tx, subId, f))).toMatchObject({ status: "active" });
+    const s = await subscription(subId);
+    expect(s).toMatchObject({ status: "active", paidCount: 0, providerSubscriptionId: "sub_trial1" });
+    expect(s.trialEndsAt?.getTime()).toBe(trialEnd * 1000);
+    expect(await courseStatus(s.contactId!)).toBe("active");
+
+    await webhook("stripe", created, f);
+    const zero = JSON.stringify({ type: "invoice.paid", data: { object: { object: "invoice", id: "in_0", status: "paid", amount_paid: 0, subscription: "sub_trial1", subscription_details: { metadata: { subscription_id: subId } } } } });
+    await webhook("stripe", zero, f);
+    expect(await subscription(subId)).toMatchObject({ status: "active", paidCount: 0 });
+    expect(await ordersOf(subId)).toHaveLength(0);
+  });
+});
