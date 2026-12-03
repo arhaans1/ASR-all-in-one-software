@@ -105,7 +105,7 @@ describe("custom field groups", () => {
 
   it("bulk move and reorder fields inside a group", async () => {
     const g = await as(owner, (tx) => createCustomFieldGroup(tx, scope(), { name: "Budget" }));
-    const ids = [];
+    const ids: string[] = [];
     for (const label of ["Amount", "Timeline", "Decision maker"]) ids.push(await as(owner, (tx) => createCustomField(tx, scope(), { label, type: "text" })));
     await expect(as(member, (tx) => moveCustomFields(tx, subAccountId, ids, g))).rejects.toThrow("Only admins");
     await as(owner, (tx) => moveCustomFields(tx, subAccountId, ids, g));
