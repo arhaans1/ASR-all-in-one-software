@@ -102,7 +102,7 @@ export function FunnelSettingsForm({
       {text("hostName", "Host name", "e.g. Dr. Asha Mehta")}
       {text("offerLink", type === "paid_webinar" || type === "cam" ? "Checkout link" : type === "lead_magnet" ? "Next-step link" : "Offer link", "https://…", type === "paid_webinar" || type === "cam" ? "The popup sends people here after saving their details." : "The page people go to for your paid offer.")}
       {text("price", "Price shown", "e.g. ₹699")}
-      {sells ? pick("offerProductId", "Product", products, "Any product", "Automations that start on payment only start for this product.") : null}
+      {pick("offerProductId", "Product", products, "Any product", sells ? "Automations that start on payment only start for this product." : "Paying for this product moves the person's deal in this funnel's pipeline.")}
       {type === "paid_webinar" ? (
         <div className="grid gap-3 sm:grid-cols-2">
           {text("orderBumpPrice", "Order bump price", "₹199")}
@@ -111,7 +111,7 @@ export function FunnelSettingsForm({
       ) : null}
       {type === "paid_webinar" ? text("upsellLink", "VIP upgrade link", "https://…", "The one-time offer on the thank-you page.") : null}
       {type === "lead_magnet" ? text("resourceLink", "Guide or video link", "https://…", "What people get after opting in.") : null}
-      {calls ? pick("calendarId", "Booking calendar", calendars, "Any calendar", "Call reminders and the booking page use this calendar.") : null}
+      {pick("calendarId", "Booking calendar", calendars, "Any calendar", calls ? "Call reminders and the booking page use this calendar." : "Booking a call on this calendar moves the person's deal to “Call booked”.")}
       <div>
         <Label htmlFor="fs-channel">Reminders on WhatsApp</Label>
         <Select id="fs-channel" value={s.whatsappChannel} onChange={(e) => set("whatsappChannel", e.target.value as FunnelSettings["whatsappChannel"])} disabled={!canEdit || published}>

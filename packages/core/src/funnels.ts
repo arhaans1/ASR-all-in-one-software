@@ -298,7 +298,7 @@ async function funnelPagePaths(tx: UserTx, subAccountId: string, funnelId: strin
   return Object.fromEntries(rows.map((p) => [p.key, `/p/${subAccountId}/${p.slug}`]));
 }
 
-/** Rebuilds the template's automations from the current settings (draft funnels only). */
+/** Rebuilds the template's automations from the current settings. */
 async function rebuildWorkflows(tx: UserTx, subAccountId: string, funnelId: string, template: FunnelTemplate, name: string, settings: FunnelSettings, assets: FunnelAssets) {
   const ids: TemplateIds = {
     subAccountId,
@@ -318,7 +318,8 @@ async function rebuildWorkflows(tx: UserTx, subAccountId: string, funnelId: stri
 
 /**
  * Saves the funnel's settings: the linked webinar follows, and the custom values are rewritten.
- * Changing the room or the WhatsApp channel rebuilds the automations (only while it's a draft).
+ * Changing the room or the WhatsApp channel rebuilds the automations (only while it's a draft);
+ * changing the product or the booking calendar re-points them (any time).
  */
 export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: string, input: z.input<typeof funnelSettingsSchema>) {
   const next = funnelSettingsSchema.parse(input);
@@ -336,7 +337,9 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
     const rows = await tx.update(funnels).set({ settings: next, assets }).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
     if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
     if (assets.webinarId && assets.webinarId !== f.assets?.webinarId) await tx.update(funnelSteps).set({ refId: assets.webinarId }).where(and(eq(funnelSteps.funnelId, funnelId), eq(funnelSteps.kind, "webinar")));
-    if (template && (structural || assets.webinarId !== f.assets?.webinarId)) await rebuildWorkflows(tx, scope.subAccountId, funnelId, template, f.name, next, assets);
+    // A new product or calendar re-points the automations' triggers (step ids stay the same, so this is safe while published).
+    const repointed = prev.offerProductId !== next.offerProductId || prev.calendarId !== next.calendarId;
+    if (template && (structural || repointed || assets.webinarId !== f.assets?.webinarId)) await rebuildWorkflows(tx, scope.subAccountId, funnelId, template, f.name, next, assets);
     if (template) await syncFormRedirects(tx, template, next, { forms: assets.forms ?? {}, pagePaths: await funnelPagePaths(tx, scope.subAccountId, funnelId) });
     await writeCustomValues(tx, scope, f.name, next, assets.webinarId);
   } catch (error) {

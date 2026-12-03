@@ -1,7 +1,7 @@
 import { POPUP_FORM_FIELDS } from "../form-schema";
 import { nextEventStart } from "../funnel-settings";
 import type { WorkflowStep } from "../workflow-schema";
-import { email, hi, move, STOP_BOOKED_PAID as STOP, untilEvent, wait, webinarReminders, webinarTrigger, WEBINAR_WA_TEMPLATES, whatsapp } from "./helpers";
+import { email, hi, move, stageWorkflow, STOP_BOOKED_PAID as STOP, untilEvent, wait, webinarReminders, webinarTrigger, WEBINAR_WA_TEMPLATES, whatsapp } from "./helpers";
 import type { FunnelTemplate } from "./types";
 
 /**
@@ -12,6 +12,7 @@ import type { FunnelTemplate } from "./types";
  * W1 registered: tag, register for the webinar, deal "Registered", confirmation now; reminders
  *    at T-1 day, the morning of, T-3 h, T-1 h, T-15 min and T (each skipped if already past).
  * W2 attended, W3 missed, W4 offer clicked: follow-ups that stop once they book or pay.
+ * W5 paid for the offer → "L1 purchased"; W6 booked a call → "Call booked" (deals in this pipeline only).
  *
  * Message copy is placeholder text marked [EDIT]: publishing asks to confirm while any is left.
  */
@@ -30,7 +31,8 @@ export const freeWebinar: FunnelTemplate = {
       { key: "attended", name: "Attended" },
       { key: "no_show", name: "No-show" },
       { key: "offer_clicked", name: "Offer clicked" },
-      { key: "booked", name: "Booked" },
+      { key: "purchased", name: "L1 purchased" },
+      { key: "booked", name: "Call booked" },
       { key: "won", name: "Won" },
       { key: "lost", name: "Lost" },
     ],
@@ -211,6 +213,8 @@ export const freeWebinar: FunnelTemplate = {
         ],
       }),
     },
+    stageWorkflow("purchased", "W5 Bought the offer: deal to L1 purchased", "order_paid", "purchased"),
+    stageWorkflow("booked", "W6 Booked a call: deal to Call booked", "appointment_booked", "booked"),
   ],
   checklist: ({ settings: s, webinarId }) => {
     const future = s.eventStart !== "" && Date.parse(s.eventStart) > Date.now();

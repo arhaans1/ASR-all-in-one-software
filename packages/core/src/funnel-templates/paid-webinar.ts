@@ -1,7 +1,7 @@
 import { POPUP_FORM_FIELDS } from "../form-schema";
 import { nextEventStart } from "../funnel-settings";
 import type { WorkflowStep } from "../workflow-schema";
-import { email, hi, move, STOP_BOOKED_PAID, STOP_PAID, tag, wait, webinarReminders, webinarTrigger, WEBINAR_WA_TEMPLATES, whatsapp } from "./helpers";
+import { email, hi, move, stageWorkflow, STOP_BOOKED_PAID, STOP_PAID, tag, wait, webinarReminders, webinarTrigger, WEBINAR_WA_TEMPLATES, whatsapp } from "./helpers";
 import type { FunnelTemplate } from "./types";
 
 /**
@@ -34,6 +34,7 @@ export const paidWebinar: FunnelTemplate = {
       { key: "attended", name: "Attended" },
       { key: "no_show", name: "No-show" },
       { key: "vip", name: "VIP upgrade" },
+      { key: "booked", name: "Call booked" },
       { key: "won", name: "Won" },
       { key: "lost", name: "Lost" },
     ],
@@ -207,6 +208,7 @@ export const paidWebinar: FunnelTemplate = {
         ],
       }),
     },
+    stageWorkflow("booked", "W5 Booked a call: deal to Call booked", "appointment_booked", "booked"),
   ],
   checklist: ({ settings: s }) => [
     { key: "event", label: "Set the workshop date and time", done: s.eventStart !== "" && Date.parse(s.eventStart) > Date.now() },
