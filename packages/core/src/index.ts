@@ -56,6 +56,7 @@ export * from "./webinars";
 export * from "./webinar-watch";
 export * from "./revenue-range";
 export * from "./revenue";
+export * from "./saas-revenue";
 export * from "./reports";
 export * from "./project-progress";
 export * from "./project-journey";

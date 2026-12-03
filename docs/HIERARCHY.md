@@ -302,6 +302,16 @@ grace period ends. `app.can` then refuses memberships of that account, so the cl
 "This account is paused" page and their data is closed. Agency-wide memberships (owner, staff) keep
 access and see a banner. Published pages, forms and bookings keep working.
 
+**SaaS income** (Agency → **SaaS income**, `/agency/<id>/revenue`): what the agency earns from products
+that sell a client plan in its own workspace, with the same date range and comparison as the client
+Revenue report (docs/PAYMENTS.md "Revenue report"): client accounts sold (checkout onboardings that
+created an account), net and gross income with GST, one-time vs recurring, refunds, MRR/ARR,
+expected revenue for 30/60/90 days, paying subscriptions, trials, paused accounts (now, and those
+still in their grace period), cancellations with lost MRR and churn, failing payments, accounts by
+plan, month on month, renewals and a CSV. Sales are read with the viewer's own permissions (RLS on
+the workspace's orders and subscriptions); the account counts come from `sub_accounts`, which agency
+members can see. Agency → **Reports** (client accounts side by side) uses the same date picker.
+
 Signed-in people can update only `sub_accounts.name` and `timezone` directly (column grants). Kind,
 plan, status and billing state change only through the checked functions.
 

@@ -1,5 +1,5 @@
 import type { UserTx } from "@asr/db";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { change, expectedCharges, expectedRevenue, IST, istDay, istStart, monthlyValue, rangeMonths, type PlanForecast, type RevenueRange } from "./revenue-range";
 
 /**
@@ -116,18 +116,25 @@ const name = sql`coalesce(nullif(trim(concat_ws(' ', c.first_name, c.last_name))
 
 export type ProductRevenue = { productId: string | null; name: string; role: SalesRole; units: number; revenue: number; refunds: number };
 
+/** Which orders (alias o) and plans (alias x) a revenue report covers. */
+export type RevenueScope = { orders: SQL; plans: SQL };
+
 export async function subAccountRevenue(tx: UserTx, subAccountId: string, range: RevenueRange, now = new Date()) {
+  return revenueReport(tx, { orders: sql`o.sub_account_id = ${subAccountId}`, plans: sql`x.sub_account_id = ${subAccountId}` }, range, now);
+}
+
+/** The revenue numbers for any set of orders and plans (a client account, or an agency's client-plan sales). */
+export async function revenueReport(tx: UserTx, scope: RevenueScope, range: RevenueRange, now = new Date()) {
   const cur = await tx.execute<{ currency: string }>(sql`
-    select currency from (
-      select currency, sum(amount) as total from orders where sub_account_id = ${subAccountId} and paid_at is not null group by currency
-      union all select currency, 0 from products where sub_account_id = ${subAccountId}
-    ) t group by currency order by sum(total) desc, (currency = 'INR') desc limit 5`);
+    select o.currency from orders o where ${scope.orders} and o.paid_at is not null
+    group by o.currency order by sum(o.amount) desc, (o.currency = 'INR') desc limit 5`);
   const currency = cur[0]?.currency ?? "INR";
   const otherCurrencies = cur.slice(1).map((r) => r.currency);
   const paid = (from: Date, to: Date) =>
-    sql`o.sub_account_id = ${subAccountId} and o.currency = ${currency} and o.paid_at >= ${ts(from)}::timestamptz and o.paid_at < ${ts(to)}::timestamptz and o.status in ('paid', 'refunded')`;
+    sql`${scope.orders} and o.currency = ${currency} and o.paid_at >= ${ts(from)}::timestamptz and o.paid_at < ${ts(to)}::timestamptz and o.status in ('paid', 'refunded')`;
   const refunded = (from: Date, to: Date) =>
-    sql`r.sub_account_id = ${subAccountId} and r.currency = ${currency} and r.status = 'succeeded' and r.created_at >= ${ts(from)}::timestamptz and r.created_at < ${ts(to)}::timestamptz`;
+    sql`r.currency = ${currency} and r.status = 'succeeded' and r.created_at >= ${ts(from)}::timestamptz and r.created_at < ${ts(to)}::timestamptz
+      and exists (select 1 from orders o where o.id = r.order_id and ${scope.orders})`;
 
   const totals = async (from: Date, to: Date) => {
     const [t] = await tx.execute<Record<string, unknown>>(sql`
@@ -188,10 +195,13 @@ export async function subAccountRevenue(tx: UserTx, subAccountId: string, range:
       select product_id, name, is_bump, 1 as units, revenue, 0 as refunds from l
       union all select product_id, name, false, 0, 0, amount from rfl
     ) t group by product_id, is_bump order by sum(revenue) desc limit 200`);
+  const lineIds = [...new Set(lines.flatMap((r) => (r.product_id ? [r.product_id] : [])))];
+  const idList = lineIds.length ? sql.join(lineIds.map((id) => sql`${id}::uuid`), sql`, `) : sql`null::uuid`;
   const products = await tx.execute<{ id: string; sales_role: string | null; course_id: string | null; billing: string; bump_product_id: string | null }>(sql`
-    select id, sales_role, course_id, billing, bump_product_id from products where sub_account_id = ${subAccountId}`);
-  const l1 = await tx.execute<{ id: string }>(sql`select distinct settings ->> 'offerProductId' as id from funnels where sub_account_id = ${subAccountId} and coalesce(settings ->> 'offerProductId', '') <> ''`);
-  const used = { l1: new Set(l1.map((r) => r.id)), bumps: new Set(products.flatMap((p) => (p.bump_product_id ? [p.bump_product_id] : []))) };
+    select id, sales_role, course_id, billing, bump_product_id from products where id in (${idList})`);
+  const bumpOf = await tx.execute<{ id: string }>(sql`select distinct bump_product_id as id from products where bump_product_id in (${idList})`);
+  const l1 = await tx.execute<{ id: string }>(sql`select distinct settings ->> 'offerProductId' as id from funnels where settings ->> 'offerProductId' in (${lineIds.length ? sql.join(lineIds.map((id) => sql`${id}`), sql`, `) : sql`null`})`);
+  const used = { l1: new Set(l1.map((r) => r.id)), bumps: new Set(bumpOf.map((r) => r.id)) };
   const productById = new Map(products.map((p) => [p.id, p]));
   const productRows: ProductRevenue[] = lines.map((r) => {
     const p = r.product_id ? productById.get(r.product_id) : undefined;
@@ -221,7 +231,7 @@ export async function subAccountRevenue(tx: UserTx, subAccountId: string, range:
     select x.id, x.status, x.amount, x.interval, x.interval_count, x.total_count, x.paid_count, x.trial_ends_at, x.current_period_end, x.cancel_at_period_end, x.ended_at,
       x.product_name, x.contact_id, ${name} as buyer, coalesce(c.email, x.customer ->> 'email') as email
     from subscriptions x left join contacts c on c.id = x.contact_id
-    where x.sub_account_id = ${subAccountId} and x.currency = ${currency}
+    where ${scope.plans} and x.currency = ${currency}
       and (x.status in ('active', 'past_due') or (x.status in ('cancelled', 'completed') and x.ended_at >= ${ts(range.from)}::timestamptz))
     order by x.created_at desc limit 5000`);
   const plans: PlanRow[] = planRows.map((r) => ({
@@ -260,13 +270,14 @@ export async function subAccountRevenue(tx: UserTx, subAccountId: string, range:
 }
 export type SubAccountRevenue = Awaited<ReturnType<typeof subAccountRevenue>>;
 
-/** Paid orders in the range for the CSV (India time). */
-export async function revenueOrdersCsvRows(tx: UserTx, subAccountId: string, range: RevenueRange) {
+/** Paid orders in the range for the CSV (India time): a client account's, or any scope's. */
+export async function revenueOrdersCsvRows(tx: UserTx, scopeOrSubAccount: string | RevenueScope, range: RevenueRange) {
+  const scope = typeof scopeOrSubAccount === "string" ? sql`o.sub_account_id = ${scopeOrSubAccount}` : scopeOrSubAccount.orders;
   const rows = await tx.execute<Record<string, unknown>>(sql`
     select to_char(x.paid_at at time zone ${IST}, 'YYYY-MM-DD HH24:MI') as paid, ${name} as buyer, coalesce(c.email, x.customer ->> 'email') as email,
       x.product_name, bp.name as bump, x.subscription_seq, x.subscription_id, x.currency, x.amount, x.bump_amount, x.tax_amount, x.refunded_amount, x.status
-    from orders x left join contacts c on c.id = x.contact_id left join products bp on bp.id = x.bump_product_id
-    where x.sub_account_id = ${subAccountId} and x.paid_at >= ${ts(range.from)}::timestamptz and x.paid_at < ${ts(range.to)}::timestamptz and x.status in ('paid', 'refunded')
+    from (select o.* from orders o where ${scope}) x left join contacts c on c.id = x.contact_id left join products bp on bp.id = x.bump_product_id
+    where x.paid_at >= ${ts(range.from)}::timestamptz and x.paid_at < ${ts(range.to)}::timestamptz and x.status in ('paid', 'refunded')
     order by x.paid_at limit 20000`);
   const money = (v: unknown) => (n(v) / 100).toFixed(2);
   return [
