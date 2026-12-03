@@ -106,3 +106,9 @@ Agency settings → **Email checking on forms**:
 - **Runs only on submit,** not on blur, so each lead costs at most one check.
 - The provider endpoints (`api.zerobounce.net/v2/validate`, `api.neverbounce.com/v4/single/check`)
   follow the providers' public docs. They haven't been tried against a live account.
+
+## Matching submissions to contacts
+- A submission updates the contact with the same email (any letter case).
+- With no email match, it updates the contact with the same phone number. Numbers are compared by their digits (the last 10, or the whole number when shorter), so `+91 98765 43210`, `098765-43210` and `9876543210` match. When several contacts match, the one with the exact same text wins, then the oldest.
+- Otherwise it creates a new contact.
+- Bookings, checkouts, webinar registrations and inbound messages use the same rule (`app.match_contact`).

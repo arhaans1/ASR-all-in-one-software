@@ -8,7 +8,7 @@ import { fillDesign, renderEmailText } from "./email-design";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { planOf } from "./plans";
-import { allSteps, compileWorkflow, describeStep, exitGoalSchema, stepSchema, triggerSchema, waitMs, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
+import { allSteps, compileWorkflow, describeStep, exitGoalSchema, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
 import { sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
@@ -85,7 +85,7 @@ export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subA
 
 export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId: string, input: z.input<typeof workflowInput>) {
   const d = workflowInput.parse(input);
-  await tx.update(workflows).set({ name: d.name, trigger: d.trigger, steps: d.steps, exitOn: d.exitOn }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
+  await tx.update(workflows).set({ name: d.name, trigger: withTriggerRefs(d.trigger, triggerRefs(d.trigger)), steps: d.steps, exitOn: d.exitOn }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
 }
 
 export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workflowId: string, status: "active" | "paused" | "draft") {
