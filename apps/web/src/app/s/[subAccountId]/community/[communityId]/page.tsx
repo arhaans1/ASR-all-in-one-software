@@ -1,4 +1,4 @@
-import { canManage, getCommunity, listMembers, listPosts } from "@asr/core";
+import { canManage, getCommunity, listCourses, listMembers, listPosts } from "@asr/core";
 import { ArrowLeft, Heart, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,7 +8,7 @@ import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Sel
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
-import { addMemberAction, deleteChannelAction, deleteCommunityAction, pinAction, saveChannelAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
+import { addMemberAction, deleteChannelAction, deleteCommunityAction, linkGroupAction, pinAction, saveChannelAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 
 export const metadata = { title: "Community" };
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -22,10 +22,15 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   const data = await asUser(async (tx) => {
     const c = await getCommunity(tx, subAccountId, communityId);
     if (!c) return null;
-    return { c, posts: tab === "feed" ? await listPosts(tx, communityId, channelId) : [], members: tab === "members" ? await listMembers(tx, communityId) : [] };
+    return {
+      c,
+      posts: tab === "feed" ? await listPosts(tx, communityId, channelId) : [],
+      members: tab === "members" ? await listMembers(tx, communityId) : [],
+      courses: tab === "settings" && c.kind === "group" ? await listCourses(tx, subAccountId).catch(() => []) : [],
+    };
   });
   if (!data) notFound();
-  const { c, posts, members } = data;
+  const { c, posts, members, courses } = data;
   const manager = canManage(ctx.level);
   const base = `/s/${subAccountId}/community/${communityId}`;
   const chName = Object.fromEntries(c.channels.map((x) => [x.id, x.name]));
@@ -142,6 +147,24 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               </ActionForm>
             </CardBody>
           </Card>
+          {c.kind === "group" ? (
+            <Card>
+              <CardHeader title="Course" description="A course's group comes with the course: buying it gives both, and revoking or cancelling takes both away. Members you add by hand stay." />
+              <CardBody>
+                <ActionForm action={linkGroupAction.bind(null, subAccountId, communityId)} className="flex flex-wrap items-center gap-2">
+                  <Select name="courseId" defaultValue={c.courseId ?? ""} aria-label="Course" className="w-auto max-w-72">
+                    <option value="">No course (a standalone group)</option>
+                    {courses.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+                  </Select>
+                  <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          ) : (
+            <Card>
+              <CardHeader title="Main community" description="Everyone with access to any of your courses or groups can open it. It's the first thing members see in the portal." />
+            </Card>
+          )}
           <Card>
             <CardHeader title="Channels" description="“Team only” channels: only your team starts posts; members can still comment and like." />
             <ul className="divide-y divide-line">
@@ -164,10 +187,12 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               </ActionForm>
             </CardBody>
           </Card>
-          <Card>
-            <CardHeader title="Delete community" description="Removes all posts, comments and members." />
-            <CardBody><ActionForm action={deleteCommunityAction.bind(null, subAccountId, communityId)}><SubmitButton variant="danger" size="sm">Delete community</SubmitButton></ActionForm></CardBody>
-          </Card>
+          {c.kind === "group" ? (
+            <Card>
+              <CardHeader title="Delete group" description="Removes all posts, comments and members." />
+              <CardBody><ActionForm action={deleteCommunityAction.bind(null, subAccountId, communityId)}><SubmitButton variant="danger" size="sm">Delete group</SubmitButton></ActionForm></CardBody>
+            </Card>
+          ) : null}
         </div>
       ) : null}
     </>

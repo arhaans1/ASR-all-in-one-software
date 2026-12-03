@@ -107,6 +107,9 @@ const notes = async (contactId: string) => (await t.admin.execute<{ body: string
 const enrolled = async (workflowId: string, contactId: string) =>
   (await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from workflow_enrollments where workflow_id = ${workflowId} and contact_id = ${contactId}`))[0]!.n;
 const courseStatus = async (contactId: string) => (await t.admin.execute<{ status: string }>(sql`select status from course_enrollments where contact_id = ${contactId} and course_id = ${courseId}`))[0]?.status;
+/** The course's discussion group follows the course. */
+const groupStatus = async (contactId: string) =>
+  (await t.admin.execute<{ status: string }>(sql`select m.status from community_members m join communities c on c.id = m.community_id where m.contact_id = ${contactId} and c.course_id = ${courseId}`))[0]?.status;
 
 async function workflowOn(type: string, productId: string) {
   const wf = await as((tx) => createWorkflow(tx, scope(), type));
@@ -230,6 +233,7 @@ describe("recurring products", () => {
     expect(JSON.parse(pc.calls[0]!.body)).toEqual({ cancel_at_cycle_end: 1 });
     expect(await subscription(subId)).toMatchObject({ status: "active", cancelAtPeriodEnd: true });
     expect(await courseStatus(contactId)).toBe("active");
+    expect(await groupStatus(contactId)).toBe("active");
 
     // Razorpay ends it at the cycle end.
     await webhook("razorpay", rzpEvent("subscription.cancelled", sub), p.f);
@@ -237,6 +241,7 @@ describe("recurring products", () => {
     expect(s).toMatchObject({ status: "cancelled", cancelAtPeriodEnd: false });
     expect(s.endedAt).toBeTruthy();
     expect(await courseStatus(contactId)).toBe("revoked");
+    expect(await groupStatus(contactId)).toBe("removed");
     expect(await enrolled(endedWf, contactId)).toBe(1);
     expect(await notes(contactId)).toContainEqual('Subscription for "Membership" ended after 2 payments. Course and community access removed');
     await expect(as((tx) => requestSubscriptionCancel(tx, subId, false))).rejects.toThrow("This subscription has already ended.");

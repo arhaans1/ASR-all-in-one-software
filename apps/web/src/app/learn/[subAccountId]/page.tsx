@@ -79,7 +79,7 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
             {groups.map((g) => (
               <Link key={g.id} href={`/learn/${subAccountId}/community/${g.id}`} className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5 hover:shadow-md">
                 <span className="flex size-10 items-center justify-center rounded-xl text-white" style={{ backgroundColor: color }}><Users className="size-5" /></span>
-                <span><span className="block font-semibold">{g.name}</span><span className="text-xs text-black/50">Community · {g.members} members</span></span>
+                <span><span className="block font-semibold">{g.name}</span><span className="text-xs text-black/50">{g.kind === "general" ? "Community" : "Group"} · {g.members} members</span></span>
               </Link>
             ))}
           </div>

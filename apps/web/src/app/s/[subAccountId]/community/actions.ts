@@ -4,11 +4,13 @@ import {
   addMemberByEmail,
   addTeamComment,
   createCommunity,
+  createCourseGroup,
   createTeamPost,
   deleteChannel,
   deleteComment,
   deleteCommunity,
   deletePost,
+  linkGroupToCourse,
   saveChannel,
   setMemberStatus,
   setPostPinned,
@@ -126,4 +128,25 @@ export async function setMemberAction(sub: string, id: string, memberId: string,
     await asUser((tx) => setMemberStatus(tx, sub, memberId, status));
     revalidatePath(path(sub, id));
   });
+}
+
+export async function linkGroupAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const course = formText(form, "courseId");
+    await asUser((tx) => linkGroupToCourse(tx, sub, id, course || null));
+    revalidatePath(path(sub, id));
+    revalidatePath(path(sub));
+    return { message: course ? "Linked. The course's students are in the group." : "Unlinked. Members stay in the group." };
+  });
+}
+
+export async function createCourseGroupAction(sub: string, courseId: string, _: ActionState): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const s = await scope(sub);
+    id = await asUser((tx) => createCourseGroup(tx, s, courseId));
+  });
+  if (state?.error) return state;
+  redirect(path(sub, id));
 }

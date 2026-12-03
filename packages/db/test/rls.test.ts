@@ -1156,6 +1156,38 @@ describe("community", () => {
   });
 });
 
+describe("community groups", () => {
+  it("a course's group follows enrollment; the general community opens to anyone with access; locked items stay locked", async () => {
+    const { communities, courses, courseEnrollments } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const call = <T>(q: ReturnType<typeof sql>) => service((tx) => tx.execute<{ r: T }>(sql`select ${q} as r`)).then((rows) => rows[0]!.r);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Groups course", status: "published" }).returning());
+    const [group] = await as(ids.clientAdmin, (tx) => tx.select().from(communities).where(eq(communities.courseId, course!.id)));
+    expect(group).toMatchObject({ kind: "group", status: "published", name: "Groups course" });
+    const generalId = await call<string>(sql`app.ensure_general_community(${ids.subA1})`);
+    const [stu] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Gita", email: "gita.g@example.com" }).returning());
+
+    // Locked: no access to the group or the general community.
+    expect(await call(sql`app.community_feed(${ids.subA1}, ${stu!.id}, ${group!.id}, null, 20)`)).toBeNull();
+    expect(await call(sql`app.community_feed(${ids.subA1}, ${stu!.id}, ${generalId}, null, 20)`)).toBeNull();
+    // Another account's portal can't open it either.
+    expect(await call(sql`app.community_feed(${ids.subB1}, ${stu!.id}, ${group!.id}, null, 20)`)).toBeNull();
+
+    const [en] = await as(ids.clientAdmin, (tx) => tx.insert(courseEnrollments).values({ ...base, courseId: course!.id, contactId: stu!.id }).returning());
+    expect(await call(sql`app.community_feed(${ids.subA1}, ${stu!.id}, ${group!.id}, null, 20)`)).not.toBeNull();
+    expect(await call(sql`app.community_feed(${ids.subA1}, ${stu!.id}, ${generalId}, null, 20)`)).not.toBeNull();
+    await as(ids.clientAdmin, (tx) => tx.update(courseEnrollments).set({ status: "revoked" }).where(eq(courseEnrollments.id, en!.id)));
+    expect(await call(sql`app.community_feed(${ids.subA1}, ${stu!.id}, ${group!.id}, null, 20)`)).toBeNull();
+
+    // The general community can't be tied to a course; staff in other agencies can't see any of it.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communities).set({ courseId: course!.id }).where(eq(communities.id, generalId))))).toBe("23514");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communities).where(eq(communities.subAccountId, ids.subA1)))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_space(${ids.subA1}, ${stu!.id})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.ensure_general_community(${ids.subA1})`)))).toBe("42501");
+  });
+});
+
 describe("projects", () => {
   it("the team runs the board; the client sees it and ticks only their own tasks; internal notes stay with the team", async () => {
     const { projects, projectNotes, projectPhases, projectTasks } = await import("../src/schema");

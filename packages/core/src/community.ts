@@ -1,7 +1,7 @@
-import { communities, communityChannels, communityComments, communityMembers, communityPosts, contacts, profiles, type UserTx } from "@asr/db";
+import { communities, communityChannels, communityComments, communityMembers, communityPosts, contacts, courses, profiles, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { isPermissionDenied, UserFacingError } from "./errors";
+import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 const denied = (error: unknown): never => {
@@ -13,18 +13,86 @@ const text = (max: number) => z.string().trim().min(1, "Write something").max(ma
 
 // ── Staff ──────────────────────────────────────────────────────────────────────────────
 
+/** The general community first, then groups in order. */
 export async function listCommunities(tx: UserTx, subAccountId: string) {
   return tx
     .select({
       id: communities.id,
       name: communities.name,
       status: communities.status,
+      kind: communities.kind,
+      courseId: communities.courseId,
+      courseTitle: sql<string | null>`(select title from ${courses} co where co.id = communities.course_id)`,
       members: sql<number>`(select count(*)::int from ${communityMembers} m where m.community_id = communities.id and m.status = 'active')`,
       posts: sql<number>`(select count(*)::int from ${communityPosts} p where p.community_id = communities.id)`,
     })
     .from(communities)
     .where(eq(communities.subAccountId, subAccountId))
-    .orderBy(asc(communities.createdAt));
+    .orderBy(sql`(communities.kind = 'general') desc`, asc(communities.position), asc(communities.createdAt));
+}
+
+/**
+ * Makes the sub-account's general community (the portal's Community tab) if it doesn't exist yet.
+ * Runs as the signed-in admin (RLS); staff who can't manage the community just see what's there.
+ */
+export async function ensureGeneralCommunity(tx: UserTx, scope: Omit<Scope, "userId">) {
+  const [existing] = await tx.select({ id: communities.id }).from(communities).where(and(eq(communities.subAccountId, scope.subAccountId), eq(communities.kind, "general")));
+  if (existing) return existing.id;
+  try {
+    return await tx.transaction(async (inner) => {
+      const [row] = await inner.execute<{ id: string }>(sql`insert into public.communities (agency_id, sub_account_id, name, kind, status)
+        values (${scope.agencyId}, ${scope.subAccountId}, 'Community', 'general', 'published')
+        on conflict (sub_account_id) where kind = 'general' do nothing returning id`);
+      if (!row) return null;
+      const t = { agencyId: scope.agencyId, subAccountId: scope.subAccountId };
+      await inner.insert(communityChannels).values([
+        { ...t, communityId: row.id, name: "Announcements", position: 0, teamOnly: true },
+        { ...t, communityId: row.id, name: "General", position: 1 },
+        { ...t, communityId: row.id, name: "Wins", position: 2 },
+      ]);
+      return row.id;
+    });
+  } catch (error) {
+    if (isPermissionDenied(error)) return null;
+    throw error;
+  }
+}
+
+/** Links a group to a course (its students join the group) or unlinks it (null; members stay). */
+export async function linkGroupToCourse(tx: UserTx, subAccountId: string, groupId: string, courseId: string | null) {
+  const [c] = await tx.select({ kind: communities.kind }).from(communities).where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, groupId)));
+  if (!c) throw new UserFacingError("Group not found.");
+  if (c.kind === "general") throw new UserFacingError("The main community is open to everyone with access, so it can't belong to a course.");
+  try {
+    const rows = await tx
+      .update(communities)
+      .set({ courseId: courseId ? z.uuid().parse(courseId) : null })
+      .where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, groupId)))
+      .returning({ id: communities.id });
+    if (!rows.length) throw new UserFacingError("Only admins can change the community settings.");
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new UserFacingError("That course already has a group. Unlink it there first.");
+    return denied(error);
+  }
+}
+
+/** A discussion group for a course that doesn't have one (e.g. after unlinking). Its students join. */
+export async function createCourseGroup(tx: UserTx, scope: Scope, courseId: string) {
+  const [course] = await tx.select({ title: courses.title, cover: courses.coverImageUrl }).from(courses).where(and(eq(courses.subAccountId, scope.subAccountId), eq(courses.id, courseId)));
+  if (!course) throw new UserFacingError("Course not found.");
+  await ensureGeneralCommunity(tx, scope);
+  try {
+    const [{ n }] = (await tx.select({ n: sql<number>`coalesce(max(position), 0)::int + 1` }).from(communities).where(eq(communities.subAccountId, scope.subAccountId))) as [{ n: number }];
+    const [row] = await tx
+      .insert(communities)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: course.title.slice(0, 120), kind: "group", courseId, status: "published", coverImageUrl: course.cover, position: n, createdBy: scope.userId })
+      .returning({ id: communities.id });
+    await tx.insert(communityChannels).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, communityId: row!.id, name: "Discussion", position: 0 });
+    return row!.id;
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new UserFacingError("This course already has a group.");
+    return denied(error);
+  }
 }
 
 export async function getCommunity(tx: UserTx, subAccountId: string, id: string) {
@@ -57,6 +125,8 @@ export async function updateCommunity(tx: UserTx, subAccountId: string, id: stri
 }
 
 export async function deleteCommunity(tx: UserTx, subAccountId: string, id: string) {
+  const [c] = await tx.select({ kind: communities.kind }).from(communities).where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, id)));
+  if (c?.kind === "general") throw new UserFacingError("The main community can't be deleted. Set it to Draft to hide it from members.");
   await tx.delete(communities).where(and(eq(communities.subAccountId, subAccountId), eq(communities.id, id))).catch(denied);
 }
 
@@ -181,8 +251,35 @@ export type CommunityPost = Omit<FeedPost, "comment_count"> & { community_id: st
 const one = async <T>(tx: UserTx, q: ReturnType<typeof sql>) => (await tx.execute<{ r: T }>(sql`select ${q} as r`))[0]?.r ?? null;
 const uuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
 
+export type AccessOffer = {
+  product_id: string;
+  name: string;
+  amount: number;
+  currency: string;
+  billing: "one_time" | "subscription" | "instalments";
+  interval: "week" | "month" | "year" | null;
+  interval_count: number | null;
+  instalment_count: number | null;
+  trial_days: number | null;
+};
+export type StudentSpace = {
+  general: { id: string; name: string; description: string | null; access: boolean; members: number } | null;
+  groups: { id: string; name: string; description: string | null; cover_image_url: string | null; course_id: string | null; members: number; access: boolean; offers: AccessOffer[] }[];
+  courses: { id: string; title: string; description: string | null; cover_image_url: string | null; access: boolean; group_id: string | null; lessons: number; completed: number; offers: AccessOffer[] }[];
+};
+
+/** The member portal's whole space: general community, all groups and all courses, locked or not. */
+export async function studentSpace(tx: UserTx, sub: string, contactId: string) {
+  return (await one<StudentSpace>(tx, sql`app.student_space(${sub}, ${contactId})`)) ?? { general: null, groups: [], courses: [] };
+}
+
+/** Makes the general community when a member opens the portal before the team has set one up. */
+export async function ensurePortalCommunity(tx: UserTx, sub: string) {
+  return one<string>(tx, sql`app.ensure_general_community(${sub})`);
+}
+
 export async function studentCommunities(tx: UserTx, sub: string, contactId: string) {
-  return (await one<{ id: string; name: string; description: string | null; members: number }[]>(tx, sql`app.student_communities(${sub}, ${contactId})`)) ?? [];
+  return (await one<{ id: string; name: string; description: string | null; kind: "general" | "group"; course_id: string | null; members: number }[]>(tx, sql`app.student_communities(${sub}, ${contactId})`)) ?? [];
 }
 export async function communityFeed(tx: UserTx, sub: string, contactId: string, communityId: string, channelId: string | null) {
   if (!uuid(communityId) || (channelId && !uuid(channelId))) return null;

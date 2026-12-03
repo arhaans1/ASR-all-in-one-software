@@ -105,9 +105,11 @@ describe("refunds from the app", () => {
     const { contactId } = await order(orderId);
     const access = async () => ({
       course: (await t.admin.execute<{ status: string }>(sql`select status from course_enrollments where contact_id = ${contactId}`))[0]?.status,
-      community: (await t.admin.execute<{ status: string }>(sql`select status from community_members where contact_id = ${contactId}`))[0]?.status,
+      community: (await t.admin.execute<{ status: string }>(sql`select status from community_members where contact_id = ${contactId} and community_id = ${communityId}`))[0]?.status,
+      // The course's own group follows the course.
+      group: (await t.admin.execute<{ status: string }>(sql`select m.status from community_members m join communities c on c.id = m.community_id where m.contact_id = ${contactId} and c.course_id = ${courseId}`))[0]?.status,
     });
-    expect(await access()).toEqual({ course: "active", community: "active" });
+    expect(await access()).toEqual({ course: "active", community: "active", group: "active" });
 
     // ₹500 back as goodwill.
     const rzp = fakeRazorpay();
@@ -116,7 +118,7 @@ describe("refunds from the app", () => {
     expect(rzp.state.refunds[0]!.url).toContain(`/payments/${paymentId}/refund`);
     expect(rzp.state.refunds[0]!.body).toMatchObject({ amount: 50000, notes: { refund_id: first, reason: "Missed the first week" } });
     expect(await order(orderId)).toMatchObject({ status: "paid", refundedAmount: 50000 });
-    expect(await access()).toEqual({ course: "active", community: "active" }); // partial: access stays
+    expect(await access()).toEqual({ course: "active", community: "active", group: "active" }); // partial: access stays
     expect((await as((tx) => listProducts(tx, subAccountId)))[0]).toMatchObject({ revenue: 150000 });
 
     // Sending the same request again does nothing.
@@ -130,7 +132,7 @@ describe("refunds from the app", () => {
     expect(await processRefund(service, second, rzp.f)).toMatchObject({ status: "succeeded" });
     expect(rzp.state.refunds[1]!.body).toMatchObject({ amount: 150000 });
     expect(await order(orderId)).toMatchObject({ status: "refunded", refundedAmount: 200000 });
-    expect(await access()).toEqual({ course: "revoked", community: "removed" });
+    expect(await access()).toEqual({ course: "revoked", community: "removed", group: "removed" });
     const n = await notes(contactId!);
     expect(n).toContainEqual('Refunded INR 500.00 of "Yoga course": Missed the first week [rfnd_1_' + paymentId + "]");
     expect(n).toContainEqual(expect.stringMatching(/^Refunded INR 1500\.00 of "Yoga course" \(refunded in full\)\. Course and community access removed \[rfnd_2_/));
