@@ -1275,6 +1275,20 @@
       "when": 1796317812293,
       "tag": "0181_course_quizzes_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1796319035518,
+      "tag": "0182_course_certificates",
+      "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1796319037875,
+      "tag": "0183_course_certificates_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { communities, contacts, courseEnrollments, courseLessons, courseModules, courses, lessonProgress, type UserTx } from "@asr/db";
+import { communities, contacts, courseCertificates, courseEnrollments, courseLessons, courseModules, courses, lessonProgress, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -60,13 +60,23 @@ export const courseDetailsInput = z.object({
   description: z.string().trim().max(3000),
   coverImageUrl: httpsUrl,
   status: z.enum(["draft", "published"]),
+  /** Certificates of completion (docs/COURSES.md "Certificates"); left as they are when not given. */
+  certificateEnabled: z.boolean().optional(),
+  certificateSigner: z.string().trim().max(120, "Keep the signature line under 120 characters").optional(),
 });
 
 export async function updateCourse(tx: UserTx, subAccountId: string, courseId: string, input: z.input<typeof courseDetailsInput>) {
   const d = courseDetailsInput.parse(input);
   await tx
     .update(courses)
-    .set({ title: d.title, description: d.description || null, coverImageUrl: d.coverImageUrl || null, status: d.status })
+    .set({
+      title: d.title,
+      description: d.description || null,
+      coverImageUrl: d.coverImageUrl || null,
+      status: d.status,
+      ...(d.certificateEnabled === undefined ? {} : { certificateEnabled: d.certificateEnabled }),
+      ...(d.certificateSigner === undefined ? {} : { certificateSigner: d.certificateSigner || null }),
+    })
     .where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId)))
     .catch(denied);
 }
@@ -154,6 +164,7 @@ export async function listStudents(tx: UserTx, courseId: string) {
       name: sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), ''), ${contacts.email}, 'Contact')`,
       email: contacts.email,
       completed: sql<number>`(select count(*)::int from ${lessonProgress} p where p.enrollment_id = course_enrollments.id)`,
+      certificateCode: sql<string | null>`(select c.code from ${courseCertificates} c where c.enrollment_id = course_enrollments.id)`,
     })
     .from(courseEnrollments)
     .innerJoin(contacts, eq(contacts.id, courseEnrollments.contactId))
@@ -295,6 +306,35 @@ export async function submitQuiz(tx: UserTx, subAccountId: string, contactId: st
     throw error;
   }
 }
+
+/** The student's certificate code for a finished course with certificates on (issued on the spot), or null. */
+export async function studentCertificate(tx: UserTx, subAccountId: string, contactId: string, courseId: string): Promise<string | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(courseId)) return null;
+  const [row] = await tx.execute<{ code: string | null }>(sql`select app.student_certificate(${subAccountId}, ${contactId}, ${courseId}) as code`);
+  return row?.code ?? null;
+}
+
+export type PublicCertificate = {
+  code: string;
+  name: string;
+  course_title: string;
+  business_name: string;
+  logo_url: string | null;
+  color: string | null;
+  signer: string | null;
+  issued_at: string;
+};
+
+/** A certificate for its public page (app.get_certificate, signed out). Null for an unknown code or revoked access. */
+export async function getCertificate(tx: UserTx, code: string): Promise<PublicCertificate | null> {
+  const clean = code.replace(/[^0-9a-f]/gi, "").toUpperCase();
+  if (clean.length !== 16) return null;
+  const [row] = await tx.execute<{ c: PublicCertificate | null }>(sql`select app.get_certificate(${clean}) as c`);
+  return row?.c ?? null;
+}
+
+/** 0123456789ABCDEF → 0123-4567-89AB-CDEF. */
+export const formatCertificateCode = (code: string) => code.replace(/(.{4})(?=.)/g, "$1-");
 
 export type QuizResultRow = { lessonId: string; lessonTitle: string; contactId: string; name: string; email: string | null; attempts: number; best: number; passed: boolean; lastAt: Date };
 
