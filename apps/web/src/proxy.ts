@@ -2,17 +2,10 @@ import { pageSlugRedirect, publishedPageKind, resolveDomain } from "@asr/core/do
 import { getDatabase, withAnon } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isAppHost } from "@/lib/hosts";
 import { supabaseEnv } from "@/lib/supabase/env";
 
 const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
-
-/** Hosts that serve the app itself (everything else may be a client's custom domain). */
-function isAppHost(host: string) {
-  if (!host || host === "localhost" || host === "127.0.0.1" || host.endsWith(".vercel.app")) return true;
-  const configured = (process.env.APP_HOSTNAMES ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
-  const main = (process.env.APP_URL ?? "").replace(/^https?:\/\//, "").replace(/[/:].*$/, "").toLowerCase();
-  return configured.includes(host) || (!!main && host === main);
-}
 
 // Small per-instance cache so busy pages don't hit the database on every request.
 const domainCache = new Map<string, { value: Awaited<ReturnType<typeof resolveDomain>>; expires: number }>();

@@ -207,7 +207,14 @@ export type PageContent = {
   popup?: PagePopup | null;
   /** A whole HTML document (a website page, e.g. built by an AI): served as-is in a sandbox, sections unused. */
   html?: string;
+  /** Code for this page only (head and end of body), after the site's and the funnel's. Needs funnels.custom_code to change. */
+  headCode?: string;
+  bodyCode?: string;
 };
+
+/** Head or body tracking code (site, funnel or page): at most 20,000 characters. */
+export const MAX_TRACKING_CODE = 20_000;
+export const trackingCodeSchema = z.string().max(MAX_TRACKING_CODE, "Keep the code under 20,000 characters");
 
 /** Website pages: the largest HTML document a page may hold. */
 export const MAX_PAGE_HTML = 400_000;
@@ -220,6 +227,8 @@ export const pageContentSchema = z.object({
   sections: z.array(z.intersection(sectionSchema, z.object({ id: z.string().min(1).max(64) }))).max(40),
   popup: popupSchema.nullable().optional(),
   html: pageHtmlSchema.optional(),
+  headCode: trackingCodeSchema.optional(),
+  bodyCode: trackingCodeSchema.optional(),
 });
 
 export function parsePageContent(value: unknown): PageContent {

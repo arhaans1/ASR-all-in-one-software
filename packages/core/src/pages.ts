@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { POPUP_FORM_FIELDS } from "./form-schema";
 import { createForm } from "./forms";
-import { blankSection, isHtmlPage, pageHtmlSchema, parsePageContent, type PageContent, type Section, type StoredSection } from "./page-schema";
+import { blankSection, isHtmlPage, pageHtmlSchema, parsePageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { appOrigin } from "./trigger-links";
@@ -91,13 +91,34 @@ export async function createPage(
 
 export async function savePageContent(tx: UserTx, subAccountId: string, pageId: string, content: unknown) {
   const parsed = parsePageContent(content);
+  // The page's own tracking code is edited separately (savePageTrackingCode); editors that don't send it keep it.
+  const keepCode = parsed.headCode === undefined && parsed.bodyCode === undefined;
   const rows = await tx
     .update(pages)
-    .set({ content: parsed })
+    .set({ content: keepCode ? sql`${JSON.stringify(parsed)}::jsonb || jsonb_strip_nulls(jsonb_build_object('headCode', ${pages.content} -> 'headCode', 'bodyCode', ${pages.content} -> 'bodyCode'))` : parsed })
     .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
     .returning({ id: pages.id });
   if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
 }
+
+/** Sets a page's own head / body code (needs funnels.custom_code; the database refuses others). Goes live when the page is published. */
+export async function savePageTrackingCode(tx: UserTx, subAccountId: string, pageId: string, input: { headCode: string; bodyCode: string }) {
+  const patch = { headCode: trackingCodeSchema.parse(input.headCode), bodyCode: trackingCodeSchema.parse(input.bodyCode) };
+  try {
+    const rows = await tx
+      .update(pages)
+      .set({ content: sql`${pages.content} || ${JSON.stringify(patch)}::jsonb` })
+      .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
+      .returning({ id: pages.id });
+    if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError(CUSTOM_CODE_DENIED);
+    throw error;
+  }
+}
+
+/** Shown when someone without funnels.custom_code tries to add or change tracking code. */
+export const CUSTOM_CODE_DENIED = "Adding or changing custom code needs the \"Custom JS/CSS on pages\" permission. Your platform admin can switch it on for your agency.";
 
 /**
  * Creates the usual opt-in form (name, phone, email, consent, UTM) as this page's popup, so

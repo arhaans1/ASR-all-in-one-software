@@ -2,7 +2,7 @@
 
 import { blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
-  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Globe, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Sparkles, Trash2,
+  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Globe, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Code2, Sparkles, Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -199,6 +199,11 @@ export function PageEditor({
           <DropdownMenu trigger={<Button size="sm" variant="secondary" aria-label="More"><MoreHorizontal /></Button>}>
             <DropdownItem onSelect={() => setDetails(true)}>
               <Settings2 /> Page details & SEO
+            </DropdownItem>
+            <DropdownItem asChild>
+              <Link href={`/s/${subAccountId}/pages/${pageId}/tracking`}>
+                <Code2 /> Tracking code
+              </Link>
             </DropdownItem>
             <DropdownItem onSelect={() => setPopupOpen(true)}>
               <PanelTop /> Popup form

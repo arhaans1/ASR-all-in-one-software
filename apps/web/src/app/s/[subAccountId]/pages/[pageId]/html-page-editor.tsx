@@ -1,6 +1,7 @@
 "use client";
 
-import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Trash2 } from "lucide-react";
+import { ExternalLink, Globe, Loader2, MoreHorizontal, Save, Settings2, Code2, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -97,6 +98,11 @@ export function HtmlPageEditor({
           <DropdownMenu trigger={<Button size="sm" variant="secondary" aria-label="More"><MoreHorizontal /></Button>}>
             <DropdownItem onSelect={() => setDetails(true)}>
               <Settings2 /> Page details
+            </DropdownItem>
+            <DropdownItem asChild>
+              <Link href={`/s/${subAccountId}/pages/${pageId}/tracking`}>
+                <Code2 /> Tracking code
+              </Link>
             </DropdownItem>
             {live.at ? (
               <DropdownItem onSelect={() => publish(false)}>

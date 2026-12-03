@@ -1,0 +1,67 @@
+import { sql } from "drizzle-orm";
+import { boolean, check, foreignKey, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { profiles, subAccounts } from "./tenancy";
+
+const tenantColumns = {
+  agencyId: uuid("agency_id").notNull(),
+  subAccountId: uuid("sub_account_id").notNull(),
+};
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+/**
+ * A Meta dataset (pixel) a client account sends events to: the pixel id (public, used by the
+ * browser Pixel) and a Conversions API access token, encrypted with APP_ENCRYPTION_KEY like AI
+ * keys. Users can't read the token back (column grants); the server reads it only through
+ * app.get_meta_dataset() as app_service.
+ */
+export const metaDatasets = pgTable(
+  "meta_datasets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    pixelId: text("pixel_id").notNull(),
+    encryptedToken: text("encrypted_token"),
+    tokenHint: text("token_hint"),
+    testEventCode: text("test_event_code"),
+    enabled: boolean("enabled").notNull().default(true),
+    lastTestAt: timestamp("last_test_at", { withTimezone: true }),
+    lastTestStatus: text("last_test_status"),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "meta_datasets_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("meta_datasets_pixel_key").on(t.subAccountId, t.pixelId),
+    unique("meta_datasets_id_sub_account_key").on(t.id, t.subAccountId),
+    check("meta_datasets_pixel_check", sql`${t.pixelId} ~ '^[0-9]{5,20}$'`),
+    check("meta_datasets_name_check", sql`char_length(${t.name}) between 1 and 60`),
+    check("meta_datasets_test_code_check", sql`${t.testEventCode} is null or ${t.testEventCode} ~ '^[A-Za-z0-9_-]{1,40}$'`),
+  ],
+);
+
+/**
+ * Site-wide tracking for a client account (one row): the default Meta dataset for pages that
+ * aren't in a funnel with its own, and head / body code added to every published page (on the
+ * client's own domain; see docs/FUNNELS.md "Tracking").
+ */
+export const siteTrackingSettings = pgTable(
+  "site_tracking_settings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    /** Same client account only: composite FK (meta_dataset_id, sub_account_id), set to null when the dataset goes (custom SQL). */
+    metaDatasetId: uuid("meta_dataset_id"),
+    headCode: text("head_code").notNull().default(""),
+    bodyCode: text("body_code").notNull().default(""),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "site_tracking_settings_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("site_tracking_settings_sub_account_key").on(t.subAccountId),
+    check("site_tracking_settings_code_check", sql`char_length(${t.headCode}) <= 20000 and char_length(${t.bodyCode}) <= 20000`),
+  ],
+);
