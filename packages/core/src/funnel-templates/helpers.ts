@@ -1,7 +1,7 @@
 import { PLACEHOLDER, type FunnelSettings } from "../funnel-settings";
 import { appOrigin } from "../trigger-links";
 import type { ExitGoal, WorkflowStep } from "../workflow-schema";
-import type { TemplateContext } from "./types";
+import type { TemplateContext, TemplateWorkflow } from "./types";
 
 /** Building blocks shared by the funnel templates. */
 
@@ -43,6 +43,22 @@ export function move(ctx: TemplateContext, id: string, stage: string, create = t
   const stageId = ctx.ids.stages[stage];
   if (!ctx.ids.pipelineId || !stageId) return [];
   return [{ id, type: "move_opportunity", pipelineId: ctx.ids.pipelineId, stageId, createIfMissing: create, title: "{{contact.name}}: {{funnel.event_title}}" }];
+}
+
+/**
+ * A pipeline stage driven by an event: a payment for the funnel's product or a booking on its
+ * calendar. Only deals already in this funnel's pipeline move, so "any product / any calendar"
+ * never pulls unrelated buyers into it.
+ */
+export function stageWorkflow(key: string, name: string, on: "order_paid" | "appointment_booked", stage: string): TemplateWorkflow {
+  return {
+    key,
+    name,
+    build: (ctx) => ({
+      trigger: on === "order_paid" ? { type: "order_paid", productId: ctx.settings.offerProductId || null } : { type: "appointment_booked", calendarId: ctx.settings.calendarId || null },
+      steps: move(ctx, `${key}-deal`, stage, false),
+    }),
+  };
 }
 
 export const notify = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "notify_team", to: "admins", emails: "", subject, body });

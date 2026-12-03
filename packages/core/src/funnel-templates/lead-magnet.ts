@@ -1,10 +1,11 @@
 import { POPUP_FORM_FIELDS } from "../form-schema";
-import { email, emailSeries, hi, move, notify, STOP_BOOKED_PAID, tag, whatsapp, whatsappQr } from "./helpers";
+import { email, emailSeries, hi, move, notify, stageWorkflow, STOP_BOOKED_PAID, tag, whatsapp, whatsappQr } from "./helpers";
 import type { FunnelTemplate } from "./types";
 
 /**
  * Lead magnet: opt-in page with a popup → delivery page (the guide or video, then a next
  * step). A 7-day nurture with WhatsApp on days 0, 2 and 5 that stops once they book or pay.
+ * Booking a call moves the deal to "Booked"; paying (the tripwire or offer) moves it to "Won".
  */
 
 const TAG = { optin: "fn-lm-optin", complete: "fn-lm-nurture-complete" } as const;
@@ -18,7 +19,7 @@ export const leadMagnet: FunnelTemplate = {
     stages: [
       { key: "optin", name: "Opted in" },
       { key: "engaged", name: "Engaged" },
-      { key: "booked", name: "Booked" },
+      { key: "booked", name: "Call booked" },
       { key: "won", name: "Won" },
       { key: "lost", name: "Lost" },
     ],
@@ -86,6 +87,8 @@ export const leadMagnet: FunnelTemplate = {
         steps: [...move(ctx, "w2-deal", "engaged", false), notify("w2-notify", "Engaged lead: {{contact.name}}", "{{contact.name}} ({{contact.phone}}) clicked the next step.")],
       }),
     },
+    stageWorkflow("booked", "W3 Booked a call: deal to Call booked", "appointment_booked", "booked"),
+    stageWorkflow("won", "W4 Paid: deal to Won", "order_paid", "won"),
   ],
   checklist: ({ settings: s }) => [
     { key: "resource", label: "Add the guide or video link", detail: "Shown on the delivery page and in the first messages.", done: s.resourceLink !== "" },

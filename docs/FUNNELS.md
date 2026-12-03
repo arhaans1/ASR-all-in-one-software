@@ -121,7 +121,31 @@ const template: FunnelTemplate = {
 - **W3, missed** (No-show stage): replay at +1 h, replay expiry at +1 d, softer offer at +3 d. Stops if they book or pay.
 - **W4, offer clicked** (Offer clicked stage): notify the team, WhatsApp at +30 min (QR only), FAQ email at +1 d. Stops if they pay or book.
 - **Zoom and Meet:** `{{funnel.join_link}}` is the linked webinar's tracked join link (`/w/join/<webinar>`, with the contact's signed token in automations). Joining through it marks them as attended and sends them to the Zoom or Meet link, so W2 and W3 start from attendance and no-shows as with our own room. Funnels made before this keep the tags `fn-fw-attended`, `fn-fw-no-show` and `fn-fw-offer-clicked` until they get a linked webinar (saving the settings while a draft adds one).
-- **Pipeline:** Registered, Attended, No-show, Offer clicked, Booked, Won, Lost.
+- **W5, bought the offer** (L1 purchased stage): a payment for the funnel's product moves the deal.
+- **W6, booked a call** (Call booked stage): a booking on the funnel's calendar moves the deal.
+- **Pipeline:** Registered, Attended, No-show, Offer clicked, L1 purchased, Call booked, Won, Lost.
+
+### Stages that follow payments and bookings
+
+Every funnel's pipeline has its stages wired to what people do:
+
+| Funnel | Stage | Moves when |
+|---|---|---|
+| Free webinar | Registered, Attended, No-show, Offer clicked | They register, join, miss it, click the offer (W1 to W4) |
+| Free webinar | L1 purchased | They pay for the funnel's product (W5) |
+| Free webinar | Call booked | They book on the funnel's calendar (W6) |
+| Paid webinar | Lead (not paid), Paid, Attended, No-show | They save their details, pay, join, miss it (VIP upgrade is moved by hand) |
+| Paid webinar | Call booked | They book on the funnel's calendar (W5) |
+| Call booking (long-form, VSL) | Applied, Call booked, No-show, Call done, Won | They apply, book, miss or finish the call, pay (Follow-up is by hand) |
+| CAM | Lead, Bought course, Assessment unlocked, Call booked, No-show, Call done | They opt in, buy, finish module 3, book, miss or finish the call |
+| Lead magnet | Opted in, Engaged | They opt in, click the trigger link |
+| Lead magnet | Call booked, Won | They book on the funnel's calendar (W3), pay for its product (W4) |
+
+The payment and booking workflows only move deals **already in this funnel's pipeline**. They never
+create one, so with "Any product" or "Any calendar" picked, buyers who never came through the funnel
+are left alone. Pick the funnel's product and calendar in its settings to narrow them further;
+changing either re-points the automations, also while the funnel is live. Funnels made before
+these stages existed keep their pipelines and automations as they are.
 - **WhatsApp API templates:** `webinar_registered`, `webinar_reminder_24h`, `webinar_reminder_1h` (also used for the morning, 3 h and 15 min reminders with a "when" parameter), `webinar_live_now` and `webinar_replay`. Their texts appear on the funnel page.
 
 ## Starter templates

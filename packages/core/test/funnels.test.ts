@@ -81,6 +81,30 @@ describe("all templates (data)", () => {
   });
 });
 
+describe("pipeline stages driven by payments and bookings (data)", () => {
+  it("move only deals already in the funnel's pipeline, on the funnel's product and calendar", () => {
+    const cases: [string, string, "order_paid" | "appointment_booked", string][] = [
+      ["free_webinar", "purchased", "order_paid", "purchased"],
+      ["free_webinar", "booked", "appointment_booked", "booked"],
+      ["paid_webinar", "booked", "appointment_booked", "booked"],
+      ["lead_magnet", "booked", "appointment_booked", "booked"],
+      ["lead_magnet", "won", "order_paid", "won"],
+    ];
+    for (const [type, key, on, stage] of cases) {
+      const tpl = FUNNEL_TEMPLATES[type as keyof typeof FUNNEL_TEMPLATES]!;
+      expect(tpl.pipeline!.stages.map((x) => x.key), type).toContain(stage);
+      const wf = tpl.workflows.find((w) => w.key === key)!;
+      const stages = Object.fromEntries(tpl.pipeline!.stages.map((x) => [x.key, `st-${x.key}`]));
+      const ids = { subAccountId: "s", pipelineId: "p", stages, webinarId: null, forms: {}, pagePaths: {} };
+      const picked = wf.build({ funnelName: "X", settings: parseFunnelSettings({ offerProductId: "prod-1", calendarId: "cal-1" }), ids });
+      expect(picked.trigger).toEqual(on === "order_paid" ? { type: on, productId: "prod-1" } : { type: on, calendarId: "cal-1" });
+      expect(picked.steps).toEqual([expect.objectContaining({ type: "move_opportunity", pipelineId: "p", stageId: `st-${stage}`, createIfMissing: false })]);
+      const any = wf.build({ funnelName: "X", settings: parseFunnelSettings({}), ids });
+      expect(any.trigger).toMatchObject(on === "order_paid" ? { productId: null } : { calendarId: null });
+    }
+  });
+});
+
 describe("free webinar template (data)", () => {
   it("every workflow it builds is valid for each room and WhatsApp channel, and the messages are marked as placeholders", () => {
     const tpl = FUNNEL_TEMPLATES.free_webinar!;
@@ -155,9 +179,9 @@ describe("creating, setting up and publishing a free webinar funnel", () => {
     expect(f.steps.map((s) => [s.key, s.kind])).toEqual([["registration", "page"], ["thank_you", "page"], ["room", "webinar"], ["offer", "link"]]);
     expect(f.steps.filter((s) => s.kind === "page").every((s) => s.publishedAt === null)).toBe(true);
     expect(f.forms).toEqual([expect.objectContaining({ name: "March class: Webinar registration", status: "paused" })]);
-    expect(f.workflows.map((w) => [w.name.replace("March class: ", "").slice(0, 2), w.status])).toEqual([["W1", "draft"], ["W2", "draft"], ["W3", "draft"], ["W4", "draft"]]);
+    expect(f.workflows.map((w) => [w.name.replace("March class: ", "").slice(0, 2), w.status])).toEqual([["W1", "draft"], ["W2", "draft"], ["W3", "draft"], ["W4", "draft"], ["W5", "draft"], ["W6", "draft"]]);
     const stages = await t.admin.select({ name: pipelineStages.name }).from(pipelineStages).where(eq(pipelineStages.pipelineId, f.pipeline!.id)).orderBy(asc(pipelineStages.position));
-    expect(stages.map((s) => s.name)).toEqual(["Registered", "Attended", "No-show", "Offer clicked", "Booked", "Won", "Lost"]);
+    expect(stages.map((s) => s.name)).toEqual(["Registered", "Attended", "No-show", "Offer clicked", "L1 purchased", "Call booked", "Won", "Lost"]);
     // The linked webinar follows the funnel and its own reminder emails are off.
     const [w] = await t.admin.select().from(webinars).where(eq(webinars.id, f.webinar!.id));
     expect(w).toMatchObject({ kind: "live", status: "draft", timezone: "Asia/Kolkata" });
@@ -257,6 +281,30 @@ describe("creating, setting up and publishing a free webinar funnel", () => {
     const [enr2] = await t.admin.select().from(workflowEnrollments).where(eq(workflowEnrollments.id, enr!.id));
     const ist = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(enr2!.nextRunAt!.getTime() + 5000));
     expect(ist).toBe("09:00");
+  });
+
+  it("a payment moves the registrant's deal to L1 purchased; buyers outside the funnel get no deal", async () => {
+    const id = (await t.admin.execute<{ id: string }>(sql`select id from funnels where name = 'March class'`))[0]!.id;
+    const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    const w5 = f.workflows.find((w) => w.name.includes("W5"))!;
+    expect(w5.status).toBe("active");
+    const [neha] = await t.admin.execute<{ id: string }>(sql`select id from contacts where email = 'neha@example.com'`);
+    // Someone who never registered buys (with "any product" picked).
+    const [ravi] = await t.admin.execute<{ id: string }>(sql`insert into contacts (agency_id, sub_account_id, first_name, email) values (${agencyId}, ${subAccountId}, 'Ravi', 'ravi@example.com') returning id`);
+    await t.admin.execute(sql`select app.enroll_contact(${subAccountId}::uuid, ${neha!.id}::uuid, 'order_paid', null, null), app.enroll_contact(${subAccountId}::uuid, ${ravi!.id}::uuid, 'order_paid', null, null)`);
+    await runDueWorkflows(run, { transport });
+    const deals = await t.admin.select().from(opportunities).where(eq(opportunities.pipelineId, f.pipeline!.id));
+    expect(deals.find((d) => d.contactId === neha!.id)!.stageId).toBe(f.assets.stageIds!.purchased);
+    expect(deals.some((d) => d.contactId === ravi!.id)).toBe(false);
+  });
+
+  it("picking a product re-points the payment automations, even while published", async () => {
+    const id = (await t.admin.execute<{ id: string }>(sql`select id from funnels where name = 'March class'`))[0]!.id;
+    const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    const productId = "00000000-0000-4000-8000-000000000001";
+    await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, offerProductId: productId }));
+    const [w5] = await t.admin.select().from(workflows).where(eq(workflows.id, f.workflows.find((w) => w.name.includes("W5"))!.id));
+    expect(w5!.trigger).toMatchObject({ type: "order_paid", productId });
   });
 
   it("unpublishing pauses it", async () => {
