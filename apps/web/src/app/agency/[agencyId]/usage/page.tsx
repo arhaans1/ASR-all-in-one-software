@@ -1,11 +1,29 @@
-import { billingConfig, emailUsageByAccount, getAgencySubscription, getAgencyUsage, PAID_PLANS, PLAN_KEYS, PLANS, planOf, planPriceLabels, rate } from "@asr/core";
+import {
+  billingConfig,
+  emailUsageByAccount,
+  formatMoney,
+  getAgencyBillingProfile,
+  getAgencySubscription,
+  getAgencyUsage,
+  listAgencyInvoices,
+  PAID_PLANS,
+  PLAN_KEYS,
+  PLANS,
+  planOf,
+  planPriceLabels,
+  rate,
+  stateName,
+} from "@asr/core";
+import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { FormDialog } from "@/components/form-dialog";
 import { Check } from "lucide-react";
 import { UsageMeter } from "@/components/usage-meter";
-import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, formatDate, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireAgency } from "@/lib/session";
-import { cancelSubscriptionAction, resumeEmailAction, subscribeAction } from "./actions";
+import { cancelSubscriptionAction, resumeEmailAction, saveBillingDetailsAction, subscribeAction } from "./actions";
+import { AgencyBillingFields } from "./billing-fields";
 
 export const metadata = { title: "Plan & usage" };
 
@@ -16,10 +34,12 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
   const { billing: returned } = await searchParams;
   const access = await requireAgency(agencyId);
   const canBill = access.role === "owner" || access.role === "platform_admin";
-  const { usage, subscription, email } = await asUser(async (tx) => ({
+  const { usage, subscription, email, billingProfile, invoices } = await asUser(async (tx) => ({
     usage: await getAgencyUsage(tx, agencyId),
     email: await emailUsageByAccount(tx, { agencyId }),
     subscription: canBill ? await getAgencySubscription(tx, agencyId) : null,
+    billingProfile: canBill ? await getAgencyBillingProfile(tx, agencyId) : null,
+    invoices: canBill ? await listAgencyInvoices(tx, agencyId) : [],
   }));
   const billing = billingConfig() !== null;
   const prices = planPriceLabels();
@@ -104,6 +124,64 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
         </Card>
       ) : null}
 
+      {canBill && (billingProfile || invoices.length) ? (
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader
+              title="Billing details"
+              description="On your GST invoices."
+              actions={
+                <FormDialog
+                  trigger="Edit"
+                  triggerVariant="secondary"
+                  title="Billing details"
+                  description="Changes apply to your next invoices."
+                  action={saveBillingDetailsAction.bind(null, agencyId)}
+                  submitLabel="Save"
+                >
+                  <AgencyBillingFields profile={billingProfile} agencyName={access.agency.name} />
+                </FormDialog>
+              }
+            />
+            <CardBody className="space-y-1 text-sm">
+              {billingProfile ? (
+                <>
+                  <p className="font-medium text-ink">{billingProfile.legalName}</p>
+                  {billingProfile.address ? <p className="whitespace-pre-line text-muted">{billingProfile.address}</p> : null}
+                  <p className="text-muted">
+                    {stateName(billingProfile.stateCode)}
+                    {billingProfile.gstin ? ` · GSTIN ${billingProfile.gstin}` : " · No GSTIN"}
+                  </p>
+                </>
+              ) : (
+                <p className="text-muted">Not added yet.</p>
+              )}
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Invoices" description="A GST invoice for every payment." />
+            <CardBody>
+              {invoices.length === 0 ? (
+                <p className="text-sm text-muted">No invoices yet.</p>
+              ) : (
+                <ul className="divide-y divide-line text-sm">
+                  {invoices.map((inv) => (
+                    <li key={inv.id} className="flex items-center justify-between gap-3 py-2">
+                      <Link href={`/agency/${agencyId}/usage/invoices/${inv.id}`} className="font-medium text-ink hover:underline">
+                        {inv.number}
+                      </Link>
+                      <span className="text-muted">
+                        {formatDate(inv.issuedAt)} · {formatMoney(inv.total, inv.currency)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
+        </div>
+      ) : null}
+
       <h2 className="mt-10 mb-4 text-base font-semibold text-ink">Plans</h2>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {PLAN_KEYS.map((key) => {
@@ -133,9 +211,19 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
                 ))}
               </ul>
               {canBill && billing && !subscribed && !current && (PAID_PLANS as readonly string[]).includes(key) ? (
-                <ActionForm action={subscribeAction.bind(null, agencyId, key as "starter")} className="mt-4">
-                  <SubmitButton size="sm" className="w-full">Upgrade to {p.label}</SubmitButton>
-                </ActionForm>
+                <div className="mt-4">
+                  <FormDialog
+                    trigger={`Upgrade to ${p.label}`}
+                    triggerClassName="w-full"
+                    plusIcon={false}
+                    title={`Upgrade to ${p.label}`}
+                    description="Your billing details for the GST invoice. Next, you pay securely with our payment provider."
+                    action={subscribeAction.bind(null, agencyId, key as "starter")}
+                    submitLabel="Continue to payment"
+                  >
+                    <AgencyBillingFields profile={billingProfile} agencyName={access.agency.name} />
+                  </FormDialog>
+                </div>
               ) : null}
             </Card>
           );

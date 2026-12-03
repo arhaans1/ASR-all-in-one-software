@@ -835,6 +835,40 @@ describe("payments", () => {
     const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type in ('invoices', 'tax_profiles')`);
     expect(audited[0]!.n).toBeGreaterThanOrEqual(2);
   });
+
+  it("Agency GST: owners keep their billing details; ASR's details are the platform owner's; agency invoices only come from the database", async () => {
+    const { agencyBillingProfiles, agencyInvoices, platformTaxProfile } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const bp = { agencyId: ids.agencyA, legalName: "Agency A Pvt Ltd", stateCode: "29", gstin: "29AAGCB7383J1Z4", address: "Bengaluru" };
+    for (const who of [ids.clientAdmin, ids.clientUser, ids.ownerB]) expect(await pgError(as(who, (tx) => tx.insert(agencyBillingProfiles).values(bp)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.insert(agencyBillingProfiles).values(bp)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencyBillingProfiles).values({ ...bp, stateCode: "27" })))).toBe("23514"); // state must match the GSTIN
+    await as(ids.ownerA, (tx) => tx.insert(agencyBillingProfiles).values(bp));
+    expect(await as(ids.ownerB, (tx) => tx.select().from(agencyBillingProfiles))).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(agencyBillingProfiles))).toEqual([]);
+
+    // ASR's own details: nobody but the platform owner (the agency owner can't, either).
+    const tp = { gstin: "27AAPFU0939F1ZV", legalName: "ASR", address: "Pune", invoicePrefix: "ASR" };
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(platformTaxProfile).values(tp)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.select().from(platformTaxProfile)))).toBe("42501");
+    await t.admin.insert(platformTaxProfile).values(tp);
+    expect(await as(ids.ownerA, (tx) => tx.select().from(platformTaxProfile))).toEqual([]);
+
+    // Issuing: only app_service, and only for a known subscription.
+    await t.admin.execute(sql`insert into agency_subscriptions (agency_id, provider, plan, provider_subscription_id, status) values (${ids.agencyA}, 'razorpay', 'pro', 'sub_rls_gst', 'active')`);
+    const issue = sql`select app.issue_agency_invoice('razorpay', 'sub_rls_gst', 'pay_rlsgst01', 118000, 'INR') as id`;
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(issue)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(issue)))).toBe("42501");
+    const [r] = await service((tx) => tx.execute<{ id: string }>(issue));
+    const [inv] = await as(ids.ownerA, (tx) => tx.select().from(agencyInvoices));
+    expect(inv).toMatchObject({ id: r!.id, placeOfSupply: "29", igst: 18000, cgst: 0, total: 118000 });
+    expect(await as(ids.ownerB, (tx) => tx.select().from(agencyInvoices))).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(agencyInvoices))).toEqual([]);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(agencyInvoices).set({ total: 1 })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencyInvoices).values({ ...inv!, id: crypto.randomUUID(), seq: 2, providerPaymentId: "pay_forged" })))).toBe("42501");
+    await t.admin.execute(sql`update agency_subscriptions set status = 'cancelled' where provider_subscription_id = 'sub_rls_gst'`);
+  });
 });
 
 describe("agency billing", () => {

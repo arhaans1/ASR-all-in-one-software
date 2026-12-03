@@ -1,4 +1,4 @@
-import { invoices, subAccounts, taxProfiles, type UserTx } from "@asr/db";
+import { agencies, agencyBillingProfiles, agencyInvoices, invoices, platformTaxProfile, subAccounts, taxProfiles, type InvoiceBuyer, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -51,11 +51,13 @@ export function isValidGstin(gstin: string) {
 
 const blankNull = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
 
+const gstinField = z.preprocess(
+  (v) => (typeof v === "string" ? blankNull(v.replace(/\s/g, "").toUpperCase()) : v),
+  z.string().refine(isValidGstin, "That GSTIN doesn't look right").nullable(),
+);
+
 export const taxProfileInput = z.object({
-  gstin: z.preprocess(
-    (v) => (typeof v === "string" ? blankNull(v.replace(/\s/g, "").toUpperCase()) : v),
-    z.string().refine(isValidGstin, "That GSTIN doesn't look right").nullable(),
-  ),
+  gstin: gstinField,
   legalName: z.preprocess(blankNull, z.string().trim().max(200).nullable()),
   address: z.preprocess(blankNull, z.string().trim().max(500).nullable()),
   hsnSac: z.preprocess(blankNull, z.string().trim().regex(/^[0-9]{4,8}$/, "HSN/SAC is 4 to 8 digits").nullable()),
@@ -107,6 +109,123 @@ export async function saveTaxProfile(tx: UserTx, scope: { agencyId: string; subA
   }
 }
 
+// ── ASR's own GST details and agency billing (B2B) ────────────────────────────────
+
+/** ASR's GST details for its invoices to agencies (only the platform owner can read the saved row). */
+export async function getPlatformTaxProfile(tx: UserTx): Promise<TaxProfile> {
+  const [row] = await tx.select().from(platformTaxProfile).where(eq(platformTaxProfile.id, 1));
+  const fy = financialYear();
+  const [last] = await tx
+    .select({ seq: agencyInvoices.seq })
+    .from(agencyInvoices)
+    .where(eq(agencyInvoices.fy, fy))
+    .orderBy(desc(agencyInvoices.seq))
+    .limit(1);
+  const p = {
+    gstin: row?.gstin ?? null,
+    legalName: row?.legalName ?? null,
+    address: row?.address ?? null,
+    hsnSac: row?.hsnSac ?? null,
+    gstRate: row?.gstRate ?? 18,
+    invoicePrefix: row?.invoicePrefix ?? "ASR",
+  };
+  return { ...p, complete: !!(p.gstin && p.legalName && p.address), nextNumber: `${p.invoicePrefix}/${fy}/${String((last?.seq ?? 0) + 1).padStart(4, "0")}` };
+}
+
+export async function savePlatformTaxProfile(tx: UserTx, input: z.input<typeof taxProfileInput>) {
+  const d = taxProfileInput.parse(input);
+  try {
+    await tx.insert(platformTaxProfile).values({ id: 1, ...d }).onConflictDoUpdate({ target: platformTaxProfile.id, set: { ...d } });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only the platform owner can change ASR's GST details.");
+    throw error;
+  }
+}
+
+/**
+ * What an agency owner fills in when subscribing to a plan: the business name, the state (place
+ * of supply) and the GSTIN if registered. With a GSTIN, the state comes from it and the address
+ * is needed for a B2B invoice.
+ */
+export const agencyBillingInput = z
+  .object({
+    legalName: z.string().trim().min(1, "Enter your business name").max(200),
+    gstin: gstinField,
+    stateCode: z.preprocess(blankNull, z.string().nullable()),
+    address: z.preprocess(blankNull, z.string().trim().max(500).nullable()),
+  })
+  .transform((d) => ({ ...d, stateCode: d.gstin ? d.gstin.slice(0, 2) : d.stateCode }))
+  .superRefine((d, ctx) => {
+    if (!d.stateCode || !GST_STATES[d.stateCode]) ctx.addIssue({ code: "custom", path: ["stateCode"], message: "Choose your state" });
+    if (d.gstin && !d.address) ctx.addIssue({ code: "custom", path: ["address"], message: "Enter your registered address (it goes on your GST invoice)" });
+  });
+
+export type AgencyBillingProfile = { legalName: string; gstin: string | null; stateCode: string; address: string | null };
+
+export async function getAgencyBillingProfile(tx: UserTx, agencyId: string): Promise<AgencyBillingProfile | null> {
+  const [r] = await tx
+    .select({ legalName: agencyBillingProfiles.legalName, gstin: agencyBillingProfiles.gstin, stateCode: agencyBillingProfiles.stateCode, address: agencyBillingProfiles.address })
+    .from(agencyBillingProfiles)
+    .where(eq(agencyBillingProfiles.agencyId, agencyId));
+  return r ?? null;
+}
+
+export async function saveAgencyBillingProfile(tx: UserTx, agencyId: string, input: z.input<typeof agencyBillingInput>) {
+  const d = agencyBillingInput.parse(input);
+  const values = { legalName: d.legalName, gstin: d.gstin, stateCode: d.stateCode!, address: d.address };
+  try {
+    await tx.insert(agencyBillingProfiles).values({ agencyId, ...values }).onConflictDoUpdate({ target: agencyBillingProfiles.agencyId, set: values });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only agency owners can change billing details.");
+    throw error;
+  }
+}
+
+/** ASR's invoices to this agency (owners), newest first. */
+export async function listAgencyInvoices(tx: UserTx, agencyId: string, limit = 120) {
+  return tx
+    .select({ id: agencyInvoices.id, number: agencyInvoices.number, issuedAt: agencyInvoices.issuedAt, plan: agencyInvoices.plan, total: agencyInvoices.total, currency: agencyInvoices.currency })
+    .from(agencyInvoices)
+    .where(eq(agencyInvoices.agencyId, agencyId))
+    .orderBy(desc(agencyInvoices.issuedAt))
+    .limit(Math.min(limit, 1000));
+}
+
+/** Every invoice ASR has issued to agencies (platform owner, for GST returns). */
+export async function listAllAgencyInvoices(tx: UserTx, limit = 500) {
+  return tx
+    .select({
+      id: agencyInvoices.id,
+      agencyId: agencyInvoices.agencyId,
+      agencyName: agencies.name,
+      number: agencyInvoices.number,
+      issuedAt: agencyInvoices.issuedAt,
+      buyer: agencyInvoices.buyer,
+      placeOfSupply: agencyInvoices.placeOfSupply,
+      taxable: agencyInvoices.taxable,
+      cgst: agencyInvoices.cgst,
+      sgst: agencyInvoices.sgst,
+      igst: agencyInvoices.igst,
+      total: agencyInvoices.total,
+    })
+    .from(agencyInvoices)
+    .innerJoin(agencies, eq(agencies.id, agencyInvoices.agencyId))
+    .orderBy(desc(agencyInvoices.issuedAt))
+    .limit(Math.min(limit, 2000));
+}
+
+/** One of ASR's invoices to an agency (its owners; the platform owner can open any, without agencyId). */
+export async function getAgencyInvoice(tx: UserTx, invoiceId: string, agencyId?: string): Promise<Invoice | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(invoiceId)) return null;
+  const [r] = await tx
+    .select()
+    .from(agencyInvoices)
+    .where(agencyId ? and(eq(agencyInvoices.agencyId, agencyId), eq(agencyInvoices.id, invoiceId)) : eq(agencyInvoices.id, invoiceId));
+  return r
+    ? { id: r.id, number: r.number, issuedAt: r.issuedAt, seller: r.seller, buyer: r.buyer, placeOfSupply: r.placeOfSupply, lines: r.lines, currency: r.currency, taxable: r.taxable, cgst: r.cgst, sgst: r.sgst, igst: r.igst, total: r.total }
+    : null;
+}
+
 // ── Invoices ────────────────────────────────────────────────────────────────────────
 
 export type InvoiceLine = { name: string; hsnSac: string | null; rate: number; taxable: number; cgst: number; sgst: number; igst: number; total: number };
@@ -115,7 +234,7 @@ export type Invoice = {
   number: string;
   issuedAt: Date;
   seller: { legalName: string; gstin: string; address: string; stateCode: string; businessName: string };
-  buyer: { name?: string; email?: string; phone?: string };
+  buyer: InvoiceBuyer;
   placeOfSupply: string;
   lines: InvoiceLine[];
   currency: string;

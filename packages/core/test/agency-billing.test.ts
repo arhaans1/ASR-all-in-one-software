@@ -14,6 +14,7 @@ import {
   handleBillingWebhook,
   parseBillingWebhook,
   planPriceLabels,
+  saveAgencyBillingProfile,
   startAgencySubscription,
 } from "../src";
 
@@ -57,6 +58,7 @@ beforeAll(async () => {
   await t.admin.update(agencies).set({ plan: "free" }).where(eq(agencies.id, agencyId));
   const sub = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Clinic" }));
   await t.admin.insert(subAccountMembers).values({ subAccountId: sub, agencyId, userId: staff, role: "admin" });
+  await as(owner, (tx) => saveAgencyBillingProfile(tx, agencyId, { legalName: "ASR Agency", gstin: null, stateCode: "27", address: null }));
 });
 
 afterAll(async () => {
@@ -139,5 +141,12 @@ describe("agency billing", () => {
     expect(parseBillingWebhook("stripe", "s_wh", deleted, sign(deleted), now)).toMatchObject({ status: "cancelled" });
     const payment = JSON.stringify({ type: "checkout.session.completed", data: { object: { mode: "payment", id: "cs_1" } } });
     expect(parseBillingWebhook("stripe", "s_wh", payment, sign(payment), now)).toBeNull();
+    // invoice.paid only brings a charge (for ASR's GST invoice), old and new API shapes.
+    const paid = JSON.stringify({ type: "invoice.paid", data: { object: { id: "in_1", subscription: "sub_S", amount_paid: 354000, currency: "inr" } } });
+    expect(parseBillingWebhook("stripe", "s_wh", paid, sign(paid), now)).toMatchObject({ subscriptionId: "sub_S", status: null, charge: { paymentId: "in_1", amount: 354000, currency: "INR" } });
+    const paid2 = JSON.stringify({ type: "invoice.paid", data: { object: { id: "in_2", parent: { subscription_details: { subscription: "sub_S" } }, amount_paid: 1000, currency: "usd" } } });
+    expect(parseBillingWebhook("stripe", "s_wh", paid2, sign(paid2), now)).toMatchObject({ subscriptionId: "sub_S", charge: { paymentId: "in_2", currency: "USD" } });
+    const zero = JSON.stringify({ type: "invoice.paid", data: { object: { id: "in_3", subscription: "sub_S", amount_paid: 0, currency: "inr" } } });
+    expect(parseBillingWebhook("stripe", "s_wh", zero, sign(zero), now)).toBeNull();
   });
 });

@@ -64,7 +64,8 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Refunds from the app: full or partial, by people with payments.refund, sent with the client's own Razorpay or Stripe; optional removal of the course and community access the order gave; refunds made in the provider's dashboard recorded from signed webhooks; "Payment refunded in full" automation trigger; revenue net of refunds (docs/PAYMENTS.md)
 - [x] Subscriptions and instalments for client products: charged every week, month or year until cancelled, or a set number of times, through the client's own Razorpay Subscriptions or Stripe Billing; every charge is a paid order (tags, notes, courses, refunds); cancel now or at period end; access removed when a subscription ends early; "Subscription renewed / payment failed / ended" automation triggers (docs/PAYMENTS.md)
 - [x] GST invoices for client accounts: GSTIN, legal name, address, HSN/SAC, rate and invoice prefix on the Business profile; per-product GST (inclusive or exclusive, HSN/SAC override); invoices PREFIX/2026-27/0001 issued when a GST order is paid (subscription charges included), printable, with a signed link for the buyer (docs/PAYMENTS.md)
-- [ ] Payments later: GST on agency billing (buyer state and GSTIN, B2B invoice), credit notes for refunds
+- [x] GST on agency billing: buyer state and GSTIN asked at upgrade, ASR/2026-27/0001 invoices per plan payment (IGST or CGST + SGST), ASR's details in Super admin (docs/PAYMENTS.md)
+- [ ] Payments later: credit notes for refunds
 
 ### Phase 3 (in progress, in this order)
 - [x] Conversations inbox: one thread per contact; clients connect their own email (SMTP) and WhatsApp Business (Cloud API) accounts; incoming WhatsApp via signed webhooks (new contacts created by phone), replies within the 24-hour window, delivery/read ticks, email from the contact page, internal notes; usage counted against the plan
@@ -117,7 +118,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 7. Forms: ~~phone field with country picker (India default, E.164); popup forms on CTAs (plus video and countdown page sections); multi-step forms; team notifications; lead validation~~ (done). Decided: no file uploads on public forms, ever; CAPTCHA dropped (lead validation instead)
 8. Funnels: funnel types with auto-created pages, forms, automations (~~free webinar; starter templates for paid webinar, long-form and VSL call booking, CAM, lead magnet~~ done, see docs/FUNNELS.md; ~~order bumps, coupons~~ done; ~~multi-step forms, no-show, call-done and module-completed triggers, saving the lead after step 1 of the two-step application~~ done), then upsell/downsell, A/B tests
 8a. AI CAM generators (docs/AI-GENERATORS.md), in Project Studio inside each client account: ~~PR A providers, keys, price book, usage, budget caps; PR B skill library, job queue, sales-page and image-ad copy, sales/thank-you page build into draft CAM funnel pages; PR C product mockups, LMS banners, Meta image ads, media library, vision QA, Batch; PR D budgets dashboard~~ (done). Later: MCP tools to start a generator, poll it, fetch outputs and request a revision; nurture sequences; Drive import
-9. Payments: ~~coupons, order bumps, refunds, subscriptions and instalments, GST invoices for client accounts~~ (done, docs/PAYMENTS.md); GST on agency billing
+9. Payments: ~~coupons, order bumps, refunds, subscriptions and instalments, GST invoices for client accounts, GST on agency billing~~ (done, docs/PAYMENTS.md)
 10. Contacts: smart lists, duplicate merge, more bulk actions
 11. Courses: quizzes, certificates, comments, bundles (videos stay unlisted YouTube)
 12. Community: profiles, notifications, events, leaderboard, image uploads
