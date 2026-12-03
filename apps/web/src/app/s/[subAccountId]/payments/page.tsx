@@ -128,7 +128,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         <option value="razorpay">Razorpay{connected.has("razorpay") ? "" : " (not connected yet)"}</option>
         <option value="stripe">Stripe{connected.has("stripe") ? "" : " (not connected yet)"}</option>
       </SelectField>
-      <BillingFields webhookMissing={accounts.length === 0 || accounts.some((a) => !a.hasWebhookSecret)} />
+      <BillingFields
+        webhookMissing={accounts.length === 0 || accounts.some((a) => !a.hasWebhookSecret)}
+        webhookUrls={{ razorpay: `${origin}/api/payments/webhook/razorpay/${subAccountId}`, stripe: `${origin}/api/payments/webhook/stripe/${subAccountId}` }}
+        provider={accounts[0]?.provider ?? "razorpay"}
+      />
       <GstFields profileHref={profileHref} registered={tax.complete} rate={tax.gstRate} />
       <Field label="Tag buyers" name="tags" hint="comma-separated" placeholder="whitening-customer" />
       {courseList.length ? (

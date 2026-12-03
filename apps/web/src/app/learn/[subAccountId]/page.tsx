@@ -66,7 +66,10 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
       <header className="border-b border-black/5 bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
           <p className="font-semibold">{home.business_name}</p>
-          <form action={signOutAction.bind(null, subAccountId)}><button className="text-sm text-black/60 hover:text-black">Sign out</button></form>
+          <div className="flex items-center gap-4">
+            <Link href={`/learn/${subAccountId}/account`} className="text-sm text-black/60 hover:text-black">My account</Link>
+            <form action={signOutAction.bind(null, subAccountId)}><button className="text-sm text-black/60 hover:text-black">Sign out</button></form>
+          </div>
         </div>
       </header>
       <div className="mx-auto max-w-5xl px-5 py-10">

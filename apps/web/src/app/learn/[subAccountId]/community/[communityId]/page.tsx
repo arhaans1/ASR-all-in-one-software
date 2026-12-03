@@ -27,6 +27,7 @@ export default async function MemberFeed({ params, searchParams }: { params: Pro
         <div className="mx-auto flex max-w-4xl items-center gap-3 px-5 py-3">
           <Link href={`/learn/${subAccountId}`} className="text-black/50 hover:text-black" aria-label="Home"><ArrowLeft className="size-5" /></Link>
           <p className="font-semibold">{feed.community.name}</p>
+          <Link href={`/learn/${subAccountId}/account`} className="ml-auto text-sm text-black/60 hover:text-black">My account</Link>
         </div>
         <nav className="mx-auto flex max-w-4xl gap-1 overflow-x-auto px-5 pb-2 text-sm">
           <Link href={base} className={`rounded-full px-3 py-1 ${!ch ? "bg-black text-white" : "bg-black/5 text-black/70"}`}>All</Link>
