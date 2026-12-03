@@ -252,7 +252,7 @@ export async function saveHtmlPage(tx: UserTx, subAccountId: string, pageId: str
   await savePageContent(tx, subAccountId, pageId, { ...page.content, html: pageHtmlSchema.parse(html) });
 }
 
-const CONTACT_KEYS: Record<string, "email" | "phone" | "name" | "first_name" | "last_name"> = {
+export const CONTACT_KEYS: Record<string, "email" | "phone" | "name" | "first_name" | "last_name"> = {
   email: "email", email_address: "email", mail: "email",
   phone: "phone", phone_number: "phone", mobile: "phone", mobile_number: "phone", whatsapp: "phone", whatsapp_number: "phone", tel: "phone", telephone: "phone",
   name: "name", full_name: "name", fullname: "name", your_name: "name",

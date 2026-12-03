@@ -7,6 +7,9 @@ import { z } from "zod";
  * from Claude, OpenAI and Grok alike. Browser-safe: no server imports.
  */
 
+/** Longest custom code section (characters). */
+export const CODE_SECTION_MAX = 100_000;
+
 export const ICONS = [
   "check", "star", "zap", "shield", "heart", "clock", "phone", "map-pin",
   "users", "sparkles", "trophy", "calendar", "smile", "award", "leaf", "rocket",
@@ -129,6 +132,16 @@ export const countdownSection = z.object({
   ctaHref: href,
 });
 
+/**
+ * Custom code (docs/CUSTOM-PAGES.md): the account's own HTML, CSS and JavaScript, shown in a sandboxed frame (its own
+ * opaque origin: no access to the page, the visitor's session or cookies). The forms script runs inside, so custom
+ * forms (data-asr-form) and pop-up buttons (data-asr-popup) work, with the page's tracking.
+ */
+export const codeSection = z.object({
+  type: z.literal("code"),
+  html: z.string().max(CODE_SECTION_MAX).describe("Custom HTML with CSS and JavaScript. Only when the user gives you code; otherwise never use this section"),
+});
+
 export const SECTION_SCHEMAS = [
   heroSection,
   featuresSection,
@@ -143,9 +156,12 @@ export const SECTION_SCHEMAS = [
   bookingSection,
   videoSection,
   countdownSection,
+  codeSection,
 ] as const;
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
+/** What AI models fill in: every section but custom code (only people add code). */
+const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => x !== codeSection) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
 export const SECTION_TYPES = SECTION_SCHEMAS.map((s) => s.shape.type.value) as SectionType[];
@@ -164,6 +180,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   booking: "Booking calendar",
   video: "Video",
   countdown: "Countdown",
+  code: "Custom code",
 };
 
 export const themeSchema = z.object({
@@ -179,12 +196,12 @@ export const aiPageSchema = z.object({
   title: z.string().describe("Internal page name"),
   theme: themeSchema,
   seo: seoSchema,
-  sections: z.array(sectionSchema).describe("4 to 9 sections, usually starting with a hero and ending with a call to action"),
+  sections: z.array(aiSectionUnion).describe("4 to 9 sections, usually starting with a hero and ending with a call to action"),
 });
 export type AiPage = z.infer<typeof aiPageSchema>;
 
 /** What an AI model returns when rewriting or adding one section. */
-export const aiSectionSchema = z.object({ section: sectionSchema });
+export const aiSectionSchema = z.object({ section: aiSectionUnion });
 
 /**
  * "Track click as Meta event" on a section's buttons: button key ("ctaLabel", "secondaryCtaLabel",
@@ -334,6 +351,8 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Watch this first", subheading: null, videoUrl: "", ctaLabel: "Book your call", ctaHref: POPUP_HREF, ctaDelaySeconds: 0 };
     case "countdown":
       return { type, heading: "Starts in", endsAt: new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3 * 86_400_000).toISOString(), expiredText: "It's started! Join now.", ctaLabel: "Save my seat", ctaHref: POPUP_HREF };
+    case "code":
+      return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { formSteps, missingInStep, type FormField, type FormValues } from "@asr/core/form-schema";
+import { formSteps, missingInStep, safeFormCss, type FormField, type FormLayout, type FormValues } from "@asr/core/form-schema";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
 import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
@@ -12,13 +12,13 @@ export type PublicFormData = {
   id: string;
   fields: FormField[];
   /** validateLeads: emails and phones are checked as people leave the field, and again on the server. */
-  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean; metaEvent?: string };
+  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean; metaEvent?: string; layout?: FormLayout; customCss?: string };
   customDefs: { key: string; label: string; type: string; options: string[]; placeholder: string | null }[];
   status: string;
 };
 
 const inputCls =
-  "w-full rounded-xl border border-current/15 bg-white/90 px-3.5 py-2.5 text-[15px] text-[#0b0b10] shadow-xs outline-none placeholder:text-black/35 focus:border-[var(--fp)] focus:ring-2 focus:ring-[var(--fp)]/25";
+  "asr-input w-full rounded-xl border border-current/15 bg-white/90 px-3.5 py-2.5 text-[15px] text-[#0b0b10] shadow-xs outline-none placeholder:text-black/35 focus:border-[var(--fp)] focus:ring-2 focus:ring-[var(--fp)]/25";
 
 /** The page and referrer (kept on the submission as before; ad parameters now come with `tracking`). */
 function captureMeta(): Record<string, string> {
@@ -30,9 +30,10 @@ function captureMeta(): Record<string, string> {
 
 /**
  * A form as visitors see it, on a hosted link, an embed or inside a page. `preview` disables
- * submitting (used in the builder and the page editor).
+ * submitting (used in the builder and the page editor). `parent`: in a forms.js pop-up or embed, the page
+ * around the frame fires the Pixel event and follows the redirect (it gets the result by postMessage).
  */
-export function PublicForm({ form, preview = false, color, defaultCountry, onSuccess }: { form: PublicFormData; preview?: boolean; color?: string; defaultCountry?: CountryCode; onSuccess?: () => void }) {
+export function PublicForm({ form, preview = false, color, defaultCountry, onSuccess, parent = false }: { form: PublicFormData; preview?: boolean; color?: string; defaultCountry?: CountryCode; onSuccess?: () => void; parent?: boolean }) {
   // Phone fields default to the visitor's country (from the hosting header), else India.
   const [country, setCountry] = useState<CountryCode>(defaultCountry ?? "IN");
   useEffect(() => {
@@ -106,9 +107,12 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
   if (form.status !== "active" && !preview) {
     return <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">This form isn't accepting responses right now.</p>;
   }
+  // The form's own CSS (docs/FORMS.md "Design"): selectors start with .asr-form.
+  const css = form.settings.customCss ? <style data-asr-form-css={form.id} dangerouslySetInnerHTML={{ __html: safeFormCss(form.settings.customCss) }} /> : null;
   if (message) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-2xl bg-current/[0.04] p-8 text-center" role="status">
+      <div className="asr-form asr-success flex flex-col items-center gap-3 rounded-2xl bg-current/[0.04] p-8 text-center" role="status" data-form-id={form.id}>
+        {css}
         <CheckCircle2 className="size-10" style={{ color: primary }} />
         <p className="text-lg font-medium whitespace-pre-line">{message}</p>
       </div>
@@ -133,6 +137,11 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
       const body = (await res.json().catch(() => ({}))) as { errors?: Record<string, string>; error?: string; successMessage?: string; redirectUrl?: string | null };
       if (res.ok) {
         onSuccess?.();
+        if (parent && window.parent !== window) {
+          window.parent.postMessage({ type: "asr:form:submitted", formId: form.id, eventId: tracking.event_id, metaEvent: form.settings.metaEvent || "Lead", redirectUrl: body.redirectUrl ?? null, successMessage: body.successMessage ?? null }, "*");
+          setMessage(body.redirectUrl ? "Thank you! Taking you to the next page…" : body.successMessage || "Thank you!");
+          return;
+        }
         // The browser copy of the server's Lead (same event id: Meta counts it once).
         if (!preview) firePixelEvent(form.settings.metaEvent || "Lead", tracking.event_id, "lead");
         if (body.redirectUrl) {
@@ -146,7 +155,7 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
       } else if (body.errors) {
         setErrors(body.errors);
         // Go back to the first step with a problem.
-        const bad = formSteps(form.fields, values).findIndex((st) => st.fields.some((f) => body.errors![f.id]));
+        const bad = formSteps(form.fields, values, form.settings.layout).findIndex((st) => st.fields.some((f) => body.errors![f.id]));
         if (bad >= 0) setStep(bad);
       }
       else setFailure(body.error ?? "Something went wrong. Please try again.");
@@ -157,7 +166,7 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
     }
   };
 
-  const steps = formSteps(form.fields, values);
+  const steps = formSteps(form.fields, values, form.settings.layout);
   const at = Math.min(step, steps.length - 1);
   const current = steps[at] ?? { title: null, fields: [] };
   const last = at >= steps.length - 1;
@@ -217,13 +226,16 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
         } else void onSubmit(e);
       }}
       noValidate
-      className="space-y-4 text-left"
+      className={cn("asr-form space-y-4 text-left", form.settings.layout === "one_per_screen" && "asr-one-per-screen")}
+      data-form-id={form.id}
+      data-step={at + 1}
       style={{ "--fp": primary } as CSSProperties}
     >
+      {css}
       {/* Spam trap: humans never see or fill this. */}
       <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
       {steps.length > 1 ? (
-        <div className="space-y-1.5">
+        <div className="asr-progress space-y-1.5">
           <div className="flex items-center justify-between text-xs opacity-70">
             <span>
               Step {at + 1} of {steps.length}
@@ -235,9 +247,9 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
           </div>
         </div>
       ) : null}
-      {current.fields.map((f) => (
+      {current.fields.map((f) => f.kind === "hidden" ? null : (
+        <div key={f.id} className="asr-field" data-kind={f.kind}>
         <FieldInput
-          key={f.id}
           field={f}
           value={values[f.id]}
           error={errors[f.id] || leadError(f)}
@@ -250,18 +262,19 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
           country={countryOf(f)}
           onCountry={(c) => set(`${f.id}__country`, c)}
         />
+        </div>
       ))}
-      {failure ? <p className="text-sm text-red-600" role="alert">{failure}</p> : null}
-      <div className="flex gap-2">
+      {failure ? <p className="asr-form-error text-sm text-red-600" role="alert">{failure}</p> : null}
+      <div className="asr-buttons flex gap-2">
         {at > 0 ? (
-          <button type="button" onClick={() => setStep(at - 1)} className="rounded-xl border border-current/15 px-4 py-3 text-[15px] font-medium transition hover:bg-current/5">
+          <button type="button" onClick={() => setStep(at - 1)} className="asr-back rounded-xl border border-current/15 px-4 py-3 text-[15px] font-medium transition hover:bg-current/5">
             Back
           </button>
         ) : null}
         <button
           type="submit"
           disabled={busy || blocked}
-          className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-3 text-[15px] font-semibold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60"
+          className={cn(last ? "asr-submit" : "asr-next", "inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-3 text-[15px] font-semibold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60")}
           style={{ backgroundColor: primary }}
         >
           {busy ? <Loader2 className="size-4 animate-spin" /> : null}
@@ -307,13 +320,13 @@ function FieldInput({
   if (f.kind === "heading") return <p className="text-[15px] whitespace-pre-line opacity-80">{f.label}</p>;
   const str = Array.isArray(value) ? "" : (value ?? "");
   const label = (
-    <label htmlFor={id} className="mb-1.5 block text-sm font-medium">
+    <label htmlFor={id} className="asr-label mb-1.5 block text-sm font-medium">
       {f.label}
       {f.required ? <span className="ml-0.5 text-red-500">*</span> : null}
     </label>
   );
   const err = error && suggestion ? (
-    <p id={`${id}-err`} className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-red-600">
+    <p id={`${id}-err`} className="asr-field-error mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-red-600">
       <span>{error}</span>
       <button
         type="button"
@@ -325,7 +338,7 @@ function FieldInput({
       </button>
     </p>
   ) : error ? (
-    <p id={`${id}-err`} className="mt-1 text-sm text-red-600">
+    <p id={`${id}-err`} className="asr-field-error mt-1 text-sm text-red-600">
       {error}
     </p>
   ) : checking ? (
@@ -365,7 +378,7 @@ function FieldInput({
     const picked = Array.isArray(value) ? value : value ? [value] : [];
     return (
       <fieldset aria-describedby={error ? `${id}-err` : undefined}>
-        <legend className="mb-1.5 text-sm font-medium">
+        <legend className="asr-label mb-1.5 text-sm font-medium">
           {f.label}
           {f.required ? <span className="ml-0.5 text-red-500">*</span> : null}
         </legend>
@@ -464,7 +477,7 @@ function PhoneField({
   const message = error ?? hint;
   return (
     <div>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium">
+      <label htmlFor={id} className="asr-label mb-1.5 block text-sm font-medium">
         {f.label}
         {f.required ? <span className="ml-0.5 text-red-500">*</span> : null}
       </label>
@@ -516,7 +529,7 @@ function PhoneField({
         />
       </div>
       {message ? (
-        <p id={`${id}-err`} className="mt-1 text-sm text-red-600">
+        <p id={`${id}-err`} className="asr-field-error mt-1 text-sm text-red-600">
           {message}
         </p>
       ) : verified ? (

@@ -342,7 +342,7 @@ export async function saveFormLead(tx: UserTx, formId: string, raw: FormValues, 
   const form = await getPublicForm(tx, formId);
   if (!form || form.status !== "active") throw new UserFacingError("This form isn't accepting responses right now.");
   if (!form.settings.saveFirstStep) throw new UserFacingError("This form saves answers when it's submitted.");
-  const steps = formSteps(form.fields, raw);
+  const steps = formSteps(form.fields, raw, form.settings.layout);
   if (steps.length < 2) throw new UserFacingError("This form has only one step.");
   const first: PublicForm = { ...form, fields: steps[0]!.fields, settings: { ...form.settings, verifyPhoneOtp: false } };
   const checked = validateSubmission(first, raw);

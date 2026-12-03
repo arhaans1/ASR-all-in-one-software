@@ -29,6 +29,8 @@ export * from "./payment-providers";
 export * from "./payments";
 export * from "./offers";
 export * from "./ab-tests";
+export * from "./headless-forms";
+export * from "./forms-script";
 export * from "./agency-billing";
 export * from "./calendar-sync";
 export * from "./calendar-notifications";

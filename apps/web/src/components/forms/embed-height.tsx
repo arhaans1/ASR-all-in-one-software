@@ -1,0 +1,30 @@
+"use client";
+
+import { useEffect } from "react";
+
+/** In an embed or pop-up (forms.js): tells the page around it how tall the form is (so the frame fits without scrolling) and when Escape is pressed. */
+export function EmbedHeight({ formId }: { formId: string }) {
+  useEffect(() => {
+    if (window.parent === window) return;
+    let last = 0;
+    const send = () => {
+      const height = Math.ceil(document.documentElement.scrollHeight);
+      if (Math.abs(height - last) < 2) return;
+      last = height;
+      window.parent.postMessage({ type: "asr:form:height", formId, height }, "*");
+    };
+    send();
+    const ro = new ResizeObserver(send);
+    ro.observe(document.body);
+    // In a pop-up, Escape inside the form closes it (the page around the frame doesn't get the key).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") window.parent.postMessage({ type: "asr:form:close", formId }, "*");
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      ro.disconnect();
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [formId]);
+  return null;
+}

@@ -103,6 +103,10 @@ export function FormBuilder({
   const usedKeys = new Set(fields.map((f) => f.customFieldKey).filter(Boolean));
   const embed = `<iframe src="${shareUrl}?embed=1" style="width:100%;min-height:560px;border:0" title="${name.replace(/"/g, "&quot;")}"></iframe>`;
   const preview: PublicFormData = { id: form.id, fields, settings, customDefs, status: "active" };
+  // The forms script (docs/CUSTOM-PAGES.md): a pop-up button and an auto-height embed for any website.
+  const origin = shareUrl.replace(/\/f\/[^/]*$/, "");
+  const popupCode = `<script src="${origin}/forms.js" defer></script>\n<button data-asr-popup="${form.id}">Get started</button>`;
+  const scriptEmbed = `<script src="${origin}/forms.js" defer></script>\n<div data-asr-embed="${form.id}"></div>`;
 
   return (
     <div>
@@ -308,6 +312,28 @@ export function FormBuilder({
                   className="h-7 w-9 cursor-pointer rounded border border-line"
                 />
               </label>
+              <div>
+                <Label htmlFor="layout">Layout</Label>
+                <Select id="layout" value={settings.layout} onChange={(e) => setS({ ...settings, layout: e.target.value === "one_per_screen" ? "one_per_screen" : "steps" })}>
+                  <option value="steps">All questions, or one screen per step break</option>
+                  <option value="one_per_screen">One question per screen</option>
+                </Select>
+              </div>
+              <div className="sm:col-span-2">
+                <Label htmlFor="css" hint="optional">Custom CSS</Label>
+                <Textarea
+                  id="css"
+                  rows={5}
+                  spellCheck={false}
+                  className="font-mono text-xs"
+                  value={settings.customCss}
+                  placeholder={".asr-form .asr-input { border-radius: 0; }\n.asr-form .asr-submit { background: #111 !important; }"}
+                  onChange={(e) => setS({ ...settings, customCss: e.target.value.slice(0, 20_000) })}
+                />
+                <p className="mt-1 text-xs text-muted">
+                  Start selectors with <code>.asr-form</code>. Parts: <code>.asr-field</code>, <code>.asr-label</code>, <code>.asr-input</code>, <code>.asr-field-error</code>, <code>.asr-progress</code>, <code>.asr-submit</code>, <code>.asr-next</code>, <code>.asr-back</code>, <code>.asr-success</code>.
+                </p>
+              </div>
             </CardBody>
           </Card>
         </div>
@@ -324,6 +350,11 @@ export function FormBuilder({
             <CardBody className="space-y-3 text-sm">
               <CopyRow label="Link" value={shareUrl} />
               <CopyRow label="Embed code" value={embed} />
+              <CopyRow label="Pop-up button" value={popupCode} />
+              <CopyRow label="Embed (fits its height)" value={scriptEmbed} />
+              <p className="text-xs text-muted">
+                Pop-ups and embeds carry the page&apos;s ad tracking (UTMs, fbclid, gclid) into the form. To use your own form design instead, see Custom pages in the docs.
+              </p>
             </CardBody>
           </Card>
         </div>
