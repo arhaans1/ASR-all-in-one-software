@@ -224,6 +224,55 @@ export function FormBuilder({
           </Card>
 
           <Card>
+            <CardHeader
+              title="Confirmation email"
+              description="Emails the person who filled the form in, from this account's own email address (built-in email unless you've connected your own). For longer follow-ups, use a “Form submitted” automation."
+            />
+            <CardBody className="space-y-3">
+              <label className="flex items-start gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 accent-brand"
+                  checked={settings.confirmation.enabled}
+                  onChange={(e) => setS({ ...settings, confirmation: { ...settings.confirmation, enabled: e.target.checked } })}
+                />
+                <span>
+                  Send a confirmation email
+                  <span className="block text-muted">Within a minute of each response. Not sent to disqualified people, or twice in an hour to the same person for this form.</span>
+                </span>
+              </label>
+              {settings.confirmation.enabled ? (
+                <>
+                  <div>
+                    <Label htmlFor="confirmSubject">Subject</Label>
+                    <Input
+                      id="confirmSubject"
+                      maxLength={200}
+                      placeholder="Thanks, {{contact.first_name | there}}!"
+                      value={settings.confirmation.subject}
+                      onChange={(e) => setS({ ...settings, confirmation: { ...settings.confirmation, subject: e.target.value } })}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="confirmBody">Message</Label>
+                    <Textarea
+                      id="confirmBody"
+                      rows={7}
+                      maxLength={5000}
+                      placeholder={"Hi {{contact.first_name | there}},\n\nThanks for getting in touch. Here's what you sent us:\n\n{{form.answers}}\n\nWe'll be in touch soon.\n{{location.name}}"}
+                      value={settings.confirmation.body}
+                      onChange={(e) => setS({ ...settings, confirmation: { ...settings.confirmation, body: e.target.value } })}
+                    />
+                    <p className="mt-1 text-xs text-muted">
+                      Tags: {"{{contact.first_name}}"}, {"{{contact.name}}"}, {"{{contact.email}}"}, {"{{form.name}}"}, {"{{form.answers}}"} (every answer, one per line), {"{{location.name}}"}. Add {"| fallback"} for empty values.
+                    </p>
+                  </div>
+                </>
+              ) : null}
+            </CardBody>
+          </Card>
+
+          <Card>
             <CardHeader title="Contact fields" description="Where the answers to your questions are kept on the contact." />
             <CardBody className="space-y-3">
               <label className="flex items-start gap-2 text-sm text-ink">

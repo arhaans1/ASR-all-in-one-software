@@ -8,6 +8,7 @@ import { answerToCustomValue, parseCustomValues, type CustomFieldDef, type Store
 import { isPermissionDenied, UserFacingError } from "./errors";
 import {
   ANSWER_FIELD_TYPES,
+  DEFAULT_CONFIRMATION,
   DEFAULT_FIELDS,
   DEFAULT_FORM_SETTINGS,
   NEW_FORM_SETTINGS,
@@ -29,6 +30,8 @@ import { safeHref } from "./page-schema";
 import { answerText, signaturePath } from "./form-signature";
 import { cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
+import { deliverMessage } from "./conversations";
+import { renderTemplate } from "./merge-fields";
 
 const nameInput = z.string().trim().min(1, "Give the form a name").max(120);
 
@@ -120,6 +123,12 @@ export const saveFormInput = z
     if (v.settings.redirectUrl && !safeHref(v.settings.redirectUrl)?.startsWith("http")) {
       ctx.addIssue({ code: "custom", message: "The redirect must be a full https:// link", path: ["settings", "redirectUrl"] });
     }
+    const cf = v.settings.confirmation;
+    if (cf.enabled) {
+      if (!cf.subject.trim()) ctx.addIssue({ code: "custom", message: "Confirmation email: add a subject", path: ["settings", "confirmation", "subject"] });
+      if (!cf.body.trim()) ctx.addIssue({ code: "custom", message: "Confirmation email: add a message", path: ["settings", "confirmation", "body"] });
+      if (!v.fields.some((f) => f.kind === "email")) ctx.addIssue({ code: "custom", message: "Confirmation email: the form needs an email question", path: ["settings", "confirmation"] });
+    }
     const sc = v.settings.scoring;
     if (sc.enabled) {
       if (!Object.keys(sc.points).some((id) => ids.has(id))) ctx.addIssue({ code: "custom", message: "Scoring: give points to the answers of at least one choice question", path: ["settings", "scoring", "points"] });
@@ -199,8 +208,8 @@ export async function getPublicForm(tx: UserTx, formId: string): Promise<PublicF
   const record = toRecord({ id: r.id, name: r.name, status: r.status, fields: r.fields as Record<string, unknown>[], settings: r.settings, updatedAt: new Date() } as typeof forms.$inferSelect);
   return {
     ...record,
-    // Who gets notified is internal: never sent to visitors.
-    settings: { ...record.settings, notify: { userIds: [] } },
+    // Who gets notified and the confirmation email are internal: never sent to visitors.
+    settings: { ...record.settings, notify: { userIds: [] }, confirmation: DEFAULT_CONFIRMATION },
     subAccountId: r.sub_account_id,
     businessName: r.business_name,
     branding: r.branding ?? {},
@@ -464,6 +473,56 @@ export async function runFormNotifications(
       } catch (error) {
         console.error("form notification failed", n.submission_id, error);
       }
+    }
+  }
+  return { responses: due.length, sent };
+}
+
+// ── Confirmation email to the person who filled the form in (runner, withService) ──────────────
+
+type DueConfirmation = {
+  submission_id: string;
+  sub_account_id: string;
+  form_id: string;
+  form_name: string;
+  account_name: string;
+  contact_id: string;
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+  answers: { label: string; value: string }[] | null;
+  subject: string;
+  body: string;
+};
+
+/** The confirmation's subject and text: merge tags filled ({{contact.first_name}}, {{form.answers}}, …). */
+export function formConfirmationEmail(c: Omit<DueConfirmation, "submission_id" | "sub_account_id" | "form_id" | "contact_id">) {
+  const answers = (c.answers ?? []).map((a) => `${a.label}: ${answerText(a.value)}`).join("\n");
+  const ctx = {
+    contact: { first_name: c.first_name ?? "", last_name: c.last_name ?? "", name: [c.first_name, c.last_name].filter(Boolean).join(" "), email: c.email },
+    location: { name: c.account_name },
+    form: { name: c.form_name, answers },
+  };
+  const subject = renderTemplate(c.subject, ctx).replace(/\s+/g, " ").trim().slice(0, 200);
+  const text = renderTemplate(c.body, ctx).replace(/\n{3,}/g, "\n\n").trim().slice(0, 5000);
+  return { subject: subject || `Thanks for filling in ${c.form_name}`, text };
+}
+
+/** Emails each new response's contact the form's confirmation, from the client account's own email. */
+export async function runFormConfirmations(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2] } = {}) {
+  const due = await run((tx) => tx.execute<DueConfirmation>(sql`select * from app.form_confirmations_due(${opts.limit ?? 50}::int)`));
+  let sent = 0;
+  for (const c of due) {
+    try {
+      const email = formConfirmationEmail(c);
+      const status = await run(async (tx) => {
+        const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${c.sub_account_id}::uuid, ${c.contact_id}::uuid, ${email.subject}, ${email.text}) as id`);
+        if (!row?.id) return "failed" as const;
+        return deliverMessage(tx, { messageId: row.id, subAccountId: c.sub_account_id, channel: "email", to: c.email, subject: email.subject, body: email.text }, opts.deps);
+      });
+      if (status === "sent") sent++;
+    } catch (error) {
+      console.error("form confirmation failed", c.submission_id, error);
     }
   }
   return { responses: due.length, sent };

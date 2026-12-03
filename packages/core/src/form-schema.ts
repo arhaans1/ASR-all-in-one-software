@@ -86,6 +86,15 @@ export const notifySchema = z.object({
 });
 export type NotifySettings = z.infer<typeof notifySchema>;
 
+/** Confirmation email to the person who filled the form in (docs/FORMS.md "Confirmation email"). */
+export const confirmationSchema = z.object({
+  enabled: z.boolean(),
+  subject: z.string().trim().max(200),
+  body: z.string().max(5000),
+});
+export type ConfirmationSettings = z.infer<typeof confirmationSchema>;
+export const DEFAULT_CONFIRMATION: ConfirmationSettings = { enabled: false, subject: "", body: "" };
+
 /** Scored surveys (docs/FORMS.md "Scored surveys"): points per answer, and outcomes by total score. */
 export const scoringOutcomeSchema = z.object({
   label: z.string().trim().min(1).max(80),
@@ -147,6 +156,7 @@ export const formSettingsSchema = z.object({
   primaryColor: z.string().nullable(),
   disqualify: disqualifySchema.default(DEFAULT_DISQUALIFY),
   notify: notifySchema.default({ userIds: [] }),
+  confirmation: confirmationSchema.default(DEFAULT_CONFIRMATION),
   /**
    * Lead validation (docs/FORMS.md): emails must be real (syntax, mail servers, no throwaway
    * domains, no lookalikes of the big providers) and phones valid, not junk. On unless switched off:
@@ -187,6 +197,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   primaryColor: null,
   disqualify: DEFAULT_DISQUALIFY,
   notify: { userIds: [] },
+  confirmation: DEFAULT_CONFIRMATION,
   validateLeads: true,
   verifyPhoneOtp: false,
   saveFirstStep: false,

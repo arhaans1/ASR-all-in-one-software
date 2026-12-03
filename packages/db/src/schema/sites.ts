@@ -268,6 +268,8 @@ export const formSubmissions = pgTable(
     tracking: jsonb("tracking").$type<Record<string, string>>().notNull().default({}),
     /** When the form's team notification was sent (or claimed for sending). */
     notifiedAt: timestamp("notified_at", { withTimezone: true }),
+    /** When the form's confirmation email to the person was claimed (sent or skipped). */
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
