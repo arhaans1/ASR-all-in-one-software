@@ -2,7 +2,9 @@ import { communities, contacts, courseEnrollments, courseLessons, courseModules,
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { contactDisplayName } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
+import { QUIZ_MAX_OPTIONS, QUIZ_MAX_QUESTIONS, quizSchema, type QuizResult, type StudentQuiz } from "./course-quiz";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
@@ -121,13 +123,15 @@ export const lessonInput = z.object({
   videoUrl: httpsUrl,
   body: z.string().max(20_000),
   attachments: z.array(z.object({ name: z.string().trim().min(1).max(120), url: httpsUrl.refine((v) => v !== "", "Add the link") })).max(20),
+  /** null removes the quiz; left out keeps it. */
+  quiz: quizSchema.nullable().optional(),
 });
 
 export async function updateLesson(tx: UserTx, subAccountId: string, lessonId: string, input: z.input<typeof lessonInput>) {
   const d = lessonInput.parse(input);
   await tx
     .update(courseLessons)
-    .set({ title: d.title, videoUrl: d.videoUrl || null, body: d.body || null, attachments: d.attachments })
+    .set({ title: d.title, videoUrl: d.videoUrl || null, body: d.body || null, attachments: d.attachments, ...(d.quiz !== undefined ? { quiz: d.quiz } : {}) })
     .where(and(eq(courseLessons.subAccountId, subAccountId), eq(courseLessons.id, lessonId)))
     .catch(denied);
 }
@@ -246,7 +250,16 @@ export type StudentCourse = {
   enrolled_at: string;
   modules: { id: string; title: string; unlock_at: string; unlocked: boolean; lessons: { id: string; title: string; completed: boolean }[] }[];
 };
-export type StudentLesson = { id: string; course_id: string; title: string; video_url: string | null; body: string | null; attachments: { name: string; url: string }[]; completed: boolean };
+export type StudentLesson = {
+  id: string;
+  course_id: string;
+  title: string;
+  video_url: string | null;
+  body: string | null;
+  attachments: { name: string; url: string }[];
+  completed: boolean;
+  quiz: StudentQuiz | null;
+};
 
 export async function studentHome(tx: UserTx, subAccountId: string, contactId: string) {
   const [row] = await tx.execute<{ h: StudentHome }>(sql`select app.student_home(${subAccountId}, ${contactId}) as h`);
@@ -265,4 +278,60 @@ export async function studentLesson(tx: UserTx, subAccountId: string, contactId:
 export async function setLessonDone(tx: UserTx, subAccountId: string, contactId: string, lessonId: string, done: boolean) {
   const [row] = await tx.execute<{ ok: boolean }>(sql`select app.student_set_progress(${subAccountId}, ${contactId}, ${lessonId}, ${done}) as ok`);
   return !!row?.ok;
+}
+
+/** Grades a student's quiz (app.student_submit_quiz); passing completes the lesson. Null when they can't open it. */
+export async function submitQuiz(tx: UserTx, subAccountId: string, contactId: string, lessonId: string, answers: Record<string, number[]>): Promise<QuizResult | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(lessonId)) return null;
+  const clean: Record<string, number[]> = {};
+  for (const [k, v] of Object.entries(answers ?? {}).slice(0, QUIZ_MAX_QUESTIONS)) {
+    if (/^[a-z0-9]{1,16}$/.test(k) && Array.isArray(v)) clean[k] = v.filter((n) => Number.isInteger(n) && n >= 0 && n < QUIZ_MAX_OPTIONS).slice(0, QUIZ_MAX_OPTIONS);
+  }
+  try {
+    const [row] = await tx.execute<{ r: QuizResult | null }>(sql`select app.student_submit_quiz(${subAccountId}, ${contactId}, ${lessonId}, ${JSON.stringify(clean)}::jsonb) as r`);
+    return row?.r ?? null;
+  } catch (error) {
+    if ((error as { cause?: { code?: string } }).cause?.code === "54000") throw new UserFacingError("That's a lot of tries for one day. Rewatch the lesson and try again tomorrow.");
+    throw error;
+  }
+}
+
+export type QuizResultRow = { lessonId: string; lessonTitle: string; contactId: string; name: string; email: string | null; attempts: number; best: number; passed: boolean; lastAt: Date };
+
+/** Each student's best result on each quiz in the course, for the team (RLS: the courses module). */
+export async function courseQuizResults(tx: UserTx, courseId: string): Promise<QuizResultRow[]> {
+  const rows = await tx.execute<{
+    lesson_id: string;
+    lesson_title: string;
+    contact_id: string;
+    first_name: string | null;
+    last_name: string | null;
+    email: string | null;
+    phone: string | null;
+    attempts: number;
+    best: number;
+    passed: boolean;
+    last_at: string;
+  }>(sql`
+    select a.lesson_id, l.title as lesson_title, e.contact_id, c.first_name, c.last_name, c.email, c.phone,
+      count(*)::int as attempts, max(a.score)::int as best, bool_or(a.passed) as passed, max(a.created_at) as last_at
+    from public.quiz_attempts a
+    join public.course_enrollments e on e.id = a.enrollment_id
+    join public.course_lessons l on l.id = a.lesson_id
+    join public.contacts c on c.id = e.contact_id
+    where e.course_id = ${courseId}
+    group by a.lesson_id, l.title, l.position, e.contact_id, c.first_name, c.last_name, c.email, c.phone
+    order by max(a.created_at) desc
+    limit 500`);
+  return rows.map((r) => ({
+    lessonId: r.lesson_id,
+    lessonTitle: r.lesson_title,
+    contactId: r.contact_id,
+    name: contactDisplayName({ firstName: r.first_name, lastName: r.last_name, email: r.email, phone: r.phone }),
+    email: r.email,
+    attempts: r.attempts,
+    best: r.best,
+    passed: r.passed,
+    lastAt: new Date(r.last_at),
+  }));
 }

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -66,6 +66,8 @@ export const courseLessons = pgTable(
     body: text("body"),
     /** [{ name, url }] links to workbooks, PDFs etc. */
     attachments: jsonb("attachments").$type<{ name: string; url: string }[]>().notNull().default([]),
+    /** A quiz at the end of the lesson (packages/core/src/course-quiz.ts); null = none. Correct answers never reach students. */
+    quiz: jsonb("quiz").$type<Record<string, unknown>>(),
     ...timestamps,
   },
   (t) => [
@@ -115,5 +117,32 @@ export const lessonProgress = pgTable(
   (t) => [
     primaryKey({ columns: [t.enrollmentId, t.lessonId] }),
     foreignKey({ name: "lesson_progress_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+  ],
+);
+
+/** A student's quiz submissions, graded by the server (app.student_submit_quiz). Read-only for the team. */
+export const quizAttempts = pgTable(
+  "quiz_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    enrollmentId: uuid("enrollment_id")
+      .notNull()
+      .references(() => courseEnrollments.id, { onDelete: "cascade" }),
+    lessonId: uuid("lesson_id")
+      .notNull()
+      .references(() => courseLessons.id, { onDelete: "cascade" }),
+    /** Percent of questions right. */
+    score: integer("score").notNull(),
+    passed: boolean("passed").notNull(),
+    /** { [questionId]: chosen option indexes } */
+    answers: jsonb("answers").$type<Record<string, number[]>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "quiz_attempts_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("quiz_attempts_score_check", sql`${t.score} between 0 and 100`),
+    index("quiz_attempts_enrollment_idx").on(t.enrollmentId, t.lessonId, t.createdAt),
+    index("quiz_attempts_lesson_idx").on(t.lessonId),
   ],
 );

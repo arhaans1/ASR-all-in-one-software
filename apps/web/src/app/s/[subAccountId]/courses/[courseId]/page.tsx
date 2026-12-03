@@ -1,4 +1,4 @@
-import { canManage, getCourse, listStudents } from "@asr/core";
+import { canManage, courseQuizResults, getCourse, listStudents, storedQuiz } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -22,14 +22,17 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   if (!/^[0-9a-f-]{36}$/i.test(courseId)) notFound();
   const data = await asUser(async (tx) => {
     const course = await getCourse(tx, subAccountId, courseId);
-    return course ? { course, students: tab === "students" ? await listStudents(tx, courseId) : [] } : null;
+    return course
+      ? { course, students: tab === "students" ? await listStudents(tx, courseId) : [], quizResults: tab === "quizzes" ? await courseQuizResults(tx, courseId) : [] }
+      : null;
   });
   if (!data) notFound();
-  const { course, students } = data;
+  const { course, students, quizResults } = data;
+  const hasQuizzes = course.modules.some((m) => m.lessons.some((l) => storedQuiz(l.quiz)));
   const manager = canManage(ctx.level);
   const totalLessons = course.modules.reduce((n, m) => n + m.lessons.length, 0);
   const base = `/s/${subAccountId}/courses/${courseId}`;
-  const tabs = [["content", "Content"], ["students", "Students"], ...(manager ? [["settings", "Settings"]] : [])] as const;
+  const tabs = [["content", "Content"], ["students", "Students"], ...(hasQuizzes || tab === "quizzes" ? [["quizzes", "Quiz results"]] : []), ...(manager ? [["settings", "Settings"]] : [])] as const;
 
   return (
     <>
@@ -46,10 +49,42 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
           subAccountId={subAccountId}
           courseId={courseId}
           canEdit={manager}
-          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments })) }))}
+          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz) })) }))}
         />
       ) : null}
 
+      {tab === "quizzes" ? (
+        <div className={table.wrap}>
+          <table className={table.table}>
+            <thead className={table.head}>
+              <tr>
+                <th className={table.th}>Student</th>
+                <th className={table.th}>Lesson</th>
+                <th className={table.th}>Best score</th>
+                <th className={table.th}>Tries</th>
+                <th className={table.th}>Last try</th>
+              </tr>
+            </thead>
+            <tbody>
+              {quizResults.length === 0 ? <tr><td className={`${table.td} text-muted`} colSpan={5}>No quiz attempts yet.</td></tr> : null}
+              {quizResults.map((r) => (
+                <tr key={`${r.contactId}:${r.lessonId}`} className={table.row}>
+                  <td className={table.td}>
+                    <Link href={`/s/${subAccountId}/contacts/${r.contactId}`} className="font-medium text-ink hover:underline">{r.name}</Link>
+                    {r.email ? <p className="text-xs text-muted">{r.email}</p> : null}
+                  </td>
+                  <td className={table.td}>{r.lessonTitle}</td>
+                  <td className={table.td}>
+                    {r.best}% <Badge tone={r.passed ? "success" : "warning"}>{r.passed ? "Passed" : "Not passed yet"}</Badge>
+                  </td>
+                  <td className={`${table.td} text-muted`}>{r.attempts}</td>
+                  <td className={`${table.td} text-muted`}>{DATE.format(r.lastAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
       {tab === "students" ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
           <div className={table.wrap}>

@@ -1,7 +1,8 @@
 "use client";
 
+import { quizSchema, type Quiz } from "@asr/core/course-quiz";
 import { videoEmbed } from "@asr/core/course-video";
-import { ArrowDown, ArrowUp, Clock, Loader2, Plus, Trash2, Video } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, ListChecks, Loader2, Plus, Trash2, Video } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -9,8 +10,9 @@ import { Button, Card, Input, Label, Textarea } from "@/components/ui";
 import { Sheet } from "@/components/ui/overlay";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { courseContentAction } from "../actions";
+import { QuizEditor } from "./quiz-editor";
 
-type Lesson = { id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[] };
+type Lesson = { id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz: Quiz | null };
 type Mod = { id: string; title: string; dripDays: number; lessons: Lesson[] };
 
 export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { subAccountId: string; courseId: string; modules: Mod[]; canEdit: boolean }) {
@@ -53,6 +55,7 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { su
               <li key={l.id} className="flex items-center gap-2 px-4 py-2.5">
                 <Video className={l.videoUrl ? "size-4 text-brand" : "size-4 text-muted/40"} />
                 <button type="button" className="min-w-0 flex-1 truncate text-left text-sm text-ink hover:underline" onClick={() => setEditing(l)}>{l.title}</button>
+                {l.quiz ? <span title={`Quiz: ${l.quiz.questions.length} questions`} className="inline-flex items-center gap-1 text-xs text-muted"><ListChecks className="size-3.5" /> Quiz</span> : null}
                 {canEdit ? (
                   <>
                     <Icon label="Move lesson up" disabled={li === 0} onClick={() => run({ op: "move", kind: "lesson", id: l.id, direction: -1 })}><ArrowUp /></Icon>
@@ -63,7 +66,7 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { su
             ))}
             {canEdit ? (
               <li className="px-4 py-2">
-                <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => run({ op: "addLesson", moduleId: m.id, title: "New lesson" }, (id) => id && setEditing({ id, title: "New lesson", videoUrl: "", body: "", attachments: [] }))}>
+                <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => run({ op: "addLesson", moduleId: m.id, title: "New lesson" }, (id) => id && setEditing({ id, title: "New lesson", videoUrl: "", body: "", attachments: [], quiz: null }))}>
                   <Plus className="size-3.5" /> Add lesson
                 </button>
               </li>
@@ -110,10 +113,23 @@ function LessonForm({ lesson, canEdit, pending, onSave, onDelete }: { lesson: Le
           {canEdit ? <button type="button" className="text-sm text-brand hover:underline" onClick={() => setL({ ...l, attachments: [...l.attachments, { name: "", url: "" }] })}><Plus className="inline size-3.5" /> Add download</button> : null}
         </div>
       </div>
+      <div>
+        <Label hint="checked on the server; answers stay hidden">Quiz</Label>
+        <QuizEditor quiz={l.quiz} canEdit={canEdit} onChange={(quiz) => setL({ ...l, quiz })} />
+      </div>
       {canEdit ? (
         <div className="flex justify-between gap-2 border-t border-line pt-4">
           <Button variant="ghost" className="text-danger" onClick={() => confirm("Delete this lesson?") && onDelete()}><Trash2 /> Delete</Button>
-          <Button disabled={pending} onClick={() => onSave(l)}>{pending ? <Loader2 className="animate-spin" /> : null} Save lesson</Button>
+          <Button
+            disabled={pending}
+            onClick={() => {
+              if (l.quiz) {
+                const checked = quizSchema.safeParse(l.quiz);
+                if (!checked.success) return void toast.error(checked.error.issues[0]?.message ?? "Check the quiz");
+              }
+              onSave(l);
+            }}
+          >{pending ? <Loader2 className="animate-spin" /> : null} Save lesson</Button>
         </div>
       ) : null}
     </div>

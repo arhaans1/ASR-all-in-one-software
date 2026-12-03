@@ -10,11 +10,13 @@ import {
   sendReplyNotice,
   sendStudentLink,
   setLessonDone,
+  submitQuiz,
   studentCancelSubscription,
   studentChangePlan,
   toggleLike,
   UserFacingError,
 } from "@asr/core";
+import type { QuizResult } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -46,6 +48,27 @@ export async function setLessonDoneAction(subAccountId: string, courseId: string
   if (!contactId) redirect(`/learn/${subAccountId}`);
   await withService(getDatabase(), (tx) => setLessonDone(tx, subAccountId, contactId, lessonId, done));
   revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
+}
+
+/** Grades the lesson's quiz for the signed-in student; passing completes the lesson. */
+export async function submitQuizAction(
+  subAccountId: string,
+  courseId: string,
+  lessonId: string,
+  answers: Record<string, number[]>,
+): Promise<{ result: QuizResult } | { error: string }> {
+  const contactId = await currentStudent(subAccountId);
+  if (!contactId) redirect(`/learn/${subAccountId}`);
+  try {
+    const result = await withService(getDatabase(), (tx) => submitQuiz(tx, subAccountId, contactId, lessonId, answers));
+    if (!result) return { error: "This quiz isn't available." };
+    revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
+    return { result };
+  } catch (error) {
+    if (error instanceof UserFacingError) return { error: error.message };
+    console.error("quiz submit failed", error);
+    return { error: "Couldn't check your answers. Please try again." };
+  }
 }
 
 export async function signOutAction(subAccountId: string): Promise<void> {
