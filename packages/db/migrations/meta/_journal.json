@@ -1331,6 +1331,20 @@
       "when": 1796321516484,
       "tag": "0189_community_events_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1796322260606,
+      "tag": "0190_member_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1796322263235,
+      "tag": "0191_member_notifications_fns",
+      "breakpoints": true
     }
   ]
 }
