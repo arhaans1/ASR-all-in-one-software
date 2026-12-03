@@ -2,9 +2,10 @@ import { communityPost } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { ArrowLeft, Heart } from "lucide-react";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { currentStudent } from "@/lib/learn";
+import { requirePortal } from "../../../../_ui/load";
+import { PortalShell } from "../../../../_ui/shell";
 import { deleteOwnAction, likeAction, memberCommentAction } from "../../../../actions";
 
 export const dynamic = "force-dynamic";
@@ -13,15 +14,16 @@ const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", 
 
 export default async function MemberPost({ params }: { params: Promise<{ subAccountId: string; communityId: string; postId: string }> }) {
   const { subAccountId, communityId, postId } = await params;
-  const contactId = await currentStudent(subAccountId);
-  if (!contactId) redirect(`/learn/${subAccountId}`);
+  const { contactId, home, space } = await requirePortal(subAccountId);
   const post = await withService(getDatabase(), (tx) => communityPost(tx, subAccountId, contactId, postId));
   if (!post || post.community_id !== communityId) notFound();
+  const general = space.general?.id === communityId;
+  const back = general ? `/learn/${subAccountId}` : `/learn/${subAccountId}/groups/${communityId}`;
   const badge = (team: boolean) => (team ? <span className="rounded bg-black px-1.5 py-0.5 text-[10px] font-semibold text-white">TEAM</span> : null);
   return (
-    <main className="min-h-screen bg-[#f6f6f8] text-[#0b0b10]">
-      <div className="mx-auto max-w-2xl space-y-4 px-5 py-6">
-        <Link href={`/learn/${subAccountId}/community/${communityId}`} className="inline-flex items-center gap-1.5 text-sm text-black/60 hover:text-black"><ArrowLeft className="size-4" /> Back to the feed</Link>
+    <PortalShell sub={subAccountId} tab={general ? "community" : "groups"} home={home}>
+      <div className="mx-auto max-w-2xl space-y-4 px-4 py-5 sm:px-5">
+        <Link href={back} className="inline-flex items-center gap-1.5 text-sm text-black/60 hover:text-black"><ArrowLeft className="size-4" /> Back to {general ? "the community" : (space.groups.find((g) => g.id === communityId)?.name ?? "the group")}</Link>
         <article className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5">
           <p className="flex items-center gap-2 text-xs text-black/50"><span className="font-semibold text-black">{post.author.name}</span>{badge(post.author.team)}<span>{TIME.format(new Date(post.created_at))}</span></p>
           {post.title ? <h1 className="mt-2 text-xl font-bold">{post.title}</h1> : null}
@@ -47,6 +49,6 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
           </ActionForm>
         </section>
       </div>
-    </main>
+    </PortalShell>
   );
 }

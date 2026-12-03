@@ -1,0 +1,79 @@
+import type { StudentHome } from "@asr/core";
+import { BookOpen, LayoutGrid, MessagesSquare, UserRound } from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { signOutAction } from "../actions";
+
+export type PortalTab = "community" | "groups" | "learning" | "profile";
+
+export const brandColor = (home: Pick<StudentHome, "branding"> | null) => {
+  const c = home?.branding?.primaryColor;
+  return c && /^#[0-9a-f]{6}$/i.test(c) ? c : "#4f46e5";
+};
+
+/**
+ * The member portal's frame: the business's name, then the tabs (Community, Groups, Learning,
+ * Profile). Mobile first: the tabs sit in one row that scrolls sideways on small screens.
+ */
+export function PortalShell({ sub, tab, home, children, wide = false }: { sub: string; tab: PortalTab; home: StudentHome; children: ReactNode; wide?: boolean }) {
+  const color = brandColor(home);
+  const tabs: { key: PortalTab; label: string; href: string; icon: typeof BookOpen }[] = [
+    { key: "community", label: "Community", href: `/learn/${sub}`, icon: MessagesSquare },
+    { key: "groups", label: "Groups", href: `/learn/${sub}/groups`, icon: LayoutGrid },
+    { key: "learning", label: "Learning", href: `/learn/${sub}/learning`, icon: BookOpen },
+    { key: "profile", label: "Profile", href: `/learn/${sub}/account`, icon: UserRound },
+  ];
+  const initial = (home.student?.first_name ?? home.student?.email ?? "?").trim().charAt(0).toUpperCase();
+  return (
+    <div className="min-h-screen bg-[#f6f6f8] text-[#0b0b10]">
+      <header className="sticky top-0 z-20 border-b border-black/5 bg-white/95 backdrop-blur">
+        <div className={`mx-auto flex items-center gap-3 px-4 pt-3 sm:px-5 ${wide ? "max-w-6xl" : "max-w-5xl"}`}>
+          {home.branding?.logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={home.branding.logoUrl} alt="" className="size-8 rounded-lg object-contain" />
+          ) : (
+            <span className="flex size-8 items-center justify-center rounded-lg text-sm font-bold text-white" style={{ backgroundColor: color }}>
+              {home.business_name.charAt(0).toUpperCase()}
+            </span>
+          )}
+          <p className="min-w-0 truncate font-semibold">{home.business_name}</p>
+          <div className="ml-auto flex items-center gap-3">
+            <form action={signOutAction.bind(null, sub)}>
+              <button className="text-sm text-black/50 hover:text-black">Sign out</button>
+            </form>
+            <Link href={`/learn/${sub}/account`} aria-label="Your profile" className="flex size-8 items-center justify-center rounded-full bg-black/5 text-sm font-semibold">
+              {initial}
+            </Link>
+          </div>
+        </div>
+        <nav aria-label="Portal" className={`mx-auto flex gap-1 overflow-x-auto px-2 sm:px-3 ${wide ? "max-w-6xl" : "max-w-5xl"}`}>
+          {tabs.map((t) => {
+            const on = t.key === tab;
+            return (
+              <Link
+                key={t.key}
+                href={t.href}
+                aria-current={on ? "page" : undefined}
+                className={`flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-[13px] whitespace-nowrap sm:px-3 sm:text-sm ${on ? "font-semibold text-black" : "border-transparent text-black/55 hover:text-black"}`}
+                style={on ? { borderColor: color } : undefined}
+              >
+                <t.icon className="hidden size-4 sm:block" aria-hidden="true" /> {t.label}
+              </Link>
+            );
+          })}
+        </nav>
+      </header>
+      {children}
+    </div>
+  );
+}
+
+/** "You're in" after paying from the portal (?paid=1). */
+export function PaidBanner({ show, what }: { show: boolean; what: string }) {
+  if (!show) return null;
+  return (
+    <p role="status" className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200">
+      Payment received. You now have access to {what}. 🎉
+    </p>
+  );
+}

@@ -52,6 +52,16 @@ export function priceLabel(amount: number, currency: string, b: Billing) {
   return count === 1 ? `${money} / ${b.interval}` : `${money} ${billingEvery(b.interval, count)}`;
 }
 
+/**
+ * A member-portal page on the product's own account (/learn/<sub-account>/...) to send the buyer
+ * back to after paying, or null. Only plain portal paths are accepted (no other sites or accounts).
+ */
+export function portalReturnPath(back: unknown, subAccountId: string): string | null {
+  if (typeof back !== "string" || back.length > 200 || back.includes("//")) return null;
+  const m = back.match(/^\/learn\/([0-9a-f-]{36})(\/[A-Za-z0-9_-]+)*$/i);
+  return m && m[1]!.toLowerCase() === subAccountId.toLowerCase() ? back : null;
+}
+
 // ── Connected accounts ──────────────────────────────────────────────────────────────
 
 export const paymentAccountInput = z.discriminatedUnion("provider", [
@@ -586,7 +596,7 @@ export async function quoteCheckout(tx: UserTx, productId: string, input: z.inpu
 export async function startCheckout(
   tx: UserTx,
   productId: string,
-  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string },
+  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; back?: string },
   origin: string,
   f: typeof fetch = fetch,
 ) {
@@ -594,8 +604,12 @@ export async function startCheckout(
   const extras = quoteInput.parse({ bump: input.bump === true, coupon: input.coupon ?? "" });
   const r = await checkoutRow(tx, productId);
   if (!r || r.status !== "active" || !r.encrypted_secret) throw new UserFacingError("This product can't be bought right now.");
+  // Bought from the member portal: come back there (access is granted when the payment is confirmed).
+  const back = portalReturnPath(input.back, r.sub_account_id);
+  const backQuery = back ? `&back=${encodeURIComponent(back)}` : "";
+  const cancelUrl = back ? `${origin}${back}` : `${origin}/pay/${productId}`;
   const billing = await billingRowOf(tx, productId);
-  if (billing && billing.billing !== "one_time") return startRecurringCheckout(tx, r, billing, customer, origin, f);
+  if (billing && billing.billing !== "one_time") return startRecurringCheckout(tx, r, billing, customer, origin, f, { backQuery, cancelUrl });
   const quote = await quoteCheckout(tx, productId, extras);
   if (!quote) throw new UserFacingError("This product can't be bought right now.");
   if (quote.couponError) throw new UserFacingError(quote.couponError);
@@ -607,12 +621,12 @@ export async function startCheckout(
   const productName = bumpName ? `${r.name} + ${bumpName}`.slice(0, 250) : r.name;
   const description = [r.description, quote.couponCode ? `Coupon ${quote.couponCode}: ${formatMoney(quote.discount, quote.currency)} off` : null].filter(Boolean).join(" · ") || null;
   const orderId = randomUUID();
-  const ret = `${origin}/pay/return?order=${orderId}`;
+  const ret = `${origin}/pay/return?order=${orderId}${backQuery}`;
   let result;
   try {
     result = await createCheckout(
       { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret) },
-      { orderId, amount: quote.amount, currency: r.currency, productName, description, customer, returnUrl: ret, cancelUrl: `${origin}/pay/${productId}` },
+      { orderId, amount: quote.amount, currency: r.currency, productName, description, customer, returnUrl: ret, cancelUrl },
       f,
     );
   } catch (error) {
@@ -639,6 +653,7 @@ async function startRecurringCheckout(
   customer: z.infer<typeof checkoutInput>,
   origin: string,
   f: typeof fetch,
+  ret: { backQuery: string; cancelUrl: string } = { backQuery: "", cancelUrl: `${origin}/pay/${r.id}` },
 ) {
   if (!b.has_webhook_secret || !b.billing_interval) throw new UserFacingError("This product can't be bought right now.");
   const creds = { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret!) };
@@ -665,9 +680,9 @@ async function startRecurringCheckout(
         trialDays,
         customer,
         planId,
-        returnUrl: `${origin}/pay/return?subscription=${subscriptionId}`,
-        cancelUrl: `${origin}/pay/${r.id}`,
-        callbackUrl: `${origin}/api/pay/razorpay/callback/${subscriptionId}`,
+        returnUrl: `${origin}/pay/return?subscription=${subscriptionId}${ret.backQuery}`,
+        cancelUrl: ret.cancelUrl,
+        callbackUrl: `${origin}/api/pay/razorpay/callback/${subscriptionId}${ret.backQuery.replace("&", "?")}`,
         businessName: r.business_name,
         themeColor: /^#[0-9a-f]{6}$/i.test(r.branding?.primaryColor ?? "") ? r.branding!.primaryColor! : null,
       },
@@ -771,6 +786,7 @@ export async function confirmOrder(
   }
   return {
     status,
+    subAccountId: o.sub_account_id,
     productName: o.product_name,
     amount: o.amount,
     currency: o.currency,
@@ -963,6 +979,7 @@ export async function confirmSubscription(tx: UserTx, subscriptionId: string, f:
   const live = status === "active" || status === "completed";
   return {
     status,
+    subAccountId: s.sub_account_id,
     productName: s.product_name,
     amount: s.amount,
     currency: s.currency,

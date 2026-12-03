@@ -64,7 +64,7 @@ export async function memberPostAction(subAccountId: string, communityId: string
   } catch (error) {
     return { error: error instanceof UserFacingError ? error.message : "Couldn't post. Please try again." };
   }
-  revalidatePath(`/learn/${subAccountId}/community/${communityId}`);
+  revalidatePath(`/learn/${subAccountId}`, "layout");
   return { ok: true, at: Date.now() };
 }
 
@@ -75,21 +75,21 @@ export async function memberCommentAction(subAccountId: string, communityId: str
   } catch (error) {
     return { error: error instanceof UserFacingError ? error.message : "Couldn't comment. Please try again." };
   }
-  revalidatePath(`/learn/${subAccountId}/community/${communityId}/p/${postId}`);
+  revalidatePath(`/learn/${subAccountId}`, "layout");
   return { ok: true, at: Date.now() };
 }
 
 export async function likeAction(subAccountId: string, communityId: string, postId: string): Promise<void> {
   const contactId = await member(subAccountId);
   await withService(getDatabase(), (tx) => toggleLike(tx, subAccountId, contactId, postId));
-  revalidatePath(`/learn/${subAccountId}/community/${communityId}`, "layout");
+  revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
 export async function deleteOwnAction(subAccountId: string, communityId: string, kind: "post" | "comment", id: string, postId: string): Promise<void> {
   const contactId = await member(subAccountId);
   await withService(getDatabase(), (tx) => deleteOwn(tx, subAccountId, contactId, kind, id));
   if (kind === "post") redirect(`/learn/${subAccountId}/community/${communityId}`);
-  revalidatePath(`/learn/${subAccountId}/community/${communityId}/p/${postId}`);
+  revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 
 /** The buyer cancels their own subscription: it ends at the end of the paid period. */

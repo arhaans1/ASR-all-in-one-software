@@ -14,7 +14,10 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request, { params }: { params: Promise<{ subscriptionId: string }> }) {
   const { subscriptionId } = await params;
   const origin = await requestOrigin();
-  const back = `${origin}/pay/return?subscription=${encodeURIComponent(subscriptionId)}`;
+  // Bought from the member portal: the return page sends them back there (it checks the account).
+  const portal = new URL(request.url).searchParams.get("back") ?? "";
+  const portalQuery = /^\/learn\/[0-9a-f-]{36}(\/[A-Za-z0-9_-]+)*$/i.test(portal) ? `&back=${encodeURIComponent(portal)}` : "";
+  const back = `${origin}/pay/return?subscription=${encodeURIComponent(subscriptionId)}${portalQuery}`;
   const raw = await request.text();
   if (raw.length > 20_000) return new Response("Too large", { status: 413 });
   const form = new URLSearchParams(raw);

@@ -40,6 +40,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
           phone: String(body.phone ?? ""),
           bump: body.bump === true,
           coupon: typeof body.coupon === "string" ? body.coupon.slice(0, 30) : "",
+          back: typeof body.back === "string" ? body.back.slice(0, 200) : undefined,
         },
         origin,
       ),

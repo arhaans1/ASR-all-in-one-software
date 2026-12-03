@@ -1,14 +1,17 @@
-import { studentCommunities, studentHome } from "@asr/core";
+import { communityFeed } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { GraduationCap, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { currentStudent } from "@/lib/learn";
-import { requestLinkAction, signOutAction } from "./actions";
+import { Feed } from "./_ui/feed";
+import { portalFor } from "./_ui/load";
+import { PaidBanner, PortalShell } from "./_ui/shell";
+import { requestLinkAction } from "./actions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "My courses", robots: { index: false } };
+export const metadata = { title: "Community", robots: { index: false } };
 
 const GOOGLE_MESSAGES: Record<string, string> = {
   noaccess: "isn't enrolled here. Sign in with the Google account (or email) you used to sign up, or contact the business.",
@@ -18,16 +21,14 @@ const GOOGLE_MESSAGES: Record<string, string> = {
   off: "Google sign-in isn't available right now. Use the email link below.",
 };
 
-export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string }> }) {
+export default async function LearnHome({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ expired?: string; google?: string; email?: string; paid?: string; ch?: string }> }) {
   const { subAccountId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) notFound();
   const contactId = await currentStudent(subAccountId);
-  const home = contactId ? await withService(getDatabase(), (tx) => studentHome(tx, subAccountId, contactId)) : null;
-  const groups = contactId && home?.student ? await withService(getDatabase(), (tx) => studentCommunities(tx, subAccountId, contactId)) : [];
-  const color = home?.branding?.primaryColor ?? "#4f46e5";
+  const portal = contactId ? await portalFor(subAccountId, contactId) : null;
   const sp = await searchParams;
 
-  if (!home?.student) {
+  if (!portal) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#f6f6f8] px-4 text-[#0b0b10]">
         <div className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-sm ring-1 ring-black/5">
@@ -61,47 +62,74 @@ export default async function LearnHome({ params, searchParams }: { params: Prom
       </main>
     );
   }
+  const { space, color } = portal;
+  const general = space.general?.access ? space.general : null;
+  const ch = typeof sp.ch === "string" ? sp.ch : null;
+  const feed = general ? await withService(getDatabase(), (tx) => communityFeed(tx, subAccountId, portal.contactId, general.id, ch)) : null;
+  const myGroups = space.groups.filter((g) => g.access);
+  const myCourses = space.courses.filter((c) => c.access);
+  const firstName = portal.home.student.first_name;
   return (
-    <main className="min-h-screen bg-[#f6f6f8] text-[#0b0b10]">
-      <header className="border-b border-black/5 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
-          <p className="font-semibold">{home.business_name}</p>
-          <div className="flex items-center gap-4">
-            <Link href={`/learn/${subAccountId}/account`} className="text-sm text-black/60 hover:text-black">My account</Link>
-            <form action={signOutAction.bind(null, subAccountId)}><button className="text-sm text-black/60 hover:text-black">Sign out</button></form>
-          </div>
-        </div>
-      </header>
-      <div className="mx-auto max-w-5xl px-5 py-10">
-        <h1 className="text-2xl font-bold">Welcome{home.student.first_name ? `, ${home.student.first_name}` : ""} 👋</h1>
-        {groups.length ? (
-          <div className="mt-6 grid gap-3 sm:grid-cols-2">
-            {groups.map((g) => (
-              <Link key={g.id} href={`/learn/${subAccountId}/community/${g.id}`} className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5 hover:shadow-md">
-                <span className="flex size-10 items-center justify-center rounded-xl text-white" style={{ backgroundColor: color }}><Users className="size-5" /></span>
-                <span><span className="block font-semibold">{g.name}</span><span className="text-xs text-black/50">{g.kind === "general" ? "Community" : "Group"} · {g.members} members</span></span>
+    <PortalShell sub={subAccountId} tab="community" home={portal.home}>
+      <div className="mx-auto grid max-w-5xl gap-6 px-4 py-5 sm:px-5 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="min-w-0 space-y-4">
+          <PaidBanner show={sp.paid === "1"} what="your purchase" />
+          {feed ? (
+            <>
+              <div>
+                <h1 className="text-xl font-bold">{feed.community.name}</h1>
+                {feed.community.description ? <p className="mt-0.5 text-sm text-black/60">{feed.community.description}</p> : null}
+              </div>
+              <Feed sub={subAccountId} feed={feed} base={`/learn/${subAccountId}`} channel={ch} color={color} />
+            </>
+          ) : (
+            <div className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-8">
+              <Users className="mx-auto size-10" style={{ color }} />
+              <h1 className="mt-3 text-xl font-bold">Welcome{firstName ? `, ${firstName}` : ""} 👋</h1>
+              <p className="mx-auto mt-1 max-w-sm text-sm text-black/60">Join a course to get into the community and its groups.</p>
+              <Link href={`/learn/${subAccountId}/learning`} className="mt-5 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
+                See the courses
               </Link>
-            ))}
-          </div>
-        ) : null}
-        {home.courses.length ? <p className="mt-8 text-black/60">Your courses</p> : null}
-        <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {home.courses.map((c) => {
-            const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
-            return (
-              <Link key={c.id} href={`/learn/${subAccountId}/c/${c.id}`} className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5 transition hover:shadow-md">
-                <div className="aspect-video bg-cover bg-center" style={c.cover_image_url ? { backgroundImage: `url(${JSON.stringify(c.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}33, ${color}0d)` }} />
-                <div className="p-4">
-                  <p className="font-semibold">{c.title}</p>
-                  <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-black/5"><div className="h-full" style={{ width: `${pct}%`, backgroundColor: color }} /></div>
-                  <p className="mt-1.5 text-xs text-black/50">{c.completed} of {c.lessons} lessons · {pct}%</p>
-                </div>
-              </Link>
-            );
-          })}
-          {home.courses.length === 0 && groups.length === 0 ? <p className="text-sm text-black/60">You don't have access to any courses or communities right now.</p> : null}
+            </div>
+          )}
         </div>
+        <aside className="space-y-4">
+          {myCourses.length ? (
+            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+              <h2 className="text-sm font-semibold">Continue learning</h2>
+              <ul className="mt-2 space-y-2">
+                {myCourses.slice(0, 4).map((c) => {
+                  const pct = c.lessons ? Math.round((c.completed / c.lessons) * 100) : 0;
+                  return (
+                    <li key={c.id}>
+                      <Link href={`/learn/${subAccountId}/c/${c.id}`} className="block rounded-lg px-2 py-1.5 hover:bg-black/5">
+                        <span className="block truncate text-sm font-medium">{c.title}</span>
+                        <span className="mt-1 block h-1 overflow-hidden rounded-full bg-black/5"><span className="block h-full" style={{ width: `${pct}%`, backgroundColor: color }} /></span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+          {myGroups.length ? (
+            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+              <h2 className="text-sm font-semibold">Your groups</h2>
+              <ul className="mt-2 space-y-1">
+                {myGroups.slice(0, 6).map((g) => (
+                  <li key={g.id}>
+                    <Link href={`/learn/${subAccountId}/groups/${g.id}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/5">
+                      <span className="truncate">{g.name}</span>
+                      <span className="shrink-0 text-xs text-black/40">{g.members}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {general ? <p className="px-1 text-xs text-black/50">{general.members} {general.members === 1 ? "member" : "members"}</p> : null}
+        </aside>
       </div>
-    </main>
+    </PortalShell>
   );
 }
