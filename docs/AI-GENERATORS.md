@@ -319,6 +319,38 @@ budget, and the runs are paid with the account's own AI keys (the tool descripti
 
 Every job tool checks the job is in the client account it was asked about.
 
+## Import from Google Drive
+
+Off until the three `NEXT_PUBLIC_GOOGLE_PICKER_*` variables are set (the buttons don't show
+without them). Everything Google-related happens in the person's browser:
+
+- **Project Studio → "Import from Drive"**: pick up to 10 Google Docs, Sheets, Slides or plain text
+  files. The browser exports each as text (Docs and Slides as plain text, Sheets as CSV) and sends
+  only the text to `importDriveDocsAction`, which makes one draft per document
+  (`importStudioDocuments`: paragraphs become blocks, very long paragraphs are split, and at most
+  200,000 characters per document are kept).
+- **Media library → "From Drive"**: pick images (up to 10 MB each). The browser downloads them and
+  uploads them through the normal upload action with the person's own session, into the folder
+  that is open.
+
+The person signs in to Google in a popup and grants `drive.file`, which only reaches the files they
+pick. The short-lived access token stays in the browser (kept about 45 minutes so a second import
+doesn't ask again); the server never sees it, stores no Google tokens and holds no Google secret.
+
+Setup (free, in the same Google Cloud project as docs/GOOGLE_OAUTH.md, or a new one):
+
+1. Enable the **Google Picker API** and the **Google Drive API**.
+2. Create an **API key** and restrict it to the Picker API and to the app's addresses (HTTP referrers
+   `https://<app>/*` and each agency app domain, or leave the referrer list empty if agencies keep
+   adding domains).
+3. Create (or reuse) an **OAuth client (Web application)** and add the app's addresses as
+   *Authorised JavaScript origins*. Add the `drive.file` scope on the consent screen; it is not a
+   restricted scope, so verification is the light kind.
+4. Set `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY`, `NEXT_PUBLIC_GOOGLE_PICKER_CLIENT_ID` and
+   `NEXT_PUBLIC_GOOGLE_PICKER_APP_ID` (the project number, from the Cloud console's dashboard) in
+   Vercel and redeploy. These are public by design: the key is limited by its restrictions, not by
+   secrecy.
+
 ## Skipped (and why)
 
 These skill steps are skipped, or replaced by in-app equivalents:
@@ -335,4 +367,3 @@ These skill steps are skipped, or replaced by in-app equivalents:
 ## Not yet
 
 - "AI rewrite this section".
-- Drive import via Google Picker.

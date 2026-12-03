@@ -55,6 +55,67 @@ export async function createStudioItem(tx: UserTx, scope: { agencyId: string; su
   }
 }
 
+/** Limits for documents brought in from Google Drive (or any long text). */
+export const IMPORT_MAX_DOCS = 10;
+export const IMPORT_MAX_CHARS = 200_000;
+const BLOCK_MAX = 20_000;
+const BLOCKS_MAX = 500;
+
+/**
+ * Long plain text (an exported Google Doc) into blocks that fit: paragraphs as blocks, a paragraph
+ * longer than a block split at line or word breaks, and paragraphs packed together when there would
+ * be too many blocks. No image blocks (links in a document stay text).
+ */
+export function longTextToContent(text: string): StudioContent {
+  const paras = text
+    .replace(/\r\n?/g, "\n")
+    .replace(/\u00a0/g, " ")
+    .slice(0, IMPORT_MAX_CHARS)
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/[ \t]+$/gm, "").trim())
+    .filter(Boolean);
+  const pieces: string[] = [];
+  for (const p of paras) {
+    let rest = p;
+    while (rest.length > BLOCK_MAX) {
+      const cut = Math.max(rest.lastIndexOf("\n", BLOCK_MAX), rest.lastIndexOf(" ", BLOCK_MAX));
+      const at = cut > BLOCK_MAX / 2 ? cut : BLOCK_MAX;
+      pieces.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) pieces.push(rest);
+  }
+  let blocks = pieces;
+  if (blocks.length > BLOCKS_MAX) {
+    const packed: string[] = [];
+    for (const p of pieces) {
+      const last = packed[packed.length - 1];
+      if (last !== undefined && last.length + p.length + 2 <= BLOCK_MAX) packed[packed.length - 1] = `${last}\n\n${p}`;
+      else packed.push(p);
+    }
+    blocks = packed.slice(0, BLOCKS_MAX);
+  }
+  return { blocks: blocks.map((t) => ({ type: "text" as const, text: t })) };
+}
+
+/** Documents picked in Google Drive become drafts (one each) in Project Studio. Returns their ids. */
+export async function importStudioDocuments(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, docs: { title: string; text: string }[]) {
+  const list = z
+    .array(z.object({ title: z.string().trim().max(500), text: z.string().max(IMPORT_MAX_CHARS * 2) }))
+    .min(1, "Pick at least one document")
+    .max(IMPORT_MAX_DOCS, `Pick up to ${IMPORT_MAX_DOCS} documents at a time`)
+    .parse(docs);
+  const ids: string[] = [];
+  for (const d of list) {
+    const content = longTextToContent(d.text);
+    if (!content.blocks.length) throw new UserFacingError(`"${d.title || "A document"}" is empty.`);
+    const id = await createStudioItem(tx, scope, (d.title || "Imported document").slice(0, 200));
+    await updateStudioItem(tx, id, { title: (d.title || "Imported document").slice(0, 200), content });
+    ids.push(id);
+  }
+  return ids;
+}
+
 export async function updateStudioItem(tx: UserTx, itemId: string, input: { title: string; content: z.input<typeof studioContent> }) {
   const rows = await tx
     .update(studioItems)

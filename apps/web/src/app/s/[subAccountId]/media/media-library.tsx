@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { archiveMediaAction, updateMediaAction, uploadMediaAction } from "@/app/media-actions";
+import { DriveImagesImport } from "@/components/drive-import";
 import { Badge, Button, Card, EmptyState, Input, Select } from "@/components/ui";
 
 export function MediaLibrary({ subAccountId, items, folder, archived }: { subAccountId: string; items: MediaItem[]; folder: string | null; archived: boolean }) {
@@ -13,17 +14,20 @@ export function MediaLibrary({ subAccountId, items, folder, archived }: { subAcc
   const [target, setTarget] = useState(folder ?? "other");
   const input = useRef<HTMLInputElement>(null);
   const router = useRouter();
+  const send = async (files: File[]) => {
+    for (const file of files) {
+      const form = new FormData();
+      form.set("file", file);
+      form.set("folder", target);
+      const res = await uploadMediaAction(subAccountId, form);
+      if (!res.ok) toast.error(`${file.name}: ${res.error}`);
+    }
+    router.refresh();
+  };
   const upload = (files: FileList | null) =>
     start(async () => {
-      for (const file of Array.from(files ?? [])) {
-        const form = new FormData();
-        form.set("file", file);
-        form.set("folder", target);
-        const res = await uploadMediaAction(subAccountId, form);
-        if (!res.ok) toast.error(`${file.name}: ${res.error}`);
-      }
+      await send(Array.from(files ?? []));
       if (input.current) input.current.value = "";
-      router.refresh();
     });
   return (
     <>
@@ -40,6 +44,7 @@ export function MediaLibrary({ subAccountId, items, folder, archived }: { subAcc
           <Button size="sm" disabled={busy} onClick={() => input.current?.click()}>
             <Upload /> {busy ? "Uploading…" : "Upload images"}
           </Button>
+          <DriveImagesImport disabled={busy} onFiles={(files) => start(() => send(files))} />
           <span className="text-xs text-muted">PNG, JPEG, WebP or GIF, up to 10 MB. Logos work best as transparent PNGs.</span>
         </Card>
       ) : null}

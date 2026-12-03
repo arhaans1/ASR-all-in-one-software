@@ -3,6 +3,7 @@
 import {
   createReviewLink,
   createStudioItem,
+  importStudioDocuments,
   guestComment,
   guestDecide,
   reviewComment,
@@ -32,6 +33,16 @@ export async function createStudioItemAction(subAccountId: string, title: string
     const id = await asUser((tx) => createStudioItem(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, title));
     revalidatePath(path(subAccountId));
     return id;
+  });
+}
+
+/** "Import from Google Drive": the documents' text (read in the browser) becomes drafts. */
+export async function importDriveDocsAction(subAccountId: string, docs: { title: string; text: string }[]): Promise<DataResult<string[]>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "project_studio");
+    const ids = await asUser((tx) => importStudioDocuments(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, docs));
+    revalidatePath(path(subAccountId));
+    return ids;
   });
 }
 
