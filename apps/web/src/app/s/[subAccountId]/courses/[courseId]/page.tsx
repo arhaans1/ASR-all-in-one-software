@@ -1,15 +1,15 @@
-import { canManage, courseQuizResults, formatCertificateCode, getCourse, listStudents, storedQuiz } from "@asr/core";
+import { canManage, countCourseComments, courseQuizResults, formatCertificateCode, getCourse, listCourseComments, listStudents, storedQuiz } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
-import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { createCourseGroupAction } from "../../community/actions";
-import { deleteCourseAction, enrollAction, setEnrollmentAction, updateCourseAction } from "../actions";
+import { deleteCommentAction, deleteCourseAction, enrollAction, replyCommentAction, setEnrollmentAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
 
 export const metadata = { title: "Course" };
@@ -23,16 +23,22 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   const data = await asUser(async (tx) => {
     const course = await getCourse(tx, subAccountId, courseId);
     return course
-      ? { course, students: tab === "students" ? await listStudents(tx, courseId) : [], quizResults: tab === "quizzes" ? await courseQuizResults(tx, courseId) : [] }
+      ? {
+          course,
+          students: tab === "students" ? await listStudents(tx, courseId) : [],
+          quizResults: tab === "quizzes" ? await courseQuizResults(tx, courseId) : [],
+          comments: tab === "comments" ? await listCourseComments(tx, courseId) : [],
+          commentCount: await countCourseComments(tx, courseId),
+        }
       : null;
   });
   if (!data) notFound();
-  const { course, students, quizResults } = data;
+  const { course, students, quizResults, comments, commentCount } = data;
   const hasQuizzes = course.modules.some((m) => m.lessons.some((l) => storedQuiz(l.quiz)));
   const manager = canManage(ctx.level);
   const totalLessons = course.modules.reduce((n, m) => n + m.lessons.length, 0);
   const base = `/s/${subAccountId}/courses/${courseId}`;
-  const tabs = [["content", "Content"], ["students", "Students"], ...(hasQuizzes || tab === "quizzes" ? [["quizzes", "Quiz results"]] : []), ...(manager ? [["settings", "Settings"]] : [])] as const;
+  const tabs = [["content", "Content"], ["students", "Students"], ...(hasQuizzes || tab === "quizzes" ? [["quizzes", "Quiz results"]] : []), ...(course.commentsEnabled || commentCount > 0 || tab === "comments" ? [["comments", `Comments${commentCount ? ` (${commentCount})` : ""}`]] : []), ...(manager ? [["settings", "Settings"]] : [])] as const;
 
   return (
     <>
@@ -85,6 +91,31 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
           </table>
         </div>
       ) : null}
+      {tab === "comments" ? (
+        <div className="max-w-3xl space-y-4">
+          {!course.commentsEnabled ? <p className="text-sm text-muted">Comments are turned off for this course (Settings), so students can't post new ones.</p> : null}
+          {comments.length === 0 ? <Card><CardBody><p className="text-sm text-muted">No comments yet. Students can comment under each lesson in the student portal.</p></CardBody></Card> : null}
+          {comments.map((c) => (
+            <Card key={c.id}>
+              <CardBody className="space-y-3">
+                <CommentLine subAccountId={subAccountId} courseId={courseId} comment={c} canEdit={manager} lesson={c.lessonTitle} />
+                {c.replies.length ? (
+                  <div className="space-y-3 border-l-2 border-line pl-4">
+                    {c.replies.map((r) => <CommentLine key={r.id} subAccountId={subAccountId} courseId={courseId} comment={r} canEdit={manager} />)}
+                  </div>
+                ) : null}
+                {manager ? (
+                  <ActionForm action={replyCommentAction.bind(null, subAccountId, courseId, c.id)} resetOnSuccess className="flex gap-2">
+                    <Input name="body" aria-label="Reply" placeholder="Reply as yourself…" required maxLength={2000} className="h-9" />
+                    <SubmitButton size="sm" variant="secondary">Reply</SubmitButton>
+                  </ActionForm>
+                ) : null}
+              </CardBody>
+            </Card>
+          ))}
+        </div>
+      ) : null}
+
       {tab === "students" ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
           <div className={table.wrap}>
@@ -160,6 +191,10 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                     <option value="published">Published</option>
                   </Select>
                 </div>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="commentsEnabled" defaultChecked={course.commentsEnabled} className="mt-0.5 size-4" />
+                  <span>Students can comment under lessons<span className="block text-xs text-muted">You reply and remove comments in the Comments tab.</span></span>
+                </label>
                 <fieldset className="space-y-3 rounded-lg border border-line p-4">
                   <legend className="px-1 text-sm font-medium text-ink">Certificate of completion</legend>
                   <label className="flex items-start gap-2 text-sm">
@@ -200,5 +235,27 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
         </div>
       ) : null}
     </>
+  );
+}
+
+const COMMENT_TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+
+function CommentLine({ subAccountId, courseId, comment, canEdit, lesson }: { subAccountId: string; courseId: string; comment: { id: string; body: string; createdAt: Date; author: { name: string; team: boolean; contactId: string | null } }; canEdit: boolean; lesson?: string }) {
+  return (
+    <div className="flex gap-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-muted">
+          {comment.author.contactId ? <Link href={`/s/${subAccountId}/contacts/${comment.author.contactId}`} className="font-medium text-ink hover:underline">{comment.author.name}</Link> : <span className="font-medium text-ink">{comment.author.name}</span>}
+          {comment.author.team ? <Badge className="ml-1.5">Team</Badge> : null}
+          {" · "}{COMMENT_TIME.format(comment.createdAt)}{lesson ? <> · on <span className="text-ink">{lesson}</span></> : null}
+        </p>
+        <p className="mt-1 text-sm whitespace-pre-wrap text-ink">{comment.body}</p>
+      </div>
+      {canEdit ? (
+        <ActionForm action={deleteCommentAction.bind(null, subAccountId, courseId, comment.id)}>
+          <SubmitButton variant="ghost" size="sm" aria-label="Remove comment">Remove</SubmitButton>
+        </ActionForm>
+      ) : null}
+    </div>
   );
 }

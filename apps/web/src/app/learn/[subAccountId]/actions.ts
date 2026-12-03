@@ -2,8 +2,10 @@
 
 import {
   addMemberComment,
+  addStudentLessonComment,
   createMemberPost,
   deleteOwn,
+  deleteStudentLessonComment,
   processPlanChange,
   processSubscriptionCancel,
   saveStudentProfile,
@@ -69,6 +71,31 @@ export async function submitQuizAction(
     console.error("quiz submit failed", error);
     return { error: "Couldn't check your answers. Please try again." };
   }
+}
+
+/** A student's comment (or reply) under a lesson. */
+export async function addLessonCommentAction(subAccountId: string, courseId: string, lessonId: string, parentId: string | null, body: string): Promise<{ ok: true } | { error: string }> {
+  const contactId = await currentStudent(subAccountId);
+  if (!contactId) redirect(`/learn/${subAccountId}`);
+  try {
+    const id = await withService(getDatabase(), (tx) => addStudentLessonComment(tx, subAccountId, contactId, lessonId, parentId, body));
+    if (!id) return { error: "Comments aren't open on this lesson." };
+    revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof UserFacingError) return { error: error.message };
+    if ((error as { name?: string }).name === "ZodError") return { error: (error as { issues?: { message: string }[] }).issues?.[0]?.message ?? "Check your comment." };
+    console.error("lesson comment failed", error);
+    return { error: "Couldn't post your comment. Please try again." };
+  }
+}
+
+export async function deleteLessonCommentAction(subAccountId: string, courseId: string, commentId: string): Promise<{ ok: boolean }> {
+  const contactId = await currentStudent(subAccountId);
+  if (!contactId) redirect(`/learn/${subAccountId}`);
+  const ok = await withService(getDatabase(), (tx) => deleteStudentLessonComment(tx, subAccountId, contactId, commentId));
+  revalidatePath(`/learn/${subAccountId}/c/${courseId}`);
+  return { ok };
 }
 
 export async function signOutAction(subAccountId: string): Promise<void> {

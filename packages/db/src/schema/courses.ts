@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -25,6 +26,8 @@ export const courses = pgTable(
     certificateEnabled: boolean("certificate_enabled").notNull().default(false),
     /** Printed under the signature line, e.g. "Dr. Nivetha, Founder". */
     certificateSigner: text("certificate_signer"),
+    /** Students can comment under lessons (lesson_comments). */
+    commentsEnabled: boolean("comments_enabled").notNull().default(true),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -77,6 +80,7 @@ export const courseLessons = pgTable(
   (t) => [
     foreignKey({ name: "course_lessons_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "course_lessons_module_fk", columns: [t.moduleId, t.courseId], foreignColumns: [courseModules.id, courseModules.courseId] }).onDelete("cascade"),
+    unique("course_lessons_id_sub_account_key").on(t.id, t.subAccountId),
     index("course_lessons_module_idx").on(t.moduleId, t.position),
   ],
 );
@@ -175,5 +179,35 @@ export const courseCertificates = pgTable(
     unique("course_certificates_code_key").on(t.code),
     check("course_certificates_code_check", sql`${t.code} ~ '^[0-9A-F]{16}$'`),
     index("course_certificates_course_idx").on(t.courseId),
+  ],
+);
+
+/**
+ * Comments under a lesson: students write through the portal (app.student_add_lesson_comment), the team replies and
+ * moderates in the app. One level of replies (parent_id is a top-level comment on the same lesson).
+ */
+export const lessonComments = pgTable(
+  "lesson_comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    lessonId: uuid("lesson_id").notNull(),
+    parentId: uuid("parent_id"),
+    /** A student (contact) or a team member (user); a removed team member's comments stay, shown as "Team". */
+    authorContactId: uuid("author_contact_id"),
+    authorUserId: uuid("author_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "lesson_comments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "lesson_comments_lesson_fk", columns: [t.lessonId, t.subAccountId], foreignColumns: [courseLessons.id, courseLessons.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "lesson_comments_contact_fk", columns: [t.authorContactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "lesson_comments_parent_fk", columns: [t.parentId], foreignColumns: [t.id] }).onDelete("cascade"),
+    check("lesson_comments_author_check", sql`${t.authorContactId} is null or ${t.authorUserId} is null`),
+    check("lesson_comments_body_check", sql`char_length(${t.body}) between 1 and 2000`),
+    index("lesson_comments_lesson_idx").on(t.lessonId, t.createdAt),
+    index("lesson_comments_parent_idx").on(t.parentId),
+    index("lesson_comments_sub_account_idx").on(t.subAccountId, t.createdAt),
   ],
 );

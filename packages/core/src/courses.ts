@@ -63,6 +63,8 @@ export const courseDetailsInput = z.object({
   /** Certificates of completion (docs/COURSES.md "Certificates"); left as they are when not given. */
   certificateEnabled: z.boolean().optional(),
   certificateSigner: z.string().trim().max(120, "Keep the signature line under 120 characters").optional(),
+  /** Students can comment under lessons (docs/COURSES.md "Comments"). */
+  commentsEnabled: z.boolean().optional(),
 });
 
 export async function updateCourse(tx: UserTx, subAccountId: string, courseId: string, input: z.input<typeof courseDetailsInput>) {
@@ -76,6 +78,7 @@ export async function updateCourse(tx: UserTx, subAccountId: string, courseId: s
       status: d.status,
       ...(d.certificateEnabled === undefined ? {} : { certificateEnabled: d.certificateEnabled }),
       ...(d.certificateSigner === undefined ? {} : { certificateSigner: d.certificateSigner || null }),
+      ...(d.commentsEnabled === undefined ? {} : { commentsEnabled: d.commentsEnabled }),
     })
     .where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId)))
     .catch(denied);
