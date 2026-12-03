@@ -81,6 +81,7 @@ export * from "./meta-capi";
 export * from "./meta-datasets";
 export * from "./tracking-code";
 export * from "./tracking";
+export * from "./conversion-tracking";
 export * from "./tracking-fields";
 export * from "./oauth";
 export * from "./team-workspace";

@@ -3,6 +3,8 @@
  * message; each contact gets their own signed copy (/l/<token>). A click is recorded, noted on the
  * contact, starts "Trigger link clicked" automations and redirects to the destination.
  */
+import { saveConversionTracking } from "./conversion-tracking";
+import type { TrackingValues } from "./tracking";
 import { triggerLinkClicks, triggerLinks, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -110,12 +112,15 @@ export async function loadTriggerLinks(tx: UserTx, subAccountId: string): Promis
 }
 
 /** A visitor opened /l/<token>: records the click and returns the destination (null if invalid). */
-export async function clickTriggerLink(tx: UserTx, token: string): Promise<string | null> {
+export async function clickTriggerLink(tx: UserTx, token: string, trackingFor?: (destination: string) => TrackingValues): Promise<string | null> {
   const t = verifyTriggerLinkToken(token);
   if (!t) return null;
   const [row] = await tx.execute<{ url: string | null }>(sql`select app.trigger_link_click(${t.linkId}::uuid, ${t.contactId}::uuid) as url`);
   const url = row?.url ?? null;
-  return url && /^https?:\/\//i.test(url) ? url : null;
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  // The click is a touch for the contact (the destination's UTMs, this browser's IP and cookies).
+  if (trackingFor) await saveConversionTracking(tx, "trigger_link", t.linkId, trackingFor(url), t.contactId);
+  return url;
 }
 
 /** Date reminders: enrolls contacts whose date field is due today (run from the jobs tick). */

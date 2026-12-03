@@ -1,6 +1,7 @@
-import { bookAppointment, externalBusy, getManagedAppointment, manageToken, manageUrl, memberExternalBusy, pushAppointment, setAppointmentOrigin, UserFacingError } from "@asr/core";
+import { bookAppointment, externalBusy, getManagedAppointment, manageToken, manageUrl, memberExternalBusy, pushAppointment, saveConversionTracking, setAppointmentOrigin, UserFacingError } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import { ZodError } from "zod";
+import { requestTracking } from "@/lib/tracker";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
   if (typeof body.hp === "string" && body.hp.trim()) return Response.json({ ok: true });
   const ip = (request.headers.get("x-forwarded-for") ?? "").split(",")[0]!.trim() || "unknown";
   if (tooMany(`${calendarId}:${ip}`)) return Response.json({ error: "Too many attempts. Please try again later." }, { status: 429 });
+  const tracking = requestTracking(request, body.tracking);
   try {
     const db = getDatabase();
     const start = new Date(String(body.startsAt ?? ""));
@@ -56,10 +58,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
     const origin = `${request.headers.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
     const meetingUrl = await withService(db, async (tx) => {
       await setAppointmentOrigin(tx, appointmentId, origin).catch((e) => console.error("origin not saved", e));
+      await saveConversionTracking(tx, "appointment", appointmentId, tracking).catch((e) => console.error("tracking not saved", e));
       await pushAppointment(tx, appointmentId); // also makes the Google Meet link when the calendar asks for one
       return (await getManagedAppointment(tx, manageToken(appointmentId)))?.meetingUrl ?? null;
     });
-    return Response.json({ ok: true, manageUrl: manageUrl(origin, appointmentId), meetingUrl });
+    return Response.json({ ok: true, manageUrl: manageUrl(origin, appointmentId), meetingUrl, eventId: tracking.event_id });
   } catch (error) {
     if (error instanceof ZodError) return Response.json({ error: error.issues[0]?.message ?? "Check your details." }, { status: 422 });
     if (error instanceof UserFacingError) return Response.json({ error: error.message }, { status: 409 });

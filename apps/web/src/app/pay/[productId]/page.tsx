@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { CheckoutCard } from "@/components/checkout-card";
+import { TrackerScript } from "@/components/tracker-script";
 
 export const dynamic = "force-dynamic";
 const load = cache((id: string) => withService(getDatabase(), (tx) => getPublicProduct(tx, id)));
@@ -22,5 +23,10 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   // A link like /pay/<id>?coupon=DIWALI20 fills in the code (it's still checked on the server).
   const couponParam = typeof sp.coupon === "string" && /^[A-Za-z0-9_-]{3,30}$/.test(sp.coupon) ? sp.coupon.toUpperCase() : "";
   if (!p) notFound();
-  return <CheckoutCard p={p} couponParam={couponParam} back={back ?? undefined} />;
+  return (
+    <>
+      <TrackerScript />
+      <CheckoutCard p={p} couponParam={couponParam} back={back ?? undefined} />
+    </>
+  );
 }

@@ -159,6 +159,8 @@ export const subscriptions = pgTable(
     trialDays: integer("trial_days"),
     trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
     customer: jsonb("customer").$type<{ name?: string; email?: string; phone?: string }>().notNull().default({}),
+    /** The visitor's tracking when this was made (native tracker, T5): the same keys as the contact's Tracking details. */
+    tracking: jsonb("tracking").$type<Record<string, string>>().notNull().default({}),
     currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
     cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
     /** A cancellation asked for in the app (mode now | period_end), sent by the server. */
@@ -234,6 +236,8 @@ export const orders = pgTable(
     /** What the payment covers, per product, for the GST invoice (checkout orders; null on subscription charges). */
     taxLines: jsonb("tax_lines").$type<TaxLine[]>(),
     paidAt: timestamp("paid_at", { withTimezone: true }),
+    /** The visitor's tracking when this was made (native tracker, T5): the same keys as the contact's Tracking details. */
+    tracking: jsonb("tracking").$type<Record<string, string>>().notNull().default({}),
     ...timestamps,
   },
   (t) => [

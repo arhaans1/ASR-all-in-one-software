@@ -103,6 +103,8 @@ export const appointments = pgTable(
     /** The site the visitor booked on, for their manage link. */
     origin: text("origin"),
     rescheduledAt: timestamp("rescheduled_at", { withTimezone: true }),
+    /** The visitor's tracking when this was made (native tracker, T5): the same keys as the contact's Tracking details. */
+    tracking: jsonb("tracking").$type<Record<string, string>>().notNull().default({}),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },

@@ -94,6 +94,8 @@ export const webinarRegistrations = pgTable(
     leftEarlyAt: timestamp("left_early_at", { withTimezone: true }),
     /** When the contact's watch fields were last updated from this registration (after they stop watching). */
     fieldsSyncedAt: timestamp("fields_synced_at", { withTimezone: true }),
+    /** The visitor's tracking when this was made (native tracker, T5): the same keys as the contact's Tracking details. */
+    tracking: jsonb("tracking").$type<Record<string, string>>().notNull().default({}),
   },
   (t) => [
     foreignKey({ name: "webinar_registrations_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
