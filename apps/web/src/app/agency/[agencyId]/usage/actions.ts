@@ -1,20 +1,40 @@
 "use server";
 
-import { cancelAgencySubscription, resumeEmailSending, startAgencySubscription, type PaidPlan } from "@asr/core";
+import { cancelAgencySubscription, resumeEmailSending, saveAgencyBillingProfile, startAgencySubscription, type PaidPlan } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requestOrigin, runAction, type ActionState } from "@/lib/actions";
+import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
 import { asUser, requireAgency } from "@/lib/session";
 
-export async function subscribeAction(agencyId: string, plan: PaidPlan, _: ActionState): Promise<ActionState> {
+const billingFromForm = (form: FormData) => ({
+  legalName: formText(form, "legalName"),
+  gstin: formText(form, "gstin"),
+  stateCode: formText(form, "stateCode"),
+  address: formText(form, "address"),
+});
+
+/** Saves the billing details asked in the upgrade dialog, then opens the provider's checkout. */
+export async function subscribeAction(agencyId: string, plan: PaidPlan, _: ActionState, form: FormData): Promise<ActionState> {
   let url = "";
   const state = await runAction(async () => {
     await requireAgency(agencyId);
     const origin = await requestOrigin();
-    url = await asUser((tx) => startAgencySubscription(tx, agencyId, plan, origin));
+    url = await asUser(async (tx) => {
+      await saveAgencyBillingProfile(tx, agencyId, billingFromForm(form));
+      return startAgencySubscription(tx, agencyId, plan, origin);
+    });
   });
   if (state?.error) return state;
   redirect(url);
+}
+
+export async function saveBillingDetailsAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => saveAgencyBillingProfile(tx, agencyId, billingFromForm(form)));
+    revalidatePath(`/agency/${agencyId}/usage`);
+    return { message: "Billing details saved. They apply to your next invoices." };
+  });
 }
 
 export async function cancelSubscriptionAction(agencyId: string, _: ActionState): Promise<ActionState> {

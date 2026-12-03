@@ -31,8 +31,10 @@ export function InvoiceView({ invoice: i }: { invoice: Invoice }) {
         <div>
           <p className="mb-1 text-xs font-semibold tracking-wide text-black/50 uppercase">Billed to</p>
           <p className="font-semibold">{i.buyer.name || "Customer"}</p>
+          {i.buyer.address ? <p className="whitespace-pre-line">{i.buyer.address}</p> : null}
           {i.buyer.email ? <p>{i.buyer.email}</p> : null}
           {i.buyer.phone ? <p>{i.buyer.phone}</p> : null}
+          {i.buyer.gstin ? <p className="mt-1">GSTIN: {i.buyer.gstin}</p> : null}
           <p className="mt-1">Place of supply: {stateName(i.placeOfSupply)} ({i.placeOfSupply})</p>
         </div>
       </div>

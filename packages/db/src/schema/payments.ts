@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
-import { profiles, subAccounts } from "./tenancy";
+import { agencies, profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
   agencyId: uuid("agency_id").notNull(),
@@ -9,6 +9,12 @@ const tenantColumns = {
 
 /** One product in a payment: what was charged for it (GST included) and its GST rate (0: no GST). */
 export type TaxLine = { productId: string | null; name: string; hsnSac: string | null; rate: number; gross: number };
+
+/** Who an invoice is billed to: a client's buyer (name, email, phone) or an agency (B2B: legal name, GSTIN, state, address). */
+export type InvoiceBuyer = { name?: string; email?: string; phone?: string; gstin?: string | null; stateCode?: string | null; address?: string | null };
+
+type InvoiceSeller = { legalName: string; gstin: string; address: string; stateCode: string; businessName: string };
+type InvoiceLineRow = { name: string; hsnSac: string | null; rate: number; taxable: number; cgst: number; sgst: number; igst: number; total: number };
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -333,13 +339,11 @@ export const invoices = pgTable(
     fy: text("fy").notNull(),
     seq: integer("seq").notNull(),
     issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
-    seller: jsonb("seller").$type<{ legalName: string; gstin: string; address: string; stateCode: string; businessName: string }>().notNull(),
-    buyer: jsonb("buyer").$type<{ name?: string; email?: string; phone?: string }>().notNull(),
+    seller: jsonb("seller").$type<InvoiceSeller>().notNull(),
+    buyer: jsonb("buyer").$type<InvoiceBuyer>().notNull(),
     /** Two-digit state code: the seller's own state for these B2C sales (no buyer address is asked). */
     placeOfSupply: text("place_of_supply").notNull(),
-    lines: jsonb("lines")
-      .$type<{ name: string; hsnSac: string | null; rate: number; taxable: number; cgst: number; sgst: number; igst: number; total: number }[]>()
-      .notNull(),
+    lines: jsonb("lines").$type<InvoiceLineRow[]>().notNull(),
     currency: text("currency").notNull(),
     taxable: integer("taxable").notNull(),
     cgst: integer("cgst").notNull(),
@@ -354,5 +358,86 @@ export const invoices = pgTable(
     unique("invoices_order_key").on(t.orderId),
     unique("invoices_number_key").on(t.subAccountId, t.fy, t.seq),
     index("invoices_sub_account_idx").on(t.subAccountId, t.issuedAt.desc()),
+  ],
+);
+
+/**
+ * ASR's own GST details, for the invoices it issues to agencies for their plan (one row, set by
+ * the platform owner in Super admin). Not tenant data.
+ */
+export const platformTaxProfile = pgTable(
+  "platform_tax_profile",
+  {
+    id: integer("id").primaryKey().default(1),
+    gstin: text("gstin"),
+    legalName: text("legal_name"),
+    address: text("address"),
+    hsnSac: text("hsn_sac"),
+    gstRate: integer("gst_rate").notNull().default(18),
+    invoicePrefix: text("invoice_prefix").notNull().default("ASR"),
+    ...timestamps,
+  },
+  (t) => [
+    check("platform_tax_profile_singleton", sql`${t.id} = 1`),
+    check("platform_tax_profile_gstin_check", sql`${t.gstin} is null or ${t.gstin} ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'`),
+    check("platform_tax_profile_hsn_check", sql`${t.hsnSac} is null or ${t.hsnSac} ~ '^[0-9]{4,8}$'`),
+    check("platform_tax_profile_rate_check", sql`${t.gstRate} between 1 and 40`),
+    check("platform_tax_profile_prefix_check", sql`${t.invoicePrefix} ~ '^[A-Z0-9]{1,3}$'`),
+    check("platform_tax_profile_lengths_check", sql`length(${t.legalName}) <= 200 and length(${t.address}) <= 500`),
+  ],
+);
+
+/** An agency's billing details for ASR's plan invoices (B2B): asked when the owner subscribes. */
+export const agencyBillingProfiles = pgTable(
+  "agency_billing_profiles",
+  {
+    agencyId: uuid("agency_id")
+      .primaryKey()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    legalName: text("legal_name").notNull(),
+    gstin: text("gstin"),
+    /** Two-digit GST state code: the place of supply (IGST when it isn't ASR's own state). */
+    stateCode: text("state_code").notNull(),
+    address: text("address"),
+    ...timestamps,
+  },
+  (t) => [
+    check("agency_billing_profiles_gstin_check", sql`${t.gstin} is null or ${t.gstin} ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'`),
+    check("agency_billing_profiles_state_check", sql`${t.stateCode} ~ '^[0-9]{2}$' and (${t.gstin} is null or left(${t.gstin}, 2) = ${t.stateCode})`),
+    check("agency_billing_profiles_lengths_check", sql`length(${t.legalName}) between 1 and 200 and length(${t.address}) <= 500`),
+  ],
+);
+
+/** ASR's tax invoices to agencies, one per plan charge (ASR/2026-27/0001). Written only by app.issue_agency_invoice. */
+export const agencyInvoices = pgTable(
+  "agency_invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    number: text("number").notNull(),
+    fy: text("fy").notNull(),
+    seq: integer("seq").notNull(),
+    provider: text("provider").notNull(),
+    providerPaymentId: text("provider_payment_id").notNull(),
+    plan: text("plan").notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+    seller: jsonb("seller").$type<InvoiceSeller>().notNull(),
+    buyer: jsonb("buyer").$type<InvoiceBuyer>().notNull(),
+    placeOfSupply: text("place_of_supply").notNull(),
+    lines: jsonb("lines").$type<InvoiceLineRow[]>().notNull(),
+    currency: text("currency").notNull(),
+    taxable: integer("taxable").notNull(),
+    cgst: integer("cgst").notNull(),
+    sgst: integer("sgst").notNull(),
+    igst: integer("igst").notNull(),
+    total: integer("total").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    unique("agency_invoices_payment_key").on(t.provider, t.providerPaymentId),
+    unique("agency_invoices_number_key").on(t.fy, t.seq),
+    index("agency_invoices_agency_idx").on(t.agencyId, t.issuedAt.desc()),
   ],
 );

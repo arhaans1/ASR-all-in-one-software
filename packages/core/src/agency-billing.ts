@@ -2,6 +2,7 @@ import { agencySubscriptions, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { getAgencyBillingProfile } from "./gst";
 import { getRazorpayPayment, ProviderError, verifyRazorpaySignature, verifyRazorpaySubscriptionCallback, verifyStripeSignature, type ProviderKey } from "./payment-providers";
 
 /**
@@ -80,6 +81,9 @@ export async function startAgencySubscription(tx: UserTx, agencyId: string, plan
   if (current && (current.status === "active" || current.status === "past_due")) {
     throw new UserFacingError("You already have a subscription. Cancel it first to switch plans.");
   }
+  const [own] = await tx.execute<{ ok: boolean }>(sql`select app.is_agency_owner(${agencyId}::uuid) as ok`);
+  if (!own?.ok) throw new UserFacingError("Only agency owners can change the plan.");
+  if (!(await getAgencyBillingProfile(tx, agencyId))) throw new UserFacingError("Add your billing details (state, and GSTIN if you have one) first.");
   const back = `${origin}/agency/${agencyId}/usage`;
   let ref: string;
   let url: string;
@@ -128,7 +132,17 @@ export async function cancelAgencySubscription(tx: UserTx, agencyId: string, f: 
   else await call(cfg, `/subscriptions/${sub.providerSubscriptionId}`, new URLSearchParams({ cancel_at_period_end: "true" }), f);
 }
 
-export type BillingEvent = { subscriptionId: string; status: "active" | "past_due" | "cancelled"; periodEnd: Date | null; agencyId: string | null; plan: PaidPlan | null };
+/** A plan charge to issue ASR's GST invoice for (amount in paise/cents, GST included). */
+export type BillingCharge = { paymentId: string; amount: number; currency: string };
+export type BillingEvent = {
+  subscriptionId: string;
+  /** null: nothing to change about the plan (Stripe's invoice.paid only brings a charge). */
+  status: "active" | "past_due" | "cancelled" | null;
+  periodEnd: Date | null;
+  agencyId: string | null;
+  plan: PaidPlan | null;
+  charge?: BillingCharge | null;
+};
 
 const uuidOrNull = (v: unknown) => (typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
 const planOrNull = (v: unknown) => ((PAID_PLANS as readonly string[]).includes(v as string) ? (v as PaidPlan) : null);
@@ -138,7 +152,7 @@ const unix = (v: unknown) => (typeof v === "number" && v > 0 ? new Date(v * 1000
 export function parseBillingWebhook(provider: ProviderKey, secret: string, rawBody: string, headers: Headers, now = Date.now()): BillingEvent | null {
   if (provider === "razorpay") {
     verifyRazorpaySignature(secret, rawBody, headers);
-    const body = JSON.parse(rawBody) as { event?: string; payload?: { subscription?: { entity?: Record<string, unknown> } } };
+    const body = JSON.parse(rawBody) as { event?: string; payload?: { subscription?: { entity?: Record<string, unknown> }; payment?: { entity?: Record<string, unknown> } } };
     const sub = body.payload?.subscription?.entity;
     if (!sub?.id) return null;
     const map: Record<string, BillingEvent["status"]> = {
@@ -153,7 +167,12 @@ export function parseBillingWebhook(provider: ProviderKey, secret: string, rawBo
     const status = map[body.event ?? ""];
     if (!status) return null;
     const notes = (sub.notes ?? {}) as Record<string, unknown>;
-    return { subscriptionId: String(sub.id), status, periodEnd: unix(sub.current_end), agencyId: uuidOrNull(notes.agency_id), plan: planOrNull(notes.plan) };
+    const pay = body.payload?.payment?.entity;
+    const charge =
+      body.event === "subscription.charged" && pay && typeof pay.id === "string" && typeof pay.amount === "number" && pay.status === "captured"
+        ? { paymentId: pay.id, amount: pay.amount, currency: String(pay.currency ?? "").toUpperCase() }
+        : null;
+    return { subscriptionId: String(sub.id), status, periodEnd: unix(sub.current_end), agencyId: uuidOrNull(notes.agency_id), plan: planOrNull(notes.plan), charge };
   }
   verifyStripeSignature(secret, rawBody, headers, now);
   const body = JSON.parse(rawBody) as { type?: string; data?: { object?: Record<string, unknown> } };
@@ -162,6 +181,20 @@ export function parseBillingWebhook(provider: ProviderKey, secret: string, rawBo
   if (body.type === "checkout.session.completed") {
     if (o.mode !== "subscription" || typeof o.subscription !== "string") return null;
     return { subscriptionId: o.subscription, status: "active", periodEnd: null, agencyId: uuidOrNull(meta.agency_id ?? o.client_reference_id), plan: planOrNull(meta.plan) };
+  }
+  if (body.type === "invoice.paid") {
+    // Each paid plan invoice: ASR's GST invoice. The subscription id moved under parent in newer API versions.
+    const parent = (o.parent ?? {}) as { subscription_details?: { subscription?: unknown } };
+    const subId = typeof o.subscription === "string" ? o.subscription : parent.subscription_details?.subscription;
+    if (typeof subId !== "string" || typeof o.id !== "string" || typeof o.amount_paid !== "number" || o.amount_paid <= 0) return null;
+    return {
+      subscriptionId: subId,
+      status: null,
+      periodEnd: null,
+      agencyId: null,
+      plan: null,
+      charge: { paymentId: o.id, amount: o.amount_paid, currency: String(o.currency ?? "").toUpperCase() },
+    };
   }
   if (body.type === "customer.subscription.updated" || body.type === "customer.subscription.deleted") {
     const st = String(o.status ?? "");
@@ -190,9 +223,15 @@ export async function handleBillingWebhook(tx: UserTx, provider: ProviderKey, ra
     if (error instanceof ProviderError || error instanceof SyntaxError) return false;
     throw error;
   }
-  if (event) {
+  if (event?.status) {
     await tx.execute(
       sql`select app.apply_billing_event(${provider}, ${event.subscriptionId}, ${event.status}, ${event.periodEnd?.toISOString() ?? null}::timestamptz, ${event.agencyId}::uuid, ${event.plan})`,
+    );
+  }
+  if (event?.charge) {
+    // Never fails the webhook: the function returns null when it can't issue (e.g. ASR's GST details missing).
+    await tx.execute(
+      sql`select app.issue_agency_invoice(${provider}, ${event.subscriptionId}, ${event.charge.paymentId}, ${event.charge.amount}::int, ${event.charge.currency})`,
     );
   }
   return true;

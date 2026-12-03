@@ -2,6 +2,7 @@ import { isPlatformOwner, listAllAgencies, mySupportGrants, PLAN_KEYS, PLANS } f
 import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
+import { buttonClass } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
 import { Badge, Card, Field, formatDate, inputClass, PageHeader, table } from "@/components/ui";
@@ -27,6 +28,11 @@ export default async function AdminPage() {
         description="Every agency on the platform."
         actions={
           <div className="flex flex-wrap items-start gap-2">
+          {owner ? (
+            <Link href="/admin/gst" className={buttonClass("secondary")}>
+              GST invoices
+            </Link>
+          ) : null}
           <ActionForm action={sendTestEmailAction}>
             <SubmitButton variant="secondary">Send test email</SubmitButton>
           </ActionForm>

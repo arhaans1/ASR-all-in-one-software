@@ -193,6 +193,14 @@ with `PLATFORM_RAZORPAY_KEY_SECRET`) and that the payment was captured, switches
 (`app.apply_billing_event`, `withService`) and sends the owner to the usage page with a "Payment
 received" note. Renewals, failed payments and cancellations still come by signed webhook.
 
+ASR's platform webhook (`/api/billing/webhook/razorpay` or `/api/billing/webhook/stripe`) needs
+these events:
+- Razorpay: `subscription.activated`, `subscription.charged` (also issues ASR's GST invoice),
+  `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`,
+  `subscription.resumed`.
+- Stripe: `checkout.session.completed`, `customer.subscription.updated`,
+  `customer.subscription.deleted`, `invoice.paid` (issues ASR's GST invoice).
+
 ## GST invoices
 
 For client accounts registered for GST. Decisions from Arhaan: details live on the account's
@@ -235,6 +243,29 @@ or save as PDF"). Orders paid before the profile was complete have **Issue invoi
 (`app.request_invoice`, needs `payments.manage`), which taxes them at today's rate inside what was
 paid. Buyers get "View your GST invoice" on the thank-you page: `/invoice/<id>.<signature>`
 (signed with APP_ENCRYPTION_KEY, read through `app.get_invoice` with `withService`).
+
+### Agency billing (ASR → agencies, B2B)
+
+ASR issues its own tax invoice for every plan payment, numbered `ASR/2026-27/0001` onwards (one
+running number for the platform per financial year).
+
+- **ASR's details** (`platform_tax_profile`, one row): GSTIN, legal name, address, SAC, rate
+  (default 18%) and prefix (default ASR), set by the platform owner in Super admin → GST invoices.
+  Only the platform owner can read or change them. Nothing is issued until GSTIN, legal name and
+  address are in.
+- **The agency's details** (`agency_billing_profiles`, the agency's owners read and write them):
+  business name, state (required, the place of supply), GSTIN (optional; if given, the state comes
+  from it and the billing address is needed). Asked in the "Upgrade" dialog before checkout, and
+  editable on Plan & usage → Billing details (applies to later invoices).
+- **Issuing**: `app.issue_agency_invoice` (app_service) runs after a verified billing webhook:
+  Razorpay `subscription.charged` (captured payment) or Stripe `invoice.paid`. One invoice per
+  payment id. The charged amount is treated as GST-inclusive (so the Razorpay plan / Stripe price is
+  the price with GST). Agencies in ASR's state get CGST + SGST, others IGST. Only INR charges are
+  invoiced. It never fails the webhook; when it can't issue, it logs and returns null.
+- **Seeing them**: agency owners under Plan & usage → Invoices (printable); the platform owner sees
+  every invoice in Super admin → GST invoices (ASR is the seller, so these are ASR's own sales
+  records; `agency_invoices` RLS lets the agency's owners and the platform owner read them, nobody
+  writes them directly).
 
 ## Data and access
 

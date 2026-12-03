@@ -1,6 +1,6 @@
 "use server";
 
-import { adminCreateAgency, INVITE_VALID_DAYS, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, sendPlatformEmail, setAgencyPlan, slugify } from "@asr/core";
+import { adminCreateAgency, INVITE_VALID_DAYS, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, slugify } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -76,5 +76,23 @@ export async function ownerCloseAction(grantId: string, _: ActionState): Promise
     await requireSuperAdmin();
     await asUser((tx) => ownerClose(tx, grantId));
     revalidatePath("/admin");
+  });
+}
+
+/** Platform owner: ASR's GST details for invoices to agencies (RLS lets only the owner save them). */
+export async function savePlatformTaxAction(_: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    await asUser((tx) =>
+      savePlatformTaxProfile(tx, {
+        gstin: formText(form, "gstin"),
+        legalName: formText(form, "legalName"),
+        address: formText(form, "address"),
+        hsnSac: formText(form, "hsnSac"),
+        gstRate: formText(form, "gstRate") || 18,
+        invoicePrefix: formText(form, "invoicePrefix") || "ASR",
+      }),
+    );
+    revalidatePath("/admin/gst");
   });
 }

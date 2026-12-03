@@ -20,9 +20,14 @@ export function FormDialog({
   keepOpenOnSuccess,
   wide,
   submitVariant = "primary",
+  triggerClassName,
+  plusIcon = true,
 }: {
   trigger: ReactNode;
   triggerVariant?: ButtonVariant;
+  triggerClassName?: string;
+  /** The "+" on primary triggers (off for buttons that don't create something). */
+  plusIcon?: boolean;
   title: string;
   description?: string;
   action: (state: ActionState, form: FormData) => Promise<ActionState>;
@@ -43,8 +48,8 @@ export function FormDialog({
       description={description}
       wide={wide}
       trigger={
-        <button type="button" className={buttonClass(triggerVariant)}>
-          {triggerVariant === "primary" ? <Plus /> : null}
+        <button type="button" className={triggerClassName ? `${buttonClass(triggerVariant)} ${triggerClassName}` : buttonClass(triggerVariant)}>
+          {triggerVariant === "primary" && plusIcon ? <Plus /> : null}
           {trigger}
         </button>
       }
