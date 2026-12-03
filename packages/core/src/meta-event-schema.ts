@@ -45,6 +45,61 @@ export function standardLookalike(name: string): StandardMetaEvent | null {
   return hit && hit !== name ? hit : null;
 }
 
+/**
+ * Meta's standard custom_data parameters a step can add (besides value and currency, which have
+ * their own fields). `list`: sent as an array (comma-separated in the builder); `number`: a number.
+ */
+export const META_CONTENT_PARAMS = {
+  content_name: { label: "Content name", kind: "text", hint: "The product, page or offer, e.g. Vastu course" },
+  content_category: { label: "Content category", kind: "text", hint: "e.g. Courses" },
+  content_ids: { label: "Content ids", kind: "list", hint: "Product ids or SKUs, separated by commas" },
+  content_type: { label: "Content type", kind: "text", hint: "product or product_group" },
+  num_items: { label: "Number of items", kind: "number", hint: "How many items, e.g. 1" },
+  search_string: { label: "Search text", kind: "text", hint: "What the person searched for" },
+  status: { label: "Status", kind: "text", hint: "Registration status, e.g. completed" },
+  predicted_ltv: { label: "Predicted lifetime value", kind: "number", hint: "Expected value of a subscriber, e.g. 12000" },
+  delivery_category: { label: "Delivery category", kind: "text", hint: "in_store, curbside or home_delivery" },
+} as const;
+export type MetaContentParam = keyof typeof META_CONTENT_PARAMS;
+
+/** The parameters Meta documents for each standard event (the builder suggests these). */
+const PARAMS_BY_EVENT: Partial<Record<StandardMetaEvent, MetaContentParam[]>> = {
+  AddPaymentInfo: ["content_ids", "content_category"],
+  AddToCart: ["content_ids", "content_name", "content_type", "num_items"],
+  AddToWishlist: ["content_ids", "content_name", "content_category"],
+  CompleteRegistration: ["content_name", "status"],
+  InitiateCheckout: ["content_ids", "content_category", "num_items"],
+  Lead: ["content_name", "content_category"],
+  Purchase: ["content_ids", "content_name", "content_type", "num_items", "delivery_category"],
+  Search: ["search_string", "content_ids", "content_category"],
+  StartTrial: ["predicted_ltv"],
+  Subscribe: ["predicted_ltv"],
+  ViewContent: ["content_ids", "content_name", "content_type", "content_category"],
+  SubmitApplication: ["content_name"],
+  Schedule: ["content_name"],
+  Contact: ["content_name"],
+};
+/** Suggested parameters for an event (custom events: the general ones). */
+export function metaParamsForEvent(event: string): MetaContentParam[] {
+  return isStandardMetaEvent(event) ? (PARAMS_BY_EVENT[event] ?? []) : ["content_name", "content_category"];
+}
+
+/** A custom_data value in the type Meta expects: content_ids as a list, counts and amounts as numbers, the rest as text. */
+export function coerceMetaParam(key: string, raw: string): string | number | string[] | null {
+  const v = raw.trim();
+  if (!v) return null;
+  const kind = (META_CONTENT_PARAMS as Record<string, { kind: string }>)[key]?.kind;
+  if (kind === "list") {
+    const ids = v.split(",").map((x) => x.trim().slice(0, 100)).filter(Boolean).slice(0, 50);
+    return ids.length ? ids : null;
+  }
+  if (kind === "number") {
+    const n = Number(v.replace(/[,₹\s]/g, ""));
+    return Number.isFinite(n) && n >= 0 ? (key === "num_items" ? Math.round(n) : Math.round(n * 100) / 100) : null;
+  }
+  return v.slice(0, 500);
+}
+
 export const META_ACTION_SOURCES = {
   website: "Website",
   system_generated: "System generated",

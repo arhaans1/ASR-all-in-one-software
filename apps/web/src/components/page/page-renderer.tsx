@@ -1,6 +1,6 @@
 "use client";
 
-import { POPUP_HREF, safeHref, safeImageUrl, type PageContent, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents, type PageContent, type StoredSection } from "@asr/core/page-schema";
 import {
   Award, Calendar, Check, Clock, Heart, ImageIcon, Leaf, MapPin, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, Zap,
   type LucideIcon,
@@ -28,13 +28,15 @@ function onColor(hex: string) {
 }
 
 /** A section's "Track click as Meta event" settings (button key → event name). */
-const ButtonEventsContext = createContext<Record<string, string> | undefined>(undefined);
+const ButtonEventsContext = createContext<ButtonEvents | undefined>(undefined);
 
 /** The click's Meta event: the Pixel and the Conversions API (same event id), through window.asrTracking. */
-function trackClick(name: string | undefined) {
-  if (!name) return;
+function trackClick(stored: ButtonEvent | undefined) {
+  const e = buttonEventOf(stored);
+  if (!e) return;
   try {
-    (window as unknown as { asrTracking?: { event?: (n: string, d?: Record<string, unknown>) => unknown } }).asrTracking?.event?.(name, {});
+    const data = e.value !== undefined ? { value: e.value, currency: e.currency ?? "INR" } : {};
+    (window as unknown as { asrTracking?: { event?: (n: string, d?: Record<string, unknown>) => unknown } }).asrTracking?.event?.(e.name, data);
   } catch {
     // tracking never blocks a click
   }

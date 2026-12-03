@@ -191,14 +191,35 @@ export const aiSectionSchema = z.object({ section: sectionSchema });
  * "plans.0.ctaLabel") → event name. A click fires window.asrTracking.event(name), which goes to the
  * Pixel and, through the page's signed token, to the Conversions API with the same event id.
  */
-export type ButtonEvents = Record<string, string>;
-/** Invalid keys or names are dropped (never fail a save); at most 20 per section. */
+/** A button's click event: the event name, or the name with a value and currency (e.g. AddToCart worth 1999 INR). */
+export type ButtonEvent = string | { name: string; value?: number; currency?: string };
+export type ButtonEvents = Record<string, ButtonEvent>;
+const EVENT_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+/** The name, value and currency of a stored button event (either form), or null when it isn't valid. */
+export function buttonEventOf(v: unknown): { name: string; value?: number; currency?: string } | null {
+  if (typeof v === "string") return EVENT_NAME_RE.test(v.trim()) ? { name: v.trim() } : null;
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const name = typeof o.name === "string" ? o.name.trim() : "";
+  if (!EVENT_NAME_RE.test(name)) return null;
+  const out: { name: string; value?: number; currency?: string } = { name };
+  const value = typeof o.value === "number" ? o.value : typeof o.value === "string" && o.value.trim() ? Number(o.value.replace(/[,₹\s]/g, "")) : NaN;
+  if (Number.isFinite(value) && value >= 0 && value < 1e9) {
+    out.value = Math.round(value * 100) / 100;
+    const currency = typeof o.currency === "string" ? o.currency.trim().toUpperCase() : "";
+    out.currency = /^[A-Z]{3}$/.test(currency) ? currency : "INR";
+  }
+  return out;
+}
+/** Invalid keys or names are dropped (never fail a save); at most 20 per section. A name alone is stored as a plain string. */
 export function cleanButtonEvents(raw: unknown): ButtonEvents | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const out: ButtonEvents = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (Object.keys(out).length >= 20) break;
-    if (/^[A-Za-z0-9_.]{1,40}$/.test(k) && typeof v === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v.trim())) out[k] = v.trim();
+    if (!/^[A-Za-z0-9_.]{1,40}$/.test(k)) continue;
+    const e = buttonEventOf(v);
+    if (e) out[k] = e.value === undefined ? e.name : e;
   }
   return Object.keys(out).length ? out : undefined;
 }

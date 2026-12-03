@@ -43,7 +43,9 @@ import {
   withThankYouRef,
   type WorkflowStep,
 } from "../src";
-import { cleanButtonEvents, pageContentSchema } from "../src/page-schema";
+import { buttonEventOf, cleanButtonEvents, pageContentSchema } from "../src/page-schema";
+import { coerceMetaParam, isValidMetaEventName, metaParamsForEvent, STANDARD_META_EVENTS } from "../src/meta-event-schema";
+import { buildCapiEvent } from "../src/meta-capi";
 
 // T7: automatic Meta events (queue, switches, sender), dedup with the workflow step, browser events
 // relayed from pages, and the thank-you page's browser Purchase.
@@ -187,6 +189,60 @@ describe("switches and ids (pure)", () => {
       sections: [{ id: "s1", type: "cta", heading: "Go", subheading: null, ctaLabel: "Book", ctaHref: "#popup", events: { ctaLabel: "BookCallClick", junk: "9" } }],
     });
     expect((content.sections[0] as { events?: unknown }).events).toEqual({ ctaLabel: "BookCallClick" });
+  });
+
+  it("button events may carry a value and currency (stored as a number; a name alone stays a string)", () => {
+    expect(cleanButtonEvents({ ctaLabel: { name: "AddToCart", value: "1,999", currency: "inr" }, b: { name: "Contact", value: "" }, c: { name: "Lead", value: "abc" }, d: { name: "9bad", value: 1 } })).toEqual({
+      ctaLabel: { name: "AddToCart", value: 1999, currency: "INR" },
+      b: "Contact",
+      c: "Lead",
+    });
+    expect(buttonEventOf({ name: "Purchase", value: 499.999 })).toEqual({ name: "Purchase", value: 500, currency: "INR" });
+    expect(buttonEventOf("BookCallClick")).toEqual({ name: "BookCallClick" });
+    expect(buttonEventOf({ name: "x y" })).toBeNull();
+  });
+});
+
+describe("Meta event pickers and parameters", () => {
+  it("offer every standard event Meta (and GHL) list, plus custom names", () => {
+    expect([...STANDARD_META_EVENTS].sort()).toEqual(
+      ["AddPaymentInfo", "AddToCart", "AddToWishlist", "CompleteRegistration", "Contact", "CustomizeProduct", "Donate", "FindLocation", "InitiateCheckout", "Lead", "Purchase", "Schedule", "Search", "StartTrial", "SubmitApplication", "Subscribe", "ViewContent"].sort(),
+    );
+    for (const e of STANDARD_META_EVENTS) expect(isValidMetaEventName(e)).toBe(true);
+    expect(isValidMetaEventName("Webinar_Attended")).toBe(true);
+    expect(isValidMetaEventName("1bad")).toBe(false);
+  });
+
+  it("suggest Meta's documented parameters per event", () => {
+    expect(metaParamsForEvent("Purchase")).toEqual(expect.arrayContaining(["content_ids", "content_type", "num_items"]));
+    expect(metaParamsForEvent("Search")).toContain("search_string");
+    expect(metaParamsForEvent("Subscribe")).toEqual(["predicted_ltv"]);
+    expect(metaParamsForEvent("CompleteRegistration")).toContain("status");
+    expect(metaParamsForEvent("Webinar_Attended")).toEqual(["content_name", "content_category"]);
+  });
+
+  it("send parameters in Meta's types: content_ids a list, counts and amounts numbers", () => {
+    expect(coerceMetaParam("content_ids", " sku-1, sku-2 ,,")).toEqual(["sku-1", "sku-2"]);
+    expect(coerceMetaParam("num_items", "2.4")).toBe(2);
+    expect(coerceMetaParam("predicted_ltv", "₹12,000")).toBe(12000);
+    expect(coerceMetaParam("num_items", "lots")).toBeNull();
+    expect(coerceMetaParam("content_name", " Vastu course ")).toBe("Vastu course");
+    expect(coerceMetaParam("my_key", "x")).toBe("x");
+    const r = buildCapiEvent({
+      eventName: "AddToCart",
+      eventTime: new Date(Date.now() - 60_000),
+      now: new Date(),
+      actionSource: "website",
+      eventId: "evt-params-0001",
+      identity: { email: "a@gmail.com" },
+      value: 1999,
+      currency: "INR",
+      customData: { content_ids: "sku-1,sku-2", num_items: "2", content_name: "Course", plan: "gold" },
+    });
+    expect(r.ok && r.event.custom_data).toEqual({ content_ids: ["sku-1", "sku-2"], num_items: 2, content_name: "Course", plan: "gold", value: 1999, currency: "INR" });
+    // A custom event name goes through the Conversions API the same way.
+    const c = buildCapiEvent({ eventName: "Webinar_Attended", eventTime: new Date(Date.now() - 60_000), now: new Date(), actionSource: "system_generated", eventId: "evt-custom-0001", identity: { email: "a@gmail.com" } });
+    expect(c.ok && c.event.event_name).toBe("Webinar_Attended");
   });
 });
 

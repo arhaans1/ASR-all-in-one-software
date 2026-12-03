@@ -246,14 +246,21 @@ An automation step that sends one Conversions API event (`meta_event` in `workfl
 - **Dataset**: the step's own, or (left empty) the dataset of the funnel the workflow belongs to. A
   workflow can't be turned on without one. A dataset with a test event code shows a **Test mode** badge
   and its events go to Events Manager → Test events.
-- **Event**: a standard event from the list, or a custom name (`^[A-Za-z][A-Za-z0-9_]{0,39}$`). The
-  builder points out a custom name that looks like a standard one ("lead" → Lead), since Meta counts
-  them separately.
+- **Event**: any of Meta's 17 standard events (AddPaymentInfo, AddToCart, AddToWishlist,
+  CompleteRegistration, Contact, CustomizeProduct, Donate, FindLocation, InitiateCheckout, Lead,
+  Purchase, Schedule, Search, StartTrial, SubmitApplication, Subscribe, ViewContent), or a custom name
+  (`^[A-Za-z][A-Za-z0-9_]{0,39}$`), sent server-side through the Conversions API like any other. The
+  picker (`MetaEventPicker`, also used for a form's Meta event and button clicks) points out a custom
+  name that looks like a standard one ("lead" → Lead), since Meta counts them separately.
 - **Action source**: automatic (`website` for form, booking, checkout, webinar sign-up and link-click
   triggers; `system_generated` for tags, pipeline and other triggers) or picked by hand.
 - **Value and currency** (INR by default; a Purchase needs a value). Merge fields work, and `₹1,999`
   reads as 1999. On "Payment received", an empty value sends the order's amount and currency, and
-  `order_id` is always added. Extra `custom_data` rows (key / value, merge fields in values).
+  `order_id` is always added. Extra `custom_data` rows (key / value, merge fields in values). The
+  builder suggests Meta's documented parameters for the chosen event (`metaParamsForEvent`:
+  content_ids, content_name, content_type, content_category, num_items, search_string, status,
+  predicted_ltv, delivery_category) and sends them in Meta's types (`coerceMetaParam`): content_ids as a
+  list (comma-separated in the builder), num_items and predicted_ltv as numbers.
 - **Event id** (deduplication with the browser Pixel): "from the trigger" uses the form submission's
   `event_id` (website forms: the contact's latest, set by the same submission) or the order id; otherwise,
   and with "unique to this run", `wf:<workflow>:<step>:<contact>:<enrollment>`, so a retry never counts
@@ -324,8 +331,10 @@ browser (Pixel) with the same event id, so Meta counts each once.
   `browser_relay`). The dataset comes only from the page's signed token (`pageEventToken`), never from
   the browser. The route always answers 204 and quietly drops forged tokens, bad names, bodies over 8 KB
   and more than 30 events a minute from one IP (300 per page); IP and browser come from the request.
-  Section pages: each button has **Track click as Meta event** in its section's settings (stored as
-  `events` on the section, keyed by the button's path), which calls `asrTracking.event` on click.
+  Section pages: each button has **Track click as Meta event** in its section's settings (the same
+  event picker; stored as `events` on the section, keyed by the button's path: the name, or
+  `{ name, value, currency }` when a value is set), which calls `asrTracking.event(name, { value,
+  currency })` on click.
 - **Deduplication**: before sending, `app.meta_event_sent(dataset, name, event_id)` checks the log. If
   an automation's "Send Meta event" step for the same thing (or the automatic event) already sent it, the
   second copy is *skipped* and shows in the Events log as "already sent by …". The step's builder warns
