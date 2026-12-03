@@ -11,6 +11,7 @@ import {
   NEW_FORM_SETTINGS,
   formFieldSchema,
   formSettingsSchema,
+  formSteps,
   isDisqualified,
   visibleFields,
   type FormField,
@@ -298,6 +299,26 @@ async function checkLeads(form: PublicForm, raw: FormValues, v: ReturnType<typeo
     if (!code || !(await otp.verify(v.contact.phone, code))) errors[v.fieldIds.phone] = "Enter the code we sent to this number.";
   }
   if (Object.keys(errors).length) throw new FormValidationError(errors);
+}
+
+/**
+ * Two-step forms (settings.saveFirstStep): the visitor finished the first step of a multi-step
+ * form, so save them as a contact now (withAnon, app.save_form_lead) and start "Started a form"
+ * automations. Only the first step's fields are checked and kept; the answers come on submit.
+ * Returns false when there's nothing to save (no email or phone in the first step).
+ */
+export async function saveFormLead(tx: UserTx, formId: string, raw: FormValues, leadOpts: Pick<LeadCheckOptions, "resolveMx"> = {}): Promise<boolean> {
+  const form = await getPublicForm(tx, formId);
+  if (!form || form.status !== "active") throw new UserFacingError("This form isn't accepting responses right now.");
+  if (!form.settings.saveFirstStep) throw new UserFacingError("This form saves answers when it's submitted.");
+  const steps = formSteps(form.fields, raw);
+  if (steps.length < 2) throw new UserFacingError("This form has only one step.");
+  const first: PublicForm = { ...form, fields: steps[0]!.fields, settings: { ...form.settings, verifyPhoneOtp: false } };
+  const checked = validateSubmission(first, raw);
+  if (!checked.contact.email && !checked.contact.phone) return false;
+  await checkLeads(first, raw, checked, leadOpts);
+  await tx.execute(sql`select app.save_form_lead(${formId}, ${JSON.stringify(checked.contact)}::jsonb, ${JSON.stringify(checked.custom)}::jsonb)`);
+  return true;
 }
 
 /** Records a visitor's submission (withAnon). Returns what to show next. */

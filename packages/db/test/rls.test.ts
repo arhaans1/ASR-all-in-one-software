@@ -374,7 +374,7 @@ describe("pages and AI keys", () => {
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_public_calendar", "get_public_form",
       "get_published_page", "published_page_values", "resolve_api_token", "resolve_domain", "review_guest_comment", "review_guest_decide",
-      "review_guest_open", "submit_form",
+      "review_guest_open", "save_form_lead", "submit_form",
     ]);
   });
 
@@ -1431,5 +1431,20 @@ describe("lead validation", () => {
     // Switched off: the server gets nothing.
     await as(ids.ownerA, (tx) => tx.execute(sql`select app.save_mailbox_checker(${ids.agencyA}, 'zerobounce', null, null, false)`));
     expect(await withService(t.admin, (tx) => tx.execute(sql`select * from app.form_mailbox_checker(${form!.id})`))).toEqual([]);
+  });
+});
+
+describe("two-step forms", () => {
+  it("visitors save a lead after step 1 only through the function, only on forms that turned it on", async () => {
+    const [form] = await as(ids.ownerA, (tx) => tx.insert(forms).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Two-step" }).returning());
+    const save = (tx: Parameters<Parameters<typeof withAnon>[1]>[0]) =>
+      tx.execute(sql`select app.save_form_lead(${form!.id}, ${JSON.stringify({ first_name: "Step", email: "step1@example.com" })}::jsonb, '{}'::jsonb)`);
+    expect(await pgError(withAnon(t.admin, save))).toBe("22023"); // switched off
+    await t.admin.execute(sql`update public.forms set settings = settings || '{"saveFirstStep": true}'::jsonb where id = ${form!.id}`);
+    await withAnon(t.admin, save);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(contacts).where(eq(contacts.email, "step1@example.com")))).toEqual([]);
+    const saved = await as(ids.ownerA, (tx) => tx.select({ sub: contacts.subAccountId }).from(contacts).where(eq(contacts.email, "step1@example.com")));
+    expect(saved).toEqual([{ sub: ids.subA1 }]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.save_form_lead(${form!.id}, '{"first_name":"No contact"}'::jsonb, '{}'::jsonb)`)))).toBe("22023");
   });
 });

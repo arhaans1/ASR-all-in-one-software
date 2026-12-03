@@ -126,7 +126,11 @@ describe("starter templates", () => {
     const cf = (await as((tx) => getFunnel(tx, subAccountId, call)))!;
     const [app] = await t.admin.select().from(forms).where(eq(forms.id, cf.forms[0]!.id));
     expect(app!.settings).toMatchObject({ redirectUrl: `https://crm.example.test/p/${subAccountId}/strategy-call-book`, disqualify: { rules: [], redirectUrl: `https://crm.example.test/p/${subAccountId}/strategy-call-not-a-fit` } });
-    const [w1] = await t.admin.select().from(workflows).where(eq(workflows.id, cf.workflows[0]!.id));
+    expect(app!.settings).toMatchObject({ saveFirstStep: true });
+    const [w0] = await t.admin.select().from(workflows).where(eq(workflows.id, cf.workflows.find((w) => w.name.includes("W0"))!.id));
+    expect(w0!.trigger).toEqual({ type: "form_started", formId: app!.id });
+    expect(JSON.stringify(w0!.steps)).toContain(`https://crm.example.test/p/${subAccountId}/strategy-call"`);
+    const [w1] = await t.admin.select().from(workflows).where(eq(workflows.id, cf.workflows.find((w) => w.name.includes("W1"))!.id));
     expect(JSON.stringify(w1!.steps)).toContain(`https://crm.example.test/p/${subAccountId}/strategy-call-book`);
     // Paid webinar: the popup goes to the thank-you page until the checkout link is set, then to the checkout.
     const paid = (await t.admin.execute<{ id: string }>(sql`select id from funnels where name = 'Paid class'`))[0]!.id;

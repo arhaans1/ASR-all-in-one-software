@@ -153,7 +153,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
 
   const setTriggerType = (type: TriggerType) => {
     setTrigger(
-      type === "form_submitted"
+      type === "form_submitted" || type === "form_started"
         ? { type, formId: null }
         : type === "appointment_booked" || type === "appointment_no_show" || type === "appointment_completed"
           ? { type, calendarId: null }
@@ -208,7 +208,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   {Object.entries(TRIGGER_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </Select>
               </div>
-              {trigger.type === "form_submitted" ? refSelect("Form", trigger.formId, options.forms, (v) => setTrigger({ ...trigger, formId: v }), "Any form") : null}
+              {trigger.type === "form_submitted" || trigger.type === "form_started" ? refSelect("Form", trigger.formId, options.forms, (v) => setTrigger({ ...trigger, formId: v }), "Any form") : null}
               {trigger.type === "appointment_booked" || trigger.type === "appointment_no_show" || trigger.type === "appointment_completed"
                 ? refSelect("Calendar", trigger.calendarId, options.calendars, (v) => setTrigger({ ...trigger, calendarId: v }), "Any calendar")
                 : null}
@@ -282,7 +282,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
           <Card>
             <CardHeader title="Stop early when…" description="End a contact's run as soon as they take action, so they don't get the rest of the sequence." />
             <CardBody className="space-y-2 text-sm">
-              {(["appointment_booked", "order_paid", "replied"] as const).map((g) => (
+              {(["appointment_booked", "order_paid", "replied", "form_submitted"] as const).map((g) => (
                 <label key={g} className="flex items-center gap-2 text-ink">
                   <input type="checkbox" disabled={!canEdit} checked={exitOn.some((x) => x.type === g)} onChange={(e) => { setExitOn(e.target.checked ? [...exitOn, { type: g }] : exitOn.filter((x) => x.type !== g)); touch(); }} className="size-4 accent-brand" />
                   {EXIT_GOALS[g]}
