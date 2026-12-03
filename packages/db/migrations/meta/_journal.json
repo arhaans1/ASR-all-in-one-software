@@ -1100,6 +1100,13 @@
       "when": 1796284854634,
       "tag": "0156_product_sales_role",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1796286210406,
+      "tag": "0157_platform_analytics",
+      "breakpoints": true
     }
   ]
 }
