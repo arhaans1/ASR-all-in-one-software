@@ -19,7 +19,7 @@ export default async function SupportAccessPage({ params }: { params: Promise<{ 
     <>
       <PageHeader
         title="Support access"
-        description="ASR's platform team can't see your agency's data unless you let them. Give one person access to the whole agency or one client account, for a set time. Revoking takes effect immediately."
+        description="ASR's platform team can't see your agency's data unless you let them. Give one person access to the whole agency or one client account, for a set time. Revoking takes effect immediately. The platform owner can open any account to run the platform; each visit is listed here and in Activity."
       />
       <SupportManager
         agencyId={agencyId}

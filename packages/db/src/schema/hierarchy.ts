@@ -404,10 +404,13 @@ export const supportGrants = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     revokedBy: uuid("revoked_by").references(() => profiles.id, { onDelete: "set null" }),
+    /** grant: given by the agency. owner_visit: the platform owner opened the account (app.owner_open). */
+    kind: text("kind").notNull().default("grant"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    check("support_grants_kind_check", sql`${t.kind} in ('grant', 'owner_visit')`),
     foreignKey({ name: "support_grants_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     index("support_grants_agency_idx").on(t.agencyId, t.createdAt.desc()),
     index("support_grants_user_idx").on(t.platformUserId),

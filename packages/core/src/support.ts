@@ -44,9 +44,10 @@ export async function listSupportGrants(tx: UserTx, agencyId: string) {
     expires_at: string;
     revoked_at: string | null;
     created_at: string;
+    kind: "grant" | "owner_visit";
     status: "active" | "expired" | "revoked";
   }>(sql`
-    select g.id, coalesce(p.full_name, p.email) as platform_user_name, s.name as sub_account_name, g.reason,
+    select g.id, g.kind, coalesce(p.full_name, p.email) as platform_user_name, s.name as sub_account_name, g.reason,
       coalesce(b.full_name, b.email) as granted_by_name, g.expires_at, g.revoked_at, g.created_at,
       case when g.revoked_at is not null then 'revoked' when g.expires_at <= now() then 'expired' else 'active' end as status
     from public.support_grants g
@@ -58,9 +59,20 @@ export async function listSupportGrants(tx: UserTx, agencyId: string) {
 export const listPlatformStaff = (tx: UserTx, agencyId: string) =>
   guarded(() => tx.execute<{ user_id: string; name: string; email: string | null; role: string }>(sql`select * from app.list_platform_staff(${agencyId}::uuid)`));
 export const mySupportGrants = (tx: UserTx) =>
-  tx.execute<{ id: string; agency_id: string; agency_name: string; sub_account_id: string | null; sub_account_name: string | null; reason: string | null; expires_at: string }>(
-    sql`select * from app.my_support_grants()`,
+  tx.execute<{ id: string; agency_id: string; agency_name: string; sub_account_id: string | null; sub_account_name: string | null; reason: string | null; expires_at: string; kind: "grant" | "owner_visit" }>(
+    sql`select m.*, g.kind from app.my_support_grants() m join public.support_grants g on g.id = m.id`,
   );
+
+// ── Platform owner visits ─────────────────────────────────────────────────────────────────
+/**
+ * The platform owner opens an agency (subAccountId null: the whole agency) or one client account,
+ * without a grant. Each visit is logged with the owner as the actor and lasts 4 hours.
+ */
+export const ownerOpen = (tx: UserTx, agencyId: string, subAccountId: string | null, reason?: string) =>
+  guarded(async () =>
+    (await tx.execute<{ id: string }>(sql`select app.owner_open(${z.uuid().parse(agencyId)}::uuid, ${subAccountId ? z.uuid().parse(subAccountId) : null}::uuid, ${reason ?? null}) as id`))[0]!.id,
+  );
+export const ownerClose = (tx: UserTx, grantId: string) => guarded(async () => void (await tx.execute(sql`select app.owner_close(${z.uuid().parse(grantId)}::uuid)`)));
 
 // ── Log in as ─────────────────────────────────────────────────────────────────────────────
 export const startImpersonation = (tx: UserTx, subAccountId: string, targetUserId: string, reason?: string) =>

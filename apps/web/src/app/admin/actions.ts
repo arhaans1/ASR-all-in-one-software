@@ -1,7 +1,8 @@
 "use server";
 
-import { adminCreateAgency, INVITE_VALID_DAYS, UserFacingError, invitationEmail, inviteToAgency, sendPlatformEmail, setAgencyPlan, slugify } from "@asr/core";
+import { adminCreateAgency, INVITE_VALID_DAYS, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, sendPlatformEmail, setAgencyPlan, slugify } from "@asr/core";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { appUrl } from "@/lib/app-url";
 import { asUser, requireSuperAdmin, requireUser } from "@/lib/session";
@@ -52,5 +53,28 @@ export async function sendTestEmailAction(_: ActionState): Promise<ActionState> 
     });
     if (!id) throw new UserFacingError("Platform email isn't set up: add RESEND_API_KEY in Vercel and redeploy.");
     return { message: `Sent to ${user.email}. Check your inbox (and spam).` };
+  });
+}
+
+/**
+ * Platform owner: open an agency (or one of its client accounts) without a support grant. The
+ * database checks the owner role and logs the visit with the owner as the actor (app.owner_open).
+ */
+export async function ownerOpenAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const subAccountId = formText(form, "subAccountId") || null;
+  const result = await runAction(async () => {
+    await requireSuperAdmin();
+    await asUser((tx) => ownerOpen(tx, agencyId, subAccountId, formText(form, "reason") || undefined));
+  });
+  if (result?.ok) redirect(subAccountId ? `/s/${subAccountId}` : `/agency/${agencyId}`);
+  return result;
+}
+
+/** Platform owner: end one of their visits early. */
+export async function ownerCloseAction(grantId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    await asUser((tx) => ownerClose(tx, grantId));
+    revalidatePath("/admin");
   });
 }
