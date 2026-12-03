@@ -112,6 +112,7 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] WhatsApp via QR (unofficial) on a small always-on server (see Phase 5)
 - [x] Revenue report per client account (Payments → Revenue report): date presets and custom range in India time, previous-period comparison, month on month, one-time vs recurring, refunds netted, GST shown, courses and subscriptions sold, per product and per sales role (L1, course, upsell, bump), MRR, trials, renewals in 30 days, expected revenue 30/60/90 days, churn and failing payments, CSV
 - [x] Agency SaaS income (Agency → SaaS income): client accounts sold, MRR/ARR, paying, trial, paused and cancelled client plans, renewals, expected revenue, churn, accounts by plan, CSV; the clients Reports page has the same date picker with previous-period comparison
+- [x] Platform revenue for the platform owner (/admin/revenue): agencies sold and by plan, billing revenue month on month, first payments vs renewals, MRR/ARR, active/trial/failing/cancelled agency plans, renewals, expected revenue, churn, GST collected (CGST/SGST/IGST), invoices CSV
 
 ### Very end
 Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):

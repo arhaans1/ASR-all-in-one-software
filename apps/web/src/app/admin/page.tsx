@@ -29,9 +29,14 @@ export default async function AdminPage() {
         actions={
           <div className="flex flex-wrap items-start gap-2">
           {owner ? (
-            <Link href="/admin/gst" className={buttonClass("secondary")}>
-              GST invoices
-            </Link>
+            <>
+              <Link href="/admin/revenue" className={buttonClass("secondary")}>
+                Platform revenue
+              </Link>
+              <Link href="/admin/gst" className={buttonClass("secondary")}>
+                GST invoices
+              </Link>
+            </>
           ) : null}
           <ActionForm action={sendTestEmailAction}>
             <SubmitButton variant="secondary">Send test email</SubmitButton>

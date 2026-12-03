@@ -310,6 +310,22 @@ these events:
 - Stripe: `checkout.session.completed`, `customer.subscription.updated`,
   `customer.subscription.deleted`, `invoice.paid` (issues ASR's GST invoice).
 
+**Platform revenue** (`/admin/revenue`, the platform owner only; linked from Super admin). Same date
+range and comparison as the other revenue reports:
+- Agencies sold: new agencies in the range and agencies by plan.
+- Billing revenue from ASR's invoices: totals with GST, month on month, and first payments vs renewals. Agency plans are all recurring.
+- GST collected: taxable value, CGST, SGST and IGST.
+- MRR/ARR, active, trial, failing and cancelled agency plans, and downgrades waiting for renewal.
+- Renewals in the next 30 days, expected revenue for 30/60/90 days, cancellations with lost MRR and churn, and an invoices CSV.
+
+A plan's monthly value is the agency's latest invoice for that plan. Without one, it's the latest
+invoice for that plan from any agency. Without that, it's the `PLATFORM_PLAN_PRICES` label (for
+example "₹2,999 / month"); a plan with no price at all is flagged and counted as ₹0.
+
+`agency_subscriptions` stays readable only by each agency's owner. The report reads all of them
+through `app.platform_agency_subscriptions()`, which refuses anyone but the platform owner (platform
+staff included). Invoices are readable by the platform owner under RLS.
+
 ## GST invoices
 
 For client accounts registered for GST. Decisions from Arhaan: details live on the account's

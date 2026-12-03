@@ -1800,3 +1800,27 @@ describe("two-step forms", () => {
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.save_form_lead(${form!.id}, '{"first_name":"No contact"}'::jsonb, '{}'::jsonb)`)))).toBe("22023");
   });
 });
+
+describe("platform analytics (revenue R3)", () => {
+  it("agency plans are listed only for the platform owner; agency owners and platform staff are refused", async () => {
+    const { platformAdmins } = await import("../src/schema");
+    const ownerUser = await t.createUser("platform-owner-r3@example.com");
+    const staffUser = await t.createUser("platform-staff-r3@example.com");
+    await t.admin.insert(platformAdmins).values([
+      { userId: ownerUser, role: "owner" },
+      { userId: staffUser, role: "support" },
+    ]);
+    const [agency] = await t.admin.execute<{ id: string }>(sql`insert into public.agencies (name, slug) values ('R3 agency', 'r3-agency') returning id`);
+    await t.admin.execute(sql`insert into public.agency_subscriptions (agency_id, provider, plan, provider_subscription_id, status)
+      values (${agency!.id}, 'razorpay', 'pro', 'sub_r3_rls', 'active')`);
+    const list = (tx: Parameters<Parameters<typeof withAnon>[1]>[0]) => tx.execute(sql`select agency_id, plan from app.platform_agency_subscriptions()`);
+    const seen = (await as(ownerUser, list)) as unknown as { agency_id: string }[];
+    expect(seen.map((r) => r.agency_id)).toContain(agency!.id);
+    expect(await pgError(as(staffUser, list))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, list))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, list))).toBe("42501");
+    // Another agency's owner can't read the row directly either.
+    const { agencySubscriptions } = await import("../src/schema");
+    expect((await as(ids.ownerA, (tx) => tx.select().from(agencySubscriptions))).map((r) => r.agencyId)).not.toContain(agency!.id);
+  });
+});
