@@ -151,6 +151,7 @@ export const STEP_TYPES = {
   notify_team: "Notify team",
   grant_course: "Give course access",
   grant_community: "Give community access",
+  request_review: "Ask for a review",
   stop_if: "Stop if…",
   if_else: "If / else",
   webhook: "Send webhook",
@@ -264,6 +265,8 @@ const simpleSteps = [
   }),
   z.object({ id, type: z.literal("grant_course"), courseId: z.string().min(1, "Choose a course") }),
   z.object({ id, type: z.literal("grant_community"), communityId: z.string().min(1, "Choose a community") }),
+  /** Sends a review request (docs/REPUTATION.md) with the account's Reputation message and a private rating link. */
+  z.object({ id, type: z.literal("request_review"), channel: z.enum(["email", "whatsapp_qr", "whatsapp"]).default("whatsapp_qr") }),
   z.object({ id, type: z.literal("stop_if"), condition: z.enum(["booked", "paid", "replied", "has_tag", "missing_tag"]), tag: z.string().trim().max(50) }),
   /** POSTs the contact (JSON) to another system, e.g. Zapier, Make or your own server. HTTPS only. */
   z.object({
@@ -399,6 +402,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, courseId: "" };
     case "grant_community":
       return { id: stepId, type, communityId: "" };
+    case "request_review":
+      return { id: stepId, type, channel: "whatsapp_qr" };
     case "stop_if":
       return { id: stepId, type, condition: "booked", tag: "" };
     case "webhook":
@@ -450,6 +455,8 @@ export function describeStep(s: WorkflowStep): string {
       return "Give course access";
     case "grant_community":
       return "Give community access";
+    case "request_review":
+      return `Ask for a review (${s.channel === "email" ? "email" : s.channel === "whatsapp_qr" ? "WhatsApp (QR)" : "WhatsApp"})`;
     case "stop_if":
       return `Stop if ${STOP_CONDITIONS[s.condition]}${s.condition.endsWith("tag") ? ` “${s.tag}”` : ""}`;
     case "webhook":

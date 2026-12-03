@@ -66,6 +66,8 @@ export function reviewMessage(template: string, v: { firstName?: string | null; 
 }
 
 export const reviewLinkPath = (token: string) => `/rate/${token}`;
+/** A new private link token (24 URL-safe characters). */
+export const newReviewToken = () => randomBytes(18).toString("base64url");
 
 /**
  * Sends a review request to a contact through the chosen channel (it lands in their conversation like any message).
@@ -82,7 +84,7 @@ export async function sendReviewRequest(tx: UserTx, scope: Scope, input: { conta
   const [recent] = await tx.select({ id: reputationRequests.id }).from(reputationRequests).where(and(eq(reputationRequests.contactId, contact.id), gte(reputationRequests.createdAt, since))).limit(1);
   if (recent) throw new UserFacingError(`This contact was asked for a review in the last ${REVIEW_REQUEST_GAP_DAYS} days.`);
   const [account] = await tx.select({ name: subAccounts.name }).from(subAccounts).where(eq(subAccounts.id, scope.subAccountId));
-  const token = randomBytes(18).toString("base64url");
+  const token = newReviewToken();
   let requestId: string;
   try {
     const [row] = await tx
