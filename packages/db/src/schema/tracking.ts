@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -63,5 +63,47 @@ export const siteTrackingSettings = pgTable(
     foreignKey({ name: "site_tracking_settings_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("site_tracking_settings_sub_account_key").on(t.subAccountId),
     check("site_tracking_settings_code_check", sql`char_length(${t.headCode}) <= 20000 and char_length(${t.bodyCode}) <= 20000`),
+  ],
+);
+
+/**
+ * Every Conversions API event we sent, skipped or failed (90 days, pruned by the tick job). Written
+ * only by the server (app.record_meta_event); never holds hashes, the token or the payload: just which
+ * kinds of customer information were matched (match_keys, e.g. em, ph, fbc).
+ */
+export const metaEventLog = pgTable(
+  "meta_event_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    /** Same client account only (composite FK in custom SQL); the row stays when the dataset goes. */
+    datasetId: uuid("dataset_id"),
+    workflowId: uuid("workflow_id"),
+    stepId: text("step_id"),
+    contactId: uuid("contact_id"),
+    enrollmentId: uuid("enrollment_id"),
+    source: text("source").notNull(),
+    eventName: text("event_name").notNull(),
+    eventId: text("event_id"),
+    actionSource: text("action_source"),
+    status: text("status").notNull(),
+    /** Sent with the dataset's test event code (Events Manager → Test events). */
+    test: boolean("test").notNull().default(false),
+    httpStatus: integer("http_status"),
+    eventsReceived: integer("events_received"),
+    fbtraceId: text("fbtrace_id"),
+    error: text("error"),
+    matchKeys: text("match_keys").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "meta_event_log_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("meta_event_log_source_check", sql`${t.source} in ('workflow', 'auto', 'browser_relay')`),
+    check("meta_event_log_status_check", sql`${t.status} in ('sent', 'failed', 'skipped')`),
+    check("meta_event_log_error_check", sql`${t.error} is null or char_length(${t.error}) <= 500`),
+    index("meta_event_log_dataset_idx").on(t.datasetId, t.createdAt.desc()),
+    index("meta_event_log_contact_idx").on(t.contactId, t.createdAt.desc()),
+    index("meta_event_log_enrollment_idx").on(t.enrollmentId, t.stepId),
+    index("meta_event_log_created_idx").on(t.createdAt),
   ],
 );

@@ -17,6 +17,7 @@
     "./availability": "./src/availability.ts",
     "./calendar-notifications": "./src/calendar-notifications.ts",
     "./workflow-schema": "./src/workflow-schema.ts",
+    "./meta-event-schema": "./src/meta-event-schema.ts",
     "./course-video": "./src/course-video.ts",
     "./webinar-schedule": "./src/webinar-schedule.ts",
     "./project-progress": "./src/project-progress.ts",

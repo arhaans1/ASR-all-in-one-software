@@ -2072,3 +2072,43 @@ describe("conversion tracking (T5)", () => {
     }
   });
 });
+
+describe("Meta events delivery log (T6)", () => {
+  it("only the server writes it; account admins read it; the helpers are server-only", async () => {
+    const { metaEventLog } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const [asha] = await t.admin.execute<{ id: string }>(sql`select id from public.contacts where email = 'asha@example.com'`);
+    const [ravi] = await t.admin.execute<{ id: string }>(sql`select id from public.contacts where email = 'ravi@example.com'`);
+    // A contact from another client account is dropped, and so are unknown match keys.
+    await service((tx) =>
+      tx.execute(sql`select app.record_meta_event(${JSON.stringify({ sub_account_id: ids.subA1, source: "workflow", event_name: "Lead", status: "sent", contact_id: ravi!.id, match_keys: ["em", "ph", "password"], error: "x".repeat(900) })}::jsonb)`),
+    );
+    await service((tx) => tx.execute(sql`select app.record_meta_event(${JSON.stringify({ sub_account_id: ids.subA1, source: "workflow", event_name: "Lead", status: "skipped", contact_id: asha!.id })}::jsonb)`));
+    const rows = await as(ids.ownerA, (tx) => tx.select().from(metaEventLog).orderBy(metaEventLog.createdAt));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ contactId: null, matchKeys: ["em", "ph"] });
+    expect(rows[0]!.error).toHaveLength(500);
+    expect(rows[1]!.contactId).toBe(asha!.id);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(metaEventLog))).toHaveLength(2);
+    // Users without admin rights, other agencies and visitors see nothing.
+    expect(await as(ids.clientUser, (tx) => tx.select().from(metaEventLog))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(metaEventLog))).toEqual([]);
+    expect(await anon((tx) => tx.select().from(metaEventLog)).catch(() => [])).toEqual([]);
+    // Nobody writes, changes or removes log lines directly.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(metaEventLog).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, source: "workflow", eventName: "Fake", status: "sent" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(metaEventLog).set({ status: "failed" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(metaEventLog)))).toBe("42501");
+    for (const q of [
+      sql`select app.record_meta_event('{}'::jsonb)`,
+      sql`select app.workflow_meta_context(gen_random_uuid(), 'm1', '')`,
+      sql`select app.meta_event_log_prune(10)`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    // Logged in the audit trail.
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'meta_event_log'`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(2);
+  });
+});
