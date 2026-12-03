@@ -64,3 +64,19 @@ export async function signInWithGoogle(form: FormData): Promise<void> {
   if (error || !data.url) redirect(`/login?error=google${next !== "/" ? `&next=${encodeURIComponent(next)}` : ""}`);
   redirect(data.url);
 }
+
+/**
+ * "Forgot password?": emails a link to set a new password (Supabase, through the platform's email).
+ * Always answers the same way, so it doesn't tell anyone which emails have accounts.
+ */
+export async function sendPasswordReset(_: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const email = z.email("Enter a valid email").parse(formText(form, "email").trim().toLowerCase());
+    const origin = (await headers()).get("origin") ?? "";
+    const supabase = await createSupabaseServerClient();
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/confirm?next=${encodeURIComponent("/auth/set-password")}` });
+    if (error && /rate limit|too many|seconds/i.test(error.message)) throw new UserFacingError("Please wait a minute before asking again.");
+    if (error) console.warn("password reset email failed", error.message);
+    return { message: "If that email has an account, a link to set a new password is on its way. Check your inbox (and spam)." };
+  });
+}

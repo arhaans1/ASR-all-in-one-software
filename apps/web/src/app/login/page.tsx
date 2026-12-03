@@ -5,7 +5,8 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { cn, Field } from "@/components/ui";
-import { signIn, signInWithGoogle, signUp } from "./actions";
+import { sendPasswordReset, signIn, signInWithGoogle, signUp } from "./actions";
+import { ForwardLinkHash } from "../auth/set-password/forward-hash";
 import { GoogleButton } from "@/components/google-button";
 import { appMetadata } from "@/lib/pwa";
 
@@ -42,6 +43,7 @@ export default async function LoginPage({
     <span className="flex size-9 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/25">{name.slice(0, 1).toUpperCase()}</span>
   );
   const signup = mode === "signup";
+  const forgot = mode === "forgot";
   const tab = (m: "signin" | "signup") => {
     const q = new URLSearchParams();
     if (m === "signup") q.set("mode", "signup");
@@ -89,6 +91,23 @@ export default async function LoginPage({
               </span>
             )}
           </div>
+          <ForwardLinkHash />
+          {forgot ? (
+            <>
+              <h2 className="text-2xl font-semibold tracking-tight text-ink">Set a new password</h2>
+              <p className="mt-1 text-sm text-muted">We&apos;ll email you a link to choose a new password.</p>
+              <ActionForm action={sendPasswordReset} className="mt-6 space-y-4">
+                <Field label="Email" name="email" type="email" autoComplete="email" required />
+                <SubmitButton className="w-full">Email me a link</SubmitButton>
+              </ActionForm>
+              <p className="mt-6 text-center text-sm">
+                <Link href={tab("signin")} className="font-medium text-brand hover:underline">
+                  Back to sign in
+                </Link>
+              </p>
+            </>
+          ) : (
+          <>
           <h2 className="text-2xl font-semibold tracking-tight text-ink">{signup ? "Create your account" : "Welcome back"}</h2>
           <p className="mt-1 text-sm text-muted">
             {signup ? "It takes less than a minute." : "Sign in to continue to your workspaces."}
@@ -144,7 +163,14 @@ export default async function LoginPage({
               <Field label="Email" name="email" type="email" autoComplete="email" required />
               <Field label="Password" name="password" type="password" autoComplete="current-password" required />
               <SubmitButton className="w-full">Sign in</SubmitButton>
+              <p className="text-center text-sm">
+                <Link href="/login?mode=forgot" className="text-muted hover:text-ink hover:underline">
+                  Forgot password?
+                </Link>
+              </p>
             </ActionForm>
+          )}
+          </>
           )}
           <p className="mt-10 text-center text-xs text-muted">
             <Link href="/privacy" className="hover:text-ink hover:underline">Privacy policy</Link>

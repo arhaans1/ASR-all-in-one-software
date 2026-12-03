@@ -18,5 +18,7 @@ export async function GET(request: NextRequest) {
     ok = !(await supabase.auth.verifyOtp({ type, token_hash: tokenHash })).error;
   }
 
-  return NextResponse.redirect(new URL(ok ? safeNext(searchParams.get("next")) : "/login?error=link", origin));
+  // Invite and password-reset links: choose a password first.
+  const next = type === "recovery" || type === "invite" ? "/auth/set-password" : safeNext(searchParams.get("next"));
+  return NextResponse.redirect(new URL(ok ? next : "/login?error=link", origin));
 }
