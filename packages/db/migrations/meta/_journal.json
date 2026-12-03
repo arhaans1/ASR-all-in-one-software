@@ -1415,6 +1415,20 @@
       "when": 1796331121741,
       "tag": "0201_calendar_paid_bookings_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1796332776903,
+      "tag": "0202_email_templates",
+      "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1796332779378,
+      "tag": "0203_email_templates_fns",
+      "breakpoints": true
     }
   ]
 }

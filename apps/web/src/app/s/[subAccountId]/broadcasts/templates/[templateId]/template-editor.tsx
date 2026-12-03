@@ -1,0 +1,71 @@
+"use client";
+
+import type { EmailDesign } from "@asr/core/email-design";
+import { Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { deleteEmailTemplateAction, saveEmailTemplateAction } from "@/app/email-template-actions";
+import { EmailDesigner } from "@/components/email-designer";
+import { Button, Card, CardBody, Input, Label } from "@/components/ui";
+
+type T = { id: string | null; name: string; subject: string; design: EmailDesign };
+
+/** Edit a saved email template: its name, subject and design. */
+export function TemplateEditor({ subAccountId, initial, canEdit }: { subAccountId: string; initial: T; canEdit: boolean }) {
+  const [t, setT] = useState<T>(initial);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  const base = `/s/${subAccountId}/broadcasts/templates`;
+  const set = (patch: Partial<T>) => setT((x) => ({ ...x, ...patch }));
+  const save = () =>
+    start(async () => {
+      const res = await saveEmailTemplateAction(subAccountId, t);
+      if (!res.ok) return void toast.error(res.error);
+      toast.success("Template saved.");
+      if (!t.id) router.replace(`${base}/${res.data}`);
+      else router.refresh();
+    });
+  const remove = () =>
+    start(async () => {
+      if (!t.id || !window.confirm(`Delete the template "${t.name}"? Emails already made from it stay as they are.`)) return;
+      const res = await deleteEmailTemplateAction(subAccountId, t.id);
+      if (!res.ok) return void toast.error(res.error);
+      toast.success("Template deleted.");
+      router.push(base);
+    });
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardBody className="grid gap-4 md:grid-cols-2">
+          <div>
+            <Label htmlFor="tpl-name">Name (only your team sees this)</Label>
+            <Input id="tpl-name" value={t.name} maxLength={120} disabled={!canEdit} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Monthly newsletter" />
+          </div>
+          <div>
+            <Label htmlFor="tpl-subject" hint="optional">Subject</Label>
+            <Input id="tpl-subject" value={t.subject} maxLength={300} disabled={!canEdit} onChange={(e) => set({ subject: e.target.value })} placeholder="Used when an email starts from this template" />
+          </div>
+        </CardBody>
+      </Card>
+      <fieldset disabled={!canEdit} className="min-w-0">
+        <EmailDesigner value={t.design} onChange={(design) => set({ design })} subject={t.subject} />
+      </fieldset>
+      {canEdit ? (
+        <div className="flex flex-wrap justify-between gap-2">
+          {t.id ? (
+            <Button type="button" variant="ghost" onClick={remove} disabled={pending}>
+              <Trash2 /> Delete template
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button type="button" onClick={save} disabled={pending || !t.name.trim() || !t.design.blocks.length}>
+            {t.id ? "Save template" : "Create template"}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

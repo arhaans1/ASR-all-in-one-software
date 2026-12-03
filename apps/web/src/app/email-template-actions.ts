@@ -1,0 +1,41 @@
+"use server";
+
+import { deleteEmailTemplate, emailTemplateChoices, saveEmailTemplate, visibleModules, type EmailDesign, type EmailTemplateChoice } from "@asr/core";
+import { revalidatePath } from "next/cache";
+import { notFound } from "next/navigation";
+import { runDataAction, type DataResult } from "@/lib/actions";
+import { asUser, requireSubAccount } from "@/lib/session";
+
+/** The email template library (docs/EMAIL-TEMPLATES.md), used from broadcasts and automation emails. The database checks who may write. */
+const library = (sub: string) => `/s/${sub}/broadcasts/templates`;
+
+async function requireSender(subAccountId: string) {
+  const ctx = await requireSubAccount(subAccountId);
+  if (!visibleModules(ctx.level, ctx.modules).some((m) => m.key === "conversations" || m.key === "automations")) notFound();
+  return ctx;
+}
+
+export async function emailTemplateChoicesAction(subAccountId: string): Promise<DataResult<EmailTemplateChoice[]>> {
+  return runDataAction(async () => {
+    await requireSender(subAccountId);
+    return asUser((tx) => emailTemplateChoices(tx, subAccountId));
+  });
+}
+
+export async function saveEmailTemplateAction(subAccountId: string, input: { id?: string | null; name: string; subject: string; design: EmailDesign }): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const ctx = await requireSender(subAccountId);
+    const id = await asUser((tx) => saveEmailTemplate(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input));
+    revalidatePath(library(subAccountId));
+    return id;
+  });
+}
+
+export async function deleteEmailTemplateAction(subAccountId: string, id: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireSender(subAccountId);
+    await asUser((tx) => deleteEmailTemplate(tx, subAccountId, id));
+    revalidatePath(library(subAccountId));
+    return null;
+  });
+}

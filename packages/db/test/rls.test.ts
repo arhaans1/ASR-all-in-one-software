@@ -1780,6 +1780,32 @@ describe("whatsapp templates", () => {
   });
 });
 
+describe("email templates", () => {
+  it("people who send broadcasts or edit automations write them; senders read them; the account is fixed", async () => {
+    const { emailTemplates } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1, design: { version: 1, blocks: [] } };
+    // A client user with Contacts only can't write or read them.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(emailTemplates).values({ ...base, name: "Hi" })))).toBe("42501");
+    const [tpl] = await as(ids.clientAdmin, (tx) => tx.insert(emailTemplates).values({ ...base, name: "Newsletter", subject: "News" }).returning({ id: emailTemplates.id }));
+    expect(await as(ids.clientUser, (tx) => tx.select().from(emailTemplates))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(emailTemplates))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(emailTemplates)))).toBe("42501");
+    expect(await as(ids.ownerA, (tx) => tx.select({ name: emailTemplates.name }).from(emailTemplates))).toEqual([{ name: "Newsletter" }]);
+    // Names are unique per account; another account can't be written into.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(emailTemplates).values({ ...base, name: "Newsletter" })))).toBe("23505");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(emailTemplates).values({ ...base, subAccountId: ids.subA2, name: "Other" })))).toBe("42501");
+    // Name, subject and design change; the account doesn't.
+    await as(ids.clientAdmin, (tx) => tx.update(emailTemplates).set({ subject: "This month" }).where(eq(emailTemplates.id, tpl!.id)));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(emailTemplates).set({ subAccountId: ids.subA2 }).where(eq(emailTemplates.id, tpl!.id))))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.delete(emailTemplates).where(eq(emailTemplates.id, tpl!.id)).returning({ id: emailTemplates.id }))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.delete(emailTemplates).where(eq(emailTemplates.id, tpl!.id)).returning({ id: emailTemplates.id }))).toEqual([]);
+    expect(await t.admin.select({ subject: emailTemplates.subject }).from(emailTemplates)).toEqual([{ subject: "This month" }]);
+    expect((await t.admin.select().from(auditLog).where(eq(auditLog.entityType, "email_templates"))).length).toBeGreaterThanOrEqual(2);
+    await as(ids.clientAdmin, (tx) => tx.delete(emailTemplates).where(eq(emailTemplates.id, tpl!.id)));
+    expect(await t.admin.select().from(emailTemplates)).toEqual([]);
+  });
+});
+
 describe("user preferences", () => {
   it("each person reads and writes only their own settings", async () => {
     const { userPreferences } = await import("../src/schema");
