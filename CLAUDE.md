@@ -58,7 +58,7 @@ designs where usage (AI, sending) is billed to the client.
   the AI generator runner (`ai_jobs_claim`, `ai_job_*`, including `ai_job_wait`, `ai_job_save_asset` and `ai_job_funnel_assets` for images),
   the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`, including the funnel helpers `workflow_funnel`, `workflow_webinar`, `workflow_register_webinar`) and broadcasts
   (`claim_broadcast_batch`, `broadcast_queue_message`, `finish_broadcast_recipient`, `unsubscribe_contact`), and the
-  student portal (`student_*`, `community_*`, `ensure_general_community`, `queue_system_email`, `workflow_grant_*`), webinars (`get_public_webinar`, `register_webinar`,
+  student portal (`student_*`, including `student_submit_quiz`, which grades lesson quizzes, `community_*`, `ensure_general_community`, `queue_system_email`, `workflow_grant_*`), webinars (`get_public_webinar`, `register_webinar`,
   `webinar_room`, `webinar_track`, `webinar_vote`, `webinar_ask`, `webinar_my_questions`, `webinar_live_feed`, `webinar_live_post`, `webinar_due_reminders`, `webinar_mark_reminder`, the tracked join link `webinar_join`, `webinar_join_by_email`, watch-time beats `webinar_watch` after checking the signed room link, and the tick's `webinar_watch_finalize`) after checking the signed student session.
 
 ## Conventions

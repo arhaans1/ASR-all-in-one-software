@@ -1156,6 +1156,39 @@ describe("courses", () => {
     await as(ids.clientAdmin, (tx) => tx.update(courseEnrollments).set({ status: "revoked" }).where(eq(courseEnrollments.id, enr!.id)));
     expect((await lesson(l1!.id))[0]!.l).toBeNull();
   });
+
+  it("quiz attempts are written only by the portal's grader; the team reads them; answers never reach students", async () => {
+    const { courses, courseModules, courseLessons, courseEnrollments, quizAttempts } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const quiz = { passPercent: 100, required: true, questions: [{ id: "q1", prompt: "Pick B", options: ["A", "B"], correct: [1] }] };
+    const [course] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Quiz course", status: "published" }).returning());
+    const [m] = await as(ids.clientAdmin, (tx) => tx.insert(courseModules).values({ ...base, courseId: course!.id, title: "Week 1", position: 0 }).returning());
+    const [l] = await as(ids.clientAdmin, (tx) => tx.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m!.id, title: "Quiz lesson", quiz }).returning());
+    const [stu] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Quinn", email: "quinn@example.com" }).returning());
+    const [enr] = await as(ids.clientAdmin, (tx) => tx.insert(courseEnrollments).values({ ...base, courseId: course!.id, contactId: stu!.id }).returning());
+
+    const lesson = await service((tx) => tx.execute<{ l: { quiz: unknown } }>(sql`select app.student_lesson(${ids.subA1}, ${stu!.id}, ${l!.id}) as l`));
+    expect(JSON.stringify(lesson[0]!.l.quiz)).not.toContain("correct");
+    const submit = (answers: object) => service((tx) => tx.execute<{ r: { passed: boolean } | null }>(sql`select app.student_submit_quiz(${ids.subA1}, ${stu!.id}, ${l!.id}, ${JSON.stringify(answers)}::jsonb) as r`)).then((r) => r[0]!.r);
+    expect(await submit({ q1: [0] })).toMatchObject({ passed: false });
+    expect(await submit({ q1: [1] })).toMatchObject({ passed: true });
+    // Another account's id can't be used to submit.
+    expect(await service((tx) => tx.execute<{ r: unknown }>(sql`select app.student_submit_quiz(${ids.subB1}, ${stu!.id}, ${l!.id}, '{}'::jsonb) as r`)).then((r) => r[0]!.r)).toBeNull();
+
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(quizAttempts).where(eq(quizAttempts.lessonId, l!.id)))).toHaveLength(2);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(quizAttempts))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(quizAttempts).values({ ...base, enrollmentId: enr!.id, lessonId: l!.id, score: 100, passed: true, answers: {} })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(quizAttempts).set({ score: 100 })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(quizAttempts)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.select().from(quizAttempts)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_submit_quiz(${ids.subA1}, ${stu!.id}, ${l!.id}, '{}'::jsonb)`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_quiz('{}'::jsonb, ${enr!.id}, ${l!.id})`)))).toBe("42501");
+    // Audited.
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'quiz_attempts'`);
+    expect(audit!.n).toBeGreaterThanOrEqual(2);
+  });
 });
 
 describe("community", () => {

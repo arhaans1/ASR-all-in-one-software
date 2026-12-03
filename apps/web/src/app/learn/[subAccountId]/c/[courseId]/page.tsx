@@ -8,6 +8,7 @@ import { requirePortal } from "../../_ui/load";
 import { LOCKED_COURSE, Locked } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { setLessonDoneAction } from "../../actions";
+import { QuizCard } from "./quiz-card";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
@@ -107,12 +108,17 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                     ))}
                   </div>
                 ) : null}
+                {lesson.quiz ? <QuizCard key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} quiz={lesson.quiz} color={color} /> : null}
                 <div className="flex flex-wrap items-center gap-3 border-t border-black/5 pt-4">
-                  <form action={setLessonDoneAction.bind(null, subAccountId, courseId, lesson.id, !lesson.completed)}>
-                    <button className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: lesson.completed ? "#16a34a" : color }}>
-                      <CheckCircle2 className="size-4" /> {lesson.completed ? "Completed" : "Mark as complete"}
-                    </button>
-                  </form>
+                  {lesson.quiz?.required && !lesson.completed ? (
+                    <p className="text-sm text-black/55">Pass the quiz to complete this lesson.</p>
+                  ) : (
+                    <form action={setLessonDoneAction.bind(null, subAccountId, courseId, lesson.id, !lesson.completed)}>
+                      <button className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: lesson.completed ? "#16a34a" : color }}>
+                        <CheckCircle2 className="size-4" /> {lesson.completed ? "Completed" : "Mark as complete"}
+                      </button>
+                    </form>
+                  )}
                   {next ? <Link href={`/learn/${subAccountId}/c/${courseId}?l=${next.id}`} className="text-sm font-medium hover:underline">Next: {next.title} →</Link> : null}
                 </div>
               </div>

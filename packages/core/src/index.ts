@@ -57,6 +57,7 @@ export * from "./phone";
 export * from "./email-design";
 export * from "./student-google";
 export * from "./course-video";
+export * from "./course-quiz";
 export * from "./courses";
 export * from "./community";
 export * from "./webinar-schedule";

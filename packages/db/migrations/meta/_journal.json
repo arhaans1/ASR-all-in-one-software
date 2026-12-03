@@ -1261,6 +1261,20 @@
       "when": 1796316280297,
       "tag": "0179_contact_merge",
       "breakpoints": true
+    },
+    {
+      "idx": 180,
+      "version": "7",
+      "when": 1796317810068,
+      "tag": "0180_course_quizzes",
+      "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "7",
+      "when": 1796317812293,
+      "tag": "0181_course_quizzes_fns",
+      "breakpoints": true
     }
   ]
 }
