@@ -88,8 +88,8 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Community + courses blend, C2: Skool-style portal tabs (Community, Groups, Learning, Profile), locked groups and courses with Pay buttons that open the checkout and come back to the portal with access
 - [x] Community + courses blend, C3: Members and Leaderboard tabs, points (posts, comments, likes, lessons) and levels 1-9, member profiles (bio, link) and email settings, reply emails
 - [x] Community + courses blend, C4: admin tools (which products give each group, a product's Access, announcement emails, delete from the feed and a recent-activity list)
-- [ ] Community later: mentions, ~~events calendar~~ (done), ~~images on team posts~~ (done), member image uploads (needs a decision: portal members have no Supabase session for Storage)
-- [ ] Courses later: quizzes, certificates, comments, course bundles. Videos stay unlisted YouTube links through the wrapped player (no video uploads)
+- [ ] Community later: ~~mentions~~ (done: in-portal notifications), ~~events calendar~~ (done), ~~images on team posts~~ (done), member image uploads (needs a decision: portal members have no Supabase session for Storage)
+- [x] Courses later: ~~quizzes, certificates, comments, course bundles~~ (done, docs/COURSES.md). Videos stay unlisted YouTube links through the wrapped player (no video uploads)
 
 ### Phase 5 (in progress)
 - [x] Webinars: live (client's YouTube Live / Zoom) or evergreen (recording replayed at daily times, in sync per session); registration page with session picker; confirmation, 1-hour and "we're live" emails from the client's email account; room with countdown, synced video, offer button at a set minute; attendance and offer clicks tracked; automation triggers "registered" / "attended"
@@ -138,7 +138,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 9. Payments: ~~coupons, order bumps, refunds, subscriptions and instalments, GST invoices for client accounts, GST on agency billing~~ (done, docs/PAYMENTS.md)
 10. ~~Contacts: smart lists, filters (tags, dates, source, owner, marketing email, custom and tracking fields), bulk actions on every matching contact, assign owner, add to automation, duplicate merge~~ (done, docs/CONTACTS.md)
 11. ~~Courses: quizzes, certificates, comments, bundles~~ (done, docs/COURSES.md; videos stay unlisted YouTube)
-12. Community: ~~profiles, leaderboard, reply emails, events, in-portal notifications, images on team posts~~ (done, docs/COMMUNITY.md); member image uploads wait for a decision (portal members have no Supabase session, so they can't write to Storage)
+12. Community: ~~profiles, leaderboard, reply emails, events, in-portal notifications, images on team posts, mentions~~ (done, docs/COMMUNITY.md); member image uploads wait for a decision (portal members have no Supabase session, so they can't write to Storage)
 13. ~~Reputation: review requests~~ (done, docs/REPUTATION.md: private rating page, review link for everyone, private feedback); later: automation step, bulk requests, reading Google reviews
 14. ~~crm.asrmediapro.com as the main address; platform email through Resend~~ (done); Google OAuth verification (YouTube, Calendar, Meet)
 15. 🧑🌐 WhatsApp QR worker go-live (Oracle signup, `wa.` DNS)

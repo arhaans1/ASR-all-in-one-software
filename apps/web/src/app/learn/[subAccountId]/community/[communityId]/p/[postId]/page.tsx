@@ -48,7 +48,7 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
             </div>
           ))}
           <ActionForm action={memberCommentAction.bind(null, subAccountId, communityId, post.id)} resetOnSuccess className="space-y-2">
-            <textarea name="body" required rows={2} placeholder="Write a comment…" aria-label="Write a comment" className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[15px] outline-none" />
+            <textarea name="body" required rows={2} placeholder="Write a comment… (@Name mentions someone)" aria-label="Write a comment" className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[15px] outline-none" />
             <SubmitButton size="sm">Comment</SubmitButton>
           </ActionForm>
         </section>

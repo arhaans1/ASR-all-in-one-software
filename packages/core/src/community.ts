@@ -473,7 +473,7 @@ export async function sendReplyNotice(tx: UserTx, commentId: string, origin: str
 // ── In-portal notifications (docs/COMMUNITY.md "Notifications") ───────────────────────────────
 
 export type StudentNotification = {
-  kind: "comment" | "lesson_reply" | "team_post" | "event";
+  kind: "comment" | "lesson_reply" | "team_post" | "event" | "mention";
   id: string;
   created_at: string;
   by?: string;
@@ -500,7 +500,7 @@ export async function markNotificationsRead(tx: UserTx, sub: string, contactId: 
 
 /** Where a notification leads in the portal. */
 export function notificationHref(sub: string, n: StudentNotification) {
-  if ((n.kind === "comment" || n.kind === "team_post") && n.community_id && n.post_id) return `/learn/${sub}/community/${n.community_id}/p/${n.post_id}`;
+  if ((n.kind === "comment" || n.kind === "team_post" || n.kind === "mention") && n.community_id && n.post_id) return `/learn/${sub}/community/${n.community_id}/p/${n.post_id}`;
   if (n.kind === "lesson_reply" && n.course_id && n.lesson_id) return `/learn/${sub}/c/${n.course_id}?l=${n.lesson_id}`;
   if (n.kind === "event") return `/learn/${sub}/calendar`;
   return `/learn/${sub}`;
