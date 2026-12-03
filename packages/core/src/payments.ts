@@ -916,6 +916,48 @@ export async function requestSubscriptionCancel(tx: UserTx, subscriptionId: stri
   }
 }
 
+// ── Subscriptions (the buyer, in the member portal) ─────────────────────────────────
+
+export type StudentSubscription = {
+  id: string;
+  product_name: string;
+  billing: "subscription" | "instalments";
+  status: keyof typeof SUBSCRIPTION_STATUSES;
+  amount: number;
+  currency: string;
+  interval: string;
+  interval_count: number;
+  total_count: number | null;
+  paid_count: number;
+  current_period_end: string | null;
+  ended_at: string | null;
+  /** Cancelled by someone; ends at the end of the paid period. */
+  ending: boolean;
+};
+
+/** The signed-in buyer's subscriptions and instalment plans (withService, after checking the student session). */
+export async function studentSubscriptions(service: UserTx, subAccountId: string, contactId: string): Promise<StudentSubscription[]> {
+  const [r] = await service.execute<{ s: StudentSubscription[] }>(sql`select app.student_subscriptions(${subAccountId}, ${contactId}) as s`);
+  return r?.s ?? [];
+}
+
+/**
+ * The buyer cancels their own subscription (withService, after checking the student session). It
+ * ends at the end of the paid period; run `processSubscriptionCancel` next to tell the provider.
+ */
+export async function studentCancelSubscription(service: UserTx, subAccountId: string, contactId: string, subscriptionId: string): Promise<"requested" | "already"> {
+  if (!/^[0-9a-f-]{36}$/i.test(subscriptionId)) throw new UserFacingError("Subscription not found.");
+  try {
+    const [r] = await service.execute<{ r: "requested" | "already" }>(sql`select app.student_cancel_subscription(${subAccountId}, ${contactId}, ${subscriptionId}) as r`);
+    return r!.r;
+  } catch (error) {
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "P0002") throw new UserFacingError("Subscription not found.");
+    if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+    throw error;
+  }
+}
+
 type CancelClaimRow = { id: string; provider: ProviderKey; provider_subscription_id: string; cancel_mode: "now" | "period_end"; public_key: string | null; encrypted_secret: string | null };
 
 /** Sends a cancellation with the client's own keys (trusted server step; claimed once). */

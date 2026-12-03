@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { Checkbox, Field, SelectField } from "@/components/ui";
+import { SubscriptionSetupHelp } from "./subscription-setup-help";
 
 /** New product: one-time, subscription or instalments, and how often it's charged. */
-export function BillingFields({ webhookMissing }: { webhookMissing: boolean }) {
+export function BillingFields({ webhookMissing, webhookUrls, provider }: { webhookMissing: boolean; webhookUrls: { razorpay: string; stripe: string }; provider: string }) {
   const [billing, setBilling] = useState("one_time");
   const [period, setPeriod] = useState("month");
   const recurring = billing !== "one_time";
@@ -34,9 +35,10 @@ export function BillingFields({ webhookMissing }: { webhookMissing: boolean }) {
           />
           {webhookMissing ? (
             <p className="rounded-lg bg-warning/10 p-3 text-xs text-ink">
-              Renewals are confirmed by webhook. Add the webhook URL and secret for this provider (above) before sharing the checkout link.
+              Renewals are confirmed by webhook. Save the webhook secret for this provider (above) before sharing the checkout link.
             </p>
           ) : null}
+          <SubscriptionSetupHelp webhookUrls={webhookUrls} provider={provider} />
         </>
       ) : null}
     </div>

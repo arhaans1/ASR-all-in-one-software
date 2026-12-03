@@ -165,6 +165,15 @@ UPI/card mandate with the provider; the provider charges the rest automatically.
   `app.request_subscription_cancel` (checks `app.can(…, 'payments.manage')`), then the server sends
   it with the client's keys (`subscription_cancel_claim` → provider → `subscription_cancel_result`).
   Payments already made aren't refunded automatically.
+- **The buyer cancels** from the member portal (`/learn/<id>/account`, "My account" on the
+  courses and community pages): it lists their subscriptions and instalment plans, with the next
+  charge date. "Cancel subscription" ends it **at the end of the paid period** (access stays until
+  then, then it's removed as above). It goes through `app.student_cancel_subscription`
+  (app_service, after checking the student session; adds a contact note) and the same
+  claim/provider/result steps as an admin cancel. Instalment plans can't be stopped by the buyer.
+- **Setup help:** choosing Subscription or Instalments on a new product shows step-by-step setup
+  for Razorpay (switch on Subscriptions, webhook URL, the events to tick) and Stripe, with copy
+  buttons.
 - No order bump and no coupons on recurring products, and they can't be another product's bump or
   sell a client plan (`app.check_product_billing`).
 

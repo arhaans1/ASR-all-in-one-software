@@ -27,6 +27,8 @@ import {
   setOrderBump,
   setWorkflowStatus,
   startCheckout,
+  studentCancelSubscription,
+  studentSubscriptions,
   updateProduct,
 } from "../src";
 
@@ -423,5 +425,33 @@ describe("Razorpay thank-you redirect", () => {
     expect(calls.length).toBe(before);
     const order = (await as((tx) => listOrders(tx, subAccountId))).find((o) => o.id === orderId)!;
     expect(order).toMatchObject({ status: "paid", providerPaymentId: "pay_L1" });
+  });
+  it("member portal: the buyer sees their plans and cancels their own subscription at the end of the paid period", async () => {
+    const p = fakeProviders();
+    const { orderId: subId, url } = await service((tx) => startCheckout(tx, membership, { name: "Devika Portal", email: "devika.portal@buyer.test", phone: "" }, "https://app.test", p.f));
+    const sub = { id: url.split("/").pop()!, ourId: subId };
+    await webhook("razorpay", rzpEvent("subscription.charged", sub, { id: "pay_dev1", amount: 129900 }), p.f);
+    const contactId = (await subscription(subId)).contactId!;
+    const mine = await service((tx) => studentSubscriptions(tx, subAccountId, contactId));
+    expect(mine.find((m) => m.id === subId)).toMatchObject({ id: subId, product_name: "Membership", status: "active", billing: "subscription", ending: false, paid_count: 1 });
+
+    // Someone else (another contact) can't touch it.
+    const [other] = await t.admin.execute<{ id: string }>(sql`select id from contacts where sub_account_id = ${subAccountId} and id <> ${contactId} limit 1`);
+    await expect(service((tx) => studentCancelSubscription(tx, subAccountId, other!.id, subId))).rejects.toThrow("Subscription not found.");
+    expect(await service((tx) => studentSubscriptions(tx, subAccountId, other!.id))).not.toContainEqual(expect.objectContaining({ id: subId }));
+
+    expect(await service((tx) => studentCancelSubscription(tx, subAccountId, contactId, subId))).toBe("requested");
+    const pc = fakeProviders();
+    expect(await processSubscriptionCancel(service, subId, pc.f)).toEqual({ status: "period_end", error: null });
+    expect(JSON.parse(pc.calls[0]!.body)).toEqual({ cancel_at_cycle_end: 1 });
+    expect(await subscription(subId)).toMatchObject({ status: "active", cancelAtPeriodEnd: true, cancelRequestedBy: null });
+    expect(await courseStatus(contactId)).toBe("active");
+    expect((await service((tx) => studentSubscriptions(tx, subAccountId, contactId))).find((m) => m.id === subId)).toMatchObject({ ending: true });
+    expect(await service((tx) => studentCancelSubscription(tx, subAccountId, contactId, subId))).toBe("already");
+    expect(await notes(contactId)).toContainEqual('The buyer cancelled their subscription to "Membership" from the member portal');
+
+    // Instalment plans are a commitment: the buyer can't stop them here.
+    const [inst] = await t.admin.execute<{ id: string; contact_id: string }>(sql`select id, contact_id from subscriptions where billing = 'instalments' and contact_id is not null limit 1`);
+    if (inst) await expect(service((tx) => studentCancelSubscription(tx, subAccountId, inst.contact_id, inst.id))).rejects.toThrow("Instalment plans can't be cancelled here");
   });
 });

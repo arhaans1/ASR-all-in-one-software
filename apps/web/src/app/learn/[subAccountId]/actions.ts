@@ -1,6 +1,16 @@
 "use server";
 
-import { addMemberComment, createMemberPost, deleteOwn, sendStudentLink, setLessonDone, toggleLike, UserFacingError } from "@asr/core";
+import {
+  addMemberComment,
+  createMemberPost,
+  deleteOwn,
+  processSubscriptionCancel,
+  sendStudentLink,
+  setLessonDone,
+  studentCancelSubscription,
+  toggleLike,
+  UserFacingError,
+} from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -78,4 +88,24 @@ export async function deleteOwnAction(subAccountId: string, communityId: string,
   await withService(getDatabase(), (tx) => deleteOwn(tx, subAccountId, contactId, kind, id));
   if (kind === "post") redirect(`/learn/${subAccountId}/community/${communityId}`);
   revalidatePath(`/learn/${subAccountId}/community/${communityId}/p/${postId}`);
+}
+
+/** The buyer cancels their own subscription: it ends at the end of the paid period. */
+export async function cancelMySubscriptionAction(subAccountId: string, subscriptionId: string): Promise<{ error?: string }> {
+  const contactId = await member(subAccountId);
+  const db = getDatabase();
+  try {
+    const r = await withService(db, (tx) => studentCancelSubscription(tx, subAccountId, contactId, subscriptionId));
+    if (r === "requested") {
+      const sent = await processSubscriptionCancel((fn) => withService(db, fn), subscriptionId);
+      if (sent.status === "failed") {
+        console.error("member cancel failed", subscriptionId, sent.error);
+        return { error: "Couldn't cancel it right now. Please try again in a few minutes, or contact the business." };
+      }
+    }
+  } catch (error) {
+    return { error: error instanceof UserFacingError ? error.message : "Couldn't cancel it right now. Please try again." };
+  }
+  revalidatePath(`/learn/${subAccountId}/account`);
+  return {};
 }

@@ -836,6 +836,18 @@ describe("payments", () => {
     expect(audited[0]!.n).toBeGreaterThanOrEqual(2);
   });
 
+  it("Member portal subscriptions: only the server (after checking the student session) lists or cancels them", async () => {
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    for (const q of [
+      sql`select app.student_subscriptions(${ids.subA1}, gen_random_uuid())`,
+      sql`select app.student_cancel_subscription(${ids.subA1}, gen_random_uuid(), gen_random_uuid())`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    expect(await pgError(withService(t.admin, (tx) => tx.execute(sql`select app.student_cancel_subscription(${ids.subA1}, gen_random_uuid(), gen_random_uuid())`)))).toBe("P0002");
+  });
+
   it("Agency GST: owners keep their billing details; ASR's details are the platform owner's; agency invoices only come from the database", async () => {
     const { agencyBillingProfiles, agencyInvoices, platformTaxProfile } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
