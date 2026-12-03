@@ -26,10 +26,10 @@ export const wait = (id: string, amount: number, unit: "minutes" | "hours" | "da
 
 export const tag = (id: string, name: string): WorkflowStep => ({ id, type: "add_tag", tag: name });
 
-/** Waits relative to the event: the contact's own session (our room) or the funnel's event time (Zoom / Meet). */
+/** Waits relative to the event: the contact's own session on the linked webinar, else the funnel's event time. */
 type WaitEvent = Extract<WorkflowStep, { type: "wait_event" }>;
 export function untilEvent(ctx: TemplateContext, id: string, amount: number, unit: "minutes" | "hours" | "days"): WaitEvent {
-  const own = ctx.settings.room === "in_app" && ctx.ids.webinarId;
+  const own = ctx.ids.webinarId;
   return { id, type: "wait_event", amount, unit, when: "before", source: own ? "webinar" : "funnel", ref: own ? ctx.ids.webinarId! : "", ifPassed: "skip_messages", time: "09:00", timezone: ctx.settings.timezone };
 }
 
@@ -47,9 +47,12 @@ export function move(ctx: TemplateContext, id: string, stage: string, create = t
 
 export const notify = (id: string, subject: string, body: string): WorkflowStep => ({ id, type: "notify_team", to: "admins", emails: "", subject, body });
 
-/** In our own room attendance is tracked; with Zoom or Meet the team adds the tag by hand (or by import). */
+/**
+ * Attendance is tracked on the linked webinar: in our room, and with Zoom or Meet through the tracked
+ * join link. Without a linked webinar (older funnels) the team adds the tag by hand.
+ */
 export function webinarTrigger(ctx: TemplateContext, type: "webinar_attended" | "webinar_missed" | "webinar_offer_clicked", tagName: string) {
-  return ctx.settings.room === "in_app" && ctx.ids.webinarId ? ({ type, webinarId: ctx.ids.webinarId } as const) : ({ type: "tag_added", tag: tagName } as const);
+  return ctx.ids.webinarId ? ({ type, webinarId: ctx.ids.webinarId } as const) : ({ type: "tag_added", tag: tagName } as const);
 }
 
 /** The webinar reminder sequence shared by the free and paid webinars (T = start; each skipped if already past). */

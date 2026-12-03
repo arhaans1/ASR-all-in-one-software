@@ -129,7 +129,7 @@ export const freeWebinar: FunnelTemplate = {
       name: "W1 Registered: confirmation and reminders",
       build: (ctx) => {
         const s = ctx.settings;
-        const own = s.room === "in_app" && ctx.ids.webinarId;
+        const own = ctx.ids.webinarId;
         const join = "Your joining link: {{funnel.join_link}}";
         return {
           trigger: { type: "form_submitted", formId: ctx.ids.forms.registration ?? null },
@@ -220,7 +220,7 @@ export const freeWebinar: FunnelTemplate = {
       { key: "group", label: "Add the WhatsApp group link", detail: "Shown on the thank-you page and in the confirmation.", done: s.whatsappGroupLink !== "" },
       s.room === "in_app"
         ? { key: "room", label: "Set up the webinar room", detail: webinarId ? "Open the linked webinar and connect YouTube Live (or add the video)." : "No webinar is linked." }
-        : { key: "room", label: `Add the ${s.room === "zoom" ? "Zoom" : "Google Meet"} link`, detail: "Attendance isn't tracked for outside rooms: add the tags fn-fw-attended / fn-fw-no-show to run the follow-ups.", done: s.joinLink !== "" },
+        : { key: "room", label: `Add the ${s.room === "zoom" ? "Zoom" : "Google Meet"} link`, detail: webinarId ? "Messages use the tracked join link: people who join through it are marked as attended, the rest as missed." : "Attendance isn't tracked for this older funnel: add the tags fn-fw-attended / fn-fw-no-show to run the follow-ups.", done: s.joinLink !== "" },
       { key: "offer", label: "Add the offer link", detail: "Used in the follow-ups and the room's offer button.", done: s.offerLink !== "" },
       { key: "email", label: "Connect email sending", detail: "Settings → Email (or the built-in sender). Without it, emails are skipped." },
       s.whatsappChannel === "qr"

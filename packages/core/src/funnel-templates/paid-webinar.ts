@@ -156,7 +156,7 @@ export const paidWebinar: FunnelTemplate = {
       key: "paid",
       name: "W2 Paid: confirmation and reminders",
       build: (ctx) => {
-        const own = ctx.settings.room === "in_app" && ctx.ids.webinarId;
+        const own = ctx.ids.webinarId;
         return {
           trigger: { type: "order_paid", productId: ctx.settings.offerProductId || null },
           steps: [

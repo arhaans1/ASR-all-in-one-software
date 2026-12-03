@@ -16,6 +16,7 @@ export type EditorWebinar = {
   kind: "live" | "evergreen";
   status: "draft" | "published";
   videoUrl: string;
+  joinUrl: string;
   durationMinutes: number;
   timezone: string;
   startsAtLocal: string;
@@ -40,7 +41,7 @@ const TYPE_META = {
 } as const;
 
 /** The webinar editor: setup (details, schedule, room) and the timeline of moments. Saved together. */
-export function WebinarEditor({ initial, tab, onSave }: { initial: EditorWebinar; tab: "setup" | "moments"; onSave: (input: WebinarForm) => Promise<{ ok: true; data: null } | { ok?: false; error: string }> }) {
+export function WebinarEditor({ initial, joinLink, tab, onSave }: { initial: EditorWebinar; joinLink: string; tab: "setup" | "moments"; onSave: (input: WebinarForm) => Promise<{ ok: true; data: null } | { ok?: false; error: string }> }) {
   const router = useRouter();
   const [w, setW] = useState(initial);
   const [password, setPassword] = useState<{ mode: "keep" | "set" | "clear"; value: string }>({ mode: "keep", value: "" });
@@ -68,7 +69,7 @@ export function WebinarEditor({ initial, tab, onSave }: { initial: EditorWebinar
     <div className="space-y-6 pb-20">
       {tab === "setup" ? (
         <>
-          <Setup w={w} set={set} setSchedule={setSchedule} setRoom={setRoom} password={password} setPassword={(p) => { setPassword(p); setDirty(true); }} />
+          <Setup w={w} joinLink={joinLink} set={set} setSchedule={setSchedule} setRoom={setRoom} password={password} setPassword={(p) => { setPassword(p); setDirty(true); }} />
           <Reminders value={w.reminders} onChange={(reminders) => set({ reminders })} />
         </>
       ) : (
@@ -90,6 +91,7 @@ export function WebinarEditor({ initial, tab, onSave }: { initial: EditorWebinar
 
 function Setup({
   w,
+  joinLink,
   set,
   setSchedule,
   setRoom,
@@ -97,6 +99,7 @@ function Setup({
   setPassword,
 }: {
   w: EditorWebinar;
+  joinLink: string;
   set: (p: Partial<EditorWebinar>) => void;
   setSchedule: (p: Partial<EditorWebinar["schedule"]>) => void;
   setRoom: (p: Partial<RoomSettings>) => void;
@@ -165,6 +168,19 @@ function Setup({
             <div>
               <Label htmlFor="sa">Live session</Label>
               <Input id="sa" type="datetime-local" value={w.startsAtLocal} onChange={(e) => set({ startsAtLocal: e.target.value })} />
+            </div>
+          ) : null}
+          {w.kind === "live" ? (
+            <div className="sm:col-span-2">
+              <Label htmlFor="ju" hint="Optional: leave empty to run it in our webinar room">
+                Held on Zoom, Google Meet or another platform? Its link
+              </Label>
+              <Input id="ju" value={w.joinUrl} placeholder="https://us02web.zoom.us/j/…" onChange={(e) => set({ joinUrl: e.target.value })} />
+              {w.joinUrl ? (
+                <p className="mt-1 text-xs text-muted">
+                  Share the tracked link instead: <span className="font-mono text-ink">{joinLink}</span>. People who come through it are marked as attended (starting &ldquo;Attended a webinar&rdquo; automations) and then sent to this link. Registrants&apos; emails and room links use it automatically; anyone else types their email first and becomes a contact.
+                </p>
+              ) : null}
             </div>
           ) : null}
           <div>

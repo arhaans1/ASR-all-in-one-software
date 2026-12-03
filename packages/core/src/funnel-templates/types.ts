@@ -76,7 +76,7 @@ export type FunnelTemplate = {
   defaults: (now: Date) => Partial<FunnelSettings>;
   tags: string[];
   pipeline?: { stages: { key: string; name: string }[] };
-  /** Create a linked live webinar (when the room is our own) with its built-in reminder emails off. */
+  /** Create a linked live webinar (any room: with Zoom or Meet it records attendance through the tracked join link) with its built-in reminder emails off. */
   webinar?: boolean;
   forms: TemplateForm[];
   steps: TemplateStep[];

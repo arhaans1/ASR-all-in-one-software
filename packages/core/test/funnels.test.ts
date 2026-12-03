@@ -191,13 +191,16 @@ describe("creating, setting up and publishing a free webinar funnel", () => {
     const [cv] = await t.admin.select().from(customValues).where(eq(customValues.key, "whatsapp_group_link"));
     expect(cv!.value).toBe("https://chat.whatsapp.com/abc");
 
-    // Zoom: no register step, waits use the funnel's time, follow-ups start from tags.
+    // Zoom: the linked webinar holds the Zoom link; registrants are registered on it and attendance
+    // (through the tracked join link) starts the follow-ups, as in our own room.
     await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, eventStart: later, room: "zoom", joinLink: "https://zoom.us/j/1" }));
+    const [zw] = await t.admin.select().from(webinars).where(eq(webinars.id, f.webinar!.id));
+    expect(zw!.joinUrl).toBe("https://zoom.us/j/1");
     const [w1] = await t.admin.select().from(workflows).where(eq(workflows.id, f.workflows[0]!.id));
-    expect(JSON.stringify(w1!.steps)).not.toContain("register_webinar");
-    expect(JSON.stringify(w1!.steps)).toContain('"source":"funnel"');
+    expect(JSON.stringify(w1!.steps)).toContain("register_webinar");
+    expect(JSON.stringify(w1!.steps)).toContain('"source":"webinar"');
     const [w2] = await t.admin.select().from(workflows).where(eq(workflows.id, f.workflows[1]!.id));
-    expect(w2!.trigger).toEqual({ type: "tag_added", tag: "fn-fw-attended" });
+    expect(w2!.trigger).toMatchObject({ type: "webinar_attended", webinarId: f.webinar!.id });
     // Back to our own room.
     await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, eventStart: later, room: "in_app", whatsappGroupLink: "https://chat.whatsapp.com/abc", offerLink: "https://smile.in/offer" }));
 

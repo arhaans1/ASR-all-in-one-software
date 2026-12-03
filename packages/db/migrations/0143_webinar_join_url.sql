@@ -1,0 +1,2 @@
+ALTER TABLE "webinars" ADD COLUMN "join_url" text;--> statement-breakpoint
+ALTER TABLE "webinars" ADD CONSTRAINT "webinars_join_url_check" CHECK ("webinars"."join_url" is null or ("webinars"."kind" = 'live' and "webinars"."join_url" ~ '^https://'));

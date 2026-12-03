@@ -23,6 +23,7 @@ import { createPipeline } from "./pipelines";
 import { getAgencyUsage, type PlanKey } from "./plans";
 import { slugify } from "./tenancy";
 import { appOrigin } from "./trigger-links";
+import { webinarJoinPath } from "./webinars";
 import { createWebinar } from "./webinars";
 import { REMINDER_KINDS } from "./webinar-interactions";
 
@@ -84,7 +85,7 @@ export async function getFunnel(tx: UserTx, subAccountId: string, funnelId: stri
     tags: assets.tags ?? [],
     checklist,
     whatsappTemplates: settings.whatsappChannel === "api" ? (template?.whatsappTemplates ?? []) : [],
-    merge: funnelMergeFields(f.name, settings),
+    merge: funnelMergeFields(f.name, settings, null, trackedJoinLink(assets.webinarId)),
   };
 }
 
@@ -109,8 +110,14 @@ async function uniqueSlug(tx: UserTx, subAccountId: string, base: string) {
 }
 
 /** Writes the funnel's links to the standard custom values ({{custom_values.whatsapp_group_link}} …). */
-async function writeCustomValues(tx: UserTx, scope: Omit<Scope, "userId">, name: string, settings: FunnelSettings) {
-  const merge = funnelMergeFields(name, settings);
+/** Zoom / Meet rooms: the linked webinar's tracked join link (attendance is logged on the way in). */
+function trackedJoinLink(webinarId: string | null | undefined) {
+  const origin = appOrigin();
+  return webinarId && origin ? `${origin}${webinarJoinPath(webinarId)}` : null;
+}
+
+async function writeCustomValues(tx: UserTx, scope: Omit<Scope, "userId">, name: string, settings: FunnelSettings, webinarId?: string | null) {
+  const merge = funnelMergeFields(name, settings, null, trackedJoinLink(webinarId));
   for (const cv of FUNNEL_CUSTOM_VALUES) {
     const value = merge[cv.field] ?? "";
     const [existing] = await tx.select({ id: customValues.id }).from(customValues).where(and(eq(customValues.subAccountId, scope.subAccountId), eq(customValues.key, cv.key)));
@@ -134,6 +141,8 @@ async function syncWebinar(tx: UserTx, webinarId: string, name: string, s: Funne
       durationMinutes: s.durationMinutes,
       offer: s.offerLink ? { label: "Get the offer", url: s.offerLink, atMinute: Math.max(1, s.durationMinutes - 15) } : null,
       reminders,
+      // Zoom / Meet: the tracked join link logs attendance and sends people there.
+      joinUrl: s.room !== "in_app" && s.joinLink.startsWith("https://") ? s.joinLink : null,
       room: { ...(w.room ?? {}), ...(s.hostName ? { hostName: s.hostName } : {}) },
     })
     .where(eq(webinars.id, webinarId));
@@ -190,8 +199,9 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
         if (stages[i]) ids.stages[s.key] = stages[i]!.id;
       });
     }
-    // The webinar (our own room only), with its built-in reminders off: the funnel's automations send them.
-    if (template.webinar && settings.room === "in_app") ids.webinarId = await createLinkedWebinar(tx, scope, name, settings);
+    // The webinar, with its built-in reminders off: the funnel's automations send them. With Zoom or
+    // Meet it records registrations and attendance (through the tracked join link).
+    if (template.webinar) ids.webinarId = await createLinkedWebinar(tx, scope, name, settings);
 
     // Forms (paused until the funnel is published).
     for (const f of template.forms) {
@@ -240,7 +250,7 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
       await tx.insert(funnelSteps).values({ ...base, funnelId, position: position++, key: step.key, name: step.name, kind: step.kind, pageId: pageIds[step.key] ?? null, refId, url: step.url ?? null });
     }
 
-    await writeCustomValues(tx, base, name, settings);
+    await writeCustomValues(tx, base, name, settings, ids.webinarId);
     const assets: FunnelAssets = {
       formIds: Object.values(ids.forms),
       forms: ids.forms,
@@ -320,14 +330,15 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
     const assets: FunnelAssets = { ...(f.assets ?? {}) };
     const structural = prev.room !== next.room || prev.whatsappChannel !== next.whatsappChannel;
     if (structural && f.status === "published") throw new UserFacingError("Unpublish the funnel first to change the webinar room or the WhatsApp channel (its automations are rebuilt).");
-    if (template?.webinar && next.room === "in_app" && !assets.webinarId) assets.webinarId = await createLinkedWebinar(tx, scope, f.name, next);
+    // Funnels made before Zoom / Meet rooms had a linked webinar get one while they're a draft.
+    if (template?.webinar && !assets.webinarId && (next.room === "in_app" || f.status === "draft")) assets.webinarId = await createLinkedWebinar(tx, scope, f.name, next);
     else if (assets.webinarId) await syncWebinar(tx, assets.webinarId, f.name, next);
     const rows = await tx.update(funnels).set({ settings: next, assets }).where(and(eq(funnels.subAccountId, scope.subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
     if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
     if (assets.webinarId && assets.webinarId !== f.assets?.webinarId) await tx.update(funnelSteps).set({ refId: assets.webinarId }).where(and(eq(funnelSteps.funnelId, funnelId), eq(funnelSteps.kind, "webinar")));
     if (template && (structural || assets.webinarId !== f.assets?.webinarId)) await rebuildWorkflows(tx, scope.subAccountId, funnelId, template, f.name, next, assets);
     if (template) await syncFormRedirects(tx, template, next, { forms: assets.forms ?? {}, pagePaths: await funnelPagePaths(tx, scope.subAccountId, funnelId) });
-    await writeCustomValues(tx, scope, f.name, next);
+    await writeCustomValues(tx, scope, f.name, next, assets.webinarId);
   } catch (error) {
     rethrow(error);
   }
