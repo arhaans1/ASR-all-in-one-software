@@ -21,6 +21,10 @@ export const courses = pgTable(
     description: text("description"),
     coverImageUrl: text("cover_image_url"),
     status: text("status").notNull().default("draft"),
+    /** Students who complete every lesson get a certificate (course_certificates). */
+    certificateEnabled: boolean("certificate_enabled").notNull().default(false),
+    /** Printed under the signature line, e.g. "Dr. Nivetha, Founder". */
+    certificateSigner: text("certificate_signer"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -144,5 +148,32 @@ export const quizAttempts = pgTable(
     check("quiz_attempts_score_check", sql`${t.score} between 0 and 100`),
     index("quiz_attempts_enrollment_idx").on(t.enrollmentId, t.lessonId, t.createdAt),
     index("quiz_attempts_lesson_idx").on(t.lessonId),
+  ],
+);
+
+/**
+ * A certificate of completion, issued by the database when an active student has completed every lesson of a course
+ * with certificates on (app.issue_course_certificate). Anyone with the code can check it at /certificate/<code>.
+ */
+export const courseCertificates = pgTable(
+  "course_certificates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    courseId: uuid("course_id").notNull(),
+    enrollmentId: uuid("enrollment_id")
+      .notNull()
+      .references(() => courseEnrollments.id, { onDelete: "cascade" }),
+    /** 16 upper-case hex characters, shown as XXXX-XXXX-XXXX-XXXX. */
+    code: text("code").notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "course_certificates_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "course_certificates_course_fk", columns: [t.courseId, t.subAccountId], foreignColumns: [courses.id, courses.subAccountId] }).onDelete("cascade"),
+    unique("course_certificates_enrollment_key").on(t.enrollmentId),
+    unique("course_certificates_code_key").on(t.code),
+    check("course_certificates_code_check", sql`${t.code} ~ '^[0-9A-F]{16}$'`),
+    index("course_certificates_course_idx").on(t.courseId),
   ],
 );

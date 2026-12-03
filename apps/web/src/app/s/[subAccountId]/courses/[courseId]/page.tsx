@@ -1,4 +1,4 @@
-import { canManage, courseQuizResults, getCourse, listStudents, storedQuiz } from "@asr/core";
+import { canManage, courseQuizResults, formatCertificateCode, getCourse, listStudents, storedQuiz } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -93,13 +93,14 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                 <tr>
                   <th className={table.th}>Student</th>
                   <th className={table.th}>Progress</th>
+                  {course.certificateEnabled ? <th className={table.th}>Certificate</th> : null}
                   <th className={table.th}>Joined</th>
                   <th className={table.th}>Last seen</th>
                   <th className={table.th}><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
-                {students.length === 0 ? <tr><td className={`${table.td} text-muted`} colSpan={5}>No students yet.</td></tr> : null}
+                {students.length === 0 ? <tr><td className={`${table.td} text-muted`} colSpan={course.certificateEnabled ? 6 : 5}>No students yet.</td></tr> : null}
                 {students.map((s) => (
                   <tr key={s.id} className={table.row}>
                     <td className={table.td}>
@@ -107,6 +108,11 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                       <p className="text-xs text-muted">{s.email} · {s.source}{s.status === "revoked" ? " · access removed" : ""}</p>
                     </td>
                     <td className={table.td}>{totalLessons ? Math.round((s.completed / totalLessons) * 100) : 0}%</td>
+                    {course.certificateEnabled ? (
+                      <td className={table.td}>
+                        {s.certificateCode ? <a href={`/certificate/${formatCertificateCode(s.certificateCode)}`} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">View</a> : <span className="text-muted">—</span>}
+                      </td>
+                    ) : null}
                     <td className={`${table.td} text-muted`}>{DATE.format(s.enrolledAt)}</td>
                     <td className={`${table.td} text-muted`}>{s.lastSeenAt ? DATE.format(s.lastSeenAt) : "—"}</td>
                     <td className={`${table.td} text-right`}>
@@ -154,6 +160,14 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                     <option value="published">Published</option>
                   </Select>
                 </div>
+                <fieldset className="space-y-3 rounded-lg border border-line p-4">
+                  <legend className="px-1 text-sm font-medium text-ink">Certificate of completion</legend>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" name="certificateEnabled" defaultChecked={course.certificateEnabled} className="mt-0.5 size-4" />
+                    <span>Give students a certificate when they finish every lesson<span className="block text-xs text-muted">Students who already finished get theirs straight away. Required quizzes must be passed. Each certificate has a link anyone can open to check it.</span></span>
+                  </label>
+                  <Field label="Signed by" name="certificateSigner" defaultValue={course.certificateSigner ?? ""} hint="optional, e.g. Dr. Nivetha, Founder" />
+                </fieldset>
                 <SubmitButton>Save</SubmitButton>
               </ActionForm>
             </CardBody>

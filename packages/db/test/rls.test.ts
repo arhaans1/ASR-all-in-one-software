@@ -377,7 +377,7 @@ describe("pages and AI keys", () => {
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
     expect(callable.map((r) => r.name)).toEqual([
-      "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_public_calendar", "get_public_form",
+      "book_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "get_certificate", "get_public_calendar", "get_public_form",
       "get_published_page", "page_ab_variant", "page_slug_redirect", "published_page_kind", "published_page_tracking", "published_page_values", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
@@ -1188,6 +1188,40 @@ describe("courses", () => {
     // Audited.
     const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'quiz_attempts'`);
     expect(audit!.n).toBeGreaterThanOrEqual(2);
+  });
+
+  it("certificates are issued only by the database, read by the team, and checked publicly by code", async () => {
+    const { courses, courseModules, courseLessons, courseEnrollments, courseCertificates } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Cert course", status: "published", certificateEnabled: true }).returning());
+    const [m] = await as(ids.clientAdmin, (tx) => tx.insert(courseModules).values({ ...base, courseId: course!.id, title: "Week 1", position: 0 }).returning());
+    const [l] = await as(ids.clientAdmin, (tx) => tx.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m!.id, title: "Only lesson" }).returning());
+    const [stu] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Cera", lastName: "Tify", email: "cera@example.com", phone: "+919800000099" }).returning());
+    const [enr] = await as(ids.clientAdmin, (tx) => tx.insert(courseEnrollments).values({ ...base, courseId: course!.id, contactId: stu!.id }).returning());
+
+    // The team can't issue or change certificates.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(courseCertificates).values({ ...base, courseId: course!.id, enrollmentId: enr!.id, code: "0123456789ABCDEF" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.issue_course_certificate(${enr!.id})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_certificate(${ids.subA1}, ${stu!.id}, ${course!.id})`)))).toBe("42501");
+
+    await service((tx) => tx.execute(sql`select app.student_set_progress(${ids.subA1}, ${stu!.id}, ${l!.id}, true)`));
+    const [cert] = await as(ids.clientAdmin, (tx) => tx.select().from(courseCertificates).where(eq(courseCertificates.enrollmentId, enr!.id)));
+    expect(cert!.code).toMatch(/^[0-9A-F]{16}$/);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(courseCertificates).set({ code: "FFFFFFFFFFFFFFFF" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(courseCertificates)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(courseCertificates))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(courseCertificates)))).toBe("42501");
+
+    // Anyone can check it by code; it never shows contact details.
+    const pub = await anon((tx) => tx.execute<{ c: Record<string, unknown> | null }>(sql`select app.get_certificate(${cert!.code.toLowerCase()}) as c`));
+    expect(pub[0]!.c).toMatchObject({ name: "Cera Tify", course_title: "Cert course" });
+    expect(JSON.stringify(pub[0]!.c)).not.toMatch(/cera@example.com|9800000099/);
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'course_certificates' and entity_id = ${cert!.id}`);
+    expect(audit!.n).toBe(1);
+    // Trigger functions aren't callable.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.on_lesson_progress_certificate()`)))).toBe("42501");
   });
 });
 

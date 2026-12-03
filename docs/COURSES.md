@@ -35,3 +35,27 @@ How it works:
   number of tries, whether they passed and when they last tried.
 
 Changing a quiz later keeps past attempts and completions as they were.
+
+## Certificates
+
+Course → Settings → **Certificate of completion**: turn it on and, optionally, add the name under the signature
+("Dr. Nivetha, Founder"; without it the business name is used).
+
+- A student gets a certificate when they have completed every lesson of the course (a required quiz has to be passed to
+  complete its lesson). Students who already finished get theirs as soon as certificates are turned on.
+- The course player shows "You finished … Well done!" with **View your certificate**.
+- The certificate is a page at `/certificate/XXXX-XXXX-XXXX-XXXX` that anyone with the link can open to check it, on
+  the app's address or a client's own domain. It shows the student's name, the course, the business (and the agency's
+  logo and colour), the date, the signature line and the code, never the student's email or phone. **Print or save as
+  PDF** prints an A4 landscape page; **Add to LinkedIn** opens LinkedIn's "Add licence or certification" form already
+  filled in.
+- The name comes from the contact, so correcting the contact's name corrects the certificate.
+- The Students tab shows a **Certificate** column with a link for each student who has one.
+- Revoking a student's access hides their certificate page. Undoing a lesson later doesn't take it away. Turning
+  certificates off stops new ones; existing ones stay.
+
+How it works: `course_certificates` (one per enrolment, a random 16-character code) is written only by
+`app.issue_course_certificate`, which runs after a lesson is completed (trigger on `lesson_progress`), when
+certificates are turned on (trigger on `courses`) and from `app.student_certificate` in the student portal. The team
+reads the table with the courses module (RLS); it is audited. The public page reads through `app.get_certificate`
+(SECURITY DEFINER, granted to `anon`), which returns nothing for an unknown code or revoked access.

@@ -45,6 +45,8 @@ export async function updateCourseAction(sub: string, courseId: string, _: Actio
         description: formText(form, "description"),
         coverImageUrl: formText(form, "coverImageUrl"),
         status: formText(form, "status") === "published" ? "published" : "draft",
+        certificateEnabled: form.get("certificateEnabled") === "on",
+        certificateSigner: formText(form, "certificateSigner"),
       }),
     );
     revalidatePath(path(sub, courseId));

@@ -1,6 +1,6 @@
-import { studentCourse, studentLesson, videoEmbed } from "@asr/core";
+import { formatCertificateCode, studentCertificate, studentCourse, studentLesson, videoEmbed } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
-import { ArrowLeft, CheckCircle2, Circle, Download, Lock, MessagesSquare } from "lucide-react";
+import { ArrowLeft, Award, CheckCircle2, Circle, Download, Lock, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
@@ -53,6 +53,8 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const idx = unlockedLessons.findIndex((l) => l.id === lesson?.id);
   const next = idx >= 0 ? unlockedLessons[idx + 1] : undefined;
   const embed = videoEmbed(lesson?.video_url);
+  const finished = all.length > 0 && done === all.length;
+  const certificate = finished ? await withService(db, (tx) => studentCertificate(tx, subAccountId, contactId, courseId)) : null;
 
   return (
     <PortalShell sub={subAccountId} tab="learning" home={home} wide>
@@ -70,6 +72,19 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
         <div className="h-1 bg-black/5"><div className="h-full" style={{ width: `${all.length ? (done / all.length) * 100 : 0}%`, backgroundColor: color }} /></div>
       </div>
       {sp.paid === "1" ? <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-5"><PaidBanner show what="this course and its group" /></div> : null}
+      {finished ? (
+        <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-5">
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+            <Award className="size-6 shrink-0" style={{ color }} />
+            <p className="min-w-0 flex-1 font-medium">You finished {course.title}. Well done!</p>
+            {certificate ? (
+              <a href={`/certificate/${formatCertificateCode(certificate)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: color }}>
+                View your certificate
+              </a>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-5 lg:grid-cols-[300px_minmax(0,1fr)]">
         <nav className="order-2 space-y-4 lg:order-1" aria-label="Course outline">
           {course.modules.map((m) => (

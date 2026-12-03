@@ -30,7 +30,7 @@ designs where usage (AI, sending) is billed to the client.
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `page_slug_redirect` (old page addresses → 308), `page_ab_variant` (a visitor's version in a page's A/B test, recorded once per visitor), `resolve_api_token`, `resolve_domain`, `resolve_app_domain` (the agency's own sign-in page), `get_public_form`,
   `submit_form` (also with the visitor's tracking, which goes through `apply_contact_tracking`), `get_public_calendar`, `calendar_busy`, `book_appointment`, `calendar_team_busy`,
-  `book_team_appointment`, `published_page_values`, `published_page_tracking` (pixel id and head / body code of a published page, never the token), website (HTML) pages `published_page_kind` and `submit_site_form` (both versions), `save_form_lead` (two-step forms that turned it on), and the guest review links `review_guest_open`,
+  `book_team_appointment`, `published_page_values`, `published_page_tracking` (pixel id and head / body code of a published page, never the token), website (HTML) pages `published_page_kind` and `submit_site_form` (both versions), `save_form_lead` (two-step forms that turned it on), course certificates by code `get_certificate` (name, course, business and date only), and the guest review links `review_guest_open`,
   `review_guest_comment`, `review_guest_decide`, which check the link token and password); never grant `anon` table rows.
 - Trusted server steps (reading clients' encrypted payment keys, recording checkouts, applying
   payment/billing events after a verified webhook or provider check) use `withService` (role
@@ -58,7 +58,7 @@ designs where usage (AI, sending) is billed to the client.
   the AI generator runner (`ai_jobs_claim`, `ai_job_*`, including `ai_job_wait`, `ai_job_save_asset` and `ai_job_funnel_assets` for images),
   the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`, including the funnel helpers `workflow_funnel`, `workflow_webinar`, `workflow_register_webinar`) and broadcasts
   (`claim_broadcast_batch`, `broadcast_queue_message`, `finish_broadcast_recipient`, `unsubscribe_contact`), and the
-  student portal (`student_*`, including `student_submit_quiz`, which grades lesson quizzes, `community_*`, `ensure_general_community`, `queue_system_email`, `workflow_grant_*`), webinars (`get_public_webinar`, `register_webinar`,
+  student portal (`student_*`, including `student_submit_quiz`, which grades lesson quizzes, and `student_certificate`, `community_*`, `ensure_general_community`, `queue_system_email`, `workflow_grant_*`), webinars (`get_public_webinar`, `register_webinar`,
   `webinar_room`, `webinar_track`, `webinar_vote`, `webinar_ask`, `webinar_my_questions`, `webinar_live_feed`, `webinar_live_post`, `webinar_due_reminders`, `webinar_mark_reminder`, the tracked join link `webinar_join`, `webinar_join_by_email`, watch-time beats `webinar_watch` after checking the signed room link, and the tick's `webinar_watch_finalize`) after checking the signed student session.
 
 ## Conventions
