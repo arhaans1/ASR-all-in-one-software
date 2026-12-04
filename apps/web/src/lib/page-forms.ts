@@ -1,5 +1,5 @@
 import "server-only";
-import { bookingPrice, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForm, getTeamBusy, memberExternalBusy, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
+import { bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForm, getTeamBusy, memberExternalBusy, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
@@ -45,6 +45,8 @@ export async function loadBookingCalendar(calendarId: string): Promise<(PublicCa
   const iso = (list: Busy[]) => list.map((b) => [b.start.toISOString(), b.end.toISOString()] as [string, string]);
   return {
     ...loaded.cal,
+    // Group bookings: seats taken at each time (from the calendar's own bookings only).
+    taken: countSeats(loaded.cal, loaded.busy),
     busy: iso([...loaded.busy, ...external]),
     price: price ? formatMoney(price.amount, price.currency) : null,
     team: loaded.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: iso([...m.busy, ...(members.get(m.id) ?? [])]) })),

@@ -22,6 +22,10 @@ export type AvailabilitySettings = {
   blockedDates: string[];
   /** Date-specific hours: on these dates they replace the weekly hours (every team member gets them). */
   dateHours?: DateHours;
+  /** Group bookings: how many people can book the same time (1 or left out = one booking per time). */
+  seatsPerSlot?: number;
+  /** Group bookings: seats already taken at each start time (ISO), from countSeats. */
+  taken?: Record<string, number>;
 };
 
 export type Busy = { start: Date; end: Date };
@@ -84,6 +88,7 @@ export function availableSlots(cal: AvailabilitySettings, busy: Busy[], now = ne
   const out = new Map<string, Date[]>();
   const earliest = now.getTime() + cal.minNoticeMinutes * 60_000;
   const buffer = cal.bufferMinutes * 60_000;
+  const seats = cal.seatsPerSlot ?? 1;
   const blocked = new Set(cal.blockedDates);
   const today = ymdInZone(now, cal.timezone);
   const span = Math.min(days ?? cal.maxDaysAhead, cal.maxDaysAhead);
@@ -98,7 +103,11 @@ export function availableSlots(cal: AvailabilitySettings, busy: Busy[], now = ne
         const start = zonedTimeToUtc(ymd, toHHMM(t), cal.timezone);
         if (start.getTime() < earliest) continue;
         const stop = start.getTime() + cal.durationMinutes * 60_000;
-        const clash = busy.some((b) => b.start.getTime() - buffer < stop && b.end.getTime() + buffer > start.getTime());
+        // A group time with seats left: the bookings (and their calendar events) at exactly this time don't block it.
+        const taken = seats > 1 ? (cal.taken?.[start.toISOString()] ?? 0) : 0;
+        if (seats > 1 && taken >= seats) continue;
+        const shared = (b: Busy) => taken > 0 && b.start.getTime() === start.getTime() && b.end.getTime() === stop;
+        const clash = busy.some((b) => !shared(b) && b.start.getTime() - buffer < stop && b.end.getTime() + buffer > start.getTime());
         if (!clash) slots.push(start);
       }
     }
@@ -110,6 +119,41 @@ export function availableSlots(cal: AvailabilitySettings, busy: Busy[], now = ne
 export function isSlotOpen(cal: AvailabilitySettings, busy: Busy[], start: Date, now = new Date()): boolean {
   const day = availableSlots(cal, busy, now).get(ymdInZone(start, cal.timezone)) ?? [];
   return day.some((s) => s.getTime() === start.getTime());
+}
+
+/**
+ * Group bookings: seats taken at each start time (ISO), from the calendar's own bookings (not connected-calendar
+ * busy times). Only bookings of the calendar's current length count as a group time.
+ */
+export function countSeats(cal: Pick<AvailabilitySettings, "durationMinutes" | "seatsPerSlot">, bookings: Busy[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  if ((cal.seatsPerSlot ?? 1) <= 1) return out;
+  for (const b of bookings) {
+    if (b.end.getTime() - b.start.getTime() !== cal.durationMinutes * 60_000) continue;
+    const k = b.start.toISOString();
+    out[k] = (out[k] ?? 0) + 1;
+  }
+  return out;
+}
+
+/** Group bookings: seats left at a start time (null for a one-booking-per-time calendar). */
+export function seatsLeft(cal: Pick<AvailabilitySettings, "seatsPerSlot" | "taken">, start: Date): number | null {
+  const seats = cal.seatsPerSlot ?? 1;
+  if (seats <= 1) return null;
+  return Math.max(0, seats - (cal.taken?.[start.toISOString()] ?? 0));
+}
+
+/**
+ * Leaves one booking out (when it's being moved), so its time stays open: on a group time with others booked, one
+ * seat is given back; otherwise its busy time is dropped.
+ */
+export function leaveOut<T extends Pick<AvailabilitySettings, "seatsPerSlot" | "taken">>(cal: T, busy: Busy[], own: Busy): { cal: T; busy: Busy[] } {
+  const key = own.start.toISOString();
+  const n = cal.taken?.[key] ?? 0;
+  if ((cal.seatsPerSlot ?? 1) > 1 && n > 1) return { cal: { ...cal, taken: { ...cal.taken, [key]: n - 1 } }, busy };
+  const taken = { ...cal.taken };
+  delete taken[key];
+  return { cal: { ...cal, taken }, busy: busy.filter((b) => !(b.start.getTime() === own.start.getTime() && b.end.getTime() === own.end.getTime())) };
 }
 
 export const DEFAULT_WEEKLY_HOURS: WeeklyHours = {

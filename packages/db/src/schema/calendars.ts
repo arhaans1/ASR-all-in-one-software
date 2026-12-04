@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -62,6 +62,11 @@ export const calendars = pgTable(
     distribution: text("distribution").notNull().default("availability"),
     /** "google_meet": each booking gets a Meet link, made in the host's (or the calendar's) Google calendar. */
     meetingLink: text("meeting_link").notNull().default("none"),
+    /**
+     * Group bookings (docs/CALENDARS.md "Group bookings"): how many people can book the same time (1 = one booking
+     * per time). One-person calendars only; the database (app.appointment_seats trigger) keeps each time within it.
+     */
+    seatsPerSlot: integer("seats_per_slot").notNull().default(1),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -75,6 +80,7 @@ export const calendars = pgTable(
     check("calendars_status_check", sql`${t.status} in ('active', 'paused')`),
     check("calendars_kind_check", sql`${t.kind} in ('single', 'round_robin')`),
     check("calendars_distribution_check", sql`${t.distribution} in ('availability', 'equal')`),
+    check("calendars_seats_check", sql`${t.seatsPerSlot} between 1 and 500 and (${t.seatsPerSlot} = 1 or ${t.kind} = 'single')`),
     check("calendars_meeting_link_check", sql`${t.meetingLink} in ('none', 'google_meet', 'zoom')`),
     check(
       "calendars_numbers_check",
@@ -125,6 +131,8 @@ export const appointments = pgTable(
     tracking: jsonb("tracking").$type<Record<string, string>>().notNull().default({}),
     /** Answers to the calendar's booking questions. */
     answers: jsonb("answers").$type<BookingAnswer[]>().notNull().default([]),
+    /** Set by the database: booked on a group calendar, so other bookings may share its time (up to the seats). */
+    sharedSlot: boolean("shared_slot").notNull().default(false),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },

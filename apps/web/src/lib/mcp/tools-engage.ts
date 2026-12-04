@@ -39,6 +39,7 @@ import {
   setAppointmentStatus,
   setCalendarBookingQuestions,
   setCalendarDateHours,
+  setCalendarSeats,
   setConversationStatus,
   setWorkflowStatus,
   STEP_TYPES,
@@ -54,7 +55,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   // ── Calendars ──
   tool("list_calendars", "Booking calendars (also usable on pages as a booking section).", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
-    return (await ctx.as((tx) => listCalendars(tx, a.scope.subAccountId))).map((c) => ({ id: c.id, name: c.name, durationMinutes: c.durationMinutes, status: c.status, bookingQuestions: c.bookingQuestions, bookingUrl: `${ctx.origin}/book/${c.id}` }));
+    return (await ctx.as((tx) => listCalendars(tx, a.scope.subAccountId))).map((c) => ({ id: c.id, name: c.name, durationMinutes: c.durationMinutes, status: c.status, bookingQuestions: c.bookingQuestions, seatsPerSlot: c.seatsPerSlot, bookingUrl: `${ctx.origin}/book/${c.id}` }));
   }, { readOnly: true });
 
   tool(
@@ -71,6 +72,19 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
+  tool(
+    "set_calendar_seats",
+    "Group bookings: how many people can book the same time on a one-person calendar (1 = one booking per time, up to 500), e.g. 10 for a class. The booking page shows the seats left. Group calendars can't make a meeting link per booking: put one shared link in the calendar's location.",
+    {
+      ...subArg,
+      calendar_id: z.uuid(),
+      seats: z.number().int().min(1).max(500),
+    },
+    async ({ sub_account_id, calendar_id, seats }) => {
+      const a = await ctx.account(sub_account_id);
+      return { seatsPerSlot: await ctx.as((tx) => setCalendarSeats(tx, a.scope.subAccountId, calendar_id, seats)) };
+    },
+  );
   tool(
     "set_calendar_date_hours",
     "Different opening hours on one date (they replace that weekday's usual hours for that date only). Give hours [] to close the whole day, or hours null to go back to the usual weekly hours. Times are HH:MM in the calendar's time zone.",

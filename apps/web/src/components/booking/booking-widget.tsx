@@ -1,7 +1,7 @@
 "use client";
 
-import { availableSlots, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
-import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin, Video } from "lucide-react";
+import { availableSlots, seatsLeft, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
+import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin, Users, Video } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
 import { cn } from "../ui/cn";
@@ -134,6 +134,7 @@ export function BookingWidget({
     <div className="mb-5 flex flex-wrap gap-x-4 gap-y-1 text-sm opacity-75">
       <span className="inline-flex items-center gap-1.5"><Clock className="size-4" /> {calendar.durationMinutes} min</span>
       {calendar.price ? <span className="inline-flex items-center gap-1.5 font-semibold">{calendar.price}</span> : null}
+      {(calendar.seatsPerSlot ?? 1) > 1 ? <span className="inline-flex items-center gap-1.5"><Users className="size-4" /> Group: up to {calendar.seatsPerSlot} people</span> : null}
       {calendar.location ? <span className="inline-flex items-center gap-1.5"><MapPin className="size-4" /> {calendar.location}</span> : null}
     </div>
   );
@@ -236,6 +237,7 @@ export function BookingWidget({
         {times.map((t) => (
           <button key={t.toISOString()} type="button" onClick={() => !preview && setSlot(t)} className="rounded-xl border border-current/15 px-2 py-2.5 text-sm font-medium transition hover:border-[var(--bp)] hover:text-[var(--bp)]">
             {timeFmt.format(t)}
+            {seatsLeft(calendar, t) !== null ? <span className="block text-[11px] font-normal opacity-60">{seatsLeft(calendar, t)} left</span> : null}
           </button>
         ))}
       </div>

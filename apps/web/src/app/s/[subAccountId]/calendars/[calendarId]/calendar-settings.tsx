@@ -35,6 +35,8 @@ type Settings = {
   meetingLink: "none" | "google_meet" | "zoom";
   /** Paid bookings: the one-time product visitors pay before the booking is confirmed (null = free). */
   productId: string | null;
+  /** Group bookings: people who can book the same time (1 = one booking per time). */
+  seatsPerSlot: number;
 };
 
 export function CalendarSettings({
@@ -86,7 +88,7 @@ export function CalendarSettings({
   };
   const newQuestionId = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");
   const dateLabel = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
-  const num = (k: "durationMinutes" | "slotIntervalMinutes" | "bufferMinutes" | "minNoticeMinutes" | "maxDaysAhead", label: string, hint?: string) => (
+  const num = (k: "durationMinutes" | "slotIntervalMinutes" | "bufferMinutes" | "minNoticeMinutes" | "maxDaysAhead" | "seatsPerSlot", label: string, hint?: string) => (
     <div>
       <Label htmlFor={k} hint={hint}>{label}</Label>
       <Input id={k} type="number" min={0} value={s[k]} onChange={(e) => set(k, Number(e.target.value))} />
@@ -234,6 +236,14 @@ export function CalendarSettings({
               {num("bufferMinutes", "Gap between appointments", "minutes")}
               {num("minNoticeMinutes", "Minimum notice", "minutes")}
               {num("maxDaysAhead", "Bookable up to", "days ahead")}
+              <div>
+                {num("seatsPerSlot", "People per time", "1 = one booking per time")}
+                <p className="mt-1 text-xs text-muted">
+                  {s.seatsPerSlot > 1
+                    ? `A group or class: up to ${s.seatsPerSlot} people can book the same time. The booking page shows the seats left. Put one shared meeting link in Location.`
+                    : "Set more than 1 for a group or class (one-person calendars only)."}
+                </p>
+              </div>
               <div>
                 <Label htmlFor="tz">Time zone</Label>
                 <Select id="tz" value={s.timezone} onChange={(e) => set("timezone", e.target.value)}>
