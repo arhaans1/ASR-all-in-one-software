@@ -5,7 +5,8 @@ import { Badge, ButtonLink, Card, CardBody, CardHeader, PageHeader } from "@/com
 import { asUser, requireModule } from "@/lib/session";
 import { SocialComposer } from "../composer";
 import { canScheduleSocial } from "../permissions";
-import { ApprovalButtons, DeletePostButton, RetryButton } from "../social-buttons";
+import { fmtCount, InsightStats } from "../insights-view";
+import { ApprovalButtons, DeletePostButton, RefreshInsightsButton, RetryButton } from "../social-buttons";
 
 export const metadata = { title: "Social post" };
 
@@ -80,6 +81,29 @@ export default async function SocialPostPage({ params }: { params: Promise<{ sub
           {failed && can("social.create") && (post.status === "failed" || post.status === "partial") ? <RetryButton subAccountId={subAccountId} postId={post.id} /> : null}
         </CardBody>
       </Card>
+      {post.targets.some((t) => t.status === "posted") ? (
+        <Card>
+          <CardHeader
+            title="Insights"
+            description="Reach, impressions and engagement as Meta reports them (refreshed hourly for the first 2 days, then less often). Some numbers aren't available for every post type."
+            actions={<RefreshInsightsButton subAccountId={subAccountId} postId={post.id} />}
+          />
+          <CardBody className="space-y-4">
+            {post.targets
+              .filter((t) => t.status === "posted")
+              .map((t) => (
+                <div key={t.id} className="space-y-2">
+                  <p className="text-sm">
+                    <span className="font-medium text-ink">{t.accountName}</span> <span className="text-xs text-muted">{SOCIAL_PLATFORM_LABELS[t.platform]}</span>
+                    {typeof t.followersCount === "number" ? <span className="text-xs text-muted"> · {fmtCount(t.followersCount)} followers</span> : null}
+                    {t.insightsAt ? <span className="text-xs text-muted"> · updated {fmt.format(new Date(t.insightsAt))}</span> : null}
+                  </p>
+                  <InsightStats insights={t.insights} />
+                </div>
+              ))}
+          </CardBody>
+        </Card>
+      ) : null}
       {editable ? (
         <SocialComposer subAccountId={subAccountId} accounts={accounts} post={post} requireApproval={settings.requireApproval} canSchedule={canScheduleSocial(perms, settings.requireApproval)} />
       ) : (

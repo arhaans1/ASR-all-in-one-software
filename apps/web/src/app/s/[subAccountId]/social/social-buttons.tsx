@@ -1,11 +1,11 @@
 "use client";
 
-import { Check, RotateCcw, Trash2, Unplug, X } from "lucide-react";
+import { BarChart3, Check, MessageSquare, RotateCcw, Trash2, Unplug, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Textarea } from "@/components/ui";
-import { decideSocialPostAction, deleteSocialPostAction, removeSocialAccountAction, retrySocialPostAction } from "./actions";
+import { decideSocialPostAction, deleteSocialPostAction, refreshSocialInsightsAction, removeSocialAccountAction, retrySocialPostAction, turnOnSocialWebhooksAction } from "./actions";
 
 type Result = { ok: true } | { error: string };
 
@@ -89,6 +89,25 @@ export function RemoveAccountButton({ subAccountId, accountId, name }: { subAcco
       }}
     >
       <Unplug /> Disconnect
+    </Button>
+  );
+}
+
+/** Subscribes the Pages to comments and messages (all accounts, or one). */
+export function TurnOnWebhooksButton({ subAccountId, accountIds, label }: { subAccountId: string; accountIds: string[] | null; label?: string }) {
+  const { busy, run } = useRun();
+  return (
+    <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(() => turnOnSocialWebhooksAction(subAccountId, accountIds), "Comments and messages are on.")}>
+      <MessageSquare /> {label ?? "Turn on comments and messages"}
+    </Button>
+  );
+}
+
+export function RefreshInsightsButton({ subAccountId, postId }: { subAccountId: string; postId: string }) {
+  const { busy, run } = useRun();
+  return (
+    <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(() => refreshSocialInsightsAction(subAccountId, postId), "Numbers updated.")}>
+      <BarChart3 /> Refresh numbers
     </Button>
   );
 }

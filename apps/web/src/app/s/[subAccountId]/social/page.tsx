@@ -1,5 +1,5 @@
 import { countSocialApprovals, listSocialAccounts, listSocialPosts } from "@asr/core";
-import { Plus, Settings2 } from "lucide-react";
+import { BarChart3, Plus, Settings2 } from "lucide-react";
 import { ButtonLink, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { PlannerCalendar, type PlannerView } from "./planner-calendar";
@@ -47,6 +47,9 @@ export default async function SocialPlannerPage({ params, searchParams }: { para
         description="Plan, approve and schedule Facebook and Instagram posts. Drag a post to another day to move it."
         actions={
           <>
+            <ButtonLink href={`${base}/insights`} variant="secondary" size="sm">
+              <BarChart3 /> Insights
+            </ButtonLink>
             <ButtonLink href={`${base}/accounts`} variant="secondary" size="sm">
               <Settings2 /> Accounts{accounts.length ? ` (${accounts.length})` : ""}
             </ButtonLink>

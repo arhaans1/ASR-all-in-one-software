@@ -6,8 +6,12 @@ import {
   deleteSocialPost,
   publishSocialPostNow,
   removeSocialAccount,
+  getSocialPost,
   rescheduleSocialPost,
   retrySocialPost,
+  runSocialInsights,
+  subscribeSocialWebhooks,
+  UserFacingError,
   saveSocialSettings,
   updateSocialPost,
   type SocialPostInput,
@@ -94,4 +98,32 @@ export async function saveSocialSettingsAction(subAccountId: string, _prev: unkn
     revalidatePath(plannerPath(subAccountId), "layout");
     return { message: "Saved." };
   }, "saveSocialSettings");
+}
+
+const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(getDatabase(), fn);
+
+/** "Turn on comments and messages": subscribes the accounts' Pages to the app's webhooks (Stage 2, docs/SOCIAL.md). */
+export async function turnOnSocialWebhooksAction(subAccountId: string, accountIds: string[] | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "social");
+    if (ctx.level !== "platform_admin" && !ctx.permissions.includes("social.manage")) throw new UserFacingError("You don't have permission to manage social accounts.");
+    const ids = accountIds?.filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 50) ?? undefined;
+    const r = await subscribeSocialWebhooks(service, subAccountId, { accountIds: ids });
+    revalidatePath(plannerPath(subAccountId), "layout");
+    if (!r.on && r.failed) throw new UserFacingError(`Facebook said: ${r.errors[0]?.slice(0, 200) ?? "it didn't work"}. Reconnect the account and try again.`);
+    return null;
+  }, "turnOnSocialWebhooks");
+}
+
+/** "Refresh numbers" on a published post: reads its insights now (at most every 2 minutes per post). */
+export async function refreshSocialInsightsAction(subAccountId: string, postId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "social");
+    // Only someone who can see the post (RLS) can ask for its numbers.
+    const post = await asUser((tx) => getSocialPost(tx, subAccountId, postId));
+    if (!post) throw new UserFacingError("Post not found.");
+    await runSocialInsights(service, { postId, limit: 10, subAccountId });
+    revalidatePath(plannerPath(subAccountId), "layout");
+    return null;
+  }, "refreshSocialInsights");
 }

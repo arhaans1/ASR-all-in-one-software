@@ -1,14 +1,15 @@
 import { getSocialSettings, listSocialAccounts, SOCIAL_PLATFORM_LABELS, socialMetaApp } from "@asr/core";
-import { ArrowLeft, Plug } from "lucide-react";
+import { ArrowLeft, BarChart3, Plug } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { saveSocialSettingsAction } from "../actions";
-import { RemoveAccountButton } from "../social-buttons";
+import { fmtCount } from "../insights-view";
+import { RemoveAccountButton, TurnOnWebhooksButton } from "../social-buttons";
 
 export const metadata = { title: "Social accounts" };
 
-export default async function SocialAccountsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ connect?: string; fb?: string; ig?: string; noig?: string; msg?: string }> }) {
+export default async function SocialAccountsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ connect?: string; fb?: string; ig?: string; noig?: string; msg?: string; hooks?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
   const ctx = await requireModule(subAccountId, "social");
@@ -22,15 +23,21 @@ export default async function SocialAccountsPage({ params, searchParams }: { par
         title="Social accounts"
         description="Facebook Pages and the Instagram accounts linked to them."
         actions={
-          <ButtonLink href={base} variant="secondary" size="sm">
-            <ArrowLeft /> Planner
-          </ButtonLink>
+          <>
+            <ButtonLink href={base} variant="secondary" size="sm">
+              <ArrowLeft /> Planner
+            </ButtonLink>
+            <ButtonLink href={`${base}/insights`} variant="secondary" size="sm">
+              <BarChart3 /> Insights
+            </ButtonLink>
+          </>
         }
       />
       {sp.connect === "ok" ? (
         <p className="rounded-lg border border-success/30 bg-success/10 px-4 py-2 text-sm text-ink" role="status">
           Connected {sp.fb ?? 0} Facebook Page{sp.fb === "1" ? "" : "s"} and {sp.ig ?? 0} Instagram account{sp.ig === "1" ? "" : "s"}.
           {sp.noig ? ` No Instagram professional account is linked to: ${sp.noig}.` : ""}
+          {sp.hooks === "error" ? " Comments and messages couldn't be turned on for every Page; use the button below to try again." : ""}
         </p>
       ) : null}
       {sp.connect === "none" ? <p className="rounded-lg border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-ink">Facebook didn&apos;t share any Pages. Connect again and tick the Pages to publish to.</p> : null}
@@ -68,8 +75,14 @@ export default async function SocialAccountsPage({ params, searchParams }: { par
                       {a.username ? ` · @${a.username}` : ""}
                     </p>
                     {a.status === "error" && a.lastError ? <p className="text-xs text-danger">{a.lastError}</p> : null}
+                    <p className="text-xs text-muted">
+                      {typeof a.followersCount === "number" ? `${fmtCount(a.followersCount)} followers · ` : ""}
+                      {a.webhooksStatus === "on" ? "Comments and messages: on" : a.webhooksStatus === "error" ? "Comments and messages: not on" : "Comments and messages: off"}
+                    </p>
+                    {a.webhooksStatus === "error" && a.webhooksError ? <p className="text-xs text-warning">{a.webhooksError}</p> : null}
                   </div>
                   <Badge tone={a.status === "connected" ? "success" : "danger"}>{a.status === "connected" ? "Connected" : "Reconnect"}</Badge>
+                  {canManage && a.status === "connected" && a.webhooksStatus !== "on" ? <TurnOnWebhooksButton subAccountId={subAccountId} accountIds={[a.id]} label="Turn on" /> : null}
                   {canManage ? <RemoveAccountButton subAccountId={subAccountId} accountId={a.id} name={a.name} /> : null}
                 </li>
               ))}
@@ -83,6 +96,10 @@ export default async function SocialAccountsPage({ params, searchParams }: { par
               <li>The Instagram account must be a Business or Creator account (Instagram app → Settings → Account type).</li>
               <li>It must be linked to the client&apos;s Facebook Page (Page settings → Linked accounts).</li>
               <li>Instagram allows about 50 posts per account per day through the API; the planner checks the live limit before each post and waits when it&apos;s reached.</li>
+              <li>
+                Comments and DMs show up in Conversations. Accounts connected before this was added need <strong>Connect more or reconnect</strong> once, so Facebook can grant the
+                messaging and insights permissions. For Instagram DMs, &quot;Allow access to messages&quot; must be on (Instagram app → Settings → Messages and story replies → Message controls → Connected tools).
+              </li>
             </ul>
           </div>
         </CardBody>
