@@ -103,6 +103,23 @@ export type PendingMedia = {
   nextAt?: string;
 };
 
+/**
+ * A Facebook or Instagram message. Inbound: kind "comment" (on a post), "dm" (Messenger / Instagram Direct),
+ * "story_reply" or "story_mention" (Instagram). Outbound: "comment_reply" (public reply under a comment),
+ * "private_reply" (a DM answering a comment) or "dm". `accountId`: the connected Page / Instagram account;
+ * `commentId`: our social_comments row (comments and replies to them); `tries` / `nextAt`: outbound retries.
+ */
+export type SocialMessageMeta = {
+  kind: "comment" | "dm" | "story_reply" | "story_mention" | "comment_reply" | "private_reply";
+  accountId: string;
+  commentId?: string | null;
+  postExternalId?: string | null;
+  permalink?: string | null;
+  mediaUrl?: string | null;
+  tries?: number;
+  nextAt?: string | null;
+};
+
 export const messages = pgTable(
   "messages",
   {
@@ -132,6 +149,8 @@ export const messages = pgTable(
     pendingMedia: jsonb("pending_media").$type<PendingMedia>(),
     /** WhatsApp (QR): the number it came in on or went out from (before sending: the number picked for it, if any). */
     messagingChannelId: uuid("messaging_channel_id"),
+    /** Facebook / Instagram: what the message is (a comment, a reply to one, a DM…) and which account and comment it belongs to. */
+    social: jsonb("social").$type<SocialMessageMeta>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -139,7 +158,8 @@ export const messages = pgTable(
     foreignKey({ name: "messages_conversation_fk", columns: [t.conversationId, t.subAccountId], foreignColumns: [conversations.id, conversations.subAccountId] }).onDelete("cascade"),
     unique("messages_provider_id_key").on(t.channel, t.providerMessageId),
     check("messages_direction_check", sql`${t.direction} in ('inbound', 'outbound', 'note')`),
-    check("messages_channel_check", sql`${t.channel} in ('email', 'whatsapp', 'whatsapp_qr', 'note', 'chat')`),
+    check("messages_channel_check", sql`${t.channel} in ('email', 'whatsapp', 'whatsapp_qr', 'note', 'chat', 'facebook', 'instagram')`),
+    check("messages_social_check", sql`(${t.social} is null or (jsonb_typeof(${t.social}) = 'object' and pg_column_size(${t.social}) <= 2000)) and ((${t.channel} in ('facebook', 'instagram')) = (${t.social} is not null) or ${t.direction} = 'note')`),
     check("messages_status_check", sql`${t.status} in ('queued', 'sent', 'delivered', 'read', 'failed', 'received', 'scheduled', 'cancelled')`),
     check("messages_scheduled_check", sql`(${t.status} = 'scheduled') <= (${t.scheduledFor} is not null)`),
     check("messages_origin_check", sql`${t.origin} is null or ${t.origin} in ('mailbox')`),

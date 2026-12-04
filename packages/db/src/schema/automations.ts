@@ -49,6 +49,8 @@ export const workflowEnrollments = pgTable(
     status: text("status").notNull().default("active"),
     nextRunAt: timestamp("next_run_at", { withTimezone: true }).notNull().defaultNow(),
     lastError: text("last_error"),
+    /** What started this run, for steps that act on it (e.g. the Facebook / Instagram comment: { social: { account, comment, identity } }). */
+    context: jsonb("context").$type<Record<string, unknown>>().notNull().default({}),
     enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, jsonb, pgTable, smallint, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, smallint, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
 /**
@@ -54,6 +55,12 @@ export const socialAccounts = pgTable(
     status: text("status").notNull().default("connected"),
     lastError: text("last_error"),
     connectedBy: uuid("connected_by").references(() => profiles.id, { onDelete: "set null" }),
+    /** Followers (Page followers or Instagram followers), refreshed with the insights. */
+    followersCount: integer("followers_count"),
+    followersAt: timestamp("followers_at", { withTimezone: true }),
+    /** Comments and messages: "on" once the Page is subscribed to the app's webhooks, "error" if that failed. */
+    webhooksStatus: text("webhooks_status"),
+    webhooksError: text("webhooks_error"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -67,6 +74,8 @@ export const socialAccounts = pgTable(
     check("social_accounts_name_check", sql`char_length(${t.name}) between 1 and 200 and (${t.username} is null or char_length(${t.username}) <= 100)`),
     check("social_accounts_picture_check", sql`${t.pictureUrl} is null or (${t.pictureUrl} ~ '^https://' and length(${t.pictureUrl}) <= 2000)`),
     check("social_accounts_error_check", sql`${t.lastError} is null or char_length(${t.lastError}) <= 500`),
+    check("social_accounts_webhooks_check", sql`(${t.webhooksStatus} is null or ${t.webhooksStatus} in ('on', 'error')) and (${t.webhooksError} is null or char_length(${t.webhooksError}) <= 500)`),
+    check("social_accounts_followers_check", sql`${t.followersCount} is null or ${t.followersCount} >= 0`),
   ],
 );
 
@@ -136,6 +145,9 @@ export const socialPostTargets = pgTable(
     permalink: text("permalink"),
     commentStatus: text("comment_status"),
     postedAt: timestamp("posted_at", { withTimezone: true }),
+    /** Reach, impressions, engagement… as far as Meta reports them (see SocialInsights), and when they were read. */
+    insights: jsonb("insights").$type<SocialInsights>(),
+    insightsAt: timestamp("insights_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -151,8 +163,101 @@ export const socialPostTargets = pgTable(
     check("social_post_targets_attempts_check", sql`${t.attempts} between 0 and 50`),
     index("social_post_targets_due_idx").on(t.nextAttemptAt).where(sql`${t.status} in ('pending', 'publishing')`),
     index("social_post_targets_account_idx").on(t.accountId, t.postedAt),
+    index("social_post_targets_insights_idx").on(t.insightsAt).where(sql`${t.status} = 'posted'`),
+    index("social_post_targets_external_idx").on(t.accountId, t.externalId).where(sql`${t.externalId} is not null`),
+    check("social_post_targets_insights_check", sql`${t.insights} is null or (jsonb_typeof(${t.insights}) = 'object' and pg_column_size(${t.insights}) <= 4000)`),
   ],
 );
 
 /** Meta's in-progress ids for one target (an Instagram container still processing, carousel children, a Reel upload). */
 export type SocialTargetState = { containerId?: string; children?: string[]; videoId?: string; waitingSince?: string };
+
+/** A published post's numbers (null: Meta doesn't report it for this kind of post). */
+export type SocialInsights = {
+  reach?: number | null;
+  impressions?: number | null;
+  /** Reactions / likes + comments + shares (+ saves on Instagram, + clicks on Facebook). */
+  engagement?: number | null;
+  likes?: number | null;
+  comments?: number | null;
+  shares?: number | null;
+  saves?: number | null;
+  clicks?: number | null;
+  /** Metrics Meta refused for this post (so the page can say "not available"). */
+  unavailable?: string[];
+  error?: string | null;
+};
+
+/**
+ * A person on Facebook or Instagram who commented on or messaged one of the account's Pages / Instagram accounts: their
+ * page-scoped id (Messenger PSID or Instagram IGSID for messages, their id on comments) and the contact they belong to.
+ * `last_inbound_dm_at` opens the 24-hour messaging window (Meta's rule: no messages outside it, so no cold DMs).
+ * Written only by the server (webhooks and sends); people read it under RLS.
+ */
+export const socialIdentities = pgTable(
+  "social_identities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    accountId: uuid("account_id").notNull(),
+    externalUserId: text("external_user_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    name: text("name"),
+    username: text("username"),
+    lastInboundDmAt: timestamp("last_inbound_dm_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "social_identities_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "social_identities_account_fk", columns: [t.accountId, t.subAccountId], foreignColumns: [socialAccounts.id, socialAccounts.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "social_identities_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    unique("social_identities_account_user_key").on(t.accountId, t.externalUserId),
+    unique("social_identities_id_sub_account_key").on(t.id, t.subAccountId),
+    check("social_identities_user_check", sql`${t.externalUserId} ~ '^[0-9]{1,40}$'`),
+    check("social_identities_name_check", sql`(${t.name} is null or char_length(${t.name}) <= 200) and (${t.username} is null or char_length(${t.username}) <= 100)`),
+    index("social_identities_contact_idx").on(t.contactId),
+  ],
+);
+
+/**
+ * A comment on one of the account's posts (Facebook Page or Instagram), recorded from the webhook. It's also a message
+ * in the contact's conversation (`message_id`). Replies are tracked so a private reply goes out only once per comment
+ * (`private_reply_message_id` is claimed before sending) and only within 7 days (Meta's rule).
+ */
+export const socialComments = pgTable(
+  "social_comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    accountId: uuid("account_id").notNull(),
+    identityId: uuid("identity_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    /** Meta's comment id, the post (or media) it's on, and the comment it answers (a reply in a thread). */
+    externalId: text("external_id").notNull(),
+    postExternalId: text("post_external_id"),
+    parentExternalId: text("parent_external_id"),
+    body: text("body").notNull().default(""),
+    permalink: text("permalink"),
+    commentedAt: timestamp("commented_at", { withTimezone: true }).notNull().defaultNow(),
+    messageId: uuid("message_id"),
+    repliedAt: timestamp("replied_at", { withTimezone: true }),
+    privateReplyMessageId: uuid("private_reply_message_id"),
+    privateRepliedAt: timestamp("private_replied_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "social_comments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "social_comments_account_fk", columns: [t.accountId, t.subAccountId], foreignColumns: [socialAccounts.id, socialAccounts.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "social_comments_identity_fk", columns: [t.identityId, t.subAccountId], foreignColumns: [socialIdentities.id, socialIdentities.subAccountId] }).onDelete("cascade"),
+    foreignKey({ name: "social_comments_contact_fk", columns: [t.contactId, t.subAccountId], foreignColumns: [contacts.id, contacts.subAccountId] }).onDelete("cascade"),
+    unique("social_comments_account_external_key").on(t.accountId, t.externalId),
+    unique("social_comments_id_sub_account_key").on(t.id, t.subAccountId),
+    check("social_comments_ids_check", sql`${t.externalId} ~ '^[0-9_]{1,100}$' and (${t.postExternalId} is null or ${t.postExternalId} ~ '^[0-9_]{1,100}$') and (${t.parentExternalId} is null or ${t.parentExternalId} ~ '^[0-9_]{1,100}$')`),
+    check("social_comments_body_check", sql`char_length(${t.body}) <= 10000`),
+    check("social_comments_permalink_check", sql`${t.permalink} is null or (${t.permalink} ~ '^https://' and length(${t.permalink}) <= 2000)`),
+    index("social_comments_contact_idx").on(t.contactId, t.commentedAt),
+    index("social_comments_message_idx").on(t.messageId).where(sql`${t.messageId} is not null`),
+  ],
+);
