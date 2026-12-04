@@ -4,7 +4,13 @@ import {
   addMemberComment,
   addStudentLessonComment,
   createMemberPost,
+  communityImagePath,
+  communityImageStore,
+  compressCommunityImage,
   deleteOwn,
+  deleteOwnPost,
+  MAX_COMMUNITY_IMAGE_BYTES,
+  removeCommunityImage,
   deleteStudentLessonComment,
   processPlanChange,
   processSubscriptionCancel,
@@ -111,9 +117,23 @@ async function member(subAccountId: string) {
 
 export async function memberPostAction(subAccountId: string, communityId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const contactId = await member(subAccountId);
+  // An attached image: checked (images only, up to 5 MB), compressed and stored by the server, since
+  // portal members have no Supabase session (CLAUDE.md exception). It's removed again if the post fails.
+  const file = form.get("image");
+  let imageUrl: string | null = null;
+  const store = communityImageStore();
   try {
-    await withService(getDatabase(), (tx) => createMemberPost(tx, subAccountId, contactId, { channelId: String(form.get("channelId") ?? ""), title: String(form.get("title") ?? ""), body: String(form.get("body") ?? "") }));
+    if (file instanceof File && file.size > 0) {
+      if (file.size > MAX_COMMUNITY_IMAGE_BYTES) return { error: "Images can be up to 5 MB." };
+      const { data } = await compressCommunityImage(Buffer.from(await file.arrayBuffer()));
+      imageUrl = await store.put(communityImagePath(subAccountId, contactId), data);
+    }
+    await withService(getDatabase(), (tx) =>
+      createMemberPost(tx, subAccountId, contactId, { channelId: String(form.get("channelId") ?? ""), title: String(form.get("title") ?? ""), body: String(form.get("body") ?? ""), imageUrl }),
+    );
   } catch (error) {
+    if (imageUrl) await removeCommunityImage(imageUrl, subAccountId, store);
+    if (!(error instanceof UserFacingError)) console.error("member post failed", error);
     return { error: error instanceof UserFacingError ? error.message : "Couldn't post. Please try again." };
   }
   revalidatePath(`/learn/${subAccountId}`, "layout");
@@ -166,7 +186,10 @@ export async function likeAction(subAccountId: string, communityId: string, post
 
 export async function deleteOwnAction(subAccountId: string, communityId: string, kind: "post" | "comment", id: string, postId: string): Promise<void> {
   const contactId = await member(subAccountId);
-  await withService(getDatabase(), (tx) => deleteOwn(tx, subAccountId, contactId, kind, id));
+  if (kind === "post") {
+    const image = await withService(getDatabase(), (tx) => deleteOwnPost(tx, subAccountId, contactId, id));
+    await removeCommunityImage(image, subAccountId);
+  } else await withService(getDatabase(), (tx) => deleteOwn(tx, subAccountId, contactId, kind, id));
   if (kind === "post") redirect(`/learn/${subAccountId}/community/${communityId}`);
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }

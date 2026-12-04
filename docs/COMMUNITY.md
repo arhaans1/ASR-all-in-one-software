@@ -139,9 +139,22 @@ the events, gated by `app.community_is_member`.
   or pasted as an `https://` link, with a preview before posting. It shows under the text in the team
   feed, the portal feed and the post page. Only plain `https` links are stored (`community_posts.image_url`,
   checked in the app and by a database check); the announcement email stays text only.
-  **Members can't attach images yet:** portal students have no Supabase session, and files in Storage are
-  written only with the signed-in person's session (CLAUDE.md), so member uploads need a decision first
-  (for example a server upload path with size and type limits and moderation).
+- **Images on member posts:** portal members can attach one image to a post (**Add image** under the post box)
+  and it shows straight away; text is optional when there's an image.
+  - Images only (JPG, PNG, WebP, GIF, HEIC/AVIF where the browser can read it), **up to 5 MB**; bigger files are
+    refused in the browser and again on the server.
+  - The browser shrinks the image first (at most 1600 px), so uploads stay well under Vercel's 4.5 MB request
+    limit. The server then checks it really is an image (sharp), re-encodes it as WebP (at most 1600 px,
+    orientation fixed, metadata such as GPS location removed) and stores it in the public `media` bucket at
+    `<account>/community/<contact>/<random>.webp`.
+  - Portal members have no Supabase session, so the server stores the file with `SUPABASE_SECRET_KEY` after
+    checking the signed student session (the documented exception in CLAUDE.md). `app.community_create_post`
+    (6 arguments) only accepts an image under that account's `community/` folder.
+  - **Moderation:** agency staff, client-account admins and staff with **Moderate the community**
+    (`community.moderate`) can delete any post or comment (feed, post page, Recent activity) and **Remove
+    image** from a post (the text stays). The file is deleted from Storage when its post or image is removed,
+    including when members delete their own post (`app.community_delete_own_post` returns the image address).
+
 - **A group's Settings:** details and visibility, the course link (groups), **Who gets access** (the
   products that give it directly, which admins can remove or add, and products that give it through
   its course), channels, and Delete group.
