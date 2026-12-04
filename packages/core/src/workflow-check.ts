@@ -23,6 +23,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   update_field: { type: "update_field", field: "lead_score", value: "10" },
   assign_owner: { type: "assign_owner", userIds: ["<user id>"], keepExisting: true },
   add_note: { type: "add_note", body: "Came in from the {{contact.source}} form" },
+  create_task: { type: "create_task", title: "Call {{contact.first_name}}", body: "", dueAmount: 1, dueUnit: "days", assignTo: "owner" },
   notify_team: { type: "notify_team", to: "admins", subject: "New lead: {{contact.name}}", body: "{{contact.phone}}" },
   grant_course: { type: "grant_course", courseId: "<course id>" },
   grant_community: { type: "grant_community", communityId: "<community id>" },
@@ -49,6 +50,7 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
   set_opportunity_status: "status: open | won | lost | abandoned (lostReason for lost); applies to the contact's latest deal in the pipeline.",
   update_field:
     "field: first_name, last_name, company_name, source or a contact custom field key (list_custom_fields). value: text with merge fields, turned into the field's type (numbers, yes / no, 30/11/2026, choices by name, several choices comma-separated); empty clears it. {{right_now.date}} is today.",
+  create_task: "dueAmount 0 = no due time; dueUnit: minutes | hours | days (after the step runs); assignTo: owner (the contact's owner) | user (userId from list_team) | none.",
   assign_owner: "userIds: people on the account's team (list_team); with several, whoever owns the fewest contacts. keepExisting: leave an existing owner alone.",
   request_review: "channel: email | whatsapp_qr | whatsapp.",
   meta_event: "datasetId '' uses the funnel's dataset; event: a standard event (Lead, Purchase, CompleteRegistration, Schedule…) or a custom name; a Purchase needs value.",

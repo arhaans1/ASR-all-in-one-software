@@ -14,7 +14,9 @@ import {
   visibleModules,
   listAccountPeople,
   listMetaEventLog,
+  listContactTasks,
 } from "@asr/core";
+import { AddTaskButton, TaskList } from "@/components/contact-tasks";
 import { ActivityFeed } from "@/components/activity-feed";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
 import { openConversationAction } from "../../conversations/actions";
@@ -45,6 +47,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     const contact = await getContact(tx, subAccountId, contactId);
     if (!contact) return null;
     const notes = await listNotes(tx, subAccountId, contactId);
+    const tasks = await listContactTasks(tx, subAccountId, contactId);
     const deals = canSeeDeals ? await listContactOpportunities(tx, subAccountId, contactId) : [];
     const [fields, groups] = await Promise.all([listCustomFields(tx, subAccountId), listCustomFieldGroups(tx, subAccountId)]);
     const appts = canSeeAppointments
@@ -56,11 +59,14 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     // Meta events sent about this contact (admins only, like History).
     const metaEvents = canManage(ctx.level) ? await listMetaEventLog(tx, subAccountId, { contactId, limit: 10 }) : [];
     const reviews = canSeeReviews ? await listReviewRequests(tx, subAccountId, { contactId, limit: 5 }) : [];
-    return { contact, notes, deals, fields, groups, history, appts, people, metaEvents, reviews };
+    return { contact, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews };
   });
   if (!data) notFound();
-  const { contact: c, notes, deals, fields, groups, history, appts, people, metaEvents, reviews } = data;
+  const { contact: c, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews } = data;
   const name = contactDisplayName(c);
+  const tz = ctx.subAccount.timezone || "Asia/Kolkata";
+  const personOpts = people.map((p) => ({ value: p.userId, label: p.name }));
+  const taskItems = tasks.map((t) => ({ ...t, dueAt: t.dueAt?.toISOString() ?? null, completedAt: t.completedAt?.toISOString() ?? null }));
   const values = (c.customFields ?? {}) as Record<string, unknown>;
   const display = Object.fromEntries(fields.map((f) => [f.key, formatCustomValue(f, values[f.key])]));
 
@@ -196,6 +202,17 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
               hasPhone={Boolean(c.phone)}
             />
           ) : null}
+
+          <Card>
+            <CardHeader
+              title="Tasks"
+              description={tasks.some((t) => t.status === "open") ? `${tasks.filter((t) => t.status === "open").length} open` : "Follow-ups to do for this contact."}
+              actions={<AddTaskButton subAccountId={subAccountId} contactId={contactId} people={personOpts} tz={tz} defaultAssignee={ctx.userId} />}
+            />
+            <CardBody>
+              <TaskList subAccountId={subAccountId} tasks={taskItems} people={personOpts} tz={tz} empty="No tasks yet." />
+            </CardBody>
+          </Card>
 
           <Card>
             <CardHeader title="Notes" description="Calls, meetings and anything worth remembering." />

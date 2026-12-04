@@ -388,6 +388,16 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
           detail = `${describeStep(step)}: ${r.startsWith("to:") ? `assigned to ${r.slice(3)}` : r === "kept" ? "they already have an owner" : "nobody on the team to assign"}`;
           break;
         }
+        case "create_task": {
+          const dueAt = step.dueAmount > 0 ? new Date(now().getTime() + step.dueAmount * { minutes: 60_000, hours: 3_600_000, days: 86_400_000 }[step.dueUnit]) : null;
+          const userId = step.assignTo === "user" && UUID.test(step.userId) ? step.userId : null;
+          const [row] = await run((tx) => tx.execute<{ id: string | null }>(sql`select app.workflow_create_task(${e.id}, ${render(step.title).trim()}, ${render(step.body).trim()}, ${dueAt?.toISOString() ?? null}::timestamptz, ${userId}::uuid, ${step.assignTo === "owner"}) as id`));
+          if (!row?.id) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: the title was empty`;
+          }
+          break;
+        }
         case "add_note": {
           const body = render(step.body).trim();
           const [row] = await run((tx) => tx.execute<{ id: string | null }>(sql`select app.workflow_add_note(${e.id}, ${body}) as id`));

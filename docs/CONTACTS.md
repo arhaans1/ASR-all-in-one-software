@@ -1,8 +1,8 @@
-# Contacts: filters, smart lists, bulk actions and duplicates
+# Contacts: filters, smart lists, bulk actions, duplicates and tasks
 
 The contacts list (`/s/<account>/contacts`) searches, filters and acts on contacts in bulk. Code:
 `packages/core/src/contact-filter.ts` (the filter, browser-safe), `contacts.ts` (`contactWhere`, bulk helpers),
-`smart-lists.ts`, `contact-merge.ts`, and the page in `apps/web/src/app/s/[subAccountId]/contacts/(list)`.
+`smart-lists.ts`, `contact-merge.ts`, `contact-tasks.ts`, and the page in `apps/web/src/app/s/[subAccountId]/contacts/(list)`.
 
 ## Filters
 
@@ -79,3 +79,23 @@ contacts** and **Delete contacts**.
 - The tags the kept contact gets from the duplicate don't start "Tag added" automations again (they already ran for
   the duplicate): `app.on_contact_change()` skips while `app.merging` is on for the transaction.
 - A note on the kept contact records the merge ("Merged with Priya Sharma (priya@example.com).").
+
+## Tasks
+
+A task is a follow-up on a contact ("Call back about the quote"): a title, optional notes, an optional due time and
+an optional person to do it. Add them from the **Tasks** card on a contact's page; tick one to mark it done (who
+finished it and when are recorded), or use the pencil to change it. **Contacts → Tasks** lists every task in the
+account with views (all open, overdue, due today, upcoming, no due date, done) and **Mine / Everyone / Unassigned**.
+"Today" and the due time you type are in the account's time zone (Settings).
+
+- Table `contact_tasks` (migrations 0230/0231), tied to the contact (`(contact_id, sub_account_id)` foreign key, so a
+  task can't point at another account's contact); deleting the contact deletes its tasks, and a merge moves them to
+  the kept contact.
+- Who sees what: anyone with Contacts sees the tasks of contacts in their scope, plus every task given to them (even
+  on a contact owned by someone else). Adding a task needs the contact to be in your scope.
+- The assignee must be someone who can open the account (`app.contact_task_guard()`), else "Pick someone on this
+  account's team."
+- Automations: the **Create task** step (`create_task`) adds one, due a set time after the step runs, given to the
+  contact's owner, a chosen person, or nobody (docs/AUTOMATIONS-MCP.md).
+- MCP connector: `list_tasks` (view, assignee "me" / "unassigned" / id, contact), `create_task`, `update_task`
+  (fields, or `done: true/false`), `delete_task`, and `list_account_people` for assignee ids.

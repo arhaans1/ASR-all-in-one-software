@@ -6,6 +6,14 @@ import {
   bulkAddTag,
   bulkRemoveTag,
   createContact,
+  createTask,
+  listAccountPeople,
+  deleteTask,
+  listTasks,
+  setTaskDone,
+  TASK_VIEWS,
+  type TaskView,
+  updateTask,
   createCustomField,
   CUSTOM_FIELD_TYPES,
   type CustomFieldType,
@@ -216,6 +224,85 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     const ok = await ctx.as((tx) => deleteContact(tx, a.scope.subAccountId, contact_id));
     if (!ok) throw new UserFacingError("No contact with that id (or your role can't delete contacts).");
+    return { ok: true };
+  }, { destructive: true });
+
+  // ── Tasks ──
+  const taskOut = (sub: string, t: Awaited<ReturnType<typeof listTasks>>[number]) => ({
+    id: t.id,
+    title: t.title,
+    notes: t.body || undefined,
+    due_at: t.dueAt?.toISOString() ?? null,
+    status: t.status,
+    completed_at: t.completedAt?.toISOString() ?? undefined,
+    contact: t.contactName === null ? { id: t.contactId, hidden: true } : { id: t.contactId, name: t.contactName, url: contactUrl(sub, t.contactId) },
+    assigned_to: t.assignedUserId ? { id: t.assignedUserId, name: t.assigneeName } : null,
+  });
+  const dueArg = z
+    .string()
+    .max(40)
+    .nullable()
+    .optional()
+    .describe("2026-12-05 15:30 (the account's local time), 2026-12-05 (end of that day), an ISO time with a zone, or null for no due date");
+  const assigneeArg = z.string().max(40).nullable().optional().describe('A user id from list_account_people, "me", or null for nobody');
+  const whoId = (v: string | null | undefined) => (v === undefined ? undefined : v === "me" ? ctx.userId : v || null);
+
+  tool("list_account_people", "The people who can open this client account (ids for task assignees and contact owners).", { ...subArg }, async ({ sub_account_id }) => {
+    const a = await ctx.account(sub_account_id);
+    const rows = await ctx.as((tx) => listAccountPeople(tx, a.scope.agencyId, a.scope.subAccountId));
+    return rows.map((p) => ({ id: p.userId, name: p.name, is_me: p.userId === ctx.userId }));
+  }, { readOnly: true });
+
+  tool(
+    "list_tasks",
+    `Follow-up tasks on contacts. view: ${Object.entries(TASK_VIEWS).map(([k, v]) => `${k} (${v.toLowerCase()})`).join(", ")}; "today" is the account's own day. assignee: "me", "unassigned", a user id, or omit for everyone. contact_id: only that contact's tasks.`,
+    {
+      ...subArg,
+      view: z.enum(Object.keys(TASK_VIEWS) as [TaskView, ...TaskView[]]).optional(),
+      assignee: z.string().max(40).optional(),
+      contact_id: z.uuid().optional(),
+      limit: z.number().int().min(1).max(500).optional(),
+    },
+    async ({ sub_account_id, view, assignee, contact_id, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const who = assignee === "me" ? ctx.userId : assignee || null;
+      if (who && who !== "unassigned" && !z.uuid().safeParse(who).success) throw new UserFacingError('assignee is "me", "unassigned" or a user id from list_account_people.');
+      const rows = await ctx.as((tx) => listTasks(tx, sub, { view, assignee: who, contactId: contact_id, limit }));
+      return rows.map((t) => taskOut(sub, t));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_task",
+    "Add a follow-up task to a contact, optionally with a due time and someone to do it (shows on the contact and on Contacts → Tasks).",
+    { ...subArg, contact_id: z.uuid(), title: z.string().min(1).max(200), notes: z.string().max(5000).optional(), due_at: dueArg, assignee: assigneeArg },
+    async ({ sub_account_id, contact_id, title, notes, due_at, assignee }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => createTask(tx, a.scope, contact_id, { title, body: notes, dueAt: due_at ?? null, assignedUserId: whoId(assignee) ?? null }));
+      return { id, url: contactUrl(a.scope.subAccountId, contact_id) };
+    },
+  );
+
+  tool(
+    "update_task",
+    "Change a task's title, notes, due time or assignee, or mark it done (done: true) or open again (done: false). Only the fields given change.",
+    { ...subArg, task_id: z.uuid(), title: z.string().min(1).max(200).optional(), notes: z.string().max(5000).optional(), due_at: dueArg, assignee: assigneeArg, done: z.boolean().optional() },
+    async ({ sub_account_id, task_id, title, notes, due_at, assignee, done }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      await ctx.as(async (tx) => {
+        await updateTask(tx, sub, task_id, { title, body: notes, dueAt: due_at, assignedUserId: whoId(assignee) });
+        if (done !== undefined) await setTaskDone(tx, sub, task_id, done);
+      });
+      return { ok: true };
+    },
+  );
+
+  tool("delete_task", "Delete a task. Prefer update_task with done: true for finished work.", { ...subArg, task_id: z.uuid() }, async ({ sub_account_id, task_id }) => {
+    const a = await ctx.account(sub_account_id);
+    await ctx.as((tx) => deleteTask(tx, a.scope.subAccountId, task_id));
     return { ok: true };
   }, { destructive: true });
 

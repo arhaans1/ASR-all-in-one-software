@@ -816,6 +816,41 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
           <p className="text-xs text-muted">Shows in the contact&apos;s Notes, written by the automation.</p>
         </div>
       );
+    case "create_task":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div><Label htmlFor={f("tt")} hint="merge fields work">Task</Label><Input id={f("tt")} value={s.title} disabled={disabled} onChange={(e) => onChange({ title: e.target.value })} /></div>
+          <div><Label htmlFor={f("tb")} hint="optional">Notes</Label><Textarea id={f("tb")} rows={2} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} /></div>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-24"><Label htmlFor={f("da")}>Due in</Label><Input id={f("da")} type="number" min={0} max={365} value={s.dueAmount} disabled={disabled} onChange={(e) => onChange({ dueAmount: Number(e.target.value) })} /></div>
+            <div className="w-32">
+              <Select value={s.dueUnit} disabled={disabled || s.dueAmount === 0} aria-label="Due unit" onChange={(e) => onChange({ dueUnit: e.target.value as "days" })}>
+                <option value="minutes">minutes</option>
+                <option value="hours">hours</option>
+                <option value="days">days</option>
+              </Select>
+            </div>
+            <div className="w-56">
+              <Label>Assign to</Label>
+              <Select value={s.assignTo} disabled={disabled} aria-label="Assign to" onChange={(e) => onChange({ assignTo: e.target.value as "owner" })}>
+                <option value="owner">The contact&apos;s owner</option>
+                <option value="user">Someone on the team</option>
+                <option value="none">Nobody</option>
+              </Select>
+            </div>
+            {s.assignTo === "user" ? (
+              <div className="w-56">
+                <Label>Person</Label>
+                <Select value={s.userId} disabled={disabled} aria-label="Person" onChange={(e) => onChange({ userId: e.target.value })}>
+                  <option value="">Choose…</option>
+                  {options.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </Select>
+              </div>
+            ) : null}
+          </div>
+          <p className="text-xs text-muted">Shows on the contact and under Contacts → Tasks. 0 = no due time. Without an owner (or with nobody chosen) the task is unassigned.</p>
+        </div>
+      );
     case "move_opportunity": {
       const pipeline = options.pipelines.find((p) => p.id === s.pipelineId);
       return (

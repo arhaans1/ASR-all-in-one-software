@@ -163,6 +163,7 @@ export const STEP_TYPES = {
   update_field: "Update contact field",
   assign_owner: "Assign owner",
   add_note: "Add note",
+  create_task: "Create task",
   notify_team: "Notify team",
   grant_course: "Give course access",
   grant_community: "Give community access",
@@ -293,6 +294,20 @@ const simpleSteps = [
     type: z.literal("assign_owner"),
     userIds: z.array(z.string().trim().min(1).max(40)).min(1, "Choose at least one person").max(50),
     keepExisting: z.boolean().default(true),
+  }),
+  /**
+   * Adds a task on the contact (docs/CONTACTS.md "Tasks"), due `dueAmount` `dueUnit` after the step runs (0 = no
+   * due time), given to the contact's owner, a teammate (`userId`) or nobody. Title and notes take merge fields.
+   */
+  z.object({
+    id,
+    type: z.literal("create_task"),
+    title: z.string().trim().min(1, "Name the task").max(200),
+    body: z.string().max(5000).default(""),
+    dueAmount: z.coerce.number().int().min(0).max(365).default(1),
+    dueUnit: z.enum(["minutes", "hours", "days"]).default("days"),
+    assignTo: z.enum(["owner", "user", "none"]).default("owner"),
+    userId: z.string().trim().max(40).default(""),
   }),
   /** Adds a note to the contact (merge fields work). */
   z.object({ id, type: z.literal("add_note"), body: z.string().trim().min(1, "Write the note").max(5000) }),
@@ -446,6 +461,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, userIds: [], keepExisting: true };
     case "add_note":
       return { id: stepId, type, body: "Automation: {{contact.name}} " };
+    case "create_task":
+      return { id: stepId, type, title: "Call {{contact.first_name | the lead}}", body: "", dueAmount: 1, dueUnit: "days", assignTo: "owner", userId: "" };
     case "notify_team":
       return { id: stepId, type, to: "admins", emails: "", subject: "New lead: {{contact.name}}", body: "{{contact.name}} ({{contact.phone}}, {{contact.email}}) just took a step in your funnel." };
     case "grant_course":
@@ -510,6 +527,8 @@ export function describeStep(s: WorkflowStep): string {
       return s.userIds.length > 1 ? `Assign owner (shared between ${s.userIds.length} people)` : "Assign owner";
     case "add_note":
       return `Add note: ${s.body.slice(0, 60)}`;
+    case "create_task":
+      return `Create task: ${s.title.slice(0, 60)}`;
     case "register_webinar":
       return "Register for the webinar";
     case "notify_team":
