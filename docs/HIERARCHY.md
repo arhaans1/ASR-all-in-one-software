@@ -170,6 +170,12 @@ appointments, so dashboards and reports are filtered too. A record is in scope f
 
 Adding a record needs only the module.
 
+Round robin bookings give the lead to the booked team member: they're added to the contact's people
+(`contact_assignees`, role `round_robin`). Depending on the calendar's "Assign the lead" setting,
+they also become the contact's owner and its open deal's owner. So a rep with scope `assigned` sees
+the contact, its deal and its conversations, not just the appointment. See docs/CALENDARS.md
+"Assigning the lead (round robin)".
+
 ### Permission settings (checked SQL functions; no direct writes to memberships or roles)
 
 | Function | What |
