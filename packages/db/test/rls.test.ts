@@ -962,6 +962,68 @@ describe("payments", () => {
     expect(await as(ids.clientUser, (tx) => tx.execute(sql`select app.subscription_plan_options(gen_random_uuid()) as o`))).toEqual([{ o: [] }]);
   });
 
+  it("Paid bookings: the slot is held until the order is paid; only the server links, confirms or releases holds", async () => {
+    const { paymentAccounts, products, calendars, appointments } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    await as(ids.ownerA, (tx) => tx.insert(paymentAccounts).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, provider: "razorpay", publicKey: "rzp_test_y", encryptedSecret: "sealed", encryptedWebhookSecret: "wh", keyHint: "wxyz" }));
+    const [product] = await as(ids.ownerA, (tx) => tx.insert(products).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Strategy call", amount: 99900 }).returning());
+    // A calendar can only point at a product of its own account.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(calendars).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "X", productId: product!.id })))).toBe("23503");
+    const [cal] = await as(ids.ownerA, (tx) => tx.insert(calendars).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Paid call", minNoticeMinutes: 0, productId: product!.id }).returning());
+    const at = new Date(Date.now() + 2 * 86_400_000);
+    at.setUTCHours(9, 0, 0, 0);
+    const book = (startsAt: Date, contact: object = { email: "payer@example.com", first_name: "Pia" }) =>
+      anon((tx) => tx.execute<{ id: string }>(sql`select app.book_appointment(${cal!.id}, ${startsAt.toISOString()}::timestamptz, ${JSON.stringify(contact)}::jsonb, '') as id`));
+    expect(await pgError(book(at, { phone: "+91 90000 22222" }))).toBe("P0005"); // the checkout needs an email
+    const held = (await book(at))[0]!.id;
+    const [h] = await t.admin.select().from(appointments).where(eq(appointments.id, held));
+    expect(h!.status).toBe("pending_payment");
+    // The held time is busy and can't be taken.
+    expect(await anon((tx) => tx.execute(sql`select * from app.calendar_busy(${cal!.id}, now(), now() + interval '7 days')`))).toHaveLength(1);
+    expect(await pgError(book(at, { email: "other@example.com" }))).toBe("23P01");
+    const price = await service((tx) => tx.execute<{ amount: number }>(sql`select * from app.calendar_booking_price(${cal!.id})`));
+    expect(price[0]!.amount).toBe(99900);
+    // Only the server prices, links, confirms or releases.
+    for (const q of [
+      sql`select * from app.calendar_booking_price(${cal!.id})`,
+      sql`select app.link_booking_order(${held}, gen_random_uuid())`,
+      sql`select app.cancel_booking_hold(${held})`,
+      sql`select app.order_booking(gen_random_uuid())`,
+      sql`select app.release_booking_holds()`,
+    ]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    // The status check still applies.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(appointments).set({ status: "bogus" }).where(eq(appointments.id, held))))).toBe("23514");
+
+    const orderId = "6f1d1b8e-2222-4c4c-9a9a-000000000001";
+    await service((tx) => tx.execute(sql`select app.create_order(${orderId}, ${product!.id}, 'plink_bk1', ${JSON.stringify({ name: "Pia", email: "payer@example.com" })}::jsonb)`));
+    const link = () => service((tx) => tx.execute<{ ok: boolean }>(sql`select app.link_booking_order(${held}, ${orderId}) as ok`));
+    expect((await link())[0]!.ok).toBe(true);
+    expect((await link())[0]!.ok).toBe(false); // already linked
+    expect((await service((tx) => tx.execute<{ id: string | null }>(sql`select app.order_booking(${orderId}) as id`)))[0]!.id).toBeNull(); // not paid yet
+    await service((tx) => tx.execute(sql`select app.mark_order_paid(${ids.subA2}, 'razorpay', 'plink_bk1', 'pay_bk1')`));
+    const [paid] = await t.admin.select().from(appointments).where(eq(appointments.id, held));
+    expect(paid).toMatchObject({ status: "booked", orderId });
+    expect((await service((tx) => tx.execute<{ id: string }>(sql`select app.order_booking(${orderId}) as id`)))[0]!.id).toBe(held);
+
+    // A hold not paid within 30 minutes is released by the tick.
+    const later = new Date(at.getTime() + 2 * 3_600_000);
+    const stale = (await book(later))[0]!.id;
+    expect((await service((tx) => tx.execute<{ n: number }>(sql`select app.release_booking_holds() as n`)))[0]!.n).toBe(0);
+    await t.admin.update(appointments).set({ createdAt: new Date(Date.now() - 31 * 60_000) }).where(eq(appointments.id, stale));
+    expect((await service((tx) => tx.execute<{ n: number }>(sql`select app.release_booking_holds() as n`)))[0]!.n).toBe(1);
+    expect((await t.admin.select().from(appointments).where(eq(appointments.id, stale)))[0]!.status).toBe("cancelled");
+    await book(later); // the time is free again
+
+    // Payment that can't be taken refuses bookings rather than booking them free.
+    await as(ids.ownerA, (tx) => tx.update(products).set({ status: "archived" }).where(eq(products.id, product!.id)));
+    expect(await pgError(book(new Date(at.getTime() + 4 * 3_600_000)))).toBe("P0004");
+    expect(await service((tx) => tx.execute(sql`select * from app.calendar_booking_price(${cal!.id})`))).toHaveLength(0);
+  });
+
   it("Agency GST: owners keep their billing details; ASR's details are the platform owner's; agency invoices only come from the database", async () => {
     const { agencyBillingProfiles, agencyInvoices, platformTaxProfile } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

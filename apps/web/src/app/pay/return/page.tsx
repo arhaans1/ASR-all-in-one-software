@@ -1,6 +1,7 @@
-import { afterOrderOffers, confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, portalReturnPath, thankYouRef, withThankYouRef } from "@asr/core";
+import { afterOrderOffers, confirmOrder, confirmSubscription, formatMoney, invoiceTokenFor, manageUrl, orderBooking, portalReturnPath, thankYouRef, withThankYouRef } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { CheckCircle2, Clock } from "lucide-react";
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { inviteOnboardedOwner } from "@/lib/checkout-onboarding";
 
@@ -29,6 +30,13 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   // Bought from the member portal: straight back there, with access already granted.
   const portal = paid ? portalReturnPath(query.back, result.subAccountId) : null;
   if (portal) redirect(`${portal}?paid=1`);
+  // A paid booking: straight to the visitor's booking page (reschedule / cancel), now confirmed.
+  const booking = paid && order ? await withService(getDatabase(), (tx) => orderBooking(tx, order)) : null;
+  if (booking) {
+    const h = await headers();
+    const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";
+    redirect(manageUrl(`${h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`, booking));
+  }
   // Upsell / downsell: a paid order goes to its offer first; a paid offer back to the main thank-you.
   const offers = order ? await withService(getDatabase(), (tx) => afterOrderOffers(tx, order, paid, query.offers === "done")) : null;
   if (offers?.redirect) redirect(offers.redirect);

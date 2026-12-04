@@ -28,6 +28,8 @@ type Settings = {
   tags: string[];
   blockedTags: string[];
   meetingLink: "none" | "google_meet" | "zoom";
+  /** Paid bookings: the one-time product visitors pay before the booking is confirmed (null = free). */
+  productId: string | null;
 };
 
 export function CalendarSettings({
@@ -38,6 +40,7 @@ export function CalendarSettings({
   bookingUrl,
   meetNote,
   zoomNote,
+  products,
 }: {
   subAccountId: string;
   calendarId: string;
@@ -47,6 +50,8 @@ export function CalendarSettings({
   /** Shown under the meeting link choice, e.g. who still needs to connect Google. */
   meetNote: string | null;
   zoomNote: string | null;
+  /** Active one-time products the person can see in Payments ("name · price"). */
+  products: { id: string; label: string }[];
 }) {
   const [s, setS] = useState(initial);
   const [status, setStatus] = useState(initialStatus);
@@ -199,6 +204,23 @@ export function CalendarSettings({
                     : s.meetingLink === "zoom"
                       ? (zoomNote ?? "The meeting is made in the host's own Zoom account; the join link goes on the confirmation page, in messages ({{meeting_link}}) and the calendar event. Only the host sees the start link.")
                       : "Hosts connect Google or Zoom under Account → Your calendar."}
+                </p>
+              </div>
+              <div>
+                <Label htmlFor="price" hint="optional">Payment</Label>
+                <Select id="price" value={s.productId ?? ""} onChange={(e) => set("productId", e.target.value || null)}>
+                  <option value="">Free: no payment</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      Paid with {p.label}
+                    </option>
+                  ))}
+                  {s.productId && !products.some((p) => p.id === s.productId) ? <option value={s.productId}>The current product (not active or not visible to you)</option> : null}
+                </Select>
+                <p className="mt-1 text-xs text-muted">
+                  {s.productId
+                    ? "Visitors pay on your Razorpay or Stripe page before the booking is confirmed. The time is held for 30 minutes, then given back if they haven't paid. Booking messages, the calendar event and automations start once it's paid."
+                    : "Pick a one-time product from Payments to charge for bookings."}
                 </p>
               </div>
               <div>

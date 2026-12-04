@@ -1,5 +1,5 @@
 import "server-only";
-import { externalBusy, getBusyTimes, getPublicCalendar, getPublicForm, getTeamBusy, memberExternalBusy, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
+import { bookingPrice, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForm, getTeamBusy, memberExternalBusy, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
@@ -22,7 +22,7 @@ export function toClientForm(f: PublicForm): PublicFormData {
 }
 
 /** A calendar with its busy times, ready for the booking widget (no visitor details included). */
-export async function loadBookingCalendar(calendarId: string): Promise<(PublicCalendar & { busy: [string, string][]; team: NonNullable<BookingCalendarData["team"]> }) | null> {
+export async function loadBookingCalendar(calendarId: string): Promise<(PublicCalendar & { busy: [string, string][]; team: NonNullable<BookingCalendarData["team"]>; price: string | null }) | null> {
   const until = (days: number) => new Date(Date.now() + (days + 2) * 86_400_000);
   const loaded = await withAnon(getDatabase(), async (tx) => {
     const cal = await getPublicCalendar(tx, calendarId);
@@ -36,14 +36,17 @@ export async function loadBookingCalendar(calendarId: string): Promise<(PublicCa
   // Busy times in connected Google / Outlook calendars (the calendar's own and the hosts'; empty
   // when not connected or on error).
   const end = until(loaded.cal.maxDaysAhead);
-  const [external, members] = await Promise.all([
+  const [external, members, price] = await Promise.all([
     withService(getDatabase(), (tx) => externalBusy(tx, calendarId, new Date(), end)),
     loaded.team.length ? withService(getDatabase(), (tx) => memberExternalBusy(tx, calendarId, new Date(), end)) : new Map<string, Busy[]>(),
+    // Paid bookings: the price (null for free calendars, or when it can't be paid right now).
+    withService(getDatabase(), (tx) => bookingPrice(tx, calendarId)).catch(() => null),
   ]);
   const iso = (list: Busy[]) => list.map((b) => [b.start.toISOString(), b.end.toISOString()] as [string, string]);
   return {
     ...loaded.cal,
     busy: iso([...loaded.busy, ...external]),
+    price: price ? formatMoney(price.amount, price.currency) : null,
     team: loaded.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: iso([...m.busy, ...(members.get(m.id) ?? [])]) })),
   };
 }

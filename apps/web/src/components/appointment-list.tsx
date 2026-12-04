@@ -6,8 +6,8 @@ import { AppointmentActions } from "./appointment-actions";
 import { Badge } from "./ui";
 
 type Row = Awaited<ReturnType<typeof listAppointments>>[number];
-const TONE = { booked: "brand", completed: "success", no_show: "warning", cancelled: "neutral" } as const;
-const LABEL = { booked: "Booked", completed: "Completed", no_show: "No-show", cancelled: "Cancelled" } as const;
+const TONE = { booked: "brand", pending_payment: "warning", completed: "success", no_show: "warning", cancelled: "neutral" } as const;
+const LABEL = { booked: "Booked", pending_payment: "Awaiting payment", completed: "Completed", no_show: "No-show", cancelled: "Cancelled" } as const;
 
 /** Appointments grouped by day (in each calendar's time zone). */
 /** `viewerId`: the signed-in person; the Zoom "Start" button shows only on bookings they host. */

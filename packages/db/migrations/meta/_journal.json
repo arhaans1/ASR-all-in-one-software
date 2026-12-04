@@ -1401,6 +1401,20 @@
       "when": 1796329826697,
       "tag": "0199_gst_credit_notes_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1796331093159,
+      "tag": "0200_calendar_paid_bookings",
+      "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1796331121741,
+      "tag": "0201_calendar_paid_bookings_fns",
+      "breakpoints": true
     }
   ]
 }

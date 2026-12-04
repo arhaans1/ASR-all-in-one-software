@@ -1,4 +1,4 @@
-import { agencyMembers, appointments, calendarMembers, calendars, contacts, profiles, subAccountMembers, subAccounts, type UserTx } from "@asr/db";
+import { agencyMembers, appointments, calendarMembers, calendars, contacts, products, profiles, subAccountMembers, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { DEFAULT_WEEKLY_HOURS, isSlotOpen, membersFreeAt, WEEKDAYS, type AvailabilitySettings, type Busy, type TeamMember, type WeeklyHours } from "./availability";
@@ -43,6 +43,8 @@ export const calendarInput = z.object({
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
   blockedTags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
   meetingLink: z.string().default("none").pipe(z.enum(["none", "google_meet", "zoom"], "Choose a meeting link option")),
+  /** Paid bookings: a one-time product (empty = free). Left out = unchanged. */
+  productId: z.preprocess((v) => (v === "" ? null : v), z.uuid().nullable()).optional(),
 });
 export type CalendarInput = z.infer<typeof calendarInput>;
 
@@ -90,6 +92,11 @@ export async function createCalendar(tx: UserTx, scope: { agencyId: string; subA
 
 export async function updateCalendar(tx: UserTx, subAccountId: string, calendarId: string, input: z.input<typeof calendarInput>) {
   const data = calendarInput.parse(input);
+  if (data.productId) {
+    const [p] = await tx.select({ billing: products.billing, status: products.status }).from(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, data.productId)));
+    if (!p || p.status !== "active") throw new UserFacingError("Pick an active product from Payments.");
+    if (p.billing !== "one_time") throw new UserFacingError("Bookings are paid with a one-time product, not a subscription or instalments.");
+  }
   try {
     await tx
       .update(calendars)
@@ -128,6 +135,7 @@ export async function deleteCalendar(tx: UserTx, subAccountId: string, calendarI
   await tx.delete(calendars).where(and(eq(calendars.subAccountId, subAccountId), eq(calendars.id, calendarId)));
 }
 
+/** Statuses people can set ("pending_payment", a paid booking not paid yet, is set by the database only). */
 export const APPOINTMENT_STATUSES = ["booked", "cancelled", "completed", "no_show"] as const;
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 
@@ -286,6 +294,8 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     if (code === "23P01") throw new UserFacingError("Someone just booked that time. Please pick another.");
     if (code === "22023") throw new UserFacingError("That time can't be booked. Please pick another.");
     if (code === "P0003") throw new UserFacingError("We can't take this booking online. Please contact us directly.");
+    if (code === "P0004") throw new UserFacingError("Online payment for this calendar isn't working right now. Please contact us directly.");
+    if (code === "P0005") throw new UserFacingError("Enter your email address: it's needed for the payment.");
     throw error;
   }
   return { calendar: cal, start, appointmentId };
