@@ -20,15 +20,19 @@ export function TeamCard({
   initial,
   candidates,
   calendarHours,
+  pipelines,
 }: {
   subAccountId: string;
   calendarId: string;
-  initial: { kind: string; distribution: string; members: Member[]; ownerUserId: string | null };
+  initial: { kind: string; distribution: string; assignLead: string; leadPipelineId: string | null; members: Member[]; ownerUserId: string | null };
   candidates: Candidate[];
   calendarHours: WeeklyHours;
+  pipelines: { id: string; name: string }[];
 }) {
   const [kind, setKind] = useState(initial.kind === "round_robin" ? "round_robin" : "single");
   const [distribution, setDistribution] = useState(initial.distribution === "equal" ? "equal" : "availability");
+  const [assignLead, setAssignLead] = useState(initial.assignLead === "always" || initial.assignLead === "off" ? initial.assignLead : "if_unowned");
+  const [leadPipelineId, setLeadPipelineId] = useState(initial.leadPipelineId ?? "");
   const [members, setMembers] = useState(initial.members);
   const [owner, setOwner] = useState(initial.ownerUserId ?? "");
   const [dirty, setDirty] = useState(false);
@@ -44,6 +48,8 @@ export function TeamCard({
       const r = await saveCalendarTeamAction(subAccountId, calendarId, {
         kind,
         distribution,
+        assignLead,
+        leadPipelineId: leadPipelineId || null,
         ownerUserId: owner || null,
         members: members.map((m) => ({ userId: m.userId, priority: m.priority, weeklyHours: m.weeklyHours })),
       });
@@ -100,6 +106,34 @@ export function TeamCard({
                 <option value="availability">Optimize for availability: highest priority who&apos;s free, then whoever was booked least recently</option>
                 <option value="equal">Equal distribution: whoever has had the fewest bookings in the last 30 days</option>
               </Select>
+            </div>
+
+            <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="rr-assign">Assign the lead to the booked team member</Label>
+                <Select id="rr-assign" value={assignLead} onChange={(e) => (setAssignLead(e.target.value), touch())}>
+                  <option value="if_unowned">Only if the contact has no owner yet</option>
+                  <option value="always">Always (replaces the current owner)</option>
+                  <option value="off">Off (only the booking is theirs)</option>
+                </Select>
+                <p className="mt-1 text-xs text-muted">
+                  {assignLead === "off"
+                    ? "The contact and its deals keep their owners. People who see only their own records won't see the lead."
+                    : "They're added to the contact, and become its owner and its open deal's owner, so they see the lead, the deal and the conversations."}
+                </p>
+              </div>
+              {assignLead !== "off" ? (
+                <div>
+                  <Label htmlFor="rr-pipeline">Deal to assign</Label>
+                  <Select id="rr-pipeline" value={leadPipelineId} onChange={(e) => (setLeadPipelineId(e.target.value), touch())}>
+                    <option value="">Open deals on any pipeline</option>
+                    {pipelines.map((p) => (
+                      <option key={p.id} value={p.id}>Open deal on {p.name}</option>
+                    ))}
+                  </Select>
+                  <p className="mt-1 text-xs text-muted">A deal an automation adds after the booking gets them too.</p>
+                </div>
+              ) : null}
             </div>
 
             <ul className="divide-y divide-line rounded-xl border border-line">

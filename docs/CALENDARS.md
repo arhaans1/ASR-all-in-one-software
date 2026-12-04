@@ -109,3 +109,68 @@ working right now. Please contact us directly.") rather than booked for free.
 - `calendar_busy`, `calendar_team_busy` and `pick_calendar_member` treat holds as busy.
 - Service-only functions (role `app_service`): `calendar_booking_price`, `link_booking_order`,
   `cancel_booking_hold`, `order_booking` and `release_booking_holds`.
+
+## Assigning the lead (round robin)
+
+On a round robin calendar the booked team member gets the lead, not just the appointment
+(calendar → Settings → **Who takes these bookings** → **Assign the lead to the booked team member**).
+Without this, a rep whose data scope is "assigned" would see the appointment but not the contact
+in Contacts, its deal in Opportunities, or its conversations.
+
+**The setting**
+
+| Option | What happens |
+|---|---|
+| Only if the contact has no owner yet (default) | The member becomes the contact's owner when it has none, and the owner of its open deals that have none. An existing owner stays. |
+| Always | The member becomes the contact's owner and the owner of its open deals, replacing anyone who owned them. |
+| Off | Only the appointment is theirs (`appointments.assigned_user_id`), as before. |
+
+When it's not Off, the member is always added to the contact's people (`contact_assignees`, role
+`round_robin`). So even when someone else keeps ownership, the member can see the lead, its deals
+and its conversations.
+
+**Deal to assign** chooses which deals:
+- A pipeline: the contact's open deal on that pipeline. Deals on other pipelines are left alone.
+- "Open deals on any pipeline": all of the contact's open deals.
+
+**When it happens** (`appointment_assign_lead` trigger on `appointments`, calling
+`app.assign_booking_lead`)
+- A booking page booking, as soon as it's booked.
+- A paid booking, only once its payment confirms (`pending_payment` → `booked`), not while the
+  time is held.
+- A move that goes to another member: the visitor's reschedule link, or the team changing who has it.
+  - The new member takes over from the old one, even with "only if no owner yet", when the old one
+    owned the contact or deal.
+  - The old member loses the `round_robin` place this gave them. A place someone was given by hand
+    stays.
+- A booking the team adds on a round robin calendar is treated the same way.
+- Cancelling a booking doesn't take the lead back.
+
+**A deal added after the booking** gets the member too (`opportunity_booking_owner` trigger on
+`opportunities`). For example, an "Appointment booked" automation that runs "Create deal".
+- It applies to a new open deal with no owner, for a contact with a booked round robin appointment
+  made or moved in the last day.
+- That calendar must assign leads, and the deal must be on its pipeline (any pipeline when none is
+  chosen).
+
+**Timeline**
+
+A contact note records what changed, for example:
+- "Round robin: Asha Rao is now the contact's owner and the owner of 1 open deal (booked on "Free
+  consultation")."
+- "Round robin: Asha Rao is now assigned to this contact (booked on "Free consultation"). The owner
+  stays Ravi Kumar."
+
+Changes to the contact and deal also show in the audit log, as any edit does.
+
+**Database**
+- Calendar columns:
+  - `calendars.assign_lead` (`always` | `if_unowned` | `off`, default `if_unowned`).
+  - `calendars.lead_pipeline_id`: foreign key to one of the account's own pipelines, cleared when the
+    pipeline is deleted.
+- The trigger functions run as the database, never for signed-in users. A problem in them never
+  stops a booking.
+- Tests:
+  - `packages/core/test/round-robin-leads.test.ts`.
+  - "round robin lead assignment" in `packages/db/test/rls.test.ts`, which checks that a rep with
+    scope "assigned" sees the contact, deal and conversation.

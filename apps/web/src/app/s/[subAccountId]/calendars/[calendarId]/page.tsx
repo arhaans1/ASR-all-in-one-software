@@ -1,4 +1,4 @@
-import { calendarZoomHosts, canManage, getCalendar, getCalendarConnection, hostCalendarStatus, zoomConfigured, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listProducts, listTemplates, formatMoney, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
+import { calendarZoomHosts, canManage, getCalendar, getCalendarConnection, hostCalendarStatus, zoomConfigured, listAppointments, listCalendarMembers, listChannels, listHostCandidates, listPipelines, listProducts, listTemplates, formatMoney, oauthApp, parseNotifications, templateChoice, type SyncProvider } from "@asr/core";
 import { CalendarSyncCard } from "@/components/calendar-sync-card";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -37,10 +37,12 @@ export default async function CalendarPage({ params, searchParams }: { params: P
     const products = (await listProducts(tx, subAccountId).catch(() => []))
       .filter((p) => p.status === "active" && p.billing === "one_time")
       .map((p) => ({ id: p.id, label: `${p.name} · ${formatMoney(p.amount, p.currency)}` }));
-    return { cal, upcoming, channels, templates, members, candidates, products, connection: await getCalendarConnection(tx, subAccountId, calendarId) };
+    // Round robin lead assignment: the pipeline whose deal the booked member gets (people without Opportunities see none).
+    const pipelines = await listPipelines(tx, subAccountId).catch(() => []);
+    return { cal, upcoming, channels, templates, members, candidates, products, pipelines, connection: await getCalendarConnection(tx, subAccountId, calendarId) };
   });
   if (!data) notFound();
-  const { cal, upcoming, connection, channels, templates, members, candidates, products } = data;
+  const { cal, upcoming, connection, channels, templates, members, candidates, products, pipelines } = data;
   const available = (["google", "microsoft"] as SyncProvider[]).filter((p) => oauthApp(p));
   // Google Meet needs a Google calendar to make the event in: the calendar's own, or each host's.
   const [hosts, zoomHosts] = await withService(getDatabase(), (tx) => Promise.all([hostCalendarStatus(tx, cal.id), calendarZoomHosts(tx, cal.id)]));
@@ -103,7 +105,8 @@ export default async function CalendarPage({ params, searchParams }: { params: P
         calendarId={cal.id}
         calendarHours={cal.weeklyHours}
         candidates={candidates}
-        initial={{ kind: cal.kind, distribution: cal.distribution, ownerUserId: cal.ownerUserId, members: members.map((m) => ({ userId: m.userId, name: m.name || m.email || "Team member", priority: m.priority, weeklyHours: m.weeklyHours ?? null })) }}
+        pipelines={pipelines}
+        initial={{ kind: cal.kind, distribution: cal.distribution, assignLead: cal.assignLead, leadPipelineId: cal.leadPipelineId, ownerUserId: cal.ownerUserId, members: members.map((m) => ({ userId: m.userId, name: m.name || m.email || "Team member", priority: m.priority, weeklyHours: m.weeklyHours ?? null })) }}
       />
       <NotificationsCard
         key={`n-${cal.updatedAt.toISOString()}`}

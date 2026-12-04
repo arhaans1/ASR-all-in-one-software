@@ -67,6 +67,14 @@ export const calendars = pgTable(
      * per time). One-person calendars only; the database (app.appointment_seats trigger) keeps each time within it.
      */
     seatsPerSlot: integer("seats_per_slot").notNull().default(1),
+    /**
+     * Round robin lead assignment (docs/CALENDARS.md "Assigning the lead"): whether the booked team member becomes the
+     * contact's owner and the deal's owner. "if_unowned" (default): only when the contact (or deal) has no owner yet;
+     * "always": also replaces an existing owner; "off": the booking alone is assigned. Done by app.assign_booking_lead.
+     */
+    assignLead: text("assign_lead").notNull().default("if_unowned"),
+    /** The pipeline whose open deal gets the booked team member (null: the contact's open deals on any pipeline). Foreign key in SQL. */
+    leadPipelineId: uuid("lead_pipeline_id"),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -81,6 +89,7 @@ export const calendars = pgTable(
     check("calendars_kind_check", sql`${t.kind} in ('single', 'round_robin')`),
     check("calendars_distribution_check", sql`${t.distribution} in ('availability', 'equal')`),
     check("calendars_seats_check", sql`${t.seatsPerSlot} between 1 and 500 and (${t.seatsPerSlot} = 1 or ${t.kind} = 'single')`),
+    check("calendars_assign_lead_check", sql`${t.assignLead} in ('always', 'if_unowned', 'off')`),
     check("calendars_meeting_link_check", sql`${t.meetingLink} in ('none', 'google_meet', 'zoom')`),
     check(
       "calendars_numbers_check",

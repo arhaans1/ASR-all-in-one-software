@@ -3091,3 +3091,67 @@ describe("custom objects", () => {
     expect(await t.admin.select().from(customObjectRecordContacts).where(eq(customObjectRecordContacts.recordId, rec!.id))).toHaveLength(0);
   });
 });
+
+describe("round robin lead assignment (docs/CALENDARS.md \"Assigning the lead\")", () => {
+  it("a rep with scope 'assigned' sees a round robin booking's contact, deal and conversation only once the lead is theirs", async () => {
+    const { calendars, calendarMembers, appointments, conversations, contactAssignees, memberships } = await import("../src/schema");
+    const rep = await t.createUser("rr-rep@example.com");
+    const other = await t.createUser("rr-other@example.com");
+    const modules = ["calendars", "contacts", "opportunities", "conversations"];
+    await t.admin.insert(subAccountMembers).values([
+      { subAccountId: ids.subA2, agencyId: ids.agencyA, userId: rep, role: "user", modules },
+      { subAccountId: ids.subA2, agencyId: ids.agencyA, userId: other, role: "user", modules },
+    ]);
+    await t.admin.update(memberships).set({ dataScope: "assigned" }).where(and(eq(memberships.subAccountId, ids.subA2), sql`${memberships.userId} in (${rep}, ${other})`));
+    const scope = { agencyId: ids.agencyA, subAccountId: ids.subA2 };
+    const [pipe] = await t.admin.insert(pipelines).values({ ...scope, name: "RR sales" }).returning();
+    const [stage] = await t.admin.insert(pipelineStages).values({ ...scope, pipelineId: pipe!.id, name: "New", position: 0 }).returning();
+    // A calendar's lead pipeline must be one of its own account's.
+    const [foreign] = await t.admin.insert(pipelines).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Elsewhere" }).returning();
+    expect(await pgError(t.admin.insert(calendars).values({ ...scope, name: "Bad", kind: "round_robin", leadPipelineId: foreign!.id }))).toBe("23503");
+    expect(await pgError(t.admin.insert(calendars).values({ ...scope, name: "Bad", kind: "round_robin", assignLead: "sometimes" }))).toBe("23514");
+
+    const [cal] = await t.admin.insert(calendars).values({ ...scope, name: "RR demo", kind: "round_robin", assignLead: "off", leadPipelineId: pipe!.id }).returning();
+    await t.admin.insert(calendarMembers).values([{ ...scope, calendarId: cal!.id, userId: rep }, { ...scope, calendarId: cal!.id, userId: other }]);
+    const lead = async (email: string, assignLead: "off" | "if_unowned") => {
+      await t.admin.update(calendars).set({ assignLead }).where(eq(calendars.id, cal!.id));
+      const [c] = await t.admin.insert(contacts).values({ ...scope, firstName: "Lead", email }).returning();
+      const [deal] = await t.admin.insert(opportunities).values({ ...scope, pipelineId: pipe!.id, stageId: stage!.id, contactId: c!.id, title: "Demo" }).returning();
+      const [conv] = await t.admin.insert(conversations).values({ ...scope, contactId: c!.id }).returning();
+      const start = new Date(Date.now() + 86_400_000 + Math.floor(Math.random() * 1000) * 3_600_000);
+      const [appt] = await t.admin
+        .insert(appointments)
+        .values({ ...scope, calendarId: cal!.id, contactId: c!.id, startsAt: start, endsAt: new Date(start.getTime() + 1_800_000), assignedUserId: rep, status: "booked", source: "booking page" })
+        .returning();
+      return { contact: c!.id, deal: deal!.id, conv: conv!.id, appt: appt!.id };
+    };
+    const visible = async (userId: string, l: Awaited<ReturnType<typeof lead>>) => ({
+      appointment: (await as(userId, (tx) => tx.select().from(appointments).where(eq(appointments.id, l.appt)))).length,
+      contact: (await as(userId, (tx) => tx.select().from(contacts).where(eq(contacts.id, l.contact)))).length,
+      deal: (await as(userId, (tx) => tx.select().from(opportunities).where(eq(opportunities.id, l.deal)))).length,
+      conversation: (await as(userId, (tx) => tx.select().from(conversations).where(eq(conversations.id, l.conv)))).length,
+    });
+
+    // Off: the rep sees the booking but not the lead (how it was before).
+    const before = await lead("rr-off@example.com", "off");
+    expect(await visible(rep, before)).toEqual({ appointment: 1, contact: 0, deal: 0, conversation: 0 });
+
+    // On: the lead, its deal and its conversation are the rep's, and still nobody else's.
+    const after = await lead("rr-on@example.com", "if_unowned");
+    expect(await visible(rep, after)).toEqual({ appointment: 1, contact: 1, deal: 1, conversation: 1 });
+    expect(await visible(other, after)).toEqual({ appointment: 0, contact: 0, deal: 0, conversation: 0 });
+    expect(await as(ids.ownerB, (tx) => tx.select().from(contacts).where(eq(contacts.id, after.contact)))).toEqual([]);
+    expect((await t.admin.select().from(contacts).where(eq(contacts.id, after.contact)))[0]!.ownerUserId).toBe(rep);
+    expect((await t.admin.select().from(opportunities).where(eq(opportunities.id, after.deal)))[0]!.ownerUserId).toBe(rep);
+    expect(await t.admin.select({ u: contactAssignees.userId, r: contactAssignees.assignmentRole }).from(contactAssignees).where(eq(contactAssignees.contactId, after.contact))).toEqual([{ u: rep, r: "round_robin" }]);
+
+    // The rep can't hand themselves someone else's lead through the functions behind it.
+    for (const fn of ["app.assign_booking_lead(uuid, uuid)", "app.on_appointment_assign_lead()", "app.opportunity_booking_owner()"]) {
+      for (const role of ["anon", "authenticated"]) {
+        const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+        expect(r[0]!.ok).toBe(false);
+      }
+    }
+    expect(await pgError(as(rep, (tx) => tx.execute(sql`select app.assign_booking_lead(${before.appt}::uuid, null)`)))).toBe("42501");
+  });
+});

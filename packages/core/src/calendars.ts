@@ -219,6 +219,11 @@ const isSeatsCheck = (error: unknown) => {
   return c?.code === "23514" && (c.constraint_name ?? c.constraint) === "calendars_seats_check";
 };
 
+const isLeadPipelineMissing = (error: unknown) => {
+  const c = (error as { cause?: { code?: string; constraint_name?: string; constraint?: string } }).cause;
+  return c?.code === "23503" && (c.constraint_name ?? c.constraint) === "calendars_lead_pipeline_fk";
+};
+
 /** Replaces the calendar's booking questions. */
 export async function setCalendarBookingQuestions(tx: UserTx, subAccountId: string, calendarId: string, input: unknown) {
   const parsed = bookingQuestionsSchema.safeParse(input);
@@ -473,6 +478,10 @@ export const calendarTeamInput = z.object({
   /** One-person calendar: whose calendar it is (their own Google calendar and Meet links are used). */
   ownerUserId: z.uuid().nullable().optional(),
   distribution: z.enum(["availability", "equal"]).default("availability"),
+  /** Round robin: whether the booked member becomes the lead's owner (docs/CALENDARS.md "Assigning the lead"). */
+  assignLead: z.enum(["always", "if_unowned", "off"]).default("if_unowned"),
+  /** The pipeline whose open deal the booked member gets (null: the contact's open deals on any pipeline). */
+  leadPipelineId: z.uuid().nullable().default(null),
   members: z
     .array(
       z.object({
@@ -524,7 +533,13 @@ export async function saveCalendarTeam(tx: UserTx, scope: { agencyId: string; su
     }
     const rows = await tx
       .update(calendars)
-      .set({ kind: d.kind, distribution: d.distribution, ...(d.ownerUserId !== undefined ? { ownerUserId: d.ownerUserId } : {}) })
+      .set({
+        kind: d.kind,
+        distribution: d.distribution,
+        assignLead: d.assignLead,
+        leadPipelineId: d.leadPipelineId,
+        ...(d.ownerUserId !== undefined ? { ownerUserId: d.ownerUserId } : {}),
+      })
       .where(and(eq(calendars.subAccountId, scope.subAccountId), eq(calendars.id, calendarId)))
       .returning({ id: calendars.id });
     if (!rows.length) throw new UserFacingError("Only admins can change calendar settings.");
@@ -541,6 +556,7 @@ export async function saveCalendarTeam(tx: UserTx, scope: { agencyId: string; su
   } catch (error) {
     if (error instanceof UserFacingError) throw error;
     if (isSeatsCheck(error)) throw new UserFacingError(SEATS_ROUND_ROBIN);
+    if (isLeadPipelineMissing(error)) throw new UserFacingError("Choose one of this client's pipelines.");
     if (isPermissionDenied(error)) throw new UserFacingError("Team members must be on this client's team or the agency's team.");
     throw error;
   }
