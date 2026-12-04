@@ -1772,6 +1772,20 @@
       "when": 1796390162587,
       "tag": "0252_custom_objects_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 253,
+      "version": "7",
+      "when": 1796402287963,
+      "tag": "0253_company_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 254,
+      "version": "7",
+      "when": 1796402296715,
+      "tag": "0254_billing_details_fns",
+      "breakpoints": true
     }
   ]
 }

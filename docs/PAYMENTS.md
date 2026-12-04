@@ -450,6 +450,30 @@ running number for the platform per financial year).
   records; `agency_invoices` RLS lets the agency's owners and the platform owner read them, nobody
   writes them directly).
 
+## Client billing details
+
+Proposals, estimates, contracts and invoices take the client's billing details from the contact and their company:
+company or billing name, GSTIN, PAN, billing address and state (the GST place of supply), and a billing email and
+phone. Often the team doesn't have these yet, so they can ask the client for them.
+
+- **Request billing details** (the contact's page, **Billing details** card, needs **Edit contacts**): sends the
+  contact a link to a hosted form by email, WhatsApp (QR) or the WhatsApp API, through their conversation like any
+  message. **Copy link** gives the same link to paste anywhere. The link is signed for that contact (HMAC from
+  `APP_ENCRYPTION_KEY`) and works for 30 days; it can be used again to correct the details.
+- **The form** (`/billing-details/<token>`, no sign-in): company or billing name, GSTIN (optional; checked, including
+  its check digit), PAN (optional), billing address, state (taken from the GSTIN when there is one), billing email and
+  phone. No file uploads.
+- **On submit**: the account's company of that name (ignoring case and spaces) gets the details, or a new company is
+  added; the contact is linked to it. A GSTIN left blank keeps the one already saved, and a GSTIN fills in the PAN. The
+  contact's own email and phone are filled in only when they're blank (and the email isn't another contact's); the
+  billing email and phone stay on the company. A note on the contact records what was received.
+- **Companies** have GSTIN, PAN and State fields (Contacts → Companies), so the team can also type them in.
+- Database: `companies.gstin`, `companies.pan`, `companies.state_code` (checked formats, migration 0253). The server
+  checks the link's signature and expiry, then calls `app.billing_details_form` and `app.billing_details_submit`
+  (`app_service` only, migration 0254).
+- MCP connector: `get_contact_billing` (the details and the form link) and `request_billing_details` (sends it);
+  `create_company` and `update_company` take `gstin`, `pan` and `state_code`.
+
 ## Data and access
 
 - `coupons` is a tenant table (agency_id, sub_account_id, composite foreign key, RLS, audit and

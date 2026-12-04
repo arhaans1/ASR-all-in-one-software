@@ -1,5 +1,10 @@
 import "server-only";
 import {
+  BILLING_CHANNELS,
+  billingDetailsLink,
+  contactBilling,
+  deliverMessage,
+  requestBillingDetails,
   createCustomObject,
   createObjectRecord,
   deleteCustomObject,
@@ -269,6 +274,9 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     address: z.string().max(500).nullish(),
     industry: z.string().max(100).nullish(),
     description: z.string().max(5000).nullish().describe("Notes about the company"),
+    gstin: z.string().max(20).nullish().describe("GSTIN (15 characters); sets the state and PAN from it"),
+    pan: z.string().max(10).nullish(),
+    state_code: z.string().max(2).nullish().describe("Two-digit GST state code of the billing address, e.g. 27 for Maharashtra"),
   };
   tool("list_companies", "The account's companies (the businesses contacts work at), with contact and open-deal counts. Search by name, website or industry.", { ...subArg, query: z.string().max(200).optional() }, async ({ sub_account_id, query }) => {
     const a = await ctx.account(sub_account_id);
@@ -285,9 +293,9 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     "create_company",
     "Add a company. Contacts whose company name matches it (ignoring case) are linked to it. Names are unique in an account.",
     { ...subArg, ...companyArgs },
-    async ({ sub_account_id, ...input }) => {
+    async ({ sub_account_id, state_code, ...input }) => {
       const a = await ctx.account(sub_account_id);
-      const id = await ctx.as((tx) => createCompany(tx, a.scope, input));
+      const id = await ctx.as((tx) => createCompany(tx, a.scope, { ...input, stateCode: state_code }));
       return { id, url: companyUrl(a.scope.subAccountId, id) };
     },
   );
@@ -295,9 +303,9 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     "update_company",
     "Change a company (send every field; left-out optional fields are cleared). A new name follows onto its contacts.",
     { ...subArg, company_id: z.uuid(), ...companyArgs },
-    async ({ sub_account_id, company_id, ...input }) => {
+    async ({ sub_account_id, company_id, state_code, ...input }) => {
       const a = await ctx.account(sub_account_id);
-      await ctx.as((tx) => updateCompany(tx, a.scope.subAccountId, company_id, input));
+      await ctx.as((tx) => updateCompany(tx, a.scope.subAccountId, company_id, { ...input, stateCode: state_code }));
       return { ok: true };
     },
   );
@@ -321,6 +329,28 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
   }, { destructive: true });
 
   // ── Custom objects ──
+  tool(
+    "get_contact_billing",
+    "A contact's billing details (their company's name, GSTIN, PAN, billing address and state), as documents prefill them, and the link to the hosted form where the contact can fill them in themselves (works for 30 days).",
+    { ...subArg, contact_id: z.uuid() },
+    async ({ sub_account_id, contact_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const b = await ctx.as((tx) => contactBilling(tx, a.scope.subAccountId, contact_id));
+      if (!b) throw new UserFacingError("No contact with that id in this account.");
+      return { ...b, formLink: billingDetailsLink(ctx.origin, contact_id) };
+    },
+  );
+  tool(
+    "request_billing_details",
+    "Send a contact the billing details form link (company name, GSTIN, billing address, state, PAN) by email or WhatsApp. What they submit lands on their company and is used on proposals, estimates, contracts and invoices.",
+    { ...subArg, contact_id: z.uuid(), channel: z.enum(BILLING_CHANNELS), message: z.string().max(2000).optional().describe("Optional text; {{first_name}}, {{business}} and {{link}} are filled in") },
+    async ({ sub_account_id, contact_id, channel, message }) => {
+      const a = await ctx.account(sub_account_id);
+      const { link, queued } = await ctx.as((tx) => requestBillingDetails(tx, a.scope, { contactId: contact_id, channel, origin: ctx.origin, message }));
+      return { link, status: await ctx.service((tx) => deliverMessage(tx, queued)) };
+    },
+  );
+
   const objectUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/contacts/objects/${id}`;
   const fieldArg = z.object({
     key: z.string().max(40).optional().describe("An existing field's key, to keep it (and its values). Leave out for a new field."),

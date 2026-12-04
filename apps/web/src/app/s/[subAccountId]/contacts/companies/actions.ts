@@ -18,6 +18,9 @@ function companyFromForm(form: FormData) {
     address: formText(form, "address"),
     industry: formText(form, "industry"),
     description: formText(form, "description"),
+    gstin: formText(form, "gstin"),
+    pan: formText(form, "pan"),
+    stateCode: formText(form, "stateCode"),
   };
 }
 
