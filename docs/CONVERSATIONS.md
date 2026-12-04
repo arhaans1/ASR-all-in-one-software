@@ -87,6 +87,40 @@ counts towards usage then. Up to 90 days ahead.
   `runScheduledMessages` in `packages/core/src/conversations.ts` sends them.
 - MCP connector: `send_message` takes `send_at`; `cancel_scheduled_message`; `get_conversation` shows `scheduledFor`.
 
+## WhatsApp (QR) numbers
+
+A client account can link several WhatsApp (QR) numbers, like WAGHL's "unlimited WhatsApp" and number selection: each team member links their own phone, and the account keeps one **default** number. The line an account had before became its default (migration 0264). The official WhatsApp API channel is unchanged (one per account).
+
+- **Conversations → Channels:** everyone who may send messages sees the WhatsApp (QR) card. Each number shows its owner (or "Shared line"), phone, status, a star on the default, **Scan QR** / **Reconnect** and **Unlink**.
+  - Team members link, reconnect and unlink only their own number. Non-admins see just this card ("Your WhatsApp").
+  - Admins (people who manage the account) add numbers for anyone or a shared line, give a number to a team member (**Owner**), unlink any number and star the default.
+  - V1: one owner per number, and one number per person.
+- **Limit:** 5 numbers per account (`QR_NUMBER_LIMIT`, and `app.whatsapp_qr_limit()` in a trigger). Each linked number is a WhatsApp Web session on the worker's 1 GB server; more need a bigger server (apps/worker/README.md "Sizing").
+- **Which number sends (first linked match, `app.whatsapp_qr_route`):**
+  1. The number picked for it: the inbox's **From** picker (shown when the account has 2+ numbers), the MCP `send_message` `whatsapp_number_id`, or a "Send WhatsApp (QR)" step's **Send from: this number**.
+     A step set to **the contact owner's number** goes there next.
+  2. Booking confirmations and reminders: the booked team member's number (`appointments.assigned_user_id`, else the calendar's owner).
+  3. The number the thread **sticks** to: the one the contact last wrote to, or the last number that sent successfully.
+  4. The contact owner's number.
+  5. The person sending it (from the inbox).
+  6. The account's default.
+- **Fallback:** if that number is down, or the worker can't send, the message goes from the default (WAGHL's "Include all failures"). If the default can't send it either, the message fails with "scan its QR code again under Conversations → Channels".
+  - The number used is saved on the message (`messages.messaging_channel_id`) and shown under it in the thread.
+- **Incoming:** replies still land on the contact's one thread. The thread sticks to the number they came in on and is assigned to that number's owner. The contact's owner doesn't change. Messages to the shared line keep the current assignee.
+- **Unlinked or down:** the number's owner and the account's admins get an alert at the top of the app, with a **Reconnect** link to Channels, and an email (`team_notifications`, emailed once by the tick: `runTeamAlerts`). Alerts go out when:
+  - someone unlinks a linked number in the app (not to the person who did it);
+  - the phone unlinks it (WhatsApp → Linked devices → Log out): straight away;
+  - it has been disconnected for 15 minutes (the worker keeps retrying meanwhile): once per outage.
+- **Rules in the database:**
+  - one email / WhatsApp API / mailbox / chat channel per account (partial unique index), many `whatsapp_qr`;
+  - one owner per number and one default per account;
+  - a phone linked on one line only (a second line with the same phone is set to disconnected with an error);
+  - owners must work in the account (`app.can_host_for`).
+  - RLS: admins write channels as before; people with `conversations.send` insert and delete only their own QR number (`owner_user_id = auth.uid()`); only admins change the default or owners.
+  - Removing a number keeps its threads and messages (their number links are cleared) and passes the default on.
+- MCP connector: `list_whatsapp_numbers`; `send_message` takes `whatsapp_number_id`. Automations: the "Send WhatsApp (QR)" step's `qrFrom` is `"auto"` (the routing above), `"owner"` or a number's id.
+- **Worker:** unchanged. It already keeps one session per channel id and resumes every linked number after a restart.
+
 ## Files over WhatsApp (QR)
 
 Files attached in the reply box (up to 5, 10 MB each, the same types as email) can go out over the WhatsApp (QR) channel too.

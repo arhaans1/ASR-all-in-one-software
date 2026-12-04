@@ -13,7 +13,11 @@ import {
   connectEmailChannel,
   createWhatsAppQrChannel,
   UserFacingError,
-  whatsAppQrChannelId,
+  canManageQrNumber,
+  getWhatsAppQrNumber,
+  removeWhatsAppQrChannel,
+  setDefaultWhatsAppQr,
+  setWhatsAppQrOwner,
   whatsappQrConfigured,
   workerClient,
   type WorkerSession,
@@ -52,6 +56,8 @@ export async function sendMessageAction(
     attachments?: MessageAttachment[];
     /** "Send later": "YYYY-MM-DDTHH:mm" in the account's time zone. */
     sendAt?: string;
+    /** WhatsApp (QR): the number picked in the composer ("" = automatic). */
+    qrChannelId?: string;
   },
 ): Promise<DataResult<"sent" | "failed" | "noted" | "scheduled">> {
   return runDataAction(async () => {
@@ -184,7 +190,7 @@ export async function completeEmbeddedSignupAction(
   }, "completeEmbeddedSignup");
 }
 
-export async function disconnectChannelAction(subAccountId: string, kind: ChannelKind, _: ActionState): Promise<ActionState> {
+export async function disconnectChannelAction(subAccountId: string, kind: Exclude<ChannelKind, "whatsapp_qr">, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireModule(subAccountId, "conversations");
     // A number connected with Embedded Signup: stop ASR's app getting its webhooks first (admins only).
@@ -208,33 +214,71 @@ async function requireChannelAdmin(subAccountId: string) {
   return ctx;
 }
 
-/** Creates the channel if needed and asks the worker for a QR (or the linked number). */
-export async function linkWhatsAppQrAction(subAccountId: string): Promise<DataResult<QrView>> {
+/** A number this person may link, reconnect or remove (their own; admins: any). */
+async function manageableQrNumber(subAccountId: string, channelId: string) {
+  const ctx = await requireModule(subAccountId, "conversations");
+  const n = await asUser((tx) => getWhatsAppQrNumber(tx, subAccountId, channelId));
+  if (!n) throw new UserFacingError("That WhatsApp number isn't on this account any more.");
+  if (!canManageQrNumber(n, { userId: ctx.userId, admin: canManage(ctx.level) })) throw new UserFacingError("You can link and remove only your own WhatsApp number. Ask an admin to change this one.");
+  return { ctx, n };
+}
+
+/**
+ * Asks the worker for a QR (or the linked number): for an existing number (`channelId`: Scan QR / Reconnect), or a new
+ * one for `owner` ("me", a team member's id, or "shared"; only admins add numbers for others or a shared one).
+ */
+export async function linkWhatsAppQrAction(subAccountId: string, target: { channelId: string } | { owner: string }): Promise<DataResult<QrView & { channelId: string }>> {
   return runDataAction(async () => {
-    const ctx = await requireChannelAdmin(subAccountId);
-    const id = await asUser((tx) => createWhatsAppQrChannel(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }));
+    let id: string;
+    if ("channelId" in target) {
+      id = (await manageableQrNumber(subAccountId, target.channelId)).n.id;
+    } else {
+      const ctx = await requireModule(subAccountId, "conversations");
+      const ownerUserId = target.owner === "me" ? ctx.userId : target.owner === "shared" ? null : target.owner;
+      if (ownerUserId !== ctx.userId && !canManage(ctx.level)) throw new UserFacingError("Only admins link numbers for other people. Link your own instead.");
+      if (ownerUserId !== null && !/^[0-9a-f-]{36}$/i.test(ownerUserId)) throw new UserFacingError("Pick someone on this account's team.");
+      id = await asUser((tx) => createWhatsAppQrChannel(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, { ownerUserId }));
+    }
     const view = await qrView(await workerClient().start(id));
-    if (view.status === "connected") revalidatePath(`${path(subAccountId)}/channels`);
-    return view;
+    if (view.status === "connected" || !("channelId" in target)) revalidatePath(`${path(subAccountId)}/channels`);
+    return { ...view, channelId: id };
   });
 }
 
-export async function whatsAppQrStatusAction(subAccountId: string): Promise<DataResult<QrView>> {
+export async function whatsAppQrStatusAction(subAccountId: string, channelId: string): Promise<DataResult<QrView>> {
   return runDataAction(async () => {
-    await requireChannelAdmin(subAccountId);
-    const id = await asUser((tx) => whatsAppQrChannelId(tx, subAccountId));
-    if (!id) return { status: "disconnected", qr: null, phone: null, error: null, qrImage: null } satisfies QrView;
-    return qrView(await workerClient().status(id));
+    const { n } = await manageableQrNumber(subAccountId, channelId);
+    return qrView(await workerClient().status(n.id));
   });
 }
 
-export async function unlinkWhatsAppQrAction(subAccountId: string, _: ActionState): Promise<ActionState> {
+/** Unlinks a number from WhatsApp and removes it (its owner or an admin). Its owner and the admins are told. */
+export async function unlinkWhatsAppQrAction(subAccountId: string, channelId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const { n } = await manageableQrNumber(subAccountId, channelId);
+    if (whatsappQrConfigured()) await workerClient().logout(n.id).catch(() => {}); // the worker may be down; forget it here anyway
+    await asUser((tx) => removeWhatsAppQrChannel(tx, subAccountId, n.id));
+    revalidatePath(`${path(subAccountId)}/channels`);
+  });
+}
+
+export async function setDefaultWhatsAppQrAction(subAccountId: string, channelId: string, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
     await requireChannelAdmin(subAccountId);
-    const id = await asUser((tx) => whatsAppQrChannelId(tx, subAccountId));
-    if (id && whatsappQrConfigured()) await workerClient().logout(id).catch(() => {}); // the worker may be down; forget it here anyway
-    await asUser((tx) => disconnectChannel(tx, subAccountId, "whatsapp_qr"));
+    await asUser((tx) => setDefaultWhatsAppQr(tx, subAccountId, channelId));
     revalidatePath(`${path(subAccountId)}/channels`);
+    return { message: "Default number changed." };
+  });
+}
+
+/** Gives a number to a team member, or makes it the shared line (admins). */
+export async function setWhatsAppQrOwnerAction(subAccountId: string, channelId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireChannelAdmin(subAccountId);
+    const owner = formText(form, "owner");
+    await asUser((tx) => setWhatsAppQrOwner(tx, subAccountId, channelId, owner || null));
+    revalidatePath(`${path(subAccountId)}/channels`);
+    return { message: "Saved." };
   });
 }
 

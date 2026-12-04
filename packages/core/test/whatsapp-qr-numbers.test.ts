@@ -1,0 +1,336 @@
+import { appointments, conversations, messages, subAccountMembers, teamNotifications, withAnon, withService, withUser, type UserTx } from "@asr/db";
+import { eq, sql } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  availableSlots,
+  bookAppointment,
+  createAgency,
+  createCalendar,
+  createContact,
+  createSubAccount,
+  createWhatsAppQrChannel,
+  createWorkflow,
+  deliverMessage,
+  getBusyTimes,
+  getCalendar,
+  getConversation,
+  getPublicCalendar,
+  listTeamNotifications,
+  listWhatsAppQrNumbers,
+  markTeamNotificationRead,
+  openConversation,
+  queueMessage,
+  removeWhatsAppQrChannel,
+  runAppointmentReminders,
+  runDueWorkflows,
+  runTeamAlerts,
+  saveWorkflow,
+  setContactOwner,
+  setDefaultWhatsAppQr,
+  setWhatsAppQrOwner,
+  setWorkflowStatus,
+  updateCalendar,
+  updateCalendarNotifications,
+  whatsAppQrChannelId,
+} from "../src";
+
+process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
+
+let t: TestDb;
+let owner: string;
+let sam: string;
+let priya: string;
+let agencyId: string;
+let subAccountId: string;
+let shared: string; // the account's first line (the default)
+let samQr: string;
+const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
+const run = <T>(fn: (tx: UserTx) => Promise<T>) => withService(t.admin, fn);
+const scope = (userId = owner) => ({ agencyId, subAccountId, userId });
+const link = (id: string, phone: string) => run((tx) => tx.execute(sql`select app.wa_qr_set_state(${id}::uuid, 'connected', ${phone}, null)`));
+
+// The worker: records which number sent what; numbers in `down` answer 503.
+const sends: { channel: string; to: string; text: string }[] = [];
+const down = new Set<string>();
+const worker = (async (url: string, init?: RequestInit) => {
+  const m = url.match(/\/sessions\/([0-9a-f-]{36})\/send$/);
+  if (!m) return new Response("not found", { status: 404 });
+  if (down.has(m[1]!)) return Response.json({ error: "Not connected" }, { status: 503 });
+  const body = JSON.parse(String(init?.body)) as { to: string; text: string };
+  sends.push({ channel: m[1]!, to: body.to, text: body.text });
+  return Response.json({ id: `3EB0${sends.length}` });
+}) as unknown as typeof fetch;
+const lastSend = () => sends.at(-1)!;
+
+async function contactWithThread(first: string, phone: string, ownerUserId: string | null) {
+  const c = (await as(owner, (tx) => createContact(tx, scope(), { firstName: first, phone }))).id;
+  await as(owner, (tx) => setContactOwner(tx, subAccountId, c, ownerUserId));
+  const conv = await as(owner, (tx) => openConversation(tx, scope(), c));
+  return { contactId: c, conv };
+}
+async function send(userId: string, conv: string, body: string, qrChannelId?: string) {
+  const q = (await as(userId, (tx) => queueMessage(tx, scope(userId), conv, { channel: "whatsapp_qr", body, ...(qrChannelId ? { qrChannelId } : {}) })))!;
+  return run((tx) => deliverMessage(tx, q, { fetch: worker }));
+}
+const usedChannel = async (conv: string) => (await as(owner, (tx) => getConversation(tx, subAccountId, conv)))!.messages.at(-1)!.messagingChannelId;
+
+beforeAll(async () => {
+  t = await createTestDb();
+  owner = await t.createUser("owner@example.com");
+  sam = await t.createUser("sam@example.com");
+  priya = await t.createUser("priya@example.com");
+  agencyId = await as(owner, (tx) => createAgency(tx, { name: "ASR", slug: "asr" }));
+  subAccountId = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
+  await t.admin.insert(subAccountMembers).values([
+    { subAccountId, agencyId, userId: sam, role: "user", modules: ["conversations", "contacts", "calendars"] },
+    { subAccountId, agencyId, userId: priya, role: "user", modules: ["conversations", "contacts"] },
+  ]);
+  Object.assign(process.env, { WHATSAPP_WORKER_URL: "http://worker.test", WHATSAPP_WORKER_SECRET: "s".repeat(32) });
+});
+
+afterAll(async () => {
+  delete process.env.WHATSAPP_WORKER_URL;
+  delete process.env.WHATSAPP_WORKER_SECRET;
+  await t?.cleanup();
+});
+
+describe("several WhatsApp (QR) numbers", () => {
+  it("the first line is the default; team members link their own number; only admins choose the default", async () => {
+    shared = (await as(owner, (tx) => createWhatsAppQrChannel(tx, scope())))!;
+    // Without options it's the same default line again (older callers).
+    expect(await as(owner, (tx) => createWhatsAppQrChannel(tx, scope()))).toBe(shared);
+    samQr = (await as(sam, (tx) => createWhatsAppQrChannel(tx, scope(sam), { ownerUserId: sam })))!;
+    expect(samQr).not.toBe(shared);
+    // Linking again reuses Sam's number.
+    expect(await as(sam, (tx) => createWhatsAppQrChannel(tx, scope(sam), { ownerUserId: sam }))).toBe(samQr);
+    await link(shared, "+919000000001");
+    await link(samQr, "+919000000002");
+
+    const list = await as(sam, (tx) => listWhatsAppQrNumbers(tx, subAccountId));
+    expect(list.map((n) => [n.id, n.ownerUserId, n.isDefault, n.status, n.phone])).toEqual([
+      [shared, null, true, "connected", "+919000000001"],
+      [samQr, sam, false, "connected", "+919000000002"],
+    ]);
+    expect(await as(owner, (tx) => whatsAppQrChannelId(tx, subAccountId))).toBe(shared);
+
+    // A team member can't add a number for someone else, or the shared line.
+    await expect(as(sam, (tx) => createWhatsAppQrChannel(tx, scope(sam), { ownerUserId: priya }))).rejects.toThrow("only your own");
+    // Nor choose the default, give numbers away, or remove someone else's.
+    await expect(as(sam, (tx) => setDefaultWhatsAppQr(tx, subAccountId, samQr))).rejects.toThrow("Only admins");
+    await expect(as(sam, (tx) => setWhatsAppQrOwner(tx, subAccountId, shared, sam))).rejects.toThrow();
+    await expect(as(sam, (tx) => removeWhatsAppQrChannel(tx, subAccountId, shared))).rejects.toThrow("only your own");
+    // An owner must work in the account.
+    const stranger = await t.createUser("stranger@example.com");
+    await expect(as(owner, (tx) => setWhatsAppQrOwner(tx, subAccountId, shared, stranger))).rejects.toThrow("team");
+    // Each person has one number.
+    await expect(as(owner, (tx) => setWhatsAppQrOwner(tx, subAccountId, shared, sam))).rejects.toThrow("already has");
+  });
+
+  it("the same phone can't be linked twice in an account", async () => {
+    const p = (await as(priya, (tx) => createWhatsAppQrChannel(tx, scope(priya), { ownerUserId: priya })))!;
+    await link(p, "+91 90000 00002"); // Sam's phone
+    const row = (await as(owner, (tx) => listWhatsAppQrNumbers(tx, subAccountId))).find((n) => n.id === p)!;
+    expect(row.status).toBe("disconnected");
+    expect(row.lastError).toMatch(/already linked/i);
+    await as(priya, (tx) => removeWhatsAppQrChannel(tx, subAccountId, p));
+  });
+
+  it("routes: the picked number, then the contact owner's, then the sender's, then the default", async () => {
+    // Asha belongs to Sam: messages go from Sam's number, whoever sends them.
+    const asha = await contactWithThread("Asha", "+919800000001", sam);
+    expect(await send(owner, asha.conv, "Hi Asha")).toBe("sent");
+    expect(lastSend()).toMatchObject({ channel: samQr, to: "+919800000001" });
+    expect(await usedChannel(asha.conv)).toBe(samQr);
+
+    // The composer's pick wins (and the thread then sticks to it).
+    expect(await send(owner, asha.conv, "From the clinic line", shared)).toBe("sent");
+    expect(lastSend().channel).toBe(shared);
+    expect((await as(owner, (tx) => getConversation(tx, subAccountId, asha.conv)))!.whatsappQrChannelId).toBe(shared);
+    expect(await send(owner, asha.conv, "Sticky")).toBe("sent");
+    expect(lastSend().channel).toBe(shared);
+
+    // No owner, no sticky number: the person sending it (Sam), else the default.
+    const ravi = await contactWithThread("Ravi", "+919800000002", null);
+    expect(await send(sam, ravi.conv, "Hi from Sam")).toBe("sent");
+    expect(lastSend().channel).toBe(samQr);
+    const neha = await contactWithThread("Neha", "+919800000003", null);
+    expect(await send(owner, neha.conv, "Hi from the clinic")).toBe("sent");
+    expect(lastSend().channel).toBe(shared);
+
+    // A pick from another account (or a removed number) is refused.
+    await expect(as(owner, (tx) => queueMessage(tx, scope(), neha.conv, { channel: "whatsapp_qr", body: "x", qrChannelId: "00000000-0000-4000-8000-000000000000" }))).rejects.toThrow("isn't on this account");
+  });
+
+  it("a reply sticks the thread to the number it came in on and assigns it to that number's owner", async () => {
+    const meera = await contactWithThread("Meera", "+919800000004", owner);
+    await run((tx) => tx.execute(sql`select app.record_inbound_message(${samQr}::uuid, '919800000004', 'Meera', 'Is 5pm free?', 'in-1')`));
+    const thread = (await as(owner, (tx) => getConversation(tx, subAccountId, meera.conv)))!;
+    expect(thread.whatsappQrChannelId).toBe(samQr);
+    expect(thread.assignedUserId).toBe(sam);
+    expect(thread.contactOwnerId).toBe(owner); // the contact's owner stays
+    expect(thread.messages.at(-1)).toMatchObject({ direction: "inbound", messagingChannelId: samQr });
+    // One thread per contact.
+    expect((await t.admin.select().from(conversations).where(eq(conversations.contactId, meera.contactId))).length).toBe(1);
+
+    // The reply goes back from Sam's number, though the contact belongs to the owner.
+    expect(await send(owner, meera.conv, "Yes, 5pm works")).toBe("sent");
+    expect(lastSend().channel).toBe(samQr);
+
+    // A message on the shared line (no owner) keeps the assignee.
+    await run((tx) => tx.execute(sql`select app.record_inbound_message(${shared}::uuid, '919800000004', 'Meera', 'Thanks', 'in-2')`));
+    const again = (await as(owner, (tx) => getConversation(tx, subAccountId, meera.conv)))!;
+    expect(again.whatsappQrChannelId).toBe(shared);
+    expect(again.assignedUserId).toBe(sam);
+  });
+
+  it("falls back to the default when the chosen number is down or the send fails", async () => {
+    const kiran = await contactWithThread("Kiran", "+919800000005", sam);
+    down.add(samQr);
+    try {
+      expect(await send(owner, kiran.conv, "Fallback please")).toBe("sent");
+      expect(lastSend().channel).toBe(shared);
+      expect(await usedChannel(kiran.conv)).toBe(shared);
+      // Sam's number shows the error; the thread sticks to the number that worked.
+      expect((await as(owner, (tx) => listWhatsAppQrNumbers(tx, subAccountId))).find((n) => n.id === samQr)!.lastError).toBeTruthy();
+      expect((await as(owner, (tx) => getConversation(tx, subAccountId, kiran.conv)))!.whatsappQrChannelId).toBe(shared);
+
+      // A number the worker says is disconnected isn't tried: the default goes straight away.
+      await run((tx) => tx.execute(sql`select app.wa_qr_set_state(${samQr}::uuid, 'connecting', null, null)`));
+      const before = sends.length;
+      const lalit = await contactWithThread("Lalit", "+919800000006", sam);
+      expect(await send(owner, lalit.conv, "Hi Lalit")).toBe("sent");
+      expect(sends.length).toBe(before + 1);
+      expect(lastSend().channel).toBe(shared);
+
+      // Both down: it fails and says to scan again.
+      down.add(shared);
+      expect(await send(owner, lalit.conv, "Nothing works")).toBe("failed");
+      expect((await as(owner, (tx) => getConversation(tx, subAccountId, lalit.conv)))!.messages.at(-1)!.error).toMatch(/scan/i);
+    } finally {
+      down.clear();
+      await link(samQr, "+919000000002");
+    }
+  });
+
+  it("booking confirmations go from the booked team member's number", async () => {
+    const calendarId = await as(owner, (tx) => createCalendar(tx, scope(), "Consultation"));
+    const cal = (await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!;
+    const allDay = [{ start: "00:00", end: "23:45" }];
+    await as(owner, (tx) =>
+      updateCalendar(tx, subAccountId, calendarId, {
+        ...cal,
+        minNoticeMinutes: 0,
+        bufferMinutes: 0,
+        slotIntervalMinutes: 15,
+        weeklyHours: { mon: allDay, tue: allDay, wed: allDay, thu: allDay, fri: allDay, sat: allDay, sun: allDay },
+      }),
+    );
+    await as(owner, (tx) => updateCalendarNotifications(tx, subAccountId, calendarId, { whatsapp: "qr", confirmation: true, reminders: [] }));
+    const pub = (await withAnon(t.admin, (tx) => getPublicCalendar(tx, calendarId)))!;
+    const busy = await withAnon(t.admin, (tx) => getBusyTimes(tx, calendarId, new Date(), new Date(Date.now() + 40 * 86_400_000)));
+    const slot = [...availableSlots(pub, busy).values()].flat()[4]!;
+    const { appointmentId } = await withAnon(t.admin, (tx) => bookAppointment(tx, calendarId, { startsAt: slot.toISOString(), name: "Omkar", email: "omkar@example.com", phone: "+919800000007", notes: "" }));
+    await t.admin.update(appointments).set({ assignedUserId: sam }).where(eq(appointments.id, appointmentId));
+
+    const r = await runAppointmentReminders(run, { fetch: worker });
+    expect(r.sent).toBeGreaterThanOrEqual(1);
+    expect(sends.filter((s) => s.to === "+919800000007").map((s) => s.channel)).toEqual([samQr]);
+  });
+
+  it("automation steps send from a chosen number or the contact owner's number", async () => {
+    const wf = await as(owner, (tx) => createWorkflow(tx, scope(), "Hot lead"));
+    await as(owner, (tx) =>
+      saveWorkflow(tx, subAccountId, wf, {
+        name: "Hot lead",
+        trigger: { type: "tag_added", tag: "hot" },
+        steps: [
+          { id: "a", type: "send_whatsapp", channel: "qr", body: "From the clinic line", qrFrom: shared },
+          { id: "b", type: "send_whatsapp", channel: "qr", body: "From your rep", qrFrom: "owner" },
+        ],
+      }),
+    );
+    await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, wf, "active"));
+    // The contact owner is Sam, but the thread sticks to the shared line: "owner" still picks Sam's number.
+    const dev = await contactWithThread("Dev", "+919800000008", sam);
+    await t.admin.update(conversations).set({ whatsappQrChannelId: shared }).where(eq(conversations.id, dev.conv));
+    await as(owner, (tx) => tx.execute(sql`update public.contacts set tags = array['hot'] where id = ${dev.contactId}::uuid`));
+    expect(await runDueWorkflows(run, { fetch: worker })).toMatchObject({ completed: 1 });
+    expect(sends.filter((s) => s.to === "+919800000008").map((s) => [s.channel, s.text])).toEqual([
+      [shared, "From the clinic line"],
+      [samQr, "From your rep"],
+    ]);
+  });
+
+  it("caps an account at 5 numbers", async () => {
+    const extra: string[] = [];
+    for (const who of [priya, owner]) extra.push((await as(who, (tx) => createWhatsAppQrChannel(tx, scope(who), { ownerUserId: who })))!);
+    // shared + Sam + Priya + owner = 4, plus a fifth line straight in the database.
+    const fifth = await t.admin.execute<{ id: string }>(sql`insert into public.messaging_channels (agency_id, sub_account_id, kind, address, settings, encrypted_secret) values (${agencyId}::uuid, ${subAccountId}::uuid, 'whatsapp_qr', 'Not linked yet', '{"status":"connecting"}', 'x') returning id`);
+    extra.push(fifth[0]!.id);
+    await expect(as(owner, (tx) => createWhatsAppQrChannel(tx, scope(), { ownerUserId: null }))).resolves.toBe(shared); // reuses the shared line
+    await expect(t.admin.execute(sql`insert into public.messaging_channels (agency_id, sub_account_id, kind, address, settings, encrypted_secret) values (${agencyId}::uuid, ${subAccountId}::uuid, 'whatsapp_qr', 'Not linked yet', '{}', 'x')`)).rejects.toMatchObject({ cause: { code: "54000" } });
+    const stranger2 = await t.createUser("rep6@example.com");
+    await t.admin.insert(subAccountMembers).values({ subAccountId, agencyId, userId: stranger2, role: "user", modules: ["conversations"] });
+    await expect(as(stranger2, (tx) => createWhatsAppQrChannel(tx, scope(stranger2), { ownerUserId: stranger2 }))).rejects.toThrow("up to 5");
+    for (const id of extra) await as(owner, (tx) => removeWhatsAppQrChannel(tx, subAccountId, id));
+  });
+
+  it("removing the default passes it on; a removed linked number alerts its owner and the admins", async () => {
+    const tmp = (await as(priya, (tx) => createWhatsAppQrChannel(tx, scope(priya), { ownerUserId: priya })))!;
+    await link(tmp, "+919000000003");
+    await as(priya, (tx) => removeWhatsAppQrChannel(tx, subAccountId, tmp));
+    // Priya removed it herself: the admins hear about it, Priya doesn't.
+    expect((await as(owner, (tx) => listTeamNotifications(tx, subAccountId, owner))).at(0)).toMatchObject({ kind: "whatsapp_qr_unlinked", link: `/s/${subAccountId}/conversations/channels` });
+    expect(await as(priya, (tx) => listTeamNotifications(tx, subAccountId, priya))).toEqual([]);
+
+    await as(owner, (tx) => setDefaultWhatsAppQr(tx, subAccountId, samQr));
+    expect((await as(owner, (tx) => listWhatsAppQrNumbers(tx, subAccountId))).filter((n) => n.isDefault).map((n) => n.id)).toEqual([samQr]);
+    await as(owner, (tx) => setDefaultWhatsAppQr(tx, subAccountId, shared));
+  });
+
+  it("a number logged out or down for 15 minutes alerts its owner and the admins, in the app and by email", async () => {
+    await t.admin.delete(teamNotifications);
+    // Logged out on the phone: straight away.
+    await run((tx) => tx.execute(sql`select app.wa_qr_set_state(${samQr}::uuid, 'disconnected', null, 'Logged out from the phone')`));
+    const forSam = await as(sam, (tx) => listTeamNotifications(tx, subAccountId, sam));
+    expect(forSam).toHaveLength(1);
+    expect(forSam[0]!.body).toContain("+919000000002");
+    expect((await as(owner, (tx) => listTeamNotifications(tx, subAccountId, owner))).length).toBe(1);
+    // Priya (not an admin, not the owner) gets nothing, and can't read Sam's.
+    expect(await as(priya, (tx) => listTeamNotifications(tx, subAccountId, sam))).toEqual([]);
+
+    const mails: { to: string; subject: string; text: string }[] = [];
+    const r = await runTeamAlerts(run, { send: async (m) => void mails.push(m), origin: "https://app.test" });
+    expect(r.emailed).toBe(2);
+    expect(mails.map((m) => m.to).sort()).toEqual(["owner@example.com", "sam@example.com"]);
+    expect(mails[0]!.text).toContain(`https://app.test/s/${subAccountId}/conversations/channels`);
+    expect((await runTeamAlerts(run, { send: async (m) => void mails.push(m), origin: null })).emailed).toBe(0); // once each
+
+    await as(sam, (tx) => markTeamNotificationRead(tx, subAccountId, forSam[0]!.id));
+    expect(await as(sam, (tx) => listTeamNotifications(tx, subAccountId, sam))).toEqual([]);
+
+    // Reconnected, then dropped without a reason: alerted once it's been down for the set time.
+    await link(samQr, "+919000000002");
+    await run((tx) => tx.execute(sql`select app.wa_qr_set_state(${samQr}::uuid, 'connecting', null, null)`));
+    expect((await runTeamAlerts(run, { send: async () => {}, origin: null })).alerted).toBe(0);
+    await t.admin.execute(sql`update public.messaging_channels set settings = settings || jsonb_build_object('downSince', now() - interval '16 minutes') where id = ${samQr}::uuid`);
+    expect((await runTeamAlerts(run, { send: async () => {}, origin: null })).alerted).toBe(2); // Sam and the owner
+    expect((await runTeamAlerts(run, { send: async () => {}, origin: null })).alerted).toBe(0); // once per outage
+    await link(samQr, "+919000000002");
+  });
+
+  it("messages and threads keep their history when a number is removed", async () => {
+    const tmp = (await as(priya, (tx) => createWhatsAppQrChannel(tx, scope(priya), { ownerUserId: priya })))!;
+    await link(tmp, "+919000000004");
+    const zoya = await contactWithThread("Zoya", "+919800000009", priya);
+    expect(await send(priya, zoya.conv, "Hi Zoya")).toBe("sent");
+    expect(lastSend().channel).toBe(tmp);
+    await as(owner, (tx) => removeWhatsAppQrChannel(tx, subAccountId, tmp));
+    const thread = (await as(owner, (tx) => getConversation(tx, subAccountId, zoya.conv)))!;
+    expect(thread.whatsappQrChannelId).toBeNull();
+    expect(thread.messages.at(-1)).toMatchObject({ body: "Hi Zoya", status: "sent", messagingChannelId: null });
+    expect((await t.admin.select().from(messages).where(eq(messages.conversationId, zoya.conv))).length).toBe(1);
+  });
+});

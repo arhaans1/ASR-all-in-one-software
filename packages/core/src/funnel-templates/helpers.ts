@@ -12,9 +12,9 @@ export const STOP_PAID: ExitGoal[] = [{ type: "order_paid" }];
 /** Steps for the chosen WhatsApp channel: QR sends free text; the official API needs an approved template; "none" sends nothing. */
 export function whatsapp(s: FunnelSettings, id: string, text: string, template?: { name: string; params: string[] }): WorkflowStep[] {
   if (s.whatsappChannel === "none") return [];
-  if (s.whatsappChannel === "qr") return [{ id, type: "send_whatsapp", channel: "qr", body: `${PLACEHOLDER} ${text}`, template: "", language: "en", params: [], header: "", urlButtons: [] }];
+  if (s.whatsappChannel === "qr") return [{ id, type: "send_whatsapp", channel: "qr", body: `${PLACEHOLDER} ${text}`, template: "", language: "en", params: [], header: "", urlButtons: [], qrFrom: "auto" }];
   if (!template) return []; // Free text over the official API only works within 24 h of their last message.
-  return [{ id, type: "send_whatsapp", channel: "api", body: "", template: template.name, language: "en", params: template.params, header: "", urlButtons: [] }];
+  return [{ id, type: "send_whatsapp", channel: "api", body: "", template: template.name, language: "en", params: template.params, header: "", urlButtons: [], qrFrom: "auto" }];
 }
 
 /** WhatsApp over QR only (no approved template for it). */

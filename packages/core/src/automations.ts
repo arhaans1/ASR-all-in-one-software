@@ -626,7 +626,9 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
             return row!.id;
           });
           // Automation emails are marketing: unsubscribe footer, postal address and one-click headers.
-          const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template, ...(channel === "email" ? { marketing: { contactId: e.contact_id, origin }, design } : {}) };
+          const qrFrom = step.type === "send_whatsapp" && channel === "whatsapp_qr" ? step.qrFrom : "auto";
+          const qr = qrFrom === "owner" ? { ownerFirst: true } : qrFrom !== "auto" ? { channelId: qrFrom } : undefined;
+          const q: QueuedMessage = { messageId, subAccountId: e.sub_account_id, channel, to, subject, body, template, ...(channel === "email" ? { marketing: { contactId: e.contact_id, origin }, design } : {}), ...(qr ? { qr } : {}) };
           const result = await run((tx) => deliverMessage(tx, q, deps));
           if (result === "failed") {
             kind = "send_failed";

@@ -214,6 +214,11 @@ const simpleSteps = [
       /** The template's header variable, and its link-button variables (by button position). */
       header: z.string().max(500).default(""),
       urlButtons: z.array(z.object({ index: z.number().int().min(0).max(9), param: z.string().max(500) })).max(2).default([]),
+      /**
+       * channel "qr": which number it goes from. "auto": the conversation's number, the contact owner's, then the
+       * default; "owner": the contact owner's number first; or one number's id ("this number"). Down numbers fall back.
+       */
+      qrFrom: z.union([z.enum(["auto", "owner"]), z.uuid()]).default("auto"),
     })
     .superRefine((s, ctx) => {
       if (s.channel === "api" && s.template) {
@@ -439,7 +444,7 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
     case "send_email":
       return { id: stepId, type, subject: "Thanks, {{contact.first_name | there}}!", body: "Hi {{contact.first_name | there}},\n\n" };
     case "send_whatsapp":
-      return { id: stepId, type, channel: "qr", body: "Hi {{contact.first_name | there}}! ", template: "", language: "en", params: [], header: "", urlButtons: [] };
+      return { id: stepId, type, channel: "qr", body: "Hi {{contact.first_name | there}}! ", template: "", language: "en", params: [], header: "", urlButtons: [], qrFrom: "auto" };
     case "send_whatsapp_template":
       return { id: stepId, type, template: "", language: "en", params: ["{{contact.first_name}}"] };
     case "add_tag":

@@ -88,7 +88,7 @@ export async function saveChatWidget(tx: UserTx, scope: { agencyId: string; subA
     const [row] = await tx
       .insert(messagingChannels)
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, kind: "chat", address: "website", displayName: settings.title || null, settings, encryptedSecret: "", createdBy: scope.userId })
-      .onConflictDoUpdate({ target: [messagingChannels.subAccountId, messagingChannels.kind], set: { settings, displayName: settings.title || null, lastError: null } })
+      .onConflictDoUpdate({ target: [messagingChannels.subAccountId, messagingChannels.kind], targetWhere: sql`kind <> 'whatsapp_qr'`, set: { settings, displayName: settings.title || null, lastError: null } })
       .returning({ id: messagingChannels.id });
     return row!.id;
   } catch (error) {

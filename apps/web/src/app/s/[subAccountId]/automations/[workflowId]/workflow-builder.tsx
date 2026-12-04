@@ -20,7 +20,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -504,6 +504,21 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
                 <option value="api">WhatsApp API{connected("api") ? "" : " (not connected)"}</option>
               </Select>
             </div>
+            {s.channel === "qr" ? (
+              <div>
+                <Label htmlFor={f("from")}>Send from</Label>
+                <Select id={f("from")} value={s.qrFrom} disabled={disabled} className="w-64" onChange={(e) => onChange({ qrFrom: e.target.value })}>
+                  <option value="auto">Automatic (conversation&apos;s number, then owner&apos;s, then default)</option>
+                  <option value="owner">The contact owner&apos;s number</option>
+                  {options.qrNumbers.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      This number: {n.name}
+                    </option>
+                  ))}
+                  {s.qrFrom !== "auto" && s.qrFrom !== "owner" && !options.qrNumbers.some((n) => n.id === s.qrFrom) ? <option value={s.qrFrom}>A removed number (default sends instead)</option> : null}
+                </Select>
+              </div>
+            ) : null}
             {s.channel === "api" ? (
               <div>
                 <Label htmlFor={f("mode")}>Message</Label>
@@ -531,7 +546,7 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
                 <Textarea id={f("body")} rows={4} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} />
               </div>
               {s.channel === "qr" ? (
-                <p className="text-xs text-muted">Sent from the WhatsApp linked by QR under Conversations → Channels. No 24-hour limit, but keep it to messages people expect: WhatsApp can restrict numbers that send unsolicited messages.</p>
+                <p className="text-xs text-muted">Sent from a WhatsApp number linked by QR under Conversations → Channels (if that number is down, the default number sends it). No 24-hour limit, but keep it to messages people expect: WhatsApp can restrict numbers that send unsolicited messages.</p>
               ) : (
                 <p className="text-xs text-amber-700">WhatsApp only delivers free-form messages within 24 hours of the contact&apos;s last message to you. For anything later, use an approved template.</p>
               )}

@@ -1,4 +1,4 @@
-import { canManage, getConversation, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, templateChoice } from "@asr/core";
+import { canManage, getConversation, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
 import { MessageSquareText, MessagesSquare, Settings2, Star, TextQuote } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
@@ -32,7 +32,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
   const { c, f = "open", q } = await searchParams;
   const ctx = await requireModule(subAccountId, "conversations");
   const filter = FILTERS.some((x) => x.key === f) ? (f as "open") : "open";
-  const { list, thread, channels, templates, team, snippets } = await asUser(async (tx) => ({
+  const { list, thread, channels, templates, team, snippets, qrNumbers } = await asUser(async (tx) => ({
     list: await listConversations(tx, subAccountId, { status: filter, q, userId: ctx.userId }),
     thread: c && /^[0-9a-f-]{36}$/i.test(c) ? await getConversation(tx, subAccountId, c) : null,
     // A QR channel counts once a phone has been linked (it may be reconnecting).
@@ -40,6 +40,14 @@ export default async function ConversationsPage({ params, searchParams }: { para
     templates: c ? (await listTemplates(tx, subAccountId, { approvedOnly: true })).map(templateChoice) : [],
     team: c ? (await listHostCandidates(tx, subAccountId)).map((m) => ({ userId: m.userId, name: m.name })) : [],
     snippets: c ? (await listSnippets(tx, subAccountId)).map((s) => ({ id: s.id, name: s.name })) : [],
+    qrNumbers: c
+      ? (await listWhatsAppQrNumbers(tx, subAccountId)).map((n) => ({
+          id: n.id,
+          label: [n.ownerName ?? "Shared line", n.phone].filter(Boolean).join(" · ") + (n.isDefault ? " (default)" : ""),
+          phone: n.phone,
+          linked: n.status === "connected",
+        }))
+      : [],
   }));
   const base = `/s/${subAccountId}/conversations`;
   const href = (extra: Record<string, string | undefined>) => {
@@ -92,7 +100,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         </aside>
         <section className={cn("flex min-w-0 flex-col", !thread && "hidden lg:flex")}>
           {thread ? (
-            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} meId={ctx.userId} timezone={ctx.subAccount.timezone || "Asia/Kolkata"} canManage={canManage(ctx.level)} backHref={href({ c: undefined })} />
+            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} meId={ctx.userId} timezone={ctx.subAccount.timezone || "Asia/Kolkata"} canManage={canManage(ctx.level)} qrNumbers={qrNumbers} backHref={href({ c: undefined })} />
           ) : (
             <div className="m-auto p-8">
               <EmptyState icon={MessagesSquare} title={list.length ? "Pick a conversation" : "No conversations yet"}>

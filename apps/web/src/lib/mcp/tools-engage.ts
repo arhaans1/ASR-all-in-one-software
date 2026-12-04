@@ -36,6 +36,7 @@ import {
   listWorkflows,
   openConversation,
   queueMessage,
+  listWhatsAppQrNumbers,
   setAppointmentStatus,
   setCalendarBookingQuestions,
   setCalendarDateHours,
@@ -183,6 +184,18 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   }, { readOnly: true });
 
   tool(
+    "list_whatsapp_numbers",
+    "The account's linked WhatsApp (QR) numbers: id, owner (team member), phone, status (connected / connecting / qr / disconnected) and which is the default. Use an id as send_message's whatsapp_number_id or a send_whatsapp step's qrFrom.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const rows = await ctx.as((tx) => listWhatsAppQrNumbers(tx, a.scope.subAccountId));
+      return rows.map((n) => ({ id: n.id, owner_user_id: n.ownerUserId, owner: n.ownerName, phone: n.phone, status: n.status, is_default: n.isDefault, problem: n.lastError }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
     "send_message",
     "Send a message to a contact: email, WhatsApp (official API; free text only within 24 hours of their last message), WhatsApp QR (linked phone), website chat (answers the visitor in the chat widget straight away; for threads that started there), or an internal note. Opens the thread if needed. Only send when the user asks.",
     {
@@ -193,17 +206,21 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       subject: z.string().max(200).optional().describe("Email only"),
       template_id: z.uuid().optional().describe("WhatsApp API: an approved template id (works outside the 24-hour window)"),
       template_params: z.array(z.string().max(500)).max(20).default([]),
+      whatsapp_number_id: z
+        .uuid()
+        .optional()
+        .describe("WhatsApp QR only: send from this number (list_whatsapp_numbers). Left out: the conversation's number, the contact owner's, yours, then the default."),
       send_at: z
         .string()
         .max(40)
         .optional()
         .describe("Send later: an ISO time with offset (e.g. 2026-12-05T10:00:00+05:30), or YYYY-MM-DDTHH:mm in the account's time zone. Up to 90 days ahead; not for notes or files."),
     },
-    async ({ sub_account_id, contact_id, channel, body, subject, template_id, template_params, send_at }) => {
+    async ({ sub_account_id, contact_id, channel, body, subject, template_id, template_params, whatsapp_number_id, send_at }) => {
       const a = await ctx.account(sub_account_id);
       const conversationId = await ctx.as((tx) => openConversation(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, contact_id));
       const queued = await ctx.as((tx) =>
-        queueMessage(tx, a.scope, conversationId, { channel, body, subject, template: template_id ? { id: template_id, params: template_params } : undefined, sendAt: send_at, timezone: a.subAccount.timezone || "Asia/Kolkata" }),
+        queueMessage(tx, a.scope, conversationId, { channel, body, subject, template: template_id ? { id: template_id, params: template_params } : undefined, sendAt: send_at, timezone: a.subAccount.timezone || "Asia/Kolkata", qrChannelId: channel === "whatsapp_qr" ? whatsapp_number_id : undefined }),
       );
       const status = channel === "chat" ? "sent" : send_at && channel !== "note" ? "scheduled" : queued ? await ctx.service((tx) => deliverMessage(tx, queued)) : "noted";
       return { conversationId, status, url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations?c=${conversationId}` };

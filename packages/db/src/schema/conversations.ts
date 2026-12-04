@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
@@ -37,11 +37,22 @@ export const messagingChannels = pgTable(
     verifyToken: text("verify_token"),
     lastError: text("last_error"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    /** WhatsApp (QR): the team member whose number this is (one number each; null = the account's shared line). */
+    ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    /** WhatsApp (QR): the account's default number (exactly one while it has any), used when nothing else picks one. */
+    isDefault: boolean("is_default").notNull().default(false),
     ...timestamps,
   },
   (t) => [
     foreignKey({ name: "messaging_channels_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
-    unique("messaging_channels_kind_key").on(t.subAccountId, t.kind),
+    unique("messaging_channels_id_sub_account_key").on(t.id, t.subAccountId),
+    // One email / WhatsApp API / mailbox / chat widget per account; WhatsApp (QR) may have several numbers.
+    uniqueIndex("messaging_channels_one_per_kind").on(t.subAccountId, t.kind).where(sql`${t.kind} <> 'whatsapp_qr'`),
+    uniqueIndex("messaging_channels_qr_owner_key").on(t.subAccountId, t.ownerUserId).where(sql`${t.kind} = 'whatsapp_qr' and ${t.ownerUserId} is not null`),
+    uniqueIndex("messaging_channels_qr_default_key").on(t.subAccountId).where(sql`${t.kind} = 'whatsapp_qr' and ${t.isDefault}`),
+    uniqueIndex("messaging_channels_qr_phone_key").on(t.subAccountId, t.address).where(sql`${t.kind} = 'whatsapp_qr' and ${t.settings} ->> 'status' = 'connected'`),
+    check("messaging_channels_default_check", sql`not ${t.isDefault} or ${t.kind} = 'whatsapp_qr'`),
+    check("messaging_channels_owner_check", sql`${t.ownerUserId} is null or ${t.kind} = 'whatsapp_qr'`),
     check("messaging_channels_kind_check", sql`${t.kind} in ('email', 'whatsapp', 'whatsapp_qr', 'imap', 'chat')`),
   ],
 );
@@ -62,6 +73,8 @@ export const conversations = pgTable(
     assignedUserId: uuid("assigned_user_id").references(() => profiles.id, { onDelete: "set null" }),
     /** Starred by the team (shared, like GoHighLevel's star) to find it again under "Starred". */
     starred: boolean("starred").notNull().default(false),
+    /** WhatsApp (QR): the number this contact last wrote to or was written from ("sticky"); replies go from it. */
+    whatsappQrChannelId: uuid("whatsapp_qr_channel_id"),
     ...timestamps,
   },
   (t) => [
@@ -73,6 +86,7 @@ export const conversations = pgTable(
     index("conversations_inbox_idx").on(t.subAccountId, t.lastMessageAt.desc()),
     index("conversations_assignee_idx").on(t.subAccountId, t.assignedUserId, t.lastMessageAt.desc()),
     index("conversations_starred_idx").on(t.subAccountId, t.lastMessageAt.desc()).where(sql`${t.starred}`),
+    index("conversations_qr_channel_idx").on(t.whatsappQrChannelId).where(sql`${t.whatsappQrChannelId} is not null`),
   ],
 );
 
@@ -116,6 +130,8 @@ export const messages = pgTable(
      * every-minute tick): { kind, mimeType, filename, mediaId (Cloud API) | raw (QR: sealed by the worker), tries, nextAt }.
      */
     pendingMedia: jsonb("pending_media").$type<PendingMedia>(),
+    /** WhatsApp (QR): the number it came in on or went out from (before sending: the number picked for it, if any). */
+    messagingChannelId: uuid("messaging_channel_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -131,6 +147,7 @@ export const messages = pgTable(
     index("messages_scheduled_idx").on(t.scheduledFor).where(sql`${t.status} = 'scheduled'`),
     index("messages_pending_media_idx").on(t.createdAt).where(sql`${t.pendingMedia} is not null`),
     index("messages_chat_inbound_idx").on(t.subAccountId, t.createdAt).where(sql`${t.channel} = 'chat' and ${t.direction} = 'inbound'`),
+    index("messages_channel_idx").on(t.messagingChannelId).where(sql`${t.messagingChannelId} is not null`),
   ],
 );
 
