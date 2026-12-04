@@ -50,6 +50,7 @@ export * from "./conversations";
 export * from "./messaging-providers";
 export * from "./automations";
 export * from "./workflow-schema";
+export * from "./workflow-check";
 export * from "./broadcasts";
 export * from "./unsubscribe-links";
 export * from "./ses";

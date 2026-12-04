@@ -2,6 +2,9 @@ import "server-only";
 import {
   blockEmailDesignSchema,
   canManage,
+  checkExitGoals,
+  checkTrigger,
+  checkWorkflowSteps,
   createWorkflow,
   designBody,
   getEmailTemplate,
@@ -11,10 +14,11 @@ import {
   saveEmailTemplate,
   saveWorkflow,
   STEP_TYPES,
+  stepReference,
+  TRIGGER_EXAMPLES,
   UserFacingError,
   visibleModules,
   type EmailDesign,
-  type WorkflowStep,
 } from "@asr/core";
 import { z } from "zod";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
@@ -46,52 +50,68 @@ const describeDesign = (d: EmailDesign) => (isHtmlDesign(d) ? { kind: "html" as 
 
 const stepArg = z
   .object({
-    type: z.string().describe(`wait, send_email, or any other step type (${Object.keys(STEP_TYPES).join(", ")})`),
+    type: z.string().describe(`Step type: ${Object.keys(STEP_TYPES).join(", ")}`),
     id: z.string().max(40).optional(),
-    amount: z.number().int().min(1).max(365).optional().describe("wait: how many"),
-    unit: z.enum(["minutes", "hours", "days"]).optional().describe("wait: minutes, hours or days"),
+    amount: z.number().int().min(0).max(365).optional().describe("wait / wait_event: how many"),
+    unit: z.enum(["minutes", "hours", "days"]).optional().describe("wait / wait_event: minutes, hours or days"),
     subject: z.string().max(200).optional().describe("send_email: the subject (merge tags allowed). Defaults to the template's subject."),
     template_id: z.uuid().optional().describe("send_email: copy this email template's design (and subject)"),
     html: z.string().max(100_000).optional().describe("send_email: custom HTML"),
+    blocks: blocksArg.optional().describe("send_email: a block design"),
     text: z.string().max(10_000).optional().describe("send_email: a plain-text email instead of a design"),
-    preheader: z.string().max(200).optional(),
+    preheader: z.string().max(200).optional().describe("send_email: the inbox preview text"),
   })
   .passthrough();
 
 type StepIn = z.infer<typeof stepArg>;
 
-/** Turns the simple step shape (template_id / html / text, wait amount + unit) into stored workflow steps. */
-async function toSteps(ctx: McpCtx, subAccountId: string, steps: StepIn[]): Promise<WorkflowStep[]> {
-  const out: WorkflowStep[] = [];
+/**
+ * Turns the simple step shape (send_email from template_id / html / blocks / text with an optional
+ * preheader; If / else branches the same) into stored steps, then checks every step (checkWorkflowSteps):
+ * an error names the step, its type and the field.
+ */
+async function toSteps(ctx: McpCtx, subAccountId: string, steps: StepIn[]) {
   let n = 0;
-  for (const s of steps) {
+  const build = async (s: StepIn): Promise<Record<string, unknown>> => {
     n += 1;
     const id = s.id || `s${n}_${Math.random().toString(36).slice(2, 7)}`;
-    if (s.type === "wait") {
-      out.push({ id, type: "wait", amount: s.amount ?? 1, unit: s.unit ?? "days" });
-      continue;
-    }
+    const { template_id, html, blocks, text, preheader, ...rest } = s;
     if (s.type === "send_email") {
       let subject = s.subject ?? "";
       let design: EmailDesign | null = null;
-      if (s.template_id) {
-        const t = await ctx.as((tx) => getEmailTemplate(tx, subAccountId, s.template_id!));
-        if (!t) throw new UserFacingError(`No email template with id ${s.template_id}.`);
+      if ([template_id, html, blocks].filter((x) => x !== undefined).length > 1) throw new UserFacingError(`Step ${n} (send_email): pass one of template_id, html, blocks or text.`);
+      if (template_id) {
+        const t = await ctx.as((tx) => getEmailTemplate(tx, subAccountId, template_id));
+        if (!t) throw new UserFacingError(`Step ${n} (send_email): no email template with id ${template_id}.`);
         design = t.design;
         subject = subject || t.subject;
-      } else if (s.html !== undefined) {
-        design = { version: 1, kind: "html", html: s.html, preheader: s.preheader ?? "" };
+      } else if (html !== undefined) {
+        design = { version: 1, kind: "html", html, preheader: preheader ?? "" };
+      } else if (blocks) {
+        design = blocks;
+      } else if (text?.trim() && preheader) {
+        // A plain-text email with preview text: sent as a simple text design so the preview shows.
+        design = { version: 1, brandColor: "#4f46e5", background: "#ffffff", preheader, blocks: text.split(/\n{2,}/).map((p, i) => ({ id: `t${i + 1}`, type: "text" as const, text: p.trim(), align: "left" as const })) };
       }
-      if (design && s.preheader !== undefined) design = { ...design, preheader: s.preheader };
-      if (!design && !s.text?.trim()) throw new UserFacingError(`Step ${n} (send_email) needs template_id, html or text.`);
-      out.push({ id, type: "send_email", subject, body: design ? designBody(design) : s.text!, design });
-      continue;
+      if (design && preheader !== undefined) design = { ...design, preheader };
+      if (!design && !text?.trim()) throw new UserFacingError(`Step ${n} (send_email): pass template_id, html, blocks or text.`);
+      return { id, type: "send_email", subject, body: design ? designBody(design) : text!, design };
     }
-    // Any other step: passed through as the app stores it (checked when the workflow is saved).
-    const { template_id: _t, html: _h, text: _x, preheader: _p, ...rest } = s;
-    out.push({ ...rest, id } as unknown as WorkflowStep);
-  }
-  return out;
+    if (s.type === "wait") return { ...rest, id, amount: s.amount ?? 1, unit: s.unit ?? "days" };
+    if (s.type === "if_else") {
+      const r = rest as { yes?: StepIn[]; no?: StepIn[] };
+      const yes = [];
+      for (const x of r.yes ?? []) yes.push(await build(x));
+      const no = [];
+      for (const x of r.no ?? []) no.push(await build(x));
+      return { ...rest, id, yes, no };
+    }
+    // Any other step: as the app stores it (checked below).
+    return { ...rest, id };
+  };
+  const built = [];
+  for (const s of steps) built.push(await build(s));
+  return checkWorkflowSteps(built);
 }
 
 export function emailTools(tool: ToolFn, ctx: McpCtx) {
@@ -143,51 +163,53 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
-  // ── Sequences (automations) ──
+  // ── Workflows (automations, email sequences) ──
   const sequenceArgs = {
     trigger: z
       .record(z.string(), z.unknown())
       .optional()
-      .describe(
-        "What starts it, e.g. { type: 'form_submitted', formIds: ['<form id>'] }, { type: 'tag_added', tag: 'lead' }, { type: 'contact_created' }, { type: 'order_paid', productIds: [] }, { type: 'appointment_booked', calendarIds: [] }, { type: 'webinar_registered', webinarIds: [] }. Empty id lists mean any.",
-      ),
+      .describe(`What starts it (default: any form submitted). Examples: ${TRIGGER_EXAMPLES.map((t) => JSON.stringify(t)).join(", ")}. Empty id lists mean any.`),
     steps: z
       .array(stepArg)
       .max(50)
       .optional()
-      .describe("In order. { type: 'send_email', template_id | html | text, subject? }, { type: 'wait', amount, unit: 'minutes'|'hours'|'days' }, or other step types as get_workflow shows them. Replaces all steps."),
-    exit_on: z.array(z.record(z.string(), z.unknown())).max(10).optional().describe("Goals that take a contact out early, e.g. [{ type: 'order_paid' }, { type: 'replied' }]"),
+      .describe(`In order; replaces all steps. Every step type with an example and its fields:\n${stepReference()}`),
+    exit_on: z.array(z.record(z.string(), z.unknown())).max(10).optional().describe("Goals that take a contact out early, e.g. [{ type: 'order_paid' }, { type: 'replied' }, { type: 'tag_added', tag: 'buyer' }]"),
+  };
+  type SeqArgs = { sub_account_id?: string; trigger?: Record<string, unknown>; steps?: StepIn[]; exit_on?: Record<string, unknown>[] };
+
+  const createRun = async ({ sub_account_id, name, trigger, steps, exit_on }: SeqArgs & { name: string }) => {
+    const a = await editor(sub_account_id);
+    const sub = a.scope.subAccountId;
+    const t = checkTrigger(trigger ?? { type: "form_submitted" });
+    const stored = await toSteps(ctx, sub, steps ?? []);
+    const goals = checkExitGoals(exit_on ?? []);
+    const id = await ctx.as(async (tx) => {
+      const wid = await createWorkflow(tx, a.scope, name);
+      await saveWorkflow(tx, sub, wid, { name, trigger: t, steps: stored, exitOn: goals });
+      return wid;
+    });
+    return { id, status: "draft", steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${id}`, next: "Review it, then turn it on with set_workflow_status (ask the user first)." };
+  };
+  const updateRun = async ({ sub_account_id, workflow_id, name, trigger, steps, exit_on }: SeqArgs & { workflow_id: string; name?: string }) => {
+    const a = await editor(sub_account_id);
+    const sub = a.scope.subAccountId;
+    const wf = await ctx.as((tx) => getWorkflow(tx, sub, workflow_id));
+    if (!wf) throw new UserFacingError("No workflow with that id.");
+    const stored = steps ? await toSteps(ctx, sub, steps) : wf.steps;
+    const t = trigger ? checkTrigger(trigger) : wf.trigger;
+    const goals = exit_on ? checkExitGoals(exit_on) : wf.exitOn;
+    await ctx.as((tx) => saveWorkflow(tx, sub, workflow_id, { name: name ?? wf.name, trigger: t, steps: stored, exitOn: goals }));
+    return { ok: true, id: workflow_id, status: wf.status, steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${workflow_id}` };
   };
 
-  tool(
-    "create_email_sequence",
-    "Create an automation (email sequence) in one go: name, trigger, and steps (emails from a template, custom HTML or plain text, with waits between them). It's saved as a draft; turn it on with set_workflow_status after the user agrees.",
-    { ...subArg, name: z.string().min(1).max(120), ...sequenceArgs },
-    async ({ sub_account_id, name, trigger, steps, exit_on }) => {
-      const a = await editor(sub_account_id);
-      const sub = a.scope.subAccountId;
-      const stored = await toSteps(ctx, sub, steps ?? []);
-      const id = await ctx.as(async (tx) => {
-        const wid = await createWorkflow(tx, a.scope, name);
-        await saveWorkflow(tx, sub, wid, { name, trigger: (trigger ?? { type: "form_submitted", formId: null }) as never, steps: stored, exitOn: (exit_on ?? []) as never });
-        return wid;
-      });
-      return { id, status: "draft", steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${id}`, next: "Review it, then turn it on with set_workflow_status (ask the user first)." };
-    },
-  );
-
-  tool(
-    "update_email_sequence",
-    "Change an automation's name, trigger, steps (replaces all of them) or exit goals. Works for any workflow; read it first with get_workflow. Changes to an active workflow apply to contacts as they reach each step.",
-    { ...subArg, workflow_id: z.uuid(), name: z.string().min(1).max(120).optional(), ...sequenceArgs },
-    async ({ sub_account_id, workflow_id, name, trigger, steps, exit_on }) => {
-      const a = await editor(sub_account_id);
-      const sub = a.scope.subAccountId;
-      const wf = await ctx.as((tx) => getWorkflow(tx, sub, workflow_id));
-      if (!wf) throw new UserFacingError("No workflow with that id.");
-      const stored = steps ? await toSteps(ctx, sub, steps) : wf.steps;
-      await ctx.as((tx) => saveWorkflow(tx, sub, workflow_id, { name: name ?? wf.name, trigger: (trigger ?? wf.trigger) as never, steps: stored, exitOn: (exit_on ?? wf.exitOn) as never }));
-      return { ok: true, id: workflow_id, status: wf.status, steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${workflow_id}` };
-    },
-  );
+  const createDescription =
+    "Create an automation (workflow) in one go: name, trigger, steps (emails from a template, custom HTML, blocks or plain text with a preheader; WhatsApp through QR or the Cloud API with templates; tags, waits, If / else, deals, webhooks, Meta events…) and exit goals. Every step is checked and errors name the step and field. It's saved as a draft; turn it on with set_workflow_status after the user agrees.";
+  const updateDescription =
+    "Change an automation's name, trigger, steps (replaces all of them) or exit goals; only what you pass changes. Read it first with get_workflow. Changes to an active workflow apply to contacts as they reach each step.";
+  tool("create_workflow", createDescription, { ...subArg, name: z.string().min(1).max(120), ...sequenceArgs }, createRun);
+  tool("update_workflow", updateDescription, { ...subArg, workflow_id: z.uuid(), name: z.string().min(1).max(120).optional(), ...sequenceArgs }, updateRun);
+  // Earlier names, kept for apps that use them.
+  tool("create_email_sequence", `${createDescription} (Same as create_workflow.)`, { ...subArg, name: z.string().min(1).max(120), ...sequenceArgs }, createRun);
+  tool("update_email_sequence", `${updateDescription} (Same as update_workflow.)`, { ...subArg, workflow_id: z.uuid(), name: z.string().min(1).max(120).optional(), ...sequenceArgs }, updateRun);
 }

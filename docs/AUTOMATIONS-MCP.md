@@ -1,0 +1,105 @@
+# Automations through MCP
+
+AI apps connected to the MCP endpoint (`/api/mcp`) build automations (workflows) and WhatsApp templates
+end to end. Everything runs as the signed-in person (RLS applies). Building workflows needs an admin level
+with the Automations module; WhatsApp templates need an admin.
+
+## Workflows
+
+| Tool | What it does |
+|---|---|
+| `create_workflow` | One call: `name`, `trigger`, `steps`, `exit_on`. Saved as a **draft**; turn it on with `set_workflow_status` after the person agrees. |
+| `update_workflow` | Change the name, trigger, steps (replaces all of them) or exit goals; only what's passed changes. |
+| `create_email_sequence`, `update_email_sequence` | The earlier names; they do exactly the same. |
+| `get_workflow`, `list_workflows`, `set_workflow_status` | Read a workflow (its stored JSON) and turn it on or pause it. |
+
+Every step is checked before anything is saved (`packages/core/src/workflow-check.ts`): an error names the
+step, its type and the field, e.g. `Step 2 (send_whatsapp) template: Template names are lowercase…`,
+`Step 1 yes 1 (add_tag) tag: …` inside an If / else, or `unknown step type "send_sms". Types: …`. Up to five
+problems come back in one message. Triggers and exit goals are checked the same way. Missing step ids are
+added; defaults (e.g. `ifPassed`) are filled.
+
+### Steps
+
+The tool's `steps` description carries this same reference (`stepReference()`), so the AI app always sees
+the current list.
+
+| Step | Example | Fields |
+|---|---|---|
+| `wait` (Wait) | `{"type":"wait","amount":2,"unit":"days"}` | unit: minutes \| hours \| days; amount 1-365. |
+| `wait_event` (Wait until event time) | `{"type":"wait_event","amount":1,"unit":"hours","when":"before","source":"webinar","ref":"","ifPassed":"skip_messages"}` | when: before \| after \| day_of (day_of uses time 'HH:MM' and timezone); source: webinar \| appointment \| custom_value (ref = its key) \| date (ref = ISO date-time) \| funnel (the funnel's event start); ifPassed: skip \| skip_messages. |
+| `register_webinar` (Register for webinar) | `{"type":"register_webinar","webinarId":"<webinar id>"}` |  |
+| `send_email` (Send email) | `{"type":"send_email","subject":"Your seat is confirmed, {{contact.first_name}}","text":"Plain text email…","preheader":"Preview text in the inbox"}` | One of template_id (an email template), html (custom HTML), blocks (a block design) or text (plain). preheader: the inbox preview text (for text emails the email is sent as a simple design so it shows). |
+| `send_whatsapp` (Send WhatsApp message) | `{"type":"send_whatsapp","channel":"qr","body":"Hi {{contact.first_name}}, …"}` | channel qr: free text through the linked WhatsApp, any time (body). channel api: the official Cloud API, either an approved template (template = its name, language, params for {{1}}, {{2}}…, header for a header variable, urlButtons [{ index, param }] for link buttons ending in {{1}}) or free text in body (only within 24 hours of the contact's last message). |
+| `send_whatsapp_template` (Send WhatsApp template) | `{"type":"send_whatsapp_template","template":"masterclass_reminder","language":"en","params":["{{contact.first_name}}","7 pm"]}` | Older form of send_whatsapp with channel api + template; params fill {{1}}, {{2}}… in order. list_whatsapp_templates shows each approved template's variables. |
+| `add_tag` (Add tag) | `{"type":"add_tag","tag":"registered"}` |  |
+| `remove_tag` (Remove tag) | `{"type":"remove_tag","tag":"cold"}` |  |
+| `create_opportunity` (Create deal) | `{"type":"create_opportunity","pipelineId":"<pipeline id>","stageId":"<stage id>","title":"{{contact.name}}","value":0}` |  |
+| `move_opportunity` (Move deal to stage) | `{"type":"move_opportunity","pipelineId":"<pipeline id>","stageId":"<stage id>","createIfMissing":true}` |  |
+| `notify_team` (Notify team) | `{"type":"notify_team","to":"admins","subject":"New lead: {{contact.name}}","body":"{{contact.phone}}"}` | to: admins \| emails (emails: comma-separated addresses). |
+| `grant_course` (Give course access) | `{"type":"grant_course","courseId":"<course id>"}` |  |
+| `grant_community` (Give community access) | `{"type":"grant_community","communityId":"<community id>"}` |  |
+| `request_review` (Ask for a review) | `{"type":"request_review","channel":"whatsapp_qr"}` | channel: email \| whatsapp_qr \| whatsapp. |
+| `stop_if` (Stop if…) | `{"type":"stop_if","condition":"has_tag","tag":"buyer"}` | condition: booked \| paid \| replied \| has_tag \| missing_tag (tag). |
+| `if_else` (If / else) | `{"type":"if_else","condition":"has_tag","tag":"vip","yes":[{"type":"add_tag","tag":"priority"}],"no":[{"type":"wait","amount":1,"unit":"days"}]}` | condition: has_tag \| missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source or a contact custom field key. |
+| `webhook` (Send webhook) | `{"type":"webhook","url":"https://hooks.example.com/lead","secret":""}` |  |
+| `meta_event` (Send Meta event) | `{"type":"meta_event","datasetId":"","event":"Lead","actionSource":"auto","value":"","currency":"INR"}` | datasetId '' uses the funnel's dataset; event: a standard event (Lead, Purchase, CompleteRegistration, Schedule…) or a custom name; a Purchase needs value. |
+
+`send_email` is written in the tool's short form and stored as `{ subject, body, design }`:
+- `template_id`: copies an email template's design (and subject when none is given);
+- `html`: custom HTML; `blocks`: a block design (docs/EMAIL-TEMPLATES.md);
+- `text`: plain text. With a `preheader` it is sent as a simple text design (one text block per paragraph),
+  so the inbox preview shows;
+- `preheader` (any of them): the inbox preview text, per step.
+
+WhatsApp steps:
+- `send_whatsapp` with `channel: "qr"` sends free text (`body`) through the linked WhatsApp, at any time.
+- `send_whatsapp` with `channel: "api"` uses the Cloud API:
+  - an approved template: `template`, `language`, `params` for `{{1}}`, `{{2}}`…, `header` for a header
+    variable, and `urlButtons: [{ index, param }]` for link buttons ending in `{{1}}`;
+  - or free text in `body`, only within 24 hours of the contact's last message.
+- `get_whatsapp_template` returns the ready-made step for each template.
+
+Merge fields such as `{{contact.first_name}}`, `{{custom_values.<key>}}` and `{{trigger_link.<slug>}}`
+work in texts and parameters.
+
+### Triggers
+
+- `{"type":"form_submitted","formIds":["<form id>"]}`
+- `{"type":"tag_added","tag":"lead"}`
+- `{"type":"contact_created"}`
+- `{"type":"appointment_booked","calendarIds":[]}`
+- `{"type":"order_paid","productIds":["<product id>"]}`
+- `{"type":"webinar_registered","webinarIds":[]}`
+- `{"type":"webinar_watch_minutes","webinarIds":[],"minutes":30}`
+- `{"type":"trigger_link_clicked","linkId":"<link id>"}`
+- `{"type":"website_form_submitted"}`
+- `{"type":"date_reminder","field":"birthday","offsetDays":0,"annual":true,"hour":9}`
+
+Empty id lists mean any form, calendar, product or webinar. The single-id key (`formId`, …) can be left out.
+
+### Exit goals
+
+`appointment_booked`, `order_paid`, `replied`, `tag_added` (with `tag`), `form_submitted`.
+
+## WhatsApp templates (Cloud API)
+
+| Tool | What it does |
+|---|---|
+| `list_whatsapp_templates` | Every template with its review status (`draft`, `pending` = in review, `approved`, `rejected` with the reason, `paused`, `disabled`), variables and the automation step that sends it. `refresh: true` (admins) first brings in every template and status from Meta. `approved_only` narrows the list. |
+| `get_whatsapp_template` | One template, with the same details. |
+| `create_whatsapp_template` | Saves the template as a draft (RLS: admins), then submits it to Meta through the client's connected WhatsApp Business Account (`submit: false` keeps the draft). If Meta refuses it, the reply carries `submit_error` and the draft stays to fix in the app. |
+
+Meta's rules are checked first (`templateInput`):
+- lowercase names with underscores;
+- body up to 1,024 characters with `{{1}}`, `{{2}}`… in order, not at the very start or end, with a sample
+  for each in `body_examples`;
+- header up to 60 characters with at most `{{1}}` (and `header_example`);
+- footer up to 60 characters, no variables;
+- up to 10 buttons: at most 2 link buttons and 1 call button.
+
+The review result arrives by Meta's webhook (`message_template_status_update`) or a refresh.
+
+Sending to Meta uses the client's saved token with the service role, after the admin check, exactly as the
+Templates page does (`submitTemplate`, `refreshTemplates`). The token is never returned. Tests replace these
+calls, so CI never reaches Meta.

@@ -1,0 +1,133 @@
+import { z } from "zod";
+import { UserFacingError } from "./errors";
+import { exitGoalSchema, simpleStepSchema, STEP_TYPES, stepSchema, triggerSchema, TRIGGER_TYPES, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
+
+/**
+ * Checking workflow JSON written by an AI app (MCP create_workflow / update_workflow) step by step,
+ * with errors that name the step, its type and the field, and the JSON reference the tools show.
+ */
+
+/** One example per step type, as stored (ids are added when missing). */
+export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unknown>> = {
+  wait: { type: "wait", amount: 2, unit: "days" },
+  wait_event: { type: "wait_event", amount: 1, unit: "hours", when: "before", source: "webinar", ref: "", ifPassed: "skip_messages" },
+  register_webinar: { type: "register_webinar", webinarId: "<webinar id>" },
+  send_email: { type: "send_email", subject: "Your seat is confirmed, {{contact.first_name}}", text: "Plain text email…", preheader: "Preview text in the inbox" },
+  send_whatsapp: { type: "send_whatsapp", channel: "qr", body: "Hi {{contact.first_name}}, …" },
+  send_whatsapp_template: { type: "send_whatsapp_template", template: "masterclass_reminder", language: "en", params: ["{{contact.first_name}}", "7 pm"] },
+  add_tag: { type: "add_tag", tag: "registered" },
+  remove_tag: { type: "remove_tag", tag: "cold" },
+  create_opportunity: { type: "create_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", title: "{{contact.name}}", value: 0 },
+  move_opportunity: { type: "move_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", createIfMissing: true },
+  notify_team: { type: "notify_team", to: "admins", subject: "New lead: {{contact.name}}", body: "{{contact.phone}}" },
+  grant_course: { type: "grant_course", courseId: "<course id>" },
+  grant_community: { type: "grant_community", communityId: "<community id>" },
+  request_review: { type: "request_review", channel: "whatsapp_qr" },
+  stop_if: { type: "stop_if", condition: "has_tag", tag: "buyer" },
+  if_else: { type: "if_else", condition: "has_tag", tag: "vip", yes: [{ type: "add_tag", tag: "priority" }], no: [{ type: "wait", amount: 1, unit: "days" }] },
+  webhook: { type: "webhook", url: "https://hooks.example.com/lead", secret: "" },
+  meta_event: { type: "meta_event", datasetId: "", event: "Lead", actionSource: "auto", value: "", currency: "INR" },
+};
+
+/** Field notes per step type (what the examples don't show). */
+export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
+  wait: "unit: minutes | hours | days; amount 1-365.",
+  wait_event:
+    "when: before | after | day_of (day_of uses time 'HH:MM' and timezone); source: webinar | appointment | custom_value (ref = its key) | date (ref = ISO date-time) | funnel (the funnel's event start); ifPassed: skip | skip_messages.",
+  send_email: "One of template_id (an email template), html (custom HTML), blocks (a block design) or text (plain). preheader: the inbox preview text (for text emails the email is sent as a simple design so it shows).",
+  send_whatsapp:
+    "channel qr: free text through the linked WhatsApp, any time (body). channel api: the official Cloud API, either an approved template (template = its name, language, params for {{1}}, {{2}}…, header for a header variable, urlButtons [{ index, param }] for link buttons ending in {{1}}) or free text in body (only within 24 hours of the contact's last message).",
+  send_whatsapp_template: "Older form of send_whatsapp with channel api + template; params fill {{1}}, {{2}}… in order. list_whatsapp_templates shows each approved template's variables.",
+  if_else:
+    "condition: has_tag | missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source or a contact custom field key.",
+  stop_if: "condition: booked | paid | replied | has_tag | missing_tag (tag).",
+  notify_team: "to: admins | emails (emails: comma-separated addresses).",
+  request_review: "channel: email | whatsapp_qr | whatsapp.",
+  meta_event: "datasetId '' uses the funnel's dataset; event: a standard event (Lead, Purchase, CompleteRegistration, Schedule…) or a custom name; a Purchase needs value.",
+};
+
+/** One example per trigger type ([] = any form / calendar / product / webinar). */
+export const TRIGGER_EXAMPLES = [
+  { type: "form_submitted", formIds: ["<form id>"] },
+  { type: "tag_added", tag: "lead" },
+  { type: "contact_created" },
+  { type: "appointment_booked", calendarIds: [] },
+  { type: "order_paid", productIds: ["<product id>"] },
+  { type: "webinar_registered", webinarIds: [] },
+  { type: "webinar_watch_minutes", webinarIds: [], minutes: 30 },
+  { type: "trigger_link_clicked", linkId: "<link id>" },
+  { type: "website_form_submitted" },
+  { type: "date_reminder", field: "birthday", offsetDays: 0, annual: true, hour: 9 },
+];
+
+/** The step reference shown by the MCP tools. */
+export function stepReference(): string {
+  return (Object.keys(STEP_EXAMPLES) as (keyof typeof STEP_TYPES)[])
+    .map((t) => `${t} (${STEP_TYPES[t]}): ${JSON.stringify(STEP_EXAMPLES[t])}${STEP_NOTES[t] ? ` — ${STEP_NOTES[t]}` : ""}`)
+    .join("\n");
+}
+
+function issueText(issues: z.core.$ZodIssue[]): string {
+  const i = issues[0]!;
+  const path = i.path.filter((p) => typeof p === "string" || typeof p === "number").join(".");
+  return `${path ? `${path}: ` : ""}${i.message}`;
+}
+
+const label = (s: unknown) => (s && typeof s === "object" && "type" in s ? String((s as { type: unknown }).type) : "no type");
+
+/**
+ * Checks each step (and the steps inside If / else branches) and returns them as stored, defaults
+ * filled. Throws one error listing the problems, e.g. "Step 2 (send_whatsapp) template: …".
+ */
+export function checkWorkflowSteps(steps: unknown[]): WorkflowStep[] {
+  const problems: string[] = [];
+  const out: WorkflowStep[] = [];
+  const check = (raw: unknown, where: string, nested: boolean): unknown => {
+    const type = label(raw);
+    if (!(type in STEP_TYPES)) {
+      problems.push(`${where}: unknown step type "${type}". Types: ${Object.keys(STEP_TYPES).join(", ")}.`);
+      return null;
+    }
+    if (type === "if_else") {
+      if (nested) {
+        problems.push(`${where}: an If / else can't go inside another one.`);
+        return null;
+      }
+      const s = raw as { yes?: unknown; no?: unknown };
+      const yes = (Array.isArray(s.yes) ? s.yes : []).map((x, i) => check(x, `${where} yes ${i + 1}`, true));
+      const no = (Array.isArray(s.no) ? s.no : []).map((x, i) => check(x, `${where} no ${i + 1}`, true));
+      const r = stepSchema.safeParse({ ...(raw as object), yes, no });
+      if (!r.success) problems.push(`${where} (if_else) ${issueText(r.error.issues)}`);
+      return r.success ? r.data : null;
+    }
+    const r = (nested ? simpleStepSchema : stepSchema).safeParse(raw);
+    if (!r.success) problems.push(`${where} (${type}) ${issueText(r.error.issues)}`);
+    return r.success ? r.data : null;
+  };
+  steps.forEach((s, i) => {
+    const r = check(s, `Step ${i + 1}`, false);
+    if (r) out.push(r as WorkflowStep);
+  });
+  if (problems.length) throw new UserFacingError(`Fix these steps: ${problems.slice(0, 5).join(" | ")}${problems.length > 5 ? ` (and ${problems.length - 5} more)` : ""}`);
+  return out;
+}
+
+/** Checks a trigger, naming the trigger types when it's unknown. */
+export function checkTrigger(raw: unknown): WorkflowTrigger {
+  const type = label(raw);
+  if (!(type in TRIGGER_TYPES)) throw new UserFacingError(`Unknown trigger type "${type}". Types: ${Object.keys(TRIGGER_TYPES).join(", ")}.`);
+  // The single-id key (formId, calendarId, productId, webinarId, courseId, linkId) may be left out: null = any.
+  const filled: Record<string, unknown> = { ...(raw as object) };
+  for (const k of ["formId", "calendarId", "productId", "webinarId", "courseId", "linkId", "moduleNumber"]) if (!(k in filled)) filled[k] = null;
+  const r = triggerSchema.safeParse(filled);
+  if (!r.success) throw new UserFacingError(`Trigger (${type}) ${issueText(r.error.issues)}`);
+  return r.data;
+}
+
+export function checkExitGoals(raw: unknown[]): ExitGoal[] {
+  return raw.map((g, i) => {
+    const r = exitGoalSchema.safeParse(g);
+    if (!r.success) throw new UserFacingError(`Exit goal ${i + 1} (${label(g)}) ${issueText(r.error.issues)}. Goals: appointment_booked, order_paid, replied, tag_added (tag), form_submitted.`);
+    return r.data;
+  });
+}

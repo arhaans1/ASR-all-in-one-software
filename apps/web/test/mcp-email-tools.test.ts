@@ -97,11 +97,11 @@ describe("MCP email sequence tools", () => {
   });
 
   it("an email step needs a template, html or text", async () => {
-    await expect(setup()("create_email_sequence")({ name: "x", steps: [{ type: "send_email", subject: "Hi" }] })).rejects.toThrow(/needs template_id, html or text/);
+    await expect(setup()("create_email_sequence")({ name: "x", steps: [{ type: "send_email", subject: "Hi" }] })).rejects.toThrow(/Step 1 \(send_email\): pass template_id, html, blocks or text/);
   });
 
   it("an unknown template is an error", async () => {
-    await expect(setup()("create_email_sequence")({ name: "x", steps: [{ type: "send_email", template_id: "99999999-2222-4333-8444-555555555555" }] })).rejects.toThrow(/No email template/);
+    await expect(setup()("create_email_sequence")({ name: "x", steps: [{ type: "send_email", template_id: "99999999-2222-4333-8444-555555555555" }] })).rejects.toThrow(/no email template with id/);
   });
 
   it("only admins with Automations can build sequences", async () => {
