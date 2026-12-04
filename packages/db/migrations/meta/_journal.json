@@ -1597,6 +1597,13 @@
       "when": 1796367841647,
       "tag": "0227_custom_field_time",
       "breakpoints": true
+    },
+    {
+      "idx": 228,
+      "version": "7",
+      "when": 1796369834593,
+      "tag": "0228_automation_more_triggers",
+      "breakpoints": true
     }
   ]
 }

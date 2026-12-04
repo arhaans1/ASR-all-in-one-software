@@ -162,8 +162,14 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             ? { type, courseId: null, moduleNumber: null }
           : isProductTrigger(type)
             ? { type, productId: null }
-            : type === "tag_added"
+            : type === "tag_added" || type === "tag_removed"
               ? { type, tag: "" }
+              : type === "opportunity_stage_changed"
+                ? { type, pipelineId: null, stageId: null }
+              : type === "opportunity_status_changed"
+                ? { type, pipelineId: null, status: "won" }
+              : type === "customer_replied"
+                ? { type, channel: null }
               : type === "trigger_link_clicked"
                 ? { type, linkId: null }
                 : type === "date_reminder"
@@ -331,7 +337,40 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   </div>
                 </>
               ) : null}
-              {trigger.type === "tag_added" ? (
+              {trigger.type === "opportunity_stage_changed" || trigger.type === "opportunity_status_changed" ? (
+                <>
+                  {refSelect("Pipeline", trigger.pipelineId, options.pipelines, (v) => setTrigger(trigger.type === "opportunity_stage_changed" ? { ...trigger, pipelineId: v, stageId: null } : { ...trigger, pipelineId: v }), "Any pipeline")}
+                  {trigger.type === "opportunity_stage_changed" && trigger.pipelineId
+                    ? refSelect("Stage", trigger.stageId, options.pipelines.find((p) => p.id === trigger.pipelineId)?.stages ?? [], (v) => setTrigger({ ...trigger, stageId: v }), "Any stage")
+                    : null}
+                  {trigger.type === "opportunity_status_changed" ? (
+                    <div>
+                      <Label htmlFor="trig-status">New status</Label>
+                      <Select id="trig-status" value={trigger.status ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, status: (e.target.value || null) as typeof trigger.status }); touch(); }}>
+                        <option value="won">Won</option>
+                        <option value="lost">Lost</option>
+                        <option value="abandoned">Abandoned</option>
+                        <option value="open">Reopened</option>
+                        <option value="">Any change</option>
+                      </Select>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted">Runs when a deal is created in the stage or moved to it (by hand, on the board, or by another automation).</p>
+                  )}
+                </>
+              ) : null}
+              {trigger.type === "customer_replied" ? (
+                <div>
+                  <Label htmlFor="trig-channel">Channel</Label>
+                  <Select id="trig-channel" value={trigger.channel ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, channel: (e.target.value || null) as typeof trigger.channel }); touch(); }}>
+                    <option value="">Email or WhatsApp</option>
+                    <option value="email">Email</option>
+                    <option value="whatsapp">WhatsApp</option>
+                  </Select>
+                  <p className="mt-1 text-xs text-muted">Every incoming message counts; someone already in this automation isn&apos;t added again until their run ends.</p>
+                </div>
+              ) : null}
+              {trigger.type === "tag_added" || trigger.type === "tag_removed" ? (
                 <div>
                   <Label htmlFor="trig-tag">Tag</Label>
                   <Input id="trig-tag" value={trigger.tag} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, tag: e.target.value }); touch(); }} placeholder="e.g. hot-lead" />

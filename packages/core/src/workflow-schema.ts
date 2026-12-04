@@ -20,6 +20,10 @@ export const TRIGGER_TYPES = {
   module_completed: "Course module completed",
   contact_created: "Contact created",
   tag_added: "Tag added",
+  tag_removed: "Tag removed",
+  opportunity_stage_changed: "Deal moved to a stage (or created in it)",
+  opportunity_status_changed: "Deal won, lost or abandoned (status changed)",
+  customer_replied: "Customer replied (email or WhatsApp)",
   webinar_registered: "Registered for a webinar",
   webinar_attended: "Attended a webinar",
   webinar_missed: "Missed a webinar (no-show)",
@@ -58,6 +62,13 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("subscription_plan_changed"), productId: z.string().nullable(), productIds: refIds }),
   z.object({ type: z.literal("contact_created") }),
   z.object({ type: z.literal("tag_added"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
+  z.object({ type: z.literal("tag_removed"), tag: z.string().trim().min(1, "Choose the tag").max(50) }),
+  /** A deal created in a stage or moved to another one; null pipeline / stage = any. */
+  z.object({ type: z.literal("opportunity_stage_changed"), pipelineId: z.string().nullable(), stageId: z.string().nullable() }),
+  /** A deal's status changed to `status` (null = any change; "open" = reopened); a new deal that isn't open counts too. */
+  z.object({ type: z.literal("opportunity_status_changed"), pipelineId: z.string().nullable(), status: z.enum(["open", "won", "lost", "abandoned"]).nullable() }),
+  /** An incoming email or WhatsApp message (Cloud API or QR) from the contact; null = either. */
+  z.object({ type: z.literal("customer_replied"), channel: z.enum(["email", "whatsapp"]).nullable() }),
   z.object({ type: z.literal("webinar_registered"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("webinar_attended"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("webinar_missed"), webinarId: z.string().nullable(), webinarIds: refIds }),
