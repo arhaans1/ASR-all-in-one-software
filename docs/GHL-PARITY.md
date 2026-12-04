@@ -47,5 +47,5 @@ hosted link, iframe embed and page section. Since then: signature field, multi-s
 one question per screen, scored surveys, team notifications, confirmation emails to the person,
 lead validation, custom-designed (headless) forms and pop-ups (docs/FORMS.md, docs/CUSTOM-PAGES.md).
 Disqualify rules are done (tag, alternate message/redirect, optional booking block). Decided not
-to do: file upload on public forms (ever) and CAPTCHA (lead validation instead). Still different
-from GHL: no survey "jump to" between steps (show-if conditions cover most of it).
+to do: file upload on public forms (ever) and CAPTCHA (lead validation instead). Survey "jump to"
+between steps is done too: an answer can skip ahead to a later step or finish the form (docs/FORMS.md "Jump to a step").

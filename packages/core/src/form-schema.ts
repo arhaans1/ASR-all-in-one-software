@@ -62,6 +62,11 @@ export const formFieldSchema = z.object({
   param: z.string().max(60).nullable(),
   /** Show this field only when another field has this value. */
   showIf: z.object({ fieldId: z.string(), equals: z.string() }).nullable(),
+  /**
+   * Single-choice questions (dropdown, single choice) in multi-step forms: an answer jumps ahead to a later
+   * step (the id of its "New step" break) or straight to the end ("submit"), skipping the steps between.
+   */
+  jumps: z.array(z.object({ equals: z.string().max(200), to: z.string().min(1).max(40) })).max(50).optional(),
 });
 export type FormField = z.infer<typeof formFieldSchema>;
 
@@ -119,9 +124,9 @@ export type ScoringSettings = z.infer<typeof scoringSchema>;
 export const DEFAULT_SCORING: ScoringSettings = { enabled: false, points: {}, outcomes: [], scoreFieldKey: null };
 
 /** Total points for the answers the visitor could see. */
-export function surveyScore(fields: FormField[], scoring: ScoringSettings, values: FormValues): number {
+export function surveyScore(fields: FormField[], scoring: ScoringSettings, values: FormValues, layout: FormLayout = "steps"): number {
   let total = 0;
-  for (const f of visibleFields(fields, values)) {
+  for (const f of visibleFields(fields, values, layout)) {
     const table = scoring.points[f.id];
     if (!table) continue;
     const v = values[f.id];
@@ -247,11 +252,31 @@ export const POPUP_FORM_FIELDS: FormField[] = [
 
 export type FormValues = Record<string, string | string[] | undefined>;
 
-/** Fields the visitor currently sees (show-if rules applied, in order). */
-export function visibleFields(fields: FormField[], values: FormValues): FormField[] {
+/** Kinds whose answer can jump ahead to a later step. */
+export const JUMP_KINDS: FieldKind[] = ["select", "radio"];
+/** The jump target meaning "skip the rest and submit". */
+export const JUMP_TO_END = "submit";
+
+/**
+ * Fields the visitor currently sees, in order: show-if rules and jumps applied. A jump starts at the next
+ * step (the next "New step" break; with one question per screen, right after the question) and skips
+ * everything up to the target break, or everything left for "submit". Hidden fields (link parameters) are
+ * never skipped.
+ */
+export function visibleFields(fields: FormField[], values: FormValues, layout: FormLayout = "steps"): FormField[] {
   const shown = new Set<string>();
   const out: FormField[] = [];
+  let pending: string | null = null;
+  let target: string | null = null;
   for (const f of fields) {
+    if (pending && (f.kind === "page_break" || layout === "one_per_screen")) {
+      target = pending;
+      pending = null;
+    }
+    if (target) {
+      if (f.kind === "page_break" && f.id === target) target = null;
+      else if (f.kind !== "hidden") continue;
+    }
     if (f.showIf) {
       if (!shown.has(f.showIf.fieldId)) continue;
       const v = values[f.showIf.fieldId];
@@ -260,13 +285,18 @@ export function visibleFields(fields: FormField[], values: FormValues): FormFiel
     }
     shown.add(f.id);
     out.push(f);
+    if (f.jumps?.length && !target) {
+      const v: FormValues[string] = values[f.id];
+      const rule: { equals: string; to: string } | undefined = typeof v === "string" && v ? f.jumps.find((j) => j.equals === v) : undefined;
+      if (rule) pending = rule.to;
+    }
   }
   return out;
 }
 
 /** True when a field the visitor could see has an answer matching a disqualify rule. */
-export function isDisqualified(fields: FormField[], disqualify: DisqualifySettings, values: FormValues): boolean {
-  const shown = new Set(visibleFields(fields, values).map((f) => f.id));
+export function isDisqualified(fields: FormField[], disqualify: DisqualifySettings, values: FormValues, layout: FormLayout = "steps"): boolean {
+  const shown = new Set(visibleFields(fields, values, layout).map((f) => f.id));
   return disqualify.rules.some((r) => {
     if (!shown.has(r.fieldId) || !r.equals) return false;
     const v = values[r.fieldId];
@@ -290,7 +320,7 @@ export function formSteps(fields: FormField[], values: FormValues, layout: FormL
     const hidden: FormField[] = [];
     let pending: FormField[] = [];
     let title: string | null = null;
-    for (const f of visibleFields(fields, values)) {
+    for (const f of visibleFields(fields, values, layout)) {
       if (f.kind === "page_break") title = f.label.trim() || null;
       else if (f.kind === "hidden") hidden.push(f);
       else if (f.kind === "heading") pending.push(f);
@@ -306,7 +336,7 @@ export function formSteps(fields: FormField[], values: FormValues, layout: FormL
     return out;
   }
   const steps: FormStep[] = [{ title: null, fields: [] }];
-  for (const f of visibleFields(fields, values)) {
+  for (const f of visibleFields(fields, values, layout)) {
     if (f.kind === "page_break") steps.push({ title: f.label.trim() || null, fields: [] });
     else steps[steps.length - 1]!.fields.push(f);
   }

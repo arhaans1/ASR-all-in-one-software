@@ -3,6 +3,8 @@
 import {
   CONTACT_FIELD_KINDS,
   FIELD_KIND_LABELS,
+  JUMP_KINDS,
+  JUMP_TO_END,
   newField,
   OPTION_KINDS,
   QUESTION_KINDS,
@@ -171,13 +173,26 @@ export function FormBuilder({
                       <p className="text-xs text-muted">
                         {FIELD_KIND_LABELS[f.kind]}
                         {f.showIf ? " · shown conditionally" : ""}
+                        {f.jumps?.length ? " · jumps ahead" : ""}
                       </p>
                     </button>
                     <IconBtn label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></IconBtn>
                     <IconBtn label="Move down" disabled={i === fields.length - 1} onClick={() => move(i, 1)}><ArrowDown /></IconBtn>
-                    <IconBtn label="Remove field" onClick={() => setF(fields.filter((x) => x.id !== f.id && x.showIf?.fieldId !== f.id))}><Trash2 /></IconBtn>
+                    <IconBtn
+                      label="Remove field"
+                      onClick={() =>
+                        setF(
+                          fields
+                            .filter((x) => x.id !== f.id && x.showIf?.fieldId !== f.id)
+                            // Jumps to a removed step are dropped too.
+                            .map((x) => (x.jumps?.some((j) => j.to === f.id) ? { ...x, jumps: x.jumps.filter((j) => j.to !== f.id) } : x)),
+                        )
+                      }
+                    >
+                      <Trash2 />
+                    </IconBtn>
                   </div>
-                  {open === f.id ? <FieldEditor field={f} earlier={fields.slice(0, i)} defs={customDefs} onChange={(patch) => update(f.id, patch)} /> : null}
+                  {open === f.id ? <FieldEditor field={f} earlier={fields.slice(0, i)} later={fields.slice(i + 1)} defs={customDefs} onChange={(patch) => update(f.id, patch)} /> : null}
                 </li>
               ))}
               {fields.length === 0 ? <li className="px-5 py-6 text-sm text-muted">No fields yet. Add one above.</li> : null}
@@ -456,7 +471,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function FieldEditor({ field: f, earlier, defs, onChange }: { field: FormField; earlier: FormField[]; defs: Def[]; onChange: (p: Partial<FormField>) => void }) {
+function FieldEditor({ field: f, earlier, later, defs, onChange }: { field: FormField; earlier: FormField[]; later: FormField[]; defs: Def[]; onChange: (p: Partial<FormField>) => void }) {
   const conditionSource = earlier.filter((e) => ["select", "radio", "checkboxes", "consent"].includes(e.kind) || (e.kind === "custom" && ["select", "radio", "multi_select"].includes(defs.find((d) => d.key === e.customFieldKey)?.type ?? "")));
   const source = earlier.find((e) => e.id === f.showIf?.fieldId);
   const sourceOptions = source ? (source.kind === "consent" ? ["yes"] : source.kind === "custom" ? (defs.find((d) => d.key === source.customFieldKey)?.options ?? []) : source.options) : [];
@@ -500,7 +515,16 @@ function FieldEditor({ field: f, earlier, defs, onChange }: { field: FormField; 
       {OPTION_KINDS.includes(f.kind) ? (
         <div>
           <Label htmlFor={`o-${f.id}`} hint="one per line">Choices</Label>
-          <Textarea id={`o-${f.id}`} rows={3} defaultValue={f.options.join("\n")} onBlur={(e) => onChange({ options: [...new Set(e.target.value.split("\n").map((o) => o.trim()).filter(Boolean))] })} />
+          <Textarea
+            id={`o-${f.id}`}
+            rows={3}
+            defaultValue={f.options.join("\n")}
+            onBlur={(e) => {
+              const options = [...new Set(e.target.value.split("\n").map((o) => o.trim()).filter(Boolean))];
+              // Jumps for choices that were removed go too.
+              onChange({ options, ...(f.jumps?.length ? { jumps: f.jumps.filter((j) => options.includes(j.equals)) } : {}) });
+            }}
+          />
         </div>
       ) : null}
       {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "hidden" ? (
@@ -508,6 +532,7 @@ function FieldEditor({ field: f, earlier, defs, onChange }: { field: FormField; 
           <input type="checkbox" checked={f.required} onChange={(e) => onChange({ required: e.target.checked })} className="size-4 accent-brand" /> Required
         </label>
       ) : null}
+      {JUMP_KINDS.includes(f.kind) && f.options.length ? <JumpEditor field={f} later={later} onChange={onChange} /> : null}
       {conditionSource.length ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted">Show only if</span>
@@ -534,6 +559,44 @@ function FieldEditor({ field: f, earlier, defs, onChange }: { field: FormField; 
   );
 }
 
+
+/**
+ * "Jump ahead" for a single-choice question: per answer, go to a later step (its "New step" break) or
+ * straight to the end, skipping the steps between (docs/FORMS.md "Jump to a step").
+ */
+function JumpEditor({ field: f, later, onChange }: { field: FormField; later: FormField[]; onChange: (p: Partial<FormField>) => void }) {
+  const breaks = later.filter((x) => x.kind === "page_break");
+  const target = (answer: string) => f.jumps?.find((j) => j.equals === answer)?.to ?? "";
+  const set = (answer: string, to: string) => {
+    const rest = (f.jumps ?? []).filter((j) => j.equals !== answer);
+    onChange({ jumps: to ? [...rest, { equals: answer, to }] : rest });
+  };
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="text-muted">
+        Jump ahead <span className="text-xs">(after this step, an answer can skip to a later step or finish the form)</span>
+      </p>
+      {breaks.length === 0 ? <p className="text-xs text-muted">Add a “New step” below this question to jump to it, or finish the form early.</p> : null}
+      <div className="space-y-1.5">
+        {f.options.map((o) => (
+          <div key={o} className="flex flex-wrap items-center gap-2">
+            <span className="min-w-24 text-ink">{o}</span>
+            <span className="text-muted">→</span>
+            <Select className="w-auto" value={target(o)} onChange={(e) => set(o, e.target.value)} aria-label={`When the answer is ${o}`}>
+              <option value="">Continue as normal</option>
+              {breaks.map((b, i) => (
+                <option key={b.id} value={b.id}>
+                  Go to step: {b.label.trim() || `New step ${i + 1}`}
+                </option>
+              ))}
+              <option value={JUMP_TO_END}>Finish: submit the form</option>
+            </Select>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function DisqualifyCard({ fields, defs, value, onChange }: { fields: FormField[]; defs: Def[]; value: FormSettings["disqualify"]; onChange: (v: FormSettings["disqualify"]) => void }) {
   const choiceFields = fields.filter((f) => choicesFor(f, defs)?.length);

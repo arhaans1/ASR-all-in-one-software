@@ -207,6 +207,11 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     custom_field_key: z.string().max(80).optional().describe("kind custom: the contact custom field's key (list_custom_fields / create_custom_field)"),
     param: z.string().max(60).optional().describe("kind hidden: the link parameter, e.g. coupon"),
     show_if: z.object({ field_id: z.string().max(40), equals: z.string().max(200) }).optional().describe("Show only when an earlier field (by id) has this answer"),
+    jumps: z
+      .array(z.object({ equals: z.string().max(200), to: z.string().min(1).max(40) }))
+      .max(50)
+      .optional()
+      .describe('select / radio in a multi-step form: when the answer equals `equals`, skip ahead to the later page_break whose id is `to` (give that page_break an id), or to "submit" to finish the form'),
   });
   const formSettingsArg = z
     .object({
@@ -223,7 +228,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     })
     .optional();
   const toSpecFields = (fields: z.infer<typeof formFieldArg>[]): FormSpecField[] =>
-    fields.map((f) => ({ id: f.id, kind: f.kind, label: f.label, required: f.required, placeholder: f.placeholder, options: f.options, customFieldKey: f.custom_field_key, param: f.param, showIf: f.show_if && { fieldId: f.show_if.field_id, equals: f.show_if.equals } }));
+    fields.map((f) => ({ id: f.id, kind: f.kind, label: f.label, required: f.required, placeholder: f.placeholder, options: f.options, customFieldKey: f.custom_field_key, param: f.param, showIf: f.show_if && { fieldId: f.show_if.field_id, equals: f.show_if.equals }, jumps: f.jumps }));
   const toSpecSettings = (s: z.infer<typeof formSettingsArg>): FormSpecSettings | undefined =>
     s && {
       submitLabel: s.submit_label,
@@ -242,8 +247,23 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     name: f.name,
     status: f.status,
     url: `${ctx.origin}/f/${f.id}`,
-    fields: formInputNames(f.fields).map((x) => ({ id: x.id, kind: x.kind, label: x.label, required: x.required, options: x.options.length ? x.options : undefined, input_name: x.inputName, also_accepted: x.alsoAccepted })),
+    fields: formInputNames(f.fields).map((x) => {
+      const full = f.fields.find((y) => y.id === x.id);
+      return {
+        id: x.id,
+        kind: x.kind,
+        label: x.label,
+        required: x.required,
+        options: x.options.length ? x.options : undefined,
+        input_name: x.inputName,
+        also_accepted: x.alsoAccepted,
+        ...(full?.showIf ? { show_if: { field_id: full.showIf.fieldId, equals: full.showIf.equals } } : {}),
+        ...(full?.jumps?.length ? { jumps: full.jumps } : {}),
+      };
+    }),
     steps: f.fields.filter((x) => x.kind === "page_break").length + 1,
+    /** The "New step" breaks (ids to keep them, and to jump to), with the field each comes after. */
+    step_breaks: f.fields.flatMap((x, i) => (x.kind === "page_break" ? [{ id: x.id, title: x.label, after_field_id: f.fields[i - 1]?.id ?? null }] : [])),
     settings: { submit_label: f.settings.submitLabel, success_message: f.settings.successMessage, redirect_url: f.settings.redirectUrl, tags: f.settings.tags, meta_event: f.settings.metaEvent, layout: f.settings.layout, save_answers: f.settings.saveAnswers, save_first_step: f.settings.saveFirstStep, validate_leads: f.settings.validateLeads },
     headless_html: headlessFormSnippet(f.id, f.fields, f.settings.submitLabel),
     how_to_use:
