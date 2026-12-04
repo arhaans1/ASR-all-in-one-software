@@ -1604,6 +1604,13 @@
       "when": 1796369834593,
       "tag": "0228_automation_more_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 229,
+      "version": "7",
+      "when": 1796370301242,
+      "tag": "0229_automation_more_steps",
+      "breakpoints": true
     }
   ]
 }

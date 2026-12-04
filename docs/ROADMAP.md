@@ -131,7 +131,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 1. ~~MCP tools for projects~~ (done)
 2. ~~Importer~~: dropped (the app starts fresh)
 3. ~~Calendars: reminders, reschedule/cancel links, round-robin, own Google connection with Meet links, Zoom links, two-way moves~~ (done)
-4. ~~Automations: if/else branches, outbound webhook action, trigger links, date-based triggers; tag removed, deal stage and status changed, customer replied triggers~~ (done, docs/AUTOMATIONS-MCP.md "Triggers")
+4. ~~Automations: if/else branches, outbound webhook action, trigger links, date-based triggers; tag removed, deal stage and status changed, customer replied triggers; update contact field, assign owner (shared out evenly), set deal status and add note steps~~ (done, docs/AUTOMATIONS-MCP.md "Triggers")
 5. ~~Conversations: assignment, inbound email (client's mailbox over IMAP), attachments~~ (done; WhatsApp QR files later). SMS: skipped (Arhaan, 4 Dec; email + WhatsApp only)
 6. ~~Rich HTML email builder for broadcasts and automations~~ (done: block designer; ~~templates library~~ done, docs/EMAIL-TEMPLATES.md; ~~image uploads~~ done, docs/EMAIL-TEMPLATES.md "Images"; ~~custom HTML emails and MCP tools to build email sequences~~ done, docs/EMAIL-TEMPLATES.md "Custom HTML" and "AI tools (MCP)")
 7. Forms: ~~phone field with country picker (India default, E.164); popup forms on CTAs (plus video and countdown page sections); multi-step forms; team notifications; lead validation; jump to a step by answer~~ (done). Decided: no file uploads on public forms, ever; CAPTCHA dropped (lead validation instead)

@@ -2,6 +2,8 @@ import { contacts, metaDatasets, workflowEnrollments, workflowEvents, workflows,
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray } from "./contacts";
+import { parseCustomValues, type StoredCustomValue } from "./custom-fields";
+import type { CustomFieldType } from "./field-types";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { sendPlatformEmail } from "./platform-email";
 import { fillDesign, isHtmlDesign, renderEmailText } from "./email-design";
@@ -9,7 +11,7 @@ import { cleanDesign, designBody } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { queueLimit } from "./plans";
-import { allSteps, compileWorkflow, describeStep, exitGoalSchema, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
+import { allSteps, compileWorkflow, describeStep, exitGoalSchema, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
 import { sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
@@ -205,6 +207,32 @@ type Claimed = {
 export type RunDeps = { fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup; notify?: typeof sendPlatformEmail; metaTimeoutMs?: number };
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type FieldDefRow = { key: string; label: string; type: CustomFieldType; options: string[]; read_only: boolean };
+
+/**
+ * "Update contact field": turns the step's (rendered) text into the field's type the way a CSV import does,
+ * then saves it. `shown`: the new value as merge fields show it (null when nothing changed).
+ */
+export async function runUpdateField(run: Runner, enrollmentId: string, field: string, raw: string): Promise<{ skipped: boolean; detail: string; shown: string | null }> {
+  const text = raw.trim();
+  let value: StoredCustomValue | null = text ? text.slice(0, 200) : null;
+  if (!(field in UPDATABLE_FIELDS)) {
+    const [row] = await run((tx) => tx.execute<{ d: FieldDefRow | null }>(sql`select app.workflow_field_def(${enrollmentId}, ${field}) as d`));
+    const def = row?.d;
+    if (!def) return { skipped: true, detail: "there's no contact field with that key", shown: null };
+    if (def.read_only) return { skipped: true, detail: "that field is filled in by the app", shown: null };
+    const parsed = parseCustomValues([{ id: "", object: "contact", key: def.key, label: def.label, type: def.type, options: def.options ?? [], groupId: null, folder: null, placeholder: null, position: 0, isSystem: false, readOnly: false }], { [def.key]: text });
+    if (parsed.errors.length) return { skipped: true, detail: parsed.errors[0]!, shown: null };
+    value = parsed.set[def.key] ?? null;
+  }
+  const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_update_field(${enrollmentId}, ${field}, ${value === null ? null : JSON.stringify(value)}::jsonb) as r`));
+  if (row?.r === "none") return { skipped: true, detail: "couldn't change that field", shown: null };
+  const shown = value === null ? "" : Array.isArray(value) ? value.join(", ") : String(value);
+  return { skipped: false, detail: row?.r === "cleared" ? "cleared" : "done", shown };
+}
+
 function mergeContext(e: Claimed): MergeContext {
   const c = e.contact;
   const name = [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || c.phone || "";
@@ -334,6 +362,39 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
         case "move_opportunity": {
           const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_move_opportunity(${e.id}, ${step.pipelineId}::uuid, ${step.stageId}::uuid, ${step.createIfMissing}, ${render(step.title)}) as r`));
           detail = `${describeStep(step)}: ${row?.r === "created" ? "created the deal" : row?.r === "moved" ? "moved" : "no deal to move"}`;
+          break;
+        }
+        case "set_opportunity_status": {
+          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_set_opportunity_status(${e.id}, ${step.pipelineId || null}::uuid, ${step.status}, ${render(step.lostReason)}) as r`));
+          if (row?.r === "none") kind = "skipped";
+          detail = `${describeStep(step)}: ${row?.r === "updated" ? "done" : row?.r === "unchanged" ? `it was already ${step.status}` : "no deal"}`;
+          break;
+        }
+        case "update_field": {
+          const r = await runUpdateField(run, e.id, step.field, render(step.value));
+          if (r.skipped) kind = "skipped";
+          detail = `${describeStep(step)}: ${r.detail}`;
+          if (r.shown !== null) {
+            const contact = ctx.contact as Record<string, string | undefined>;
+            contact[step.field] = r.shown;
+            if (step.field === "first_name" || step.field === "last_name") contact.name = [contact.first_name, contact.last_name].filter(Boolean).join(" ") || contact.email || contact.phone || "";
+          }
+          break;
+        }
+        case "assign_owner": {
+          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_assign_owner(${e.id}, ${textArray(step.userIds.filter((u) => UUID.test(u)))}::uuid[], ${step.keepExisting}) as r`));
+          const r = row?.r ?? "none";
+          if (r === "none") kind = "skipped";
+          detail = `${describeStep(step)}: ${r.startsWith("to:") ? `assigned to ${r.slice(3)}` : r === "kept" ? "they already have an owner" : "nobody on the team to assign"}`;
+          break;
+        }
+        case "add_note": {
+          const body = render(step.body).trim();
+          const [row] = await run((tx) => tx.execute<{ id: string | null }>(sql`select app.workflow_add_note(${e.id}, ${body}) as id`));
+          if (!row?.id) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: the note was empty`;
+          }
           break;
         }
         case "notify_team": {
