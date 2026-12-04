@@ -2,6 +2,7 @@ import { formatMoney, getPublicDocument } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { everyLabel } from "@asr/core/document-math";
 import { DocumentView } from "@/components/billing-doc/document-view";
 import { PrintButton } from "@/components/invoice/print-button";
 import { PayButton } from "./pay-button";
@@ -18,6 +19,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
   const token = decodeURIComponent((await params).token);
   const doc = await withService(getDatabase(), (tx) => getPublicDocument(tx, token));
   if (!doc) notFound();
+  const rec = doc.recurring && doc.recurring.error === undefined ? doc.recurring : null;
   const canRespond = doc.kind !== "invoice" && (doc.status === "sent" || doc.status === "viewed");
   return (
     <main className="min-h-dvh bg-neutral-100 py-6 text-neutral-900 sm:py-10 print:bg-white print:py-0">
@@ -30,10 +32,24 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
             <RespondForm token={token} kind={doc.kind} requiresSignature={doc.requiresSignature} defaultName={doc.client.name ?? ""} />
           </div>
         ) : null}
+        {rec ? (
+          <div className="rounded-2xl bg-white p-6 text-sm shadow-sm ring-1 ring-black/5 print:rounded-none print:shadow-none print:ring-0">
+            <h2 className="mb-1 text-lg font-semibold">{rec.billing === "instalments" ? "Instalments" : "Subscription"}</h2>
+            <p>
+              {formatMoney(rec.amount, doc.currency)} {everyLabel(rec.interval, rec.intervalCount)}
+              {rec.totalCount ? `, ${rec.totalCount} payments` : ", until cancelled"}
+              {rec.oneTime > 0 ? `. The first payment is ${formatMoney(rec.firstAmount, doc.currency)}, with the one-time items.` : "."}
+            </p>
+            {doc.payOnline ? <p className="mt-1 text-neutral-600">It&apos;s charged automatically with Razorpay. You get a paid invoice by email after each payment.</p> : null}
+          </div>
+        ) : null}
         {doc.payOnline ? (
           <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5 print:hidden">
             <h2 className="mb-3 text-lg font-semibold">Pay online</h2>
-            <PayButton token={token} label={`Pay ${formatMoney(doc.total, doc.currency)} online`} />
+            <PayButton
+              token={token}
+              label={rec ? `Start ${rec.billing === "instalments" ? "instalments" : "subscription"}: pay ${formatMoney(rec.firstAmount, doc.currency)}` : `Pay ${formatMoney(doc.total, doc.currency)} online`}
+            />
           </div>
         ) : null}
         <div className="flex justify-end print:hidden">

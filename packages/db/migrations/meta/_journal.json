@@ -1814,6 +1814,20 @@
       "when": 1796404203255,
       "tag": "0258_document_payments_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 259,
+      "version": "7",
+      "when": 1796405099855,
+      "tag": "0259_recurring_documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 260,
+      "version": "7",
+      "when": 1796405109677,
+      "tag": "0260_recurring_documents_fns",
+      "breakpoints": true
     }
   ]
 }

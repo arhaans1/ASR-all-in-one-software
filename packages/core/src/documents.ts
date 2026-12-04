@@ -1,4 +1,4 @@
-import { billingDocuments, billingSettings, contacts, products, subAccounts, taxProfiles, type DocumentClient, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
+import { billingDocuments, billingSettings, contacts, products, subAccounts, subscriptions, taxProfiles, type DocumentClient, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -12,13 +12,14 @@ import {
   KIND_LABEL,
   PAYMENT_METHODS,
   type DocumentKind,
+  type DocumentRecurring,
   type DocumentStatus,
   type PaymentMethod,
 } from "./document-math";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { GST_STATES } from "./gst-states";
 import { isValidGstin } from "./gst";
-import { createCheckout, ProviderError, type ProviderKey } from "./payment-providers";
+import { createCheckout, createRazorpayPlan, createRecurringCheckout, ProviderError, type BillingInterval, type ProviderKey } from "./payment-providers";
 import { formatMoney } from "./payments";
 import { appOrigin } from "./trigger-links";
 
@@ -633,6 +634,8 @@ export type PublicDocument = {
   paymentLink: boolean;
   /** The Pay button shows: the payment link is on and the document can be paid now. */
   payOnline: boolean;
+  /** A recurring estimate or contract: what it bills every period (null when it has no subscription products). */
+  recurring: DocumentRecurring | null;
   paymentMethod: string | null;
   signerName: string | null;
   signature: string | null;
@@ -685,6 +688,7 @@ type CheckoutRow = {
   encrypted_secret: string;
   pending_order_id: string | null;
   pending_url: string | null;
+  recurring: DocumentRecurring | null;
 };
 
 /**
@@ -698,8 +702,9 @@ export async function startDocumentPayment(service: UserTx, token: string, origi
   const [r] = await service.execute<CheckoutRow>(sql`select * from app.document_checkout(${id})`);
   if (!r) throw new UserFacingError("This can't be paid online right now. Use the bank details, or ask us for a new link.");
   if (r.pending_url) return r.pending_url;
-  const orderId = randomUUID();
   const base = origin.replace(/\/+$/, "");
+  if (r.recurring) return startDocumentSubscription(service, r, token, base, f);
+  const orderId = randomUUID();
   let result;
   try {
     result = await createCheckout(
@@ -722,6 +727,50 @@ export async function startDocumentPayment(service: UserTx, token: string, origi
     throw new UserFacingError("Payment couldn't start. Please try again in a minute.");
   }
   await service.execute(sql`select app.create_document_order(${orderId}, ${id}, ${r.provider}, ${result.providerRef}, ${result.url})`);
+  return result.url;
+}
+
+/**
+ * A recurring estimate or contract (docs/DOCUMENTS.md "Recurring estimates"): a subscription with the account's own
+ * Razorpay (or Stripe), using the same plan, checkout and charge recording as product subscriptions. The first payment
+ * also carries the one-time items. Each charge then makes a paid invoice (app.document_charge_invoice).
+ */
+async function startDocumentSubscription(service: UserTx, r: CheckoutRow, token: string, base: string, f: typeof fetch): Promise<string> {
+  const rec = r.recurring!;
+  if (rec.error !== undefined) throw new UserFacingError("This can't be paid online right now. Use the bank details, or ask us for a new link.");
+  const subscriptionId = randomUUID();
+  const creds = { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret) };
+  const interval = rec.interval as BillingInterval;
+  let result;
+  try {
+    const planId = r.provider === "razorpay" ? await createRazorpayPlan(creds, { amount: rec.amount, currency: r.currency, interval, intervalCount: rec.intervalCount, productName: r.label, description: null }, f) : null;
+    result = await createRecurringCheckout(
+      creds,
+      {
+        subscriptionId,
+        amount: rec.amount,
+        currency: r.currency,
+        productName: r.label,
+        description: null,
+        interval,
+        intervalCount: rec.intervalCount,
+        totalCount: rec.totalCount,
+        customer: r.customer,
+        planId,
+        returnUrl: `${base}/pay/return?subscription=${subscriptionId}`,
+        cancelUrl: `${base}/doc/${token}`,
+        addons: rec.oneTime > 0 ? [{ name: "One-time items", amount: rec.oneTime }] : [],
+      },
+      f,
+    );
+  } catch (error) {
+    if (error instanceof ProviderError) throw new UserFacingError(`Payment couldn't start: ${error.message}`);
+    console.error("payment provider unreachable", error);
+    throw new UserFacingError("Payment couldn't start. Please try again in a minute.");
+  }
+  await service.execute(
+    sql`select app.create_document_subscription(${subscriptionId}, ${r.document_id}, ${r.provider}, ${result.providerRef}, ${result.providerSubscriptionId}, ${result.url})`,
+  );
   return result.url;
 }
 
@@ -763,3 +812,20 @@ export async function runDocumentEmails(run: <T>(fn: (tx: UserTx) => Promise<T>)
 }
 
 export type { DocumentKind, DocumentStatus, PaymentMethod };
+
+/**
+ * The team's view of a recurring estimate or contract: what it bills, and the subscription it started (the latest one
+ * the client began paying), if any.
+ */
+export async function documentRecurring(tx: UserTx, subAccountId: string, documentId: string) {
+  const [r] = await tx.execute<{ recurring: DocumentRecurring | null }>(
+    sql`select app.document_recurring(d) as recurring from public.billing_documents d where d.id = ${documentId} and d.sub_account_id = ${subAccountId}`,
+  );
+  const [sub] = await tx
+    .select({ id: subscriptions.id, status: subscriptions.status, paidCount: subscriptions.paidCount, currentPeriodEnd: subscriptions.currentPeriodEnd })
+    .from(subscriptions)
+    .where(and(eq(subscriptions.subAccountId, subAccountId), eq(subscriptions.documentId, documentId), sql`${subscriptions.status} <> 'pending'`))
+    .orderBy(desc(subscriptions.createdAt))
+    .limit(1);
+  return { recurring: r?.recurring ?? null, subscription: sub ?? null };
+}
