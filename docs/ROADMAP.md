@@ -146,7 +146,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 17. ~~🌐 Custom app domain per agency with white-label login~~ (done; ~~branded auth emails per agency~~ done, docs/ARCHITECTURE.md "Branded sign-in emails": on once the Send Email Hook is set in Supabase)
 
 ### Later (agreed to postpone)
-- [ ] Two-factor sign-in (Supabase MFA)
+- [x] Two-factor sign-in (Supabase MFA): opt-in authenticator apps, enforced by the proxy (docs/ARCHITECTURE.md "Two-step sign-in")
 - [ ] Platform emails (invitations, sign-in) stay on Resend; clients' email uses SES (above)
 - [ ] Built-in email later: agency-level sending domains shared by client accounts, SES tenants per account, billing from email_usage
 - [ ] Paid in-browser live video (LiveKit etc.): on hold (💰)

@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, Building2, CalendarDays, Check, ChevronsUpDown, LayoutGrid, LogOut, ShieldCheck } from "lucide-react";
+import { Bot, Building2, CalendarDays, Check, ChevronsUpDown, KeyRound, LayoutGrid, LogOut, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { Avatar } from "../ui/display";
 import type { ThemeChoice } from "@/lib/theme";
@@ -122,6 +122,11 @@ export function UserMenu({ name, email, superAdmin, theme = "system" }: { name: 
       <DropdownItem asChild>
         <Link href="/account/apps">
           <Bot /> Connected AI apps
+        </Link>
+      </DropdownItem>
+      <DropdownItem asChild>
+        <Link href="/account/security">
+          <KeyRound /> Two-step sign-in
         </Link>
       </DropdownItem>
       <DropdownSeparator />

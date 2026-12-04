@@ -29,15 +29,19 @@ const passwordInput = z
 /** Sets (or changes) the signed-in person's password, then opens the app. */
 export async function setPassword(_: ActionState, form: FormData): Promise<ActionState> {
   let done = false;
+  let needsCode = false;
   const result = await runAction(async () => {
     const { password } = passwordInput.parse({ password: formText(form, "password"), confirm: formText(form, "confirm") });
     const supabase = await createSupabaseServerClient();
     const { data } = await supabase.auth.getUser();
     if (!data.user) throw new UserFacingError("This link has expired. Ask for a new one below.");
     const { error } = await supabase.auth.updateUser({ password });
-    if (error) throw new UserFacingError(error.message.includes("different from the old") ? "Choose a password you haven't used before." : error.message);
+    // Two-step sign-in on: Supabase wants the authenticator code first, then they come back here.
+    if (error && (error.code === "insufficient_aal" || /aal2/i.test(error.message))) needsCode = true;
+    else if (error) throw new UserFacingError(error.message.includes("different from the old") ? "Choose a password you haven't used before." : error.message);
     done = true;
   });
+  if (needsCode) redirect(`/auth/mfa?next=${encodeURIComponent("/auth/set-password")}`);
   if (done) redirect("/");
   return result;
 }
