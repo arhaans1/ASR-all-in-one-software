@@ -38,6 +38,8 @@ export const camInputsSchema = z.object({
   logoUrl: text(1000).default(""),
   coachPhotoUrls: z.array(text(1000)).max(10).default([]),
   conceptCount: z.number().int().min(1).max(10).default(5),
+  /** Finishing this module unlocks the complimentary assessment call (nurture sequences). */
+  unlockModule: z.number().int().min(1).max(30).default(3),
 });
 export type CamInputs = z.infer<typeof camInputsSchema>;
 /** A partial update of the CAM inputs: the same fields, all optional and without defaults (so left-out fields stay as saved). */
@@ -51,7 +53,7 @@ const IMAGE_REQUIRED: { key: keyof CamInputs; label: string }[] = [
   { key: "courseName", label: "Course name" },
   { key: "logoUrl", label: "Logo (a transparent PNG link)" },
 ];
-const REQUIRED: Record<"sales_copy" | "ad_copy" | "page_build" | "mockups" | "lms_banners" | "image_ads", { key: keyof CamInputs; label: string }[]> = {
+const REQUIRED: Record<"sales_copy" | "ad_copy" | "page_build" | "mockups" | "lms_banners" | "image_ads" | "nurture", { key: keyof CamInputs; label: string }[]> = {
   sales_copy: [
     { key: "courseName", label: "Course name" },
     { key: "umName", label: "Unique mechanism (UM) name" },
@@ -70,6 +72,11 @@ const REQUIRED: Record<"sales_copy" | "ad_copy" | "page_build" | "mockups" | "lm
   mockups: [...IMAGE_REQUIRED, { key: "modules", label: "Exact module titles, in order" }],
   lms_banners: [...IMAGE_REQUIRED, { key: "modules", label: "Exact module titles, in order" }],
   image_ads: [...IMAGE_REQUIRED, { key: "price", label: "Price" }],
+  nurture: [
+    { key: "courseName", label: "Course name" },
+    { key: "coachName", label: "Coach name" },
+    { key: "modules", label: "Exact module titles, in order" },
+  ],
 };
 
 /** What's missing for this generator (empty: good to go). */

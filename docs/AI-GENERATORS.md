@@ -107,9 +107,9 @@ DATABASE_URL=… pnpm --filter @asr/core exec tsx scripts/import-ai-skills.ts <f
 `assets/`), or a folder of them. Each import adds a new version. Without `--agency`, the skills become
 the platform defaults. Assets upload to Storage when `SUPABASE_URL` and `SUPABASE_SECRET_KEY` are set.
 
-The six skill slugs: `cam-persuasion-playbook`, `cam-sales-page-copywriting`,
+The seven skill slugs: `cam-persuasion-playbook`, `cam-sales-page-copywriting`,
 `cam-image-ad-copywriting`, `ghl-sales-page`, `cam-digital-product-mockup-creator`,
-`cam-image-ad-designer`. No skill text ships in the repo. A skill whose front matter says
+`cam-image-ad-designer`, `cam-nurture-sequence-creator`. No skill text ships in the repo. A skill whose front matter says
 `name: persuasion-playbook` imports as `cam-persuasion-playbook`.
 
 **Imported in prod (2 Dec 2026), platform defaults v1:**
@@ -168,6 +168,29 @@ Complimentary 1:1 Assessment Call) are always added. They get no product box and
 
 House style is enforced in code too: no em dashes (`noEmDashes`), and fourth-grade direct-response
 copy with no invented claims (in every prompt).
+
+## Nurture sequences
+
+Generators → **Nurture sequences** (job kind `nurture`, skill `cam-nurture-sequence-creator` with the playbook as a
+dependency). No funnel is needed; it reads the CAM inputs. **Required:** course name, coach name, module titles. The
+CAM inputs also have **Module that unlocks the assessment call** (default 3).
+
+- **One call per part, saved after each:** recovery emails (15), buyer emails 1 to 10 and 11 to 20, the assessment
+  unlock sequence (4 emails + 1 WhatsApp), the call-booking sequence (4 touchpoints, each an email and a WhatsApp
+  message) and the WhatsApp group posts (pinned welcome + six weeks of four: poll, value, weekly call, reflection).
+  A run that hits the time limit picks up at the next part.
+- **Output:** one `nurture_sequence` document (structured `data` plus a readable view) on the review rails like the
+  other copy.
+- **Links** are our custom values: `{{custom_values.landing_page}}`, `community_link`, `whatsapp_link`, `weekly_call`,
+  `assessment_booking_link` (the document's first line lists them; set them under Custom values). Individual emails
+  greet with `{{contact.first_name}}`; group posts never do.
+- **Call-booking copy uses the booking-message fields** (`{{first_name}}`, `{{date_time}}`, `{{meeting_link}}`): the
+  runner rewrites the skill's GHL appointment tags, so C1 to C4 paste straight into the assessment calendar's
+  confirmation and reminders (docs/CALENDARS.md).
+- **Revise:** one small call reads the feedback and names the parts it touches; only those are rewritten (from the
+  current copy, with the feedback). Parts a failed run never finished are written too.
+- Not yet: turning an approved document into draft automations (recovery, buyer and unlock workflows) and calendar
+  messages in one click.
 
 ## Documents, versions, review
 
@@ -294,4 +317,5 @@ These skill steps are skipped, or replaced by in-app equivalents:
 ## Not yet
 
 - "AI rewrite this section".
-- Nurture sequences, and Drive import via Google Picker.
+- Drive import via Google Picker.
+- Nurture sequences into draft automations in one click (the copy is generated; see "Nurture sequences").

@@ -23,7 +23,7 @@ import {
 import { z } from "zod";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
 
-const KINDS = ["sales_copy", "ad_copy", "page_build", "mockups", "lms_banners", "image_ads"] as const satisfies readonly JobKind[];
+const KINDS = ["sales_copy", "ad_copy", "nurture", "page_build", "mockups", "lms_banners", "image_ads"] as const satisfies readonly JobKind[];
 const LIVE = new Set(["queued", "running", "revising"]);
 const funnelArg = { funnel_id: z.uuid().optional().describe("The CAM funnel (project) the work is for; page builds and images need one") };
 const imageKeys = z.array(z.string().min(1).max(80)).min(1).max(60).describe("Image keys from get_generator_job (e.g. module_box:1, ad:2:4x5)");
@@ -83,7 +83,7 @@ export function studioTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "start_generator",
-    "Start a CAM generator from the saved CAM inputs: sales_copy, ad_copy (image ad copy), page_build (sales + thank-you draft pages; needs approved sales copy), mockups, lms_banners (needs mockups), image_ads (needs approved ad copy). It runs in the background and costs money on the account's AI keys: confirm with the user first. Poll get_generator_job until done.",
+    "Start a CAM generator from the saved CAM inputs: sales_copy, ad_copy (image ad copy), nurture (nurture sequences: recovery and buyer emails, assessment unlock, call booking, WhatsApp group posts), page_build (sales + thank-you draft pages; needs approved sales copy), mockups, lms_banners (needs mockups), image_ads (needs approved ad copy). It runs in the background and costs money on the account's AI keys: confirm with the user first. Poll get_generator_job until done.",
     { ...subArg, ...funnelArg, kind: z.enum(KINDS), batch: z.boolean().default(false).describe("Images only: OpenAI Batch, about half the price, results within 24 hours") },
     async ({ sub_account_id, funnel_id, kind, batch }) => {
       const a = await studio(sub_account_id);

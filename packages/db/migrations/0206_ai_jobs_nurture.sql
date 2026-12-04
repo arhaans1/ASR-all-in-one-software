@@ -1,0 +1,2 @@
+ALTER TABLE "ai_jobs" DROP CONSTRAINT "ai_jobs_kind_check";--> statement-breakpoint
+ALTER TABLE "ai_jobs" ADD CONSTRAINT "ai_jobs_kind_check" CHECK ("ai_jobs"."kind" in ('sales_copy', 'ad_copy', 'page_build', 'mockups', 'lms_banners', 'image_ads', 'nurture'));

@@ -1,7 +1,7 @@
 "use client";
 
 import type { CamInputs, JobKind } from "@asr/core";
-import { Boxes, FileText, Image as ImageIcon, Images, LayoutTemplate, Megaphone, MonitorPlay, Settings2, Sparkles } from "lucide-react";
+import { Boxes, FileText, Image as ImageIcon, Images, LayoutTemplate, Mail, Megaphone, MonitorPlay, Settings2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -11,7 +11,7 @@ import { Badge, Button, Card, Input, Label, Select, Textarea } from "@/component
 import { Sheet } from "@/components/ui/overlay";
 
 type Job = { id: string; kind: string; status: string; costUsd: string; itemId: string | null; funnelId: string | null; error: string | null; createdAt: string };
-type CopyKind = "sales_copy" | "ad_copy" | "page_build";
+type CopyKind = "sales_copy" | "ad_copy" | "nurture" | "page_build";
 type ImgKind = "mockups" | "lms_banners" | "image_ads";
 const IMAGE: Record<ImgKind, { label: string; icon: typeof FileText; help: string }> = {
   mockups: { label: "Product mockups", icon: Boxes, help: "A 3D box per module and bonus, then the mega bundle. Saved to Product Boxes." },
@@ -21,6 +21,7 @@ const IMAGE: Record<ImgKind, { label: string; icon: typeof FileText; help: strin
 const KIND: Record<CopyKind, { label: string; icon: typeof FileText; help: string }> = {
   sales_copy: { label: "Sales page copy", icon: FileText, help: "Long-form CAM letter, scored against the playbook (90+ or it shows what's weak)." },
   ad_copy: { label: "Image ad copy", icon: Megaphone, help: "5 buying-angle concepts: on-image copy, caption, Meta headlines." },
+  nurture: { label: "Nurture sequences", icon: Mail, help: "15 recovery and 20 buyer emails, the assessment unlock and call-booking messages, six weeks of WhatsApp group posts." },
   page_build: { label: "Build sales + thank-you pages", icon: LayoutTemplate, help: "From the APPROVED sales copy, into this funnel's draft pages. Never publishes." },
 };
 const TONE: Record<string, "neutral" | "warning" | "success" | "danger"> = { queued: "neutral", running: "warning", revising: "warning", needs_review: "success", completed: "success", failed: "danger", cancelled: "neutral" };
@@ -95,6 +96,7 @@ export function Generators({
         lmsLoginLink: f.lmsLoginLink,
         logoUrl: f.logoUrl,
         fonts: f.fonts,
+        unlockModule: Math.min(30, Math.max(1, Number(f.unlockModule) || 3)),
       });
       if (!res.ok) return void toast.error(res.error);
       toast.success("Inputs saved.");
@@ -136,7 +138,7 @@ export function Generators({
         </div>
       </div>
       {canGenerate ? (
-        <div className="grid gap-3 p-5 md:grid-cols-3">
+        <div className="grid gap-3 p-5 md:grid-cols-2 xl:grid-cols-4">
           {(Object.keys(KIND) as CopyKind[]).map((k) => {
             const K = KIND[k];
             return (
@@ -207,6 +209,7 @@ export function Generators({
             {field("umName", "Unique mechanism (UM) name")}
             {field("price", "Price", { hint: "CAM default ₹699" })}
             {field("coachName", "Coach name")}
+            {field("unlockModule", "Module that unlocks the assessment call", { hint: "Nurture sequences; default 3" })}
           </div>
           {field("modulesText", "Module titles, exact, one per line, in order", { area: true })}
           {field("bonusesText", "Bonus titles, one per line", { area: true, hint: "Title | value (optional)" })}

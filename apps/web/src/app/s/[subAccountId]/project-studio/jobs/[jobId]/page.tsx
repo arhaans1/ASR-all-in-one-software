@@ -1,4 +1,4 @@
-import { getJob, isImageKind, JOB_KIND_LABELS, JOB_LABELS, jobUsage, mediaPublicUrl, type ImageItem, type JobKind, type JobType } from "@asr/core";
+import { getJob, isImageKind, JOB_KIND_LABELS, JOB_LABELS, jobUsage, mediaPublicUrl, NURTURE_PART_LABELS, NURTURE_PARTS, type ImageItem, type JobKind, type JobType } from "@asr/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { usd } from "@/components/ai-spend";
@@ -10,7 +10,7 @@ import { JobActions } from "./job-actions";
 export const metadata = { title: "Generator job" };
 export const dynamic = "force-dynamic";
 
-const STEP: Record<string, string> = { plan: "Planning the images", images: "Making and checking the images", draft: "Writing the draft", score: "Scoring against the playbook", rewrite: "Rewriting the weak parts", save: "Saving", sales: "Building the sales page", thank_you: "Building the thank-you page", done: "Finishing" };
+const STEP: Record<string, string> = { plan: "Planning the images", images: "Making and checking the images", draft: "Writing the draft", score: "Scoring against the playbook", rewrite: "Rewriting the weak parts", save: "Saving", sales: "Building the sales page", thank_you: "Building the thank-you page", done: "Finishing", pick: "Reading the feedback", revise_part: "Rewriting the parts the feedback touches" };
 
 export default async function JobPage({ params }: { params: Promise<{ subAccountId: string; jobId: string }> }) {
   const { subAccountId, jobId } = await params;
@@ -18,9 +18,9 @@ export default async function JobPage({ params }: { params: Promise<{ subAccount
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) notFound();
   const { job, usage } = await asUser(async (tx) => ({ job: await getJob(tx, subAccountId, jobId), usage: await jobUsage(tx, jobId) }));
   if (!job) notFound();
-  const state = job.state as { step?: string; score?: number; items?: ImageItem[]; batchNote?: string; batches?: unknown[] };
+  const state = job.state as { step?: string; score?: number; items?: ImageItem[]; batchNote?: string; batches?: unknown[]; parts?: Record<string, unknown>; todo?: string[] };
   const images = isImageKind(job.kind) ? (state.items ?? []) : null;
-  const out = job.output as { itemId?: string; score?: number; weakSections?: string[]; notes?: string; salesPageId?: string; thankYouPageId?: string };
+  const out = job.output as { itemId?: string; score?: number; weakSections?: string[]; notes?: string; salesPageId?: string; thankYouPageId?: string; counts?: Record<string, number> };
   const canGenerate = ctx.level === "platform_admin" || ctx.permissions.includes("project_studio.generate");
   const live = ["queued", "running", "revising"].includes(job.status);
   return (
@@ -34,6 +34,20 @@ export default async function JobPage({ params }: { params: Promise<{ subAccount
             {live && state.step ? <span className="ml-2 text-muted">{STEP[state.step] ?? state.step}…</span> : null}
           </p>
           {job.error ? <p className="text-danger">{job.error}</p> : null}
+          {job.kind === "nurture" && live ? (
+            <ul className="space-y-0.5 text-xs text-muted">
+              {NURTURE_PARTS.map((p) => (
+                <li key={p}>
+                  {state.parts?.[p] && !state.todo?.includes(p) ? "✓" : "○"} {NURTURE_PART_LABELS[p]}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {out.counts ? (
+            <p className="text-ink">
+              {out.counts.recovery} recovery emails · {out.counts.buyer} buyer emails · {out.counts.unlock} unlock messages · {out.counts.callBooking} call-booking messages · {out.counts.groupPosts} group posts
+            </p>
+          ) : null}
           {typeof out.score === "number" ? (
             <p className="text-ink">
               Playbook score: <strong>{out.score}</strong>
