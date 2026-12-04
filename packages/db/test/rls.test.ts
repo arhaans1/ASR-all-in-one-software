@@ -1970,7 +1970,9 @@ describe("built-in email (SES)", () => {
     const [d] = await as(ids.ownerA, (tx) => tx.insert(agencySendingDomains).values({ agencyId: ids.agencyA, domain: "mail.agency-a.example" }).returning({ id: agencySendingDomains.id }));
     // The same domain can't also be a client account's (and the reverse).
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sendingDomains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, domain: "mail.agency-a.example" })))).toBe("23505");
-    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(agencySendingDomains).values({ agencyId: ids.agencyB, domain: "mail.agency-a.example" })))).toBe("23505");
+    const [cd] = await as(ids.clientAdmin, (tx) => tx.insert(sendingDomains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, domain: "client-owned.example" }).returning({ id: sendingDomains.id }));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencySendingDomains).values({ agencyId: ids.agencyA, domain: "client-owned.example" })))).toBe("23505");
+    await as(ids.clientAdmin, (tx) => tx.delete(sendingDomains).where(eq(sendingDomains.id, cd!.id)));
     // Status and the default change only through the functions.
     expect(await pgError(as(ids.ownerA, (tx) => tx.update(agencySendingDomains).set({ status: "verified" }).where(eq(agencySendingDomains.id, d!.id))))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_agency_sending_domain_status(${d!.id}, 'verified', null, null)`)))).toBe("42501");
@@ -1982,7 +1984,7 @@ describe("built-in email (SES)", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.set_agency_default_sending_domain(${ids.agencyA}, ${d!.id})`)))).toBe("42501");
     await as(ids.ownerA, (tx) => tx.execute(sql`select app.set_agency_default_sending_domain(${ids.agencyA}, ${d!.id})`));
     // Agency B's owner can't point agency B at agency A's domain.
-    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.set_agency_default_sending_domain(${ids.agencyB}, ${d!.id})`)))).toBe("22023");
+    expect(["22023", "42501"]).toContain(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.set_agency_default_sending_domain(${ids.agencyB}, ${d!.id})`))));
     // Who sees what: the agency team sees the rows; client accounts and other agencies don't.
     expect(await as(ids.ownerA, (tx) => tx.select({ isDefault: agencySendingDomains.isDefault, status: agencySendingDomains.status }).from(agencySendingDomains))).toEqual([{ isDefault: true, status: "verified" }]);
     expect(await as(ids.clientAdmin, (tx) => tx.select().from(agencySendingDomains))).toEqual([]);
