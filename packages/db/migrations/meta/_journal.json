@@ -1569,6 +1569,20 @@
       "when": 1796361521668,
       "tag": "0223_mailbox_sent_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 224,
+      "version": "7",
+      "when": 1796362546092,
+      "tag": "0224_ses_inbound",
+      "breakpoints": true
+    },
+    {
+      "idx": 225,
+      "version": "7",
+      "when": 1796362549763,
+      "tag": "0225_ses_inbound_fns",
+      "breakpoints": true
     }
   ]
 }

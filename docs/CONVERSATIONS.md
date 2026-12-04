@@ -7,6 +7,7 @@ Each contact has one conversation (email, WhatsApp, notes). Email reaches a thre
 | Emails sent from the app (replies, automations, broadcasts) | Sent with built-in email (Amazon SES) or the account's own SMTP | Outbound, with the sender's name |
 | Replies from contacts | The connected mailbox's **INBOX**, read over IMAP | Inbound |
 | Replies the client sends from Gmail / Outlook itself | The connected mailbox's **Sent folder**, read over IMAP | Outbound, **“Sent from mailbox”** |
+| Replies to built-in emails, with no mailbox (default for built-in email) | Amazon SES receiving on a signed reply address; see `docs/AMAZON_SES.md` → *Receiving replies* | Inbound |
 
 ## Connecting a mailbox (IMAP)
 

@@ -109,6 +109,15 @@ export const emailSettings = pgTable(
     sesTenantResources: text("ses_tenant_resources").array().notNull().default(sql`'{}'::text[]`),
     /** Monthly built-in email cap for this account, set by its agency (null = only the agency's plan allowance). */
     monthlyCap: integer("monthly_cap"),
+    /**
+     * Replies to built-in email come back into Conversations through Amazon SES receiving (a reply
+     * address on SES_INBOUND_DOMAIN). Off: replies go to `reply_to` (e.g. a mailbox read over IMAP).
+     */
+    inboundReplies: boolean("inbound_replies").notNull().default(true),
+    /** Also forward a copy of each reply to this real inbox. */
+    inboundForwardTo: text("inbound_forward_to"),
+    /** Replies to the account address from unknown senders become contacts (like the IMAP setting). */
+    inboundCreateContacts: boolean("inbound_create_contacts").notNull().default(false),
     ...timestamps,
   },
   (t) => [

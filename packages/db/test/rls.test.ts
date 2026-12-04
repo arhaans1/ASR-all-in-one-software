@@ -1962,6 +1962,15 @@ describe("built-in email (SES)", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.record_mailbox_sent_email(${nil}::uuid, '{a@b.in}', 's', 'b', '<m@x>', '{}', '[]')`)))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_mailbox_message_files(${nil}::uuid, '[]', null)`)))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_imap_sent_state(${nil}::uuid, 'Sent', '1', 1)`)))).toBe("42501");
+    // Inbound email (SES receiving): the server stores replies; the client's admins choose the reply settings.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.record_ses_inbound(${ids.subA1}, null, 'a@b.in', null, 's', 'b', '<m@x>', '{}')`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_ses_inbound_files(${nil}::uuid, '[]', null)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.email_reply_target(${ids.subA1}, 'x@y.in')`)))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.update(emailSettings).set({ inboundReplies: false, inboundForwardTo: "desk@a1.in", inboundCreateContacts: true }).where(eq(emailSettings.subAccountId, ids.subA1)));
+    expect(await as(ids.ownerB, (tx) => tx.update(emailSettings).set({ inboundForwardTo: "evil@b.in" }).where(eq(emailSettings.subAccountId, ids.subA1)).returning())).toEqual([]);
+    expect((await service((tx) => tx.execute(sql`select inbound_replies from app.email_reply_target(${ids.subA1}, 'x@y.in')`)))[0]).toMatchObject({ inbound_replies: false });
+    expect((await as(ids.clientAdmin, (tx) => tx.select({ f: emailSettings.inboundForwardTo }).from(emailSettings).where(eq(emailSettings.subAccountId, ids.subA1))))[0]).toEqual({ f: "desk@a1.in" });
+    await as(ids.clientAdmin, (tx) => tx.update(emailSettings).set({ inboundReplies: true, inboundForwardTo: null, inboundCreateContacts: false }).where(eq(emailSettings.subAccountId, ids.subA1)));
     // SES tenants: only the server reads and records them; admins can't change the columns either.
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.email_tenant_state(${ids.subA1})`)))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.email_tenant_record(${ids.subA1}, 'sa-x', '{arn}')`)))).toBe("42501");

@@ -99,3 +99,58 @@ The IAM user behind `AWS_SES_ACCESS_KEY_ID` needs the SES v2 permissions `ses:Se
 `ses:CreateTenantResourceAssociation`, `ses:GetTenant` and `ses:TagResource` (and, to clean up by
 hand, `ses:DeleteTenantResourceAssociation`, `ses:DeleteTenant`). `sts:GetCallerIdentity` needs no
 permission.
+
+## Receiving replies (SES inbound, like GHL's LC Email)
+
+Replies to built-in emails come back into the contact's conversation with no client mailbox. This is the default reply path for built-in email once it is set up. A client can turn it off under **Email services → Replies**; replies then go to their reply-to address (for example a mailbox read over IMAP, see `docs/CONVERSATIONS.md`).
+
+### How it works
+
+- **The reply address:** every built-in email carries a `Reply-To` on the receiving domain, `SES_INBOUND_DOMAIN`.
+  - An email to a contact gets `c<contact id>.<signature>@reply.mail.asrmediapro.com`.
+  - Any other email gets `a<account id>.<signature>@…`.
+  - The 12-character signature is an HMAC with a key derived from `APP_ENCRYPTION_KEY`, so nobody can make up an address for another contact or account (`packages/core/src/ses-inbound.ts`).
+- **The path:** SES receives the reply (MX record + receipt rule), scans it for spam and viruses, then posts it to SNS, which calls **`POST /api/email/inbound`**.
+- **The webhook:**
+  - It accepts only SNS-signed messages from a topic in `AWS_SES_INBOUND_TOPIC_ARN`, and confirms the subscription automatically.
+  - It drops virus FAIL, spam FAIL, and DMARC FAIL when the sender's policy is reject or quarantine.
+  - It skips auto-replies and newsletters.
+  - It parses the MIME, cuts quoted history, and saves files to the private `attachments` bucket.
+- **Where a reply goes:**
+  - A contact's address goes straight into that contact's thread.
+  - The account address threads by `In-Reply-To` / `References`. These match the Message-IDs of app emails, including SES's `<id@…amazonses.com>`. Otherwise it matches the sender by email. Unknown senders become contacts only when **Add unknown senders as contacts** is on.
+  - The same email is never stored twice, even when SNS delivers it again.
+- **Forward a copy:** optional, per account. The reply is resent to a real inbox from `replies@<shared domain>`, with Reply-To set to the original sender. It counts as one built-in email.
+- **Server-only functions** (`app_service`):
+  - `app.record_ses_inbound`
+  - `app.set_ses_inbound_files`
+  - `app.email_reply_target`: the recipient's contact and whether the account brings replies back this way.
+
+### DNS (where mail.asrmediapro.com is managed)
+
+| Type | Name | Value |
+|---|---|---|
+| MX | `reply.mail.asrmediapro.com` | `10 inbound-smtp.<receiving region>.amazonaws.com` |
+
+Use a region that supports SES email receiving. Check *Email receiving endpoints* in the [SES endpoints list](https://docs.aws.amazon.com/general/latest/gr/ses.html). If ap-south-1 isn't listed, use us-east-1 for receiving only; sending stays in ap-south-1.
+
+### AWS (console, in the receiving region)
+
+1. **SES → Identities:** verify the domain `reply.mail.asrmediapro.com` in the receiving region. Easy DKIM is fine; receiving only needs the domain verified there.
+2. **SNS:** create a topic, for example `asr-inbound`. Add an HTTPS subscription to `https://crm.asrmediapro.com/api/email/inbound`. It confirms itself once the app has the topic ARN.
+3. **SES → Email receiving → Rule sets:** create and activate a rule set, then add a rule:
+   - Recipient condition: `reply.mail.asrmediapro.com`.
+   - Spam and virus scanning: **on**.
+   - Action, either:
+     - **SNS** (simplest; no S3): topic `asr-inbound`, encoding **Base64**. Emails over 150 KB bounce with this action.
+     - **S3 + SNS** (any size up to 10 MB): bucket for example `asr-inbound-replies`, object prefix `replies/`, with SNS topic `asr-inbound` on the same action. Add a lifecycle rule on the bucket to delete objects after 7 days. The app's AWS keys need `s3:GetObject` on that bucket.
+4. **Vercel env (Production):**
+   - `SES_INBOUND_DOMAIN=reply.mail.asrmediapro.com`
+   - `AWS_SES_INBOUND_TOPIC_ARN=<topic ARN>`
+   - `AWS_SES_INBOUND_REGION=<receiving region>`, only needed for the S3 action when it differs from `AWS_SES_REGION`.
+
+Until `SES_INBOUND_DOMAIN` is set, nothing changes: built-in emails use the account's reply-to address as before.
+
+**Cost:** SES receiving is $0.10 per 1,000 emails, plus $0.09 per 1,000 chunks of 256 KB. SNS HTTPS deliveries and short-lived S3 storage are within free-tier levels at our volume.
+
+**Not yet:** a reply subdomain on each agency's or client's own sending domain (for example `reply.<their domain>`). That needs its own MX record and a verified identity per domain in the receiving region. For now, replies use the platform's receiving domain.
