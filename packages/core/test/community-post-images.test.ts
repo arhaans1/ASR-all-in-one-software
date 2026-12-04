@@ -1,9 +1,17 @@
-import { withService, withUser, type UserTx } from "@asr/db";
-import { sql } from "drizzle-orm";
+import { memberships, subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
+import { and, eq, sql } from "drizzle-orm";
+import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   communityFeed,
+  communityImagePathFromUrl,
+  compressCommunityImage,
+  deleteOwnPost,
+  deletePost,
+  removeCommunityImage,
+  removePostImage,
+  setMembershipOverride,
   communityPost,
   createAgency,
   createCourse,
@@ -74,5 +82,76 @@ describe("images on team posts", () => {
     }
     const channelId = (await server((tx) => communityFeed(tx, subAccountId, priya, generalId, null)))!.channels[0]!.id;
     await expect(as((tx) => createTeamPost(tx, scope(), generalId, { channelId, title: "", body: "x", imageUrl: "javascript:alert(1)" }))).rejects.toThrow("https://");
+  });
+});
+
+describe("images on member posts", () => {
+  const upload = (contact = priya) => `https://abc.supabase.co/storage/v1/object/public/media/${subAccountId}/community/${contact}/a1b2.webp`;
+  const channel = async () => (await server((tx) => communityFeed(tx, subAccountId, priya, generalId, null)))!.channels.find((c) => !c.team_only)!.id;
+
+  it("are re-encoded as WebP, at most 1600 px, metadata dropped; over 5 MB or not an image is refused", async () => {
+    const big = await sharp({ create: { width: 3200, height: 2000, channels: 3, background: "#e11d48" } }).withMetadata({ exif: { IFD0: { Copyright: "secret" } } }).jpeg().toBuffer();
+    const out = await compressCommunityImage(big);
+    expect(out).toMatchObject({ width: 1600, height: 1000 });
+    const meta = await sharp(out.data).metadata();
+    expect(meta.format).toBe("webp");
+    expect(meta.exif).toBeUndefined();
+    await expect(compressCommunityImage(Buffer.alloc(5 * 1024 * 1024 + 1))).rejects.toThrow("up to 5 MB");
+    await expect(compressCommunityImage(Buffer.from("<svg onload=alert(1)></svg>"))).rejects.toThrow("isn't an image");
+    await expect(compressCommunityImage(Buffer.from("%PDF-1.4 not an image"))).rejects.toThrow("isn't an image");
+  });
+
+  it("post instantly with the image (text optional); only images the server stored for this account are accepted", async () => {
+    const channelId = await channel();
+    const id = await server((tx) => createMemberPost(tx, subAccountId, priya, { channelId, title: "", body: "", imageUrl: upload() }));
+    expect((await server((tx) => communityPost(tx, subAccountId, priya, id)))!.image_url).toBe(upload());
+    await expect(server((tx) => createMemberPost(tx, subAccountId, priya, { channelId, title: "", body: "hi", imageUrl: "https://evil.example/x.png" }))).rejects.toThrow();
+    await expect(server((tx) => createMemberPost(tx, subAccountId, priya, { channelId, title: "", body: "hi", imageUrl: IMAGE }))).rejects.toThrow();
+    await expect(server((tx) => createMemberPost(tx, subAccountId, priya, { channelId, title: "", body: " " }))).rejects.toThrow("Write something");
+    // Their own delete hands back the image so the server can remove the file.
+    expect(await server((tx) => deleteOwnPost(tx, subAccountId, priya, id))).toBe(upload());
+    const plain = await server((tx) => createMemberPost(tx, subAccountId, priya, { channelId, title: "", body: "text only" }));
+    expect(await server((tx) => deleteOwnPost(tx, subAccountId, priya, plain))).toBe("");
+    expect(await server((tx) => deleteOwnPost(tx, subAccountId, priya, plain))).toBeNull();
+  });
+
+  it("only this account's community images are ever removed from storage", async () => {
+    expect(communityImagePathFromUrl(upload(), subAccountId)).toBe(`${subAccountId}/community/${priya}/a1b2.webp`);
+    expect(communityImagePathFromUrl(IMAGE, subAccountId)).toBeNull();
+    expect(communityImagePathFromUrl(upload().replace(subAccountId, "11111111-2222-4333-8444-555555555555"), subAccountId)).toBeNull();
+    expect(communityImagePathFromUrl(`https://abc.supabase.co/storage/v1/object/public/media/${subAccountId}/community/..%2F..%2Fx.png`, subAccountId)).toBeNull();
+    const removed: string[] = [];
+    const store = { put: async () => "", remove: async (p: string) => void removed.push(p) };
+    expect(await removeCommunityImage(IMAGE, subAccountId, store)).toBe(false);
+    expect(await removeCommunityImage(upload(), subAccountId, store)).toBe(true);
+    expect(removed).toEqual([`${subAccountId}/community/${priya}/a1b2.webp`]);
+  });
+
+  it("moderators (admins, and staff with Moderate the community) delete any post or remove its image; other staff can't", async () => {
+    const channelId = await channel();
+    const mod = await t.createUser("mod@example.com");
+    const helper = await t.createUser("helper@example.com");
+    await t.admin.insert(subAccountMembers).values([
+      { agencyId, subAccountId, userId: mod, role: "user", modules: ["community"] },
+      { agencyId, subAccountId, userId: helper, role: "user", modules: ["community"] },
+    ]);
+    const membershipOf = async (userId: string) => (await t.admin.select().from(memberships).where(and(eq(memberships.userId, userId), eq(memberships.subAccountId, subAccountId))))[0]!.id;
+    await as(async (tx) => setMembershipOverride(tx, await membershipOf(mod), "community.moderate", "allow"));
+    await as(async (tx) => setMembershipOverride(tx, await membershipOf(helper), "community.moderate", "deny"));
+    const asUser = <T>(id: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: id }, fn);
+
+    const a = await server((tx) => createMemberPost(tx, subAccountId, priya, { channelId, title: "", body: "with picture", imageUrl: upload() }));
+    const b = await server((tx) => createMemberPost(tx, subAccountId, priya, { channelId, title: "", body: "another", imageUrl: upload() }));
+    // Staff without the permission: nothing happens.
+    expect(await asUser(helper, (tx) => deletePost(tx, subAccountId, a))).toBeNull();
+    await expect(asUser(helper, (tx) => removePostImage(tx, subAccountId, a))).rejects.toThrow("Only moderators");
+    expect((await as((tx) => getPost(tx, subAccountId, a)))!.imageUrl).toBe(upload());
+    // The moderator removes one image and deletes the other post; the admin can too.
+    expect(await asUser(mod, (tx) => removePostImage(tx, subAccountId, a))).toBe(upload());
+    expect((await as((tx) => getPost(tx, subAccountId, a)))!).toMatchObject({ imageUrl: null, body: "with picture" });
+    expect(await asUser(mod, (tx) => deletePost(tx, subAccountId, b))).toBe(upload());
+    expect(await as((tx) => getPost(tx, subAccountId, b))).toBeNull();
+    expect(await as((tx) => deletePost(tx, subAccountId, a))).toBeNull(); // no image left
+    expect(await as((tx) => getPost(tx, subAccountId, a))).toBeNull();
   });
 });

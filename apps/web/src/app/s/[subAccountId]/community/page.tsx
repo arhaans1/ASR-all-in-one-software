@@ -15,6 +15,7 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "community");
   const manager = canManage(ctx.level);
+  const moderator = manager || ctx.permissions.includes("community.moderate");
   const { list, activity } = await asUser(async (tx) => {
     // The main community (the portal's Community tab) is made the first time an admin opens this page.
     if (manager) await ensureGeneralCommunity(tx, { agencyId: ctx.agency.id, subAccountId });
@@ -65,7 +66,7 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
                     {a.body}
                   </Link>
                 </div>
-                {manager ? (
+                {moderator ? (
                   <ActionForm action={moderateAction.bind(null, subAccountId, a.kind, a.id)}>
                     <SubmitButton variant="ghost" size="sm" className="text-danger">Delete</SubmitButton>
                   </ActionForm>

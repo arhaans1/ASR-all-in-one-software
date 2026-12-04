@@ -26,7 +26,7 @@ designs where usage (AI, sending) is billed to the client.
   `app.owner_open()`. That creates a 4-hour `support_grants` row of kind `owner_visit`, logged with the owner as the
   actor, so it still goes through the same helpers.
 - Files in Storage are read and written with the signed-in person's Supabase session (storage RLS applies);
-  `SUPABASE_SECRET_KEY` is used only by background jobs without a user (incoming email attachments, images the AI generator runner saves to the `media` bucket).
+  `SUPABASE_SECRET_KEY` is used only by background jobs without a user (incoming email attachments, images the AI generator runner saves to the `media` bucket), and for portal members' community images (they have no Supabase session): stored only after the signed student session is checked, images only, up to 5 MB, re-encoded, under `media/<account>/community/`, and removed again once RLS (or the member's own delete) removed the post or image (`packages/core/src/community-images.ts`).
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `page_slug_redirect` (old page addresses → 308), `page_ab_variant` (a visitor's version in a page's A/B test, recorded once per visitor), `resolve_api_token`, `resolve_domain`, `resolve_app_domain` (the agency's own sign-in page), `get_public_form`,
   `submit_form` (also with the visitor's tracking, which goes through `apply_contact_tracking`), `get_public_calendar`, `calendar_busy`, `book_appointment`, `calendar_team_busy`,

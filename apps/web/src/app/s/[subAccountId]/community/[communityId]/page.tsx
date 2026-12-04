@@ -36,6 +36,8 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   if (!data) notFound();
   const { c, posts, members, courses, grants, products, events } = data;
   const manager = canManage(ctx.level);
+  // Moderators delete and pin posts: managers plus staff given "Moderate the community".
+  const moderator = manager || ctx.permissions.includes("community.moderate");
   const base = `/s/${subAccountId}/community/${communityId}`;
   const chName = Object.fromEntries(c.channels.map((x) => [x.id, x.name]));
   const tabs = [["feed", "Feed"], ["events", "Events"], ["members", "Members"], ...(manager ? [["settings", "Settings"]] : [])] as const;
@@ -102,9 +104,9 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <span className="inline-flex items-center gap-1"><Heart className="size-3.5" /> {p.likeCount}</span>
                     <Link href={`${base}/p/${p.id}`} className="inline-flex items-center gap-1 hover:text-ink"><MessageCircle className="size-3.5" /> {p.commentCount} comments</Link>
                     {p.broadcastId ? <span className="inline-flex items-center gap-1" title="Emailed to members"><Mail className="size-3.5" /> Emailed</span> : null}
-                    {manager ? (
+                    {moderator ? (
                       <div className="ml-auto flex items-center gap-1">
-                        {p.authorIsTeam && !p.broadcastId && c.status === "published" ? (
+                        {manager && p.authorIsTeam && !p.broadcastId && c.status === "published" ? (
                           <ActionForm action={announceAction.bind(null, subAccountId, communityId, p.id)}>
                             <SubmitButton variant="ghost" size="sm" className="h-6 text-xs">Email members</SubmitButton>
                           </ActionForm>

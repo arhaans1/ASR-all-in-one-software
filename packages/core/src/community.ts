@@ -277,8 +277,19 @@ export async function setPostPinned(tx: UserTx, subAccountId: string, postId: st
   if (!rows.length) throw new UserFacingError("Only admins can pin posts.");
 }
 
+/** Deletes a post (moderators, or the team member who wrote it). Returns the deleted post's image address, if any. */
 export async function deletePost(tx: UserTx, subAccountId: string, postId: string) {
-  await tx.delete(communityPosts).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId)));
+  const [row] = await tx.delete(communityPosts).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId))).returning({ imageUrl: communityPosts.imageUrl });
+  return row?.imageUrl ?? null;
+}
+
+/** Removes a post's image and keeps the post. Returns the removed address, if any. */
+export async function removePostImage(tx: UserTx, subAccountId: string, postId: string) {
+  const [before] = await tx.select({ imageUrl: communityPosts.imageUrl }).from(communityPosts).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId)));
+  if (!before?.imageUrl) return null;
+  const done = await tx.update(communityPosts).set({ imageUrl: null }).where(and(eq(communityPosts.subAccountId, subAccountId), eq(communityPosts.id, postId))).returning({ id: communityPosts.id });
+  if (!done.length) throw new UserFacingError("Only moderators can remove images from posts.");
+  return before.imageUrl;
 }
 
 export async function deleteComment(tx: UserTx, subAccountId: string, commentId: string) {
@@ -369,11 +380,18 @@ export async function communityFeed(tx: UserTx, sub: string, contactId: string, 
 export async function communityPost(tx: UserTx, sub: string, contactId: string, postId: string) {
   return uuid(postId) ? one<CommunityPost>(tx, sql`app.community_post(${sub}, ${contactId}, ${postId})`) : null;
 }
-export async function createMemberPost(tx: UserTx, sub: string, contactId: string, input: { channelId: string; title: string; body: string }) {
-  const body = text(10_000).parse(input.body);
-  const id = await one<string>(tx, sql`app.community_create_post(${sub}, ${contactId}, ${input.channelId}::uuid, ${input.title.slice(0, 200)}, ${body})`);
+/** A member's post, optionally with an image the server already stored (see community-images.ts). */
+export async function createMemberPost(tx: UserTx, sub: string, contactId: string, input: { channelId: string; title: string; body: string; imageUrl?: string | null }) {
+  const imageUrl = input.imageUrl || null;
+  const body = imageUrl ? input.body.trim().slice(0, 10_000) : text(10_000).parse(input.body);
+  const id = await one<string>(tx, sql`app.community_create_post(${sub}, ${contactId}, ${input.channelId}::uuid, ${input.title.slice(0, 200)}, ${body}, ${imageUrl}::text)`);
   if (!id) throw new UserFacingError("You can't post in this channel.");
   return id;
+}
+
+/** A member deletes their own post. Returns its image address ("" for none), or null if nothing was deleted. */
+export async function deleteOwnPost(tx: UserTx, sub: string, contactId: string, postId: string) {
+  return uuid(postId) ? one<string | null>(tx, sql`app.community_delete_own_post(${sub}, ${contactId}, ${postId}::uuid)`) : null;
 }
 export async function addMemberComment(tx: UserTx, sub: string, contactId: string, postId: string, body: string) {
   const id = await one<string>(tx, sql`app.community_add_comment(${sub}, ${contactId}, ${postId}::uuid, ${text(5000).parse(body)})`);

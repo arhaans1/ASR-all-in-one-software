@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
-import { deleteCommentAction, deletePostAction, teamCommentAction } from "../../../actions";
+import { deleteCommentAction, deletePostAction, removePostImageAction, teamCommentAction } from "../../../actions";
 
 export const metadata = { title: "Post" };
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -20,7 +20,8 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
   });
   if (!data) notFound();
   const { post, comments } = data;
-  const manager = canManage(ctx.level);
+  // Moderators: agency staff and client-account admins, plus staff given "Moderate the community".
+  const manager = canManage(ctx.level) || ctx.permissions.includes("community.moderate");
   return (
     <div className="max-w-2xl">
       <Link href={`/s/${subAccountId}/community/${communityId}`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Feed</Link>
@@ -30,10 +31,15 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
           {post.title ? <p className="text-lg font-semibold text-ink">{post.title}</p> : null}
           <p className="text-sm whitespace-pre-wrap text-ink">{post.body}</p>
           {post.imageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
+            // eslint-disable-next-line @next/next/no-img-element -- an https image chosen by the team, or a member's upload
             <img src={post.imageUrl} alt="" className="max-h-[32rem] w-full rounded-md border border-line object-contain" />
           ) : null}
-          {manager ? <ActionForm action={deletePostAction.bind(null, subAccountId, communityId, postId)}><SubmitButton variant="ghost" size="sm" className="-ml-2 text-danger">Delete post</SubmitButton></ActionForm> : null}
+          {manager ? (
+            <div className="-ml-2 flex flex-wrap gap-1">
+              <ActionForm action={deletePostAction.bind(null, subAccountId, communityId, postId)}><SubmitButton variant="ghost" size="sm" className="text-danger">Delete post</SubmitButton></ActionForm>
+              {post.imageUrl ? <ActionForm action={removePostImageAction.bind(null, subAccountId, communityId, postId)}><SubmitButton variant="ghost" size="sm" className="text-danger">Remove image</SubmitButton></ActionForm> : null}
+            </div>
+          ) : null}
         </CardBody>
       </Card>
       <h2 className="mt-6 mb-3 text-sm font-semibold text-ink">{comments.length} comments</h2>

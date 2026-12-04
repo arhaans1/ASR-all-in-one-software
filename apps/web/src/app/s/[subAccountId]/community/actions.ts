@@ -12,6 +12,8 @@ import {
   deleteCommunity,
   deleteCommunityEvent,
   deletePost,
+  removeCommunityImage,
+  removePostImage,
   linkGroupToCourse,
   sendReplyNotice,
   saveChannel,
@@ -124,7 +126,8 @@ export async function productGrantAction(sub: string, id: string, productId: str
 export async function moderateAction(sub: string, kind: "post" | "comment", id: string, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
     await scope(sub);
-    await asUser((tx) => (kind === "post" ? deletePost(tx, sub, id) : deleteComment(tx, sub, id)));
+    if (kind === "post") await removeCommunityImage(await asUser((tx) => deletePost(tx, sub, id)), sub);
+    else await asUser((tx) => deleteComment(tx, sub, id));
     revalidatePath(path(sub));
     return { message: "Deleted." };
   });
@@ -141,10 +144,21 @@ export async function pinAction(sub: string, id: string, postId: string, pinned:
 export async function deletePostAction(sub: string, id: string, postId: string, _: ActionState): Promise<ActionState> {
   const state = await runAction(async () => {
     await scope(sub);
-    await asUser((tx) => deletePost(tx, sub, postId));
+    // A member's uploaded image goes with the post (the file is removed with the server key once RLS allowed the delete).
+    await removeCommunityImage(await asUser((tx) => deletePost(tx, sub, postId)), sub);
   });
   if (state?.error) return state;
   redirect(path(sub, id));
+}
+
+/** Moderators: take the image off a post and keep the text. */
+export async function removePostImageAction(sub: string, id: string, postId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await removeCommunityImage(await asUser((tx) => removePostImage(tx, sub, postId)), sub);
+    revalidatePath(`${path(sub, id)}/p/${postId}`);
+    return { message: "Image removed." };
+  });
 }
 
 export async function teamCommentAction(sub: string, id: string, postId: string, _: ActionState, form: FormData): Promise<ActionState> {

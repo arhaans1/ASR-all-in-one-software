@@ -3,6 +3,7 @@ import { Heart, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { likeAction, memberPostAction } from "../actions";
+import { MemberImageField } from "./image-field";
 
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -48,8 +49,9 @@ export function Feed({ sub, feed, base, channel, color }: { sub: string; feed: C
             )}
             <input name="title" placeholder="Title (optional)" aria-label="Title" className="min-w-0 flex-1 rounded-lg border border-black/10 px-3 py-2 text-sm outline-none" />
           </div>
-          <textarea name="body" required rows={3} placeholder="Write something… (type @ and a name to mention someone)" aria-label="Write a post" className="w-full rounded-lg border border-black/10 px-3 py-2 text-[15px] outline-none" />
-          <div className="flex justify-end">
+          <textarea name="body" rows={3} placeholder="Write something… (type @ and a name to mention someone)" aria-label="Write a post" className="w-full rounded-lg border border-black/10 px-3 py-2 text-[15px] outline-none" />
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <MemberImageField />
             <SubmitButton size="sm">Post</SubmitButton>
           </div>
         </ActionForm>
@@ -70,7 +72,7 @@ export function Feed({ sub, feed, base, channel, color }: { sub: string; feed: C
             {p.title ? <h2 className="mt-2 font-semibold">{p.title}</h2> : null}
             <p className="mt-1 line-clamp-6 text-[15px] whitespace-pre-wrap text-black/80">{p.body}</p>
             {p.image_url ? (
-              // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
+              // eslint-disable-next-line @next/next/no-img-element -- an https image chosen by the team, or a member's upload
               <img src={p.image_url} alt="" loading="lazy" className="mt-2 max-h-80 w-full rounded-lg object-cover" />
             ) : null}
           </Link>
