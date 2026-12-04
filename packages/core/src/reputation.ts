@@ -1,5 +1,5 @@
 import { contacts, reputationRequests, reputationSettings, subAccounts, type UserTx } from "@asr/db";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { openConversation, queueMessage, type QueuedMessage } from "./conversations";
@@ -107,6 +107,50 @@ export async function sendReviewRequest(tx: UserTx, scope: Scope, input: { conta
     if (isPermissionDenied(error)) throw new UserFacingError("Sending a review request also needs access to Conversations.");
     throw error;
   }
+}
+
+/** Bulk review requests take up to 200 contacts at a time (each message is sent straight away). */
+export const REVIEW_BULK_LIMIT = 200;
+
+export type BulkReviewResult = {
+  queued: QueuedMessage[];
+  /** Asked in the last REVIEW_REQUEST_GAP_DAYS days. */
+  recent: number;
+  /** No email / phone, or unsubscribed from email. */
+  unreachable: number;
+  /** WhatsApp API only: outside the 24-hour window. */
+  outsideWindow: number;
+};
+
+/**
+ * "Ask for a review" on many contacts (the contacts list's bulk action). Each contact is tried on its own (a
+ * savepoint), so one who can't be asked is skipped and the rest go ahead. Problems that apply to everyone (no review
+ * link, channel not connected, no permission, plan limit) stop the whole batch before anything is sent. Returns the
+ * queued messages for the caller to deliver after the transaction.
+ */
+export async function bulkReviewRequests(tx: UserTx, scope: Scope, input: { ids: string[]; channel: ReviewChannel; origin: string }): Promise<BulkReviewResult> {
+  const ids = z.array(z.uuid()).min(1, "Select at least one contact").max(REVIEW_BULK_LIMIT, `Ask up to ${REVIEW_BULK_LIMIT} contacts at a time`).parse(input.ids);
+  const channel = z.enum(REVIEW_CHANNELS).parse(input.channel);
+  const settings = await getReviewSettings(tx, scope.subAccountId);
+  if (!settings.reviewUrl) throw new UserFacingError("Add your review link under Reputation → Settings first.");
+  const out: BulkReviewResult = { queued: [], recent: 0, unreachable: 0, outsideWindow: 0 };
+  const unsubscribed = channel === "email"
+    ? new Set((await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.subAccountId, scope.subAccountId), inArray(contacts.id, ids), isNotNull(contacts.unsubscribedAt)))).map((r) => r.id))
+    : new Set<string>();
+  for (const contactId of ids) {
+    if (unsubscribed.has(contactId)) { out.unreachable++; continue; }
+    try {
+      const { queued } = await tx.transaction((sp) => sendReviewRequest(sp, scope, { contactId, channel, origin: input.origin }));
+      if (queued) out.queued.push(queued);
+    } catch (error) {
+      const msg = error instanceof UserFacingError ? error.message : "";
+      if (msg.includes("asked for a review in the last")) out.recent++;
+      else if (msg.includes("has no email") || msg.includes("has no phone") || msg === "Contact not found.") out.unreachable++;
+      else if (msg.includes("within 24 hours")) out.outsideWindow++;
+      else throw error;
+    }
+  }
+  return out;
 }
 
 export type ReviewRequestRow = Awaited<ReturnType<typeof listReviewRequests>>[number];

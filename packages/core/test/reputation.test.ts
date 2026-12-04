@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  bulkReviewRequests,
   createAgency,
   createContact,
   createSubAccount,
@@ -102,3 +103,33 @@ describe("review requests", () => {
     );
   });
 });
+
+describe("bulk review requests", () => {
+  it("ask many contacts at once, skipping those who can't be asked, and stop on problems that apply to everyone", async () => {
+    const ravi = (await as((tx) => createContact(tx, scope(), { firstName: "Ravi", phone: "+919800000003" }))).id;
+    const noPhone = (await as((tx) => createContact(tx, scope(), { firstName: "Meera", email: "meera@example.com" }))).id;
+    const requestsFor = async (id: string) => (await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from reputation_requests where contact_id = ${id}`))[0]!.n;
+
+    // WhatsApp API isn't connected: nothing is saved for anyone.
+    await expect(as((tx) => bulkReviewRequests(tx, scope(), { ids: [ravi, noPhone], channel: "whatsapp", origin: ORIGIN }))).rejects.toThrow("Connect WhatsApp");
+    expect(await requestsFor(ravi)).toBe(0);
+    await expect(as((tx) => bulkReviewRequests(tx, scope(viewer), { ids: [ravi], channel: "whatsapp_qr", origin: ORIGIN }), viewer)).rejects.toThrow("Send review requests");
+    await expect(as((tx) => bulkReviewRequests(tx, scope(), { ids: Array.from({ length: 201 }, () => crypto.randomUUID()), channel: "whatsapp_qr", origin: ORIGIN }))).rejects.toThrow("up to 200");
+
+    // Priya was asked this week; Meera has no phone. Ravi and Asha get theirs.
+    const r = await as((tx) => bulkReviewRequests(tx, scope(), { ids: [priya, ravi, noPhone, asha], channel: "whatsapp_qr", origin: ORIGIN }));
+    expect(r).toMatchObject({ recent: 1, unreachable: 1, outsideWindow: 0 });
+    expect(r.queued.map((q) => q.to).sort()).toEqual(["+919800000002", "+919800000003"]);
+    expect(r.queued[0]!.body).toContain(`${ORIGIN}/rate/`);
+    expect(await requestsFor(ravi)).toBe(1);
+    expect(await requestsFor(noPhone)).toBe(0); // the skipped contact leaves no request behind
+    expect(await requestsFor(priya)).toBe(1);
+
+    // Email skips people who unsubscribed.
+    await t.admin.execute(sql`update contacts set unsubscribed_at = now() where id = ${noPhone}`);
+    await t.admin.insert(messagingChannels).values({ agencyId, subAccountId, kind: "email", address: "hello@example.com", encryptedSecret: "x" });
+    const e = await as((tx) => bulkReviewRequests(tx, scope(), { ids: [noPhone], channel: "email", origin: ORIGIN }));
+    expect(e).toMatchObject({ queued: [], unreachable: 1 });
+  });
+});
+

@@ -44,6 +44,8 @@ Tick rows (or the header box for the page) to:
   Contacts already in a live run of it are skipped. Needs **Edit automations**; goes through
   `app.enroll_contacts_manually()`, which only takes contacts the person can see in that account and logs a
   `workflow_events` row (`enrolled`, detail `manual`) for each.
+- **Ask for a review** (Reputation on, `reputation.send`): sends review requests to up to 200 contacts at a time, skipping
+  those asked in the last week or with no address on the channel (docs/REPUTATION.md "Bulk requests").
 - **Merge** (2–10 ticked contacts, with Edit and Delete contacts): see Duplicates below
 - **Delete** (admins)
 

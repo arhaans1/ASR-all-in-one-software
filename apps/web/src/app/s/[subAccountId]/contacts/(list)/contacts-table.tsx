@@ -1,7 +1,7 @@
 "use client";
 
 import type { ContactQuery } from "@asr/core";
-import { Merge, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
+import { Merge, Star, Tag, Trash2, UserRound, Workflow, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
@@ -11,6 +11,7 @@ import { Select } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
 import { bulkDeleteAction, bulkEnrollAction, bulkOwnerAction, bulkTagAction, type BulkTarget } from "../actions";
 import { MergePicker } from "../duplicates/merge-group";
+import { bulkReviewRequestAction } from "../../reputation/actions";
 
 export type ContactRow = {
   id: string;
@@ -142,6 +143,13 @@ function PickDialog({
 
 /** Same as BULK_LIMIT in @asr/core (the server checks it). */
 const BULK_MAX = 5000;
+/** Same as REVIEW_BULK_LIMIT in @asr/core. */
+const REVIEW_MAX = 200;
+const REVIEW_CHANNEL_OPTIONS: Option[] = [
+  { value: "whatsapp_qr", label: "WhatsApp (QR)" },
+  { value: "email", label: "Email" },
+  { value: "whatsapp", label: "WhatsApp API (only within 24 hours of their last message)" },
+];
 const plural = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "contact" : "contacts"}`;
 
 /**
@@ -159,6 +167,7 @@ export function ContactsTable({
   query,
   people,
   workflows,
+  canAskReview = false,
 }: {
   subAccountId: string;
   rows: ContactRow[];
@@ -173,11 +182,13 @@ export function ContactsTable({
   people: Option[];
   /** Active automations people can add contacts to (empty without "Edit automations"). */
   workflows: Option[] | null;
+  /** Reputation is on and the person has "Send review requests". */
+  canAskReview?: boolean;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [allMatching, setAllMatching] = useState(false);
-  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "remove" | "delete" | "owner" | "enroll" | "merge" | "review" | null>(null);
   const [pending, startTransition] = useTransition();
   const ids = useMemo(() => rows.map((r) => r.id), [rows]);
   const allSelected = selected.size > 0 && ids.every((id) => selected.has(id));
@@ -229,6 +240,11 @@ export function ContactsTable({
           {workflows ? (
             <Button size="sm" variant="secondary" onClick={() => setDialog("enroll")} disabled={pending}>
               <Workflow /> Add to automation
+            </Button>
+          ) : null}
+          {canAskReview ? (
+            <Button size="sm" variant="secondary" onClick={() => setDialog("review")} disabled={pending}>
+              <Star /> Ask for a review
             </Button>
           ) : null}
           {canMerge && !allMatching && count >= 2 && count <= 10 ? (
@@ -387,6 +403,18 @@ export function ContactsTable({
           />
         ) : null}
       </Dialog>
+      {dialog === "review" ? (
+        <PickDialog
+          open
+          onOpenChange={(o) => !o && setDialog(null)}
+          title={`Ask ${plural(count)} for a review`}
+          description={`Sends your Reputation message with each contact's private rating link, straight away (up to ${REVIEW_MAX} at a time). Contacts asked in the last week, or with no address on that channel, are skipped.`}
+          options={REVIEW_CHANNEL_OPTIONS}
+          submitLabel="Send requests"
+          pending={pending}
+          onSubmit={(channel) => run(() => bulkReviewRequestAction(subAccountId, target(), channel as "email"))}
+        />
+      ) : null}
       {dialog === "enroll" && workflows ? (
         <PickDialog
           open
