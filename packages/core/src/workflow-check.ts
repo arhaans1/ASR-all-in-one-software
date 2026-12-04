@@ -19,6 +19,10 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   remove_tag: { type: "remove_tag", tag: "cold" },
   create_opportunity: { type: "create_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", title: "{{contact.name}}", value: 0 },
   move_opportunity: { type: "move_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", createIfMissing: true },
+  set_opportunity_status: { type: "set_opportunity_status", pipelineId: "<pipeline id or empty for any>", status: "won" },
+  update_field: { type: "update_field", field: "lead_score", value: "10" },
+  assign_owner: { type: "assign_owner", userIds: ["<user id>"], keepExisting: true },
+  add_note: { type: "add_note", body: "Came in from the {{contact.source}} form" },
   notify_team: { type: "notify_team", to: "admins", subject: "New lead: {{contact.name}}", body: "{{contact.phone}}" },
   grant_course: { type: "grant_course", courseId: "<course id>" },
   grant_community: { type: "grant_community", communityId: "<community id>" },
@@ -42,6 +46,10 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
     "condition: has_tag | missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source or a contact custom field key.",
   stop_if: "condition: booked | paid | replied | has_tag | missing_tag (tag).",
   notify_team: "to: admins | emails (emails: comma-separated addresses).",
+  set_opportunity_status: "status: open | won | lost | abandoned (lostReason for lost); applies to the contact's latest deal in the pipeline.",
+  update_field:
+    "field: first_name, last_name, company_name, source or a contact custom field key (list_custom_fields). value: text with merge fields, turned into the field's type (numbers, yes / no, 30/11/2026, choices by name, several choices comma-separated); empty clears it. {{right_now.date}} is today.",
+  assign_owner: "userIds: people on the account's team (list_team); with several, whoever owns the fewest contacts. keepExisting: leave an existing owner alone.",
   request_review: "channel: email | whatsapp_qr | whatsapp.",
   meta_event: "datasetId '' uses the funnel's dataset; event: a standard event (Lead, Purchase, CompleteRegistration, Schedule…) or a custom name; a Purchase needs value.",
 };

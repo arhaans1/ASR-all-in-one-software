@@ -159,6 +159,10 @@ export const STEP_TYPES = {
   remove_tag: "Remove tag",
   create_opportunity: "Create deal",
   move_opportunity: "Move deal to stage",
+  set_opportunity_status: "Set deal status",
+  update_field: "Update contact field",
+  assign_owner: "Assign owner",
+  add_note: "Add note",
   notify_team: "Notify team",
   grant_course: "Give course access",
   grant_community: "Give community access",
@@ -265,6 +269,33 @@ const simpleSteps = [
     createIfMissing: z.boolean().default(true),
     title: z.string().trim().max(200).default("{{contact.name}}"),
   }),
+  /** Marks the contact's latest deal in a pipeline ("" = any pipeline) open, won, lost or abandoned. */
+  z.object({
+    id,
+    type: z.literal("set_opportunity_status"),
+    pipelineId: z.string().max(40).default(""),
+    status: z.enum(["open", "won", "lost", "abandoned"]),
+    lostReason: z.string().trim().max(500).default(""),
+  }),
+  /**
+   * Sets a contact field: first_name, last_name, company_name, source or a custom field's key. `value` may use
+   * merge fields and is turned into the field's type (a number, yes / no, a date…); empty clears the field.
+   */
+  z.object({
+    id,
+    type: z.literal("update_field"),
+    field: z.string().trim().min(1, "Choose a field").max(60),
+    value: z.string().max(5000).default(""),
+  }),
+  /** Makes one of these people the contact's owner (with several, whoever owns the fewest contacts). */
+  z.object({
+    id,
+    type: z.literal("assign_owner"),
+    userIds: z.array(z.string().trim().min(1).max(40)).min(1, "Choose at least one person").max(50),
+    keepExisting: z.boolean().default(true),
+  }),
+  /** Adds a note to the contact (merge fields work). */
+  z.object({ id, type: z.literal("add_note"), body: z.string().trim().min(1, "Write the note").max(5000) }),
   /** Emails the account's admins (or listed addresses) with merge fields, e.g. "New hot lead". */
   z.object({
     id,
@@ -407,6 +438,14 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, webinarId: "" };
     case "move_opportunity":
       return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}" };
+    case "set_opportunity_status":
+      return { id: stepId, type, pipelineId: "", status: "won", lostReason: "" };
+    case "update_field":
+      return { id: stepId, type, field: "", value: "" };
+    case "assign_owner":
+      return { id: stepId, type, userIds: [], keepExisting: true };
+    case "add_note":
+      return { id: stepId, type, body: "Automation: {{contact.name}} " };
     case "notify_team":
       return { id: stepId, type, to: "admins", emails: "", subject: "New lead: {{contact.name}}", body: "{{contact.name}} ({{contact.phone}}, {{contact.email}}) just took a step in your funnel." };
     case "grant_course":
@@ -433,6 +472,11 @@ export function waitMs(step: Extract<WorkflowStep, { type: "wait" }>) {
   return step.amount * { minutes: 60_000, hours: 3_600_000, days: 86_400_000 }[step.unit];
 }
 
+/** Contact fields an "Update contact field" step can set besides custom fields (email and phone identify the contact). */
+export const UPDATABLE_FIELDS = { first_name: "First name", last_name: "Last name", company_name: "Company", source: "Source" } as const;
+const OPPORTUNITY_STATUS_WORDS = { open: "open", won: "won", lost: "lost", abandoned: "abandoned" } as const;
+const fieldName = (key: string) => (UPDATABLE_FIELDS as Record<string, string>)[key] ?? (key || "a field");
+
 export function describeStep(s: WorkflowStep): string {
   switch (s.type) {
     case "wait":
@@ -458,6 +502,14 @@ export function describeStep(s: WorkflowStep): string {
     }
     case "move_opportunity":
       return "Move deal to a stage";
+    case "set_opportunity_status":
+      return `Mark deal ${OPPORTUNITY_STATUS_WORDS[s.status]}`;
+    case "update_field":
+      return s.value.trim() ? `Set ${fieldName(s.field)} to “${s.value.trim().slice(0, 40)}”` : `Clear ${fieldName(s.field)}`;
+    case "assign_owner":
+      return s.userIds.length > 1 ? `Assign owner (shared between ${s.userIds.length} people)` : "Assign owner";
+    case "add_note":
+      return `Add note: ${s.body.slice(0, 60)}`;
     case "register_webinar":
       return "Register for the webinar";
     case "notify_team":

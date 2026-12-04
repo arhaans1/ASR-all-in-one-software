@@ -36,6 +36,10 @@ the current list.
 | `remove_tag` (Remove tag) | `{"type":"remove_tag","tag":"cold"}` |  |
 | `create_opportunity` (Create deal) | `{"type":"create_opportunity","pipelineId":"<pipeline id>","stageId":"<stage id>","title":"{{contact.name}}","value":0}` |  |
 | `move_opportunity` (Move deal to stage) | `{"type":"move_opportunity","pipelineId":"<pipeline id>","stageId":"<stage id>","createIfMissing":true}` |  |
+| `set_opportunity_status` (Set deal status) | `{"type":"set_opportunity_status","pipelineId":"<pipeline id or empty for any>","status":"won"}` | status: open \| won \| lost \| abandoned (lostReason for lost); applies to the contact's latest deal in the pipeline. |
+| `update_field` (Update contact field) | `{"type":"update_field","field":"lead_score","value":"10"}` | field: first_name, last_name, company_name, source or a contact custom field key (list_custom_fields). value: text with merge fields, turned into the field's type (numbers, yes / no, 30/11/2026, choices by name, several choices comma-separated); empty clears it. {{right_now.date}} is today. |
+| `assign_owner` (Assign owner) | `{"type":"assign_owner","userIds":["<user id>"],"keepExisting":true}` | userIds: people on the account's team (list_team); with several, whoever owns the fewest contacts. keepExisting: leave an existing owner alone. |
+| `add_note` (Add note) | `{"type":"add_note","body":"Came in from the {{contact.source}} form"}` |  |
 | `notify_team` (Notify team) | `{"type":"notify_team","to":"admins","subject":"New lead: {{contact.name}}","body":"{{contact.phone}}"}` | to: admins \| emails (emails: comma-separated addresses). |
 | `grant_course` (Give course access) | `{"type":"grant_course","courseId":"<course id>"}` |  |
 | `grant_community` (Give community access) | `{"type":"grant_community","communityId":"<community id>"}` |  |
@@ -44,6 +48,19 @@ the current list.
 | `if_else` (If / else) | `{"type":"if_else","condition":"has_tag","tag":"vip","yes":[{"type":"add_tag","tag":"priority"}],"no":[{"type":"wait","amount":1,"unit":"days"}]}` | condition: has_tag \| missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source or a contact custom field key. |
 | `webhook` (Send webhook) | `{"type":"webhook","url":"https://hooks.example.com/lead","secret":""}` |  |
 | `meta_event` (Send Meta event) | `{"type":"meta_event","datasetId":"","event":"Lead","actionSource":"auto","value":"","currency":"INR"}` | datasetId '' uses the funnel's dataset; event: a standard event (Lead, Purchase, CompleteRegistration, Schedule…) or a custom name; a Purchase needs value. |
+
+What the contact-record steps do:
+- **Update contact field**: the value (merge fields work) is checked against the field the way a CSV import is: a
+  number, yes / no, a date (30/11/2026 or 2026-11-30), a time, one of the field's choices (several comma-separated
+  for multi-choice). If it doesn't fit, the step is skipped and the history says why; an empty value clears the field.
+  Read-only fields (filled by the app) and email / phone (they identify the contact) aren't changed. Later steps'
+  merge fields see the new value.
+- **Assign owner**: only people who can open the client account count. With several, the contact goes to whoever owns
+  the fewest of its contacts (ties at random), so leads are shared out evenly. "Keep their current owner" (default)
+  leaves an owned contact alone.
+- **Set deal status**: the contact's most recent deal in the pipeline (or any pipeline); skipped when they have none.
+  It fires "Deal status changed" automations like a change made by hand.
+- **Add note**: shows in the contact's Notes with no author (written by the automation).
 
 `send_email` is written in the tool's short form and stored as `{ subject, body, design }`:
 - `template_id`: copies an email template's design (and subject when none is given);

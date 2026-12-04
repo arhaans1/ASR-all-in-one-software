@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, describeStep, EXIT_GOALS, isProductTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isProductTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -16,7 +16,11 @@ import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-eve
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 
 type Opt = { id: string; name: string };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; pipelines: (Opt & { stages: Opt[] })[]; datasets: DatasetOpt[]; funnel: FunnelDataset };
+/** A contact custom field an "Update contact field" step can set (read-only ones are left out). */
+type ContactFieldOpt = Opt & { type: string; options: string[] };
+
+const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -714,6 +718,102 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
             {options.webinars.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </Select>
           <p className="mt-1 text-xs text-muted">Registers them for its next session (a live webinar: its start time). They get their own room link ({"{{funnel.join_link}}"} in a funnel) and attendance is tracked.</p>
+        </div>
+      );
+    case "set_opportunity_status":
+      return (
+        <div className={cn(box, "grid gap-3 sm:grid-cols-2")}>
+          <div>
+            <Label>Pipeline</Label>
+            <Select value={s.pipelineId} disabled={disabled} onChange={(e) => onChange({ pipelineId: e.target.value })}>
+              <option value="">Any pipeline (their latest deal)</option>
+              {options.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          </div>
+          <div>
+            <Label>Mark the deal</Label>
+            <Select value={s.status} disabled={disabled} aria-label="Status" onChange={(e) => onChange({ status: e.target.value as "won" })}>
+              <option value="won">Won</option>
+              <option value="lost">Lost</option>
+              <option value="abandoned">Abandoned</option>
+              <option value="open">Open (reopen it)</option>
+            </Select>
+          </div>
+          {s.status === "lost" ? <div className="sm:col-span-2"><Label htmlFor={f("lr")} hint="optional">Lost reason</Label><Input id={f("lr")} value={s.lostReason} disabled={disabled} placeholder="e.g. No reply after 3 follow-ups" onChange={(e) => onChange({ lostReason: e.target.value })} /></div> : null}
+          <p className="text-xs text-muted sm:col-span-2">Changes the contact&apos;s most recent deal in this pipeline. Skipped when they have none.</p>
+        </div>
+      );
+    case "update_field": {
+      const custom = options.contactFields.find((c) => c.id === s.field);
+      const known = s.field === "" || s.field in UPDATABLE_FIELDS || Boolean(custom);
+      return (
+        <div className={cn(box, "grid gap-3 sm:grid-cols-2")}>
+          <div>
+            <Label>Field</Label>
+            <Select value={known ? s.field : "__other"} disabled={disabled} onChange={(e) => onChange({ field: e.target.value === "__other" ? s.field : e.target.value, value: "" })}>
+              <option value="">Choose…</option>
+              <optgroup label="Contact">
+                {Object.entries(UPDATABLE_FIELDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </optgroup>
+              {options.contactFields.length ? (
+                <optgroup label="Custom fields">
+                  {options.contactFields.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </optgroup>
+              ) : null}
+              {!known ? <option value="__other">{s.field} (not found)</option> : null}
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor={f("v")} hint="empty clears it">New value</Label>
+            {custom && (custom.type === "select" || custom.type === "radio" || custom.type === "checkbox") ? (
+              <Select id={f("v")} value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })}>
+                <option value="">{custom.type === "checkbox" ? "No" : "(clear it)"}</option>
+                {custom.type === "checkbox" ? <option value="yes">Yes</option> : custom.options.map((o) => <option key={o} value={o}>{o}</option>)}
+              </Select>
+            ) : (
+              <Input id={f("v")} value={s.value} disabled={disabled} placeholder={(custom && FIELD_PLACEHOLDERS[custom.type]) || "Text or {{contact.first_name}}"} onChange={(e) => onChange({ value: e.target.value })} />
+            )}
+          </div>
+          <p className="text-xs text-muted sm:col-span-2">Merge fields work. The value is checked against the field&apos;s type (a number, a date, one of its choices); if it doesn&apos;t fit, the step is skipped and the log says why. Email and phone can&apos;t be changed here.</p>
+        </div>
+      );
+    }
+    case "assign_owner": {
+      const toggle = (id: string, on: boolean) => onChange({ userIds: on ? [...new Set([...s.userIds, id])] : s.userIds.filter((x) => x !== id) });
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div>
+            <Label>Assign to</Label>
+            {options.people.length === 0 ? <p className="text-sm text-muted">Nobody on this account&apos;s team yet.</p> : null}
+            <div className="mt-1 grid gap-1.5 sm:grid-cols-2">
+              {options.people.map((p) => (
+                <label key={p.id} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={s.userIds.includes(p.id)} disabled={disabled} onChange={(e) => toggle(p.id, e.target.checked)} />
+                  {p.name}
+                </label>
+              ))}
+              {s.userIds.filter((id) => !options.people.some((p) => p.id === id)).map((id) => (
+                <label key={id} className="flex items-center gap-2 text-sm text-muted">
+                  <input type="checkbox" checked disabled={disabled} onChange={() => toggle(id, false)} />
+                  Someone no longer on the team
+                </label>
+              ))}
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={s.keepExisting} disabled={disabled} onChange={(e) => onChange({ keepExisting: e.target.checked })} />
+            Keep their current owner if they already have one
+          </label>
+          <p className="text-xs text-muted">With several people, the contact goes to whoever owns the fewest contacts in this account, so leads are shared out evenly.</p>
+        </div>
+      );
+    }
+    case "add_note":
+      return (
+        <div className={box}>
+          <Label htmlFor={f("body")} hint="merge fields work">Note</Label>
+          <Textarea id={f("body")} rows={3} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} />
+          <p className="text-xs text-muted">Shows in the contact&apos;s Notes, written by the automation.</p>
         </div>
       );
     case "move_opportunity": {
