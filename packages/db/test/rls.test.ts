@@ -2861,6 +2861,24 @@ describe("message snippets", () => {
   });
 });
 
+describe("client billing details", () => {
+  it("only the server reads and saves the billing details form; bad GSTIN, PAN or state are refused", async () => {
+    for (const fn of ["app.billing_details_form(uuid)", "app.billing_details_submit(uuid, jsonb)"]) {
+      for (const role of ["anon", "authenticated"]) {
+        const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+        expect(r[0]!.ok).toBe(false);
+      }
+      const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
+      expect(s[0]!.ok).toBe(true);
+    }
+    const { companies } = await import("../src/schema");
+    const add = (v: Record<string, string>) => t.admin.insert(companies).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Gst Check", ...v });
+    expect(await pgError(add({ gstin: "27ABCDE1234F1Z" }))).toBe("23514");
+    expect(await pgError(add({ pan: "abcde1234f" }))).toBe("23514");
+    expect(await pgError(add({ stateCode: "MH" }))).toBe("23514");
+  });
+});
+
 describe("contact Do not disturb", () => {
   it("only the server can ask whether a message is blocked; the STOP trigger isn't callable; bad channels are refused", async () => {
     for (const role of ["anon", "authenticated"]) {

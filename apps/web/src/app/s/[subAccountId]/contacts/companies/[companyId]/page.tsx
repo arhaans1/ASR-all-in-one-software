@@ -1,5 +1,5 @@
-import { companyContactChoices, getCompany, visibleModules } from "@asr/core";
-import { ArrowLeft, Building2, Globe, Mail, MapPin, Phone, UserPlus } from "lucide-react";
+import { companyContactChoices, getCompany, stateName, visibleModules } from "@asr/core";
+import { ArrowLeft, Building2, Globe, Mail, MapPin, Phone, Receipt, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FormDialog } from "@/components/form-dialog";
@@ -75,6 +75,14 @@ export default async function CompanyPage({ params }: { params: Promise<{ subAcc
               <div className="flex items-start gap-2">
                 <MapPin className="mt-0.5 size-4 text-muted" />
                 <span className="whitespace-pre-line">{company.address}</span>
+              </div>
+            ) : null}
+            {company.gstin || company.pan || company.stateCode ? (
+              <div className="flex items-start gap-2">
+                <Receipt className="mt-0.5 size-4 text-muted" />
+                <span>
+                  {[company.gstin ? `GSTIN ${company.gstin}` : null, company.pan && !company.gstin ? `PAN ${company.pan}` : null, stateName(company.stateCode) || null].filter(Boolean).join(" · ")}
+                </span>
               </div>
             ) : null}
             {company.description ? <p className="border-t border-line pt-3 whitespace-pre-line text-muted">{company.description}</p> : null}

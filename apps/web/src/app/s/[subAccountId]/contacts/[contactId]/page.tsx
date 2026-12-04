@@ -17,7 +17,10 @@ import {
   listContactTasks,
   contactObjectRecords,
   objectRecordChoices,
+  contactBilling,
+  billingDetailsLink,
 } from "@asr/core";
+import { requestOrigin } from "@/lib/actions";
 import { AddTaskButton, TaskList } from "@/components/contact-tasks";
 import { ActivityFeed } from "@/components/activity-feed";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
@@ -33,6 +36,7 @@ import { OwnerPicker } from "@/components/permissions/owner-picker";
 import { ContactFieldSections } from "@/components/contact-field-sections";
 import { addNoteAction, deleteContactAction, setContactDndAction, updateContactAction, updateContactCustomFieldsAction } from "../actions";
 import { ContactFields } from "../contact-fields";
+import { BillingCard } from "./billing-card";
 import { ReviewsCard } from "./reviews-card";
 import { FormDialog } from "@/components/form-dialog";
 import { SelectField } from "@/components/ui";
@@ -66,11 +70,12 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     const metaEvents = canManage(ctx.level) ? await listMetaEventLog(tx, subAccountId, { contactId, limit: 10 }) : [];
     const reviews = canSeeReviews ? await listReviewRequests(tx, subAccountId, { contactId, limit: 5 }) : [];
     const records = await contactObjectRecords(tx, subAccountId, contactId);
+    const billing = await contactBilling(tx, subAccountId, contactId);
     const recordChoices = ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit") ? await objectRecordChoices(tx, subAccountId, contactId) : [];
-    return { contact, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices };
+    return { contact, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices, billing };
   });
   if (!data) notFound();
-  const { contact: c, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices } = data;
+  const { contact: c, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices, billing } = data;
   const name = contactDisplayName(c);
   const recordGroups: [string, typeof recordChoices][] = [];
   for (const r of recordChoices) {
@@ -181,6 +186,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
               </ActionForm>
             </CardBody>
           </Card>
+          {billing ? <BillingCard subAccountId={subAccountId} billing={billing} link={billingDetailsLink(await requestOrigin(), contactId)} canSend={canEdit} /> : null}
           <ContactFieldSections
             sections={fieldSections(fields, groups)}
             values={values}

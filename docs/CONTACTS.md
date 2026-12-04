@@ -125,8 +125,8 @@ WhatsApp (QR).
 
 ## Companies
 
-**Contacts → Companies** lists the businesses your contacts work at (name, website, phone, email, address, industry,
-notes and an owner), with how many contacts and open deals each has. A company's page shows its details, its
+**Contacts → Companies** lists the businesses your contacts work at (name, website, phone, email, billing address,
+GSTIN, PAN, state, industry, notes and an owner), with how many contacts and open deals each has. A company's page shows its details, its
 contacts (add one, or remove one from the company) and their deals.
 
 - A contact belongs to at most one company. The contact's **Company** field and the link stay in step: linking a
@@ -142,6 +142,8 @@ contacts (add one, or remove one from the company) and their deals.
 - Database: `companies` (RLS, audit), `contacts.company_id` (foreign key within the account, set to empty when the
   company is deleted), migrations 0247/0248. The triggers `contact_company_sync` (on contacts) and
   `company_contacts_sync` (on companies) keep names and links in step.
+- Billing details (GSTIN, PAN, state) can be typed in, or the contact can fill them in on a hosted form: see
+  [PAYMENTS.md "Client billing details"](PAYMENTS.md#client-billing-details).
 - MCP connector: `list_companies`, `get_company`, `create_company`, `update_company`, `link_contacts_to_company`,
   `create_companies_from_contacts`, `delete_company`; `list_contacts` shows `companyId`.
 

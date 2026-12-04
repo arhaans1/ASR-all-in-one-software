@@ -3,6 +3,7 @@ import { and, asc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { contactDisplayName } from "./contacts";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { GST_STATES, isValidGstin } from "./gst";
 
 /**
  * Companies (docs/CONTACTS.md "Companies"): the businesses contacts work at, like GoHighLevel's Companies. A contact
@@ -27,7 +28,28 @@ export const companyInput = z.object({
   address: optional(500),
   industry: optional(100),
   description: optional(5000),
-});
+  /** Billing details (docs/PAYMENTS.md "Client billing details"). */
+  gstin: z
+    .string()
+    .nullish()
+    .transform((v) => v?.replace(/\s/g, "").toUpperCase() || null)
+    .refine((v) => !v || isValidGstin(v), "That GSTIN doesn't look right"),
+  pan: z
+    .string()
+    .nullish()
+    .transform((v) => v?.trim().toUpperCase() || null)
+    .refine((v) => !v || /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v), "A PAN looks like ABCDE1234F"),
+  stateCode: z
+    .string()
+    .nullish()
+    .transform((v) => v?.trim() || null)
+    .refine((v) => !v || Boolean(GST_STATES[v]), "Pick a state"),
+}).transform((d) => ({
+  ...d,
+  // A GSTIN carries the state (its first two digits) and the PAN.
+  stateCode: d.gstin ? d.gstin.slice(0, 2) : d.stateCode,
+  pan: d.pan ?? (d.gstin ? d.gstin.slice(2, 12) : null),
+}));
 export type CompanyInput = z.input<typeof companyInput>;
 
 const NOT_ALLOWED = "You don't have permission to change companies in this account.";

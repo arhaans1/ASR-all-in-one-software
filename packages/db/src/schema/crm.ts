@@ -49,6 +49,10 @@ export const companies = pgTable(
     phone: text("phone"),
     email: text("email"),
     address: text("address"),
+    /** Billing details (docs/PAYMENTS.md "Client billing details"): GSTIN, PAN and the GST state code of the billing address. */
+    gstin: text("gstin"),
+    pan: text("pan"),
+    stateCode: text("state_code"),
     industry: text("industry"),
     description: text("description"),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
@@ -63,6 +67,9 @@ export const companies = pgTable(
     unique("companies_id_sub_account_key").on(t.id, t.subAccountId),
     check("companies_name_check", sql`length(btrim(${t.name})) between 1 and 200`),
     check("companies_description_check", sql`length(${t.description}) <= 5000`),
+    check("companies_gstin_check", sql`${t.gstin} is null or ${t.gstin} ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'`),
+    check("companies_pan_check", sql`${t.pan} is null or ${t.pan} ~ '^[A-Z]{5}[0-9]{4}[A-Z]$'`),
+    check("companies_state_check", sql`${t.stateCode} is null or ${t.stateCode} ~ '^[0-9]{2}$'`),
     // One company per name in an account, so a typed company name links to exactly one.
     uniqueIndex("companies_sub_account_name_key").on(t.subAccountId, sql`lower(btrim(${t.name}))`),
   ],
