@@ -5,7 +5,7 @@ import type { CustomFieldType } from "./field-types";
 /** Browser-safe form definitions: field kinds, settings and show/hide logic. */
 
 export const CONTACT_FIELD_KINDS = ["first_name", "last_name", "email", "phone", "company"] as const;
-export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "consent", "signature"] as const;
+export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "rating", "consent", "signature"] as const;
 export const FIELD_KINDS = [...CONTACT_FIELD_KINDS, "custom", ...QUESTION_KINDS, "hidden", "heading", "page_break"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
@@ -23,6 +23,7 @@ export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
   checkboxes: "Multiple choice",
   date: "Date",
   number: "Number",
+  rating: "Rating (stars or 0–10)",
   consent: "Consent checkbox",
   signature: "Signature (drawn)",
   hidden: "Hidden (from link)",
@@ -31,6 +32,21 @@ export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
 };
 
 export const OPTION_KINDS: FieldKind[] = ["select", "radio", "checkboxes"];
+
+/**
+ * Rating questions keep their scale as their choices ("1".."5" for stars, "0".."10" for a 0–10 / NPS
+ * scale), so show-if conditions, disqualify rules, survey points and jumps work on them like on choices.
+ */
+export type RatingScale = "stars" | "nps";
+export const RATING_SCALES: Record<RatingScale, readonly string[]> = {
+  stars: ["1", "2", "3", "4", "5"],
+  nps: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
+};
+export const RATING_SCALE_LABELS: Record<RatingScale, string> = { stars: "1 to 5 stars", nps: "0 to 10 (how likely to recommend)" };
+export const ratingScale = (f: Pick<FormField, "options">): RatingScale => (f.options.length === RATING_SCALES.nps.length ? "nps" : "stars");
+export const isRatingScale = (options: string[]) => Object.values(RATING_SCALES).some((s) => s.length === options.length && s.every((v, i) => options[i] === v));
+/** Kinds whose answer is one of `options` (what conditions, rules, points and jumps can use). */
+export const CHOICE_KINDS: FieldKind[] = ["select", "radio", "checkboxes", "rating"];
 
 /**
  * "Save answers on the contact": the question kinds saved to a contact custom field, and the field
@@ -44,6 +60,7 @@ export const ANSWER_FIELD_TYPES: Partial<Record<FieldKind, Extract<CustomFieldTy
   checkboxes: "multi_select",
   date: "date",
   number: "number",
+  rating: "number",
 };
 
 export const formFieldSchema = z.object({
@@ -226,7 +243,7 @@ export function newField(kind: FieldKind, id: string): FormField {
     label,
     placeholder: null,
     required: kind === "email",
-    options: OPTION_KINDS.includes(kind) ? ["Option 1", "Option 2"] : [],
+    options: OPTION_KINDS.includes(kind) ? ["Option 1", "Option 2"] : kind === "rating" ? [...RATING_SCALES.stars] : [],
     customFieldKey: null,
     param: kind === "hidden" ? "utm_source" : null,
     showIf: null,
@@ -253,7 +270,7 @@ export const POPUP_FORM_FIELDS: FormField[] = [
 export type FormValues = Record<string, string | string[] | undefined>;
 
 /** Kinds whose answer can jump ahead to a later step. */
-export const JUMP_KINDS: FieldKind[] = ["select", "radio"];
+export const JUMP_KINDS: FieldKind[] = ["select", "radio", "rating"];
 /** The jump target meaning "skip the rest and submit". */
 export const JUMP_TO_END = "submit";
 

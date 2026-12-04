@@ -16,6 +16,7 @@ import {
   formSettingsSchema,
   formSteps,
   JUMP_KINDS,
+  isRatingScale,
   JUMP_TO_END,
   fillScore,
   isDisqualified,
@@ -111,11 +112,12 @@ export const saveFormInput = z
       if (ids.has(f.id)) ctx.addIssue({ code: "custom", message: "Two fields have the same id", path: ["fields", i] });
       if (f.kind !== "heading" && f.kind !== "page_break" && !f.label) ctx.addIssue({ code: "custom", message: `Field ${i + 1} needs a label`, path: ["fields", i] });
       if (f.kind === "custom" && !f.customFieldKey) ctx.addIssue({ code: "custom", message: `Choose which custom field "${f.label}" fills`, path: ["fields", i] });
+      if (f.kind === "rating" && !isRatingScale(f.options)) ctx.addIssue({ code: "custom", message: `"${f.label}": pick a rating scale (1 to 5 stars, or 0 to 10)`, path: ["fields", i] });
       if (["select", "radio", "checkboxes"].includes(f.kind) && f.options.length === 0) ctx.addIssue({ code: "custom", message: `"${f.label}" needs at least one choice`, path: ["fields", i] });
       if (f.showIf && !ids.has(f.showIf.fieldId)) ctx.addIssue({ code: "custom", message: `"${f.label}" can only depend on a field above it`, path: ["fields", i] });
       for (const j of f.jumps ?? []) {
         const later = v.fields.slice(i + 1).some((x) => x.kind === "page_break" && x.id === j.to);
-        if (!JUMP_KINDS.includes(f.kind)) ctx.addIssue({ code: "custom", message: `"${f.label}": only dropdown and single-choice questions can jump to a step`, path: ["fields", i] });
+        if (!JUMP_KINDS.includes(f.kind)) ctx.addIssue({ code: "custom", message: `"${f.label}": only dropdown, single-choice and rating questions can jump to a step`, path: ["fields", i] });
         else if (!f.options.includes(j.equals)) ctx.addIssue({ code: "custom", message: `"${f.label}": a jump uses the answer "${j.equals}", which isn't one of its choices`, path: ["fields", i] });
         else if (j.to !== JUMP_TO_END && !later) ctx.addIssue({ code: "custom", message: `"${f.label}": a jump must go to a step further down the form`, path: ["fields", i] });
       }
@@ -304,6 +306,9 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
       case "select":
       case "radio":
         if (!f.options.includes(str)) errors[f.id] = "Choose one of the options.";
+        break;
+      case "rating":
+        if (!f.options.includes(str)) errors[f.id] = `Pick a rating from ${f.options[0]} to ${f.options[f.options.length - 1]}.`;
         break;
       case "signature":
         // Checked on the raw value: the 5000-character cut above would break a long drawing.

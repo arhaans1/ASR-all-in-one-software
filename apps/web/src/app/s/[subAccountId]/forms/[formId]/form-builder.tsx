@@ -8,6 +8,10 @@ import {
   newField,
   OPTION_KINDS,
   QUESTION_KINDS,
+  RATING_SCALE_LABELS,
+  RATING_SCALES,
+  ratingScale,
+  type RatingScale,
   type FieldKind,
   type FormField,
   type FormSettings,
@@ -30,7 +34,7 @@ type Def = PublicFormData["customDefs"][number];
 /** Answers a choice-type field can have (for show-if and disqualify rules). */
 function choicesFor(f: FormField, defs: Def[]): string[] | null {
   if (f.kind === "consent") return ["yes"];
-  if (["select", "radio", "checkboxes"].includes(f.kind)) return f.options;
+  if (["select", "radio", "checkboxes", "rating"].includes(f.kind)) return f.options;
   if (f.kind === "custom") {
     const def = defs.find((d) => d.key === f.customFieldKey);
     return def && ["select", "radio", "multi_select"].includes(def.type) ? def.options : null;
@@ -472,7 +476,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
 }
 
 function FieldEditor({ field: f, earlier, later, defs, onChange }: { field: FormField; earlier: FormField[]; later: FormField[]; defs: Def[]; onChange: (p: Partial<FormField>) => void }) {
-  const conditionSource = earlier.filter((e) => ["select", "radio", "checkboxes", "consent"].includes(e.kind) || (e.kind === "custom" && ["select", "radio", "multi_select"].includes(defs.find((d) => d.key === e.customFieldKey)?.type ?? "")));
+  const conditionSource = earlier.filter((e) => ["select", "radio", "checkboxes", "rating", "consent"].includes(e.kind) || (e.kind === "custom" && ["select", "radio", "multi_select"].includes(defs.find((d) => d.key === e.customFieldKey)?.type ?? "")));
   const source = earlier.find((e) => e.id === f.showIf?.fieldId);
   const sourceOptions = source ? (source.kind === "consent" ? ["yes"] : source.kind === "custom" ? (defs.find((d) => d.key === source.customFieldKey)?.options ?? []) : source.options) : [];
   return (
@@ -488,7 +492,7 @@ function FieldEditor({ field: f, earlier, later, defs, onChange }: { field: Form
             <Input id={`l-${f.id}`} value={f.label} onChange={(e) => onChange({ label: e.target.value })} />
           )}
         </div>
-        {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "consent" && f.kind !== "hidden" && !["radio", "checkboxes", "signature"].includes(f.kind) ? (
+        {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "consent" && f.kind !== "hidden" && !["radio", "checkboxes", "signature", "rating"].includes(f.kind) ? (
           <div>
             <Label htmlFor={`p-${f.id}`} hint="optional">Placeholder</Label>
             <Input id={`p-${f.id}`} value={f.placeholder ?? ""} onChange={(e) => onChange({ placeholder: e.target.value || null })} />
@@ -525,6 +529,26 @@ function FieldEditor({ field: f, earlier, later, defs, onChange }: { field: Form
               onChange({ options, ...(f.jumps?.length ? { jumps: f.jumps.filter((j) => options.includes(j.equals)) } : {}) });
             }}
           />
+        </div>
+      ) : null}
+      {f.kind === "rating" ? (
+        <div>
+          <Label htmlFor={`s-${f.id}`}>Scale</Label>
+          <Select
+            id={`s-${f.id}`}
+            className="w-auto"
+            value={ratingScale(f)}
+            onChange={(e) => {
+              const options = [...RATING_SCALES[e.target.value as RatingScale]];
+              onChange({ options, ...(f.jumps?.length ? { jumps: f.jumps.filter((j) => options.includes(j.equals)) } : {}) });
+            }}
+          >
+            {(Object.keys(RATING_SCALES) as RatingScale[]).map((k) => (
+              <option key={k} value={k}>
+                {RATING_SCALE_LABELS[k]}
+              </option>
+            ))}
+          </Select>
         </div>
       ) : null}
       {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "hidden" ? (
@@ -687,7 +711,7 @@ function ScoringCard({ fields, defs, value, onChange }: { fields: FormField[]; d
         </label>
         {value.enabled ? (
           <>
-            {choiceFields.length === 0 ? <p className="text-sm text-muted">Add a dropdown or choice question to give its answers points.</p> : null}
+            {choiceFields.length === 0 ? <p className="text-sm text-muted">Add a dropdown, choice or rating question to give its answers points.</p> : null}
             {choiceFields.map((f) => (
               <fieldset key={f.id} className="rounded-lg border border-line p-3">
                 <legend className="px-1 text-sm font-medium text-ink">{f.label || FIELD_KIND_LABELS[f.kind]}</legend>

@@ -63,6 +63,18 @@ template, are put in the group of that name); a later release stops writing it.
   leaves signatures out.
 - Headless forms (`data-asr-form`) accept a signature only as that same encoded value.
 
+## Rating questions
+- "Rating (stars or 0–10)" is a question kind with two scales: **1 to 5 stars** (default) or **0 to 10**
+  ("How likely are you to recommend us?", NPS). The visitor taps a star or a number (arrow keys work;
+  tapping the same one again clears an optional answer).
+- The scale is kept as the question's choices ("1".."5" or "0".."10"), so show-if conditions, disqualify
+  rules, survey points and jumps work on ratings like on choices (e.g. a 0–6 answer jumps to a "What
+  could we do better?" step, a 9–10 answer skips to the end).
+- With "Save answers on the contact", the answer is saved in a number field, so contact filters
+  (is more than / is less than) and smart lists can find unhappy or happy customers.
+- AI tools (MCP `create_form` / `update_form`): `{ "kind": "rating", "scale": "stars" | "nps" }`;
+  `get_form` returns the scale. Custom-designed forms send the number as the answer.
+
 ## Jump to a step
 
 In a multi-step form, a **dropdown** or **single choice** question can send people ahead depending on
@@ -76,7 +88,7 @@ their answer. Open the question → **Jump ahead**, and for each answer pick one
 - Skipped questions aren't asked, aren't required and aren't saved. They don't count for scores
   or disqualify rules. Show-if rules still apply within the steps they do see.
 - Hidden link fields are never skipped.
-- Saving checks every jump: only dropdown and single-choice questions can jump, the answer must be
+- Saving checks every jump: only dropdown, single-choice and rating questions can jump, the answer must be
   one of the choices, and the target must be a step further down. Removing a step or a choice
   removes its jumps.
 - AI tools (MCP `create_form` / `update_form`): `jumps: [{ "equals": "No", "to": "<page_break id>" | "submit" }]`
