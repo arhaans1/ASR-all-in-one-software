@@ -1,0 +1,2 @@
+ALTER TABLE "contacts" ADD COLUMN "dnd_channels" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "contacts" ADD CONSTRAINT "contacts_dnd_channels_check" CHECK ("contacts"."dnd_channels" <@ array['email', 'whatsapp']::text[]);

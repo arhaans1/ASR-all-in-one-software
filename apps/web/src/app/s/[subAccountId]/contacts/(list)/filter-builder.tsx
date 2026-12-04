@@ -82,11 +82,11 @@ export function FilterBuilder({
   const [open, setOpen] = useState(false);
   const [f, setF] = useState<ContactFilter>(filter);
   const set = <K extends keyof ContactFilter>(k: K, v: ContactFilter[K]) => setF((x) => ({ ...x, [k]: v }));
-  const toggle = (k: "has" | "missing", v: "email" | "phone", on: boolean) => {
-    const cur = new Set(f[k] ?? []);
+  const toggle = <K extends "has" | "missing" | "dnd">(k: K, v: NonNullable<ContactFilter[K]>[number], on: boolean) => {
+    const cur = new Set<string>(f[k] ?? []);
     if (on) cur.add(v);
     else cur.delete(v);
-    set(k, [...cur]);
+    set(k, [...cur] as ContactFilter[K]);
   };
   const conditions = f.fields ?? [];
   const setCondition = (i: number, c: Partial<FieldCondition>) => set("fields", conditions.map((x, j) => (j === i ? { ...x, ...c } : x)));
@@ -227,6 +227,8 @@ export function FilterBuilder({
             <Checkbox label="No email" checked={f.missing?.includes("email") ?? false} onChange={(e) => toggle("missing", "email", e.target.checked)} />
             <Checkbox label="No phone" checked={f.missing?.includes("phone") ?? false} onChange={(e) => toggle("missing", "phone", e.target.checked)} />
             <Checkbox label="Can get marketing email" checked={f.emailable ?? false} onChange={(e) => set("emailable", e.target.checked || undefined)} />
+            <Checkbox label="Do not disturb: email" checked={f.dnd?.includes("email") ?? false} onChange={(e) => toggle("dnd", "email", e.target.checked)} />
+            <Checkbox label="Do not disturb: WhatsApp" checked={f.dnd?.includes("whatsapp") ?? false} onChange={(e) => toggle("dnd", "whatsapp", e.target.checked)} />
           </div>
 
           <div>

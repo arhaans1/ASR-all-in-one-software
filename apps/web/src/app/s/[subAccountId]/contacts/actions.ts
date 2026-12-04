@@ -2,6 +2,7 @@
 
 import {
   addNote,
+  setContactDnd,
   bulkAddTag,
   bulkDeleteContacts,
   bulkEnroll,
@@ -105,6 +106,16 @@ export async function deleteContactAction(subAccountId: string, contactId: strin
   await asUser((tx) => deleteContact(tx, subAccountId, contactId));
   revalidatePath(listPath(subAccountId));
   redirect(listPath(subAccountId));
+}
+
+export async function setContactDndAction(subAccountId: string, contactId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    const channels = form.getAll("dnd").map(String).filter((c): c is "email" | "whatsapp" => c === "email" || c === "whatsapp");
+    await asUser((tx) => setContactDnd(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactId, channels));
+  });
+  if (result?.ok) revalidatePath(`${listPath(subAccountId)}/${contactId}`);
+  return result;
 }
 
 export async function addNoteAction(

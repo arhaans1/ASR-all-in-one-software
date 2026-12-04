@@ -52,6 +52,8 @@ export const contacts = pgTable(
     unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
     /** Email deliverability: "bounced" (hard bounce) or "complained" (marked as spam) stop all email to them. */
     emailStatus: text("email_status").notNull().default("ok"),
+    /** Do not disturb: no messages at all on these channels ("email", "whatsapp" = API and QR), from anyone or anything. Set by the team or a STOP reply. */
+    dndChannels: text("dnd_channels").array().notNull().default(sql`'{}'::text[]`),
     emailStatusAt: timestamp("email_status_at", { withTimezone: true }),
     /** Full-text search over name, email, phone and company (Postgres first; a search engine later if needed). */
     search: tsvector("search").generatedAlwaysAs(
@@ -68,6 +70,7 @@ export const contacts = pgTable(
     }).onDelete("cascade"),
     unique("contacts_id_sub_account_key").on(t.id, t.subAccountId),
     check("contacts_email_status_check", sql`${t.emailStatus} in ('ok', 'bounced', 'complained')`),
+    check("contacts_dnd_channels_check", sql`${t.dndChannels} <@ array['email', 'whatsapp']::text[]`),
     index("contacts_sub_account_created_idx").on(t.subAccountId, t.createdAt.desc()),
     index("contacts_search_idx").using("gin", t.search),
     index("contacts_tags_idx").using("gin", t.tags),

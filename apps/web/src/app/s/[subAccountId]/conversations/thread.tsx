@@ -99,7 +99,10 @@ export function Thread({
     });
   };
   const canAttach = !templateMode && channel !== "whatsapp_qr";
-  const canSend = templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !uploading && (!!body.trim() || (canAttach && files.length > 0));
+  /** Do not disturb (docs/CONTACTS.md): nothing goes out on that channel. */
+  const dndFor = (ch: string) => (ch === "email" ? c.dndChannels.includes("email") : ch === "whatsapp" || ch === "whatsapp_qr" ? c.dndChannels.includes("whatsapp") : false);
+  const dnd = dndFor(channel);
+  const canSend = dnd ? false : templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !uploading && (!!body.trim() || (canAttach && files.length > 0));
   const upload = async (list: FileList | null) => {
     if (!list?.length) return;
     setUploading(true);
@@ -240,11 +243,20 @@ export function Thread({
           if (canSend) send();
         }}
       >
+        {dnd ? (
+          <p className="rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger" role="status">
+            Do not disturb is on for {channel === "email" ? "email" : "WhatsApp"} for this contact, so nothing can be sent there. If they&apos;ve asked to hear from you again, turn it off on their{" "}
+            <Link href={`/s/${subAccountId}/contacts/${c.contactId}`} className="font-medium underline">
+              contact page
+            </Link>
+            .
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <Select value={channel} onChange={(e) => setChannel(e.target.value as Send)} aria-label="Send as" className="h-8 w-auto text-xs">
-            {channels.includes("whatsapp_qr") ? <option value="whatsapp_qr" disabled={!c.phone}>WhatsApp (QR)</option> : null}
-            {channels.includes("whatsapp") ? <option value="whatsapp" disabled={!c.phone}>WhatsApp{!whatsappOpen ? " (24h window closed)" : ""}</option> : null}
-            {channels.includes("email") ? <option value="email" disabled={!c.email}>Email</option> : null}
+            {channels.includes("whatsapp_qr") ? <option value="whatsapp_qr" disabled={!c.phone}>WhatsApp (QR){dndFor("whatsapp") ? " (Do not disturb)" : ""}</option> : null}
+            {channels.includes("whatsapp") ? <option value="whatsapp" disabled={!c.phone}>WhatsApp{dndFor("whatsapp") ? " (Do not disturb)" : !whatsappOpen ? " (24h window closed)" : ""}</option> : null}
+            {channels.includes("email") ? <option value="email" disabled={!c.email}>Email{dndFor("email") ? " (Do not disturb)" : ""}</option> : null}
             <option value="note">Internal note</option>
           </Select>
           {channel === "email" ? <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className="h-8 flex-1 text-sm" /> : null}

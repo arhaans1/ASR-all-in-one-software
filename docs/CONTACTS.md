@@ -99,3 +99,26 @@ account with views (all open, overdue, due today, upcoming, no due date, done) a
   contact's owner, a chosen person, or nobody (docs/AUTOMATIONS-MCP.md).
 - MCP connector: `list_tasks` (view, assignee "me" / "unassigned" / id, contact), `create_task`, `update_task`
   (fields, or `done: true/false`), `delete_task`, and `list_account_people` for assignee ids.
+
+## Do not disturb
+
+Do not disturb is set per channel (**Email**, **WhatsApp**) on a contact's page. While a channel is ticked nothing is
+sent to that contact on it: your own messages from Conversations, automation steps, broadcasts, booking and webinar
+reminders and form confirmations. The inbox shows why and doesn't let you send; a message that was already queued
+before it was turned on is marked failed with "Not sent: Do not disturb is on for …". WhatsApp covers both the API and
+WhatsApp (QR).
+
+- **STOP replies**: a WhatsApp reply (or email reply in the inbox) that is just STOP, STOP ALL, UNSUBSCRIBE, OPT OUT or
+  OPTOUT turns it on for that channel; START or UNSTOP turns it off. Only the first line counts, case and punctuation
+  are ignored, and "please don't stop the reminders" doesn't count. Each change leaves a note on the contact.
+- Turning it on or off by hand also leaves a note (who and when). A merge keeps every channel either contact had.
+- The one exception is a message the person asked for just now: the course portal's sign-in link.
+- Broadcasts mark these recipients "skipped: Do not disturb"; the audience count leaves them out. Automation send
+  steps are skipped ("Do not disturb is on for email") and the workflow carries on. The contacts filter
+  has **Do not disturb: email / WhatsApp**, and "Can get marketing email" leaves out email Do not disturb.
+- Email unsubscribes (the link in marketing email) are separate and stay as they were: they stop marketing email
+  (broadcasts and automation emails) but still let you reply one to one.
+- Database: `contacts.dnd_channels` (`{email, whatsapp}`, checked), migrations 0238/0239. `deliverMessage` asks
+  `app.message_dnd(message)` (server only) before every send; the trigger `messages_dnd_keywords` on inbound messages
+  handles STOP / START.
+- MCP connector: `set_contact_dnd` (channels, `[]` to turn off); `get_contact` and `list_contacts` show `dndChannels`.

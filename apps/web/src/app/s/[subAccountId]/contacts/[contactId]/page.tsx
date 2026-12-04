@@ -25,11 +25,11 @@ import { ArrowLeft, Building, KanbanSquare, Mail, MessageSquareText, Phone, Tras
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Avatar, Badge, Card, CardBody, CardHeader, formatDate, formatMoney, Textarea } from "@/components/ui";
+import { Avatar, Badge, Card, CardBody, CardHeader, Checkbox, formatDate, formatMoney, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { OwnerPicker } from "@/components/permissions/owner-picker";
 import { ContactFieldSections } from "@/components/contact-field-sections";
-import { addNoteAction, deleteContactAction, updateContactAction, updateContactCustomFieldsAction } from "../actions";
+import { addNoteAction, deleteContactAction, setContactDndAction, updateContactAction, updateContactCustomFieldsAction } from "../actions";
 import { ContactFields } from "../contact-fields";
 import { ReviewsCard } from "./reviews-card";
 
@@ -64,6 +64,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
   if (!data) notFound();
   const { contact: c, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews } = data;
   const name = contactDisplayName(c);
+  const canEdit = ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit");
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const personOpts = people.map((p) => ({ value: p.userId, label: p.name }));
   const taskItems = tasks.map((t) => ({ ...t, dueAt: t.dueAt?.toISOString() ?? null, completedAt: t.completedAt?.toISOString() ?? null }));
@@ -98,8 +99,13 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
                 </span>
               ) : null}
             </div>
-            {c.tags.length ? (
+            {c.tags.length || c.dndChannels.length ? (
               <div className="mt-2 flex flex-wrap gap-1">
+                {c.dndChannels.map((ch) => (
+                  <Badge key={ch} tone="danger">
+                    Do not disturb: {ch === "email" ? "email" : "WhatsApp"}
+                  </Badge>
+                ))}
                 {c.tags.map((t) => (
                   <Badge key={t}>{t}</Badge>
                 ))}
@@ -136,6 +142,24 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
                 <div className="flex justify-end border-t border-line pt-4">
                   <SubmitButton>Save changes</SubmitButton>
                 </div>
+              </ActionForm>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Do not disturb" description="Nothing is sent on a channel that's ticked: your messages, automations and broadcasts. A STOP reply ticks it by itself; START unticks it." />
+            <CardBody>
+              <ActionForm action={setContactDndAction.bind(null, subAccountId, contactId)} className="space-y-3" successMessage="Saved.">
+                <div className="flex flex-wrap gap-x-6 gap-y-2">
+                  <Checkbox name="dnd" value="email" label="Email" defaultChecked={c.dndChannels.includes("email")} disabled={!canEdit} />
+                  <Checkbox name="dnd" value="whatsapp" label="WhatsApp" defaultChecked={c.dndChannels.includes("whatsapp")} disabled={!canEdit} />
+                </div>
+                {canEdit ? (
+                  <div className="flex justify-end">
+                    <SubmitButton size="sm" variant="secondary">
+                      Save
+                    </SubmitButton>
+                  </div>
+                ) : null}
               </ActionForm>
             </CardBody>
           </Card>

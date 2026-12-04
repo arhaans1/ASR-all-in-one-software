@@ -112,7 +112,8 @@ export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
   if (opts.createdWithinDays) filters.push(sql`${contacts.createdAt} >= now() - make_interval(days => ${opts.createdWithinDays}::int)`);
   for (const h of opts.has ?? []) filters.push(sql`coalesce(btrim(${h === "email" ? contacts.email : contacts.phone}), '') <> ''`);
   for (const m of opts.missing ?? []) filters.push(sql`coalesce(btrim(${m === "email" ? contacts.email : contacts.phone}), '') = ''`);
-  if (opts.emailable) filters.push(sql`(coalesce(btrim(${contacts.email}), '') <> '' and ${contacts.unsubscribedAt} is null and ${contacts.emailStatus} = 'ok')`);
+  if (opts.emailable) filters.push(sql`(coalesce(btrim(${contacts.email}), '') <> '' and ${contacts.unsubscribedAt} is null and ${contacts.emailStatus} = 'ok' and not ('email' = any(${contacts.dndChannels})))`);
+  if (opts.dnd?.length) filters.push(sql`${contacts.dndChannels} && ${textArray(opts.dnd)}`);
   if (opts.owner === "none") filters.push(sql`${contacts.ownerUserId} is null`);
   else if (opts.owner) filters.push(eq(contacts.ownerUserId, opts.owner));
   if (opts.deal) {
@@ -276,6 +277,34 @@ export async function listNotes(tx: UserTx, subAccountId: string, contactId: str
     .leftJoin(profiles, eq(profiles.id, contactNotes.authorUserId))
     .where(and(eq(contactNotes.subAccountId, subAccountId), eq(contactNotes.contactId, contactId)))
     .orderBy(desc(contactNotes.createdAt));
+}
+
+// ── Do not disturb ──────────────────────────────────────────────────────────────────
+
+export const dndInput = z.array(z.enum(["email", "whatsapp"])).max(2);
+
+/**
+ * Turn Do not disturb on or off per channel. Nothing is sent to the contact on a channel that's on
+ * (manual messages, automations and broadcasts alike). A STOP reply turns it on by itself.
+ */
+export async function setContactDnd(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string; userId: string },
+  contactId: string,
+  channels: z.input<typeof dndInput>,
+): Promise<string[]> {
+  const next: string[] = [...new Set(dndInput.parse(channels))].sort();
+  const before = await getContact(tx, scope.subAccountId, contactId);
+  if (!before) throw new UserFacingError("Contact not found.");
+  const prev = [...before.dndChannels].sort();
+  if (prev.join() === next.join()) return next;
+  await tx.update(contacts).set({ dndChannels: next }).where(and(eq(contacts.subAccountId, scope.subAccountId), eq(contacts.id, contactId)));
+  const label = (c: string) => (c === "email" ? "email" : "WhatsApp");
+  const on = next.filter((c) => !prev.includes(c)).map(label);
+  const off = prev.filter((c) => !next.includes(c)).map(label);
+  const body = [on.length ? `Do not disturb turned on for ${on.join(" and ")}.` : "", off.length ? `Do not disturb turned off for ${off.join(" and ")}.` : ""].filter(Boolean).join(" ");
+  await tx.insert(contactNotes).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, contactId, body, authorUserId: scope.userId });
+  return next;
 }
 
 export function contactDisplayName(c: {

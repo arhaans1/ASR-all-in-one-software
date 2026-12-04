@@ -2,6 +2,7 @@ import "server-only";
 import {
   DEAL_STATUSES,
   FIELD_OPS,
+  setContactDnd,
   addNote,
   bulkAddTag,
   bulkRemoveTag,
@@ -78,7 +79,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       const r = await ctx.as((tx) => listContacts(tx, a.scope.subAccountId, { q: query, tag, fields: field_conditions, deal: deal && { pipelineId: deal.pipeline_id, stageId: deal.stage_id, status: deal.status, none: deal.none }, limit, offset }));
       return {
         total: r.total,
-        contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, tags: c.tags, source: c.source, createdAt: c.createdAt })),
+        contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, tags: c.tags, dndChannels: c.dndChannels, source: c.source, createdAt: c.createdAt })),
       };
     },
     { readOnly: true },
@@ -219,6 +220,17 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     const n = await ctx.as((tx) => addNote(tx, a.scope, contact_id, { body }));
     return { id: n.id };
   });
+
+  tool(
+    "set_contact_dnd",
+    "Set Do not disturb for a contact: the channels listed get nothing (no manual messages, automations or broadcasts). Pass [] to turn it off. Only when the user asks, or the contact asked not to be contacted.",
+    { ...subArg, contact_id: z.uuid(), channels: z.array(z.enum(["email", "whatsapp"])).max(2) },
+    async ({ sub_account_id, contact_id, channels }) => {
+      const a = await ctx.account(sub_account_id);
+      const dnd = await ctx.as((tx) => setContactDnd(tx, a.scope, contact_id, channels));
+      return { contact_id, dnd_channels: dnd };
+    },
+  );
 
   tool("delete_contact", "Delete a contact and their history. Only when the user clearly asks.", { ...subArg, contact_id: z.uuid() }, async ({ sub_account_id, contact_id }) => {
     const a = await ctx.account(sub_account_id);
