@@ -198,6 +198,7 @@ export function Thread({
                 ) : null}
                 <p className={cn("mt-1 flex items-center justify-end gap-1 text-[11px]", mine && m.direction !== "note" ? "text-white/75" : "text-muted")}>
                   {m.channel !== "note" ? <span className="capitalize">{m.channel === "whatsapp" ? "WhatsApp" : m.channel === "whatsapp_qr" ? "WhatsApp (QR)" : "Email"} ·</span> : null}
+                  {m.origin === "mailbox" ? <span title="Sent from the connected mailbox (Gmail, Outlook…), not from this app">Sent from mailbox ·</span> : null}
                   {m.sentByName && mine ? <span>{m.sentByName} ·</span> : null}
                   {TIME.format(new Date(m.createdAt))}
                   {m.direction === "outbound" ? <StatusIcon status={m.status} /> : null}

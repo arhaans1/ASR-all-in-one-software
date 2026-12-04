@@ -48,7 +48,7 @@ designs where usage (AI, sending) is billed to the client.
   built-in email via Amazon SES (`email_sender`, `email_count_sent`, `ses_event` after checking the SNS signature,
   `sending_domains_to_check`, `set_sending_domain_status`, and the same for agency domains `agency_sending_domains_to_check`, `set_agency_sending_domain_status`, SES tenants per account `email_tenant_state`, `email_tenant_record`),
   background checks of clients' custom domains with Vercel (`custom_domains_to_check`, `set_custom_domain_check`),
-  incoming email from clients' mailboxes (`imap_channels_due`, `set_imap_state`, `record_inbound_email`),
+  incoming email from clients' mailboxes (`imap_channels_due`, `set_imap_state`, `record_inbound_email`, and the Sent folder: `record_mailbox_sent_email`, `set_mailbox_message_files`, `set_imap_sent_state`),
   the WhatsApp (QR) worker (`wa_auth_read`, `wa_auth_write`, `wa_auth_clear`, `wa_qr_channels`, `wa_qr_set_state`),
   WhatsApp templates (`wa_template_submitted`, `wa_template_status`, `wa_template_sync`),
   the OAuth server for the MCP connector (`oauth_register_client`, `oauth_client_secret`, `oauth_take_code`, `oauth_issue_tokens`,

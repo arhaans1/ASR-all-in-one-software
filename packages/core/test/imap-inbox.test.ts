@@ -12,12 +12,15 @@ import {
   getConversation,
   listConversations,
   parseInboundEmail,
+  parseSentEmail,
+  pickSentFolder,
   runInboxSync,
   saveWorkflow,
   setWorkflowStatus,
   stripQuotedReply,
   type ImapFetcher,
 } from "../src";
+import { conversations } from "@asr/db";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
@@ -97,7 +100,7 @@ describe("incoming email (IMAP)", () => {
     // Not due yet (connected just now).
     expect(await runInboxSync(run, { fetcher, lookup: publicLookup })).toMatchObject({ mailboxes: 0 });
     await t.admin.execute(`update messaging_channels set settings = settings || '{"lastSyncAt": "2026-01-01T00:00:00Z"}' where kind = 'imap'` as never);
-    expect(await runInboxSync(run, { fetcher, lookup: publicLookup })).toEqual({ mailboxes: 1, imported: 1, skipped: 3, failed: 0 });
+    expect(await runInboxSync(run, { fetcher, lookup: publicLookup })).toEqual({ mailboxes: 1, imported: 1, sent: 0, skipped: 3, failed: 0 });
 
     const [row] = await as(owner, (tx) => listConversations(tx, subAccountId, { status: "unread" }));
     expect(row).toMatchObject({ contactId: asha, unreadCount: 1, lastMessagePreview: "Re: Your visit: Can we move it to 6pm?" });
@@ -139,5 +142,122 @@ describe("incoming email (IMAP)", () => {
     expect(ch!.lastError).toBe("Couldn't read the mailbox: Invalid credentials (Failure)");
     expect(ch!.settings).toMatchObject({ uidValidity: "7" });
     expect(passwords.every((p) => p === "app-pass" || p === "wrong")).toBe(true);
+  });
+});
+
+describe("emails sent from the mailbox itself (Sent folder)", () => {
+  const sentMail = (o: { to: string; cc?: string; subject?: string; body: string; id: string; replyTo?: string; refs?: string; extra?: string[] }) =>
+    Buffer.from(
+      [
+        "From: Smile Dental <hello@smile.in>",
+        `To: ${o.to}`,
+        ...(o.cc ? [`Cc: ${o.cc}`] : []),
+        `Subject: ${o.subject ?? "Re: Your visit"}`,
+        `Message-ID: <${o.id}>`,
+        ...(o.replyTo ? [`In-Reply-To: ${o.replyTo}`] : []),
+        ...(o.refs ? [`References: ${o.refs}`] : []),
+        "Date: Thu, 03 Dec 2026 10:00:00 +0530",
+        ...(o.extra ?? ["Content-Type: text/plain; charset=utf-8", "", o.body]),
+      ].join("\r\n"),
+    );
+
+  // A fake mailbox whose Sent folder is "[Gmail]/Sent Mail" (UID validity 3).
+  let sentBox: Buffer[] = [];
+  const sentFetcher: ImapFetcher = async (_s, _password, state, limit) => {
+    const inboxPart = { uidValidity: state.uidValidity ?? "7", lastUid: state.lastUid ?? 0, messages: [] as Buffer[] };
+    if (!state.sent) return inboxPart;
+    const path = "[Gmail]/Sent Mail";
+    if (state.sent.path !== path || state.sent.uidValidity !== "3" || state.sent.lastUid === null) return { ...inboxPart, sent: { path, uidValidity: "3", lastUid: sentBox.length, messages: [] } };
+    const fresh = sentBox.slice(state.sent.lastUid, state.sent.lastUid + limit);
+    return { ...inboxPart, sent: { path, uidValidity: "3", lastUid: state.sent.lastUid + fresh.length, messages: fresh } };
+  };
+  const due = () => t.admin.execute(`update messaging_channels set settings = settings || '{"lastSyncAt": "2026-01-01T00:00:00Z"}' where kind = 'imap'` as never);
+
+  it("finds the Sent folder by its flag or a usual name, and reads recipients and threading headers", async () => {
+    expect(pickSentFolder([{ path: "INBOX" }, { path: "Gesendet", specialUse: "\\Sent" }, { path: "Sent" }])).toBe("Gesendet");
+    expect(pickSentFolder([{ path: "INBOX" }, { path: "Archive", flags: new Set(["\\Sent"]) }])).toBe("Archive");
+    expect(pickSentFolder([{ path: "INBOX" }, { path: "[Gmail]/Sent Mail" }])).toBe("[Gmail]/Sent Mail");
+    expect(pickSentFolder([{ path: "INBOX" }, { path: "sent items" }])).toBe("sent items");
+    expect(pickSentFolder([{ path: "INBOX" }, { path: "Drafts" }])).toBeNull();
+
+    const parsed = await parseSentEmail(sentMail({ to: '"Asha" <Asha@Example.com>, bala@example.com', cc: "neha@example.com", body: "Sure, 6pm.\r\n\r\nOn Wed, Asha wrote:\r\n> 6pm?", id: "s0@smile.in", replyTo: "<r1@mail.test>", refs: "<x@mail.test> <r1@mail.test>" }));
+    expect(parsed).toEqual({ recipients: ["asha@example.com", "bala@example.com", "neha@example.com"], subject: "Re: Your visit", text: "Sure, 6pm.", messageId: "<s0@smile.in>", refs: ["<r1@mail.test>", "<x@mail.test>"], files: [] });
+    expect(await parseSentEmail(Buffer.from("From: hello@smile.in\r\nSubject: Draft\r\n\r\nNo recipients"))).toBeNull();
+  });
+
+  it("adds replies sent from Gmail / Outlook to the contact's thread once, skipping the app's own emails", async () => {
+    const [ch] = await t.admin.select().from(messagingChannels).where(eq(messagingChannels.kind, "imap"));
+    const [asha] = await t.admin.select().from(contacts).where(eq(contacts.firstName, "Asha"));
+    const [ashaConv] = await t.admin.select().from(conversations).where(eq(conversations.contactId, asha!.id));
+    // An email the app itself sent through this mailbox's SMTP (the provider id is the Message-ID it set).
+    await t.admin.insert(messages).values({ agencyId, subAccountId, conversationId: ashaConv!.id, direction: "outbound", channel: "email", subject: "Reminder", body: "See you at 6", status: "sent", providerMessageId: "<app1@smile.in>" });
+
+    // First run finds the Sent folder and starts from now (older sent mail isn't imported).
+    sentBox = [sentMail({ to: "asha@example.com", body: "Old sent email", id: "old@smile.in" })];
+    await due();
+    expect(await runInboxSync(run, { fetcher: sentFetcher, lookup: publicLookup })).toMatchObject({ mailboxes: 1, sent: 0, failed: 0 });
+    const [after] = await t.admin.select().from(messagingChannels).where(eq(messagingChannels.kind, "imap"));
+    expect(after!.settings).toMatchObject({ sentPath: "[Gmail]/Sent Mail", sentUidValidity: "3", sentLastUid: 1 });
+    expect(after!.lastError).toBeNull();
+
+    const uploads: string[] = [];
+    const upload = async (path: string) => void uploads.push(path);
+    sentBox.push(
+      // A reply to Asha's email, with the quoted history.
+      sentMail({ to: '"Asha" <asha@example.com>', body: "6pm works, see you!\r\n\r\nOn Wed, Asha wrote:\r\n> Can we move it to 6pm?", id: "s1@smile.in", replyTo: `<r1@mail.test>`, refs: "<r1@mail.test>" }),
+      // The copy of the app's own email: already in the thread.
+      sentMail({ to: "asha@example.com", subject: "Reminder", body: "See you at 6", id: "app1@smile.in" }),
+      // Not a contact.
+      sentMail({ to: "friend@gmail.com", subject: "Lunch?", body: "Free on Friday?", id: "s2@smile.in" }),
+      // To Bala with Asha in Cc, replying in Asha's thread: it goes to Asha's thread.
+      sentMail({ to: "bala@example.com", cc: "asha@example.com", body: "Looping in Bala.", id: "s3@smile.in", refs: "<r1@mail.test>" }),
+      // To Bala with a file.
+      sentMail({
+        to: "bala@example.com",
+        subject: "Your plan",
+        body: "",
+        id: "s4@smile.in",
+        extra: [
+          'Content-Type: multipart/mixed; boundary="b"',
+          "",
+          "--b",
+          "Content-Type: text/plain; charset=utf-8",
+          "",
+          "Plan attached.",
+          "--b",
+          'Content-Type: application/pdf; name="plan.pdf"',
+          'Content-Disposition: attachment; filename="plan.pdf"',
+          "Content-Transfer-Encoding: base64",
+          "",
+          "JVBERi0xLjQK",
+          "--b--",
+        ],
+      }),
+    );
+    await due();
+    expect(await runInboxSync(run, { fetcher: sentFetcher, lookup: publicLookup, upload })).toMatchObject({ mailboxes: 1, sent: 3, skipped: 2, failed: 0 });
+
+    const thread = (await as(owner, (tx) => getConversation(tx, subAccountId, ashaConv!.id)))!.messages;
+    const fromMailbox = thread.filter((m) => m.origin === "mailbox").map((m) => ({ d: m.direction, s: m.status, b: m.body, by: m.sentByName }));
+    expect(fromMailbox).toEqual([
+      { d: "outbound", s: "sent", b: "6pm works, see you!", by: null },
+      { d: "outbound", s: "sent", b: "Looping in Bala.", by: null },
+    ]);
+    expect(thread.filter((m) => m.body === "See you at 6")).toHaveLength(1); // the app's own email isn't doubled
+    const [bala] = await t.admin.select().from(contacts).where(eq(contacts.email, "bala@example.com"));
+    const [balaConv] = await t.admin.select().from(conversations).where(eq(conversations.contactId, bala!.id));
+    const balaMsgs = (await as(owner, (tx) => getConversation(tx, subAccountId, balaConv!.id)))!.messages.filter((m) => m.origin === "mailbox");
+    expect(balaMsgs).toHaveLength(1);
+    expect(balaMsgs[0]).toMatchObject({ subject: "Your plan", body: "Plan attached.", attachments: [expect.objectContaining({ name: "plan.pdf", type: "application/pdf" })] });
+    expect(uploads).toHaveLength(1);
+    expect(await t.admin.select().from(contacts).where(eq(contacts.email, "friend@gmail.com"))).toEqual([]);
+    // Sent mail doesn't mark a thread unread.
+    expect((await t.admin.select().from(conversations).where(eq(conversations.id, ashaConv!.id)))[0]).toMatchObject({ lastMessagePreview: "Re: Your visit: Looping in Bala." });
+
+    // Seeing the same emails again adds nothing.
+    await t.admin.execute(`update messaging_channels set settings = settings || '{"lastSyncAt": "2026-01-01T00:00:00Z", "sentLastUid": 1}' where kind = 'imap'` as never);
+    expect(await runInboxSync(run, { fetcher: sentFetcher, lookup: publicLookup, upload })).toMatchObject({ sent: 0, skipped: 5 });
+    expect(uploads).toHaveLength(1);
+    expect(ch).toBeTruthy();
   });
 });

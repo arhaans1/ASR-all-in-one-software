@@ -1,0 +1,48 @@
+# Conversations: two-way email
+
+Each contact has one conversation (email, WhatsApp, notes). Email reaches a thread in three ways:
+
+| What | How it gets there | Shown as |
+|---|---|---|
+| Emails sent from the app (replies, automations, broadcasts) | Sent with built-in email (Amazon SES) or the account's own SMTP | Outbound, with the sender's name |
+| Replies from contacts | The connected mailbox's **INBOX**, read over IMAP | Inbound |
+| Replies the client sends from Gmail / Outlook itself | The connected mailbox's **Sent folder**, read over IMAP | Outbound, **“Sent from mailbox”** |
+
+## Connecting a mailbox (IMAP)
+
+Go to **Conversations → Channels → Two-way email (IMAP)**.
+
+- The login is checked before saving, and the password is stored encrypted (`messaging_channels.encrypted_secret`).
+- Only public servers are allowed, on port 993 or 143.
+- Gmail and Zoho need an app password.
+- Only mail from the moment of connecting is imported, for both INBOX and Sent.
+
+## Sync rules (`packages/core/src/imap-inbox.ts`, `runInboxSync`)
+
+- **When it runs:** the jobs tick syncs mailboxes not synced in the last 2 minutes, five per run.
+- **Read-only:** every folder is opened with EXAMINE, so nothing is marked as read, moved or deleted.
+- **Limits:** up to 25 new messages per folder per run, each up to 2 MB.
+
+**INBOX**
+- Mail from contacts is matched by the From address.
+- New senders become contacts only when **create contacts** is on.
+- Auto-replies, newsletters and bounces are skipped, and so are copies from the mailbox's own address.
+- Quoted history is cut off.
+- Files are saved to the private `attachments` bucket. Anything not saved is listed by name.
+
+**Sent folder**
+- **Finding the folder:** the one flagged `\Sent` (RFC 6154 special use). If none is flagged, a usual name: `[Gmail]/Sent Mail`, `Sent`, `Sent Items`, `Sent Messages`, `INBOX.Sent`. The path is remembered in `settings.sentPath`, and looked up again if it disappears.
+- **Which contact:** the email goes to a contact it was sent to (To, then Cc).
+  - When several recipients are contacts, the thread it replies to wins. That thread is found by `In-Reply-To` / `References`, matched against stored Message-IDs.
+  - Recipients who aren't contacts are skipped. Sent mail never creates contacts.
+- **No duplicates:**
+  - Each email is stored once per mailbox (`provider_message_id` = `<channel id>:<Message-ID>`).
+  - Copies of emails the app itself sent through the mailbox's SMTP are skipped. The app stores the Message-ID it set as the message's provider id. Gmail, for example, saves those copies to Sent.
+- **How it's stored:** outbound, status `sent`, `origin = 'mailbox'`, with no sender.
+  - Quoted history is cut off.
+  - Files are saved only after the email was stored, so skipped copies aren't uploaded.
+  - Sent mail doesn't mark the thread unread and doesn't stop "they replied" goals.
+- **Server-only functions** (`app_service`):
+  - `app.record_mailbox_sent_email`
+  - `app.set_mailbox_message_files`
+  - `app.set_imap_sent_state` (the folder path and UID position in `messaging_channels.settings`)
