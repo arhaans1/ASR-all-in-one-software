@@ -79,7 +79,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "website_form_submitted" },
   { type: "date_reminder", field: "birthday", offsetDays: 0, annual: true, hour: 9 },
   { type: "social_comment", platform: null, accountId: null, postIds: [] },
-  { type: "social_comment_keyword", platform: "instagram", accountId: null, postIds: ["<post or media id>"], keywords: ["guide", "link"] },
+  { type: "social_comment_keyword", platform: "instagram", accountId: null, postIds: ["17895695668004550"], keywords: ["guide", "link"] },
   { type: "social_dm", platform: null, accountId: null },
   { type: "instagram_story", accountId: null, kind: "story_mention" },
 ];
