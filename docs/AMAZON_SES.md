@@ -44,8 +44,24 @@ can switch to their own SMTP mailbox under **Conversations → Channels**. Platf
     email as `bounced` / `complained`. Nothing is sent to that address again; a complaint also
     unsubscribes the contact.
 - **Usage.** The `email_usage` table holds daily counts per account (sent, delivered, bounced,
-  complained, opened, clicked). Agencies see the month under **Plan & usage**. Future billing reads
-  this table.
+  complained, opened, clicked). Agencies see the month under **Plan & usage**.
+- **Billing from `email_usage`.** The plan's monthly email allowance (`packages/core/src/plans.ts`:
+  Free 1,000, Starter 25,000, Pro 250,000, Unlimited) counts built-in sends across the agency's
+  client accounts in the UTC month, from `email_usage.sent`. Emails through a client's own SMTP
+  server don't count (they pay for that). The check runs when the email is sent
+  (`app.email_sender` returns the plan, this month's agency and account counts and the cap); once
+  the allowance is used up, built-in emails fail with "This month's built-in email allowance … is
+  used up" until the 1st, and the agency can upgrade. Test emails from the settings page always go
+  out. WhatsApp keeps its limit at queue time.
+  - **Per-account caps.** Under **Plan & usage → Built-in email**, whoever manages client plans
+    (`saas_plans.manage`) can set a monthly limit for each client account
+    (`app.set_email_monthly_cap`), for example to match what that client pays.
+  - **Reports.** The same table picks any of the last 6 months and downloads it as CSV
+    (`/agency/<id>/usage/email-csv?month=YYYY-MM`) for invoicing clients. Platform admins see each
+    agency's built-in emails this month against its allowance in **/admin**
+    (`app.platform_email_usage`, counts only).
+  - **Overage.** Charging for emails over the allowance isn't built: it needs a price per 1,000
+    emails, which is Arhaan's decision. The counts are ready for it.
 - **Compliance.** Broadcasts and automation emails get the business name, postal address and
   unsubscribe link at the bottom, plus `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`
   headers. One-click unsubscribe (`POST /api/unsubscribe/<token>`) takes effect immediately.

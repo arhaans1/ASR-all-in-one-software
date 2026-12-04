@@ -107,6 +107,8 @@ export const emailSettings = pgTable(
     /** Amazon SES tenant this account sends through (AWS_SES_TENANTS=on), and the resources associated with it. */
     sesTenant: text("ses_tenant"),
     sesTenantResources: text("ses_tenant_resources").array().notNull().default(sql`'{}'::text[]`),
+    /** Monthly built-in email cap for this account, set by its agency (null = only the agency's plan allowance). */
+    monthlyCap: integer("monthly_cap"),
     ...timestamps,
   },
   (t) => [
@@ -116,6 +118,7 @@ export const emailSettings = pgTable(
     check("email_settings_provider_check", sql`${t.provider} in ('builtin_ses', 'custom_smtp')`),
     check("email_settings_from_local_check", sql`${t.fromLocal} ~ '^[a-z0-9][a-z0-9._+-]{0,63}$'`),
     check("email_settings_fallback_local_check", sql`${t.fallbackLocal} ~ '^[a-z0-9][a-z0-9-]{0,62}$'`),
+    check("email_settings_monthly_cap_check", sql`${t.monthlyCap} is null or ${t.monthlyCap} > 0`),
   ],
 );
 
@@ -135,5 +138,6 @@ export const emailUsage = pgTable(
   (t) => [
     primaryKey({ name: "email_usage_pkey", columns: [t.subAccountId, t.day] }),
     foreignKey({ name: "email_usage_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("email_usage_agency_day_idx").on(t.agencyId, t.day),
   ],
 );

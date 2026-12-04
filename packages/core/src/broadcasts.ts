@@ -10,7 +10,7 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { appOrigin, fillTriggerLinks, hasTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
-import { planOf } from "./plans";
+import { planOf, queueLimit } from "./plans";
 
 // ── Managing broadcasts (RLS) ───────────────────────────────────────────────────────────
 
@@ -216,7 +216,7 @@ export async function runBroadcasts(run: Runner, deps: { transport?: TransportFa
       const filled = design ? fillDesign(design, fill) : undefined;
       const body = filled ? renderEmailText(filled) : fill(r.body).trimEnd();
       const messageId = await run(async (tx) => {
-        const [row] = await tx.execute<{ id: string }>(sql`select app.broadcast_queue_message(${r.id}, ${subject}, ${body}, ${planOf(r.plan).email}) as id`);
+        const [row] = await tx.execute<{ id: string }>(sql`select app.broadcast_queue_message(${r.id}, ${subject}, ${body}, ${queueLimit(r.plan, "email")}) as id`);
         return row!.id;
       });
       // The unsubscribe footer, postal address and one-click headers are added when it's sent.

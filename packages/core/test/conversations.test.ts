@@ -92,7 +92,8 @@ describe("conversations", () => {
     await t.admin.update(agencies).set({ plan: "free" }).where(eq(agencies.id, agencyId));
     const { usageEvents } = await import("@asr/db");
     await t.admin.insert(usageEvents).values({ agencyId, meter: "email", quantity: 999 });
-    await expect(as(staff, (tx) => queueMessage(tx, { ...scope(), userId: staff }, convId, { channel: "email", body: "again" }))).rejects.toThrow("limit");
+    // Email through the account's own mailbox isn't counted; the built-in allowance is checked when sending (email-service).
+    await expect(as(staff, (tx) => queueMessage(tx, { ...scope(), userId: staff }, convId, { channel: "email", body: "again" }))).resolves.toMatchObject({ channel: "email" });
     await t.admin.update(agencies).set({ plan: "unlimited" }).where(eq(agencies.id, agencyId));
   });
 

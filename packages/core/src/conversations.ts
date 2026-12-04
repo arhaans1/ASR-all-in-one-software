@@ -336,7 +336,8 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
     to = conv.phone;
   }
   const meter = d.channel === "email" ? "email" : "whatsapp";
-  await assertWithinMeter(tx, scope.agencyId, meter);
+  // Email is limited when it's sent (built-in sends only, from email_usage); WhatsApp here.
+  if (meter !== "email") await assertWithinMeter(tx, scope.agencyId, meter);
   const [row] = await insert("queued", subject);
   await recordUsage(tx, { agencyId: scope.agencyId, subAccountId: scope.subAccountId, meter, metadata: { message_id: row!.id } });
   return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body, template, attachments };

@@ -14,7 +14,7 @@ import { fillBooking, formatBookingTime, notificationsOn, parseNotifications, ty
 import { pgUuidArray, type PublicCalendar } from "./calendars";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { UserFacingError } from "./errors";
-import { planOf } from "./plans";
+import { queueLimit } from "./plans";
 
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 type Deps = Parameters<typeof deliverMessage>[2];
@@ -108,7 +108,7 @@ export async function runAppointmentReminders(run: Runner, deps: Deps = {}) {
     if (!notificationsOn(notifications)) continue;
     for (const m of bookingMessages({ ...r, notifications })) {
       try {
-        const limit = planOf(r.plan)[m.channel === "email" ? "email" : "whatsapp"];
+        const limit = queueLimit(r.plan, m.channel);
         const result = await run(async (tx) => {
           const [row] = await tx.execute<{ id: string | null }>(sql`select app.appointment_queue_message(${r.appointment_id}::uuid, ${m.channel}, ${m.subject}, ${m.body}, ${limit}) as id`);
           if (!row?.id) return "failed" as const;
