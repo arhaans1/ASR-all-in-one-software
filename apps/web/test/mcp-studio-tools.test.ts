@@ -34,6 +34,9 @@ vi.mock("@asr/core", async (importOriginal) => {
     redoImages: async (_tx: unknown, id: string, keys: string[], feedback: string) => void calls.push(["redo", id, keys, feedback]),
     approveImages: async (_tx: unknown, id: string, keys: string[]) => void calls.push(["approve", id, keys]),
     cancelJob: async (_tx: unknown, id: string) => void calls.push(["cancel", id]),
+    createNurtureAutomations: async (_tx: unknown, scope: { subAccountId: string }, itemId: string, opts: object) => (
+      calls.push(["nurture", scope.subAccountId, itemId, opts]), { workflows: [{ id: "w1", name: "Glow Up: Buyer emails", flow: "buyer" }], createdValues: ["landing_page"] }
+    ),
   };
 });
 
@@ -95,5 +98,14 @@ describe("MCP Project Studio generator tools", () => {
     expect(calls).toEqual([["revise", JOB, "Shorter hero"], ["redo", JOB, ["module_box:1"], "Brighter"], ["approve", JOB, ["module_box:1"]], ["cancel", JOB]]);
     await expect(t("cancel_generator_job")({ sub_account_id: SUB, job_id: "99999999-2222-4333-8444-555555555555" })).rejects.toThrow(/No generator job/);
     expect(calls).toHaveLength(4);
+  });
+
+  it("creates draft automations from a nurture document only for admins with Automations", async () => {
+    const ITEM = "66666666-2222-4333-8444-555555555555";
+    await expect(setup()("create_nurture_automations")({ sub_account_id: SUB, item_id: ITEM })).rejects.toThrow(/Only admins with Automations/);
+    const out = (await setup(["project_studio", "automations"])("create_nurture_automations")({ sub_account_id: SUB, item_id: ITEM, flows: ["buyer"], unlock_module: 2 })) as { workflows: { url: string; status: string }[]; createdCustomValues: string[] };
+    expect(calls).toEqual([["nurture", SUB, ITEM, { flows: ["buyer"], formIds: undefined, productId: undefined, courseId: undefined, unlockModule: 2, calendarId: undefined, whatsapp: undefined }]]);
+    expect(out.workflows[0]).toMatchObject({ status: "draft", url: `https://crm.example.test/s/${SUB}/automations/w1` });
+    expect(out.createdCustomValues).toEqual(["landing_page"]);
   });
 });

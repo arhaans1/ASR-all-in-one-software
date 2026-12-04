@@ -189,8 +189,25 @@ CAM inputs also have **Module that unlocks the assessment call** (default 3).
   confirmation and reminders (docs/CALENDARS.md).
 - **Revise:** one small call reads the feedback and names the parts it touches; only those are rewritten (from the
   current copy, with the feedback). Parts a failed run never finished are written too.
-- Not yet: turning an approved document into draft automations (recovery, buyer and unlock workflows) and calendar
-  messages in one click.
+- **Create draft automations** (card under the document, admins with Automations; MCP `create_nurture_automations`):
+  turns the document's sequences into automations that stay **off** until someone turns them on
+  (`createNurtureAutomations` in `ai-gen/nurture-automations.ts`, as the signed-in person):
+
+  | Automation | Trigger | Steps | Exit |
+  |---|---|---|---|
+  | Recovery emails | Form submitted (the picked opt-in forms, or any) | wait 2 hours, then an email every 3 days (Day 0 … 42) | They pay |
+  | Buyer emails | Payment received (the picked course product, or any) | Days 1 to 5 daily, 7 to 15 every two days, then every three days to 45 | |
+  | Assessment unlock | Course module completed (the picked course and unlock module) | U1 email + WhatsApp, then U2 to U4 a day apart | They book |
+  | Call booking | Appointment booked (the picked calendar, or any) | C1 email + WhatsApp, then "wait until 24 hours / 1 hour / 5 minutes before the appointment" (skip the messages if that time has passed) before C2, C3, C4 | |
+
+  Emails are designed emails (one text block per paragraph) so the preview line is kept; "Hi {{contact.first_name}}"
+  becomes `{{contact.first_name | there}}`. WhatsApp messages go by WhatsApp (QR), the Cloud API (free text, only
+  within 24 hours of the contact's last message) or are left out. Call-booking copy is switched back to
+  `{{appointment.start_time}}` and `{{appointment.meeting_location}}`, which automations fill from the contact's next
+  booked appointment (`app.workflow_appointment`, preferring the trigger's calendars). Missing link custom values are
+  created empty (folder "Nurture"). It uses the generated sequences (`data`), not edits made to the document text.
+  The WhatsApp group posts stay in the document (posted by hand). The calendar's own confirmation and reminders can
+  stay off for that calendar, or keep them short, so people don't get both.
 
 ## Documents, versions, review
 
@@ -298,6 +315,7 @@ budget, and the runs are paid with the account's own AI keys (the tool descripti
 | `revise_generator_job` | A revision of a copy or page-build run with feedback |
 | `redo_generator_images` / `approve_generator_images` | Remake some images with a note / approve them for the high-quality version |
 | `cancel_generator_job` | Stops a queued or running job |
+| `create_nurture_automations` | Draft (off) automations from a nurture document: recovery, buyer, assessment unlock, call booking |
 
 Every job tool checks the job is in the client account it was asked about.
 
@@ -318,4 +336,3 @@ These skill steps are skipped, or replaced by in-app equivalents:
 
 - "AI rewrite this section".
 - Drive import via Google Picker.
-- Nurture sequences into draft automations in one click (the copy is generated; see "Nurture sequences").
