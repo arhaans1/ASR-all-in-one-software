@@ -3,6 +3,15 @@ import {
   APPOINTMENT_STATUSES,
   bookAppointment,
   assignConversation,
+  createFormFromSpec,
+  FIELD_KINDS,
+  formInputNames,
+  getForm,
+  headlessFormSnippet,
+  updateFormFromSpec,
+  type FormRecord,
+  type FormSpecField,
+  type FormSpecSettings,
   deliverMessage,
   getCalendar,
   getConversation,
@@ -184,6 +193,89 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   tool("list_forms", "Lead forms with submission counts (also usable on pages as a form section).", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
     return (await ctx.as((tx) => listForms(tx, a.scope.subAccountId))).map((f) => ({ id: f.id, name: f.name, status: f.status, submissions: f.submissions, url: `${ctx.origin}/f/${f.id}` }));
+  }, { readOnly: true });
+
+  const formFieldArg = z.object({
+    id: z.string().max(40).optional().describe("Keep a field when updating: its id from get_form. New fields get one automatically."),
+    kind: z.enum(FIELD_KINDS).describe(
+      "Contact fields: first_name, last_name, email, phone, company. custom: fills a contact custom field (custom_field_key). Questions: text, textarea, select, radio, checkboxes (need options), date, number, consent, signature. hidden: filled from a link parameter (param). heading: a note. page_break: starts a new step (multi-step form).",
+    ),
+    label: z.string().max(300).optional().describe("Question text (defaults: the kind's name, or the custom field's name)"),
+    required: z.boolean().optional(),
+    placeholder: z.string().max(200).optional(),
+    options: z.array(z.string().min(1).max(200)).max(50).optional().describe("Choices for select, radio and checkboxes"),
+    custom_field_key: z.string().max(80).optional().describe("kind custom: the contact custom field's key (list_custom_fields / create_custom_field)"),
+    param: z.string().max(60).optional().describe("kind hidden: the link parameter, e.g. coupon"),
+    show_if: z.object({ field_id: z.string().max(40), equals: z.string().max(200) }).optional().describe("Show only when an earlier field (by id) has this answer"),
+  });
+  const formSettingsArg = z
+    .object({
+      submit_label: z.string().min(1).max(60).optional(),
+      success_message: z.string().max(1000).optional().describe("Shown after sending when there's no redirect"),
+      redirect_url: z.string().max(500).optional().describe("Full https:// link of the thank-you page to go to after sending (empty string: none)"),
+      tags: z.array(z.string().min(1).max(50)).max(20).optional().describe("Tags added to the contact (tags can start automations)"),
+      meta_event: z.string().max(40).optional().describe("The Meta event a submission counts as (default Lead)"),
+      layout: z.enum(["steps", "one_per_screen"]).optional().describe("steps: one screen per page_break; one_per_screen: one question at a time"),
+      save_answers: z.boolean().optional().describe("Save each question's answer in its own contact custom field (on for new forms)"),
+      save_first_step: z.boolean().optional().describe("Multi-step: save the lead as soon as the first step is done"),
+      validate_leads: z.boolean().optional().describe("Reject fake emails and junk phone numbers (default on)"),
+      primary_color: z.string().max(20).optional().describe("Button colour, e.g. #4f46e5"),
+    })
+    .optional();
+  const toSpecFields = (fields: z.infer<typeof formFieldArg>[]): FormSpecField[] =>
+    fields.map((f) => ({ id: f.id, kind: f.kind, label: f.label, required: f.required, placeholder: f.placeholder, options: f.options, customFieldKey: f.custom_field_key, param: f.param, showIf: f.show_if && { fieldId: f.show_if.field_id, equals: f.show_if.equals } }));
+  const toSpecSettings = (s: z.infer<typeof formSettingsArg>): FormSpecSettings | undefined =>
+    s && {
+      submitLabel: s.submit_label,
+      successMessage: s.success_message,
+      redirectUrl: s.redirect_url === undefined ? undefined : s.redirect_url || null,
+      tags: s.tags,
+      metaEvent: s.meta_event,
+      layout: s.layout,
+      saveAnswers: s.save_answers,
+      saveFirstStep: s.save_first_step,
+      validateLeads: s.validate_leads,
+      primaryColor: s.primary_color,
+    };
+  const formReply = (f: FormRecord) => ({
+    id: f.id,
+    name: f.name,
+    status: f.status,
+    url: `${ctx.origin}/f/${f.id}`,
+    fields: formInputNames(f.fields).map((x) => ({ id: x.id, kind: x.kind, label: x.label, required: x.required, options: x.options.length ? x.options : undefined, input_name: x.inputName, also_accepted: x.alsoAccepted })),
+    steps: f.fields.filter((x) => x.kind === "page_break").length + 1,
+    settings: { submit_label: f.settings.submitLabel, success_message: f.settings.successMessage, redirect_url: f.settings.redirectUrl, tags: f.settings.tags, meta_event: f.settings.metaEvent, layout: f.settings.layout, save_answers: f.settings.saveAnswers, save_first_step: f.settings.saveFirstStep, validate_leads: f.settings.validateLeads },
+    headless_html: headlessFormSnippet(f.id, f.fields, f.settings.submitLabel),
+    how_to_use:
+      'On a website page (create_website_page) use <form data-asr-form="<id>"> with inputs named by input_name (no action attribute); the forms script is added automatically. Phone country: <phone input>_country (e.g. IN). Or add the form to a built page as a form section ({ "type": "form", "formId": "<id>" }), or share url.',
+  });
+
+  tool(
+    "create_form",
+    "Create a lead form: contact fields, questions, contact custom fields (by key), hidden link fields, steps (page_break), tags to add, a thank-you redirect and the Meta event. Each submission becomes or updates a contact and starts \"Form submitted\" automations. Returns the form id and the exact input names (input_name) for a custom-designed page's <form data-asr-form>.",
+    { ...subArg, name: z.string().min(1).max(120), fields: z.array(formFieldArg).min(1).max(60), settings: formSettingsArg },
+    async ({ sub_account_id, name, fields, settings }) => {
+      const a = await ctx.account(sub_account_id);
+      return formReply(await ctx.as((tx) => createFormFromSpec(tx, a.scope, { name, fields: toSpecFields(fields), settings: toSpecSettings(settings) })));
+    },
+  );
+
+  tool(
+    "update_form",
+    "Change a form: rename it, replace its whole field list (pass each kept field's id from get_form, so its saved answers stay linked), and/or change some settings (only those you pass). Returns the form with its input names.",
+    { ...subArg, form_id: z.uuid(), name: z.string().min(1).max(120).optional(), fields: z.array(formFieldArg).min(1).max(60).optional(), settings: formSettingsArg },
+    async ({ sub_account_id, form_id, name, fields, settings }) => {
+      const a = await ctx.account(sub_account_id);
+      if (name === undefined && fields === undefined && settings === undefined) throw new UserFacingError("Pass at least one of name, fields or settings.");
+      return formReply(await ctx.as((tx) => updateFormFromSpec(tx, a.scope.subAccountId, form_id, { name, fields: fields && toSpecFields(fields), settings: toSpecSettings(settings) })));
+    },
+  );
+
+  tool("get_form", "A form's fields (with ids and the input names a custom page's <form data-asr-form> uses), settings and a starting HTML snippet.", { ...subArg, form_id: z.uuid() }, async ({ sub_account_id, form_id }) => {
+    const a = await ctx.account(sub_account_id);
+    const f = await ctx.as((tx) => getForm(tx, a.scope.subAccountId, form_id));
+    if (!f) throw new UserFacingError("No form with that id.");
+    return formReply(f);
   }, { readOnly: true });
 
   tool("list_form_submissions", "A form's latest submissions with the answers.", { ...subArg, form_id: z.uuid(), limit: z.number().int().min(1).max(500).default(50) }, async ({ sub_account_id, form_id, limit }) => {

@@ -13,7 +13,7 @@ Everything starts as a **draft**: nothing sends until the funnel is published.
 | `packages/core/src/funnels.ts` | `instantiateFunnelTemplate`, `saveFunnelSettings`, `publishFunnel`, `unpublishFunnel`, `getFunnel`, `syncFunnelFormRedirects` |
 | `packages/core/src/funnel-steps.ts` | The step editor: `renameFunnelStep`, `setFunnelStepPath`, `setFunnelStepUrl`, `moveFunnelStep`, `addFunnelStep`, `publishFunnelStepPage`, `funnelStepReferences`, `removeFunnelStep` |
 | `apps/web/src/app/s/[subAccountId]/funnels/` | List, "Create funnel" type picker, funnel page with tabs: Overview (step editor), Settings, Products, Publishing |
-| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `update_funnel_step` |
+| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `list_funnel_steps`, `add_funnel_step`, `update_funnel_step` |
 
 ## Creating a funnel
 
@@ -89,6 +89,12 @@ the funnel, so only account admins can write):
   can't be removed.
 - **MCP** `update_funnel_step` (admins): name, path, url and position (1 = first) in one call; replies
   with the steps and the old address that now redirects.
+- **MCP** `add_funnel_step` (admins): attach an **existing page** (`page_id`: a built page or an HTML
+  website page; it keeps its web address, and a page is a step of one funnel only), or add a blank
+  draft page (`name`) or a link step (`name` + `url`), at `position` (default: the end); `publish: true`
+  makes the page live and re-points the forms. `list_funnel_steps` lists the steps with their live
+  links on the app and on the account's connected domains. `publish_page` / `unpublish_page` on a
+  funnel step's page also re-point the funnel's forms (`syncPageFunnels`).
 
 Tabs: **Overview** (steps and what the funnel created), **Settings** (settings and WhatsApp templates),
 **Products** (the funnel's product, its checkout page, the checkout and link steps) and **Publishing**
@@ -353,7 +359,8 @@ Besides pages built from sections, a page can be a whole HTML document: a custom
 by an AI app (through MCP) or pasted in. They live under Pages with an "HTML" label.
 
 - **Build:** MCP tools `create_website_page` (title, optional web address, HTML), `update_website_page`,
-  `get_page` (returns the HTML), `publish_page`, `unpublish_page`. One page per web address (home,
+  `get_page` (returns the HTML), `publish_page`, `unpublish_page`, and `add_funnel_step` to put the
+  page in a funnel (docs/CUSTOM-PAGES.md "Building it through MCP"). One page per web address (home,
   about, contact…); pages link to each other by web address alone (`href="about"`), which works on the
   app's links and on the client's own domain. In the app: **New HTML page** (paste HTML), and an editor
   with the code, a live preview, Save draft, Publish / Update live page, Unpublish, details and delete.

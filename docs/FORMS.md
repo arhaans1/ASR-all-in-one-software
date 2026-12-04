@@ -11,6 +11,11 @@ input name to `/api/forms/<id>/headless` (`submitHeadlessForm`, the same `submit
 (`data-asr-popup`) and auto-height embeds (`data-asr-embed`) from the forms script (`/forms.js`). The form's
 **Layout** (one question per screen) and **Custom CSS** (`.asr-form` selectors) are under its settings.
 
+AI apps build forms through MCP: `create_form`, `update_form`, `get_form` (fields by kind, contact custom
+fields by key, hidden link fields, steps, tags, redirect, Meta event; the reply lists each field's input name
+for a custom page), with `list_custom_fields` / `create_custom_field`. See docs/CUSTOM-PAGES.md "Building it
+through MCP".
+
 Decided, not deferred:
 - **No file uploads on public forms, ever.** Signed-out visitors never write to Storage.
 - **No CAPTCHA.** Lead validation (below), the hidden spam-trap field and the per-IP rate limit

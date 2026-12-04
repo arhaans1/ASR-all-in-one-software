@@ -151,7 +151,8 @@ export async function saveForm(tx: UserTx, subAccountId: string, formId: string,
   const [own] = await tx.select({ id: forms.id }).from(forms).where(and(eq(forms.subAccountId, subAccountId), eq(forms.id, formId)));
   if (!own) throw new UserFacingError("That form no longer exists.");
   // Rename first, so a new answers group is named after the form's new name.
-  await tx.update(forms).set({ name: data.name }).where(eq(forms.id, formId));
+  const renamed = await tx.update(forms).set({ name: data.name }).where(eq(forms.id, formId)).returning({ id: forms.id });
+  if (renamed.length === 0) throw new UserFacingError("You don't have access to change forms here.");
   const fields = await mapFormAnswerFields(tx, formId, data.fields, data.settings);
   await tx
     .update(forms)

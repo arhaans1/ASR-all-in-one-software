@@ -158,11 +158,14 @@ export async function moveFunnelStep(tx: UserTx, subAccountId: string, funnelId:
 export const addFunnelStepInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("page"), name: funnelStepNameSchema, afterStepId: z.string().uuid().nullish() }),
   z.object({ kind: z.literal("link"), name: funnelStepNameSchema, url: funnelStepUrlSchema, afterStepId: z.string().uuid().nullish() }),
+  /** An existing page of the account (built or HTML website page); the step name defaults to the page's title. */
+  z.object({ kind: z.literal("existing_page"), pageId: z.string().uuid(), name: funnelStepNameSchema.optional(), afterStepId: z.string().uuid().nullish() }),
 ]);
 
 /**
- * Adds a step: a blank draft page (its own web address, based on the funnel's) or an outside link,
- * after the given step (default: at the end). In a live funnel the new page stays a draft and the
+ * Adds a step: a blank draft page (its own web address, based on the funnel's), an existing page of
+ * the account (it keeps its address; a page can be a step of one funnel only) or an outside link,
+ * after the given step (default: at the end). In a live funnel a draft page stays a draft and the
  * forms skip it until it's published.
  */
 export async function addFunnelStep(tx: UserTx, scope: Scope, funnelId: string, input: z.input<typeof addFunnelStepInput>) {
@@ -172,6 +175,20 @@ export async function addFunnelStep(tx: UserTx, scope: Scope, funnelId: string, 
     const at = d.afterStepId ? steps.findIndex((s) => s.id === d.afterStepId) + 1 : steps.length;
     if (d.afterStepId && at === 0) throw new UserFacingError("That step is no longer in this funnel.");
     let pageId: string | null = null;
+    let name = d.name ?? "";
+    if (d.kind === "existing_page") {
+      const [page] = await tx.select({ id: pages.id, title: pages.title }).from(pages).where(and(eq(pages.subAccountId, scope.subAccountId), eq(pages.id, d.pageId)));
+      if (!page) throw new UserFacingError("That page no longer exists in this account.");
+      const [used] = await tx
+        .select({ funnel: funnels.name })
+        .from(funnelSteps)
+        .innerJoin(funnels, eq(funnels.id, funnelSteps.funnelId))
+        .where(and(eq(funnelSteps.subAccountId, scope.subAccountId), eq(funnelSteps.pageId, page.id)))
+        .limit(1);
+      if (used) throw new UserFacingError(`That page is already a step of the funnel "${used.funnel}".`);
+      pageId = page.id;
+      name = d.name ?? funnelStepNameSchema.parse(page.title.slice(0, 80));
+    }
     if (d.kind === "page") {
       const base = (steps.find((s) => s.kind === "page" && s.slug)?.slug ?? slugify(funnel.name)).slice(0, 40).replace(/-+$/, "") || "funnel";
       const part = slugify(d.name).slice(0, 20).replace(/-+$/, "") || "page";
@@ -189,7 +206,7 @@ export async function addFunnelStep(tx: UserTx, scope: Scope, funnelId: string, 
     }
     const [row] = await tx
       .insert(funnelSteps)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, funnelId, position: at, key: `custom_${randomUUID().slice(0, 8)}`, name: d.name, kind: d.kind, pageId, url: d.kind === "link" ? d.url : null })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, funnelId, position: at, key: `custom_${randomUUID().slice(0, 8)}`, name, kind: d.kind === "link" ? "link" : "page", pageId, url: d.kind === "link" ? d.url : null })
       .returning({ id: funnelSteps.id, position: funnelSteps.position });
     const ordered: { id: string; position: number }[] = [...steps];
     ordered.splice(at, 0, row!);
@@ -199,6 +216,19 @@ export async function addFunnelStep(tx: UserTx, scope: Scope, funnelId: string, 
   } catch (error) {
     rethrow(error);
   }
+}
+
+/**
+ * After a page is published or taken offline outside the funnel editor (e.g. publish_page over MCP):
+ * re-points the forms of the funnel it's a step of, so they send people to it (or skip it). Returns the funnel ids.
+ */
+export async function syncPageFunnels(tx: UserTx, subAccountId: string, pageId: string): Promise<string[]> {
+  const rows = await tx
+    .selectDistinct({ funnelId: funnelSteps.funnelId })
+    .from(funnelSteps)
+    .where(and(eq(funnelSteps.subAccountId, subAccountId), eq(funnelSteps.pageId, pageId)));
+  for (const r of rows) await syncFunnelFormRedirects(tx, subAccountId, r.funnelId);
+  return rows.map((r) => r.funnelId);
 }
 
 /** Publishes a page step's page (e.g. one added to a live funnel) and lets the forms send people to it. */

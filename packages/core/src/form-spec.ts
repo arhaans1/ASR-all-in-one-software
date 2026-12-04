@@ -1,0 +1,162 @@
+import type { UserTx } from "@asr/db";
+import { z } from "zod";
+import { listCustomFields } from "./custom-fields";
+import { UserFacingError } from "./errors";
+import { CONTACT_FIELD_KINDS, FIELD_KINDS, NEW_FORM_SETTINGS, OPTION_KINDS, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
+import { createForm, getForm, newFieldId, saveForm, saveFormInput, type FormRecord } from "./forms";
+import { headlessNames, labelName, normName, resolveHeadlessField } from "./headless-forms";
+
+/**
+ * Building a form from a short description (the MCP tools create_form / update_form): a list of fields
+ * by kind and label, and the settings that matter for a landing page. The result goes through the same
+ * checks as the form builder (saveFormInput), and questions are saved on the contact like a new form.
+ * `formInputNames` tells a custom-designed page (<form data-asr-form>) which input name fills each field.
+ */
+
+export const formSpecFieldSchema = z.object({
+  /** Stable id (letters, digits, _ and -). Pass the ids from get_form to keep fields when updating. */
+  id: z.string().trim().regex(/^[A-Za-z0-9_-]{1,40}$/, "Field ids use letters, digits, _ and - (up to 40)").optional(),
+  kind: z.enum(FIELD_KINDS),
+  label: z.string().trim().max(300).optional(),
+  required: z.boolean().optional(),
+  placeholder: z.string().trim().max(200).optional(),
+  options: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+  /** kind "custom": the contact custom field it fills (its key, from list_custom_fields). */
+  customFieldKey: z.string().trim().max(80).optional(),
+  /** kind "hidden": the link parameter it captures, e.g. "coupon". */
+  param: z.string().trim().max(60).optional(),
+  showIf: z.object({ fieldId: z.string().min(1).max(40), equals: z.string().max(200) }).optional(),
+});
+export type FormSpecField = z.input<typeof formSpecFieldSchema>;
+
+export const formSpecSettingsSchema = z
+  .object({
+    submitLabel: z.string().trim().min(1).max(60),
+    successMessage: z.string().trim().max(1000),
+    redirectUrl: z.string().trim().max(500).nullable(),
+    tags: z.array(z.string().trim().min(1).max(50)).max(20),
+    metaEvent: z.string().trim().max(40),
+    layout: z.enum(["steps", "one_per_screen"]),
+    saveAnswers: z.boolean(),
+    saveFirstStep: z.boolean(),
+    validateLeads: z.boolean(),
+    primaryColor: z.string().trim().max(20).nullable(),
+  })
+  .partial();
+export type FormSpecSettings = z.input<typeof formSpecSettingsSchema>;
+
+const PREFERRED: Partial<Record<FieldKind, string>> = { first_name: "first_name", last_name: "last_name", email: "email", phone: "phone", company: "company", consent: "consent" };
+
+/**
+ * Turns the described fields into form fields: checks custom field keys against the account's contact
+ * custom fields, fills default labels, and gives readable ids (the contact field's kind, e.g. "email",
+ * when it's free) to fields that have none.
+ */
+export function buildFormFields(spec: FormSpecField[], customFields: { key: string; label: string; readOnly: boolean }[]): FormField[] {
+  const parsed = z.array(formSpecFieldSchema).max(60, "Up to 60 fields").parse(spec);
+  const taken = new Set(parsed.map((f) => f.id).filter(Boolean) as string[]);
+  return parsed.map((f, i) => {
+    const where = `Field ${i + 1}${f.label ? ` ("${f.label}")` : ""}`;
+    let id = f.id;
+    if (!id) {
+      const readable = (CONTACT_FIELD_KINDS as readonly string[]).includes(f.kind) ? f.kind : null;
+      id = readable && !taken.has(readable) ? readable : newFieldId();
+      while (taken.has(id)) id = newFieldId();
+      taken.add(id);
+    }
+    const base = newField(f.kind, id);
+    let label = f.label ?? base.label;
+    if (f.kind === "custom") {
+      if (!f.customFieldKey) throw new UserFacingError(`${where}: a "custom" field needs customFieldKey (see list_custom_fields).`);
+      const def = customFields.find((d) => d.key === f.customFieldKey);
+      if (!def) throw new UserFacingError(`${where}: there is no contact custom field with the key "${f.customFieldKey}". Create it with create_custom_field first.`);
+      if (def.readOnly) throw new UserFacingError(`${where}: "${def.key}" is filled by the app and can't be on a form.`);
+      label = f.label ?? def.label;
+    }
+    if (f.kind === "hidden" && !f.param) throw new UserFacingError(`${where}: a hidden field needs param (the link parameter, e.g. coupon).`);
+    if (OPTION_KINDS.includes(f.kind) && !f.options?.length) throw new UserFacingError(`${where}: a ${f.kind} question needs options.`);
+    return {
+      ...base,
+      label,
+      required: f.required ?? base.required,
+      placeholder: f.placeholder || null,
+      options: OPTION_KINDS.includes(f.kind) ? f.options! : [],
+      customFieldKey: f.kind === "custom" ? f.customFieldKey! : null,
+      param: f.kind === "hidden" ? f.param! : null,
+      showIf: f.showIf ?? null,
+    };
+  });
+}
+
+export type FormInputName = { id: string; kind: FieldKind; label: string; required: boolean; options: string[]; inputName: string; alsoAccepted: string[] };
+
+/**
+ * For each answerable field, the input name a custom-designed form should use (the contact field's
+ * name, the custom field key, the link parameter, or the label in snake_case), checked to fill that
+ * very field; the field's id when nothing else is unique.
+ */
+export function formInputNames(fields: FormField[]): FormInputName[] {
+  const form = { fields };
+  return fields
+    .filter((f) => f.kind !== "heading" && f.kind !== "page_break")
+    .map((f) => {
+      const candidates = [PREFERRED[f.kind], f.customFieldKey && normName(f.customFieldKey), f.kind === "hidden" && f.param ? normName(f.param) : null, f.label ? labelName(f.label) : null].filter(Boolean) as string[];
+      const inputName = candidates.find((c) => resolveHeadlessField(form, c)?.id === f.id) ?? f.id;
+      const alsoAccepted = headlessNames(f).filter((n) => n !== inputName && resolveHeadlessField(form, n)?.id === f.id);
+      return { id: f.id, kind: f.kind, label: f.label, required: f.required, options: f.options, inputName, alsoAccepted };
+    });
+}
+
+/** A starting <form data-asr-form> for a custom page, with one input per field. */
+export function headlessFormSnippet(formId: string, fields: FormField[], submitLabel: string): string {
+  const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const lines = formInputNames(fields).map((f) => {
+    const req = f.required ? " required" : "";
+    if (f.kind === "hidden") return `  <input type="hidden" name="${f.inputName}">`;
+    if (f.kind === "select" || f.kind === "radio") return `  <select name="${f.inputName}"${req}>${f.options.map((o) => `<option>${esc(o)}</option>`).join("")}</select>`;
+    if (f.kind === "checkboxes") return f.options.map((o) => `  <label><input type="checkbox" name="${f.inputName}" value="${esc(o)}"> ${esc(o)}</label>`).join("\n");
+    if (f.kind === "consent") return `  <label><input type="checkbox" name="${f.inputName}"${req}> ${esc(f.label)}</label>`;
+    if (f.kind === "textarea") return `  <textarea name="${f.inputName}" placeholder="${esc(f.label)}"${req}></textarea>`;
+    const type = f.kind === "email" ? "email" : f.kind === "phone" ? "tel" : f.kind === "date" ? "date" : f.kind === "number" ? "number" : "text";
+    return `  <input type="${type}" name="${f.inputName}" placeholder="${esc(f.label)}"${req}>`;
+  });
+  return [`<form data-asr-form="${formId}">`, ...lines, `  <button type="submit">${esc(submitLabel)}</button>`, `</form>`].join("\n");
+}
+
+function mergeSettings(current: FormSettings, patch: FormSpecSettings | undefined): FormSettings {
+  const p = formSpecSettingsSchema.parse(patch ?? {});
+  return { ...current, ...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)), ...(p.redirectUrl === "" ? { redirectUrl: null } : {}) } as FormSettings;
+}
+
+type Scope = { agencyId: string; subAccountId: string; userId: string };
+
+/** Creates a form from a description. Returns the saved form (questions mapped to contact fields). */
+export async function createFormFromSpec(tx: UserTx, scope: Scope, input: { name: string; fields: FormSpecField[]; settings?: FormSpecSettings }): Promise<FormRecord> {
+  const defs = await listCustomFields(tx, scope.subAccountId);
+  const fields = buildFormFields(input.fields, defs);
+  if (!fields.some((f) => f.kind === "email" || f.kind === "phone")) throw new UserFacingError("A form needs an email or phone field, so each lead becomes a contact.");
+  const settings = mergeSettings(NEW_FORM_SETTINGS, input.settings);
+  const data = saveFormInput.parse({ name: input.name, fields, settings });
+  const id = await createForm(tx, scope, data.name, { fields: data.fields, settings: data.settings });
+  return (await getForm(tx, scope.subAccountId, id))!;
+}
+
+/**
+ * Changes a form: a new name, the whole field list (pass the ids from get_form to keep fields and
+ * their saved answers), and/or some settings. Anything left out stays as it is.
+ */
+export async function updateFormFromSpec(tx: UserTx, subAccountId: string, formId: string, input: { name?: string; fields?: FormSpecField[]; settings?: FormSpecSettings }): Promise<FormRecord> {
+  const form = await getForm(tx, subAccountId, formId);
+  if (!form) throw new UserFacingError("No form with that id.");
+  let fields = form.fields;
+  if (input.fields) {
+    const defs = await listCustomFields(tx, subAccountId);
+    const built = buildFormFields(input.fields, defs);
+    // A kept field keeps the custom field its answers are saved to.
+    const old = new Map(form.fields.map((f) => [f.id, f]));
+    fields = built.map((f) => (f.kind !== "custom" && old.get(f.id)?.kind === f.kind ? { ...f, customFieldKey: old.get(f.id)!.customFieldKey } : f));
+    if (!fields.some((f) => f.kind === "email" || f.kind === "phone")) throw new UserFacingError("A form needs an email or phone field, so each lead becomes a contact.");
+  }
+  await saveForm(tx, subAccountId, formId, { name: input.name ?? form.name, fields, settings: mergeSettings(form.settings, input.settings) });
+  return (await getForm(tx, subAccountId, formId))!;
+}

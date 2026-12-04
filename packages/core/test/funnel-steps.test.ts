@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   addFunnelStep,
+  createHtmlPage,
   createAgency,
   createSubAccount,
   funnelStepReferences,
@@ -15,11 +16,13 @@ import {
   pageSlugRedirect,
   publishFunnel,
   publishFunnelStepPage,
+  publishPage,
   removeFunnelStep,
   renameFunnelStep,
   saveFunnelSettings,
   setFunnelStepPath,
   setFunnelStepUrl,
+  syncPageFunnels,
   ymdInZone,
   zonedTimeToUtc,
 } from "../src";
@@ -151,6 +154,25 @@ describe("funnel step editor", () => {
     expect((await funnel()).steps.at(-1)).toMatchObject({ id: link.id, kind: "link", url: "{{funnel.whatsapp_group_link}}" });
     await expect(as((tx) => addFunnelStep(tx, scope(), funnelId, { kind: "link", name: "Bad", url: "javascript:alert(1)" }))).rejects.toThrow();
     await expect(as((tx) => addFunnelStep(tx, scope(), funnelId, { kind: "page", name: "Nope" }), outsider)).rejects.toThrow();
+  });
+
+  it("attaches an existing (HTML) page as a step: it keeps its address, joins one funnel only, and the form follows once it's live", async () => {
+    const reg = await step("registration");
+    const site = await as((tx) => createHtmlPage(tx, scope(), { title: "Bonus page", slug: "bonus", html: "<!doctype html><html><body><h1>Bonus</h1></body></html>" }));
+    const added = await as((tx) => addFunnelStep(tx, scope(), funnelId, { kind: "existing_page", pageId: site.id, afterStepId: reg.id }));
+    expect(added.pageId).toBe(site.id);
+    const s = (await funnel()).steps.find((x) => x.id === added.id)!;
+    expect(s).toMatchObject({ kind: "page", name: "Bonus page", slug: "bonus", pageId: site.id });
+    // Still a draft: the form skips it (to the upsell page added above); published outside the funnel editor, syncPageFunnels re-points the form.
+    expect(await redirectOf()).toBe(page("june-class-upsell-offer"));
+    await as((tx) => publishPage(tx, subAccountId, site.id));
+    expect(await as((tx) => syncPageFunnels(tx, subAccountId, site.id))).toEqual([funnelId]);
+    expect(await redirectOf()).toBe(page("bonus"));
+    // A page is a step of one funnel only; pages of other accounts aren't found.
+    await expect(as((tx) => addFunnelStep(tx, scope(), funnelId, { kind: "existing_page", pageId: site.id }))).rejects.toThrow(/already a step of the funnel "June class"/);
+    await expect(as((tx) => addFunnelStep(tx, scope(), funnelId, { kind: "existing_page", pageId: "00000000-0000-4000-8000-000000000000" }))).rejects.toThrow(/no longer exists/);
+    await as((tx) => removeFunnelStep(tx, subAccountId, funnelId, added.id));
+    expect(await redirectOf()).toBe(page("june-class-upsell-offer"));
   });
 
   it("removing a step warns about what still points at it, keeps the page, and re-points the form", async () => {

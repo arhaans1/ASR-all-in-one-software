@@ -4,6 +4,9 @@ import {
   bulkAddTag,
   bulkRemoveTag,
   createContact,
+  createCustomField,
+  CUSTOM_FIELD_TYPES,
+  type CustomFieldType,
   createOpportunity,
   deleteContact,
   fieldSections,
@@ -102,6 +105,30 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       });
     },
     { readOnly: true },
+  );
+
+  tool(
+    "create_custom_field",
+    "Add a contact (or deal) custom field (admins). Its key (returned) is how forms (create_form kind custom), update_contact and merge fields such as {{contact.<key>}} refer to it. Types: text, textarea, email, phone, url, number, monetary, select / multi_select / radio (need options), checkbox (yes/no), date. If a field with the same name exists, its key is returned instead.",
+    {
+      ...subArg,
+      label: z.string().min(1).max(60).describe("Field name, e.g. Budget"),
+      type: z.enum(CUSTOM_FIELD_TYPES.map((t) => t.type) as [CustomFieldType, ...CustomFieldType[]]),
+      options: z.array(z.string().min(1).max(200)).max(100).optional().describe("Choices for select, multi_select and radio"),
+      placeholder: z.string().max(100).optional(),
+      object: z.enum(["contact", "opportunity"]).default("contact"),
+    },
+    async ({ sub_account_id, label, type, options, placeholder, object }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const existing = (await listCustomFields(tx, sub, object)).find((f) => f.label.toLowerCase() === label.trim().toLowerCase());
+        if (existing) return { id: existing.id, key: existing.key, label: existing.label, type: existing.type, options: existing.options, created: false };
+        const id = await createCustomField(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, { object, label, type, options: options ?? [], placeholder });
+        const f = (await listCustomFields(tx, sub, object)).find((x) => x.id === id)!;
+        return { id: f.id, key: f.key, label: f.label, type: f.type, options: f.options, created: true };
+      });
+    },
   );
 
   tool(
