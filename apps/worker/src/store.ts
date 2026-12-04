@@ -18,6 +18,8 @@ export interface WorkerStore {
   channels(): Promise<{ id: string; status: string }[]>;
   inbound(channelId: string, from: string, name: string | null, body: string, providerId: string): Promise<void>;
   receipt(providerId: string, status: "sent" | "delivered" | "read" | "failed"): Promise<void>;
+  /** Marks an incoming message's file to be saved by the app (the reference is sealed with APP_ENCRYPTION_KEY). */
+  inboundMedia(channelId: string, providerId: string, media: { kind: string; mimeType: string; filename: string | null; raw: string }): Promise<void>;
 }
 
 export function dbStore(db?: Database): WorkerStore {
@@ -52,6 +54,9 @@ export function dbStore(db?: Database): WorkerStore {
     },
     async inbound(channelId, from, name, body, providerId) {
       await run((tx) => tx.execute(sql`select app.record_inbound_message(${channelId}::uuid, ${from}, ${name}, ${body}, ${providerId})`));
+    },
+    async inboundMedia(channelId, providerId, media) {
+      await run((tx) => tx.execute(sql`select app.set_inbound_media(${channelId}::uuid, ${providerId}, ${JSON.stringify(media)}::jsonb)`));
     },
     async receipt(providerId, status) {
       await run((tx) => tx.execute(sql`select app.update_message_status('whatsapp_qr', ${providerId}, ${status}, null)`));

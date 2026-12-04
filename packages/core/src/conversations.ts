@@ -504,6 +504,8 @@ export function whatsappAppSecret(ch: Pick<ChannelRow, "settings" | "encrypted_s
 export async function applyWhatsAppEvents(tx: UserTx, ch: Pick<ChannelRow, "id" | "sub_account_id">, parsed: WhatsAppWebhook) {
   for (const m of parsed.messages) {
     await tx.execute(sql`select app.record_inbound_message(${ch.id}, ${m.from}, ${m.name}, ${m.body}, ${m.id})`);
+    // The file itself is saved by the tick (runInboundMedia).
+    if (m.media) await tx.execute(sql`select app.set_inbound_media(${ch.id}::uuid, ${m.id}, ${JSON.stringify({ kind: m.media.kind, mimeType: m.media.mimeType, filename: m.media.filename, mediaId: m.media.mediaId })}::jsonb)`);
   }
   for (const s of parsed.statuses) {
     await tx.execute(sql`select app.update_message_status('whatsapp', ${s.id}, ${s.status}, ${s.error})`);

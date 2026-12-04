@@ -1,0 +1,2 @@
+ALTER TABLE "messages" ADD COLUMN "pending_media" jsonb;--> statement-breakpoint
+CREATE INDEX "messages_pending_media_idx" ON "messages" USING btree ("created_at") WHERE "messages"."pending_media" is not null;

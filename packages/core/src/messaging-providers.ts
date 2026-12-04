@@ -37,6 +37,19 @@ export async function sendWhatsAppText(phoneNumberId: string, token: string, to:
   return json.messages[0].id;
 }
 
+/** Downloads an incoming Cloud API file: looks up its short-lived link, then fetches it with the token. */
+export async function downloadWhatsAppMedia(mediaId: string, token: string, maxBytes: number, f: typeof fetch = fetch): Promise<{ data: Buffer; mimeType: string } | { tooBig: true }> {
+  const meta = await f(`${GRAPH}/${encodeURIComponent(mediaId)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) });
+  const info = (await meta.json().catch(() => ({}))) as { url?: string; mime_type?: string; file_size?: number; error?: { message?: string } };
+  if (!meta.ok || !info.url) throw new ChannelError(info.error?.message ?? `WhatsApp returned ${meta.status}`);
+  if (Number(info.file_size ?? 0) > maxBytes) return { tooBig: true };
+  const res = await f(info.url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new ChannelError(`WhatsApp returned ${res.status} for the file`);
+  const data = Buffer.from(await res.arrayBuffer());
+  if (data.length > maxBytes) return { tooBig: true };
+  return { data, mimeType: info.mime_type ?? res.headers.get("content-type") ?? "" };
+}
+
 /** A file by link (image or document) with an optional caption (Cloud API fetches the link). */
 export async function sendWhatsAppMedia(phoneNumberId: string, token: string, to: string, media: { url: string; filename: string; contentType: string }, caption: string, f: typeof fetch = fetch): Promise<string> {
   const image = /^image\/(png|jpeg)$/.test(media.contentType);
@@ -94,8 +107,12 @@ export function verifyMetaSignature(appSecret: string, rawBody: string, header: 
   if (got.length !== expected.length || !timingSafeEqual(Buffer.from(got), Buffer.from(expected))) throw new ChannelError("Bad signature");
 }
 
+/** An incoming photo, video, voice note, document or sticker (Cloud API: by media id). */
+export type InboundMediaRef = { kind: "image" | "video" | "audio" | "document" | "sticker"; mediaId: string; mimeType: string; filename: string | null };
+const MEDIA_KINDS = ["image", "video", "audio", "document", "sticker"] as const;
+
 export type WhatsAppWebhook = {
-  messages: { from: string; name: string | null; id: string; body: string }[];
+  messages: { from: string; name: string | null; id: string; body: string; media?: InboundMediaRef }[];
   statuses: { id: string; status: "sent" | "delivered" | "read" | "failed"; error: string | null }[];
   /** Meta's review results for message templates (webhook field message_template_status_update). */
   templates: { metaId: string | null; name: string; language: string; event: string; reason: string | null }[];
@@ -117,10 +134,14 @@ export function parseWhatsAppWebhook(rawBody: string): WhatsAppWebhook {
         continue;
       }
       const names = new Map(((v.contacts as { wa_id: string; profile?: { name?: string } }[] | undefined) ?? []).map((c) => [c.wa_id, c.profile?.name ?? null]));
-      for (const m of (v.messages as { from: string; id: string; type: string; text?: { body?: string }; button?: { text?: string }; interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } }; image?: { caption?: string } }[] | undefined) ?? []) {
+      type MediaPart = { id?: string; mime_type?: string; caption?: string; filename?: string };
+      for (const m of (v.messages as ({ from: string; id: string; type: string; text?: { body?: string }; button?: { text?: string }; interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } } } & Partial<Record<(typeof MEDIA_KINDS)[number], MediaPart>>)[] | undefined) ?? []) {
+        const kind = (MEDIA_KINDS as readonly string[]).includes(m.type) ? (m.type as (typeof MEDIA_KINDS)[number]) : null;
+        const part = kind ? m[kind] : undefined;
         const text =
-          m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? [TYPE_LABEL[m.type] ?? `[${m.type}]`, m.image?.caption].filter(Boolean).join(" ");
-        out.messages.push({ from: m.from, name: names.get(m.from) ?? null, id: m.id, body: text });
+          m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? [TYPE_LABEL[m.type] ?? `[${m.type}]`, part?.caption].filter(Boolean).join(" ");
+        const media = kind && part?.id ? { kind, mediaId: String(part.id), mimeType: part.mime_type ?? "", filename: part.filename ?? null } : undefined;
+        out.messages.push({ from: m.from, name: names.get(m.from) ?? null, id: m.id, body: text, ...(media ? { media } : {}) });
       }
       for (const s of (v.statuses as { id: string; status: string; errors?: { title?: string; message?: string }[] }[] | undefined) ?? []) {
         if (["sent", "delivered", "read", "failed"].includes(s.status)) {

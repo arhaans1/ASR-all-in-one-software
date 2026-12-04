@@ -59,6 +59,24 @@ export const workerClient = (f: Fetch = fetch, env?: Record<string, string | und
   },
 });
 
+/** Downloads an incoming QR file through the worker (it alone can open the sealed media reference). */
+export async function workerMedia(channelId: string, media: { kind: string; raw: string }, maxBytes: number, f: Fetch = fetch, env?: Record<string, string | undefined>): Promise<Buffer | { tooBig: true } | { gone: true }> {
+  const cfg = workerConfig(env);
+  if (!cfg) throw new Error("WhatsApp worker not configured");
+  const res = await f(`${cfg.url}/sessions/${channelId}/media`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${cfg.secret}`, "content-type": "application/json" },
+    body: JSON.stringify({ kind: media.kind, raw: media.raw, maxBytes }),
+    signal: AbortSignal.timeout(45_000),
+  });
+  if (res.status === 413) return { tooBig: true };
+  // 404: an older worker without this route; 410: WhatsApp no longer has the file.
+  if (res.status === 404 || res.status === 410) return { gone: true };
+  if (!res.ok) throw new Error(`WhatsApp worker returned ${res.status}`);
+  const data = Buffer.from(await res.arrayBuffer());
+  return data.length > maxBytes ? { tooBig: true } : data;
+}
+
 /** Creates (or reuses) the account's WhatsApp (QR) channel; the worker then shows the QR to scan. */
 export async function createWhatsAppQrChannel(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }) {
   const [existing] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, scope.subAccountId), eq(messagingChannels.kind, "whatsapp_qr")));

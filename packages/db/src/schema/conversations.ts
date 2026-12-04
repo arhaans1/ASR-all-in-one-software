@@ -73,6 +73,19 @@ export const conversations = pgTable(
   ],
 );
 
+/** An incoming WhatsApp file waiting to be saved (see messages.pendingMedia). */
+export type PendingMedia = {
+  kind: "image" | "video" | "audio" | "document" | "sticker";
+  mimeType: string;
+  filename: string | null;
+  /** WhatsApp Cloud API media id. */
+  mediaId?: string;
+  /** WhatsApp (QR): the media message, sealed by the worker (only the worker can open it). */
+  raw?: string;
+  tries?: number;
+  nextAt?: string;
+};
+
 export const messages = pgTable(
   "messages",
   {
@@ -95,6 +108,11 @@ export const messages = pgTable(
     scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
     /** A scheduled WhatsApp template send: { name, language, params, header, urlButtons }. */
     template: jsonb("template").$type<{ name: string; language: string; params: string[]; header: string | null; urlButtons: { index: number; param: string }[] }>(),
+    /**
+     * An incoming WhatsApp photo, video, voice note or document that is still to be saved into "attachments" (by the
+     * every-minute tick): { kind, mimeType, filename, mediaId (Cloud API) | raw (QR: sealed by the worker), tries, nextAt }.
+     */
+    pendingMedia: jsonb("pending_media").$type<PendingMedia>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -108,6 +126,7 @@ export const messages = pgTable(
     check("messages_origin_check", sql`${t.origin} is null or ${t.origin} in ('mailbox')`),
     index("messages_conversation_idx").on(t.conversationId, t.createdAt),
     index("messages_scheduled_idx").on(t.scheduledFor).where(sql`${t.status} = 'scheduled'`),
+    index("messages_pending_media_idx").on(t.createdAt).where(sql`${t.pendingMedia} is not null`),
   ],
 );
 

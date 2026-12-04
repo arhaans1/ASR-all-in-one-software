@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, runAppointmentReminders, runBookingHolds, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
+import { pruneMetaEventLog, runAppointmentReminders, runBookingHolds, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -59,13 +59,15 @@ async function tick(request: Request) {
   const domains = await runSendingDomainChecks(run).catch((error) => (console.error("domain checks failed", error), 0));
   // Clients' custom domains waiting for DNS (Vercel: HTTPS issued automatically), plus a daily re-check.
   const customDomains = await runCustomDomainChecks(run).catch((error) => (console.error("custom domain checks failed", error), null));
+  // Incoming WhatsApp photos, videos, voice notes and documents saved onto their messages.
+  const inboundMedia = await runInboundMedia(run).catch((error) => (console.error("incoming WhatsApp files failed", error instanceof Error ? error.message : "error"), null));
   // Incoming email from clients' mailboxes (IMAP), while there's time left in this run.
   const inbox = await runInboxSync(run, { deadline: started + 48_000 }).catch((error) => (console.error("inbox sync failed", error), null));
   // The Meta events delivery log keeps 90 days.
   // Automatic Meta events (form submits, bookings, payments, trials, webinar sign-ups) queued by the database.
   const metaAuto = await runMetaAutoEvents(run).catch((error) => (console.error("meta auto events failed", error instanceof Error ? error.message : "error"), null));
   const metaLogPruned = await pruneMetaEventLog(run).catch((error) => (console.error("meta log prune failed", error), 0));
-  return Response.json({ ...total, scheduled, domains, customDomains, inbox, moves, formAlerts, formConfirmations, holdsReleased, metaAuto, metaLogPruned });
+  return Response.json({ ...total, scheduled, inboundMedia, domains, customDomains, inbox, moves, formAlerts, formConfirmations, holdsReleased, metaAuto, metaLogPruned });
 }
 
 export const GET = tick;

@@ -62,6 +62,7 @@ export * from "./email-service";
 export * from "./imap-inbox";
 export * from "./ses-inbound";
 export * from "./attachments";
+export * from "./inbound-media";
 export * from "./phone";
 export * from "./email-design";
 export * from "./email-html";
