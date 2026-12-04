@@ -6,7 +6,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { SendingDomainCard } from "@/components/sending-domain-card";
 import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select, SelectField, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
-import { addDomainAction, removeDomainAction, saveEmailSettingsAction, sendTestEmailAction, verifyDomainAction } from "./actions";
+import { addDomainAction, removeDomainAction, saveEmailInboundAction, saveEmailSettingsAction, sendTestEmailAction, verifyDomainAction } from "./actions";
 
 export const metadata = { title: "Email services" };
 
@@ -83,7 +83,14 @@ export default async function EmailServicesPage({ params }: { params: Promise<{ 
                 ) : null}
                 <p className="mt-1.5 text-xs text-muted">Without your own domain, emails come from <span className="font-mono">{settings.fallbackAddress}</span> and replies go to your reply-to address.</p>
               </div>
-              <Field label="Reply-to address" name="replyTo" type="email" defaultValue={settings.replyTo ?? ""} placeholder="desk@yourclinic.in" hint="where replies go" />
+              <Field
+                label="Reply-to address"
+                name="replyTo"
+                type="email"
+                defaultValue={settings.replyTo ?? ""}
+                placeholder="desk@yourclinic.in"
+                hint={settings.inbound.available && settings.inbound.enabled ? "used only when replies don't come into Conversations (below)" : "where replies go"}
+              />
               <div>
                 <Label hint="required by anti-spam laws">Postal address</Label>
                 <Textarea name="physicalAddress" defaultValue={settings.physicalAddress ?? ""} placeholder={"12 MG Road\nBengaluru 560001"} rows={2} />
@@ -93,6 +100,37 @@ export default async function EmailServicesPage({ params }: { params: Promise<{ 
             </ActionForm>
           </CardBody>
         </Card>
+
+        {builtin && settings.inbound.available ? (
+          <Card>
+            <CardHeader
+              title="Replies"
+              description="Replies to built-in emails come straight into the contact's conversation. No mailbox needed. Each email carries a reply address that names the contact."
+              actions={<Badge tone={settings.inbound.enabled ? "success" : "neutral"}>{settings.inbound.enabled ? "Into Conversations" : "To your reply-to address"}</Badge>}
+            />
+            <CardBody>
+              <ActionForm action={saveEmailInboundAction.bind(null, subAccountId)} className="space-y-4" successMessage="Saved">
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="enabled" defaultChecked={settings.inbound.enabled} className="mt-0.5" />
+                  <span>
+                    Bring replies into Conversations
+                    <span className="block text-xs text-muted">Off: replies go to your reply-to address (for example a mailbox connected under Channels).</span>
+                  </span>
+                </label>
+                <Field label="Forward a copy to" name="forwardTo" type="email" defaultValue={settings.inbound.forwardTo ?? ""} placeholder="you@gmail.com" hint="optional" />
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="createContacts" defaultChecked={settings.inbound.createContacts} className="mt-0.5" />
+                  <span>
+                    Add unknown senders as contacts
+                    <span className="block text-xs text-muted">For emails to your account address{settings.inbound.accountAddress ? <> (<span className="font-mono">{settings.inbound.accountAddress}</span>)</> : null}. Replies to an email sent to a contact always go to that contact.</span>
+                  </span>
+                </label>
+                <p className="text-xs text-muted">Spam and emails with viruses are dropped. Out-of-office replies are skipped.</p>
+                <SubmitButton>Save</SubmitButton>
+              </ActionForm>
+            </CardBody>
+          </Card>
+        ) : null}
 
         <div className="space-y-6">
           <Card>

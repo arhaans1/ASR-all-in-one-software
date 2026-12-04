@@ -55,6 +55,7 @@ export * from "./ses";
 export * from "./sns";
 export * from "./email-service";
 export * from "./imap-inbox";
+export * from "./ses-inbound";
 export * from "./attachments";
 export * from "./phone";
 export * from "./email-design";

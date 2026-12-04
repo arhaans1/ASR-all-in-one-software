@@ -16,6 +16,7 @@ import { planOf } from "./plans";
 import { sendPlatformEmail } from "./platform-email";
 import { domainDnsRecords, mailFromFor, sesApi, sesConfig, SesError, sesTenantName, sharedEmailDomain, textToHtml, type SesDnsRecord, type SesApi } from "./ses";
 import { isSnsUrl, parseSnsMessage, verifySnsMessage } from "./sns";
+import { inboundDomain, replyAddress } from "./ses-inbound";
 import type { MailAttachment } from "./attachments";
 import { renderEmailHtml, type EmailDesign } from "./email-design";
 import { cleanDesign } from "./email-html";
@@ -48,6 +49,9 @@ type SettingsRow = {
   fallback_local: string;
   paused_at: Date | string | null;
   pause_reason: string | null;
+  inbound_replies: boolean;
+  inbound_forward_to: string | null;
+  inbound_create_contacts: boolean;
 };
 
 export async function getEmailSettings(tx: UserTx, subAccountId: string) {
@@ -72,7 +76,34 @@ export async function getEmailSettings(tx: UserTx, subAccountId: string) {
     agencyDomain: shared?.domain ?? null,
     pausedAt: row.paused_at ? new Date(row.paused_at) : null,
     pauseReason: row.pause_reason,
+    /** Replies through Amazon SES receiving: available once SES_INBOUND_DOMAIN is set. */
+    inbound: {
+      available: !!inboundDomain(),
+      enabled: row.inbound_replies,
+      forwardTo: row.inbound_forward_to,
+      createContacts: row.inbound_create_contacts,
+      /** The account's reply address (emails to contacts get one naming the contact). */
+      accountAddress: replyAddress({ kind: "account", subAccountId }),
+    },
   };
+}
+
+export const emailInboundInput = z.object({
+  enabled: z.boolean(),
+  forwardTo: z.union([z.literal(""), z.email("Enter a valid email address to forward to").max(200)]).default(""),
+  createContacts: z.boolean().default(false),
+});
+
+/** Admins choose whether replies come back into Conversations (SES receiving), a forwarding copy, and new contacts. */
+export async function saveEmailInbound(tx: UserTx, subAccountId: string, input: z.input<typeof emailInboundInput>) {
+  const d = emailInboundInput.parse(input);
+  await getEmailSettings(tx, subAccountId); // creates the row if needed
+  const rows = await tx
+    .update(emailSettings)
+    .set({ inboundReplies: d.enabled, inboundForwardTo: d.forwardTo.toLowerCase() || null, inboundCreateContacts: d.createContacts })
+    .where(eq(emailSettings.subAccountId, subAccountId))
+    .returning({ id: emailSettings.subAccountId });
+  if (!rows.length) throw new UserFacingError("Only admins can change email settings.");
 }
 
 const optional = <T extends z.ZodType>(s: T) => z.union([z.literal(""), s]).default("");
@@ -373,6 +404,20 @@ type SenderRow = {
   monthly_cap?: number | null;
 };
 
+/** The contact with the recipient's address, and whether replies come back through SES receiving (app.email_reply_target). */
+type ReplyTarget = { contact_id: string | null; inbound_replies: boolean };
+
+/**
+ * Where replies to a built-in email go: the signed reply address on the receiving domain (naming the
+ * contact, else the account) when inbound email is set up and the account uses it; else the account's
+ * reply-to (e.g. a mailbox read over IMAP).
+ */
+export function builtinReplyTo(s: Pick<SenderRow, "reply_to" | "from_name" | "business_name"> & Partial<ReplyTarget>, subAccountId: string, domain = inboundDomain()) {
+  if (!domain || s.inbound_replies === false) return s.reply_to;
+  const address = replyAddress(s.contact_id ? { kind: "contact", contactId: s.contact_id } : { kind: "account", subAccountId }, domain);
+  return address ? `${quoteName(s.from_name ?? s.business_name)} <${address}>` : s.reply_to;
+}
+
 /** Why built-in email can't go out this month (the plan's allowance or the agency's cap for the account), or null. */
 export function builtinEmailLimitError(s: Pick<SenderRow, "plan" | "agency_month_sent" | "account_month_sent" | "monthly_cap">): string | null {
   const plan = planOf(s.plan);
@@ -454,11 +499,12 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
     (deps.tenants ?? cfg?.tenants)
       ? await tenantFor(tx, ses, { subAccountId: m.subAccountId, agencyId: s.agency_id, identity: ownDomain ? s.domain! : s.shared_domain || sharedIdentity(), configurationSet })
       : null;
+  const [target] = inboundDomain() ? await tx.execute<ReplyTarget>(sql`select * from app.email_reply_target(${m.subAccountId}::uuid, ${m.to})`) : [];
   try {
     const message = {
       from: `${quoteName(s.from_name ?? s.business_name)} <${address}>`,
       to: m.to,
-      replyTo: s.reply_to,
+      replyTo: builtinReplyTo({ ...s, ...target }, m.subAccountId),
       subject,
       text: body,
       html: html ?? textToHtml(body),

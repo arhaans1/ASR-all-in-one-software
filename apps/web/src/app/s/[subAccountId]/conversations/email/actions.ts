@@ -1,6 +1,6 @@
 "use server";
 
-import { addSendingDomain, canManage, checkSendingDomain, defaultSes, listSendingDomains, removeSendingDomain, saveEmailSettings, sendTestEmail, UserFacingError } from "@asr/core";
+import { addSendingDomain, canManage, checkSendingDomain, defaultSes, listSendingDomains, removeSendingDomain, saveEmailInbound, saveEmailSettings, sendTestEmail, UserFacingError } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -30,6 +30,15 @@ export async function saveEmailSettingsAction(subAccountId: string, _prev: Actio
     revalidatePath(path(subAccountId));
     return { message: "Email settings saved." };
   }, "saveEmailSettings");
+}
+
+export async function saveEmailInboundAction(subAccountId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireAdmin(subAccountId);
+    await asUser((tx) => saveEmailInbound(tx, subAccountId, { enabled: form.get("enabled") === "on", forwardTo: formText(form, "forwardTo"), createContacts: form.get("createContacts") === "on" }));
+    revalidatePath(path(subAccountId));
+    return { message: "Reply settings saved." };
+  }, "saveEmailInbound");
 }
 
 export async function addDomainAction(subAccountId: string, _prev: ActionState, form: FormData): Promise<ActionState> {

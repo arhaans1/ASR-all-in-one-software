@@ -146,7 +146,7 @@ export async function connectImapChannel(tx: UserTx, scope: Scope, input: z.inpu
 // ── Parsing ─────────────────────────────────────────────────────────────────────────────
 
 export type InboundFile = { filename: string; contentType: string; content: Buffer; size: number };
-export type InboundEmail = { from: string; name: string | null; subject: string; text: string; messageId: string; automated: boolean; files: InboundFile[] };
+export type InboundEmail = { from: string; name: string | null; subject: string; text: string; messageId: string; automated: boolean; files: InboundFile[]; refs: string[] };
 
 /** Cuts the quoted history from a reply ("On … wrote:", "-----Original Message-----", "> …"). */
 export function stripQuotedReply(text: string) {
@@ -178,7 +178,22 @@ export async function parseInboundEmail(raw: Buffer | string): Promise<InboundEm
     header("list-id") !== "" ||
     /^(mailer-daemon|postmaster|no-?reply|do-?not-?reply)@/i.test(from.address);
   const text = stripQuotedReply(m.text ?? "").slice(0, 10_000);
-  return { from: from.address.toLowerCase(), name: from.name || null, subject: (m.subject ?? "").slice(0, 200), text, messageId: (m.messageId ?? `${from.address}-${m.date?.getTime() ?? Date.now()}`).slice(0, 250), automated, files: realFiles(m.attachments) };
+  return {
+    from: from.address.toLowerCase(),
+    name: from.name || null,
+    subject: (m.subject ?? "").slice(0, 200),
+    text,
+    messageId: (m.messageId ?? `${from.address}-${m.date?.getTime() ?? Date.now()}`).slice(0, 250),
+    automated,
+    files: realFiles(m.attachments),
+    refs: threadRefs(m.inReplyTo, m.references),
+  };
+}
+
+/** The Message-IDs an email replies to (In-Reply-To, then References), at most 50. */
+function threadRefs(inReplyTo: string | undefined, references: string | string[] | undefined) {
+  const all = [inReplyTo ?? "", ...(Array.isArray(references) ? references : [references ?? ""])].flatMap((r) => r.match(MESSAGE_ID) ?? []);
+  return [...new Set(all)].slice(0, 50);
 }
 
 /** Real attachments only (not inline images in signatures). */
@@ -199,13 +214,12 @@ export async function parseSentEmail(raw: Buffer | string): Promise<SentEmail | 
     (Array.isArray(field) ? field : field ? [field] : []).flatMap((a) => a.value).flatMap((v) => (v.group ? v.group : [v])).map((v) => v.address?.toLowerCase() ?? "").filter(Boolean);
   const recipients = [...new Set([...addresses(m.to), ...addresses(m.cc)])];
   if (!recipients.length) return null;
-  const refs = [m.inReplyTo ?? "", ...(Array.isArray(m.references) ? m.references : [m.references ?? ""])].flatMap((r) => r.match(MESSAGE_ID) ?? []);
   return {
     recipients: recipients.slice(0, 50),
     subject: (m.subject ?? "").slice(0, 200),
     text: stripQuotedReply(m.text ?? "").slice(0, 10_000),
     messageId: m.messageId?.slice(0, 250) ?? null,
-    refs: [...new Set(refs)].slice(0, 50),
+    refs: threadRefs(m.inReplyTo, m.references),
     files: realFiles(m.attachments),
   };
 }
@@ -227,7 +241,7 @@ export type InboxSyncResult = { mailboxes: number; imported: number; sent: numbe
  * Saves allowed files (images, PDF, Office…, ≤ 10 MB, up to 5) when the server can write to Storage;
  * anything not saved is listed by name in the message instead.
  */
-async function storeInboundFiles(subAccountId: string, files: InboundFile[], upload: typeof uploadAttachmentAsServer | undefined) {
+export async function storeInboundFiles(subAccountId: string, files: InboundFile[], upload: typeof uploadAttachmentAsServer | undefined) {
   const attachments: MessageAttachment[] = [];
   const notes: string[] = [];
   const canStore = !!upload || serverStorageConfigured();
