@@ -36,7 +36,7 @@ Five phases; each ends with a real client using it end to end before the next st
 
 ### Next
 - [x] Custom app domain per agency (app.youragency.com) with its own login page: set in Agency settings (owners), DNS records shown, automatic HTTPS through the Vercel API when `VERCEL_API_TOKEN` is set, sign-in page with the agency's name, logo and colour, invitations link there once live
-- [ ] Sentry error tracking (built; on once the DSN is added to Vercel)
+- [x] Sentry error tracking (on: DSN, org, project and auth token set in Vercel Production and Preview; test error received 2 Dec in project asr-all-in-one)
 
 ### Phase 2 (in progress, in this order)
 - [x] AI page builder: clients add their own Claude / ChatGPT / Grok key (encrypted); AI writes whole pages and single sections from a description; click-to-edit text; reorder, duplicate, rewrite sections; links/images/items panel; colours and fonts; publish to a public link
@@ -142,7 +142,7 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 13. ~~Reputation: review requests~~ (done, docs/REPUTATION.md: private rating page, review link for everyone, private feedback); ~~automation step~~ (done: "Ask for a review"); ~~bulk requests~~ (done: "Ask for a review" on the contacts list, up to 200 at a time); reading Google reviews / Business Profile: skipped (Arhaan, 4 Dec)
 14. ~~crm.asrmediapro.com as the main address; platform email through Resend~~ (done); Google OAuth verification (YouTube, Calendar, Meet)
 15. ~~WhatsApp QR worker go-live~~ (done: live on Vultr, Mumbai, https://wa.asrmediapro.com, since 2 Dec 2026)
-16. Sentry error tracking (built; on once the DSN is added); ~~visibility hierarchy~~ (decided 4 Dec: the GHL model; the platform owner sees every agency with its client-account count and can open any agency or client account, agencies switch between their own client accounts; docs/HIERARCHY.md)
+16. ~~Sentry error tracking~~ (done, on in Production); ~~visibility hierarchy~~ (decided 4 Dec: the GHL model; the platform owner sees every agency with its client-account count and can open any agency or client account, agencies switch between their own client accounts; docs/HIERARCHY.md)
 17. ~~🌐 Custom app domain per agency with white-label login~~ (done; ~~branded auth emails per agency~~ done, docs/ARCHITECTURE.md "Branded sign-in emails": on once the Send Email Hook is set in Supabase)
 
 ### Later (agreed to postpone)
