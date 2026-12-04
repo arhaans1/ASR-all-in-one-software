@@ -3,6 +3,26 @@
 Booking calendars, the public booking page and appointments. The ROADMAP's "Calendars and booking"
 lines list what each part does; this file covers the parts that need more explanation.
 
+## Group bookings
+
+A one-person calendar can take several bookings at the same time, for a class, group session or workshop.
+Set **People per time** (Booking rules) above 1, up to 500. The MCP connector does the same with `set_calendar_seats`.
+
+- **Who can book.** Visitors book a seat. A time stays on the booking page, with "N left" under it, until all its
+  seats are taken. A time that overlaps a group time without matching it (for example 10:30 next to a 10:00 class)
+  stays blocked. The same person can't take two seats at one time.
+- **How it's enforced.** The database checks every new or moved booking (`app.appointment_seats` trigger), whether it
+  comes from the booking page, the visitor's reschedule link, the team or a paid booking's hold. Bookings at exactly
+  the same start and end share the time, up to the seats. Any other overlap is refused, the same as on a normal
+  calendar. Group bookings are marked `shared_slot` and skip the one-booking-per-time rule.
+- **Moving and cancelling.** A visitor's reschedule link can move their seat to another time that has room. Cancelling
+  gives the seat back. You can't lower the seats below what a coming time already has.
+- **Meeting links.** Group calendars use one shared link: put it in **Location** and choose "No automatic meeting
+  link". A Meet or Zoom link per booking would give each person a different meeting, so that combination is refused.
+- **Limits.** Group bookings work on one-person calendars only, not round robin (the database refuses the
+  combination). Each booking still gets its own event in a connected Google or Outlook calendar, its own messages and
+  its own manage link.
+
 ## Booking questions
 
 Extra questions on the booking form, after name, email and phone (calendar → Settings →

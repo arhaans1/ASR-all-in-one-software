@@ -1,0 +1,3 @@
+ALTER TABLE "appointments" ADD COLUMN "shared_slot" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "calendars" ADD COLUMN "seats_per_slot" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "calendars" ADD CONSTRAINT "calendars_seats_check" CHECK ("calendars"."seats_per_slot" between 1 and 500 and ("calendars"."seats_per_slot" = 1 or "calendars"."kind" = 'single'));

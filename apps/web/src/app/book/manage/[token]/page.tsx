@@ -1,4 +1,4 @@
-import { getManagedAppointment } from "@asr/core";
+import { getManagedAppointment, leaveOut } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -22,7 +22,12 @@ export default async function ManageBookingPage({ params }: { params: Promise<{ 
     // Leave the booking's own time out of the busy list so the times around it stay open.
     const own = [appt.startsAt.toISOString(), appt.endsAt.toISOString()].join("|");
     const notOwn = (list: [string, string][]) => list.filter(([s, e]) => `${new Date(s).toISOString()}|${new Date(e).toISOString()}` !== own);
-    if (cal) calendar = { ...cal, busy: notOwn(cal.busy), team: cal.team.map((m) => ({ ...m, busy: notOwn(m.busy) })) };
+    if (cal?.team.length) calendar = { ...cal, busy: notOwn(cal.busy), team: cal.team.map((m) => ({ ...m, busy: notOwn(m.busy) })) };
+    else if (cal) {
+      // On a group time with others booked, one seat is given back instead.
+      const left = leaveOut(cal, cal.busy.map(([s, e]) => ({ start: new Date(s), end: new Date(e) })), { start: appt.startsAt, end: appt.endsAt });
+      calendar = { ...left.cal, busy: left.busy.map((b) => [b.start.toISOString(), b.end.toISOString()] as [string, string]) };
+    }
   }
   const color = appt.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(appt.branding.primaryColor) ? appt.branding.primaryColor : "#4f46e5";
   return (

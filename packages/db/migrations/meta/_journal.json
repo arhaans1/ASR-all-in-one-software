@@ -1716,6 +1716,20 @@
       "when": 1796382212475,
       "tag": "0244_conversation_starred",
       "breakpoints": true
+    },
+    {
+      "idx": 245,
+      "version": "7",
+      "when": 1796383733692,
+      "tag": "0245_calendar_group_bookings",
+      "breakpoints": true
+    },
+    {
+      "idx": 246,
+      "version": "7",
+      "when": 1796383741861,
+      "tag": "0246_calendar_group_bookings_fns",
+      "breakpoints": true
     }
   ]
 }

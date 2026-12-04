@@ -1,7 +1,7 @@
 import { agencyMembers, appointments, type BookingAnswer, type BookingQuestion, calendarMembers, calendars, contacts, products, profiles, subAccountMembers, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { DEFAULT_WEEKLY_HOURS, isSlotOpen, membersFreeAt, WEEKDAYS, type AvailabilitySettings, type Busy, type DateHours, type TeamMember, type WeeklyHours } from "./availability";
+import { countSeats, DEFAULT_WEEKLY_HOURS, isSlotOpen, membersFreeAt, WEEKDAYS, type AvailabilitySettings, type Busy, type DateHours, type TeamMember, type WeeklyHours } from "./availability";
 import { calendarNotifications } from "./calendar-notifications";
 import { isPermissionDenied, UserFacingError } from "./errors";
 
@@ -108,6 +108,8 @@ export const calendarInput = z.object({
   meetingLink: z.string().default("none").pipe(z.enum(["none", "google_meet", "zoom"], "Choose a meeting link option")),
   /** Paid bookings: a one-time product (empty = free). Left out = unchanged. */
   productId: z.preprocess((v) => (v === "" ? null : v), z.uuid().nullable()).optional(),
+  /** Group bookings: people who can book the same time (1 = one booking per time). Left out = unchanged. */
+  seatsPerSlot: z.coerce.number().int().min(1, "At least 1 person per time").max(500, "Up to 500 people per time").optional(),
 });
 export type CalendarInput = z.infer<typeof calendarInput>;
 
@@ -119,6 +121,7 @@ export async function listCalendars(tx: UserTx, subAccountId: string) {
       durationMinutes: calendars.durationMinutes,
       status: calendars.status,
       bookingQuestions: calendars.bookingQuestions,
+      seatsPerSlot: calendars.seatsPerSlot,
       upcoming: sql<number>`(select count(*)::int from ${appointments} a where a.calendar_id = calendars.id and a.status = 'booked' and a.starts_at > now())`,
     })
     .from(calendars)
@@ -161,6 +164,7 @@ export async function updateCalendar(tx: UserTx, subAccountId: string, calendarI
     if (!p || p.status !== "active") throw new UserFacingError("Pick an active product from Payments.");
     if (p.billing !== "one_time") throw new UserFacingError("Bookings are paid with a one-time product, not a subscription or instalments.");
   }
+  await assertSeats(tx, calendarId, data.seatsPerSlot ?? (await getCalendar(tx, subAccountId, calendarId))?.seatsPerSlot ?? 1, data.meetingLink, data.seatsPerSlot !== undefined);
   try {
     await tx
       .update(calendars)
@@ -168,9 +172,52 @@ export async function updateCalendar(tx: UserTx, subAccountId: string, calendarI
       .where(and(eq(calendars.subAccountId, subAccountId), eq(calendars.id, calendarId)));
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change calendar settings.");
+    if (isSeatsCheck(error)) throw new UserFacingError(SEATS_ROUND_ROBIN);
     throw error;
   }
 }
+
+/** Group bookings: no per-booking meeting links, and not fewer seats than a coming time already has. */
+async function assertSeats(tx: UserTx, calendarId: string, seats: number, meetingLink: string, changing: boolean) {
+  if (seats > 1 && meetingLink !== "none") {
+    throw new UserFacingError('Group bookings would give each person their own meeting link. Put one shared link in Location and choose "No automatic meeting link".');
+  }
+  if (!changing) return;
+  const [busiest] = await tx.execute<{ n: number }>(sql`
+    select count(*)::int as n from ${appointments} a
+    where a.calendar_id = ${calendarId} and a.status in ('booked', 'pending_payment') and a.starts_at > now()
+    group by a.starts_at, a.ends_at order by 1 desc limit 1`);
+  if (busiest && busiest.n > seats) {
+    throw new UserFacingError(`A coming time already has ${busiest.n} bookings. Set at least ${busiest.n} people per time, or move or cancel some bookings first.`);
+  }
+}
+
+/** Group bookings: how many people can book the same time (1 = one booking per time). */
+export async function setCalendarSeats(tx: UserTx, subAccountId: string, calendarId: string, seats: number) {
+  const n = calendarInput.shape.seatsPerSlot.unwrap().safeParse(seats);
+  if (!n.success) throw new UserFacingError(n.error.issues[0]?.message ?? "Give a number of people from 1 to 500.");
+  const cal = await getCalendar(tx, subAccountId, calendarId);
+  if (!cal) throw new UserFacingError("No calendar with that id in this client account.");
+  await assertSeats(tx, calendarId, n.data, cal.meetingLink, true);
+  const rows = await tx
+    .update(calendars)
+    .set({ seatsPerSlot: n.data })
+    .where(and(eq(calendars.subAccountId, subAccountId), eq(calendars.id, calendarId)))
+    .returning({ id: calendars.id })
+    .catch((error) => {
+      if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change calendar settings.");
+      if (isSeatsCheck(error)) throw new UserFacingError(SEATS_ROUND_ROBIN);
+      throw error;
+    });
+  if (!rows.length) throw new UserFacingError("Only admins can change calendar settings.");
+  return n.data;
+}
+
+const SEATS_ROUND_ROBIN = "Group bookings (more than one person per time) work on one-person calendars, not round robin.";
+const isSeatsCheck = (error: unknown) => {
+  const c = (error as { cause?: { code?: string; constraint_name?: string; constraint?: string } }).cause;
+  return c?.code === "23514" && (c.constraint_name ?? c.constraint) === "calendars_seats_check";
+};
 
 /** Replaces the calendar's booking questions. */
 export async function setCalendarBookingQuestions(tx: UserTx, subAccountId: string, calendarId: string, input: unknown) {
@@ -296,6 +343,8 @@ export type PublicCalendar = AvailabilitySettings & {
   members: { id: string; weeklyHours: WeeklyHours }[];
   /** Extra questions on the booking form. */
   bookingQuestions: BookingQuestion[];
+  /** Group bookings: people who can book the same time (1 = one booking per time). */
+  seatsPerSlot: number;
   subAccountId: string;
   name: string;
   description: string | null;
@@ -327,6 +376,7 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     blockedDates: (r.blocked_dates as string[]) ?? [],
     dateHours: (r.date_hours as DateHours | null) ?? {},
     bookingQuestions: Array.isArray(r.booking_questions) ? (r.booking_questions as BookingQuestion[]) : [],
+    seatsPerSlot: Math.max(1, Number(r.seats_per_slot ?? 1) || 1),
     location: r.location as string | null,
     confirmationMessage: r.confirmation_message as string | null,
     status: r.status as string,
@@ -388,7 +438,7 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     if (!freeMembers.length) throw new UserFacingError("That time isn't available any more. Please pick another.");
   } else {
     const busy = await getBusyTimes(tx, calendarId, from, to);
-    if (!isSlotOpen(cal, [...busy, ...extraBusy], start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
+    if (!isSlotOpen({ ...cal, taken: countSeats(cal, busy) }, [...busy, ...extraBusy], start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
   }
   const [first, ...rest] = data.name.split(/\s+/);
   const contact = JSON.stringify({ first_name: first, last_name: rest.join(" "), email: data.email, phone: data.phone, answers });
@@ -407,6 +457,7 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     if (code === "P0003") throw new UserFacingError("We can't take this booking online. Please contact us directly.");
     if (code === "P0004") throw new UserFacingError("Online payment for this calendar isn't working right now. Please contact us directly.");
     if (code === "P0005") throw new UserFacingError("Enter your email address: it's needed for the payment.");
+    if (code === "P0006") throw new UserFacingError("You've already booked this time.");
     throw error;
   }
   return { calendar: cal, start, appointmentId };
@@ -489,6 +540,7 @@ export async function saveCalendarTeam(tx: UserTx, scope: { agencyId: string; su
     }
   } catch (error) {
     if (error instanceof UserFacingError) throw error;
+    if (isSeatsCheck(error)) throw new UserFacingError(SEATS_ROUND_ROBIN);
     if (isPermissionDenied(error)) throw new UserFacingError("Team members must be on this client's team or the agency's team.");
     throw error;
   }
