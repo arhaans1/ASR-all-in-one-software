@@ -37,7 +37,7 @@ export default async function SubAccountLayout({
         {
           href: `${base}/${modulePath(m.key)}`,
           label: m.label,
-          icon: ({ funnels: "pages", contacts: "contacts", calendars: "calendars", payments: "payments", conversations: "conversations", automations: "automations", courses: "courses", community: "community", reputation: "reputation", webinars: "webinars", reporting: "reporting", projects: "projects", onboarding: "onboarding", meta_ads: "meta_ads", project_studio: "project_studio" } as Record<string, NavIcon>)[m.key] ?? ("opportunities" as NavIcon),
+          icon: ({ funnels: "pages", contacts: "contacts", calendars: "calendars", payments: "payments", conversations: "conversations", automations: "automations", courses: "courses", community: "community", reputation: "reputation", social: "social", webinars: "webinars", reporting: "reporting", projects: "projects", onboarding: "onboarding", meta_ads: "meta_ads", project_studio: "project_studio" } as Record<string, NavIcon>)[m.key] ?? ("opportunities" as NavIcon),
         },
         // Forms live under the same "Pages & websites" permission.
         ...(m.key === "funnels"
@@ -111,7 +111,7 @@ export default async function SubAccountLayout({
       ) : (
         <>
           {banner}
-          <TeamAlerts subAccountId={subAccountId} alerts={alerts.map((a) => ({ id: a.id, title: a.title, body: a.body, link: a.link }))} />
+          <TeamAlerts subAccountId={subAccountId} alerts={alerts.map((a) => ({ id: a.id, kind: a.kind, title: a.title, body: a.body, link: a.link }))} />
           {children}
         </>
       )}

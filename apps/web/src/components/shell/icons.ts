@@ -1,5 +1,6 @@
 import {
   AtSign,
+  Share2,
   Images,
   PenTool,
   Layers,
@@ -61,6 +62,7 @@ export const NAV_ICONS = {
   projects: FolderKanban,
   onboarding: Rocket,
   reputation: Star,
+  social: Share2,
   meta_ads: Target,
   snapshots: Layers,
   project_studio: PenTool,

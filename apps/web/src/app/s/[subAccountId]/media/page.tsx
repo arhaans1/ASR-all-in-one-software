@@ -14,7 +14,7 @@ export default async function MediaPage({ params, searchParams }: { params: Prom
   const ctx = await requireMediaLibrary(subAccountId);
   const folder = (MEDIA_FOLDERS as readonly string[]).includes(sp.folder ?? "") ? sp.folder! : null;
   const archived = sp.archived === "1";
-  const items = await asUser((tx) => listMedia(tx, subAccountId, { folder, archived }));
+  const items = await asUser((tx) => listMedia(tx, subAccountId, { folder, archived, kind: "all" }));
   const studio = ctx.modules.includes("project_studio");
   const href = (f: string | null, a = false) => `/s/${subAccountId}/media${f || a ? "?" : ""}${f ? `folder=${f}` : ""}${f && a ? "&" : ""}${a ? "archived=1" : ""}`;
   return (

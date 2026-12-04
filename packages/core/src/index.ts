@@ -131,6 +131,8 @@ export * from "./studio";
 export * from "./ai-gen";
 export * from "./gst";
 export * from "./reputation";
+export * from "./social";
+export * from "./social-publish";
 export * from "./two-factor";
 export * from "./billing-details";
 export * from "./documents";

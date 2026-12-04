@@ -12,6 +12,12 @@ kind `whatsapp_qr`; a client account can have several, docs/CONVERSATIONS.md "Wh
 - sends messages for the inbox and automations, and files from the inbox (photos, videos, voice notes,
   documents; `POST /sessions/:id/send-files` downloads each signed link first, see docs/CONVERSATIONS.md)
 
+It also runs the social planner's publisher (docs/SOCIAL.md "Publishing"): every 30 seconds it publishes the
+Facebook and Instagram posts that are due, through `app.social_publish_claim` / `app.social_target_result` as
+`app_service` (which the worker's `wa_worker` login can assume). It needs no new settings; optionally
+`SOCIAL_META_APP_SECRET` (adds `appsecret_proof` if the Meta app requires it) and `SOCIAL_PUBLISHER=off` to turn it off.
+It goes live when the server is updated (`deploy/wa-worker/update.sh`).
+
 The app on Vercel calls it over HTTPS with a shared secret. It needs no inbound access from
 anyone else.
 

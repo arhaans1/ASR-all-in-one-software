@@ -3241,3 +3241,85 @@ describe("several WhatsApp (QR) numbers (docs/CONVERSATIONS.md \"WhatsApp (QR) n
     expect(await pgError(withService(t.admin, (tx) => tx.execute(sql`select app.notify_whatsapp_qr(${ids.subA1}::uuid, null, 'x', 'down')`)))).toBe("42501");
   });
 });
+
+describe("social planner (docs/SOCIAL.md)", () => {
+  it("social users plan posts; Page tokens are unreadable; only the publisher marks posts published; claim and result are server-only", async () => {
+    const { socialAccounts, socialPosts, socialPostTargets, teamNotifications } = await import("../src/schema");
+    const writer = await t.createUser("social-writer@example.com");
+    await t.admin.insert(subAccountMembers).values({ subAccountId: ids.subA1, agencyId: ids.agencyA, userId: writer, role: "user", modules: ["social"] });
+    const scope = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const acctCols = { id: socialAccounts.id, name: socialAccounts.name };
+    const tcols = { id: socialPostTargets.id, status: socialPostTargets.status, externalId: socialPostTargets.externalId, permalink: socialPostTargets.permalink };
+
+    // Admins connect accounts; the token column can't be read back by anyone signed in.
+    const [acct] = await as(ids.ownerA, (tx) =>
+      tx.insert(socialAccounts).values({ ...scope, platform: "facebook", externalId: "111", pageId: "111", name: "Page", encryptedToken: "sealed", connectedBy: ids.ownerA }).returning(acctCols),
+    );
+    expect(await pgError(as(writer, (tx) => tx.insert(socialAccounts).values({ ...scope, platform: "facebook", externalId: "222", pageId: "222", name: "x", encryptedToken: "x", connectedBy: writer })))).toBe("42501");
+    expect(await as(writer, (tx) => tx.select(acctCols).from(socialAccounts).where(eq(socialAccounts.id, acct!.id)))).toHaveLength(1);
+    expect(await pgError(as(ids.ownerA, (tx) => tx.select({ token: socialAccounts.encryptedToken }).from(socialAccounts).where(eq(socialAccounts.id, acct!.id))))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select(acctCols).from(socialAccounts).where(eq(socialAccounts.id, acct!.id)))).toHaveLength(0);
+    expect(await as(ids.clientUser, (tx) => tx.select(acctCols).from(socialAccounts).where(eq(socialAccounts.id, acct!.id)))).toHaveLength(0);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select(acctCols).from(socialAccounts)))).toBe("42501");
+    // Only admins disconnect.
+    expect(await as(writer, (tx) => tx.delete(socialAccounts).where(eq(socialAccounts.id, acct!.id)).returning(acctCols))).toHaveLength(0);
+
+    // A writer saves a draft and attaches the account; server-only fields are reset on insert.
+    const [post] = await as(writer, (tx) => tx.insert(socialPosts).values({ ...scope, body: "Hello", createdBy: writer, approvalStatus: "approved", approvedBy: writer }).returning());
+    expect(post!.status).toBe("draft");
+    expect(post!.approvalStatus).toBe("none");
+    expect(post!.approvedBy).toBeNull();
+    const [target] = await as(writer, (tx) =>
+      tx.insert(socialPostTargets).values({ ...scope, postId: post!.id, accountId: acct!.id, externalId: "fake", permalink: "https://evil.test", status: "posted" }).returning(tcols),
+    );
+    expect(target!.status).toBe("pending");
+    expect(target!.externalId).toBeNull();
+    expect(target!.permalink).toBeNull();
+    // Not someone else's account, and only the publisher marks posts published.
+    const [other] = await as(ids.ownerB, (tx) =>
+      tx.insert(socialAccounts).values({ agencyId: ids.agencyB, subAccountId: ids.subB1, platform: "facebook", externalId: "333", pageId: "333", name: "B", encryptedToken: "b", connectedBy: ids.ownerB }).returning(acctCols),
+    );
+    expect(await pgError(as(writer, (tx) => tx.insert(socialPostTargets).values({ ...scope, postId: post!.id, accountId: other!.id })))).not.toBeUndefined();
+    expect(await pgError(as(writer, (tx) => tx.update(socialPosts).set({ status: "posted" }).where(eq(socialPosts.id, post!.id))))).toBe("42501");
+    // Others can't see it.
+    expect(await as(ids.ownerB, (tx) => tx.select({ id: socialPosts.id }).from(socialPosts).where(eq(socialPosts.id, post!.id)))).toHaveLength(0);
+    expect(await as(ids.clientUser, (tx) => tx.select({ id: socialPosts.id }).from(socialPosts).where(eq(socialPosts.id, post!.id)))).toHaveLength(0);
+
+    // Sending for approval tells the reviewers (not the sender); approving schedules it.
+    await as(writer, (tx) => tx.update(socialPosts).set({ status: "pending_approval" }).where(eq(socialPosts.id, post!.id)));
+    const asked = await t.admin.select({ userId: teamNotifications.userId }).from(teamNotifications).where(and(eq(teamNotifications.kind, "social_approval_requested"), eq(teamNotifications.subAccountId, ids.subA1)));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.some((n) => n.userId === writer)).toBe(false);
+    await as(ids.ownerA, (tx) => tx.update(socialPosts).set({ status: "scheduled", scheduledAt: new Date(Date.now() - 1000) }).where(eq(socialPosts.id, post!.id)));
+    const [approved] = await t.admin.select().from(socialPosts).where(eq(socialPosts.id, post!.id));
+    expect(approved!.approvalStatus).toBe("overridden"); // an agency member who isn't on the client's team
+    expect(approved!.approvedBy).toBe(ids.ownerA);
+
+    // Claim and result: the server's only.
+    const z = "00000000-0000-4000-8000-000000000000";
+    for (const q of [
+      sql`select * from app.social_publish_claim(10, null)`,
+      sql`select app.social_target_result(${z}::uuid, 'posted', null, '1', null, null, null, null, false)`,
+      sql`select app.notify_social(${z}::uuid, 'social_post_failed', 'x', 'y')`,
+    ]) {
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    const claimed = await withService(t.admin, (tx) => tx.execute<{ target_id: string; encrypted_token: string; body: string }>(sql`select * from app.social_publish_claim(10, ${post!.id}::uuid)`));
+    expect(claimed.map((r) => r.target_id)).toEqual([target!.id]);
+    expect(claimed[0]!.encrypted_token).toBe("sealed");
+    // Locked while publishing: nobody edits it.
+    expect(await pgError(as(writer, (tx) => tx.update(socialPosts).set({ body: "changed" }).where(eq(socialPosts.id, post!.id))))).toBe("55000");
+    const status = await withService(t.admin, (tx) => tx.execute<{ s: string }>(sql`select app.social_target_result(${target!.id}::uuid, 'posted', null, '111_222', 'https://facebook.com/111_222', null, null, 'posted', false) as s`));
+    expect(status[0]!.s).toBe("posted");
+    // The worker's state (and lock) stays out of people's reach.
+    expect(await pgError(as(writer, (tx) => tx.select({ state: socialPostTargets.state }).from(socialPostTargets)))).toBe("42501");
+    const [done] = await as(writer, (tx) => tx.select(tcols).from(socialPostTargets).where(eq(socialPostTargets.id, target!.id)));
+    expect(done!.externalId).toBe("111_222");
+    expect(await pgError(as(writer, (tx) => tx.delete(socialPosts).where(eq(socialPosts.id, post!.id))))).toBeUndefined();
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'social_posts' and entity_id = ${post!.id}`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
+    await t.admin.delete(socialAccounts).where(eq(socialAccounts.id, other!.id));
+    await t.admin.delete(socialAccounts).where(eq(socialAccounts.subAccountId, ids.subA1));
+  });
+});
