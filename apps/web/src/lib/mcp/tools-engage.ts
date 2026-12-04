@@ -1,6 +1,8 @@
 import "server-only";
 import {
   cancelScheduledMessage,
+  markConversationUnread,
+  setConversationStarred,
   APPOINTMENT_STATUSES,
   bookAppointment,
   createSnippet,
@@ -129,13 +131,28 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   // ── Conversations ──
   tool(
     "list_conversations",
-    "Inbox threads (email, WhatsApp, notes), newest first, with who each is assigned to. Filter by open, closed, unread, mine (open and assigned to the signed-in user) or unassigned, or search.",
-    { ...subArg, status: z.enum(["open", "closed", "unread", "mine", "unassigned"]).optional(), query: z.string().max(200).optional() },
+    "Inbox threads (email, WhatsApp, notes), newest first, with who each is assigned to and whether it's starred. Filter by open, closed, unread, starred, mine (open and assigned to the signed-in user) or unassigned, or search.",
+    { ...subArg, status: z.enum(["open", "closed", "unread", "starred", "mine", "unassigned"]).optional(), query: z.string().max(200).optional() },
     async ({ sub_account_id, status, query }) => {
       const a = await ctx.account(sub_account_id);
       return ctx.as((tx) => listConversations(tx, a.scope.subAccountId, { status, q: query, userId: a.scope.userId }));
     },
     { readOnly: true },
+  );
+
+  tool(
+    "update_conversation",
+    "Star or unstar a thread (shared with the team), or mark it unread so it shows bold with a count until someone opens it.",
+    { ...subArg, conversation_id: z.uuid(), starred: z.boolean().optional(), mark_unread: z.boolean().optional() },
+    async ({ sub_account_id, conversation_id, starred, mark_unread }) => {
+      const a = await ctx.account(sub_account_id);
+      if (starred === undefined && !mark_unread) throw new UserFacingError("Pass starred and/or mark_unread.");
+      await ctx.as(async (tx) => {
+        if (starred !== undefined) await setConversationStarred(tx, a.scope.subAccountId, conversation_id, starred);
+        if (mark_unread) await markConversationUnread(tx, a.scope.subAccountId, conversation_id);
+      });
+      return { ok: true };
+    },
   );
 
   tool("cancel_scheduled_message", "Cancel a message scheduled to send later (yours, or anyone's if you're an admin). Get its id from get_conversation (status \"scheduled\").", { ...subArg, message_id: z.uuid() }, async ({ sub_account_id, message_id }) => {

@@ -112,3 +112,10 @@ Photos, videos, voice notes, documents and stickers people send on WhatsApp (Clo
 - **Not saved (a note is added to the message instead):** files over 10 MB, types the bucket doesn't take (the same list as attachments: no HTML, SVG or programs), files WhatsApp no longer has, and an older worker without the media route.
 - **Retries:** a failed download is tried again after 2, 4 and 6 minutes; after 4 tries (or 3 days) it gives up with "(the file couldn't be saved)".
 - Without `SUPABASE_SECRET_KEY` nothing is claimed and messages keep their labels.
+
+## Star and mark as unread
+
+- **Star** (the star in a thread's header): shared with the whole team, like GoHighLevel's star. Starred threads show a small star in the list and have their own **Starred** filter. Stored as `conversations.starred` (migration 0244).
+- **Mark as unread** (the envelope in a thread's header): the thread shows bold with a count of 1 again until someone opens it, and you go back to the list (staying on it would mark it read straight away).
+- Both are plain updates under the conversations RLS policy (`markConversationUnread`, `setConversationStarred` in `packages/core/src/conversations.ts`).
+- MCP connector: `list_conversations` takes `status: "starred"` and shows `starred`; `update_conversation` stars, unstars or marks unread.

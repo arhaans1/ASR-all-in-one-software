@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
@@ -60,6 +60,8 @@ export const conversations = pgTable(
     /** Last time the contact wrote on WhatsApp (replies are free-form for 24 hours after). */
     lastInboundWhatsappAt: timestamp("last_inbound_whatsapp_at", { withTimezone: true }),
     assignedUserId: uuid("assigned_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    /** Starred by the team (shared, like GoHighLevel's star) to find it again under "Starred". */
+    starred: boolean("starred").notNull().default(false),
     ...timestamps,
   },
   (t) => [
@@ -70,6 +72,7 @@ export const conversations = pgTable(
     check("conversations_status_check", sql`${t.status} in ('open', 'closed')`),
     index("conversations_inbox_idx").on(t.subAccountId, t.lastMessageAt.desc()),
     index("conversations_assignee_idx").on(t.subAccountId, t.assignedUserId, t.lastMessageAt.desc()),
+    index("conversations_starred_idx").on(t.subAccountId, t.lastMessageAt.desc()).where(sql`${t.starred}`),
   ],
 );
 

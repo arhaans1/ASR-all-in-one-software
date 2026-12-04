@@ -134,12 +134,13 @@ export async function disconnectChannel(tx: UserTx, subAccountId: string, kind: 
 const assigneeName = sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = ${conversations.assignedUserId})`;
 const contactName = sql<string>`coalesce(nullif(trim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName})), ''), ${contacts.email}, ${contacts.phone}, 'Unknown')`;
 
-export type ConversationFilter = "open" | "closed" | "unread" | "mine" | "unassigned";
+export type ConversationFilter = "open" | "closed" | "unread" | "starred" | "mine" | "unassigned";
 
 /** Inbox list. "mine" and "unassigned" are open threads assigned to the given user / to nobody. */
 export async function listConversations(tx: UserTx, subAccountId: string, opts: { q?: string; status?: ConversationFilter; userId?: string } = {}) {
   const where = [eq(conversations.subAccountId, subAccountId)];
   if (opts.status === "unread") where.push(sql`${conversations.unreadCount} > 0`);
+  else if (opts.status === "starred") where.push(eq(conversations.starred, true));
   else if (opts.status === "mine") {
     if (!opts.userId) throw new UserFacingError("Sign in to see your conversations.");
     where.push(eq(conversations.status, "open"), eq(conversations.assignedUserId, opts.userId));
@@ -160,6 +161,7 @@ export async function listConversations(tx: UserTx, subAccountId: string, opts: 
       lastMessagePreview: conversations.lastMessagePreview,
       assignedUserId: conversations.assignedUserId,
       assignedName: assigneeName,
+      starred: conversations.starred,
     })
     .from(conversations)
     .innerJoin(contacts, eq(contacts.id, conversations.contactId))
@@ -175,6 +177,7 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       contactId: conversations.contactId,
       status: conversations.status,
       unreadCount: conversations.unreadCount,
+      starred: conversations.starred,
       lastInboundWhatsappAt: conversations.lastInboundWhatsappAt,
       assignedUserId: conversations.assignedUserId,
       assignedName: assigneeName,
@@ -242,6 +245,26 @@ export async function markConversationRead(tx: UserTx, subAccountId: string, con
     .update(conversations)
     .set({ unreadCount: 0 })
     .where(and(eq(conversations.subAccountId, subAccountId), eq(conversations.id, conversationId), sql`${conversations.unreadCount} > 0`));
+}
+
+/** "Mark as unread": the thread shows as unread again (bold, with a count) until someone opens it. */
+export async function markConversationUnread(tx: UserTx, subAccountId: string, conversationId: string) {
+  const rows = await tx
+    .update(conversations)
+    .set({ unreadCount: sql`greatest(${conversations.unreadCount}, 1)` })
+    .where(and(eq(conversations.subAccountId, subAccountId), eq(conversations.id, conversationId)))
+    .returning({ id: conversations.id });
+  if (!rows.length) throw new UserFacingError("Conversation not found.");
+}
+
+/** Stars or unstars a thread for the whole team ("Starred" filter). */
+export async function setConversationStarred(tx: UserTx, subAccountId: string, conversationId: string, starred: boolean) {
+  const rows = await tx
+    .update(conversations)
+    .set({ starred: z.boolean().parse(starred) })
+    .where(and(eq(conversations.subAccountId, subAccountId), eq(conversations.id, conversationId)))
+    .returning({ id: conversations.id });
+  if (!rows.length) throw new UserFacingError("Conversation not found.");
 }
 
 export async function setConversationStatus(tx: UserTx, subAccountId: string, conversationId: string, status: "open" | "closed") {

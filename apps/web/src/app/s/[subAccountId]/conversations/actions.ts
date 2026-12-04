@@ -26,6 +26,8 @@ import {
   openConversation,
   queueMessage,
   setConversationStatus,
+  markConversationUnread,
+  setConversationStarred,
   type ChannelKind,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
@@ -95,6 +97,24 @@ export async function cancelScheduledAction(subAccountId: string, messageId: str
 export async function markReadAction(subAccountId: string, conversationId: string): Promise<void> {
   await requireModule(subAccountId, "conversations");
   await asUser((tx) => markConversationRead(tx, subAccountId, conversationId));
+}
+
+export async function markUnreadAction(subAccountId: string, conversationId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    await asUser((tx) => markConversationUnread(tx, subAccountId, conversationId));
+    revalidatePath(path(subAccountId));
+    return null;
+  });
+}
+
+export async function setStarredAction(subAccountId: string, conversationId: string, starred: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    await asUser((tx) => setConversationStarred(tx, subAccountId, conversationId, starred));
+    revalidatePath(path(subAccountId));
+    return null;
+  });
 }
 
 export async function setConversationStatusAction(subAccountId: string, conversationId: string, status: "open" | "closed"): Promise<DataResult<null>> {

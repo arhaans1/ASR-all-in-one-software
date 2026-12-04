@@ -1,0 +1,2 @@
+ALTER TABLE "conversations" ADD COLUMN "starred" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE INDEX "conversations_starred_idx" ON "conversations" USING btree ("sub_account_id","last_message_at" DESC NULLS LAST) WHERE "conversations"."starred";
