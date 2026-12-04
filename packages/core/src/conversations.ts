@@ -26,6 +26,7 @@ import { zonedTimeToUtc } from "./availability";
 import type { EmailDesign } from "./email-design";
 import { attachmentListInput, type MailAttachment, type MediaLink, type MessageAttachment } from "./attachments";
 import { builtinEmailReady, deliverEmail, getEmailSettings, setEmailProvider, type EmailDeps } from "./email-service";
+import { deliverSocialMessage, socialCommentForReply, socialDmTarget, socialTextLimit, socialThreadState } from "./social-engage";
 
 export type ChannelKind = "email" | "whatsapp" | "whatsapp_qr" | "imap" | "chat";
 type Scope = { agencyId: string; subAccountId: string; userId: string };
@@ -216,13 +217,19 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       sentByName: profiles.fullName,
       /** WhatsApp (QR): the number it came in on or went out from. */
       messagingChannelId: messages.messagingChannelId,
+      /** Facebook / Instagram: comment, DM, reply… and its account. */
+      social: messages.social,
     })
     .from(messages)
     .leftJoin(profiles, eq(profiles.id, messages.sentBy))
     .where(eq(messages.conversationId, conversationId))
     .orderBy(asc(messages.createdAt))
     .limit(500);
-  return { ...conv, messages: thread };
+  // Facebook / Instagram: who they are on each account, the 24-hour window, and what can be done with each comment.
+  const social = thread.some((m) => m.channel === "facebook" || m.channel === "instagram")
+    ? await socialThreadState(tx, subAccountId, conv.contactId)
+    : { identities: [], comments: {} };
+  return { ...conv, messages: thread, social };
 }
 
 /** The contact's thread, created if needed (e.g. "Message" on a contact page). */
@@ -288,7 +295,12 @@ export async function setConversationStatus(tx: UserTx, subAccountId: string, co
 // ── Sending: step 1 as the user (permissions + limits), step 2 on the server ────────────
 
 export const messageInput = z.object({
-  channel: z.enum(["email", "whatsapp", "whatsapp_qr", "note", "chat"]),
+  channel: z.enum(["email", "whatsapp", "whatsapp_qr", "note", "chat", "facebook", "instagram"]),
+  /**
+   * Facebook / Instagram: a public reply under a comment, a private reply (a DM answering a comment: once per comment,
+   * within 7 days) or a DM (only within 24 hours of their last message). docs/SOCIAL.md.
+   */
+  social: z.object({ kind: z.enum(["comment_reply", "private_reply", "dm"]), commentId: z.uuid().optional(), accountId: z.uuid().optional() }).optional(),
   /** Files already uploaded to this account's attachments folder. */
   attachments: z.array(z.object({ path: z.string(), name: z.string(), size: z.number(), type: z.string() })).max(10).default([]),
   subject: z.string().trim().max(200).optional(),
@@ -312,7 +324,7 @@ export const messageInput = z.object({
 export type QueuedMessage = {
   messageId: string;
   subAccountId: string;
-  channel: ChannelKind;
+  channel: ChannelKind | "facebook" | "instagram";
   to: string;
   subject: string | null;
   body: string;
@@ -374,6 +386,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   if (d.template && d.channel !== "whatsapp") throw new UserFacingError("Templates are for the WhatsApp API channel.");
   if (attachments.length && d.template) throw new UserFacingError("Send files separately from a template.");
   if (!d.template && !d.body && !attachments.length) throw new UserFacingError("Write a message");
+  if (d.channel === "facebook" || d.channel === "instagram") return queueSocialMessage(tx, scope, conversationId, d.channel, d, attachments.length > 0);
   let template: QueuedMessage["template"];
   if (d.template) {
     const [t] = await tx.select().from(whatsappTemplates).where(and(eq(whatsappTemplates.subAccountId, scope.subAccountId), eq(whatsappTemplates.id, d.template.id)));
@@ -473,6 +486,63 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body, template, attachments, ...(qrPick ? { qr: { channelId: qrPick } } : {}) };
 }
 
+const DAY_MS = 86_400_000;
+
+/** Facebook / Instagram from the inbox: checks Meta's rules as the person (RLS), then saves the message queued. */
+async function queueSocialMessage(
+  tx: UserTx,
+  scope: Scope,
+  conversationId: string,
+  channel: "facebook" | "instagram",
+  d: z.infer<typeof messageInput>,
+  hasFiles: boolean,
+): Promise<QueuedMessage> {
+  if (hasFiles) throw new UserFacingError("Files can't be sent to Facebook or Instagram from here yet.");
+  if (d.sendAt) throw new UserFacingError("Facebook and Instagram replies go straight away.");
+  if (!d.body) throw new UserFacingError("Write a message");
+  const s = d.social;
+  if (!s) throw new UserFacingError("Pick a comment to reply to, or send a DM.");
+  const [conv] = await tx.select({ contactId: conversations.contactId }).from(conversations).where(and(eq(conversations.subAccountId, scope.subAccountId), eq(conversations.id, conversationId)));
+  if (!conv) throw new UserFacingError("Conversation not found.");
+  let accountId: string;
+  let commentId: string | null = null;
+  if (s.kind === "dm") {
+    const target = await socialDmTarget(tx, scope.subAccountId, conv.contactId, s.accountId ?? null);
+    if (!target || target.platform !== channel) {
+      throw new UserFacingError(
+        "Facebook and Instagram only allow messages within 24 hours of the person's last message to you. Reply to one of their comments (a private reply works for 7 days), or wait for them to message you.",
+      );
+    }
+    accountId = target.accountId;
+  } else {
+    const c = s.commentId ? await socialCommentForReply(tx, scope.subAccountId, conv.contactId, s.commentId) : null;
+    if (!c || c.platform !== channel) throw new UserFacingError("That comment isn't in this conversation.");
+    if (s.kind === "private_reply") {
+      if (c.privateReplyMessageId) throw new UserFacingError("A private reply was already sent for this comment (Meta allows one per comment).");
+      if (Date.now() - new Date(c.commentedAt).getTime() > 7 * DAY_MS) throw new UserFacingError("Private replies can only be sent within 7 days of the comment.");
+    }
+    accountId = c.accountId;
+    commentId = c.id;
+  }
+  const limit = socialTextLimit(channel, s.kind);
+  if (d.body.length > limit) throw new UserFacingError(`That's too long for ${channel === "facebook" ? "Facebook" : "Instagram"} (up to ${limit} characters).`);
+  const [row] = await tx
+    .insert(messages)
+    .values({
+      agencyId: scope.agencyId,
+      subAccountId: scope.subAccountId,
+      conversationId,
+      direction: "outbound",
+      channel,
+      body: d.body,
+      status: "queued",
+      sentBy: scope.userId,
+      social: { kind: s.kind, accountId, ...(commentId ? { commentId } : {}) },
+    })
+    .returning({ id: messages.id });
+  return { messageId: row!.id, subAccountId: scope.subAccountId, channel, to: "", subject: null, body: d.body };
+}
+
 export type ChannelRow = { id: string; kind: ChannelKind; address: string; display_name: string | null; settings: Record<string, unknown>; encrypted_secret: string; verify_token: string | null; sub_account_id: string };
 
 async function channelFor(tx: UserTx, opts: { id?: string; subAccountId?: string; kind?: ChannelKind }): Promise<ChannelRow | null> {
@@ -491,6 +561,8 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
       return "failed";
     }
   }
+  // Facebook / Instagram: Meta's rules are checked again on the server; busy or rate-limited sends are retried.
+  if (m.channel === "facebook" || m.channel === "instagram") return (await deliverSocialMessage(tx, m.messageId, { fetch: deps.fetch })) === "failed" ? "failed" : "sent";
   if (m.channel === "email") {
     if (m.attachments?.length && (m.files?.length ?? 0) < m.attachments.length) {
       await tx.execute(sql`select app.set_message_status(${m.messageId}, 'failed', null, ${"Couldn't read the attached files. Try again."})`);

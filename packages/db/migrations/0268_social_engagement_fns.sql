@@ -27,6 +27,11 @@ CREATE POLICY social_comments_select ON public.social_comments FOR SELECT TO aut
   USING (app.has_module(sub_account_id, 'conversations') AND app.contact_in_scope(sub_account_id, contact_id));
 --> statement-breakpoint
 
+-- The inbox shows which Page or Instagram account a comment or DM came in on: people with Conversations can see the
+-- connected accounts too (names and pictures; the token column was never readable).
+ALTER POLICY social_accounts_select ON public.social_accounts
+  USING (app.has_module(sub_account_id, 'social') OR app.has_module(sub_account_id, 'conversations'));
+--> statement-breakpoint
 -- New columns people can read (the server writes them).
 GRANT SELECT (followers_count, followers_at, webhooks_status, webhooks_error) ON public.social_accounts TO authenticated;
 --> statement-breakpoint
@@ -255,7 +260,7 @@ END; $$;
 --   private_reply: also within 7 days of the comment, and only once per comment (claimed for this message);
 --   dm: the contact messaged this account within the last 24 hours (no cold DMs).
 -- Also leases the message for 2 minutes so the retry pass doesn't send it at the same time.
--- Returns { ok, platform, page_id, account_external_id, token, comment_external_id, recipient_id } or { error, final }.
+-- Returns { ok, kind, platform, page_id, account_external_id, token, comment_external_id, recipient_id, tries, body } or { error }.
 CREATE FUNCTION app.social_send_context(p_message_id uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -300,7 +305,7 @@ BEGIN
   END IF;
   UPDATE public.messages SET social = social || jsonb_build_object('nextAt', now() + interval '2 minutes') WHERE id = m.id;
   RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'kind', v_kind, 'platform', a.platform, 'page_id', a.page_id, 'account_external_id', a.external_id,
-    'token', a.encrypted_token, 'comment_external_id', c.external_id, 'recipient_id', v_recipient, 'tries', coalesce((m.social ->> 'tries')::int, 0)));
+    'token', a.encrypted_token, 'comment_external_id', c.external_id, 'recipient_id', v_recipient, 'tries', coalesce((m.social ->> 'tries')::int, 0), 'body', m.body));
 END; $$;
 --> statement-breakpoint
 -- The outcome of a send: sent (p_provider_id; a private reply also links the person's Messenger / Instagram id from

@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { mediaAssets, socialAccounts, socialPosts, socialPostTargets, socialSettings, type SocialMedia, type UserTx } from "@asr/db";
+import { mediaAssets, socialAccounts, socialPosts, socialPostTargets, socialSettings, type SocialInsights, type SocialMedia, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { encryptSecret } from "./ai";
@@ -31,15 +31,24 @@ export function socialMetaApp(env: Record<string, string | undefined> = process.
 }
 export const socialGraphUrl = (env: Record<string, string | undefined> = process.env) => `https://graph.facebook.com/${env.SOCIAL_GRAPH_VERSION || env.META_GRAPH_VERSION || "v21.0"}`;
 
-/** Publishing to Pages and Instagram (stage 2 adds comments, messages and insights). */
+/**
+ * Publishing to Pages and Instagram (stage 1), plus comments, messages, webhooks and insights (stage 2). Accounts
+ * connected before stage 2 reconnect once to grant the new ones (docs/SOCIAL.md "Meta app").
+ */
 export const SOCIAL_SCOPES = [
   "pages_show_list",
   "pages_read_engagement",
   "pages_manage_posts",
   "pages_manage_engagement",
+  "pages_manage_metadata",
+  "pages_read_user_content",
+  "pages_messaging",
+  "read_insights",
   "instagram_basic",
   "instagram_content_publish",
   "instagram_manage_comments",
+  "instagram_manage_messages",
+  "instagram_manage_insights",
   "business_management",
 ] as const;
 
@@ -174,7 +183,21 @@ export async function saveSocialAccounts(tx: UserTx, scope: Scope, pages: Grante
   return { facebook, instagram, withoutInstagram: pages.filter((p) => !p.instagram).map((p) => p.name) };
 }
 
-export type SocialAccountItem = { id: string; platform: SocialPlatform; externalId: string; pageId: string; name: string; username: string | null; pictureUrl: string | null; status: string; lastError: string | null };
+export type SocialAccountItem = {
+  id: string;
+  platform: SocialPlatform;
+  externalId: string;
+  pageId: string;
+  name: string;
+  username: string | null;
+  pictureUrl: string | null;
+  status: string;
+  lastError: string | null;
+  followersCount: number | null;
+  /** Comments and messages (webhooks): "on", "error" or null (not turned on yet: reconnect or "Turn on"). */
+  webhooksStatus: string | null;
+  webhooksError: string | null;
+};
 
 const accountColumns = {
   id: socialAccounts.id,
@@ -186,6 +209,9 @@ const accountColumns = {
   pictureUrl: socialAccounts.pictureUrl,
   status: socialAccounts.status,
   lastError: socialAccounts.lastError,
+  followersCount: socialAccounts.followersCount,
+  webhooksStatus: socialAccounts.webhooksStatus,
+  webhooksError: socialAccounts.webhooksError,
 };
 
 export async function listSocialAccounts(tx: UserTx, subAccountId: string): Promise<SocialAccountItem[]> {
@@ -399,6 +425,10 @@ export type SocialTargetItem = {
   permalink: string | null;
   commentStatus: string | null;
   postedAt: string | null;
+  /** Reach, impressions, engagement… (stage 2), and when they were read. */
+  insights: SocialInsights | null;
+  insightsAt: string | null;
+  followersCount: number | null;
 };
 export type SocialPostItem = {
   id: string;
@@ -437,6 +467,9 @@ async function loadPosts(tx: UserTx, where: ReturnType<typeof and>): Promise<Soc
       permalink: socialPostTargets.permalink,
       commentStatus: socialPostTargets.commentStatus,
       postedAt: socialPostTargets.postedAt,
+      insights: socialPostTargets.insights,
+      insightsAt: socialPostTargets.insightsAt,
+      followersCount: socialAccounts.followersCount,
     })
     .from(socialPostTargets)
     .innerJoin(socialAccounts, eq(socialAccounts.id, socialPostTargets.accountId))
@@ -459,7 +492,13 @@ async function loadPosts(tx: UserTx, where: ReturnType<typeof and>): Promise<Soc
     createdAt: p.createdAt.toISOString(),
     targets: targets
       .filter((t) => t.postId === p.id)
-      .map(({ postId: _postId, postedAt, ...t }) => ({ ...t, platform: t.platform as SocialPlatform, postedAt: postedAt?.toISOString() ?? null })),
+      .map(({ postId: _postId, postedAt, insightsAt, insights, ...t }) => ({
+        ...t,
+        platform: t.platform as SocialPlatform,
+        postedAt: postedAt?.toISOString() ?? null,
+        insights: (insights as SocialInsights | null) ?? null,
+        insightsAt: insightsAt?.toISOString() ?? null,
+      })),
   }));
 }
 

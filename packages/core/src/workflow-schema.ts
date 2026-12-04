@@ -34,11 +34,22 @@ export const TRIGGER_TYPES = {
   trigger_link_clicked: "Clicked a trigger link",
   website_form_submitted: "Website form submitted (HTML pages)",
   date_reminder: "Date reminder (birthday, renewal…)",
+  social_comment: "New Facebook / Instagram comment",
+  social_comment_keyword: "Comment with a keyword (Facebook / Instagram)",
+  social_dm: "New Facebook / Instagram DM",
+  instagram_story: "Instagram story reply or mention",
 } as const;
 export type TriggerType = keyof typeof TRIGGER_TYPES;
 
 /** Several picked forms/calendars/products/webinars (empty or missing = the single id, or any). */
 const refIds = z.array(z.string().min(1).max(64)).max(50).optional();
+
+/** Social triggers (docs/SOCIAL.md): null platform / account = any; no post ids = any post. */
+const socialPlatform = z.enum(["facebook", "instagram"]).nullable().default(null);
+const socialAccountId = z.string().trim().max(64).nullable().default(null);
+const socialPostIds = z.array(z.string().trim().regex(/^[0-9_]{1,100}$/, "Post ids are numbers (as Meta shows them)")).max(50).default([]);
+export const SOCIAL_TRIGGERS = ["social_comment", "social_comment_keyword", "social_dm", "instagram_story"] as const;
+export const isSocialTrigger = (t: string): t is (typeof SOCIAL_TRIGGERS)[number] => (SOCIAL_TRIGGERS as readonly string[]).includes(t);
 
 export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("form_submitted"), formId: z.string().nullable(), formIds: refIds }),
@@ -89,6 +100,20 @@ export const triggerSchema = z.discriminatedUnion("type", [
     annual: z.boolean().default(true),
     hour: z.coerce.number().int().min(0).max(23).default(9),
   }),
+  /** A comment on one of the account's Facebook Page or Instagram posts (optionally only these posts). */
+  z.object({ type: z.literal("social_comment"), platform: socialPlatform, accountId: socialAccountId, postIds: socialPostIds }),
+  /** A comment containing one of the keywords (case-insensitive; "price" also matches "prices"). */
+  z.object({
+    type: z.literal("social_comment_keyword"),
+    platform: socialPlatform,
+    accountId: socialAccountId,
+    postIds: socialPostIds,
+    keywords: z.array(z.string().trim().min(1).max(100)).min(1, "Add at least one keyword").max(20),
+  }),
+  /** A Messenger or Instagram Direct message (story replies and mentions have their own trigger). */
+  z.object({ type: z.literal("social_dm"), platform: socialPlatform, accountId: socialAccountId }),
+  /** Someone replied to the Instagram account's story, or mentioned it in theirs; null kind = either. */
+  z.object({ type: z.literal("instagram_story"), accountId: socialAccountId, kind: z.enum(["story_reply", "story_mention"]).nullable().default(null) }),
 ]);
 
 /** Triggers that can be narrowed to one product. */
@@ -172,6 +197,9 @@ export const STEP_TYPES = {
   if_else: "If / else",
   webhook: "Send webhook",
   meta_event: "Send Meta event",
+  social_reply_comment: "Reply to the comment (Facebook / Instagram)",
+  social_private_reply: "Private reply to the commenter (DM)",
+  social_send_dm: "Send a Facebook / Instagram DM",
 } as const;
 export type StepType = keyof typeof STEP_TYPES;
 
@@ -371,6 +399,15 @@ const simpleSteps = [
         else if (["value", "currency", "order_id"].includes(row.key)) ctx.addIssue({ code: "custom", path: ["customData"], message: `Use the Value and Currency fields instead of “${row.key}”` });
       }
     }),
+  /**
+   * Facebook / Instagram (docs/SOCIAL.md). social_reply_comment: a public reply under the comment that started the
+   * run. social_private_reply: a DM to the commenter answering that comment (Meta allows one per comment, within 7
+   * days). social_send_dm: a DM, only within 24 hours of the contact's last message (no cold DMs). Skipped (not
+   * failed) when Meta's rules don't allow it. Merge fields work.
+   */
+  z.object({ id, type: z.literal("social_reply_comment"), body: z.string().trim().min(1, "Write the reply").max(2200) }),
+  z.object({ id, type: z.literal("social_private_reply"), body: z.string().trim().min(1, "Write the message").max(1000) }),
+  z.object({ id, type: z.literal("social_send_dm"), body: z.string().trim().min(1, "Write the message").max(1000) }),
 ] as const;
 
 /** Steps that can go inside an If / else branch (everything except another If / else). */
@@ -482,6 +519,12 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, url: "", secret: "" };
     case "meta_event":
       return { id: stepId, type, datasetId: "", event: "Lead", actionSource: "auto", value: "", currency: "INR", customData: [], eventIdFrom: "trigger", identity: "auto", mapping: {} };
+    case "social_reply_comment":
+      return { id: stepId, type, body: "Thanks {{contact.first_name | there}}! Check your messages 🙂" };
+    case "social_private_reply":
+      return { id: stepId, type, body: "Hi {{contact.first_name | there}}, thanks for your comment! " };
+    case "social_send_dm":
+      return { id: stepId, type, body: "Hi {{contact.first_name | there}}! " };
   }
 }
 
@@ -550,6 +593,12 @@ export function describeStep(s: WorkflowStep): string {
       return s.url ? `Webhook: ${s.url.replace(/^https:\/\//, "").slice(0, 60)}` : "Webhook (add the address)";
     case "meta_event":
       return `Meta event: ${s.event || "(choose)"}`;
+    case "social_reply_comment":
+      return `Reply to the comment: ${s.body.slice(0, 50)}`;
+    case "social_private_reply":
+      return `Private reply: ${s.body.slice(0, 50)}`;
+    case "social_send_dm":
+      return `DM: ${s.body.slice(0, 50)}`;
     case "if_else": {
       const what =
         s.condition === "has_tag" || s.condition === "missing_tag"

@@ -1,3 +1,4 @@
+import { deliverSocialMessage } from "./social-engage";
 import { contacts, metaDatasets, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -570,6 +571,29 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
             kind = "send_failed";
             detail = `${describeStep(step)}: couldn't send (see the conversation)`;
           } else detail = `${describeStep(step)}: sent`;
+          break;
+        }
+        case "social_reply_comment":
+        case "social_private_reply":
+        case "social_send_dm": {
+          if (skipMessages) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: skipped (event time passed)`;
+            break;
+          }
+          const what = step.type === "social_reply_comment" ? "comment_reply" : step.type === "social_private_reply" ? "private_reply" : "dm";
+          const [row] = await run((tx) => tx.execute<{ r: { message_id?: string; skip?: string } | null }>(sql`select app.workflow_social_queue(${e.id}::uuid, ${what}, ${render(step.body).trim()}) as r`));
+          const messageId = row?.r?.message_id;
+          if (!messageId) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: ${row?.r?.skip ?? "couldn't queue it"}`;
+            break;
+          }
+          const sent = await run((tx) => deliverSocialMessage(tx, messageId, { fetch: deps.fetch }));
+          if (sent === "failed") {
+            kind = "send_failed";
+            detail = `${describeStep(step)}: couldn't send (see the conversation)`;
+          } else detail = `${describeStep(step)}: ${sent === "queued" ? "Meta is busy, it will be retried" : "sent"}`;
           break;
         }
         case "send_email":
