@@ -119,3 +119,15 @@ Photos, videos, voice notes, documents and stickers people send on WhatsApp (Clo
 - **Mark as unread** (the envelope in a thread's header): the thread shows bold with a count of 1 again until someone opens it, and you go back to the list (staying on it would mark it read straight away).
 - Both are plain updates under the conversations RLS policy (`markConversationUnread`, `setConversationStarred` in `packages/core/src/conversations.ts`).
 - MCP connector: `list_conversations` takes `status: "starred"` and shows `starred`; `update_conversation` stars, unstars or marks unread.
+
+## Website chat widget
+
+A chat bubble for any website, like GoHighLevel's chat widget. Visitors type a message and the team answers from the same Conversations inbox.
+
+- **Set up:** Conversations → Channels → **Website chat**: turn it on, set the title, greeting, colour and whether to ask for a phone number, then copy the embed code (`<script src="https://<app>/chat.js" data-chat="<id>" async></script>`) into the site's `<head>` or before `</body>`. It works on our pages, HTML pages and outside sites. Stored as a `messaging_channels` row of kind `chat` (`packages/core/src/chat-widget.ts`).
+- **Visitor:** the script (`/chat.js`) adds a floating button that opens the chat (`/chat/<id>`) in a small frame. The first message needs a name and an email or phone; the person is matched to a contact (or added, source "Chat widget", through `app.upsert_public_contact`) and the message lands in their conversation as an inbound **Website chat** message. The widget then checks for replies every 4 seconds while it's open.
+- **Team:** threads with a chat show **Website chat** in the send menu (picked by default when the last message came from the chat). Replies go straight to the widget: no send-later and no files. The inbox refreshes every 5 seconds while the open thread is a chat. The MCP connector's `send_message` takes `channel: "chat"`.
+- **Privacy:** the browser keeps a signed session (`<conversation>.<start time>.<signature>`, HMAC from `APP_ENCRYPTION_KEY`, bound to the widget id). The widget shows only chat messages since that session started, so someone typing a customer's email doesn't see their earlier messages, emails or WhatsApp. "Start a new chat" drops the session.
+- **Database:** `app.chat_widget` (the look, only while on) and `app.chat_start` (first message) are open to signed-out visitors; reading and sending later messages (`app.chat_visitor_messages`, `app.chat_visitor_send`) are server-only (`app_service`), after the session signature is checked.
+- **Limits:** 2,000 characters a message; 20 messages per 5 minutes per chat; 60 new chat messages a minute per account; per visitor address 5 new chats and 60 messages per 10 minutes; a hidden honeypot field drops bots. No files and no CAPTCHA.
+- **Automations:** a chat message ends runs waiting for "they reply", and new contacts start "Contact created" automations as usual. "Customer replied" is for email and WhatsApp only.

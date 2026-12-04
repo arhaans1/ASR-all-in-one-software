@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  saveChatWidget,
   cancelScheduledMessage,
   ATTACHMENT_BUCKET,
   checkUpload,
@@ -44,7 +45,7 @@ export async function sendMessageAction(
   subAccountId: string,
   conversationId: string,
   data: {
-    channel: "email" | "whatsapp" | "whatsapp_qr" | "note";
+    channel: "email" | "whatsapp" | "whatsapp_qr" | "note" | "chat";
     subject?: string;
     body: string;
     template?: { id: string; params: string[]; header?: string; urlButtons?: { index: number; param: string }[] };
@@ -282,4 +283,23 @@ export async function uploadAttachmentAction(subAccountId: string, form: FormDat
     }
     return { path: filePath, name: file.name.slice(0, 200), size: file.size, type: file.type };
   }, "uploadAttachment");
+}
+
+/** Sets up or changes the website chat widget (admins). */
+export async function saveChatWidgetAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can set up the chat widget.");
+    await asUser((tx) =>
+      saveChatWidget(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, {
+        enabled: form.get("enabled") === "on",
+        title: formText(form, "title"),
+        greeting: formText(form, "greeting"),
+        color: formText(form, "color") || undefined,
+        askPhone: form.get("askPhone") === "on",
+      }),
+    );
+    revalidatePath(`${path(subAccountId)}/channels`);
+    return { message: "Chat widget saved." };
+  }, "saveChatWidget");
 }

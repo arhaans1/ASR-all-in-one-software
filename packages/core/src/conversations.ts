@@ -27,7 +27,7 @@ import type { EmailDesign } from "./email-design";
 import { attachmentListInput, type MailAttachment, type MediaLink, type MessageAttachment } from "./attachments";
 import { builtinEmailReady, deliverEmail, getEmailSettings, setEmailProvider, type EmailDeps } from "./email-service";
 
-export type ChannelKind = "email" | "whatsapp" | "whatsapp_qr" | "imap";
+export type ChannelKind = "email" | "whatsapp" | "whatsapp_qr" | "imap" | "chat";
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 
 // ── Channels (admins) ─────────────────────────────────────────────────────────────────
@@ -277,7 +277,7 @@ export async function setConversationStatus(tx: UserTx, subAccountId: string, co
 // ── Sending: step 1 as the user (permissions + limits), step 2 on the server ────────────
 
 export const messageInput = z.object({
-  channel: z.enum(["email", "whatsapp", "whatsapp_qr", "note"]),
+  channel: z.enum(["email", "whatsapp", "whatsapp_qr", "note", "chat"]),
   /** Files already uploaded to this account's attachments folder. */
   attachments: z.array(z.object({ path: z.string(), name: z.string(), size: z.number(), type: z.string() })).max(10).default([]),
   subject: z.string().trim().max(200).optional(),
@@ -397,6 +397,15 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
       })
       .returning({ id: messages.id });
   if (d.channel === "note") {
+    await insert("sent", null);
+    return null;
+  }
+  // The website chat widget: the visitor's widget picks the reply up (nothing to deliver).
+  if (d.channel === "chat") {
+    if (sendAt) throw new UserFacingError("Chat replies go straight away. Pick email or WhatsApp to send later.");
+    if (attachments.length) throw new UserFacingError("Files can't be sent in the website chat. Send them by email or WhatsApp.");
+    const [chat] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, scope.subAccountId), eq(messagingChannels.kind, "chat")));
+    if (!chat) throw new UserFacingError("Set up the chat widget under Conversations → Channels first.");
     await insert("sent", null);
     return null;
   }

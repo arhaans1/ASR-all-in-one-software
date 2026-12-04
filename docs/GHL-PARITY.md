@@ -52,3 +52,11 @@ Disqualify rules are done (tag, alternate message/redirect, optional booking blo
 to do: file upload on public forms (ever) and CAPTCHA (lead validation instead). Survey "jump to"
 between steps is done too: an answer can skip ahead to a later step or finish the form (docs/FORMS.md "Jump to a step").
 Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "Rating questions").
+
+## Conversations
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Channels | SMS, email, WhatsApp, Facebook / Instagram DMs, web chat, calls | Email (built-in or own mailbox, two-way), WhatsApp (official API and QR), website chat widget, internal notes. SMS and calls: skipped (decided) |
+| Inbox tools | Assign, snippets, scheduled messages, star, mark unread | Assign, snippets, send later, star, mark unread, files (docs/CONVERSATIONS.md) |
+| Chat widget | Bubble on any site, name / email / phone, replies in the inbox | Same (docs/CONVERSATIONS.md "Website chat widget"); no files on the public side |

@@ -1,4 +1,4 @@
-import { canManage, embeddedSignupConfig, listChannels, whatsappQrConfigured } from "@asr/core";
+import { canManage, chatEmbedCode, chatWidgetInput, embeddedSignupConfig, listChannels, whatsappQrConfigured } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -6,10 +6,10 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, ButtonLink, Card, CardBody, CardHeader, Field, PageHeader } from "@/components/ui";
+import { Badge, ButtonLink, Card, CardBody, CardHeader, Field, Label, PageHeader, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
-import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, unlinkWhatsAppQrAction } from "../actions";
+import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, saveChatWidgetAction, unlinkWhatsAppQrAction } from "../actions";
 import { WhatsAppQrLink } from "./whatsapp-qr";
 import { WhatsAppEmbeddedSignup } from "./whatsapp-embedded";
 import { WhatsAppGuideBody, WhatsAppGuideCard, WhatsAppGuideLive } from "./whatsapp-guide";
@@ -26,6 +26,8 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
   const wa = channels.find((c) => c.kind === "whatsapp");
   const qr = channels.find((c) => c.kind === "whatsapp_qr");
   const imap = channels.find((c) => c.kind === "imap");
+  const chat = channels.find((c) => c.kind === "chat");
+  const chatSettings = chatWidgetInput.parse({ ...(chat?.settings ?? {}), color: (chat?.settings as { color?: string } | undefined)?.color || undefined });
   const imapSync = (imap?.settings as { lastSyncAt?: string; createContacts?: boolean; sentPath?: string | null } | undefined) ?? {};
   const qrStatus = (qr?.settings as { status?: string } | null)?.status ?? null;
   const qrLinked = qrStatus === "connected";
@@ -194,6 +196,42 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
                 <SubmitButton variant="ghost" size="sm" className="text-danger">{qrLinked ? "Unlink" : "Remove"}</SubmitButton>
               </ActionForm>
             ) : null}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Website chat"
+            description="A chat button on your website. Visitors leave their name and email (or phone) and chat with you; it all lands here in Conversations."
+            actions={chat ? <Badge tone={chatSettings.enabled ? "success" : "neutral"}>{chatSettings.enabled ? "On" : "Off"}</Badge> : null}
+          />
+          <CardBody className="space-y-3 text-sm">
+            {chat ? (
+              <div className="space-y-1">
+                <p className="text-muted">Paste this before &lt;/body&gt; on every page of your website (or in a page&apos;s body code):</p>
+                <CopyLink url={chatEmbedCode(origin, chat.id)} />
+                <p className="text-muted">
+                  Reply from the conversation with <span className="font-medium text-ink">Website chat</span> picked; the visitor sees it while the chat is open. If they&apos;ve left, reply by email or WhatsApp.
+                </p>
+              </div>
+            ) : null}
+            <FormDialog trigger={chat ? "Edit" : "Set up chat"} triggerVariant={chat ? "secondary" : "primary"} title="Website chat" action={saveChatWidgetAction.bind(null, subAccountId)} submitLabel="Save">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="enabled" defaultChecked={chat ? chatSettings.enabled : true} /> Show the chat on the website
+              </label>
+              <Field label="Title" name="title" maxLength={60} placeholder="Chat with us" defaultValue={chatSettings.title} />
+              <div>
+                <Label htmlFor="chat-greeting">Greeting</Label>
+                <Textarea id="chat-greeting" name="greeting" rows={2} maxLength={300} placeholder="Hi! Ask us anything — we usually reply within a few minutes." defaultValue={chatSettings.greeting} />
+              </div>
+              <div className="flex items-center gap-3">
+                <Label htmlFor="chat-color">Colour</Label>
+                <input id="chat-color" type="color" name="color" defaultValue={chatSettings.color} className="h-9 w-14 cursor-pointer rounded border border-line bg-surface" />
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="askPhone" defaultChecked={chatSettings.askPhone} /> Also ask for a phone number (email or phone is then enough)
+              </label>
+            </FormDialog>
           </CardBody>
         </Card>
 

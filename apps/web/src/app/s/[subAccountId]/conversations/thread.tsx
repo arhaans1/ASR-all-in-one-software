@@ -17,15 +17,15 @@ const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}
 const fileHref = (path: string) => `/api/attachments/${path.split("/").map(encodeURIComponent).join("/")}`;
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
-/** Refreshes the inbox every 15 seconds while the tab is visible (new WhatsApp messages). */
-export function AutoRefresh() {
+/** Refreshes the inbox every 15 seconds while the tab is visible (new WhatsApp messages); every 5 during a website chat. */
+export function AutoRefresh({ every = 15_000 }: { every?: number }) {
   const router = useRouter();
   useEffect(() => {
     const id = setInterval(() => {
       if (document.visibilityState === "visible") router.refresh();
-    }, 15_000);
+    }, every);
     return () => clearInterval(id);
-  }, [router]);
+  }, [router, every]);
   return null;
 }
 
@@ -67,10 +67,13 @@ export function Thread({
 }) {
   const router = useRouter();
   const whatsappOpen = !!c.lastInboundWhatsappAt && Date.now() - new Date(c.lastInboundWhatsappAt).getTime() < 24 * 3_600_000;
-  type Send = "email" | "whatsapp" | "whatsapp_qr" | "note";
+  type Send = "email" | "whatsapp" | "whatsapp_qr" | "note" | "chat";
   const lastChannel = c.messages.filter((m) => m.channel !== "note").at(-1)?.channel;
+  const hasChat = channels.includes("chat") && c.messages.some((m) => m.channel === "chat");
   const defaultChannel: Send =
-    channels.includes("whatsapp_qr") && c.phone && (lastChannel === "whatsapp_qr" || !(whatsappOpen && channels.includes("whatsapp")))
+    lastChannel === "chat" && hasChat
+      ? "chat"
+      : channels.includes("whatsapp_qr") && c.phone && (lastChannel === "whatsapp_qr" || !(whatsappOpen && channels.includes("whatsapp")))
       ? "whatsapp_qr"
       : whatsappOpen && channels.includes("whatsapp") && c.phone
         ? "whatsapp"
@@ -109,11 +112,11 @@ export function Thread({
       el?.setSelectionRange(at + r.data.body.length, at + r.data.body.length);
     });
   };
-  const canAttach = !templateMode;
+  const canAttach = !templateMode && channel !== "chat";
   /** Do not disturb (docs/CONTACTS.md): nothing goes out on that channel. */
   const dndFor = (ch: string) => (ch === "email" ? c.dndChannels.includes("email") : ch === "whatsapp" || ch === "whatsapp_qr" ? c.dndChannels.includes("whatsapp") : false);
   const dnd = dndFor(channel);
-  const canSend = dnd || (later && channel !== "note" && (!sendAt || files.length > 0)) ? false : templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !uploading && (!!body.trim() || (canAttach && files.length > 0));
+  const canSend = dnd || (later && channel !== "note" && channel !== "chat" && (!sendAt || files.length > 0)) ? false : templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !uploading && (!!body.trim() || (canAttach && files.length > 0));
   const upload = async (list: FileList | null) => {
     if (!list?.length) return;
     setUploading(true);
@@ -131,7 +134,7 @@ export function Thread({
     }
   };
   const [pending, start] = useTransition();
-  const scheduling = later && channel !== "note";
+  const scheduling = later && channel !== "note" && channel !== "chat";
   const nowLocal = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date()).replace(" ", "T");
   const zoneTime = new Intl.DateTimeFormat("en-IN", { timeZone: timezone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const visible = c.messages.filter((m) => m.status !== "scheduled");
@@ -285,7 +288,7 @@ export function Thread({
                   </ul>
                 ) : null}
                 <p className={cn("mt-1 flex items-center justify-end gap-1 text-[11px]", mine && m.direction !== "note" ? "text-white/75" : "text-muted")}>
-                  {m.channel !== "note" ? <span className="capitalize">{m.channel === "whatsapp" ? "WhatsApp" : m.channel === "whatsapp_qr" ? "WhatsApp (QR)" : "Email"} ·</span> : null}
+                  {m.channel !== "note" ? <span className="capitalize">{m.channel === "whatsapp" ? "WhatsApp" : m.channel === "whatsapp_qr" ? "WhatsApp (QR)" : m.channel === "chat" ? "Website chat" : "Email"} ·</span> : null}
                   {m.origin === "mailbox" ? <span title="Sent from the connected mailbox (Gmail, Outlook…), not from this app">Sent from mailbox ·</span> : null}
                   {m.sentByName && mine ? <span>{m.sentByName} ·</span> : null}
                   {TIME.format(new Date(m.createdAt))}
@@ -345,6 +348,7 @@ export function Thread({
             {channels.includes("whatsapp_qr") ? <option value="whatsapp_qr" disabled={!c.phone}>WhatsApp (QR){dndFor("whatsapp") ? " (Do not disturb)" : ""}</option> : null}
             {channels.includes("whatsapp") ? <option value="whatsapp" disabled={!c.phone}>WhatsApp{dndFor("whatsapp") ? " (Do not disturb)" : !whatsappOpen ? " (24h window closed)" : ""}</option> : null}
             {channels.includes("email") ? <option value="email" disabled={!c.email}>Email{dndFor("email") ? " (Do not disturb)" : ""}</option> : null}
+            {hasChat ? <option value="chat">Website chat</option> : null}
             <option value="note">Internal note</option>
           </Select>
           {channel === "email" ? <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className="h-8 flex-1 text-sm" /> : null}
@@ -372,7 +376,7 @@ export function Thread({
               Approved template{!whatsappOpen ? " (needed: 24-hour window closed)" : ""}
             </label>
           ) : null}
-          {channel !== "note" ? (
+          {channel !== "note" && channel !== "chat" ? (
             <label className="flex items-center gap-1.5 text-xs text-muted">
               <input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} />
               Send later

@@ -49,7 +49,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
 
   return (
     <>
-      <AutoRefresh />
+      <AutoRefresh every={thread?.messages.filter((m) => m.channel !== "note").at(-1)?.channel === "chat" ? 5_000 : 15_000} />
       <PageHeader
         title="Conversations"
         description="Every email, WhatsApp message and team note with a contact, in one thread."

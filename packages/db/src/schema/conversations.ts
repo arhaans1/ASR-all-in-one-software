@@ -42,7 +42,7 @@ export const messagingChannels = pgTable(
   (t) => [
     foreignKey({ name: "messaging_channels_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("messaging_channels_kind_key").on(t.subAccountId, t.kind),
-    check("messaging_channels_kind_check", sql`${t.kind} in ('email', 'whatsapp', 'whatsapp_qr', 'imap')`),
+    check("messaging_channels_kind_check", sql`${t.kind} in ('email', 'whatsapp', 'whatsapp_qr', 'imap', 'chat')`),
   ],
 );
 
@@ -123,13 +123,14 @@ export const messages = pgTable(
     foreignKey({ name: "messages_conversation_fk", columns: [t.conversationId, t.subAccountId], foreignColumns: [conversations.id, conversations.subAccountId] }).onDelete("cascade"),
     unique("messages_provider_id_key").on(t.channel, t.providerMessageId),
     check("messages_direction_check", sql`${t.direction} in ('inbound', 'outbound', 'note')`),
-    check("messages_channel_check", sql`${t.channel} in ('email', 'whatsapp', 'whatsapp_qr', 'note')`),
+    check("messages_channel_check", sql`${t.channel} in ('email', 'whatsapp', 'whatsapp_qr', 'note', 'chat')`),
     check("messages_status_check", sql`${t.status} in ('queued', 'sent', 'delivered', 'read', 'failed', 'received', 'scheduled', 'cancelled')`),
     check("messages_scheduled_check", sql`(${t.status} = 'scheduled') <= (${t.scheduledFor} is not null)`),
     check("messages_origin_check", sql`${t.origin} is null or ${t.origin} in ('mailbox')`),
     index("messages_conversation_idx").on(t.conversationId, t.createdAt),
     index("messages_scheduled_idx").on(t.scheduledFor).where(sql`${t.status} = 'scheduled'`),
     index("messages_pending_media_idx").on(t.createdAt).where(sql`${t.pendingMedia} is not null`),
+    index("messages_chat_inbound_idx").on(t.subAccountId, t.createdAt).where(sql`${t.channel} = 'chat' and ${t.direction} = 'inbound'`),
   ],
 );
 
