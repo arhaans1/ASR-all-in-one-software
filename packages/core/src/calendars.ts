@@ -1,4 +1,4 @@
-import { agencyMembers, appointments, calendarMembers, calendars, contacts, products, profiles, subAccountMembers, subAccounts, type UserTx } from "@asr/db";
+import { agencyMembers, appointments, type BookingAnswer, type BookingQuestion, calendarMembers, calendars, contacts, products, profiles, subAccountMembers, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { DEFAULT_WEEKLY_HOURS, isSlotOpen, membersFreeAt, WEEKDAYS, type AvailabilitySettings, type Busy, type DateHours, type TeamMember, type WeeklyHours } from "./availability";
@@ -38,6 +38,45 @@ export const dateHoursSchema = z
   })
   .transform((v) => Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([d, r]) => [d, [...r].sort((x, y) => x.start.localeCompare(y.start))])) as DateHours);
 
+/** Extra questions on the booking form. */
+export const bookingQuestionsSchema = z
+  .array(
+    z.object({
+      id: z.string().regex(/^[a-z0-9]{1,12}$/, "Question id: up to 12 lowercase letters or digits"),
+      label: z.string().trim().min(1, "Write the question").max(200),
+      kind: z.enum(["text", "long", "choice"]),
+      required: z.boolean().default(false),
+      options: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
+    }),
+  )
+  .max(10, "Up to 10 questions")
+  .superRefine((qs, ctx) => {
+    const ids = new Set<string>();
+    for (const q of qs) {
+      if (ids.has(q.id)) ctx.addIssue({ code: "custom", message: "Two questions have the same id" });
+      ids.add(q.id);
+      if (q.kind === "choice" && q.options.length < 2) ctx.addIssue({ code: "custom", message: `"${q.label}": give at least two choices` });
+      if (q.kind === "choice" && new Set(q.options).size !== q.options.length) ctx.addIssue({ code: "custom", message: `"${q.label}": the same choice twice` });
+    }
+  })
+  .transform((qs) => qs.map((q): BookingQuestion => ({ ...q, options: q.kind === "choice" ? q.options : [] })));
+
+/** Checks a visitor's answers against the calendar's questions; returns them with each question's wording. */
+export function checkBookingAnswers(questions: BookingQuestion[], answers: Record<string, string>): BookingAnswer[] {
+  const out: BookingAnswer[] = [];
+  for (const q of questions) {
+    const value = (answers[q.id] ?? "").trim();
+    if (!value) {
+      if (q.required) throw new UserFacingError(`Please answer: ${q.label}`);
+      continue;
+    }
+    if (value.length > (q.kind === "long" ? 2000 : 500)) throw new UserFacingError(`Your answer to "${q.label}" is too long.`);
+    if (q.kind === "choice" && !q.options.includes(value)) throw new UserFacingError(`Pick one of the choices for: ${q.label}`);
+    out.push({ id: q.id, label: q.label, value });
+  }
+  return out;
+}
+
 function validTimeZone(tz: string) {
   try {
     new Intl.DateTimeFormat("en", { timeZone: tz });
@@ -60,6 +99,8 @@ export const calendarInput = z.object({
   blockedDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(200),
   /** Left out = unchanged. */
   dateHours: dateHoursSchema.optional(),
+  /** Left out = unchanged. */
+  bookingQuestions: bookingQuestionsSchema.optional(),
   location: z.string().trim().max(500).nullable(),
   confirmationMessage: z.string().trim().max(1000).nullable(),
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
@@ -77,6 +118,7 @@ export async function listCalendars(tx: UserTx, subAccountId: string) {
       name: calendars.name,
       durationMinutes: calendars.durationMinutes,
       status: calendars.status,
+      bookingQuestions: calendars.bookingQuestions,
       upcoming: sql<number>`(select count(*)::int from ${appointments} a where a.calendar_id = calendars.id and a.status = 'booked' and a.starts_at > now())`,
     })
     .from(calendars)
@@ -128,6 +170,23 @@ export async function updateCalendar(tx: UserTx, subAccountId: string, calendarI
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change calendar settings.");
     throw error;
   }
+}
+
+/** Replaces the calendar's booking questions. */
+export async function setCalendarBookingQuestions(tx: UserTx, subAccountId: string, calendarId: string, input: unknown) {
+  const parsed = bookingQuestionsSchema.safeParse(input);
+  if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the questions.");
+  const rows = await tx
+    .update(calendars)
+    .set({ bookingQuestions: parsed.data })
+    .where(and(eq(calendars.subAccountId, subAccountId), eq(calendars.id, calendarId)))
+    .returning({ id: calendars.id })
+    .catch((error) => {
+      if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change calendar settings.");
+      throw error;
+    });
+  if (!rows.length) throw new UserFacingError("No calendar with that id that you can change.");
+  return parsed.data;
 }
 
 /** Sets (or with `ranges` null, removes) the hours for one date, leaving the other dates as they are. */
@@ -194,6 +253,7 @@ export async function listAppointments(tx: UserTx, subAccountId: string, range: 
       endsAt: appointments.endsAt,
       status: appointments.status,
       notes: appointments.notes,
+      answers: appointments.answers,
       source: appointments.source,
       calendarId: appointments.calendarId,
       calendarName: calendars.name,
@@ -234,6 +294,8 @@ export type PublicCalendar = AvailabilitySettings & {
   /** "round_robin": shared out among `members` (opaque ids and hours only). */
   kind: "single" | "round_robin";
   members: { id: string; weeklyHours: WeeklyHours }[];
+  /** Extra questions on the booking form. */
+  bookingQuestions: BookingQuestion[];
   subAccountId: string;
   name: string;
   description: string | null;
@@ -264,6 +326,7 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     weeklyHours: (r.weekly_hours as AvailabilitySettings["weeklyHours"]) ?? {},
     blockedDates: (r.blocked_dates as string[]) ?? [],
     dateHours: (r.date_hours as DateHours | null) ?? {},
+    bookingQuestions: Array.isArray(r.booking_questions) ? (r.booking_questions as BookingQuestion[]) : [],
     location: r.location as string | null,
     confirmationMessage: r.confirmation_message as string | null,
     status: r.status as string,
@@ -302,6 +365,8 @@ export const bookingInput = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")),
   phone: z.string().trim().max(40).refine((v) => v === "" || v.replace(/\D/g, "").length >= 7, "Enter a valid phone number"),
   notes: z.string().trim().max(2000),
+  /** Answers to the calendar's booking questions, by question id. */
+  answers: z.record(z.string().max(20), z.string().max(4000)).default({}),
 });
 
 /** Books a slot for a visitor (withAnon). Re-checks the slot against opening hours and bookings. */
@@ -310,6 +375,7 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
   const data = bookingInput.parse(input);
   const cal = await getPublicCalendar(tx, calendarId);
   if (!cal || cal.status !== "active") throw new UserFacingError("This calendar isn't taking bookings right now.");
+  const answers = checkBookingAnswers(cal.bookingQuestions, data.answers);
   const start = new Date(data.startsAt);
   const from = new Date(start.getTime() - 86_400_000);
   const to = new Date(start.getTime() + 86_400_000);
@@ -325,7 +391,7 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     if (!isSlotOpen(cal, [...busy, ...extraBusy], start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
   }
   const [first, ...rest] = data.name.split(/\s+/);
-  const contact = JSON.stringify({ first_name: first, last_name: rest.join(" "), email: data.email, phone: data.phone });
+  const contact = JSON.stringify({ first_name: first, last_name: rest.join(" "), email: data.email, phone: data.phone, answers });
   let appointmentId: string;
   try {
     const [row] = await tx.execute<{ id: string }>(

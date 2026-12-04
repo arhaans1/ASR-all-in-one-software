@@ -34,6 +34,7 @@ import {
   openConversation,
   queueMessage,
   setAppointmentStatus,
+  setCalendarBookingQuestions,
   setCalendarDateHours,
   setConversationStatus,
   setWorkflowStatus,
@@ -50,8 +51,22 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   // ── Calendars ──
   tool("list_calendars", "Booking calendars (also usable on pages as a booking section).", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
-    return (await ctx.as((tx) => listCalendars(tx, a.scope.subAccountId))).map((c) => ({ id: c.id, name: c.name, durationMinutes: c.durationMinutes, status: c.status, bookingUrl: `${ctx.origin}/book/${c.id}` }));
+    return (await ctx.as((tx) => listCalendars(tx, a.scope.subAccountId))).map((c) => ({ id: c.id, name: c.name, durationMinutes: c.durationMinutes, status: c.status, bookingQuestions: c.bookingQuestions, bookingUrl: `${ctx.origin}/book/${c.id}` }));
   }, { readOnly: true });
+
+  tool(
+    "set_calendar_booking_questions",
+    "Replace a calendar's extra booking-form questions (asked after name, email and phone; up to 10). kind: text (short answer), long, or choice (give options). Keep a question's id when changing it; new ones need a new id (up to 12 lowercase letters or digits).",
+    {
+      ...subArg,
+      calendar_id: z.uuid(),
+      questions: z.array(z.object({ id: z.string(), label: z.string(), kind: z.enum(["text", "long", "choice"]), required: z.boolean().default(false), options: z.array(z.string()).default([]) })).max(10),
+    },
+    async ({ sub_account_id, calendar_id, questions }) => {
+      const a = await ctx.account(sub_account_id);
+      return { bookingQuestions: await ctx.as((tx) => setCalendarBookingQuestions(tx, a.scope.subAccountId, calendar_id, questions)) };
+    },
+  );
 
   tool(
     "set_calendar_date_hours",
@@ -85,15 +100,17 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "book_appointment",
     "Book a slot on an active calendar for someone (same rules as the public booking page: the slot must be free). The person gets the usual confirmation.",
-    { ...subArg, calendar_id: z.uuid(), starts_at: z.iso.datetime({ offset: true }), name: z.string().min(1).max(120), email: z.email(), phone: z.string().max(40).default(""), notes: z.string().max(2000).default("") },
-    async ({ sub_account_id, calendar_id, starts_at, name, email, phone, notes }) => {
+    { ...subArg, calendar_id: z.uuid(), starts_at: z.iso.datetime({ offset: true }), name: z.string().min(1).max(120), email: z.email(), phone: z.string().max(40).default(""), notes: z.string().max(2000).default(""),
+      answers: z.record(z.string(), z.string().max(2000)).default({}).describe("Answers to the calendar's booking questions, by question id (see list_calendars)"),
+    },
+    async ({ sub_account_id, calendar_id, starts_at, name, email, phone, notes, answers }) => {
       // The person must be able to see the calendar; then it books through the public booking path.
       const a = await ctx.account(sub_account_id);
       const cal = await ctx.as((tx) => getCalendar(tx, a.scope.subAccountId, calendar_id));
       if (!cal) throw new UserFacingError("No calendar with that id in this client account.");
       // Paid calendars confirm a booking only once the visitor pays on the booking page.
       if (cal.productId) throw new UserFacingError("This calendar takes payment for bookings. Send the person the booking page link instead.");
-      return withAnon(getDatabase(), (tx) => bookAppointment(tx, calendar_id, { startsAt: starts_at, name, email, phone, notes }));
+      return withAnon(getDatabase(), (tx) => bookAppointment(tx, calendar_id, { startsAt: starts_at, name, email, phone, notes, answers }));
     },
   );
 

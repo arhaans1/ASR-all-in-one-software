@@ -19,6 +19,7 @@ import {
   membersFreeAt,
   rescheduleManagedAppointment,
   saveCalendarTeam,
+  setCalendarBookingQuestions,
   teamAvailableSlots,
   teamMembers,
   updateCalendar,
@@ -178,5 +179,15 @@ describe("round-robin calendars", () => {
     const at = day(8, "10:00");
     await book(at, "Solo One");
     await expect(book(at, "Solo Two")).rejects.toThrow("isn't available");
+  });
+
+  it("a team booking keeps the answers to the booking questions", async () => {
+    await as(owner, (tx) => saveCalendarTeam(tx, { agencyId, subAccountId }, calendarId, { kind: "round_robin", members: [{ userId: asha, priority: 1 }] }));
+    await as(owner, (tx) => setCalendarBookingQuestions(tx, subAccountId, calendarId, [{ id: "goal", label: "What's your goal?", kind: "text", required: true }]));
+    const at = day(9, "10:00");
+    const { appointmentId } = await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: at.toISOString(), name: "Team Q", email: "teamq@example.com", phone: "", notes: "", answers: { goal: "Straighter teeth" } }));
+    const [row] = await t.admin.select({ answers: appointments.answers, u: appointments.assignedUserId }).from(appointments).where(eq(appointments.id, appointmentId));
+    expect(row).toEqual({ answers: [{ id: "goal", label: "What's your goal?", value: "Straighter teeth" }], u: asha });
+    await expect(visitor((tx) => bookAppointment(tx, calendarId, { startsAt: day(9, "11:00").toISOString(), name: "No Answer", email: "na@example.com", phone: "", notes: "" }))).rejects.toThrow("Please answer: What's your goal?");
   });
 });

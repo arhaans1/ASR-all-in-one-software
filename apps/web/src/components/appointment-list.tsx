@@ -44,6 +44,19 @@ export function AppointmentList({ rows, subAccountId, showContact = true, viewer
                       {a.assignedName ? ` · with ${a.assignedName}` : ""}
                       {a.notes ? ` · ${a.notes}` : ""}
                     </p>
+                    {a.answers.length ? (
+                      <details className="mt-0.5 text-xs text-muted">
+                        <summary className="cursor-pointer select-none hover:text-ink">Answers ({a.answers.length})</summary>
+                        <dl className="mt-1 space-y-0.5">
+                          {a.answers.map((x) => (
+                            <div key={x.id}>
+                              <dt className="inline font-medium text-ink">{x.label}: </dt>
+                              <dd className="inline whitespace-pre-wrap">{x.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </details>
+                    ) : null}
                   </div>
                   {a.meetingProvider === "zoom" && viewerId && a.meetingHostUserId === viewerId && a.status === "booked" ? (
                     <form action={startZoomAction.bind(null, subAccountId, a.id)} target="_blank">

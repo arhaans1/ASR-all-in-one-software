@@ -6,6 +6,7 @@ import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
 import { cn } from "../ui/cn";
 import { useViewerTimeZone } from "./viewer-time-zone";
+import type { BookingQuestion } from "@asr/db";
 
 export type BookingCalendarData = AvailabilitySettings & {
   id: string;
@@ -18,6 +19,8 @@ export type BookingCalendarData = AvailabilitySettings & {
   busy: [string, string][];
   /** Round-robin team calendar: each member's hours and busy times (opaque ids, no names). */
   team?: { id: string; weeklyHours: WeeklyHours; busy: [string, string][] }[];
+  /** Extra questions on the booking form. */
+  bookingQuestions?: BookingQuestion[];
   /** Paid bookings: the price shown ("₹500"); the visitor pays on the provider's page before it's confirmed. */
   price?: string | null;
 };
@@ -97,6 +100,7 @@ export function BookingWidget({
     e.preventDefault();
     if (preview || !slot) return;
     const fd = new FormData(e.currentTarget);
+    const answers = Object.fromEntries((calendar.bookingQuestions ?? []).map((q) => [q.id, String(fd.get(`q_${q.id}`) ?? "")]));
     setBusy(true);
     setError(null);
     try {
@@ -104,7 +108,7 @@ export function BookingWidget({
       const res = await fetch(`/api/book/${calendar.id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", hp: fd.get("company_website") ?? "", tracking }),
+        body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string };
       if (res.ok && typeof body.checkoutUrl === "string" && body.checkoutUrl.startsWith("https://")) {
@@ -174,6 +178,22 @@ export function BookingWidget({
         <label className="block text-sm font-medium">Your name<input name="name" required autoComplete="name" className={cn(inputCls, "mt-1.5")} /></label>
         <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={cn(inputCls, "mt-1.5")} /></label>
         <label className="block text-sm font-medium">Phone (WhatsApp)<input name="phone" type="tel" autoComplete="tel" className={cn(inputCls, "mt-1.5")} /></label>
+        {(calendar.bookingQuestions ?? []).map((q) => (
+          <label key={q.id} className="block text-sm font-medium">
+            {q.label}
+            {q.required ? null : <span className="font-normal opacity-60"> (optional)</span>}
+            {q.kind === "choice" ? (
+              <select name={`q_${q.id}`} required={q.required} defaultValue="" className={cn(inputCls, "mt-1.5")}>
+                <option value="" disabled={q.required}>Choose…</option>
+                {q.options.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            ) : q.kind === "long" ? (
+              <textarea name={`q_${q.id}`} required={q.required} rows={3} maxLength={2000} className={cn(inputCls, "mt-1.5")} />
+            ) : (
+              <input name={`q_${q.id}`} required={q.required} maxLength={500} className={cn(inputCls, "mt-1.5")} />
+            )}
+          </label>
+        ))}
         <label className="block text-sm font-medium">Anything we should know?<textarea name="notes" rows={3} className={cn(inputCls, "mt-1.5")} /></label>
         {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
         <button type="submit" disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={{ backgroundColor: color }}>

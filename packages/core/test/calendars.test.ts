@@ -1,10 +1,13 @@
-import { withAnon, withUser, type UserTx } from "@asr/db";
+import { contactNotes, withAnon, withUser, type UserTx } from "@asr/db";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   addDays,
   availableSlots,
   bookAppointment,
+  bookingQuestionsSchema,
+  checkBookingAnswers,
   createAgency,
   createCalendar,
   createSubAccount,
@@ -14,6 +17,7 @@ import {
   listAppointments,
   listContacts,
   setAppointmentStatus,
+  setCalendarBookingQuestions,
   setCalendarDateHours,
   updateCalendar,
   ymdInZone,
@@ -114,5 +118,47 @@ describe("calendars", () => {
     cal = (await visitor((tx) => getPublicCalendar(tx, calendarId)))!;
     expect(Object.keys(cal.dateHours ?? {})).toEqual([evening]);
     expect(availableSlots(cal, []).get(closed)?.length).toBeGreaterThan(0);
+  });
+
+  it("booking questions: validated, shown to visitors, answered, kept on the appointment and in the contact note", async () => {
+    expect(() => bookingQuestionsSchema.parse([{ id: "a", label: "Pick", kind: "choice", options: ["Only one"] }])).toThrow("at least two choices");
+    expect(() => bookingQuestionsSchema.parse([{ id: "a", label: "One" , kind: "text" }, { id: "a", label: "Two", kind: "text" }])).toThrow("same id");
+    expect(() => bookingQuestionsSchema.parse([{ id: "Bad Id", label: "One", kind: "text" }])).toThrow();
+    expect(bookingQuestionsSchema.parse([{ id: "a", label: " Short ", kind: "text", options: ["x"] }])).toEqual([{ id: "a", label: "Short", kind: "text", required: false, options: [] }]);
+
+    const qs = [
+      { id: "service", label: "Which service?", kind: "choice" as const, required: true, options: ["Braces", "Whitening"] },
+      { id: "history", label: "Anything about your teeth we should know?", kind: "long" as const, required: false, options: [] },
+    ];
+    expect(() => checkBookingAnswers(qs, {})).toThrow("Please answer: Which service?");
+    expect(() => checkBookingAnswers(qs, { service: "Implants" })).toThrow("Pick one of the choices");
+    expect(checkBookingAnswers(qs, { service: "Braces", history: "  ", other: "ignored" })).toEqual([{ id: "service", label: "Which service?", value: "Braces" }]);
+
+    const saved = (await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!;
+    await as(owner, (tx) => updateCalendar(tx, subAccountId, calendarId, { ...saved, bookingQuestions: qs }));
+    const cal = (await visitor((tx) => getPublicCalendar(tx, calendarId)))!;
+    expect(cal.bookingQuestions).toEqual(qs);
+
+    const slot = [...availableSlots(cal, []).values()].flat()[10]!;
+    await expect(visitor((tx) => bookAppointment(tx, calendarId, { startsAt: slot.toISOString(), name: "No Answer", email: "na@example.com", phone: "", notes: "" }))).rejects.toThrow("Please answer");
+    const { appointmentId } = await visitor((tx) =>
+      bookAppointment(tx, calendarId, { startsAt: slot.toISOString(), name: "Asked Person", email: "asked@example.com", phone: "", notes: "Mornings please", answers: { service: "Whitening", history: "Sensitive gums" } }),
+    );
+    const list = await as(owner, (tx) => listAppointments(tx, subAccountId, { from: new Date(), to: new Date(Date.now() + 40 * 86_400_000) }));
+    const appt = list.find((a) => a.id === appointmentId)!;
+    expect(appt.answers).toEqual([
+      { id: "service", label: "Which service?", value: "Whitening" },
+      { id: "history", label: "Anything about your teeth we should know?", value: "Sensitive gums" },
+    ]);
+    const notes = await t.admin.select({ body: contactNotes.body }).from(contactNotes).where(eq(contactNotes.contactId, appt.contactId!));
+    expect(notes.map((n) => n.body).join("\n")).toContain("Which service?: Whitening\nAnything about your teeth we should know?: Sensitive gums\n\nMornings please");
+
+    // The database refuses oversized answers even if called directly.
+    await expect(
+      visitor((tx) => tx.execute(sql`select app.book_appointment(${calendarId}, ${new Date(slot.getTime() + 3_600_000).toISOString()}::timestamptz, ${JSON.stringify({ email: "big@example.com", answers: Array.from({ length: 11 }, (_, i) => ({ id: String(i), label: "Q", value: "A" })) })}::jsonb, '')`)),
+    ).rejects.toThrow();
+
+    await as(owner, (tx) => setCalendarBookingQuestions(tx, subAccountId, calendarId, []));
+    expect((await visitor((tx) => getPublicCalendar(tx, calendarId)))!.bookingQuestions).toEqual([]);
   });
 });
