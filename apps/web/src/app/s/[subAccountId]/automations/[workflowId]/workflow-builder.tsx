@@ -435,14 +435,14 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
               <p className="font-medium text-ink">Designed email · {s.design.blocks.length} blocks</p>
               <p className="mt-0.5 line-clamp-2 text-xs text-muted">{s.body}</p>
               <div className="mt-2 flex gap-2">
-                <EmailDesignDialog step={s} disabled={disabled} onChange={onChange} />
+                <EmailDesignDialog subAccountId={options.subAccountId} step={s} disabled={disabled} onChange={onChange} />
                 <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => onChange({ design: null })}>Use plain text</Button>
               </div>
             </div>
           ) : (
             <>
               <div><Label htmlFor={f("body")}>Email</Label><Textarea id={f("body")} rows={6} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} /></div>
-              <EmailDesignDialog step={s} disabled={disabled} onChange={onChange} />
+              <EmailDesignDialog subAccountId={options.subAccountId} step={s} disabled={disabled} onChange={onChange} />
             </>
           )}
           <p className="text-xs text-muted">Sent with your email service (Conversations → Channels → Email services). Your postal address and an unsubscribe link are added automatically.</p>
@@ -748,7 +748,7 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
 }
 
 /** Opens the email designer for a "Send email" step (keeps the text version in `body`). */
-function EmailDesignDialog({ step, disabled, onChange }: { step: Extract<SimpleStep, { type: "send_email" }>; disabled?: boolean; onChange: (p: Partial<SimpleStep>) => void }) {
+function EmailDesignDialog({ subAccountId, step, disabled, onChange }: { subAccountId: string; step: Extract<SimpleStep, { type: "send_email" }>; disabled?: boolean; onChange: (p: Partial<SimpleStep>) => void }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<EmailDesign>(step.design ?? { ...emptyEmailDesign(), blocks: step.body.trim() ? [{ id: "t0", type: "text", text: step.body.trim(), align: "left" }] : emptyEmailDesign().blocks });
   return (
@@ -763,7 +763,7 @@ function EmailDesignDialog({ step, disabled, onChange }: { step: Extract<SimpleS
       description={`Subject: ${step.subject}`}
       trigger={<Button type="button" size="sm" variant="secondary" disabled={disabled}>{step.design ? "Edit design" : "Design email…"}</Button>}
     >
-      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} />
+      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} templates={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>) }} />
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
         <Button

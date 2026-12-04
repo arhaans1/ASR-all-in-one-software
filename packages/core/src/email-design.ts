@@ -161,3 +161,80 @@ export function fillDesign(design: EmailDesign, fill: Fill): EmailDesign {
     }),
   };
 }
+
+/** Ready-made designs in every account's template library (copied when used; edit them like any design). */
+export const STARTER_EMAIL_TEMPLATES: { key: string; name: string; subject: string; design: EmailDesign }[] = [
+  {
+    key: "welcome",
+    name: "Welcome",
+    subject: "Welcome to {{location.name}}, {{contact.first_name | friend}}",
+    design: {
+      version: 1,
+      brandColor: "#4f46e5",
+      background: "#f4f4f7",
+      preheader: "Here's what happens next.",
+      blocks: [
+        { id: "h1", type: "heading", text: "Welcome, {{contact.first_name | friend}}!", size: "large", align: "left" },
+        { id: "t1", type: "text", text: "Thank you for joining {{location.name}}. Here's what happens next:\n\n1. Write the first step here.\n2. Write the second step here.\n3. Write the third step here.", align: "left" },
+        { id: "b1", type: "button", label: "Get started", url: "https://", align: "center" },
+        { id: "t2", type: "text", text: "Just reply to this email if you have any questions.", align: "left" },
+      ],
+    },
+  },
+  {
+    key: "offer",
+    name: "Offer",
+    subject: "{{contact.first_name | Friend}}, a special offer for you",
+    design: {
+      version: 1,
+      brandColor: "#dc2626",
+      background: "#fff7ed",
+      preheader: "For a short time only.",
+      blocks: [
+        { id: "h1", type: "heading", text: "20% off, this week only", size: "large", align: "center" },
+        { id: "t1", type: "text", text: "Hi {{contact.first_name | there}}, write what the offer is, who it's for and what they get.", align: "center" },
+        { id: "b1", type: "button", label: "Claim the offer", url: "https://", align: "center" },
+        { id: "d1", type: "divider" },
+        { id: "t2", type: "text", text: "The offer ends on (date). Write any conditions here.", align: "center" },
+      ],
+    },
+  },
+  {
+    key: "newsletter",
+    name: "Newsletter",
+    subject: "This month at {{location.name}}",
+    design: {
+      version: 1,
+      brandColor: "#0f766e",
+      background: "#f4f4f7",
+      preheader: "Three things worth knowing this month.",
+      blocks: [
+        { id: "h1", type: "heading", text: "This month at {{location.name}}", size: "large", align: "left" },
+        { id: "t0", type: "text", text: "Hi {{contact.first_name | there}}, here's what's new.", align: "left" },
+        { id: "h2", type: "heading", text: "First story", size: "medium", align: "left" },
+        { id: "t1", type: "text", text: "Two or three lines about it.", align: "left" },
+        { id: "d1", type: "divider" },
+        { id: "h3", type: "heading", text: "Second story", size: "medium", align: "left" },
+        { id: "t2", type: "text", text: "Two or three lines about it.", align: "left" },
+        { id: "b1", type: "button", label: "Read more", url: "https://", align: "left" },
+      ],
+    },
+  },
+  {
+    key: "event",
+    name: "Event invitation",
+    subject: "You're invited, {{contact.first_name | friend}}",
+    design: {
+      version: 1,
+      brandColor: "#7c3aed",
+      background: "#f5f3ff",
+      preheader: "Save your seat.",
+      blocks: [
+        { id: "h1", type: "heading", text: "You're invited", size: "large", align: "center" },
+        { id: "t1", type: "text", text: "**What:** the event name\n**When:** the date and time\n**Where:** the place or online link", align: "center" },
+        { id: "b1", type: "button", label: "Save my seat", url: "https://", align: "center" },
+        { id: "t2", type: "text", text: "Seats are limited, so reply soon.", align: "center" },
+      ],
+    },
+  },
+];

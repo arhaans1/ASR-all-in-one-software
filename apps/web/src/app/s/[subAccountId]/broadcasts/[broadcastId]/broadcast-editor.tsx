@@ -151,7 +151,7 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, te
           <CardBody className="space-y-4">
             <div><Label htmlFor="subj">Subject</Label><Input id="subj" value={b.subject} onChange={(e) => set({ subject: e.target.value })} placeholder="20% off whitening this Diwali, {{contact.first_name | friend}}" /></div>
             {b.design ? (
-              <EmailDesigner value={b.design} onChange={(design) => set({ design })} subject={b.subject} />
+              <EmailDesigner value={b.design} onChange={(design) => set({ design })} subject={b.subject} templates={{ subAccountId, onSubject: (subject) => set({ subject }) }} />
             ) : (
               <>
                 <div><Label htmlFor="body">Message</Label><Textarea id="body" rows={14} value={b.body} onChange={(e) => set({ body: e.target.value })} /></div>

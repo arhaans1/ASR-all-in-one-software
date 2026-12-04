@@ -69,3 +69,24 @@ export const broadcastRecipients = pgTable(
     index("broadcast_recipients_queue_idx").on(t.broadcastId, t.status),
   ],
 );
+
+/** A saved email design (subject + blocks) the team starts broadcasts and automation emails from. */
+export const emailTemplates = pgTable(
+  "email_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    subject: text("subject").notNull().default(""),
+    /** A designed email (see @asr/core email-design). */
+    design: jsonb("design").$type<Record<string, unknown>>().notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "email_templates_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("email_templates_name_key").on(t.subAccountId, t.name),
+    index("email_templates_sub_account_idx").on(t.subAccountId, t.updatedAt.desc()),
+  ],
+);

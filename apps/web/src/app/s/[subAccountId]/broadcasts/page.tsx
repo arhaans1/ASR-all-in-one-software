@@ -2,7 +2,7 @@ import { canManage, listBroadcasts } from "@asr/core";
 import { Megaphone } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, EmptyState, Field, PageHeader, table } from "@/components/ui";
+import { Badge, ButtonLink, EmptyState, Field, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { createBroadcastAction } from "./actions";
 import { STATUS } from "./status";
@@ -21,7 +21,16 @@ export default async function BroadcastsPage({ params }: { params: Promise<{ sub
   ) : null;
   return (
     <>
-      <PageHeader title="Broadcasts" description="Email campaigns sent from your own email account, with an unsubscribe link in every email." actions={create} />
+      <PageHeader
+        title="Broadcasts"
+        description="Email campaigns sent from your own email account, with an unsubscribe link in every email."
+        actions={
+          <>
+            <ButtonLink variant="secondary" href={`/s/${subAccountId}/broadcasts/templates`}>Email templates</ButtonLink>
+            {create}
+          </>
+        }
+      />
       {list.length === 0 ? (
         <EmptyState icon={Megaphone} title="No broadcasts yet" action={create}>Send an offer, a newsletter or an announcement to your contacts.</EmptyState>
       ) : (

@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Heading, Image as ImageIcon, Minus, MousePointerCli
 import { useMemo, useState } from "react";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { EmailTemplateBar } from "./email-template-bar";
 
 const ADD: { type: EmailBlock["type"]; label: string; icon: typeof Type }[] = [
   { type: "heading", label: "Heading", icon: Heading },
@@ -38,7 +39,18 @@ function newBlock(type: EmailBlock["type"]): EmailBlock {
 const SAMPLE_FOOTER = "Your business, your address<br>Don't want these emails? <a href=\"#\" style=\"color:#8a8a93\">Unsubscribe</a>";
 
 /** Block editor for designed (HTML) emails, with a live preview. */
-export function EmailDesigner({ value, onChange, subject }: { value: EmailDesign; onChange: (d: EmailDesign) => void; subject?: string }) {
+export function EmailDesigner({
+  value,
+  onChange,
+  subject,
+  templates,
+}: {
+  value: EmailDesign;
+  onChange: (d: EmailDesign) => void;
+  subject?: string;
+  /** Shows "Start from a template" / "Save as template" (the account's email template library). */
+  templates?: { subAccountId: string; onSubject?: (subject: string) => void };
+}) {
   const d = value ?? emptyEmailDesign();
   const [open, setOpen] = useState<string | null>(d.blocks[0]?.id ?? null);
   const preview = useMemo(() => {
@@ -65,6 +77,18 @@ export function EmailDesigner({ value, onChange, subject }: { value: EmailDesign
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="space-y-3">
+        {templates ? (
+          <EmailTemplateBar
+            subAccountId={templates.subAccountId}
+            design={d}
+            subject={subject}
+            onPick={(design, tplSubject) => {
+              onChange(design);
+              setOpen(design.blocks[0]?.id ?? null);
+              if (tplSubject && !subject?.trim()) templates.onSubject?.(tplSubject);
+            }}
+          />
+        ) : null}
         <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-end gap-3">
           <div>
             <Label htmlFor="ed-brand">Button colour</Label>
