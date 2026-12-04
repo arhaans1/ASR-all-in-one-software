@@ -9,6 +9,8 @@ import {
   createStudioItem,
   createSubAccount,
   getStudioItem,
+  importStudioDocuments,
+  longTextToContent,
   guestComment,
   guestDecide,
   guestOpenReview,
@@ -157,5 +159,35 @@ describe("review", () => {
     expect(await as(u.member, (tx) => approvedContent(tx, "doc", itemId))).toBeNull();
     // The first guest link belonged to the closed round.
     expect(await errorOf(as(u.owner, (tx) => createReviewLink(tx, reviewId)))).toMatch(/closed/);
+  });
+});
+
+describe("import from Google Drive", () => {
+  it("long text: paragraphs become blocks, huge paragraphs split, too many paragraphs packed", () => {
+    expect(longTextToContent("Title\r\n\r\nFirst line\nsecond line  \n\n\n\u00a0\n\nLast")).toEqual({
+      blocks: [{ type: "text", text: "Title" }, { type: "text", text: "First line\nsecond line" }, { type: "text", text: "Last" }],
+    });
+    const huge = longTextToContent("word ".repeat(9000));
+    expect(huge.blocks.length).toBe(3);
+    expect(huge.blocks.every((b) => b.type === "text" && b.text.length <= 20_000)).toBe(true);
+    const many = longTextToContent(Array.from({ length: 1200 }, (_, i) => `Paragraph ${i}`).join("\n\n"));
+    expect(many.blocks.length).toBeLessThanOrEqual(500);
+    const all = many.blocks.map((b) => (b.type === "text" ? b.text : "")).join("\n\n");
+    expect(all).toContain("Paragraph 0");
+    expect(all).toContain("Paragraph 1199");
+    expect(longTextToContent(" \n \n").blocks).toEqual([]);
+  });
+
+  it("each picked document becomes a draft; empty ones and too many are refused; reviewers can't import", async () => {
+    const scope = { agencyId, subAccountId: subA, userId: u.owner };
+    const ids = await as(u.owner, (tx) => importStudioDocuments(tx, scope, [{ title: "Webinar script", text: "Hook\n\nBody" }, { title: "", text: "Untitled text" }]));
+    expect(ids).toHaveLength(2);
+    const first = await as(u.owner, (tx) => getStudioItem(tx, subA, ids[0]!));
+    expect(first!.item).toMatchObject({ title: "Webinar script", status: "draft" });
+    expect(first!.item.content).toEqual({ blocks: [{ type: "text", text: "Hook" }, { type: "text", text: "Body" }] });
+    expect((await as(u.owner, (tx) => getStudioItem(tx, subA, ids[1]!)))!.item.title).toBe("Imported document");
+    expect(await errorOf(as(u.owner, (tx) => importStudioDocuments(tx, scope, [{ title: "Blank", text: "  " }])))).toMatch(/"Blank" is empty/);
+    expect(await errorOf(as(u.owner, (tx) => importStudioDocuments(tx, scope, Array.from({ length: 11 }, () => ({ title: "x", text: "y" })))))).toMatch(/up to 10/);
+    expect(await errorOf(as(u.reviewer, (tx) => importStudioDocuments(tx, { ...scope, userId: u.reviewer }, [{ title: "Mine", text: "x" }])))).toMatch(/can't create/);
   });
 });

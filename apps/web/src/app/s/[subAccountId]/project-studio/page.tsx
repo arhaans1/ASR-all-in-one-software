@@ -4,6 +4,7 @@ import Link from "next/link";
 import { BudgetBanner } from "@/components/ai-spend";
 import { Badge, ButtonLink, Card, EmptyState, formatDate, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
+import { DriveDocsImport } from "@/components/drive-import";
 import { Generators } from "./generators";
 import { NewStudioItem } from "./new-item";
 
@@ -34,6 +35,7 @@ export default async function ProjectStudioPage({ params, searchParams }: { para
       <ButtonLink href={`/s/${subAccountId}/project-studio/spend`} variant="secondary" size="sm">
         AI spend
       </ButtonLink>
+      {canEdit ? <DriveDocsImport subAccountId={subAccountId} /> : null}
       {add}
     </div>
   );
