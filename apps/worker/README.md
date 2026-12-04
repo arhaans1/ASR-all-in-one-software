@@ -15,7 +15,9 @@ kind `whatsapp_qr`; a client account can have several, docs/CONVERSATIONS.md "Wh
 It also runs the social planner's publisher (docs/SOCIAL.md "Publishing"): every 30 seconds it publishes the
 Facebook and Instagram posts that are due, through `app.social_publish_claim` / `app.social_target_result` as
 `app_service` (which the worker's `wa_worker` login can assume). It needs no new settings; optionally
-`SOCIAL_META_APP_SECRET` (adds `appsecret_proof` if the Meta app requires it) and `SOCIAL_PUBLISHER=off` to turn it off.
+`SOCIAL_META_APP_SECRET` (adds `appsecret_proof` if the Meta app requires it) and `SOCIAL_PUBLISHER=off` to turn it off. Each pass also retries Facebook / Instagram replies and DMs
+that Meta was too busy for, and every 5 minutes refreshes post insights and follower counts (stage 2; the app's
+every-minute tick does the same, so nothing waits for the worker).
 It goes live when the server is updated (`deploy/wa-worker/update.sh`).
 
 The app on Vercel calls it over HTTPS with a shared secret. It needs no inbound access from
