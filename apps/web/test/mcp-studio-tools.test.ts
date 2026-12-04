@@ -1,0 +1,99 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The Project Studio generator tools, with the core functions replaced: module access, the job belonging to the
+// account, which core calls run, and the shape of the replies.
+vi.mock("server-only", () => ({}));
+const SUB = "11111111-2222-4333-8444-555555555555";
+const JOB = "33333333-2222-4333-8444-555555555555";
+const FUNNEL = "22222222-2222-4333-8444-555555555555";
+const calls: unknown[][] = [];
+const saved = { courseName: "Glow Up", umName: "", price: "₹699", modules: [] as string[], logoUrl: "" };
+const job = {
+  id: JOB,
+  kind: "mockups",
+  status: "needs_review",
+  costUsd: "1.250000",
+  funnelId: FUNNEL,
+  error: null,
+  createdAt: new Date("2026-12-01T10:00:00Z"),
+  feedback: null,
+  state: { step: "done", items: [{ key: "module_box:1", label: "Module 1 box", title: "Foundations", w: 1024, h: 1024, status: "done", issues: [], path: "acc/mockups/m1.png", hq: false }] },
+  output: {},
+};
+vi.mock("@asr/core", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@asr/core")>();
+  return {
+    ...real,
+    getCamInputs: async () => ({ itemId: null, inputs: real.camInputsSchema.parse(saved) }),
+    patchCamInputs: async (_tx: unknown, _s: unknown, funnelId: string | null, patch: object) => (calls.push(["patch", funnelId, patch]), real.camInputsSchema.parse({ ...saved, ...patch })),
+    enqueueJob: async (_tx: unknown, sub: string, input: { kind: string; funnelId: string | null; inputs: { courseName: string }; batch: boolean }) => (calls.push(["enqueue", sub, input.kind, input.funnelId, input.inputs.courseName, input.batch]), JOB),
+    getJob: async (_tx: unknown, _sub: string, id: string) => (id === JOB ? job : null),
+    listJobs: async () => [job],
+    getStudioItem: async () => null,
+    reviseJob: async (_tx: unknown, id: string, feedback: string) => void calls.push(["revise", id, feedback]),
+    redoImages: async (_tx: unknown, id: string, keys: string[], feedback: string) => void calls.push(["redo", id, keys, feedback]),
+    approveImages: async (_tx: unknown, id: string, keys: string[]) => void calls.push(["approve", id, keys]),
+    cancelJob: async (_tx: unknown, id: string) => void calls.push(["cancel", id]),
+  };
+});
+
+const { studioTools } = await import("../src/lib/mcp/tools-studio");
+
+function setup(modules: string[] = ["project_studio"]) {
+  const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+  const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+  const ctx = {
+    userId: "u",
+    origin: "https://crm.example.test",
+    as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    account: async () => ({ level: "admin", modules, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+  };
+  studioTools(tool, ctx as never);
+  return (name: string) => tools.get(name)!;
+}
+
+describe("MCP Project Studio generator tools", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("registers every step, and refuses people without Project Studio", async () => {
+    const t = setup([]);
+    for (const n of ["get_cam_inputs", "save_cam_inputs", "start_generator", "list_generator_jobs", "get_generator_job", "revise_generator_job", "redo_generator_images", "approve_generator_images", "cancel_generator_job"]) expect(t(n)).toBeTypeOf("function");
+    await expect(t("start_generator")({ sub_account_id: SUB, kind: "sales_copy", batch: false })).rejects.toThrow(/Project Studio isn't turned on/);
+    expect(calls).toEqual([]);
+  });
+
+  it("shows what each generator still needs, and saves only the fields given", async () => {
+    const t = setup();
+    const got = (await t("get_cam_inputs")({ sub_account_id: SUB, funnel_id: FUNNEL })) as { missing: Record<string, string[]> };
+    expect(got.missing.ad_copy).toEqual(["Unique mechanism (UM) name"]);
+    expect(got.missing.mockups).toContain("Logo (a transparent PNG link)");
+    const out = (await t("save_cam_inputs")({ sub_account_id: SUB, funnel_id: FUNNEL, inputs: { umName: "The Glow Loop" } })) as { missing: Record<string, string[]> };
+    expect(calls).toEqual([["patch", FUNNEL, { umName: "The Glow Loop" }]]);
+    expect(out.missing.ad_copy).toEqual([]);
+  });
+
+  it("starts a generator from the saved inputs and reports its outputs", async () => {
+    const t = setup();
+    const started = (await t("start_generator")({ sub_account_id: SUB, funnel_id: FUNNEL, kind: "mockups", batch: true })) as { jobId: string; url: string };
+    expect(calls).toEqual([["enqueue", SUB, "mockups", FUNNEL, "Glow Up", true]]);
+    expect(started).toMatchObject({ jobId: JOB, url: `https://crm.example.test/s/${SUB}/project-studio/jobs/${JOB}` });
+    const got = (await t("get_generator_job")({ sub_account_id: SUB, job_id: JOB })) as Record<string, unknown>;
+    expect(got).toMatchObject({ status: "needs_review", done: true, costUsd: 1.25, step: null, document: null, pages: null });
+    expect(got.images).toEqual([{ key: "module_box:1", label: "Module 1 box", title: "Foundations", status: "done", highQuality: false, issues: [], size: "1024x1024", url: expect.stringMatching(/\/storage\/v1\/object\/public\/media\/acc\/mockups\/m1\.png$/) }]);
+    const list = (await t("list_generator_jobs")({ sub_account_id: SUB })) as { id: string }[];
+    expect(list.map((j) => j.id)).toEqual([JOB]);
+    expect(await t("list_generator_jobs")({ sub_account_id: SUB, funnel_id: "44444444-2222-4333-8444-555555555555" })).toEqual([]);
+  });
+
+  it("revises, redoes, approves and cancels only jobs in this account", async () => {
+    const t = setup();
+    await t("revise_generator_job")({ sub_account_id: SUB, job_id: JOB, feedback: "Shorter hero" });
+    await t("redo_generator_images")({ sub_account_id: SUB, job_id: JOB, keys: ["module_box:1"], feedback: "Brighter" });
+    await t("approve_generator_images")({ sub_account_id: SUB, job_id: JOB, keys: ["module_box:1"] });
+    await t("cancel_generator_job")({ sub_account_id: SUB, job_id: JOB });
+    expect(calls).toEqual([["revise", JOB, "Shorter hero"], ["redo", JOB, ["module_box:1"], "Brighter"], ["approve", JOB, ["module_box:1"]], ["cancel", JOB]]);
+    await expect(t("cancel_generator_job")({ sub_account_id: SUB, job_id: "99999999-2222-4333-8444-555555555555" })).rejects.toThrow(/No generator job/);
+    expect(calls).toHaveLength(4);
+  });
+});

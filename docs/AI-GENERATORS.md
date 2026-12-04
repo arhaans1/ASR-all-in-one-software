@@ -257,6 +257,25 @@ invented. The four standard inclusions get no box and no banner.
 - **CSV export** (`/api/ai/spend/csv?agency=&sub=&month=`) has one row per call. Row-level security decides which rows each person gets, and cells that look like spreadsheet formulas are neutralised.
 - **What's charged:** usage is charged to whoever started the job, and every amount uses the price book in force at the time of the call.
 
+## MCP connector
+
+The same steps work from Claude (or any MCP client) through the app's connector, as the signed-in person. The
+tools need Project Studio in that client account; the database still checks `project_studio.generate` and the
+budget, and the runs are paid with the account's own AI keys (the tool descriptions ask the AI to confirm first).
+
+| Tool | Does |
+|---|---|
+| `get_cam_inputs` | The funnel's CAM inputs and, for each generator, what's still missing |
+| `save_cam_inputs` | Changes only the fields given (`patchCamInputs`) |
+| `start_generator` | Starts `sales_copy`, `ad_copy`, `page_build`, `mockups`, `lms_banners` or `image_ads` from the saved inputs (`batch` for images) |
+| `list_generator_jobs` | Recent runs (optionally for one funnel) with status and cost |
+| `get_generator_job` | Status and step, cost, playbook score, and outputs: the copy document, the draft page ids, or each image's key, status, problems and link |
+| `revise_generator_job` | A revision of a copy or page-build run with feedback |
+| `redo_generator_images` / `approve_generator_images` | Remake some images with a note / approve them for the high-quality version |
+| `cancel_generator_job` | Stops a queued or running job |
+
+Every job tool checks the job is in the client account it was asked about.
+
 ## Skipped (and why)
 
 These skill steps are skipped, or replaced by in-app equivalents:

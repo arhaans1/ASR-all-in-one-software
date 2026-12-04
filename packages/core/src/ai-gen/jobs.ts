@@ -12,6 +12,7 @@ import {
   adCopySchema,
   adCopyToContent,
   adInvariants,
+  camInputsPatch,
   camInputsSchema,
   factsBlock,
   jsonInstruction,
@@ -369,6 +370,14 @@ export async function getCamInputs(tx: UserTx, subAccountId: string, funnelId: s
   const s = f?.settings ?? {};
   const prefill = { price: s.price || "₹699", whatsappGroupLink: s.whatsappGroupLink || "", coachName: s.hostName || "" };
   return { itemId: doc?.id ?? null, inputs: camInputsSchema.parse({ ...prefill, ...Object.fromEntries(Object.entries(doc?.data ?? {}).filter(([, v]) => v !== "" && v !== null)) }) };
+}
+
+/** Changes only the given CAM inputs (the MCP connector's save_cam_inputs); returns the inputs as saved. */
+export async function patchCamInputs(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, funnelId: string | null, patch: z.input<typeof camInputsPatch>): Promise<CamInputs> {
+  const changes = Object.fromEntries(Object.entries(camInputsPatch.parse(patch)).filter(([, v]) => v !== undefined));
+  const next = camInputsSchema.parse({ ...(await getCamInputs(tx, scope.subAccountId, funnelId)).inputs, ...changes });
+  await saveCamInputs(tx, scope, funnelId, next);
+  return next;
 }
 
 /** Saves the CAM inputs document for a funnel (people who can edit Project Studio drafts). */
