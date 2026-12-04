@@ -114,7 +114,9 @@ describe("group bookings", () => {
 
   it("visitors share a time up to the seats; a full time, another overlapping time and a second seat for one person are refused", async () => {
     const { list } = await page();
-    const at = list.find((s) => s.getTime() > Date.now() + 2 * 86_400_000 && new Date(s).getUTCHours() < 20)!;
+    // A time with open times 2 and 4 hours later too (the reschedule test books those), whatever the time of day.
+    const open = new Set(list.map((s) => s.getTime()));
+    const at = list.find((s) => s.getTime() > Date.now() + 2 * 86_400_000 && open.has(s.getTime() + 2 * HOUR) && open.has(s.getTime() + 4 * HOUR))!;
     await book(at, "Asha One", "asha@example.com");
     expect(seatsLeft((await page()).cal, at)).toBe(2);
     await expect(book(at, "Asha Again", "ASHA@example.com")).rejects.toThrow("already booked this time");
