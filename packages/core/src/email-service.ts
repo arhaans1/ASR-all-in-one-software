@@ -16,6 +16,7 @@ import { domainDnsRecords, mailFromFor, sesApi, sesConfig, SesError, sharedEmail
 import { isSnsUrl, parseSnsMessage, verifySnsMessage } from "./sns";
 import type { MailAttachment } from "./attachments";
 import { renderEmailHtml, type EmailDesign } from "./email-design";
+import { cleanDesign } from "./email-html";
 import { appOrigin } from "./trigger-links";
 import { unsubscribeUrls } from "./unsubscribe-links";
 
@@ -298,7 +299,8 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
     footerHtml = c.footerHtml;
   }
   // Designed emails go out as their own HTML; plain ones get simple HTML (for open/click tracking).
-  const html = m.design ? renderEmailHtml(m.design, (x) => x, { subject, footerHtml }) : null;
+  // Custom HTML is cleaned again right before it goes out (also covers anything saved before cleaning existed).
+  const html = m.design ? renderEmailHtml(cleanDesign(m.design), (x) => x, { subject, footerHtml }) : null;
 
   if (s.provider === "custom_smtp") {
     const [ch] = await tx.execute<ChannelRow>(sql`select * from app.get_messaging_channel(null, ${m.subAccountId}::uuid, 'email')`);

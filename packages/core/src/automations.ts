@@ -4,7 +4,8 @@ import { z } from "zod";
 import { textArray } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { sendPlatformEmail } from "./platform-email";
-import { fillDesign, renderEmailText } from "./email-design";
+import { fillDesign, isHtmlDesign, renderEmailText } from "./email-design";
+import { cleanDesign, designBody } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { planOf } from "./plans";
@@ -106,11 +107,23 @@ async function metaStepProblem(tx: UserTx, subAccountId: string, workflowId: str
   return null;
 }
 
+/** Email steps with custom HTML cleaned (email-html.ts) and their text version refreshed, branches included. */
+export function cleanStepDesigns(steps: WorkflowStep[]): WorkflowStep[] {
+  return steps.map((s): WorkflowStep => {
+    if (s.type === "if_else") return { ...s, yes: cleanStepDesigns(s.yes) as typeof s.yes, no: cleanStepDesigns(s.no) as typeof s.no };
+    if (s.type === "send_email" && isHtmlDesign(s.design)) {
+      const design = cleanDesign(s.design);
+      return { ...s, design, body: designBody(design) };
+    }
+    return s;
+  });
+}
+
 export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId: string, input: z.input<typeof workflowInput>) {
   const d = workflowInput.parse(input);
   const problem = await metaStepProblem(tx, subAccountId, workflowId, d.steps, false);
   if (problem) throw new UserFacingError(problem);
-  await tx.update(workflows).set({ name: d.name, trigger: withTriggerRefs(d.trigger, triggerRefs(d.trigger)), steps: d.steps, exitOn: d.exitOn }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
+  await tx.update(workflows).set({ name: d.name, trigger: withTriggerRefs(d.trigger, triggerRefs(d.trigger)), steps: cleanStepDesigns(d.steps), exitOn: d.exitOn }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
 }
 
 export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workflowId: string, status: "active" | "paused" | "draft") {

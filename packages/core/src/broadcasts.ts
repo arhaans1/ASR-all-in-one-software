@@ -5,6 +5,7 @@ import { textArray } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { builtinEmailReady, getEmailSettings } from "./email-service";
 import { designText, emailDesignSchema, fillDesign, renderEmailText, type EmailDesign } from "./email-design";
+import { cleanDesign } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { appOrigin, fillTriggerLinks, hasTriggerLinks, loadTriggerLinks } from "./trigger-links";
@@ -68,6 +69,7 @@ export async function createBroadcast(tx: UserTx, scope: { agencyId: string; sub
 
 export async function saveBroadcast(tx: UserTx, subAccountId: string, id: string, input: z.input<typeof broadcastInput>) {
   const d = broadcastInput.parse(input);
+  d.design = cleanDesign(d.design);
   if (d.design) d.body = renderEmailText(d.design) || " ";
   const rows = await tx.update(broadcasts).set(d).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id))).returning({ id: broadcasts.id });
   if (rows.length === 0) throw new UserFacingError("This broadcast can't be edited any more.");

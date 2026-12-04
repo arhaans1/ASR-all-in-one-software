@@ -1,6 +1,6 @@
 # Email templates
 
-A library of saved email designs (subject and blocks) in each client account. Broadcasts and automation emails can
+A library of saved email designs (subject, and blocks or custom HTML) in each client account. Broadcasts and automation emails can
 start from one. Find it under **Broadcasts → Email templates** (`/s/<account>/broadcasts/templates`).
 
 ## Using templates
@@ -31,6 +31,47 @@ start from one. Find it under **Broadcasts → Email templates** (`/s/<account>/
   `0205_media_email_senders`; the Emails folder is `0204_media_emails_folder`). The media library shows in their
   sidebar after Broadcasts or Automations when they have neither Project Studio nor Pages & websites.
 - Keep images about 1200 px wide and under 1 MB; the email is 600 px wide.
+
+## Custom HTML
+
+Every email designer (templates, designed broadcasts and an automation's "Send email" step) has two modes: **Blocks**
+(the drag-and-drop designer) and **Custom HTML**.
+
+- **Paste or upload** a full HTML email (a `.html` file up to 100 KB) or a fragment. A fragment is wrapped in a plain
+  page when it's sent. Switching from Blocks to Custom HTML starts from the current design's HTML; switching back
+  asks first, because the HTML can't be turned back into blocks.
+- **Live preview:** a sandboxed iframe (`sandbox=""`, so nothing in it can run), with a sample footer.
+- **Merge tags** such as `{{contact.first_name | there}}`, `{{location.name}}` and `{{trigger_link.slug}}` work
+  anywhere, including in link addresses. Filled values are HTML-escaped, so a contact's name can't add markup.
+- **Preheader:** the preview text next to the subject in the inbox, added as a hidden line at the top of the body.
+- **Unsubscribe footer:** the account's address and unsubscribe link are added before `</body>`, as for block emails.
+- **Plain-text version:** made automatically (links become "label (address)", list items get a dash, the head and
+  styles are dropped). Automation steps keep it in `body`.
+- **Cleaning** (`sanitizeEmailHtml` in `@asr/core/email-html`, using `sanitize-html`), when the design is saved
+  (templates, broadcasts, automation steps) and again right before sending:
+  - kept: the document (`html`, `head`, `meta`, `title`, `style`), tables and layout tags, links, images, inline styles
+    and presentational attributes (`bgcolor`, `cellpadding`, `align`, `width`…);
+  - removed: scripts, event handlers (`on…`), forms and inputs, iframes, embeds, SVG, links other than http(s),
+    `mailto:` and `tel:`, images other than http(s), and CSS that can run code or load files (`expression()`,
+    `javascript:` URLs, `@import`, `behavior`, `-moz-binding`), in both `style` attributes and `<style>` sheets.
+- No database change: the design JSON (`design` columns) is either a block design or
+  `{ "version": 1, "kind": "html", "html": "…", "preheader": "…" }`.
+
+## AI tools (MCP)
+
+The MCP connector (`/api/mcp`) lets Claude or any AI tool design emails and build sequences end to end:
+
+| Tool | What it does |
+|---|---|
+| `list_email_templates`, `get_email_template` | Read the library (kind, subject, the full blocks or HTML). |
+| `create_email_template`, `update_email_template` | Save `html` (custom HTML) or `blocks` (a block design), with `subject` and `preheader`. |
+| `create_email_sequence` | One call: name, trigger, steps. A `send_email` step takes `template_id` (copies its design and subject), `html`, or `text`; a `wait` step takes `amount` and `unit` (minutes, hours, days). Other step types pass through as `get_workflow` shows them. Saved as a **draft**. |
+| `update_email_sequence` | Change a workflow's name, trigger, steps (replaces them all) or exit goals. |
+
+- Turn a sequence on with `set_workflow_status` after the person agrees.
+- Everything runs as the signed-in person (RLS applies). Sequences need an admin level with the Automations module;
+  templates follow the table's policies above.
+- How-to for AI agents: `skill-pack/asr-email-sequence-builder/SKILL.md`.
 
 ## Who can do what
 

@@ -91,7 +91,7 @@ describe("nurture sequences → draft automations (builder)", () => {
     const first = emails(by.recovery!.steps)[0]!;
     expect(first.design?.preheader).toBe("Recovery preview 1");
     expect(first.body.startsWith("Hi {{contact.first_name | there}},")).toBe(true);
-    expect(first.design?.blocks.length).toBe(4); // one text block per paragraph
+    expect(first.design && "blocks" in first.design ? first.design.blocks.length : 0).toBe(4); // one text block per paragraph
     const booked = emails(by.call_booking!.steps)[0]!;
     expect(booked.body).toContain("When: {{appointment.start_time}}");
     expect(booked.body).toContain("Join here: {{appointment.meeting_location}}");

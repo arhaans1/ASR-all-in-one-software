@@ -33,7 +33,7 @@ export default async function EmailTemplatesPage({ params }: { params: Promise<{
               <tr>
                 <th className={table.th}>Template</th>
                 <th className={table.th}>Subject</th>
-                <th className={table.th}>Blocks</th>
+                <th className={table.th}>Design</th>
                 <th className={table.th}>Updated</th>
               </tr>
             </thead>
@@ -44,7 +44,7 @@ export default async function EmailTemplatesPage({ params }: { params: Promise<{
                     <Link href={`${base}/${t.id}`} className="font-medium text-ink hover:text-brand">{t.name}</Link>
                   </td>
                   <td className={`${table.td} max-w-xs truncate text-muted`}>{t.subject || "—"}</td>
-                  <td className={`${table.td} tabular-nums`}>{t.design.blocks.length}</td>
+                  <td className={`${table.td} tabular-nums`}>{"html" in t.design ? "HTML" : t.design.blocks.length}</td>
                   <td className={`${table.td} text-muted`}>{TIME.format(t.updatedAt)}</td>
                 </tr>
               ))}

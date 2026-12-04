@@ -9,7 +9,7 @@ import type { TemplateChoice } from "@asr/core";
 import { Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
 import { Dialog } from "@/components/ui/overlay";
-import { EmailDesigner } from "@/components/email-designer";
+import { designIsEmpty, EmailDesigner } from "@/components/email-designer";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { deleteBroadcastAction, saveBroadcastAction, startBroadcastAction } from "../actions";
 
@@ -115,7 +115,7 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, te
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
           <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save draft" : "Saved"}</Button>
-          <Button size="sm" onClick={() => setConfirmSend(true)} disabled={pending || (b.channel === "email" ? !b.subject.trim() || (b.design ? !b.design.blocks.length : !b.body.trim()) : !b.template?.name)}><Send /> Send…</Button>
+          <Button size="sm" onClick={() => setConfirmSend(true)} disabled={pending || (b.channel === "email" ? !b.subject.trim() || (b.design ? designIsEmpty(b.design) : !b.body.trim()) : !b.template?.name)}><Send /> Send…</Button>
         </div>
       </div>
       <div className={b.design && b.channel === "email" ? "grid gap-6" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]"}>

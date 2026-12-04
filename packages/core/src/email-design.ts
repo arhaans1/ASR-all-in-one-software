@@ -1,7 +1,10 @@
 /**
- * Designed (HTML) emails for broadcasts and automations: a short list of blocks rendered to
- * email-safe HTML (tables, inline styles, 600px wide) plus a plain-text version. Merge tags in any
- * text are filled per contact before rendering, and everything is escaped.
+ * Designed (HTML) emails for broadcasts and automations, in one of two kinds:
+ * - blocks: a short list of blocks rendered to email-safe HTML (tables, inline styles, 600px wide).
+ *   Merge tags in any text are filled per contact before rendering, and everything is escaped.
+ * - html ("Custom HTML"): the team's own full HTML, cleaned when it's saved and again when it's sent
+ *   (email-html.ts, server only). Merge tags are filled per contact with their values escaped.
+ * Both get a plain-text version and the unsubscribe footer.
  */
 import { z } from "zod";
 
@@ -23,8 +26,9 @@ export const emailBlockSchema = z.discriminatedUnion("type", [
   z.object({ id, type: z.literal("spacer"), height: z.number().int().min(4).max(96).default(24) }),
 ]);
 
-export const emailDesignSchema = z.object({
+export const blockEmailDesignSchema = z.object({
   version: z.literal(1).default(1),
+  kind: z.literal("blocks").optional(),
   /** Button and link colour. */
   brandColor: z.string().regex(COLOR).default("#4f46e5"),
   /** Page background behind the white card. */
@@ -34,11 +38,57 @@ export const emailDesignSchema = z.object({
   blocks: z.array(emailBlockSchema).max(60),
 });
 
+/** Gmail cuts off emails over about 102 KB, so custom HTML stays under that. */
+export const MAX_EMAIL_HTML = 100_000;
+
+/** "Custom HTML": the team's own email, pasted or uploaded. Cleaned on save and on send (email-html.ts). */
+export const htmlEmailDesignSchema = z.object({
+  version: z.literal(1).default(1),
+  kind: z.literal("html"),
+  html: z.string().trim().min(1, "Paste or upload your HTML").max(MAX_EMAIL_HTML, "That HTML is too big. Keep it under 100 KB (Gmail cuts off longer emails)."),
+  /** Shown in the inbox list next to the subject (hidden in the email). */
+  preheader: z.string().max(200).default(""),
+});
+
+export const emailDesignSchema = z.union([htmlEmailDesignSchema, blockEmailDesignSchema]);
+
 export type EmailBlock = z.infer<typeof emailBlockSchema>;
-export type EmailDesign = z.infer<typeof emailDesignSchema>;
+export type BlockEmailDesign = z.infer<typeof blockEmailDesignSchema>;
+export type HtmlEmailDesign = z.infer<typeof htmlEmailDesignSchema>;
+export type EmailDesign = BlockEmailDesign | HtmlEmailDesign;
 type Fill = (s: string) => string;
 
-export function emptyEmailDesign(): EmailDesign {
+export const isHtmlDesign = (d: EmailDesign | null | undefined): d is HtmlEmailDesign => (d as { kind?: string } | null | undefined)?.kind === "html";
+
+export function emptyHtmlDesign(): HtmlEmailDesign {
+  return {
+    version: 1,
+    kind: "html",
+    preheader: "",
+    html: `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+</head>
+<body style="margin:0;padding:0;background:#f4f4f7">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:12px">
+<tr><td style="padding:32px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#333333">
+<h1 style="margin:0 0 12px;font-size:24px;color:#111111">Hi {{contact.first_name | there}}</h1>
+<p style="margin:0 0 16px">Write your message here.</p>
+<a href="https://" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px">Book now</a>
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>`,
+  };
+}
+
+export function emptyEmailDesign(): BlockEmailDesign {
   return {
     version: 1,
     brandColor: "#4f46e5",
@@ -53,7 +103,7 @@ export function emptyEmailDesign(): EmailDesign {
 }
 
 /** Defaults without re-validating (designs are validated when saved; filled merge tags may not look like links). */
-function withDefaults(d: EmailDesign): EmailDesign {
+function withDefaults(d: BlockEmailDesign): BlockEmailDesign {
   return { version: 1, brandColor: COLOR.test(d.brandColor ?? "") ? d.brandColor : "#4f46e5", background: COLOR.test(d.background ?? "") ? d.background : "#f4f4f7", preheader: d.preheader ?? "", blocks: Array.isArray(d.blocks) ? d.blocks : [] };
 }
 
@@ -81,7 +131,7 @@ function fmt(s: string) {
     .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
 }
 
-function blockHtml(b: EmailBlock, d: EmailDesign, fill: Fill): string {
+function blockHtml(b: EmailBlock, d: BlockEmailDesign, fill: Fill): string {
   const td = (inner: string, style = "") => `<tr><td style="padding:0 32px;${style}">${inner}</td></tr>`;
   switch (b.type) {
     case "heading": {
@@ -114,6 +164,7 @@ function blockHtml(b: EmailBlock, d: EmailDesign, fill: Fill): string {
 
 /** The full HTML email. `footerHtml` (unsubscribe, address) goes under the card. */
 export function renderEmailHtml(design: EmailDesign, fill: Fill = (s) => s, opts: { subject?: string; footerHtml?: string } = {}) {
+  if (isHtmlDesign(design)) return renderCustomHtml(design, fill, opts);
   const d = withDefaults(design);
   const rows = d.blocks.map((b) => blockHtml(b, d, fill)).join("");
   const pre = d.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(fill(d.preheader))}</div>` : "";
@@ -122,6 +173,7 @@ export function renderEmailHtml(design: EmailDesign, fill: Fill = (s) => s, opts
 
 /** The plain-text version (also what's stored on the message). */
 export function renderEmailText(design: EmailDesign, fill: Fill = (s) => s) {
+  if (isHtmlDesign(design)) return htmlToText(fillHtml(design.html, fill));
   const out: string[] = [];
   for (const b of withDefaults(design).blocks) {
     if (b.type === "heading" || b.type === "text") out.push(fill(b.text).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1 ($2)").replace(/\*\*(.+?)\*\*/g, "$1"));
@@ -134,6 +186,7 @@ export function renderEmailText(design: EmailDesign, fill: Fill = (s) => s) {
 
 /** Every bit of text in the design (for merge-tag and trigger-link checks). */
 export function designText(design: EmailDesign) {
+  if (isHtmlDesign(design)) return `${design.html} ${design.preheader}`;
   return design.blocks
     .map((b) => (b.type === "heading" || b.type === "text" ? b.text : b.type === "button" ? `${b.label} ${b.url}` : b.type === "image" ? `${b.src} ${b.alt} ${b.link}` : ""))
     .concat(design.preheader)
@@ -142,6 +195,7 @@ export function designText(design: EmailDesign) {
 
 /** The design with merge tags filled for one contact (text, labels, links). */
 export function fillDesign(design: EmailDesign, fill: Fill): EmailDesign {
+  if (isHtmlDesign(design)) return { ...design, html: fillHtml(design.html, fill), preheader: fill(design.preheader ?? "") };
   const d = withDefaults(design);
   return {
     ...d,
@@ -162,8 +216,85 @@ export function fillDesign(design: EmailDesign, fill: Fill): EmailDesign {
   };
 }
 
+// ── Custom HTML ─────────────────────────────────────────────────────────────────────────
+
+const MERGE_TAG = /\{\{[^{}]{1,200}\}\}/g;
+
+/** Fills each merge tag on its own and escapes the value, so a contact's details can't add markup. */
+export function fillHtml(html: string, fill: Fill) {
+  return html.replace(MERGE_TAG, (tag) => esc(fill(tag)));
+}
+
+/**
+ * Custom HTML as sent: the team's document (or a fragment, wrapped in a plain page), with the hidden
+ * preheader at the top of the body and the unsubscribe footer at the bottom. Assumes the HTML was
+ * cleaned (email-html.ts) — the server cleans it again right before sending.
+ */
+function renderCustomHtml(d: HtmlEmailDesign, fill: Fill, opts: { subject?: string; footerHtml?: string }) {
+  let html = fillHtml(d.html ?? "", fill);
+  if (!/<body[\s>]/i.test(html)) {
+    html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(opts.subject ?? "")}</title></head><body style="margin:0;padding:0">${html}</body></html>`;
+  } else if (!/^\s*<!doctype/i.test(html)) {
+    html = `<!doctype html>${html}`;
+  }
+  const pre = d.preheader ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(fill(d.preheader))}</div>` : "";
+  if (pre) html = html.replace(/<body[^>]*>/i, (tag) => tag + pre);
+  if (opts.footerHtml) {
+    const footer = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:16px 32px;font-family:${FONT};font-size:12px;line-height:1.5;color:#8a8a93;text-align:center">${opts.footerHtml}</td></tr></table>`;
+    const end = html.search(/<\/body>(?![\s\S]*<\/body>)/i);
+    html = end >= 0 ? html.slice(0, end) + footer + html.slice(end) : html + footer;
+  }
+  return html;
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", copy: "©", reg: "®", trade: "™", hellip: "…", mdash: "—", ndash: "–", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", bull: "•", middot: "·", rarr: "→", larr: "←", zwnj: "", zwj: "", shy: "" };
+
+function decodeEntities(s: string) {
+  return s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (m, e: string) => {
+    if (e[0] === "#") {
+      const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+    }
+    return ENTITIES[e.toLowerCase()] ?? m;
+  });
+}
+
+/**
+ * The plain-text version of an HTML email: no head, styles or comments; links as "label (url)";
+ * paragraphs, rows and headings on their own lines; list items with a dash; entities decoded.
+ */
+export function htmlToText(html: string) {
+  let s = html
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(head|style|script|title|noscript|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<img\b[^>]*>/gi, (tag) => {
+      const alt = /\balt\s*=\s*("([^"]*)"|'([^']*)')/i.exec(tag);
+      return alt ? ` ${alt[2] ?? alt[3] ?? ""} ` : " ";
+    })
+    .replace(/<a\b[^>]*?\bhref\s*=\s*("([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a\s*>/gi, (_m, _q, h1?: string, h2?: string, inner = "") => {
+      // Entities stay encoded until the end, so a "<" inside an address isn't taken for a tag.
+      const href = (h1 ?? h2 ?? "").trim();
+      const label = inner.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (!/^(https?:|mailto:|tel:)/i.test(decodeEntities(href))) return ` ${label} `;
+      const shown = href.replace(/^mailto:/i, "").replace(/</g, "&lt;");
+      return !label || decodeEntities(label) === decodeEntities(shown) ? ` ${shown} ` : ` ${label} (${shown}) `;
+    })
+    .replace(/<li\b[^>]*>/gi, "\n- ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<hr\b[^>]*>/gi, "\n—\n")
+    .replace(/<\/?(p|div|tr|table|h[1-6]|ul|ol|blockquote|section|article|header|footer|center|pre)\b[^>]*>/gi, "\n")
+    .replace(/<\/t[dh]\s*>/gi, " ")
+    .replace(/<[^>]+>/g, "");
+  s = decodeEntities(s);
+  return s
+    .replace(/[ \t\f\v\u00a0]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** Ready-made designs in every account's template library (copied when used; edit them like any design). */
-export const STARTER_EMAIL_TEMPLATES: { key: string; name: string; subject: string; design: EmailDesign }[] = [
+export const STARTER_EMAIL_TEMPLATES: { key: string; name: string; subject: string; design: BlockEmailDesign }[] = [
   {
     key: "welcome",
     name: "Welcome",

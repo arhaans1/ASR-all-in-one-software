@@ -58,6 +58,7 @@ export * from "./imap-inbox";
 export * from "./attachments";
 export * from "./phone";
 export * from "./email-design";
+export * from "./email-html";
 export * from "./email-templates";
 export * from "./student-google";
 export * from "./course-video";

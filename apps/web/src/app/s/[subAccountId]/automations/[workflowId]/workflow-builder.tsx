@@ -432,7 +432,7 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
           <div><Label htmlFor={f("sub")}>Subject</Label><Input id={f("sub")} value={s.subject} disabled={disabled} onChange={(e) => onChange({ subject: e.target.value })} /></div>
           {s.design ? (
             <div className="rounded-lg bg-surface-muted p-3 text-sm">
-              <p className="font-medium text-ink">Designed email · {s.design.blocks.length} blocks</p>
+              <p className="font-medium text-ink">{"html" in s.design ? "Custom HTML email" : `Designed email · ${s.design.blocks.length} blocks`}</p>
               <p className="mt-0.5 line-clamp-2 text-xs text-muted">{s.body}</p>
               <div className="mt-2 flex gap-2">
                 <EmailDesignDialog subAccountId={options.subAccountId} step={s} disabled={disabled} onChange={onChange} />
