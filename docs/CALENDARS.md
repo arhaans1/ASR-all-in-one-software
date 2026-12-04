@@ -3,6 +3,25 @@
 Booking calendars, the public booking page and appointments. The ROADMAP's "Calendars and booking"
 lines list what each part does; this file covers the parts that need more explanation.
 
+## Booking questions
+
+Extra questions on the booking form, after name, email and phone (calendar → Settings →
+**Booking questions**). Up to 10, each a short answer, long answer or "pick from a list", and
+required or optional. Reorder them with the arrows.
+
+- The answers are kept on the appointment with the question's wording at the time
+  (`appointments.answers`, `[{id, label, value}]`), so changing or removing a question later doesn't
+  change old bookings. They show under "Answers" in the appointments lists (calendar page, Calendars
+  and the contact page) and are added to the "Booked …" contact note, above the visitor's notes.
+- Checked on the server (`checkBookingAnswers` in `packages/core/src/calendars.ts`): required
+  questions must be answered, list answers must be one of the choices, short answers up to 500
+  characters and long ones up to 2,000. The database functions also refuse more than 10 answers.
+- Paid calendars keep the answers through the payment hold.
+- MCP connector: `list_calendars` shows each calendar's questions, `set_calendar_booking_questions`
+  replaces them, and `book_appointment` takes `answers` by question id.
+- Database: `calendars.booking_questions`, returned to visitors by `app.get_public_calendar`; the
+  answers reach `app.book_appointment` / `app.book_team_appointment` in `p_contact -> 'answers'`.
+
 ## Date-specific hours
 
 Different hours on particular dates, like a late evening before a holiday or a half day

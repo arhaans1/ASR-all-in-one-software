@@ -1,7 +1,8 @@
 "use client";
 
 import { WEEKDAYS, weekdayOf, type DateHours, type WeeklyHours } from "@asr/core/availability";
-import { Check, Copy, Loader2, Plus, Trash2, X } from "lucide-react";
+import type { BookingQuestion } from "@asr/db";
+import { ArrowDown, ArrowUp, Check, Copy, Loader2, Plus, Trash2, X } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -25,6 +26,8 @@ type Settings = {
   blockedDates: string[];
   /** Hours that replace the weekly hours on chosen dates ([] = closed that day). */
   dateHours: DateHours;
+  /** Extra questions on the booking form. */
+  bookingQuestions: BookingQuestion[];
   location: string | null;
   confirmationMessage: string | null;
   tags: string[];
@@ -73,6 +76,15 @@ export function CalendarSettings({
     else delete next[ymd];
     set("dateHours", Object.fromEntries(Object.entries(next).sort(([a], [b]) => a.localeCompare(b))));
   };
+  const setQuestions = (qs: BookingQuestion[]) => set("bookingQuestions", qs);
+  const setQuestion = (i: number, patch: Partial<BookingQuestion>) => setQuestions(s.bookingQuestions.map((q, j) => (j === i ? { ...q, ...patch } : q)));
+  const moveQuestion = (i: number, by: number) => {
+    const qs = [...s.bookingQuestions];
+    const [q] = qs.splice(i, 1);
+    qs.splice(i + by, 0, q!);
+    setQuestions(qs);
+  };
+  const newQuestionId = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");
   const dateLabel = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
   const num = (k: "durationMinutes" | "slotIntervalMinutes" | "bufferMinutes" | "minNoticeMinutes" | "maxDaysAhead", label: string, hint?: string) => (
     <div>
@@ -305,6 +317,55 @@ export function CalendarSettings({
                 <p className="mt-1 text-xs text-muted">Use the tag your forms add to disqualified leads.</p>
               </div>
             </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Booking questions"
+              description="Extra questions on the booking form, after name, email and phone. The answers are on the appointment and in the contact's notes."
+            />
+            <ul className="divide-y divide-line">
+              {s.bookingQuestions.map((q, i) => (
+                <li key={q.id} className="space-y-2 px-5 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input value={q.label} maxLength={200} onChange={(e) => setQuestion(i, { label: e.target.value })} placeholder="What would you like help with?" aria-label="Question" className="min-w-48 flex-1" />
+                    <Select value={q.kind} onChange={(e) => setQuestion(i, { kind: e.target.value as BookingQuestion["kind"] })} aria-label="Answer type" className="w-44">
+                      <option value="text">Short answer</option>
+                      <option value="long">Long answer</option>
+                      <option value="choice">Pick from a list</option>
+                    </Select>
+                    <label className="flex items-center gap-1.5 text-sm text-ink">
+                      <input type="checkbox" checked={q.required} onChange={(e) => setQuestion(i, { required: e.target.checked })} className="size-4 accent-brand" /> Required
+                    </label>
+                    <div className="ml-auto flex items-center">
+                      <button type="button" aria-label="Move up" disabled={i === 0} onClick={() => moveQuestion(i, -1)} className="rounded p-1.5 text-muted hover:text-ink disabled:opacity-30"><ArrowUp className="size-4" /></button>
+                      <button type="button" aria-label="Move down" disabled={i === s.bookingQuestions.length - 1} onClick={() => moveQuestion(i, 1)} className="rounded p-1.5 text-muted hover:text-ink disabled:opacity-30"><ArrowDown className="size-4" /></button>
+                      <button type="button" aria-label="Remove question" onClick={() => setQuestions(s.bookingQuestions.filter((_, j) => j !== i))} className="rounded p-1.5 text-muted hover:text-danger"><Trash2 className="size-4" /></button>
+                    </div>
+                  </div>
+                  {q.kind === "choice" ? (
+                    <Input
+                      key={`${q.id}-opts`}
+                      defaultValue={q.options.join(", ")}
+                      onBlur={(e) => setQuestion(i, { options: [...new Set(e.target.value.split(",").map((o) => o.trim()).filter(Boolean))] })}
+                      placeholder="Choices, comma-separated: Braces, Whitening, Check-up"
+                      aria-label="Choices"
+                    />
+                  ) : null}
+                </li>
+              ))}
+              <li className="px-5 py-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={s.bookingQuestions.length >= 10}
+                  onClick={() => setQuestions([...s.bookingQuestions, { id: newQuestionId(), label: "", kind: "text", required: false, options: [] }])}
+                >
+                  <Plus /> Add question
+                </Button>
+              </li>
+            </ul>
           </Card>
         </div>
 

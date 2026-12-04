@@ -50,6 +50,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cal
           email: String(body.email ?? ""),
           phone: String(body.phone ?? ""),
           notes: String(body.notes ?? ""),
+          answers: body.answers && typeof body.answers === "object" && !Array.isArray(body.answers) ? Object.fromEntries(Object.entries(body.answers as Record<string, unknown>).slice(0, 20).map(([k, v]) => [k, String(v ?? "")])) : {},
         },
         extra,
         memberBusy,

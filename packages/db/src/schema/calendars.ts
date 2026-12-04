@@ -17,6 +17,10 @@ export type WeeklyHours = Partial<Record<"mon" | "tue" | "wed" | "thu" | "fri" |
 
 /** Hours for particular dates (YYYY-MM-DD, calendar time zone) that replace that weekday's hours; [] = closed all day. */
 export type DateHours = Record<string, { start: string; end: string }[]>;
+/** A question on the booking form (parsed by @asr/core calendars). */
+export type BookingQuestion = { id: string; label: string; kind: "text" | "long" | "choice"; required: boolean; options: string[] };
+/** The visitor's answers, with the question's wording at the time. */
+export type BookingAnswer = { id: string; label: string; value: string };
 
 /** A bookable calendar (e.g. "Free consultation, 30 min"). Visitors book through app.book_appointment(). */
 export const calendars = pgTable(
@@ -37,6 +41,8 @@ export const calendars = pgTable(
     blockedDates: text("blocked_dates").array().notNull().default(sql`'{}'::text[]`),
     /** Date-specific hours (docs/CALENDARS.md "Date-specific hours"): replace the weekly hours on those dates. */
     dateHours: jsonb("date_hours").$type<DateHours>().notNull().default({}),
+    /** Extra questions on the booking form (after name, email, phone). */
+    bookingQuestions: jsonb("booking_questions").$type<BookingQuestion[]>().notNull().default([]),
     location: text("location"),
     confirmationMessage: text("confirmation_message"),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
@@ -117,6 +123,8 @@ export const appointments = pgTable(
     orderId: uuid("order_id"),
     /** The visitor's tracking when this was made (native tracker, T5): the same keys as the contact's Tracking details. */
     tracking: jsonb("tracking").$type<Record<string, string>>().notNull().default({}),
+    /** Answers to the calendar's booking questions. */
+    answers: jsonb("answers").$type<BookingAnswer[]>().notNull().default([]),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },

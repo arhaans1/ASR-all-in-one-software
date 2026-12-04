@@ -87,6 +87,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
           weeklyHours: cal.weeklyHours,
           blockedDates: cal.blockedDates,
           dateHours: cal.dateHours,
+          bookingQuestions: cal.bookingQuestions,
           location: cal.location,
           confirmationMessage: cal.confirmationMessage,
           tags: cal.tags,
