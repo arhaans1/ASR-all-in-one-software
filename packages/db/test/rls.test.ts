@@ -2882,7 +2882,14 @@ describe("client billing details", () => {
 describe("proposals, estimates, contracts and invoices", () => {
   it("payments users read them; payments.manage writes them; only drafts are deleted; the client's page is server-only", async () => {
     const { billingDocuments, billingSettings } = await import("../src/schema");
-    for (const fn of ["app.document_public(uuid)", "app.document_respond(uuid, boolean, text, text, text, text)"]) {
+    for (const fn of [
+      "app.document_public(uuid)",
+      "app.document_respond(uuid, boolean, text, text, text, text)",
+      "app.document_checkout(uuid)",
+      "app.create_document_order(uuid, uuid, text, text, text)",
+      "app.documents_email_due(integer)",
+      "app.document_mark_emailed(uuid)",
+    ]) {
       for (const role of ["anon", "authenticated"]) {
         const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
         expect(r[0]!.ok).toBe(false);
@@ -2890,7 +2897,7 @@ describe("proposals, estimates, contracts and invoices", () => {
       const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
       expect(s[0]!.ok).toBe(true);
     }
-    for (const fn of ["app.take_document_number(uuid, uuid, text, text)", "app.billing_document_prepare()"]) {
+    for (const fn of ["app.take_document_number(uuid, uuid, text, text)", "app.billing_document_prepare()", "app.document_paid_invoice(uuid)", "app.on_document_order_paid()"]) {
       const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', ${fn}, 'execute') as ok`);
       expect(r[0]!.ok).toBe(false);
     }

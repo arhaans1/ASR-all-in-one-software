@@ -160,6 +160,9 @@ export const billingDocuments = pgTable(
     paidAmount: integer("paid_amount"),
     paymentMethod: text("payment_method"),
     paymentReference: text("payment_reference"),
+    /** Email the client their copy (a paid invoice made by an online payment); emailedAt once it went. */
+    autoEmail: boolean("auto_email").notNull().default(false),
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },

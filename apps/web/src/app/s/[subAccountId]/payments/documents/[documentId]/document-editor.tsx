@@ -26,6 +26,7 @@ export type EditableDocument = {
   terms: string | null;
   showBankDetails: boolean;
   requiresSignature: boolean;
+  paymentLink: boolean;
   currency: string;
   sellerState: string | null;
 };
@@ -230,6 +231,16 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
           </div>
           <div className="flex flex-col gap-2">
             <Checkbox name="showBankDetails" label="Show our bank details (pay by bank transfer or UPI)" defaultChecked={doc.showBankDetails} />
+            {doc.kind !== "proposal" ? (
+              <>
+                <input type="hidden" name="paymentLinkShown" value="1" />
+                <Checkbox
+                  name="paymentLink"
+                  label={`Add a Razorpay payment link (the client can pay online${doc.kind === "invoice" ? "" : ` once they ${doc.kind === "contract" ? "sign" : "accept"}`})`}
+                  defaultChecked={doc.paymentLink}
+                />
+              </>
+            ) : null}
             {doc.kind !== "invoice" && doc.kind !== "contract" ? (
               <>
                 <input type="hidden" name="requiresSignatureShown" value="1" />
