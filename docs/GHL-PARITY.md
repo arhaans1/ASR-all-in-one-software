@@ -3,7 +3,7 @@
 Sources: HighLevel help centre ("Creating and managing custom fields", "Custom fields for
 opportunities", "How to use Custom Values", "Merge fields & fallback values", "Conditional logic
 in forms/surveys", "Quick add custom fields in forms") and the HighLevel API reference, read
-30 Nov 2026.
+30 Nov 2026. Status refreshed 5 Dec 2026.
 
 ## Custom fields
 
@@ -13,9 +13,9 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Contact info | Email, phone, URL | Email, phone, URL |
 | Numbers | Number, monetary | Number, money (₹) |
 | Choices | Dropdown (single/multi), radio, checkbox group | Dropdown (one/many), radio, yes/no |
-| Dates | Date, time, date-time | Date |
-| Files | File upload, signature | Later (Phase 2, with forms and storage) |
-| Other | User picker | Later |
+| Dates | Date, time, date-time | Date, time, date and time (typed "30/11/2026 2:30 pm" or picked; shown Indian style; stored as the account's local time) |
+| Files | File upload, signature | Signature on forms (stored on the submission). File upload: never on public forms (decided) |
+| Other | User picker | Not a field type: contacts have an owner and deals an assigned person, which is what GHL's user picker is mostly used for (filters, bulk "assign owner", automations) |
 | Records | Contacts, opportunities, companies, custom objects | Contacts, deals |
 | Organisation | Folders (groups), placeholder, description, unique key | Groups (create, rename, reorder, delete, bulk move, drag to reorder fields), placeholder, stable key (merge tag) |
 | On the contact | Sections per folder | "Contact details" card, then one collapsible section per group (remembered per person), "Hide empty fields" and a search box |
@@ -29,8 +29,8 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Account-wide reusable values | Yes, with folders | Yes, with folders |
 | Merge syntax | `{{custom_values.key}}`, `{{contact.first_name}}`, `{{location.name}}`… | Same syntax |
 | Fallbacks | Yes (email) | Yes, everywhere: `{{contact.first_name \| there}}` |
-| Where used | SMS, email, workflows, funnels, social | Message preview now; messages/automations in Phase 3; pages in Phase 2 |
-| Trigger links | Yes | Later (Phase 3) |
+| Where used | SMS, email, workflows, funnels, social | Email, WhatsApp, automations, broadcasts, pages and forms |
+| Trigger links | Yes | Yes (automations: "Trigger link clicked") |
 
 ## Forms (Phase 2)
 
@@ -43,6 +43,9 @@ above will be usable in forms; conditional logic and file/signature fields come 
 **Status (forms v1, done):** standard contact fields, any contact custom field, short/long answer,
 dropdown, single/multiple choice, date, number, consent checkbox, hidden fields from link
 parameters (UTM), text blocks; show-if conditions; tags; custom thank-you message or redirect;
-hosted link, iframe embed and page section. Still to do: file upload, signature, multi-step
-surveys with jump-to logic, email notifications. (Disqualify rules are done: tag, alternate
-message/redirect, optional booking block.)
+hosted link, iframe embed and page section. Since then: signature field, multi-step forms and
+one question per screen, scored surveys, team notifications, confirmation emails to the person,
+lead validation, custom-designed (headless) forms and pop-ups (docs/FORMS.md, docs/CUSTOM-PAGES.md).
+Disqualify rules are done (tag, alternate message/redirect, optional booking block). Decided not
+to do: file upload on public forms (ever) and CAPTCHA (lead validation instead). Still different
+from GHL: no survey "jump to" between steps (show-if conditions cover most of it).

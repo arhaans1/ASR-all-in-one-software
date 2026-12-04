@@ -235,6 +235,34 @@ export function parseDate(raw: string): string | null {
   return date.toISOString().slice(0, 10);
 }
 
+/** Parses "14:30", "2:30 pm", "9am" or "09:05:00" into 24-hour HH:MM. */
+export function parseTime(raw: string): string | null {
+  const m = /^(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.)?$/i.exec(raw.trim());
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = m[2] ? Number(m[2]) : 0;
+  const ampm = m[3]?.toLowerCase().replace(/\./g, "");
+  if (!m[2] && !ampm) return null; // a bare number isn't a time
+  if (ampm) {
+    if (h < 1 || h > 12) return null;
+    h = (h % 12) + (ampm === "pm" ? 12 : 0);
+  }
+  if (h > 23 || min > 59) return null;
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+
+/**
+ * Parses a date and time into YYYY-MM-DDTHH:MM (the account's local time, as typed; no time zone):
+ * "2026-11-30T14:30" (a browser's date-time input), "2026-11-30 14:30", "30/11/2026 2:30 pm".
+ */
+export function parseDateTime(raw: string): string | null {
+  const m = /^(.+?)(?:T|\s+|,\s*)(\d{1,2}(?:[:.]\d{2})?(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?)$/i.exec(raw.trim());
+  if (!m) return null;
+  const d = parseDate(m[1]!);
+  const t = parseTime(m[2]!);
+  return d && t ? `${d}T${t}` : null;
+}
+
 export type StoredCustomValue = string | number | boolean | string[];
 export type CustomValueResult = { set: Record<string, StoredCustomValue>; clear: string[]; errors: string[] };
 
@@ -288,6 +316,18 @@ export function parseCustomValues(defs: CustomFieldDef[], raw: Record<string, st
         const d = parseDate(value);
         if (d) out.set[def.key] = d;
         else bad("isn't a date (use 30/11/2026 or 2026-11-30)");
+        break;
+      }
+      case "time": {
+        const t = parseTime(value);
+        if (t) out.set[def.key] = t;
+        else bad("isn't a time (use 14:30 or 2:30 pm)");
+        break;
+      }
+      case "datetime": {
+        const dt = parseDateTime(value);
+        if (dt) out.set[def.key] = dt;
+        else bad("isn't a date and time (use 30/11/2026 14:30 or 2026-11-30 14:30)");
         break;
       }
       case "select":
@@ -347,6 +387,10 @@ export function answerToCustomValue(def: Pick<CustomFieldDef, "type">, answer: s
       const t = Date.parse(str);
       return Number.isNaN(t) ? null : new Date(t).toISOString().slice(0, 10);
     }
+    case "time":
+      return parseTime(str);
+    case "datetime":
+      return parseDateTime(str);
     case "checkbox":
       return TRUE_WORDS.has(str.toLowerCase());
     case "textarea":
@@ -354,6 +398,13 @@ export function answerToCustomValue(def: Pick<CustomFieldDef, "type">, answer: s
     default:
       return str.slice(0, 1000);
   }
+}
+
+/** "14:30" → "2:30 pm" (how times read in India). */
+function formatTime(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  if (h === undefined || m === undefined || Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
 }
 
 /** How a stored custom value is shown to people. */
@@ -364,6 +415,12 @@ export function formatCustomValue(def: Pick<CustomFieldDef, "type">, value: unkn
   if (def.type === "date" && typeof value === "string") {
     const [y, m, d] = value.split("-");
     return y && m && d ? `${d}/${m}/${y}` : value;
+  }
+  if (def.type === "time" && typeof value === "string") return formatTime(value);
+  if (def.type === "datetime" && typeof value === "string") {
+    const [date, time] = value.split("T");
+    const [y, m, d] = (date ?? "").split("-");
+    return y && m && d && time ? `${d}/${m}/${y} ${formatTime(time)}` : value;
   }
   if (def.type === "monetary" && typeof value === "number") {
     return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(value);

@@ -80,6 +80,10 @@ export function CustomFieldInput({ def, value }: { def: CustomFieldDef; value: u
       return <Field label={`${def.label} (₹)`} name={name} id={id} inputMode="decimal" defaultValue={text} placeholder={placeholder ?? "0"} />;
     case "date":
       return <Field label={def.label} name={name} id={id} type="date" defaultValue={text} />;
+    case "time":
+      return <Field label={def.label} name={name} id={id} type="time" defaultValue={text} />;
+    case "datetime":
+      return <Field label={def.label} name={name} id={id} type="datetime-local" defaultValue={text} />;
     case "email":
       return <Field label={def.label} name={name} id={id} type="email" defaultValue={text} placeholder={placeholder} />;
     case "phone":

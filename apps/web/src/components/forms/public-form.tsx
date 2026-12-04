@@ -356,7 +356,7 @@ function FieldInput({
   let options = f.options;
   if (f.kind === "custom") {
     const def = defs.find((d) => d.key === f.customFieldKey);
-    const map: Record<string, string> = { textarea: "textarea", select: "select", multi_select: "checkboxes", radio: "radio", checkbox: "consent", number: "number", monetary: "number", date: "date", email: "email", phone: "phone" };
+    const map: Record<string, string> = { textarea: "textarea", select: "select", multi_select: "checkboxes", radio: "radio", checkbox: "consent", number: "number", monetary: "number", date: "date", time: "time", datetime: "datetime", email: "email", phone: "phone" };
     kind = map[def?.type ?? "text"] ?? "text";
     options = def?.options ?? [];
   }
@@ -427,7 +427,7 @@ function FieldInput({
       ) : (
         <input
           {...common}
-          type={kind === "email" ? "email" : kind === "phone" ? "tel" : kind === "date" ? "date" : kind === "number" ? "text" : "text"}
+          type={kind === "email" ? "email" : kind === "phone" ? "tel" : kind === "date" ? "date" : kind === "time" ? "time" : kind === "datetime" ? "datetime-local" : "text"}
           inputMode={kind === "number" ? "decimal" : kind === "phone" ? "tel" : undefined}
           autoComplete={(AUTOCOMPLETE as Record<string, string>)[f.kind]}
           value={str}
