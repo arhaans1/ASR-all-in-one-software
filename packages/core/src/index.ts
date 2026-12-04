@@ -48,6 +48,7 @@ export * from "./webhook-out";
 export * from "./trigger-links";
 export * from "./conversations";
 export * from "./messaging-providers";
+export * from "./whatsapp-onboarding";
 export * from "./automations";
 export * from "./workflow-schema";
 export * from "./workflow-check";

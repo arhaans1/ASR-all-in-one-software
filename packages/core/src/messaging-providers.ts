@@ -23,6 +23,8 @@ export const smtpTransport: TransportFactory = (s, password) =>
 export class ChannelError extends Error {}
 
 const GRAPH = "https://graph.facebook.com/v21.0";
+/** The Graph API base the WhatsApp calls use. */
+export const WHATSAPP_GRAPH = GRAPH;
 
 export async function sendWhatsAppText(phoneNumberId: string, token: string, to: string, body: string, f: typeof fetch = fetch): Promise<string> {
   const res = await f(`${GRAPH}/${encodeURIComponent(phoneNumberId)}/messages`, {

@@ -1966,6 +1966,11 @@ describe("built-in email (SES)", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.record_ses_inbound(${ids.subA1}, null, 'a@b.in', null, 's', 'b', '<m@x>', '{}')`)))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_ses_inbound_files(${nil}::uuid, '[]', null)`)))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.email_reply_target(${ids.subA1}, 'x@y.in')`)))).toBe("42501");
+    // WhatsApp Embedded Signup: routing the app-level webhook and noting webhooks are server only.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.whatsapp_embedded_channels('123', null)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.whatsapp_webhook_seen(${nil}::uuid, true)`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.whatsapp_embedded_channels('123', null)`)))).toBe("42501");
+    expect(await service((tx) => tx.execute(sql`select * from app.whatsapp_embedded_channels('123', null)`))).toHaveLength(0);
     await as(ids.clientAdmin, (tx) => tx.update(emailSettings).set({ inboundReplies: false, inboundForwardTo: "desk@a1.in", inboundCreateContacts: true }).where(eq(emailSettings.subAccountId, ids.subA1)));
     expect(await as(ids.ownerB, (tx) => tx.update(emailSettings).set({ inboundForwardTo: "evil@b.in" }).where(eq(emailSettings.subAccountId, ids.subA1)).returning())).toEqual([]);
     expect((await service((tx) => tx.execute(sql`select inbound_replies from app.email_reply_target(${ids.subA1}, 'x@y.in')`)))[0]).toMatchObject({ inbound_replies: false });

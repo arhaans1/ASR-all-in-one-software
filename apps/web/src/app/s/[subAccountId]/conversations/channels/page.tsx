@@ -1,6 +1,7 @@
-import { canManage, listChannels, whatsappQrConfigured } from "@asr/core";
+import { canManage, embeddedSignupConfig, listChannels, whatsappQrConfigured } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
@@ -10,6 +11,8 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, unlinkWhatsAppQrAction } from "../actions";
 import { WhatsAppQrLink } from "./whatsapp-qr";
+import { WhatsAppEmbeddedSignup } from "./whatsapp-embedded";
+import { WhatsAppGuideBody, WhatsAppGuideCard, WhatsAppGuideLive } from "./whatsapp-guide";
 import { setWabaAction } from "../templates/actions";
 
 export const metadata = { title: "Channels" };
@@ -27,6 +30,10 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
   const qrStatus = (qr?.settings as { status?: string } | null)?.status ?? null;
   const qrLinked = qrStatus === "connected";
   const origin = await requestOrigin();
+  const es = embeddedSignupConfig();
+  const waSettings = (wa?.settings as { wabaId?: string; mode?: string; coexistence?: boolean } | undefined) ?? {};
+  const waEmbedded = waSettings.mode === "embedded";
+  const waWebhook = wa && !waEmbedded ? { url: `${origin}/api/channels/whatsapp/${wa.id}`, token: wa.verifyToken ?? "" } : null;
 
   return (
     <>
@@ -110,13 +117,16 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
         <Card>
           <CardHeader
             title="WhatsApp"
-            description={wa ? `Number ${wa.address}` : "The official WhatsApp Business (Cloud) API on your own Meta account. Meta bills conversations to you."}
+            description={wa ? `Number ${wa.address}${waEmbedded ? " · connected with Facebook" : ""}` : "The official WhatsApp Business (Cloud) API on your own Meta account. Meta bills conversations to you."}
             actions={wa ? <Badge tone={wa.lastError ? "warning" : "success"}>{wa.lastError ? "Needs attention" : "Connected"}</Badge> : null}
           />
           <CardBody className="space-y-3 text-sm">
             {wa?.lastError ? <p className="text-danger">Last problem: {wa.lastError}</p> : null}
             {wa ? (
               <>
+              {waEmbedded ? (
+                <p className="text-muted">Messages, delivery receipts and template reviews come in through ASR&apos;s Meta app: nothing more to set up.{waSettings.coexistence ? " The number keeps working in the WhatsApp Business app too." : ""}</p>
+              ) : (
               <div className="space-y-2 rounded-lg bg-surface-muted p-3">
                 <p className="font-medium text-ink">Finish in Meta → WhatsApp → Configuration → Webhook:</p>
                 <p className="text-xs text-muted">Callback URL</p>
@@ -125,6 +135,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
                 <CopyLink url={wa.verifyToken ?? ""} />
                 <p className="text-xs text-muted">Then subscribe to the “messages” and “message_template_status_update” fields.</p>
               </div>
+              )}
               <div className="space-y-2 rounded-lg border border-line p-3">
                 <p className="font-medium text-ink">Message templates</p>
                 {(wa.settings as { wabaId?: string }).wabaId ? (
@@ -132,18 +143,22 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
                 ) : (
                   <p className="text-muted">Add your WhatsApp Business Account ID (WhatsApp Manager → Account tools → or API setup) to create and submit templates.</p>
                 )}
-                <ActionForm action={setWabaAction.bind(null, subAccountId)} className="flex flex-wrap items-end gap-2">
-                  <Field label="WhatsApp Business Account ID" name="wabaId" required inputMode="numeric" defaultValue={(wa.settings as { wabaId?: string }).wabaId ?? ""} className="min-w-56 flex-1" autoComplete="off" />
-                  <SubmitButton variant="secondary" size="sm">Check and save</SubmitButton>
-                </ActionForm>
+                {!waEmbedded ? (
+                  <ActionForm action={setWabaAction.bind(null, subAccountId)} className="flex flex-wrap items-end gap-2">
+                    <Field label="WhatsApp Business Account ID" name="wabaId" required inputMode="numeric" defaultValue={(wa.settings as { wabaId?: string }).wabaId ?? ""} className="min-w-56 flex-1" autoComplete="off" />
+                    <SubmitButton variant="secondary" size="sm">Check and save</SubmitButton>
+                  </ActionForm>
+                ) : null}
                 <ButtonLink href={`/s/${subAccountId}/conversations/templates`} variant="secondary" size="sm">Manage templates</ButtonLink>
               </div>
               </>
-            ) : (
-              <p className="text-muted">You need a Meta app with WhatsApp added, a phone number, a permanent (system user) access token and the app secret.</p>
+            ) : es ? null : (
+              <p className="text-muted">You need a Meta app with WhatsApp added, a phone number, a permanent (system user) access token and the app secret. The setup guide below walks you through it.</p>
             )}
+            {es && !wa ? <WhatsAppEmbeddedSignup subAccountId={subAccountId} appId={es.appId} configId={es.configId} graphVersion={es.graphVersion} replace={false} /> : null}
+            {es && !wa ? <p className="text-xs text-muted">Or use your own Meta app: follow the setup guide below, then “Set up manually”.</p> : null}
             <div className="flex flex-wrap gap-2">
-              <FormDialog trigger={wa ? "Replace" : "Connect WhatsApp"} triggerVariant={wa ? "secondary" : "primary"} title="Connect WhatsApp" description="We check the number with Meta before saving. Secrets are stored encrypted." action={connectWhatsAppAction.bind(null, subAccountId)} submitLabel="Check and save">
+              <FormDialog trigger={wa ? "Replace" : es ? "Set up manually" : "Connect WhatsApp"} triggerVariant={wa || es ? "secondary" : "primary"} title="Connect WhatsApp" description="We check the number with Meta before saving. Secrets are stored encrypted." action={connectWhatsAppAction.bind(null, subAccountId)} submitLabel="Check and save">
                 <Field label="Phone number ID" name="phoneNumberId" required inputMode="numeric" placeholder="From WhatsApp → API setup" autoComplete="off" />
                 <Field label="Permanent access token" name="accessToken" type="password" required autoComplete="off" />
                 <Field label="App secret" name="appSecret" type="password" required autoComplete="off" hint="App settings → Basic" />
@@ -181,6 +196,16 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
             ) : null}
           </CardBody>
         </Card>
+
+        <WhatsAppGuideCard embedded={waEmbedded}>
+          {wa ? (
+            <Suspense fallback={<WhatsAppGuideBody checks={null} webhook={waWebhook} />}>
+              <WhatsAppGuideLive subAccountId={subAccountId} webhook={waWebhook} />
+            </Suspense>
+          ) : (
+            <WhatsAppGuideBody checks={null} webhook={null} />
+          )}
+        </WhatsAppGuideCard>
       </div>
     </>
   );
