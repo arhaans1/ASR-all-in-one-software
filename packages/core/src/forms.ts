@@ -14,7 +14,10 @@ import {
   formFieldSchema,
   formSettingsSchema,
   formSteps,
+  fillScore,
   isDisqualified,
+  surveyOutcome,
+  surveyScore,
   visibleFields,
   type FormField,
   type FormSettings,
@@ -116,6 +119,13 @@ export const saveFormInput = z
     }
     if (v.settings.redirectUrl && !safeHref(v.settings.redirectUrl)?.startsWith("http")) {
       ctx.addIssue({ code: "custom", message: "The redirect must be a full https:// link", path: ["settings", "redirectUrl"] });
+    }
+    const sc = v.settings.scoring;
+    if (sc.enabled) {
+      if (!Object.keys(sc.points).some((id) => ids.has(id))) ctx.addIssue({ code: "custom", message: "Scoring: give points to the answers of at least one choice question", path: ["settings", "scoring", "points"] });
+      sc.outcomes.forEach((o, i) => {
+        if (o.redirectUrl && !safeHref(o.redirectUrl)?.startsWith("http")) ctx.addIssue({ code: "custom", message: `Scoring: the "${o.label}" redirect must be a full https:// link`, path: ["settings", "scoring", "outcomes", i] });
+      });
     }
   });
 
@@ -368,6 +378,13 @@ export async function submitForm(tx: UserTx, formId: string, raw: FormValues, me
   const checked = validateSubmission(form, raw);
   await checkLeads(form, raw, checked, leadOpts);
   const { contact, custom, answers, disqualified } = checked;
+  // Scored surveys: the total and its outcome go on the response; app.submit_form adds the outcome's
+  // tags and saves the total in the chosen contact field (from survey_outcome / survey_score below).
+  const sc = form.settings.scoring;
+  const score = sc.enabled ? surveyScore(form.fields, sc, raw) : null;
+  const outcomeIndex = score !== null && !disqualified ? surveyOutcome(sc, score) : null;
+  const outcome = outcomeIndex !== null ? sc.outcomes[outcomeIndex]! : null;
+  if (score !== null) answers.push({ label: "Score", value: outcome ? `${score} (${outcome.label})` : String(score) });
   // Older forms have hidden fields for tracking parameters: their values fill the tracking when the
   // tracker had no touch (a touch stays whole).
   const hidden: TrackingValues = {};
@@ -376,13 +393,25 @@ export async function submitForm(tx: UserTx, formId: string, raw: FormValues, me
     if (f.kind === "hidden" && f.param && isTrackingKey(f.param) && typeof v === "string" && v.trim()) hidden[f.param] = v.trim();
   }
   const fullTracking = Object.keys(hidden).length ? fillFromBrowser(cleanTracking(tracking), sanitizeIncoming(hidden)) : tracking;
-  const cleanMeta = Object.fromEntries(Object.entries(meta).filter(([k, v]) => /^[a-z_]{1,40}$/.test(k) && typeof v === "string").map(([k, v]) => [k, v.slice(0, 300)]).slice(0, 15));
+  const cleanMeta: Record<string, string> = Object.fromEntries(
+    Object.entries(meta)
+      .filter(([k, v]) => /^[a-z_]{1,40}$/.test(k) && !k.startsWith("survey_") && typeof v === "string")
+      .map(([k, v]) => [k, v.slice(0, 300)])
+      .slice(0, 15),
+  );
+  if (score !== null) cleanMeta.survey_score = String(Math.max(-9999999, Math.min(9999999, score)));
+  if (outcomeIndex !== null) cleanMeta.survey_outcome = String(outcomeIndex);
   await tx.execute(
     sql`select app.submit_form(${formId}, ${JSON.stringify(contact)}::jsonb, ${JSON.stringify(custom)}::jsonb, ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(cleanMeta)}::jsonb, ${disqualified}, ${JSON.stringify(cleanTracking(fullTracking))}::jsonb)`,
   );
   if (disqualified) {
     const d = form.settings.disqualify;
     return { disqualified, successMessage: d.message, redirectUrl: d.redirectUrl ? safeHref(d.redirectUrl) : null };
+  }
+  if (score !== null) {
+    const label = outcome?.label ?? "";
+    const redirect = outcome?.redirectUrl || form.settings.redirectUrl;
+    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: redirect ? safeHref(redirect) : null, score, outcome: outcome?.label ?? null };
   }
   return { disqualified, successMessage: form.settings.successMessage, redirectUrl: form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null };
 }

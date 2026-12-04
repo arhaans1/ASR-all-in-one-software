@@ -86,6 +86,50 @@ export const notifySchema = z.object({
 });
 export type NotifySettings = z.infer<typeof notifySchema>;
 
+/** Scored surveys (docs/FORMS.md "Scored surveys"): points per answer, and outcomes by total score. */
+export const scoringOutcomeSchema = z.object({
+  label: z.string().trim().min(1).max(80),
+  min: z.number().int().min(-100000).max(100000),
+  max: z.number().int().min(-100000).max(100000),
+  tags: z.array(z.string().trim().min(1).max(50)).max(10),
+  /** Shown after submitting instead of the form's message ({{score}} and {{outcome}} filled in); empty: the form's message. */
+  message: z.string().trim().max(1000),
+  redirectUrl: z.string().trim().max(500).nullable(),
+});
+export type ScoringOutcome = z.infer<typeof scoringOutcomeSchema>;
+export const scoringSchema = z.object({
+  enabled: z.boolean(),
+  /** Field id → answer → points (choice questions; renaming an answer drops its points). */
+  points: z.record(z.string().max(40), z.record(z.string().max(200), z.number().int().min(-1000).max(1000))),
+  /** Checked in order: the first whose range holds the score wins. */
+  outcomes: z.array(scoringOutcomeSchema).max(10),
+  /** A number contact field the total is saved to (optional). */
+  scoreFieldKey: z.string().max(80).nullable(),
+});
+export type ScoringSettings = z.infer<typeof scoringSchema>;
+export const DEFAULT_SCORING: ScoringSettings = { enabled: false, points: {}, outcomes: [], scoreFieldKey: null };
+
+/** Total points for the answers the visitor could see. */
+export function surveyScore(fields: FormField[], scoring: ScoringSettings, values: FormValues): number {
+  let total = 0;
+  for (const f of visibleFields(fields, values)) {
+    const table = scoring.points[f.id];
+    if (!table) continue;
+    const v = values[f.id];
+    for (const picked of Array.isArray(v) ? v : v ? [v] : []) total += table[picked] ?? 0;
+  }
+  return total;
+}
+
+/** Index of the outcome for a score (the first whose range holds it), or null. */
+export function surveyOutcome(scoring: ScoringSettings, score: number): number | null {
+  const i = scoring.outcomes.findIndex((o) => score >= Math.min(o.min, o.max) && score <= Math.max(o.min, o.max));
+  return i < 0 ? null : i;
+}
+
+/** {{score}} and {{outcome}} in a thank-you message. */
+export const fillScore = (text: string, score: number, outcome: string) => text.replace(/\{\{\s*score\s*\}\}/g, String(score)).replace(/\{\{\s*outcome\s*\}\}/g, outcome);
+
 export const FORM_LAYOUTS = ["steps", "one_per_screen"] as const;
 export type FormLayout = (typeof FORM_LAYOUTS)[number];
 export const MAX_FORM_CSS = 20_000;
@@ -131,6 +175,7 @@ export const formSettingsSchema = z.object({
   layout: z.enum(FORM_LAYOUTS).catch("steps").default("steps"),
   /** The form's own CSS (docs/FORMS.md "Design"), applied to the built-in form; selectors start with .asr-form. */
   customCss: z.string().max(MAX_FORM_CSS).catch("").default(""),
+  scoring: scoringSchema.default(DEFAULT_SCORING),
 });
 export type FormSettings = z.infer<typeof formSettingsSchema>;
 
@@ -150,6 +195,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   metaEvent: "Lead",
   layout: "steps",
   customCss: "",
+  scoring: DEFAULT_SCORING,
 };
 
 /** What a brand-new form starts with: as the defaults, with saving answers on. */

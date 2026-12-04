@@ -58,6 +58,22 @@ template, are put in the group of that name); a later release stops writing it.
   leaves signatures out.
 - Headless forms (`data-asr-form`) accept a signature only as that same encoded value.
 
+## Scored surveys
+- "Scoring (quiz or assessment)" in the form builder gives answers of choice questions (dropdown, single and
+  multiple choice, contact choice fields) points from -1000 to 1000. Only answers the visitor could see count
+  (show-if rules apply); multiple choice adds up every ticked answer.
+- Outcomes (up to 10) are score ranges, checked in order: the first that holds the total wins. An outcome can
+  replace the thank-you message (`{{score}}` and `{{outcome}}` are filled in; empty keeps the form's message),
+  send them to its own page, and add tags (to start "Tag added" automations). No outcome matching keeps the
+  form's usual thank-you.
+- Disqualify rules win: a disqualified lead sees the disqualify message and gets no outcome tags.
+- The total is added to the response ("Score: 7 (Warm)", also in the contact note and the team email) and,
+  when a Number contact field is chosen, saved there for smart lists and automation conditions.
+- How it's stored: `settings.scoring` (`scoringSchema` in `packages/core/src/form-schema.ts`). The server works
+  out the score, puts `survey_score` / `survey_outcome` (an index into the form's own outcomes) in the
+  response's meta after dropping any `survey_*` keys the visitor sent, and `app.submit_form` adds that
+  outcome's tags and the score field. Visitors can't choose an outcome or a score.
+
 ## Save the lead after the first step
 
 For multi-step forms, such as the call funnels' two-step application. In the builder: **Lead

@@ -1471,6 +1471,13 @@
       "when": 1796337132997,
       "tag": "0209_form_signature",
       "breakpoints": true
+    },
+    {
+      "idx": 210,
+      "version": "7",
+      "when": 1796337787530,
+      "tag": "0210_form_scoring",
+      "breakpoints": true
     }
   ]
 }
