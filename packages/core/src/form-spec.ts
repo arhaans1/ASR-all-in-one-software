@@ -26,6 +26,8 @@ export const formSpecFieldSchema = z.object({
   /** kind "hidden": the link parameter it captures, e.g. "coupon". */
   param: z.string().trim().max(60).optional(),
   showIf: z.object({ fieldId: z.string().min(1).max(40), equals: z.string().max(200) }).optional(),
+  /** select / radio in a multi-step form: an answer jumps to a later "page_break" (its id) or "submit". */
+  jumps: z.array(z.object({ equals: z.string().max(200), to: z.string().min(1).max(40) })).max(50).optional(),
 });
 export type FormSpecField = z.input<typeof formSpecFieldSchema>;
 
@@ -84,6 +86,7 @@ export function buildFormFields(spec: FormSpecField[], customFields: { key: stri
       customFieldKey: f.kind === "custom" ? f.customFieldKey! : null,
       param: f.kind === "hidden" ? f.param! : null,
       showIf: f.showIf ?? null,
+      ...(f.jumps?.length ? { jumps: f.jumps } : {}),
     };
   });
 }

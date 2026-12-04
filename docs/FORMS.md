@@ -63,6 +63,27 @@ template, are put in the group of that name); a later release stops writing it.
   leaves signatures out.
 - Headless forms (`data-asr-form`) accept a signature only as that same encoded value.
 
+## Jump to a step
+
+In a multi-step form, a **dropdown** or **single choice** question can send people ahead depending on
+their answer. Open the question → **Jump ahead**, and for each answer pick one of these:
+- *Continue as normal*;
+- *Go to step: …* (any "New step" further down);
+- *Finish: submit the form*.
+
+- The jump happens when they go to the next step. Questions after it in the same step still show.
+  With **one question per screen**, the jump happens right after the question.
+- Skipped questions aren't asked, aren't required and aren't saved. They don't count for scores
+  or disqualify rules. Show-if rules still apply within the steps they do see.
+- Hidden link fields are never skipped.
+- Saving checks every jump: only dropdown and single-choice questions can jump, the answer must be
+  one of the choices, and the target must be a step further down. Removing a step or a choice
+  removes its jumps.
+- AI tools (MCP `create_form` / `update_form`): `jumps: [{ "equals": "No", "to": "<page_break id>" | "submit" }]`
+  on a select or radio field. `get_form` lists `step_breaks` with their ids.
+- Code: `visibleFields` in `packages/core/src/form-schema.ts`. The same function runs in the browser
+  (steps) and on the server (checks), so both always agree.
+
 ## Scored surveys
 - "Scoring (quiz or assessment)" in the form builder gives answers of choice questions (dropdown, single and
   multiple choice, contact choice fields) points from -1000 to 1000. Only answers the visitor could see count

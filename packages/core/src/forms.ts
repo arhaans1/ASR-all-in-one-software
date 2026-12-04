@@ -15,6 +15,8 @@ import {
   formFieldSchema,
   formSettingsSchema,
   formSteps,
+  JUMP_KINDS,
+  JUMP_TO_END,
   fillScore,
   isDisqualified,
   surveyOutcome,
@@ -111,6 +113,12 @@ export const saveFormInput = z
       if (f.kind === "custom" && !f.customFieldKey) ctx.addIssue({ code: "custom", message: `Choose which custom field "${f.label}" fills`, path: ["fields", i] });
       if (["select", "radio", "checkboxes"].includes(f.kind) && f.options.length === 0) ctx.addIssue({ code: "custom", message: `"${f.label}" needs at least one choice`, path: ["fields", i] });
       if (f.showIf && !ids.has(f.showIf.fieldId)) ctx.addIssue({ code: "custom", message: `"${f.label}" can only depend on a field above it`, path: ["fields", i] });
+      for (const j of f.jumps ?? []) {
+        const later = v.fields.slice(i + 1).some((x) => x.kind === "page_break" && x.id === j.to);
+        if (!JUMP_KINDS.includes(f.kind)) ctx.addIssue({ code: "custom", message: `"${f.label}": only dropdown and single-choice questions can jump to a step`, path: ["fields", i] });
+        else if (!f.options.includes(j.equals)) ctx.addIssue({ code: "custom", message: `"${f.label}": a jump uses the answer "${j.equals}", which isn't one of its choices`, path: ["fields", i] });
+        else if (j.to !== JUMP_TO_END && !later) ctx.addIssue({ code: "custom", message: `"${f.label}": a jump must go to a step further down the form`, path: ["fields", i] });
+      }
       ids.add(f.id);
     });
     v.settings.disqualify.rules.forEach((r, i) => {
@@ -240,7 +248,7 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
   const answers: { label: string; value: string }[] = [];
   const text = (v: FormValues[string]) => (Array.isArray(v) ? v.join(", ") : (v ?? "")).trim().slice(0, 5000);
 
-  for (const f of visibleFields(form.fields, raw)) {
+  for (const f of visibleFields(form.fields, raw, form.settings.layout)) {
     if (f.kind === "heading" || f.kind === "page_break") continue;
     const value = raw[f.id];
     const str = text(value);
@@ -333,7 +341,7 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
     if (def) errors[customFieldIds[def.key]!] = message.slice(def.label.length + 1).trim();
   }
   if (Object.keys(errors).length) throw new FormValidationError(errors);
-  return { contact, custom: { ...answerValues, ...parsed.set }, answers, fieldIds, disqualified: isDisqualified(form.fields, form.settings.disqualify, raw) };
+  return { contact, custom: { ...answerValues, ...parsed.set }, answers, fieldIds, disqualified: isDisqualified(form.fields, form.settings.disqualify, raw, form.settings.layout) };
 }
 
 export type LeadCheckOptions = { resolveMx?: ResolveMx; mailbox?: MailboxChecker | null };
@@ -391,14 +399,14 @@ export async function submitForm(tx: UserTx, formId: string, raw: FormValues, me
   // Scored surveys: the total and its outcome go on the response; app.submit_form adds the outcome's
   // tags and saves the total in the chosen contact field (from survey_outcome / survey_score below).
   const sc = form.settings.scoring;
-  const score = sc.enabled ? surveyScore(form.fields, sc, raw) : null;
+  const score = sc.enabled ? surveyScore(form.fields, sc, raw, form.settings.layout) : null;
   const outcomeIndex = score !== null && !disqualified ? surveyOutcome(sc, score) : null;
   const outcome = outcomeIndex !== null ? sc.outcomes[outcomeIndex]! : null;
   if (score !== null) answers.push({ label: "Score", value: outcome ? `${score} (${outcome.label})` : String(score) });
   // Older forms have hidden fields for tracking parameters: their values fill the tracking when the
   // tracker had no touch (a touch stays whole).
   const hidden: TrackingValues = {};
-  for (const f of visibleFields(form.fields, raw)) {
+  for (const f of visibleFields(form.fields, raw, form.settings.layout)) {
     const v = raw[f.id];
     if (f.kind === "hidden" && f.param && isTrackingKey(f.param) && typeof v === "string" && v.trim()) hidden[f.param] = v.trim();
   }
