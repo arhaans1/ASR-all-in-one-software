@@ -3,6 +3,25 @@
 Booking calendars, the public booking page and appointments. The ROADMAP's "Calendars and booking"
 lines list what each part does; this file covers the parts that need more explanation.
 
+## Date-specific hours
+
+Different hours on particular dates, like a late evening before a holiday or a half day
+(calendar → Settings → **Date-specific hours**). Pick a date and "Add date"; it starts from that
+weekday's usual hours, which you then change. Untick **Open** to close the whole day.
+
+- On that date the hours replace the weekly hours. Other dates are unchanged.
+- **Days off** still win: a date that is a day off is closed even if it has hours here.
+- Team (round-robin) calendars: every member gets the date's hours on that date, instead of their
+  own weekly hours. Their bookings elsewhere still make them busy.
+- Times are in the calendar's time zone, like the weekly hours. Up to 4 time ranges a date and 200
+  dates. Dates more than two days in the past are dropped when the calendar is saved.
+- The booking page, the visitor's reschedule link and server-side booking checks all use the same
+  rule (`availableSlots` in `packages/core/src/availability.ts`).
+- MCP connector: `set_calendar_date_hours` sets one date's hours (`[]` closes the day, `null` goes
+  back to the weekly hours).
+- Database: `calendars.date_hours` (jsonb, `{"2026-12-24": [{"start": "10:00", "end": "13:00"}]}`),
+  returned to visitors by `app.get_public_calendar`.
+
 ## Paid bookings
 
 A calendar can charge for bookings (calendar → Settings → **Payment**). Pick an active one-time

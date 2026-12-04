@@ -1,0 +1,1 @@
+ALTER TABLE "calendars" ADD COLUMN "date_hours" jsonb DEFAULT '{}'::jsonb NOT NULL;

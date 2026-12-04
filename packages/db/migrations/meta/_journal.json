@@ -1639,6 +1639,20 @@
       "when": 1796372081188,
       "tag": "0233_message_snippets_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 234,
+      "version": "7",
+      "when": 1796373419881,
+      "tag": "0234_calendar_date_hours",
+      "breakpoints": true
+    },
+    {
+      "idx": 235,
+      "version": "7",
+      "when": 1796373423861,
+      "tag": "0235_calendar_date_hours_fns",
+      "breakpoints": true
     }
   ]
 }
