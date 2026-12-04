@@ -147,7 +147,7 @@ export default async function ContactsPage({
           filter={filter}
           tag={tag}
           tags={tags.map((t) => t.tag)}
-          fields={fields.map((f) => ({ value: f.key, label: f.label }))}
+          fields={fields.map((f) => ({ value: f.key, label: f.label, type: f.type }))}
           people={people.map((p) => ({ value: p.userId, label: p.name }))}
         />
         <TagFilter tags={tags} current={tag} href={contactsHref(base, { list: active?.id, filter, listFilter: active?.filter })} />

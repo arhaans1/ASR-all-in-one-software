@@ -21,6 +21,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | On the contact | Sections per folder | "Contact details" card, then one collapsible section per group (remembered per person), "Hide empty fields" and a search box |
 | System fields | Attribution fields | "Qualifying details" and "Tracking details" groups in every account; read-only system fields (tracking fills them) |
 | Bulk import | CSV with mapping | CSV with auto-mapping, duplicate handling, problem report |
+| Filters on fields | Is, contains, empty, before / after, greater / less than | Is, is not, contains, empty; before / after on date, time and date-and-time fields; more / less than on number and amount fields (smart lists save them) |
 
 ## Custom values and merge fields
 
