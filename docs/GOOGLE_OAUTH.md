@@ -19,6 +19,10 @@ enable YouTube Data API v3, add the scope and the `/api/youtube-oauth/callback` 
 a new verification for that scope (justification and demo below), and set `YOUTUBE_OAUTH_ENABLED=true`
 in Vercel once Google approves.
 
+**Status (4 Dec):** Arhaan approved adding YouTube to the verification; `youtube.force-ssl` is in
+the consent screen's Data access, and `YOUTUBE_OAUTH_ENABLED=true` is set in Vercel Production. The
+privacy policy shows its YouTube section only while the flag is on.
+
 Cost: free. Google charges nothing for the Calendar API at our volume, and Meet links come with the
 host's own Google account.
 

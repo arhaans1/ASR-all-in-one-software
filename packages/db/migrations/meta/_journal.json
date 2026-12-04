@@ -1527,6 +1527,20 @@
       "when": 1796357582105,
       "tag": "0217_agency_sending_domains_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 218,
+      "version": "7",
+      "when": 1796358871656,
+      "tag": "0218_email_ses_tenants",
+      "breakpoints": true
+    },
+    {
+      "idx": 219,
+      "version": "7",
+      "when": 1796358878169,
+      "tag": "0219_email_ses_tenants_fns",
+      "breakpoints": true
     }
   ]
 }

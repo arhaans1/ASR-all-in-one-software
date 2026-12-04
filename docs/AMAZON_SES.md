@@ -23,6 +23,17 @@ can switch to their own SMTP mailbox under **Conversations → Channels**. Platf
   agency domain stops being verified, or is removed, sending falls back to the platform's domain.
   A domain lives in one place only (an agency or one client account), because SES has one identity
   per domain. Table `agency_sending_domains`; `app.email_sender` returns `shared_domain`.
+- **Tenants (optional, `AWS_SES_TENANTS=on`).** Each client account sends through its own SES
+  tenant, `sa-<account id>`, so AWS tracks its reputation on its own and can pause one account
+  without stopping the others. On an account's first send the app creates its tenant (tagged with
+  `sub_account_id` and `agency_id`) and associates the identity it sends from (its own domain, the
+  agency's domain, or the shared domain's identity) and the configuration set; each new identity
+  is associated the first time it's used. What's done is remembered in `email_settings.ses_tenant`
+  / `ses_tenant_resources`, so normal sends make no extra SES calls. If tenant setup fails (a missing
+  IAM permission, for example) or SES refuses the tenant, the email still goes out without one and
+  the next send tries again. The shared domain's SES identity is `EMAIL_SHARED_DOMAIN` itself unless
+  `AWS_SES_SHARED_IDENTITY` names the verified parent (for example `asrmediapro.com`). The AWS
+  account id for the ARNs comes from `AWS_SES_ACCOUNT_ID`, or one STS `GetCallerIdentity` call.
 - **Tags.** Every send carries the SES tags `sub_account_id`, `agency_id` and `kind`
   (transactional / marketing / test), and uses the configuration set in `AWS_SES_CONFIGURATION_SET`.
 - **Events.** SES sends events to SNS, which posts them to `https://crm.asrmediapro.com/api/email/ses-events`.
@@ -68,4 +79,7 @@ can switch to their own SMTP mailbox under **Conversations → Channels**. Platf
 
 The IAM user behind `AWS_SES_ACCESS_KEY_ID` needs the SES v2 permissions `ses:SendEmail`,
 `ses:CreateEmailIdentity`, `ses:GetEmailIdentity`, `ses:DeleteEmailIdentity` and
-`ses:PutEmailIdentityMailFromAttributes`.
+`ses:PutEmailIdentityMailFromAttributes`. With tenants on, also `ses:CreateTenant`,
+`ses:CreateTenantResourceAssociation`, `ses:GetTenant` and `ses:TagResource` (and, to clean up by
+hand, `ses:DeleteTenantResourceAssociation`, `ses:DeleteTenant`). `sts:GetCallerIdentity` needs no
+permission.

@@ -104,6 +104,9 @@ export const emailSettings = pgTable(
     pauseReason: text("pause_reason"),
     /** Last time an admin resumed sending; the rate check only counts mail sent after it. */
     resumedAt: timestamp("resumed_at", { withTimezone: true }),
+    /** Amazon SES tenant this account sends through (AWS_SES_TENANTS=on), and the resources associated with it. */
+    sesTenant: text("ses_tenant"),
+    sesTenantResources: text("ses_tenant_resources").array().notNull().default(sql`'{}'::text[]`),
     ...timestamps,
   },
   (t) => [
