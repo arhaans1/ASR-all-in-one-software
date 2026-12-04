@@ -109,7 +109,7 @@ export function Thread({
       el?.setSelectionRange(at + r.data.body.length, at + r.data.body.length);
     });
   };
-  const canAttach = !templateMode && channel !== "whatsapp_qr";
+  const canAttach = !templateMode;
   /** Do not disturb (docs/CONTACTS.md): nothing goes out on that channel. */
   const dndFor = (ch: string) => (ch === "email" ? c.dndChannels.includes("email") : ch === "whatsapp" || ch === "whatsapp_qr" ? c.dndChannels.includes("whatsapp") : false);
   const dnd = dndFor(channel);
@@ -386,7 +386,7 @@ export function Thread({
             disabled={!canAttach || uploading || files.length >= 5}
             onClick={() => fileInput.current?.click()}
             aria-label="Attach files"
-            title={channel === "whatsapp_qr" ? "Files can't be sent over WhatsApp (QR) yet" : "Attach files (up to 5, 10 MB each)"}
+            title="Attach files (up to 5, 10 MB each)"
           >
             {uploading ? <Loader2 className="animate-spin" /> : <Paperclip />}
           </Button>
