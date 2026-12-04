@@ -180,6 +180,7 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       name: contactName,
       email: contacts.email,
       phone: contacts.phone,
+      dndChannels: contacts.dndChannels,
     })
     .from(conversations)
     .innerJoin(contacts, eq(contacts.id, conversations.contactId))
@@ -287,7 +288,15 @@ export type QueuedMessage = {
   media?: MediaLink[];
   /** Email only: a designed email (merge tags filled), sent as HTML. */
   design?: EmailDesign;
+  /** The person asked for this message just now (a sign-in link): it goes out even with Do not disturb on. */
+  requested?: boolean;
 };
+
+/** Do not disturb works per channel; both WhatsApp channels count as "whatsapp". */
+export const DND_CHANNELS = ["email", "whatsapp"] as const;
+export type DndChannel = (typeof DND_CHANNELS)[number];
+export const dndChannelOf = (channel: string): DndChannel | null => (channel === "email" ? "email" : channel === "whatsapp" || channel === "whatsapp_qr" ? "whatsapp" : null);
+export const dndLabel = (c: DndChannel) => (c === "email" ? "email" : "WhatsApp");
 
 const WHATSAPP_WINDOW_MS = 24 * 3_600_000;
 
@@ -310,6 +319,10 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   }
   const conv = await getConversation(tx, scope.subAccountId, conversationId);
   if (!conv) throw new UserFacingError("Conversation not found.");
+  const dnd = dndChannelOf(d.channel);
+  if (dnd && conv.dndChannels.includes(dnd)) {
+    throw new UserFacingError(`Do not disturb is on for ${dndLabel(dnd)} for this contact. If they've asked to hear from you again, turn it off on their contact page.`);
+  }
   const insert = (status: "queued" | "sent", subject: string | null) =>
     tx
       .insert(messages)
@@ -357,6 +370,15 @@ async function channelFor(tx: UserTx, opts: { id?: string; subAccountId?: string
 
 /** Sends a queued message with the client's channel (run withService). Never throws. */
 export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch?: typeof fetch; transport?: TransportFactory; ses?: EmailDeps["ses"] } = {}): Promise<"sent" | "failed"> {
+  // Do not disturb: nothing goes out on that channel, whoever or whatever sent it.
+  if (!m.requested) {
+    const [d] = await tx.execute<{ dnd: boolean }>(sql`select app.message_dnd(${m.messageId}::uuid) as dnd`);
+    if (d?.dnd) {
+      const label = dndLabel(dndChannelOf(m.channel) ?? "email");
+      await tx.execute(sql`select app.set_message_status(${m.messageId}, 'failed', null, ${`Not sent: Do not disturb is on for ${label}`})`);
+      return "failed";
+    }
+  }
   if (m.channel === "email") {
     if (m.attachments?.length && (m.files?.length ?? 0) < m.attachments.length) {
       await tx.execute(sql`select app.set_message_status(${m.messageId}, 'failed', null, ${"Couldn't read the attached files. Try again."})`);

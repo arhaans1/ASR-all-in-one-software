@@ -89,8 +89,10 @@ export const contactFilterSchema = z.object({
   createdWithinDays: z.preprocess(blankToUndef, z.coerce.number().int().min(1).max(3650).optional()),
   has: z.array(z.enum(["email", "phone"])).max(2).optional(),
   missing: z.array(z.enum(["email", "phone"])).max(2).optional(),
-  /** Can get marketing email: has an email, not unsubscribed, no bounce or spam complaint. */
+  /** Can get marketing email: has an email, not unsubscribed, no bounce or spam complaint, email Do not disturb off. */
   emailable: z.boolean().optional(),
+  /** Do not disturb is on for any of these channels. */
+  dnd: z.array(z.enum(["email", "whatsapp"])).max(2).optional(),
   /** "none" for no owner, or a person's id. */
   owner: z.preprocess(blankToUndef, z.union([z.literal("none"), z.uuid()]).optional()),
   fields: z.array(fieldConditionSchema).max(10).optional(),
@@ -161,6 +163,7 @@ export function describeFilter(
   for (const h of f.has ?? []) out.push(`Has ${h}`);
   for (const m of f.missing ?? []) out.push(`No ${m}`);
   if (f.emailable) out.push("Can get marketing email");
+  for (const c of f.dnd ?? []) out.push(`Do not disturb: ${c === "email" ? "email" : "WhatsApp"}`);
   if (f.owner) out.push(f.owner === "none" ? "No owner" : `Owner: ${labels.person?.(f.owner) ?? "someone"}`);
   if (f.deal) {
     const d = f.deal;

@@ -86,6 +86,7 @@ export async function audienceSize(tx: UserTx, subAccountId: string, audience: {
       and(
         eq(contacts.subAccountId, subAccountId),
         channel === "email" ? sql`${contacts.email} is not null and ${contacts.unsubscribedAt} is null and ${contacts.emailStatus} = 'ok'` : sql`length(regexp_replace(coalesce(${contacts.phone}, ''), '\D', '', 'g')) >= 8`,
+        sql`not (${channel}::text = any(${contacts.dndChannels}))`,
         tags.length ? sql`exists (select 1 from unnest(${contacts.tags}) t where lower(t) = any(${textArray(tags)}))` : undefined,
         exclude.length ? sql`not exists (select 1 from unnest(${contacts.tags}) t where lower(t) = any(${textArray(exclude)}))` : undefined,
       ),
@@ -139,7 +140,7 @@ type Claimed = {
   body: string;
   origin: string | null;
   plan: string;
-  contact: { first_name: string | null; last_name: string | null; email: string | null; phone: string | null; company_name: string | null; custom_fields: Record<string, unknown>; unsubscribed: boolean };
+  contact: { first_name: string | null; last_name: string | null; email: string | null; phone: string | null; company_name: string | null; custom_fields: Record<string, unknown>; unsubscribed: boolean; dnd?: string[] };
   location_name: string;
   custom_values: Record<string, string>;
   channel: "email" | "whatsapp";
@@ -180,6 +181,11 @@ export async function runBroadcasts(run: Runner, deps: { transport?: TransportFa
     return linkCache.get(r.sub_account_id)!;
   };
   for (const r of batch) {
+    if ((r.contact.dnd ?? []).includes(r.channel === "whatsapp" ? "whatsapp" : "email")) {
+      await finish(r.id, "skipped", "Do not disturb");
+      result.skipped += 1;
+      continue;
+    }
     if (r.channel === "whatsapp") {
       try {
         const ctx = ctxFor(r);

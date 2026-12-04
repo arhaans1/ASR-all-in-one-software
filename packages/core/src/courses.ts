@@ -266,7 +266,8 @@ export async function sendStudentLink(tx: UserTx, subAccountId: string, email: s
   const body = `Hi ${student.first_name || "there"},\n\nUse this link to open your courses (it works for 24 hours):\n${link}\n\nIf you didn't ask for it, you can ignore this email.`;
   const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${subAccountId}, ${student.contact_id}, ${subject}, ${body}) as id`);
   if (!row?.id) return;
-  const q: QueuedMessage = { messageId: row.id, subAccountId, channel: "email", to: parsed.data, subject, body };
+  // They asked for it just now, so it goes out even with Do not disturb on.
+  const q: QueuedMessage = { messageId: row.id, subAccountId, channel: "email", to: parsed.data, subject, body, requested: true };
   await deliverMessage(tx, q, deps);
 }
 

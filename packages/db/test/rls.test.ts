@@ -2860,3 +2860,23 @@ describe("message snippets", () => {
     expect(await pgError(add(ids.ownerA, { name: " " }))).toBe("23514");
   });
 });
+
+describe("contact Do not disturb", () => {
+  it("only the server can ask whether a message is blocked; the STOP trigger isn't callable; bad channels are refused", async () => {
+    for (const role of ["anon", "authenticated"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, 'app.message_dnd(uuid)', 'execute') as ok`);
+      expect(r[0]!.ok).toBe(false);
+      const trig = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, 'app.messages_dnd_keywords()', 'execute') as ok`);
+      expect(trig[0]!.ok).toBe(false);
+    }
+    const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', 'app.message_dnd(uuid)', 'execute') as ok`);
+    expect(s[0]!.ok).toBe(true);
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Dnd" }).returning({ id: contacts.id }));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(contacts).set({ dndChannels: ["sms"] }).where(eq(contacts.id, c!.id))))).toBe("23514");
+    await as(ids.ownerA, (tx) => tx.update(contacts).set({ dndChannels: ["email", "whatsapp"] }).where(eq(contacts.id, c!.id)));
+    // Another agency can't change it.
+    await as(ids.ownerB, (tx) => tx.update(contacts).set({ dndChannels: [] }).where(eq(contacts.id, c!.id)));
+    const [row] = await t.admin.select({ d: contacts.dndChannels }).from(contacts).where(eq(contacts.id, c!.id));
+    expect(row!.d).toEqual(["email", "whatsapp"]);
+  });
+});

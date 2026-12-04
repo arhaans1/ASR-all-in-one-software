@@ -199,7 +199,7 @@ type Claimed = {
   current_step: number;
   steps: unknown;
   plan: string;
-  contact: { first_name: string | null; last_name: string | null; email: string | null; phone: string | null; company_name: string | null; tags: string[]; custom_fields: Record<string, unknown>; unsubscribed?: boolean };
+  contact: { first_name: string | null; last_name: string | null; email: string | null; phone: string | null; company_name: string | null; tags: string[]; custom_fields: Record<string, unknown>; unsubscribed?: boolean; dnd?: string[] };
   location_name: string;
   custom_values: Record<string, string>;
 };
@@ -540,6 +540,10 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
             skip("contact unsubscribed from email");
             break;
           }
+          if ((e.contact.dnd ?? []).includes(channel === "email" ? "email" : "whatsapp")) {
+            skip(`Do not disturb is on for ${channel === "email" ? "email" : "WhatsApp"}`);
+            break;
+          }
           if (!to || (channel !== "email" && to.replace(/\D/g, "").length < 8)) {
             skip(`contact has no ${channel === "email" ? "email" : "phone number"}`);
             break;
@@ -590,6 +594,11 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
           if (channel === "email" && e.contact.unsubscribed) {
             kind = "skipped";
             detail = `${describeStep(step)}: contact unsubscribed from email`;
+            break;
+          }
+          if ((e.contact.dnd ?? []).includes(channel === "email" ? "email" : "whatsapp")) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: Do not disturb is on for ${channel === "email" ? "email" : "WhatsApp"}`;
             break;
           }
           if (!to || (channel !== "email" && to.replace(/\D/g, "").length < 8)) {
