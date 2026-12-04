@@ -62,7 +62,7 @@ export default async function HomePage() {
           <h2 className="mb-3 text-sm font-semibold text-ink">Agencies</h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {ws.agencies.map((a) => (
-              <Tile key={a.id} href={`/agency/${a.id}`} title={a.name} subtitle={a.role === "owner" ? "Owner" : "Admin"} icon="agency" />
+              <Tile key={a.id} href={`/agency/${a.id}`} title={a.name} subtitle={a.role === "owner" ? "Owner" : a.role === "support" ? `Support visit · ends ${a.visitEndsAt?.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}` : "Admin"} icon="agency" />
             ))}
           </div>
         </section>

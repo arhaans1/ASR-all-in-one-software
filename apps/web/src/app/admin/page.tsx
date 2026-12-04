@@ -146,7 +146,15 @@ export default async function AdminPage() {
                     </AutoSubmitSelect>
                   </ActionForm>
                 </td>
-                <td className={table.td}>{a.subAccounts}</td>
+                <td className={table.td}>
+                  {owner ? (
+                    <Link href={`/admin/agencies/${a.id}`} className="font-medium text-brand hover:underline" title="See and open its client accounts">
+                      {a.subAccounts}
+                    </Link>
+                  ) : (
+                    a.subAccounts
+                  )}
+                </td>
                 <td className={table.td}>{a.members === 0 ? <Badge tone="warning">Owner not joined yet</Badge> : a.members}</td>
                 <td className={`${table.td} text-muted`}>{formatDate(a.createdAt)}</td>
               </tr>

@@ -31,9 +31,10 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
   }
   const req = parsed.data;
   const { workspaces, admin } = data;
+  const ownAgencies = workspaces.agencies.filter((a) => a.role !== "support");
   const reach = admin
     ? "everything on the platform (you're a super admin)"
-    : [workspaces.agencies.length ? `${workspaces.agencies.length} agenc${workspaces.agencies.length === 1 ? "y" : "ies"} and their client accounts` : null, workspaces.subAccounts.length ? `${workspaces.subAccounts.length} client account${workspaces.subAccounts.length === 1 ? "" : "s"}` : null].filter(Boolean).join(" and ") || "nothing yet";
+    : [ownAgencies.length ? `${ownAgencies.length} agenc${ownAgencies.length === 1 ? "y" : "ies"} and their client accounts` : null, workspaces.subAccounts.length ? `${workspaces.subAccounts.length} client account${workspaces.subAccounts.length === 1 ? "" : "s"}` : null].filter(Boolean).join(" and ") || "nothing yet";
   return (
     <main className="mx-auto max-w-md px-4 py-16">
       <Card>

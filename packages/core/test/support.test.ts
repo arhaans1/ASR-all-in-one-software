@@ -8,6 +8,9 @@ import {
   endImpersonation,
   extendSupportGrant,
   getSubAccountAccess,
+  getWorkspaces,
+  hasAgencyVisit,
+  ownerAgencySubAccounts,
   grantSupport,
   listAuditLog,
   listAllAgencies,
@@ -216,5 +219,30 @@ describe("platform owner visits", () => {
     // Someone else can't end the owner's visit through ownerClose; agency grants are untouched by it.
     await as(u.support, (tx) => ownerClose(tx, visit));
     expect((await t.admin.select().from(supportGrants).where(eq(supportGrants.id, visit)))[0]!.revokedAt).toBeNull();
+  });
+  it("the owner lists any agency's client accounts (names only) and sees which ones a visit covers; nobody else can", async () => {
+    expect(await errorOf(as(u.support, (tx) => ownerAgencySubAccounts(tx, agencyId)))).toMatch(/not allowed/);
+    expect(await errorOf(as(u.owner, (tx) => ownerAgencySubAccounts(tx, agencyId)))).toMatch(/not allowed/);
+    const list = await as(u.platform, (tx) => ownerAgencySubAccounts(tx, agencyId));
+    expect(list.map((s) => s.name)).toEqual(["Fit Gym", "Smile Dental"]);
+    // The earlier test left an open visit to Smile Dental only.
+    expect(list.find((s) => s.id === subA)!.visiting).toBe(true);
+    expect(list.find((s) => s.id === subB)!.visiting).toBe(false);
+    expect(await as(u.platform, (tx) => hasAgencyVisit(tx, agencyId))).toBe(false);
+  });
+
+  it("an agency visit shows in the owner's workspaces as a support visit with its end time", async () => {
+    const before = await as(u.platform, (tx) => getWorkspaces(tx, u.platform));
+    expect(before.agencies.find((a) => a.id === agencyId)).toBeUndefined();
+    const visit = await as(u.platform, (tx) => ownerOpen(tx, agencyId, null));
+    const ws = await as(u.platform, (tx) => getWorkspaces(tx, u.platform));
+    expect(ws.agencies.find((a) => a.id === agencyId)).toMatchObject({ role: "support", name: "ASR" });
+    expect(ws.agencies.find((a) => a.id === agencyId)!.visitEndsAt!.getTime()).toBeGreaterThan(Date.now() + 3.5 * 3_600_000);
+    expect(ws.subAccounts.map((s) => s.name).sort()).toEqual(["Fit Gym", "Smile Dental"]);
+    expect(await as(u.platform, (tx) => hasAgencyVisit(tx, agencyId))).toBe(true);
+    // Agency members see their own agency as before.
+    expect((await as(u.owner, (tx) => getWorkspaces(tx, u.owner))).agencies.find((a) => a.id === agencyId)).toMatchObject({ role: "owner" });
+    await as(u.platform, (tx) => ownerClose(tx, visit));
+    expect((await as(u.platform, (tx) => getWorkspaces(tx, u.platform))).agencies.find((a) => a.id === agencyId)).toBeUndefined();
   });
 });
