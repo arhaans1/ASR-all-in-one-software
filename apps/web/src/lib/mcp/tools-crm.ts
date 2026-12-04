@@ -1,5 +1,12 @@
 import "server-only";
 import {
+  createCompaniesFromContacts,
+  createCompany,
+  deleteCompany,
+  getCompany,
+  listCompanies,
+  setContactsCompany,
+  updateCompany,
   DEAL_STATUSES,
   FIELD_OPS,
   setContactDnd,
@@ -79,7 +86,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       const r = await ctx.as((tx) => listContacts(tx, a.scope.subAccountId, { q: query, tag, fields: field_conditions, deal: deal && { pipelineId: deal.pipeline_id, stageId: deal.stage_id, status: deal.status, none: deal.none }, limit, offset }));
       return {
         total: r.total,
-        contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, tags: c.tags, dndChannels: c.dndChannels, source: c.source, createdAt: c.createdAt })),
+        contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, companyId: c.companyId, tags: c.tags, dndChannels: c.dndChannels, source: c.source, createdAt: c.createdAt })),
       };
     },
     { readOnly: true },
@@ -236,6 +243,67 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     const ok = await ctx.as((tx) => deleteContact(tx, a.scope.subAccountId, contact_id));
     if (!ok) throw new UserFacingError("No contact with that id (or your role can't delete contacts).");
+    return { ok: true };
+  }, { destructive: true });
+
+  // ── Companies ──
+  const companyUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/contacts/companies/${id}`;
+  const companyArgs = {
+    name: z.string().min(1).max(200),
+    website: z.string().max(300).nullish(),
+    phone: z.string().max(40).nullish(),
+    email: z.string().max(200).nullish(),
+    address: z.string().max(500).nullish(),
+    industry: z.string().max(100).nullish(),
+    description: z.string().max(5000).nullish().describe("Notes about the company"),
+  };
+  tool("list_companies", "The account's companies (the businesses contacts work at), with contact and open-deal counts. Search by name, website or industry.", { ...subArg, query: z.string().max(200).optional() }, async ({ sub_account_id, query }) => {
+    const a = await ctx.account(sub_account_id);
+    const rows = await ctx.as((tx) => listCompanies(tx, a.scope.subAccountId, { q: query }));
+    return rows.map((c) => ({ ...c, url: companyUrl(a.scope.subAccountId, c.id) }));
+  });
+  tool("get_company", "One company with its contacts and their deals.", { ...subArg, company_id: z.uuid() }, async ({ sub_account_id, company_id }) => {
+    const a = await ctx.account(sub_account_id);
+    const c = await ctx.as((tx) => getCompany(tx, a.scope.subAccountId, company_id));
+    if (!c) throw new UserFacingError("No company with that id in this account.");
+    return { ...c, url: companyUrl(a.scope.subAccountId, c.id) };
+  });
+  tool(
+    "create_company",
+    "Add a company. Contacts whose company name matches it (ignoring case) are linked to it. Names are unique in an account.",
+    { ...subArg, ...companyArgs },
+    async ({ sub_account_id, ...input }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => createCompany(tx, a.scope, input));
+      return { id, url: companyUrl(a.scope.subAccountId, id) };
+    },
+  );
+  tool(
+    "update_company",
+    "Change a company (send every field; left-out optional fields are cleared). A new name follows onto its contacts.",
+    { ...subArg, company_id: z.uuid(), ...companyArgs },
+    async ({ sub_account_id, company_id, ...input }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => updateCompany(tx, a.scope.subAccountId, company_id, input));
+      return { ok: true };
+    },
+  );
+  tool(
+    "link_contacts_to_company",
+    "Link contacts to a company (their company name becomes the company's), or with company_id null, unlink them.",
+    { ...subArg, contact_ids: z.array(z.uuid()).min(1).max(500), company_id: z.uuid().nullable() },
+    async ({ sub_account_id, contact_ids, company_id }) => {
+      const a = await ctx.account(sub_account_id);
+      return { changed: await ctx.as((tx) => setContactsCompany(tx, a.scope.subAccountId, contact_ids, company_id)) };
+    },
+  );
+  tool("create_companies_from_contacts", "Make a company for every company name typed on contacts that has none yet, and link those contacts.", { ...subArg }, async ({ sub_account_id }) => {
+    const a = await ctx.account(sub_account_id);
+    return ctx.as((tx) => createCompaniesFromContacts(tx, a.scope));
+  });
+  tool("delete_company", "Delete a company. Its contacts stay (unlinked, with the company name kept). Only when the user clearly asks.", { ...subArg, company_id: z.uuid() }, async ({ sub_account_id, company_id }) => {
+    const a = await ctx.account(sub_account_id);
+    await ctx.as((tx) => deleteCompany(tx, a.scope.subAccountId, company_id));
     return { ok: true };
   }, { destructive: true });
 

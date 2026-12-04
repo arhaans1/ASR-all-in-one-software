@@ -15,7 +15,7 @@ import {
   visibleModules,
   type ContactFilter,
 } from "@asr/core";
-import { ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, Search, SlidersHorizontal, Upload, Users } from "lucide-react";
+import { Building2, ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, Search, SlidersHorizontal, Upload, Users } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, buttonClass, ButtonLink, EmptyState, formatDate, Input, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
@@ -110,6 +110,9 @@ export default async function ContactsPage({
           <>
             <ButtonLink href={`${base}/tasks`} variant="ghost" size="md">
               <ListTodo /> Tasks
+            </ButtonLink>
+            <ButtonLink href={`${base}/companies`} variant="ghost" size="md">
+              <Building2 /> Companies
             </ButtonLink>
             {canMerge ? (
               <ButtonLink href={`${base}/duplicates`} variant="ghost" size="md">

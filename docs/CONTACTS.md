@@ -122,3 +122,25 @@ WhatsApp (QR).
   `app.message_dnd(message)` (server only) before every send; the trigger `messages_dnd_keywords` on inbound messages
   handles STOP / START.
 - MCP connector: `set_contact_dnd` (channels, `[]` to turn off); `get_contact` and `list_contacts` show `dndChannels`.
+
+## Companies
+
+**Contacts → Companies** lists the businesses your contacts work at (name, website, phone, email, address, industry,
+notes and an owner), with how many contacts and open deals each has. A company's page shows its details, its
+contacts (add one, or remove one from the company) and their deals.
+
+- A contact belongs to at most one company. The contact's **Company** field and the link stay in step: linking a
+  contact to a company sets its company name; typing a company name on a contact (by hand, on a form, in an import,
+  through a merge or the MCP connector) links it to the account's company of that name, ignoring case and spaces, or
+  unlinks it when there's none. The contact's page links to its company.
+- Adding a company links the contacts that already carry its name. Renaming one renames it on its contacts. Deleting
+  one keeps its contacts, unlinked, with the company name still on them.
+- **Add from contacts** makes a company for every company name already typed on contacts and links them, so an
+  existing account gets its companies in one click.
+- Names are unique in an account (ignoring case). Everyone with Contacts sees the companies; adding, changing and
+  deleting follow **Add / Edit / Delete contacts**.
+- Database: `companies` (RLS, audit), `contacts.company_id` (foreign key within the account, set to empty when the
+  company is deleted), migrations 0247/0248. The triggers `contact_company_sync` (on contacts) and
+  `company_contacts_sync` (on companies) keep names and links in step.
+- MCP connector: `list_companies`, `get_company`, `create_company`, `update_company`, `link_contacts_to_company`,
+  `create_companies_from_contacts`, `delete_company`; `list_contacts` shows `companyId`.

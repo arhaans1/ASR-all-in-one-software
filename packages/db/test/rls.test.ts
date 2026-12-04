@@ -2921,3 +2921,55 @@ describe("incoming WhatsApp files", () => {
     expect(upd[0]!.ok).toBe(false);
   });
 });
+
+describe("companies", () => {
+  it("contacts module to see; contacts.create / edit / delete to change; contacts link only within the account; anon and other agencies see nothing", async () => {
+    const { companies } = await import("../src/schema");
+    const add = (by: string, name: string, sub = ids.subA1) =>
+      as(by, (tx) => tx.insert(companies).values({ agencyId: ids.agencyA, subAccountId: sub, name }).returning({ id: companies.id }));
+    const [co] = await add(ids.clientUser, "Rls Co");
+    // The owner defaults to the person adding it.
+    const [made] = await t.admin.select().from(companies).where(eq(companies.id, co!.id));
+    expect(made!.ownerUserId).toBe(ids.clientUser);
+    // A name of only spaces, or a second company of the same name, is refused.
+    expect(await pgError(add(ids.clientUser, "   "))).toBe("23514");
+    expect(await pgError(add(ids.clientUser, " rls co "))).toBe("23505");
+
+    await as(ids.clientUser, (tx) => tx.update(companies).set({ industry: "Retail" }).where(eq(companies.id, co!.id)));
+    // clientUser can't delete (contacts.delete is sensitive): matches nothing.
+    expect(await as(ids.clientUser, (tx) => tx.delete(companies).where(eq(companies.id, co!.id)).returning())).toHaveLength(0);
+
+    // A contact can only point at a company in its own account.
+    const [asha] = await t.admin.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.subAccountId, ids.subA1), eq(contacts.firstName, "Asha")));
+    const [ravi] = await t.admin.select({ id: contacts.id }).from(contacts).where(eq(contacts.firstName, "Ravi"));
+    await as(ids.clientUser, (tx) => tx.update(contacts).set({ companyId: co!.id }).where(eq(contacts.id, asha!.id)));
+    expect((await t.admin.select({ n: contacts.companyName }).from(contacts).where(eq(contacts.id, asha!.id)))[0]!.n).toBe("Rls Co");
+    expect(await pgError(t.admin.update(contacts).set({ companyId: co!.id }).where(eq(contacts.id, ravi!.id)))).toBe("23503");
+
+    expect(await as(ids.clientUser, (tx) => tx.select().from(companies))).toHaveLength(1);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(companies))).toHaveLength(0);
+    expect(await as(ids.ownerB, (tx) => tx.update(companies).set({ name: "Hijack" }).where(eq(companies.id, co!.id)).returning())).toHaveLength(0);
+    expect(await pgError(add(ids.ownerB, "Sneaky"))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(companies)))).toBe("42501");
+
+    // Without the contacts module: nothing, and no adding.
+    await t.admin.update(subAccountMembers).set({ modules: [] }).where(eq(subAccountMembers.userId, ids.clientUser));
+    expect(await as(ids.clientUser, (tx) => tx.select().from(companies))).toHaveLength(0);
+    expect(await pgError(add(ids.clientUser, "No module"))).toBe("42501");
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(eq(subAccountMembers.userId, ids.clientUser));
+
+    // An admin deletes it; the contact stays with the name.
+    await as(ids.clientAdmin, (tx) => tx.delete(companies).where(eq(companies.id, co!.id)));
+    expect((await t.admin.select({ id: contacts.companyId, n: contacts.companyName }).from(contacts).where(eq(contacts.id, asha!.id)))[0]).toEqual({ id: null, n: "Rls Co" });
+    await t.admin.update(contacts).set({ companyName: null }).where(eq(contacts.id, asha!.id));
+
+    // Audited.
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'companies' and entity_id = ${co!.id}`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(3);
+    // The sync triggers run only as triggers.
+    for (const fn of ["app.contact_company_sync()", "app.company_contacts_sync()"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', ${fn}, 'execute') as ok`);
+      expect(r[0]!.ok).toBe(false);
+    }
+  });
+});

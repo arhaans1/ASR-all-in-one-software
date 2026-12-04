@@ -1730,6 +1730,20 @@
       "when": 1796383741861,
       "tag": "0246_calendar_group_bookings_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 247,
+      "version": "7",
+      "when": 1796386630502,
+      "tag": "0247_companies",
+      "breakpoints": true
+    },
+    {
+      "idx": 248,
+      "version": "7",
+      "when": 1796386634010,
+      "tag": "0248_companies_rls",
+      "breakpoints": true
     }
   ]
 }

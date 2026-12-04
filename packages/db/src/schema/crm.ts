@@ -34,6 +34,39 @@ const timestamps = {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 };
 
+/**
+ * A business that contacts work at (docs/CONTACTS.md "Companies"). Contacts link to one with contacts.company_id;
+ * the database keeps their company name in step and links a typed company name to the account's company of that name.
+ */
+export const companies = pgTable(
+  "companies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    website: text("website"),
+    phone: text("phone"),
+    email: text("email"),
+    address: text("address"),
+    industry: text("industry"),
+    description: text("description"),
+    ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "companies_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("companies_id_sub_account_key").on(t.id, t.subAccountId),
+    check("companies_name_check", sql`length(btrim(${t.name})) between 1 and 200`),
+    check("companies_description_check", sql`length(${t.description}) <= 5000`),
+    // One company per name in an account, so a typed company name links to exactly one.
+    uniqueIndex("companies_sub_account_name_key").on(t.subAccountId, sql`lower(btrim(${t.name}))`),
+  ],
+);
+
 export const contacts = pgTable(
   "contacts",
   {
@@ -44,6 +77,8 @@ export const contacts = pgTable(
     email: text("email"),
     phone: text("phone"),
     companyName: text("company_name"),
+    /** The linked company (docs/CONTACTS.md "Companies"); company_name follows its name. Foreign key in SQL. */
+    companyId: uuid("company_id"),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     customFields: jsonb("custom_fields").$type<Record<string, unknown>>().notNull().default({}),
     source: text("source"),
@@ -74,6 +109,7 @@ export const contacts = pgTable(
     index("contacts_sub_account_created_idx").on(t.subAccountId, t.createdAt.desc()),
     index("contacts_search_idx").using("gin", t.search),
     index("contacts_tags_idx").using("gin", t.tags),
+    index("contacts_company_idx").on(t.companyId).where(sql`${t.companyId} is not null`),
     // One contact per email per sub-account (like GHL's duplicate check).
     uniqueIndex("contacts_sub_account_email_key")
       .on(t.subAccountId, sql`lower(${t.email})`)

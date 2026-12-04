@@ -93,7 +93,11 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
                   <Phone className="size-3.5" /> {c.phone}
                 </a>
               ) : null}
-              {c.companyName ? (
+              {c.companyName && c.companyId ? (
+                <Link href={`/s/${subAccountId}/contacts/companies/${c.companyId}`} className="inline-flex items-center gap-1.5 hover:text-ink">
+                  <Building className="size-3.5" /> {c.companyName}
+                </Link>
+              ) : c.companyName ? (
                 <span className="inline-flex items-center gap-1.5">
                   <Building className="size-3.5" /> {c.companyName}
                 </span>
