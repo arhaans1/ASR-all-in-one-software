@@ -1,0 +1,203 @@
+import { documentLink, documentProductChoices, formatMoney, getBillingSettings, getDocument, type DocumentKind, type PublicDocument } from "@asr/core";
+import { CONVERTS_TO, KIND_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
+import type { DocumentSeller } from "@asr/db";
+import { ArrowLeft, ExternalLink } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { DocumentView } from "@/components/billing-doc/document-view";
+import { CopyLink } from "@/components/copy-link";
+import { FormDialog } from "@/components/form-dialog";
+import { Card, CardBody, CardHeader, Field, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
+import { requestOrigin } from "@/lib/actions";
+import { asUser, requireModule } from "@/lib/session";
+import { publishDocumentAction, recordPaymentAction, sendDocumentAction, updateDocumentAction } from "../actions";
+import { StatusBadge } from "../status-badge";
+import { ClearPaymentButton, ConvertButton, DeleteButton, RefreshClientButton, VoidButton } from "./document-buttons";
+import { DocumentEditor } from "./document-editor";
+
+export const metadata = { title: "Document" };
+
+const EDITABLE: DocumentStatus[] = ["draft", "sent", "viewed", "declined"];
+const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+
+export default async function DocumentPage({ params }: { params: Promise<{ subAccountId: string; documentId: string }> }) {
+  const { subAccountId, documentId } = await params;
+  const ctx = await requireModule(subAccountId, "payments");
+  const canManage = ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage");
+  const [doc, products, settings] = await asUser((tx) =>
+    Promise.all([getDocument(tx, subAccountId, documentId), canManage ? documentProductChoices(tx, subAccountId) : [], getBillingSettings(tx, subAccountId)]),
+  );
+  if (!doc) notFound();
+  const base = `/s/${subAccountId}/payments/documents`;
+  const kind = doc.kind as DocumentKind;
+  const status = doc.status as DocumentStatus;
+  const editable = canManage && EDITABLE.includes(status);
+  const seller = doc.seller as DocumentSeller;
+  const link = status !== "draft" ? documentLink(await requestOrigin(), doc.id) : null;
+  const p = { subAccountId, documentId: doc.id };
+  const payable = kind !== "proposal" && status !== "void";
+
+  const view: PublicDocument & { paymentMethod: string | null } = {
+    ...doc,
+    kind,
+    status,
+    gstMode: doc.gstMode as "gst" | "non_gst",
+    seller,
+    respondedAt: doc.respondedAt?.toISOString() ?? null,
+    paidAt: doc.paidAt?.toISOString() ?? null,
+    business: seller.businessName ?? "",
+    bank:
+      doc.showBankDetails && (settings.bankAccountNumber || settings.upiId)
+        ? { accountName: settings.bankAccountName, accountNumber: settings.bankAccountNumber, ifsc: settings.bankIfsc, bankName: settings.bankName, branch: settings.bankBranch, upiId: settings.upiId, note: settings.paymentNote }
+        : null,
+  };
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={
+          <Link href={`${base}?kind=${kind}`} className="inline-flex items-center gap-1 hover:text-ink">
+            <ArrowLeft className="size-3" /> Proposals &amp; invoices
+          </Link>
+        }
+        title={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {KIND_LABEL[kind]} {doc.number} <StatusBadge status={status} paid={Boolean(doc.paidAt)} />
+          </span>
+        }
+        description={[doc.client.companyName || doc.client.name, formatMoney(doc.total, doc.currency), doc.gstMode === "non_gst" ? "Non-GST" : null].filter(Boolean).join(" · ")}
+        actions={
+          canManage ? (
+            <>
+              {status === "draft" ? <DeleteButton {...p} number={doc.number} /> : status !== "void" ? <VoidButton {...p} number={doc.number} /> : null}
+              {status !== "void" && doc.contactId ? (
+                <FormDialog trigger="Send" title={`Send ${KIND_LABEL[kind].toLowerCase()} ${doc.number}`} description="They get a message with the link to view it, accept or sign it, and pay." action={sendDocumentAction.bind(null, subAccountId, doc.id)} submitLabel="Send" plusIcon={false}>
+                  <SelectField label="Send by" name="channel" defaultValue={doc.client.email ? "email" : "whatsapp_qr"}>
+                    <option value="email">Email</option>
+                    <option value="whatsapp_qr">WhatsApp (QR)</option>
+                    <option value="whatsapp">WhatsApp API (within 24 hours of their last message)</option>
+                  </SelectField>
+                  <div>
+                    <Label htmlFor="send-message" hint="optional">Message</Label>
+                    <Textarea id="send-message" name="message" rows={4} maxLength={2000} placeholder="Leave empty for the standard message. Use {{link}} to place the link." />
+                  </div>
+                </FormDialog>
+              ) : null}
+            </>
+          ) : null
+        }
+      />
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          {editable ? (
+            <DocumentEditor
+              doc={{ ...doc, kind, client: doc.client, sellerState: seller.stateCode ?? null }}
+              products={products}
+              action={updateDocumentAction.bind(null, subAccountId, doc.id)}
+            />
+          ) : (
+            <Card className="overflow-hidden">
+              <DocumentView doc={view} />
+            </Card>
+          )}
+        </div>
+        <div className="space-y-6">
+          <Card>
+            <CardHeader title="Client's link" />
+            <CardBody className="space-y-3 text-sm">
+              {link ? (
+                <>
+                  <CopyLink url={link} />
+                  <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand hover:underline">
+                    Open the client&apos;s view <ExternalLink className="size-3" />
+                  </a>
+                </>
+              ) : canManage ? (
+                <ActionForm action={publishDocumentAction.bind(null, subAccountId, doc.id)} className="space-y-2">
+                  <p className="text-muted">It&apos;s a draft, so the client can&apos;t open it yet. Send it, or mark it sent to share the link yourself.</p>
+                  <SubmitButton size="sm" variant="secondary">Mark sent and get the link</SubmitButton>
+                </ActionForm>
+              ) : (
+                <p className="text-muted">Draft.</p>
+              )}
+              {doc.sentAt ? <p className="text-muted">Sent {DATE.format(doc.sentAt)}</p> : null}
+              {doc.viewedAt ? <p className="text-muted">Opened {DATE.format(doc.viewedAt)}</p> : null}
+              {doc.respondedAt ? (
+                <p className="text-muted">
+                  {status === "declined" ? "Declined" : status === "signed" ? `Signed by ${doc.signerName}` : "Accepted"} {DATE.format(doc.respondedAt)}
+                  {doc.signerIp ? ` (IP ${doc.signerIp})` : ""}
+                </p>
+              ) : null}
+              {editable && doc.contactId ? <RefreshClientButton {...p} /> : null}
+            </CardBody>
+          </Card>
+
+          {payable ? (
+            <Card>
+              <CardHeader title="Payment" />
+              <CardBody className="space-y-3 text-sm">
+                {doc.paidAt ? (
+                  <>
+                    <p>
+                      <span className="font-medium text-ink">{formatMoney(doc.paidAmount ?? doc.total, doc.currency)}</span> paid {DATE.format(doc.paidAt)}
+                      {doc.paymentMethod ? ` by ${PAYMENT_METHOD_LABEL[doc.paymentMethod as PaymentMethod]?.toLowerCase() ?? doc.paymentMethod}` : ""}
+                    </p>
+                    {doc.paymentReference ? <p className="text-muted">Reference: {doc.paymentReference}</p> : null}
+                    {canManage ? <ClearPaymentButton {...p} /> : null}
+                  </>
+                ) : canManage ? (
+                  <FormDialog trigger="Record a payment" triggerVariant="secondary" title="Record a payment" description="For a bank transfer, UPI, cash or cheque. An invoice turns paid." action={recordPaymentAction.bind(null, subAccountId, doc.id)} submitLabel="Record payment" plusIcon={false}>
+                    <SelectField label="Paid by" name="method" defaultValue="bank">
+                      {PAYMENT_METHODS.filter((m) => m !== "razorpay").map((m) => (
+                        <option key={m} value={m}>
+                          {PAYMENT_METHOD_LABEL[m]}
+                        </option>
+                      ))}
+                    </SelectField>
+                    <Field label="Amount (₹)" name="amount" inputMode="decimal" defaultValue={(doc.total / 100).toFixed(2)} />
+                    <Field label="Paid on" name="paidOn" type="date" defaultValue={today()} max={today()} />
+                    <Field label="Reference" name="reference" hint="optional" maxLength={200} placeholder="UTR or cheque number" />
+                  </FormDialog>
+                ) : (
+                  <p className="text-muted">Not paid yet.</p>
+                )}
+              </CardBody>
+            </Card>
+          ) : null}
+
+          {canManage && CONVERTS_TO[kind].length && status !== "void" ? (
+            <Card>
+              <CardHeader title="Next step" description="A new draft with the same client, lines and GST setting." />
+              <CardBody className="flex flex-wrap gap-2">
+                {CONVERTS_TO[kind].map((to) => (
+                  <ConvertButton key={to} {...p} to={to} />
+                ))}
+              </CardBody>
+            </Card>
+          ) : null}
+
+          {doc.source || doc.derived.length ? (
+            <Card>
+              <CardHeader title="Related" />
+              <CardBody>
+                <ul className="space-y-1 text-sm">
+                  {[...(doc.source ? [{ ...doc.source, label: "Made from" }] : []), ...doc.derived.map((d) => ({ ...d, label: "Made into" }))].map((r) => (
+                    <li key={r.id}>
+                      <span className="text-muted">{r.label} </span>
+                      <Link href={`${base}/${r.id}`} className="font-medium text-brand hover:underline">
+                        {KIND_LABEL[r.kind as DocumentKind]} {r.number}
+                      </Link>{" "}
+                      <StatusBadge status={r.status} />
+                    </li>
+                  ))}
+                </ul>
+              </CardBody>
+            </Card>
+          ) : null}
+        </div>
+      </div>
+    </>
+  );
+}

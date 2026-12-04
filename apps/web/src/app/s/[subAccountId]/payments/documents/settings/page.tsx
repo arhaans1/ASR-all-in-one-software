@@ -1,0 +1,102 @@
+import { getBillingSettings, nextNumber } from "@asr/core";
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { Card, CardBody, CardHeader, Field, PageHeader, SelectField, Textarea, Label } from "@/components/ui";
+import { asUser, requireModule } from "@/lib/session";
+import { saveBillingSettingsAction } from "../actions";
+
+export const metadata = { title: "Document settings" };
+
+const SERIES = [
+  { key: "proposal", label: "Proposals" },
+  { key: "estimate", label: "Estimates" },
+  { key: "contract", label: "Contracts" },
+  { key: "invoice", label: "GST invoices" },
+  { key: "nonGst", label: "Non-GST invoices" },
+] as const;
+
+/** Bank details for payment by transfer, number series, and the default terms and agreement text (docs/DOCUMENTS.md). */
+export default async function DocumentSettingsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
+  const { subAccountId } = await params;
+  const ctx = await requireModule(subAccountId, "payments");
+  if (ctx.level !== "platform_admin" && !ctx.permissions.includes("payments.manage")) notFound();
+  const s = await asUser((tx) => getBillingSettings(tx, subAccountId));
+  const base = `/s/${subAccountId}/payments/documents`;
+  const example = (key: (typeof SERIES)[number]["key"]) =>
+    key === "nonGst" ? nextNumber(s, "invoice", "non_gst") : nextNumber(s, key, "gst");
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={
+          <Link href={base} className="inline-flex items-center gap-1 hover:text-ink">
+            <ArrowLeft className="size-3" /> Proposals &amp; invoices
+          </Link>
+        }
+        title="Document settings"
+        description="Your bank details, how documents are numbered, and the text new ones start with. Your GSTIN, legal name and address come from the business profile on Payments."
+      />
+      <ActionForm action={saveBillingSettingsAction.bind(null, subAccountId)} className="max-w-3xl space-y-6">
+        <Card>
+          <CardHeader title="Bank details" description="Shown on documents that have “Show bank details” on, so clients can pay by bank transfer or UPI. You then record the payment." />
+          <CardBody className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Account name" name="bankAccountName" maxLength={200} defaultValue={s.bankAccountName ?? ""} />
+              <Field label="Account number" name="bankAccountNumber" maxLength={40} inputMode="numeric" defaultValue={s.bankAccountNumber ?? ""} />
+              <Field label="IFSC" name="bankIfsc" maxLength={11} placeholder="HDFC0001234" defaultValue={s.bankIfsc ?? ""} />
+              <Field label="Bank" name="bankName" maxLength={200} defaultValue={s.bankName ?? ""} />
+              <Field label="Branch" name="bankBranch" hint="optional" maxLength={200} defaultValue={s.bankBranch ?? ""} />
+              <Field label="UPI ID" name="upiId" hint="optional" maxLength={100} placeholder="business@okhdfc" defaultValue={s.upiId ?? ""} />
+            </div>
+            <Field label="Note under the bank details" name="paymentNote" hint="optional" maxLength={1000} placeholder="Please share the UTR number after paying." defaultValue={s.paymentNote ?? ""} />
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Numbering"
+            description="Each type has its own series. Set the prefix and the next number (to carry on from your old invoices, e.g. 33). Every new document takes the next number; you can still change one document's number by hand."
+          />
+          <CardBody className="space-y-4">
+            <div className="space-y-3">
+              {SERIES.map(({ key, label }) => (
+                <div key={key} className="grid items-end gap-3 sm:grid-cols-[10rem_1fr_1fr_8rem]">
+                  <p className="pb-2 text-sm font-medium text-ink">{label}</p>
+                  <Field label="Prefix" name={`${key}Prefix`} maxLength={10} defaultValue={s[`${key}Prefix`]} />
+                  <Field label="Next number" name={`${key}Next`} type="number" min={1} max={99999999} required defaultValue={s[`${key}Next`]} />
+                  <p className="pb-2 font-mono text-sm text-muted" aria-label={`Next ${label.toLowerCase()} number`}>{example(key)}</p>
+                </div>
+              ))}
+            </div>
+            <SelectField label="Minimum digits" name="numberPadding" defaultValue={String(s.numberPadding)} className="max-w-xs">
+              <option value="0">As is (INV-7)</option>
+              <option value="2">2 (INV-07)</option>
+              <option value="3">3 (INV-007)</option>
+              <option value="4">4 (INV-0007)</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+            </SelectField>
+            <p className="text-xs text-muted">Prefixes can use letters, numbers, “-” and “/” (GST invoice numbers allow up to 16 characters in all).</p>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader title="Default text" description="New documents start with these; change them on any document." />
+          <CardBody className="space-y-4">
+            <div>
+              <Label htmlFor="defaultTerms">Terms</Label>
+              <Textarea id="defaultTerms" name="defaultTerms" rows={5} maxLength={20000} defaultValue={s.defaultTerms ?? ""} placeholder="Payment due within 7 days. 50% advance before work starts." />
+            </div>
+            <div>
+              <Label htmlFor="defaultContract">Agreement (contracts)</Label>
+              <Textarea id="defaultContract" name="defaultContract" rows={10} maxLength={50000} defaultValue={s.defaultContract ?? ""} placeholder="This agreement is between…" />
+            </div>
+          </CardBody>
+        </Card>
+        <SubmitButton>Save settings</SubmitButton>
+      </ActionForm>
+    </>
+  );
+}

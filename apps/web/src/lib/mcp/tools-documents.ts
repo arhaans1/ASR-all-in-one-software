@@ -1,0 +1,257 @@
+import "server-only";
+import {
+  convertDocument,
+  createDocument,
+  deliverMessage,
+  documentLink,
+  getBillingSettings,
+  getDocument,
+  listDocuments,
+  publishDocument,
+  recordDocumentPayment,
+  saveBillingSettings,
+  SEND_CHANNELS,
+  sendDocument,
+  updateDocument,
+  UserFacingError,
+  voidDocument,
+} from "@asr/core";
+import { DOCUMENT_KINDS, DOCUMENT_STATUSES, PAYMENT_METHODS } from "@asr/core/document-math";
+import { z } from "zod";
+import { subArg, type McpCtx, type ToolFn } from "./context";
+
+const lineArg = z.object({
+  product_id: z.uuid().optional(),
+  name: z.string().min(1).max(200),
+  description: z.string().max(2000).optional(),
+  hsn_sac: z.string().max(8).optional(),
+  qty: z.number().positive().max(1_000_000),
+  unit_price: z.number().min(0).describe("Price per unit BEFORE GST, in rupees (e.g. 45000 or 45000.50). Overrides the product's price for this document only."),
+  gst_rate: z.number().int().min(0).max(40).default(18),
+});
+const toLines = (lines: z.infer<typeof lineArg>[]) =>
+  lines.map((l) => ({ productId: l.product_id ?? null, name: l.name, description: l.description ?? null, hsnSac: l.hsn_sac ?? null, qty: l.qty, unitPrice: Math.round(l.unit_price * 100), rate: l.gst_rate }));
+const clientArg = z
+  .object({
+    name: z.string().max(200).optional(),
+    company_name: z.string().max(200).optional(),
+    email: z.string().max(200).optional(),
+    phone: z.string().max(40).optional(),
+    gstin: z.string().max(15).optional(),
+    pan: z.string().max(10).optional(),
+    address: z.string().max(500).optional(),
+    state_code: z.string().length(2).optional().describe("Two-digit GST state code, e.g. 27 for Maharashtra"),
+  })
+  .optional();
+const toClient = (c: z.infer<typeof clientArg>) =>
+  c && { name: c.name, companyName: c.company_name, email: c.email, phone: c.phone, gstin: c.gstin, pan: c.pan, address: c.address, stateCode: c.state_code };
+
+/** Proposals, estimates, contracts and invoices (docs/DOCUMENTS.md). Amounts in tool results are in paise. */
+export function documentTools(tool: ToolFn, ctx: McpCtx) {
+  const url = (sub: string, id: string) => `${ctx.origin}/s/${sub}/payments/documents/${id}`;
+
+  tool(
+    "list_documents",
+    "Proposals, estimates, contracts and invoices, newest first. Amounts are in paise.",
+    { ...subArg, kind: z.enum(DOCUMENT_KINDS).optional(), status: z.enum(DOCUMENT_STATUSES).optional(), contact_id: z.uuid().optional(), q: z.string().max(100).optional() },
+    async ({ sub_account_id, kind, status, contact_id, q }) => {
+      const a = await ctx.account(sub_account_id);
+      const rows = await ctx.as((tx) => listDocuments(tx, a.scope.subAccountId, { kind, status, contactId: contact_id, q, limit: 100 }));
+      return rows.map((r) => ({ ...r, url: url(a.scope.subAccountId, r.id) }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "get_document",
+    "One document with its client, lines, GST, totals (paise), status, signature details, payment, and the documents it came from or was made into. The client's link is included once it's sent.",
+    { ...subArg, document_id: z.uuid() },
+    async ({ sub_account_id, document_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const d = await ctx.as((tx) => getDocument(tx, a.scope.subAccountId, document_id));
+      if (!d) throw new UserFacingError("No document with that id in this account.");
+      const { signature, ...rest } = d;
+      return { ...rest, signed: Boolean(signature), url: url(a.scope.subAccountId, d.id), clientLink: d.status === "draft" ? null : documentLink(ctx.origin, d.id) };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_document",
+    "Create a draft proposal, estimate, contract or invoice. With contact_id the client details come from the contact and their company. Lines from product_ids start at the product's price; pass lines to set prices for this client. The number comes from the account's series unless given.",
+    {
+      ...subArg,
+      kind: z.enum(DOCUMENT_KINDS),
+      contact_id: z.uuid().optional(),
+      gst_mode: z.enum(["gst", "non_gst"]).default("gst"),
+      title: z.string().max(200).optional(),
+      number: z.string().max(30).optional(),
+      product_ids: z.array(z.uuid()).max(50).optional(),
+      lines: z.array(lineArg).max(100).optional(),
+      client: clientArg,
+      body: z.string().max(50000).optional().describe("Proposal or agreement text (plain text)"),
+      notes: z.string().max(5000).optional(),
+      terms: z.string().max(20000).optional(),
+      due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Invoice due date, or 'valid until' for proposals and estimates"),
+      show_bank_details: z.boolean().optional(),
+      requires_signature: z.boolean().optional(),
+    },
+    async (i) => {
+      const a = await ctx.account(i.sub_account_id);
+      const id = await ctx.as((tx) =>
+        createDocument(tx, a.scope, {
+          kind: i.kind,
+          contactId: i.contact_id ?? null,
+          gstMode: i.gst_mode,
+          title: i.title,
+          number: i.number,
+          productIds: i.product_ids,
+          lines: i.lines ? toLines(i.lines) : undefined,
+          client: toClient(i.client),
+          body: i.body,
+          notes: i.notes,
+          terms: i.terms,
+          dueDate: i.due_date,
+          showBankDetails: i.show_bank_details,
+          requiresSignature: i.requires_signature,
+        }),
+      );
+      return { id, url: url(a.scope.subAccountId, id) };
+    },
+  );
+
+  tool(
+    "update_document",
+    "Change a document that the client hasn't accepted, signed or paid: number (must stay unique), title, client, GST setting, place of supply, lines (replaces them all), text, dates.",
+    {
+      ...subArg,
+      document_id: z.uuid(),
+      number: z.string().min(1).max(30).optional(),
+      title: z.string().max(200).optional(),
+      gst_mode: z.enum(["gst", "non_gst"]).optional(),
+      place_of_supply: z.string().length(2).optional(),
+      lines: z.array(lineArg).max(100).optional(),
+      client: clientArg,
+      body: z.string().max(50000).optional(),
+      notes: z.string().max(5000).optional(),
+      terms: z.string().max(20000).optional(),
+      due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      show_bank_details: z.boolean().optional(),
+      requires_signature: z.boolean().optional(),
+    },
+    async (i) => {
+      const a = await ctx.account(i.sub_account_id);
+      await ctx.as((tx) =>
+        updateDocument(tx, a.scope.subAccountId, i.document_id, {
+          number: i.number,
+          title: i.title,
+          gstMode: i.gst_mode,
+          placeOfSupply: i.place_of_supply,
+          lines: i.lines ? toLines(i.lines) : undefined,
+          client: toClient(i.client),
+          body: i.body,
+          notes: i.notes,
+          terms: i.terms,
+          dueDate: i.due_date,
+          showBankDetails: i.show_bank_details,
+          requiresSignature: i.requires_signature,
+        }),
+      );
+      return { ok: true, url: url(a.scope.subAccountId, i.document_id) };
+    },
+  );
+
+  tool(
+    "send_document",
+    "Send a document's link to its contact by email or WhatsApp (they view, accept or sign, and pay there), or with channel 'link' just mark it sent and return the link to share. Ask the user before sending.",
+    { ...subArg, document_id: z.uuid(), channel: z.enum([...SEND_CHANNELS, "link"]), message: z.string().max(2000).optional().describe("Optional text; {{link}} places the link") },
+    async ({ sub_account_id, document_id, channel, message }) => {
+      const a = await ctx.account(sub_account_id);
+      if (channel === "link") return { link: await ctx.as((tx) => publishDocument(tx, a.scope.subAccountId, document_id, ctx.origin)) };
+      const { link, queued } = await ctx.as((tx) => sendDocument(tx, a.scope, document_id, { channel, origin: ctx.origin, message }));
+      return { link, status: await ctx.service((tx) => deliverMessage(tx, queued)) };
+    },
+  );
+
+  tool(
+    "convert_document",
+    "Make the next document from this one (proposal → estimate → contract → invoice) with the same client, lines and GST setting. An invoice from a paid estimate or contract comes out paid. Returns the new draft.",
+    { ...subArg, document_id: z.uuid(), to: z.enum(["estimate", "contract", "invoice"]) },
+    async ({ sub_account_id, document_id, to }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = (await ctx.as((tx) => convertDocument(tx, a.scope, document_id, to)))!;
+      return { id, url: url(a.scope.subAccountId, id) };
+    },
+  );
+
+  tool(
+    "record_document_payment",
+    "Record a payment received outside the app (bank transfer, UPI, cash, cheque). An invoice turns paid. Amount in rupees; the document's total when left out.",
+    { ...subArg, document_id: z.uuid(), method: z.enum(PAYMENT_METHODS).default("bank"), amount: z.number().positive().optional(), reference: z.string().max(200).optional(), paid_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() },
+    async ({ sub_account_id, document_id, method, amount, reference, paid_on }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => recordDocumentPayment(tx, a.scope.subAccountId, document_id, { method, amount: amount ? Math.round(amount * 100) : null, reference, paidOn: paid_on }));
+      return { ok: true };
+    },
+  );
+
+  tool(
+    "void_document",
+    "Cancel a sent document. It keeps its number and the client sees it was cancelled.",
+    { ...subArg, document_id: z.uuid() },
+    async ({ sub_account_id, document_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => voidDocument(tx, a.scope.subAccountId, document_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "get_document_settings",
+    "The account's document settings: bank details, number series (prefix and next number per type; GST and non-GST invoices separate), default terms and agreement text.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as((tx) => getBillingSettings(tx, a.scope.subAccountId));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "update_document_settings",
+    "Change document settings. Only the fields given change. E.g. invoice_prefix 'INV-' and invoice_next 33 makes the next GST invoice INV-33.",
+    {
+      ...subArg,
+      bank_account_name: z.string().max(200).optional(),
+      bank_account_number: z.string().max(40).optional(),
+      bank_ifsc: z.string().max(11).optional(),
+      bank_name: z.string().max(200).optional(),
+      bank_branch: z.string().max(200).optional(),
+      upi_id: z.string().max(100).optional(),
+      payment_note: z.string().max(1000).optional(),
+      default_terms: z.string().max(20000).optional(),
+      default_contract: z.string().max(50000).optional(),
+      proposal_prefix: z.string().max(10).optional(),
+      proposal_next: z.number().int().min(1).optional(),
+      estimate_prefix: z.string().max(10).optional(),
+      estimate_next: z.number().int().min(1).optional(),
+      contract_prefix: z.string().max(10).optional(),
+      contract_next: z.number().int().min(1).optional(),
+      invoice_prefix: z.string().max(10).optional(),
+      invoice_next: z.number().int().min(1).optional(),
+      non_gst_prefix: z.string().max(10).optional(),
+      non_gst_next: z.number().int().min(1).optional(),
+      number_padding: z.number().int().min(0).max(6).optional(),
+    },
+    async ({ sub_account_id, ...i }) => {
+      const a = await ctx.account(sub_account_id);
+      const camel = Object.fromEntries(Object.entries(i).filter(([, v]) => v !== undefined).map(([k, v]) => [k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()), v]));
+      await ctx.as(async (tx) => {
+        const { saved: _saved, ...current } = await getBillingSettings(tx, a.scope.subAccountId);
+        await saveBillingSettings(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, { ...current, ...camel });
+      });
+      return { ok: true };
+    },
+  );
+}

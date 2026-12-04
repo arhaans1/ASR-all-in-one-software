@@ -2879,6 +2879,41 @@ describe("client billing details", () => {
   });
 });
 
+describe("proposals, estimates, contracts and invoices", () => {
+  it("payments users read them; payments.manage writes them; only drafts are deleted; the client's page is server-only", async () => {
+    const { billingDocuments, billingSettings } = await import("../src/schema");
+    for (const fn of ["app.document_public(uuid)", "app.document_respond(uuid, boolean, text, text, text, text)"]) {
+      for (const role of ["anon", "authenticated"]) {
+        const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+        expect(r[0]!.ok).toBe(false);
+      }
+      const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
+      expect(s[0]!.ok).toBe(true);
+    }
+    for (const fn of ["app.take_document_number(uuid, uuid, text, text)", "app.billing_document_prepare()"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', ${fn}, 'execute') as ok`);
+      expect(r[0]!.ok).toBe(false);
+    }
+    const row = { agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "estimate", lines: [{ name: "Ads", qty: 1, unitPrice: 1000, rate: 18 }] as never };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(billingDocuments).values(row)))).toBe("42501"); // no payments module
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(billingDocuments).values(row)))).toBe("42501"); // another agency
+    const [doc] = await as(ids.clientAdmin, (tx) => tx.insert(billingDocuments).values(row).returning());
+    expect(doc).toMatchObject({ number: "EST-1", subtotal: 1000, total: 1180 });
+    expect(await as(ids.ownerB, (tx) => tx.select().from(billingDocuments).where(eq(billingDocuments.id, doc!.id)))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(billingDocuments).where(eq(billingDocuments.id, doc!.id)))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(billingSettings).where(eq(billingSettings.subAccountId, ids.subA1)))).toEqual([]);
+    // Bad lines and a changed kind are refused.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocuments).set({ lines: [{ name: "", qty: 1, unitPrice: 1, rate: 18 }] as never }).where(eq(billingDocuments.id, doc!.id))))).toBe("22023");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocuments).set({ kind: "invoice" }).where(eq(billingDocuments.id, doc!.id))))).toBe("22023");
+    // Sent documents aren't deleted (voided instead); accepted ones can't be changed.
+    await as(ids.clientAdmin, (tx) => tx.update(billingDocuments).set({ status: "accepted" }).where(eq(billingDocuments.id, doc!.id)));
+    await as(ids.clientAdmin, (tx) => tx.delete(billingDocuments).where(eq(billingDocuments.id, doc!.id)));
+    expect(await t.admin.select({ id: billingDocuments.id }).from(billingDocuments).where(eq(billingDocuments.id, doc!.id))).toHaveLength(1);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocuments).set({ terms: "changed" }).where(eq(billingDocuments.id, doc!.id))))).toBe("55000");
+    await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, doc!.id));
+  });
+});
+
 describe("contact Do not disturb", () => {
   it("only the server can ask whether a message is blocked; the STOP trigger isn't callable; bad channels are refused", async () => {
     for (const role of ["anon", "authenticated"]) {

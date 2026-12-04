@@ -452,7 +452,7 @@ running number for the platform per financial year).
 
 ## Client billing details
 
-Proposals, estimates, contracts and invoices take the client's billing details from the contact and their company:
+Proposals, estimates, contracts and invoices (docs/DOCUMENTS.md) take the client's billing details from the contact and their company:
 company or billing name, GSTIN, PAN, billing address and state (the GST place of supply), and a billing email and
 phone. Often the team doesn't have these yet, so they can ask the client for them.
 

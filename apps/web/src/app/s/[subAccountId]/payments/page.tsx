@@ -195,6 +195,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         actions={
           <>
             <Link href={`/s/${subAccountId}/payments/revenue`} className="text-sm font-medium text-brand hover:underline">Revenue report</Link>
+            <Link href={`/s/${subAccountId}/payments/documents`} className="text-sm font-medium text-brand hover:underline">Proposals &amp; invoices</Link>
             {newProduct}
           </>
         }
