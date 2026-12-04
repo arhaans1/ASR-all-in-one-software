@@ -11,7 +11,12 @@ import {
   createAgency,
   createContact,
   createSubAccount,
+  deliverEmail,
   deliverMessage,
+  emailUsageCsv,
+  parseUsageMonth,
+  queueLimit,
+  setEmailMonthlyCap,
   domainDnsRecords,
   emailUsageByAccount,
   getEmailSettings,
@@ -346,6 +351,50 @@ describe("built-in email", () => {
 
     await as(owner, (tx) => saveEmailSettings(tx, subAccountId, { provider: "builtin_ses" }));
     await as(owner, (tx) => removeSendingDomain(tx, subAccountId, id, tses));
+  });
+
+  it("the plan's allowance counts built-in sends this month; agencies cap accounts; test emails still go out", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const setSent = (n: number) =>
+      t.admin.execute(sql`insert into public.email_usage (agency_id, sub_account_id, day, sent) values (${agencyId}, ${subAccountId}, ${today}::date, ${n})
+        on conflict (sub_account_id, day) do update set sent = excluded.sent`);
+    const [orig] = await t.admin.execute<{ sent: number }>(sql`select coalesce(sum(sent), 0)::int as sent from public.email_usage where sub_account_id = ${subAccountId} and day = ${today}::date`);
+    const send = () => run((tx) => deliverEmail(tx, { messageId: null, subAccountId, to: "lead@example.com", subject: "Hi", body: "Hello" }, { ses }));
+
+    // Email is checked at send time from email_usage; WhatsApp still at queue time.
+    expect(queueLimit("free", "email")).toBeNull();
+    expect(queueLimit("starter", "whatsapp")).toBe(2_000);
+
+    // Free plan: 1,000 built-in emails a month across the agency (test agencies default to unlimited).
+    await t.admin.execute(sql`update public.agencies set plan = 'free' where id = ${agencyId}`);
+    await setSent(999);
+    expect(await send()).toMatchObject({ ok: true });
+    expect(await send()).toEqual({ ok: false, error: expect.stringContaining("built-in email allowance (1,000 on the Free plan) is used up") });
+    await sendTestEmail(run, subAccountId, "me@example.com", { ses }); // test emails still go out
+
+    // The agency caps this account lower than the plan.
+    await setSent(10);
+    await expect(as(owner, (tx) => setEmailMonthlyCap(tx, subAccountId, 0))).rejects.toThrow("above 0");
+    await as(owner, (tx) => setEmailMonthlyCap(tx, subAccountId, 10));
+    expect(await send()).toEqual({ ok: false, error: expect.stringContaining("monthly email limit (10), set by your agency") });
+    await as(owner, (tx) => setEmailMonthlyCap(tx, subAccountId, 11));
+    expect(await send()).toMatchObject({ ok: true });
+
+    // Usage per account, for a month, and as CSV.
+    const rows = await as(owner, (tx) => emailUsageByAccount(tx, { agencyId }));
+    expect(rows.find((r) => r.subAccountId === subAccountId)).toMatchObject({ sent: 11, monthlyCap: 11 });
+    const lastYear = await as(owner, (tx) => emailUsageByAccount(tx, { agencyId }, new Date(Date.UTC(2025, 0, 1))));
+    expect(lastYear.find((r) => r.subAccountId === subAccountId)!.sent).toBe(0);
+    const csv = emailUsageCsv(rows, parseUsageMonth(today.slice(0, 7)));
+    expect(csv.split("\r\n")[0]).toBe("month,client_account,sent,delivered,bounced,complained,opened,clicked,monthly_limit");
+    expect(csv).toContain(`${today.slice(0, 7)},Smile Dental,11,`);
+    expect(csv).toContain(`${today.slice(0, 7)},Total,11`);
+    expect(parseUsageMonth("2025-11").toISOString()).toBe("2025-11-01T00:00:00.000Z");
+    expect(parseUsageMonth("nope").getTime()).toBe(parseUsageMonth("2999-01").getTime());
+
+    await as(owner, (tx) => setEmailMonthlyCap(tx, subAccountId, null));
+    await setSent(orig?.sent ?? 0);
+    await t.admin.execute(sql`update public.agencies set plan = 'unlimited' where id = ${agencyId}`);
   });
 
   it("applies SES events: delivery, opens and clicks, hard bounces and complaints suppress the address", async () => {

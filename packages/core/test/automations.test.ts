@@ -106,7 +106,7 @@ describe("automations", () => {
     expect((await as(owner, (tx) => listWorkflows(tx, subAccountId)))[0]).toMatchObject({ active: 0, completed: 1 });
   });
 
-  it("skips sends without contact details, and fails cleanly at the plan limit", async () => {
+  it("skips sends without contact details; email through the own mailbox is not limited", async () => {
     const scope = { agencyId, subAccountId, userId: owner };
     const wfId = await as(owner, (tx) => createWorkflow(tx, scope, "Tag follow-up"));
     await as(owner, (tx) =>
@@ -118,10 +118,10 @@ describe("automations", () => {
     await t.admin.update(agencies).set({ plan: "free" }).where(eq(agencies.id, agencyId));
     const { usageEvents } = await import("@asr/db");
     await t.admin.insert(usageEvents).values({ agencyId, meter: "email", quantity: 1000 });
-    expect(await runDueWorkflows(run, { transport, fetch: fetchFake })).toMatchObject({ claimed: 1, failed: 1 });
+    expect(await runDueWorkflows(run, { transport, fetch: fetchFake })).toMatchObject({ claimed: 1, failed: 0 });
     const p = await as(owner, (tx) => workflowProgress(tx, wfId));
-    expect(p.recent.map((r) => [r.kind, r.detail?.split(":")[0]])).toEqual([["failed", "Email"], ["skipped", "WhatsApp"], ["enrolled", "tag_added"]]);
-    expect(p.recent[0]!.detail).toContain("limit");
+    // Mail through the account's own server isn't counted against the plan; built-in email is checked at send time.
+    expect(p.recent.map((r) => [r.kind, r.detail?.split(":")[0]])).toEqual([["completed", "Finished the workflow"], ["step", "Email"], ["skipped", "WhatsApp"], ["enrolled", "tag_added"]]);
     expect((await as(owner, (tx) => getWorkflow(tx, subAccountId, wfId)))!.steps).toHaveLength(2);
   });
 });

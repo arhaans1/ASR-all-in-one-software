@@ -23,6 +23,15 @@ export function planOf(plan: string | null | undefined) {
   return PLANS[(plan ?? "free") as PlanKey] ?? PLANS.free;
 }
 
+/**
+ * The limit a queued message is checked against when it's queued. Email has none here: the plan's
+ * email allowance counts built-in (Amazon SES) sends from email_usage and is checked when the email
+ * is sent (a client's own SMTP server doesn't count). WhatsApp uses the monthly usage meter.
+ */
+export function queueLimit(plan: string | null | undefined, channel: string): number | null {
+  return channel === "email" ? null : planOf(plan).whatsapp;
+}
+
 export type AgencyUsage = {
   plan: PlanKey;
   counts: { subAccounts: number; contacts: number; seats: number; pendingInvites: number };

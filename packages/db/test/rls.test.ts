@@ -1968,6 +1968,22 @@ describe("built-in email (SES)", () => {
     expect(await service((tx) => tx.execute(sql`select * from app.email_tenant_state(${ids.subA1})`))).toEqual([{ tenant: "sa-2", resources: ["arn:d"] }]);
     await service((tx) => tx.execute(sql`select app.email_tenant_record(${ids.subA1}, null, null)`));
     expect(await service((tx) => tx.execute(sql`select * from app.email_tenant_state(${ids.subA1})`))).toEqual([{ tenant: null, resources: [] }]);
+
+    // Monthly caps: the agency sets them (client plans access); the client account can't, nor can another agency.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.set_email_monthly_cap(${ids.subA1}, 5)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.set_email_monthly_cap(${ids.subA1}, 5)`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(emailSettings).set({ monthlyCap: 1_000_000 }).where(eq(emailSettings.subAccountId, ids.subA1))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_email_monthly_cap(${ids.subA1}, 0)`)))).toBe("22023");
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.set_email_monthly_cap(${ids.subA1}, 500)`));
+    expect((await as(ids.clientAdmin, (tx) => tx.select({ cap: emailSettings.monthlyCap }).from(emailSettings).where(eq(emailSettings.subAccountId, ids.subA1))))[0]?.cap).toBe(500);
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.set_email_monthly_cap(${ids.subA1}, null)`));
+    // The sender reports the plan, this month's counts and the cap (server only).
+    const [snd] = await service((tx) => tx.execute<{ plan: string; agency_month_sent: number; account_month_sent: number; monthly_cap: number | null }>(sql`select plan, agency_month_sent, account_month_sent, monthly_cap from app.email_sender(${ids.subA1}, 'x@example.com')`));
+    expect(snd).toMatchObject({ plan: expect.any(String), monthly_cap: null });
+    expect(snd!.agency_month_sent).toBeGreaterThanOrEqual(snd!.account_month_sent);
+    // Per-agency email counts are for platform admins only.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.platform_email_usage(current_date)`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.platform_email_usage(current_date)`)))).toBe("42501");
   });
 
   it("agency sending domains: the owner adds and picks them, the team sees them, client accounts only get the shared domain", async () => {

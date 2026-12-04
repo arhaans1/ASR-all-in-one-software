@@ -1,6 +1,6 @@
 "use server";
 
-import { cancelAgencySubscription, changeAgencyPlan, resumeEmailSending, saveAgencyBillingProfile, startAgencySubscription, type PaidPlan } from "@asr/core";
+import { cancelAgencySubscription, changeAgencyPlan, resumeEmailSending, saveAgencyBillingProfile, setEmailMonthlyCap, startAgencySubscription, UserFacingError, type PaidPlan } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -65,4 +65,15 @@ export async function resumeEmailAction(agencyId: string, subAccountId: string, 
     revalidatePath(`/agency/${agencyId}/usage`);
     return { message: "Sending resumed." };
   }, "resumeEmailSending");
+}
+
+export async function setEmailCapAction(agencyId: string, subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireAgency(agencyId);
+    const raw = formText(form, "cap").replace(/[,\s]/g, "");
+    if (raw && !/^\d+$/.test(raw)) throw new UserFacingError("Enter a whole number, or leave it empty for no limit.");
+    await asUser((tx) => setEmailMonthlyCap(tx, subAccountId, raw ? Number(raw) : null));
+    revalidatePath(`/agency/${agencyId}/usage`);
+    return { message: raw ? "Monthly email limit saved." : "Monthly email limit removed." };
+  }, "setEmailMonthlyCap");
 }

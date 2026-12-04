@@ -96,7 +96,7 @@ describe("broadcasts", () => {
     expect((await as(owner, (tx) => workflowProgress(tx, wf))).recent[1]!.detail).toContain("unsubscribed");
   });
 
-  it("schedules, cancels, and stops at the plan limit", async () => {
+  it("schedules, cancels, and email is not limited when queued", async () => {
     const scope = { agencyId, subAccountId, userId: owner };
     const later = await as(owner, (tx) => createBroadcast(tx, scope, "Later"));
     await as(owner, (tx) => saveBroadcast(tx, subAccountId, later, { name: "Later", subject: "Hi", body: "Hello", audience: { tags: [], excludeTags: [] } }));
@@ -111,10 +111,11 @@ describe("broadcasts", () => {
     await t.admin.update(agencies).set({ plan: "free" }).where(eq(agencies.id, agencyId));
     const { usageEvents } = await import("@asr/db");
     await t.admin.insert(usageEvents).values({ agencyId, meter: "email", quantity: 1000 });
-    expect(await runBroadcasts(run, { transport })).toMatchObject({ failed: 2 });
+    // Email isn't limited when queued: mail through the account's own server doesn't count, and the
+    // built-in allowance is checked at send time (email-service tests).
+    expect(await runBroadcasts(run, { transport })).toMatchObject({ sent: 2, failed: 0 });
     const b = (await as(owner, (tx) => getBroadcast(tx, subAccountId, now)))!;
-    expect(b).toMatchObject({ status: "sent", failedCount: 2 });
-    expect(b.failed[0]!.error).toContain("limit");
+    expect(b).toMatchObject({ status: "sent", failedCount: 0 });
     void broadcasts;
   });
 });

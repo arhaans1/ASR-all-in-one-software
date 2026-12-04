@@ -8,7 +8,7 @@ import { fillDesign, isHtmlDesign, renderEmailText } from "./email-design";
 import { cleanDesign, designBody } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { renderTemplate, type MergeContext } from "./merge-fields";
-import { planOf } from "./plans";
+import { queueLimit } from "./plans";
 import { allSteps, compileWorkflow, describeStep, exitGoalSchema, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "./workflow-schema";
 import { sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
@@ -484,7 +484,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
           }
           const subject = channel === "email" ? r.subject || DEFAULT_REVIEW_SUBJECT : null;
           const body = reviewMessage(r.message || DEFAULT_REVIEW_MESSAGE, { firstName: e.contact.first_name, business: r.business || "us", link: `${origin}${reviewLinkPath(token)}` });
-          const limit = planOf(e.plan)[channel === "email" ? "email" : "whatsapp"];
+          const limit = queueLimit(e.plan, channel);
           const messageId = await run(async (tx) => {
             const [m] = await tx.execute<{ id: string }>(sql`select app.workflow_queue_message(${e.id}, ${channel}, ${subject}, ${body}, ${limit}) as id`);
             return m!.id;
@@ -539,7 +539,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
           // Designed emails: merge tags filled per contact, text version stored on the message.
           const design = step.type === "send_email" && step.design ? fillDesign(step.design, render) : undefined;
           const body = template ? `[Template ${template.name}] ${template.params.join(" · ")}` : design ? renderEmailText(design) : render((step as { body: string }).body);
-          const limit = planOf(e.plan)[channel === "email" ? "email" : "whatsapp"];
+          const limit = queueLimit(e.plan, channel);
           const messageId = await run(async (tx) => {
             const [row] = await tx.execute<{ id: string }>(sql`select app.workflow_queue_message(${e.id}, ${channel}, ${subject}, ${body}, ${limit}) as id`);
             return row!.id;

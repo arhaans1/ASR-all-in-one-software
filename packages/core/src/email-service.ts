@@ -5,12 +5,14 @@
  * Platform/system emails (invitations, sign-in) keep using Resend (platform-email.ts).
  */
 import { agencySendingDomains, emailSettings, emailUsage, messagingChannels, sendingDomains, subAccounts, type UserTx } from "@asr/db";
-import { and, asc, eq, gte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { decryptSecret } from "./ai";
+import { toCsv } from "./contacts";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { smtpTransport, type SmtpSettings, type TransportFactory } from "./messaging-providers";
+import { planOf } from "./plans";
 import { sendPlatformEmail } from "./platform-email";
 import { domainDnsRecords, mailFromFor, sesApi, sesConfig, SesError, sesTenantName, sharedEmailDomain, textToHtml, type SesDnsRecord, type SesApi } from "./ses";
 import { isSnsUrl, parseSnsMessage, verifySnsMessage } from "./sns";
@@ -364,7 +366,26 @@ type SenderRow = {
   agency_id: string;
   /** The agency's shared domain (verified), or null for the platform's. */
   shared_domain?: string | null;
+  /** The agency's plan and this month's built-in sends (agency, account) and the account's cap. */
+  plan?: string;
+  agency_month_sent?: number;
+  account_month_sent?: number;
+  monthly_cap?: number | null;
 };
+
+/** Why built-in email can't go out this month (the plan's allowance or the agency's cap for the account), or null. */
+export function builtinEmailLimitError(s: Pick<SenderRow, "plan" | "agency_month_sent" | "account_month_sent" | "monthly_cap">): string | null {
+  const plan = planOf(s.plan);
+  const allowance = plan.email;
+  const n = (x: number) => x.toLocaleString("en-IN");
+  if (allowance !== null && Number(s.agency_month_sent ?? 0) >= allowance) {
+    return `This month's built-in email allowance (${n(allowance)} on the ${plan.label} plan) is used up. Your agency can upgrade, or send through your own email account.`;
+  }
+  if (s.monthly_cap && Number(s.account_month_sent ?? 0) >= s.monthly_cap) {
+    return `This account's monthly email limit (${n(s.monthly_cap)}), set by your agency, is reached.`;
+  }
+  return null;
+}
 
 type ChannelRow = { address: string; display_name: string | null; settings: Record<string, unknown>; encrypted_secret: string };
 
@@ -419,6 +440,9 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   }
 
   if (s.paused) return { ok: false, error: `Built-in email is paused (${s.pause_reason ?? "deliverability"}). Your agency can resume it.` };
+  // Test emails from the settings page always go out, so a client can check their setup.
+  const overLimit = m.test ? null : builtinEmailLimitError(s);
+  if (overLimit) return { ok: false, error: overLimit };
   const cfg = sesConfig();
   const ses = deps.ses !== undefined ? deps.ses : cfg ? sesApi(cfg) : null;
   // Automatic sending needs deliverability events (bounces, complaints) wired up: a configuration set.
@@ -585,11 +609,25 @@ async function notifyPaused(r: EventResult, send: typeof sendPlatformEmail) {
 
 // ── Usage (as the user, RLS) ────────────────────────────────────────────────────────────
 
-export type EmailUsageRow = { subAccountId: string; name: string; sent: number; delivered: number; bounced: number; complained: number; opened: number; clicked: number; pausedAt: Date | null; pauseReason: string | null };
+export type EmailUsageRow = {
+  subAccountId: string;
+  name: string;
+  sent: number;
+  delivered: number;
+  bounced: number;
+  complained: number;
+  opened: number;
+  clicked: number;
+  pausedAt: Date | null;
+  pauseReason: string | null;
+  /** Monthly built-in email cap set by the agency (null = none). */
+  monthlyCap: number | null;
+};
 
-/** This month's built-in email counts per client account (UTC month). */
+/** Built-in email counts per client account for one UTC month (this month by default). */
 export async function emailUsageByAccount(tx: UserTx, filter: { agencyId: string } | { subAccountId: string }, monthStart: Date = startOfUtcMonth()): Promise<EmailUsageRow[]> {
   const day = monthStart.toISOString().slice(0, 10);
+  const end = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
   const where = "agencyId" in filter ? eq(subAccounts.agencyId, filter.agencyId) : eq(subAccounts.id, filter.subAccountId);
   const sum = (c: AnyPgColumn) => sql<number>`coalesce(sum(${c}), 0)::int`;
   const rows = await tx
@@ -604,14 +642,53 @@ export async function emailUsageByAccount(tx: UserTx, filter: { agencyId: string
       clicked: sum(emailUsage.clicked),
       pausedAt: emailSettings.pausedAt,
       pauseReason: emailSettings.pauseReason,
+      monthlyCap: emailSettings.monthlyCap,
     })
     .from(subAccounts)
-    .leftJoin(emailUsage, and(eq(emailUsage.subAccountId, subAccounts.id), gte(emailUsage.day, day)))
+    .leftJoin(emailUsage, and(eq(emailUsage.subAccountId, subAccounts.id), gte(emailUsage.day, day), lt(emailUsage.day, end)))
     .leftJoin(emailSettings, eq(emailSettings.subAccountId, subAccounts.id))
     .where(where)
-    .groupBy(subAccounts.id, subAccounts.name, emailSettings.pausedAt, emailSettings.pauseReason)
+    .groupBy(subAccounts.id, subAccounts.name, emailSettings.pausedAt, emailSettings.pauseReason, emailSettings.monthlyCap)
     .orderBy(asc(subAccounts.name));
   return rows;
+}
+
+/** The agency caps a client account's built-in email per month (null removes the cap). Needs client-plans access. */
+export async function setEmailMonthlyCap(tx: UserTx, subAccountId: string, cap: number | null) {
+  const value = z.number().int("Enter a whole number").positive("Enter a number above 0, or leave it empty for no limit").max(10_000_000).nullable().parse(cap);
+  try {
+    await tx.execute(sql`select app.set_email_monthly_cap(${subAccountId}::uuid, ${value}::int)`);
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only people who manage client plans can set email limits.");
+    throw error;
+  }
+}
+
+/** One month's built-in email per client account as CSV (for invoicing clients). */
+export function emailUsageCsv(rows: EmailUsageRow[], monthStart: Date): string {
+  const month = monthStart.toISOString().slice(0, 7);
+  const total = rows.reduce((n, r) => n + r.sent, 0);
+  return (
+    toCsv([
+      ["month", "client_account", "sent", "delivered", "bounced", "complained", "opened", "clicked", "monthly_limit"],
+      ...rows.map((r) => [month, r.name, r.sent, r.delivered, r.bounced, r.complained, r.opened, r.clicked, r.monthlyCap]),
+      [month, "Total", total],
+    ]) + "\r\n"
+  );
+}
+
+/** Platform admins: built-in emails per agency in a month. */
+export async function platformEmailUsage(tx: UserTx, monthStart: Date = startOfUtcMonth()) {
+  const rows = await tx.execute<{ agency_id: string; sent: number; bounced: number; complained: number }>(sql`select * from app.platform_email_usage(${monthStart.toISOString().slice(0, 10)}::date)`);
+  return new Map(rows.map((r) => [r.agency_id, { sent: Number(r.sent), bounced: Number(r.bounced), complained: Number(r.complained) }]));
+}
+
+/** Parses "2026-11" into the first day of that UTC month (this month when missing or invalid). */
+export function parseUsageMonth(v: string | null | undefined): Date {
+  const m = /^(\d{4})-(\d{2})$/.exec(v ?? "");
+  if (!m) return startOfUtcMonth();
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1));
+  return Number.isNaN(d.getTime()) || d > new Date() ? startOfUtcMonth() : d;
 }
 
 export function startOfUtcMonth(d = new Date()) {

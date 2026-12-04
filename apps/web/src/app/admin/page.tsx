@@ -1,4 +1,4 @@
-import { isPlatformOwner, listAllAgencies, mySupportGrants, PLAN_KEYS, PLANS } from "@asr/core";
+import { isPlatformOwner, listAllAgencies, mySupportGrants, planOf, platformEmailUsage, PLAN_KEYS, PLANS } from "@asr/core";
 import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
@@ -13,7 +13,7 @@ export const metadata = { title: "Super admin" };
 
 export default async function AdminPage() {
   await requireSuperAdmin();
-  const [agencies, grants, owner] = await asUser(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx)] as const);
+  const [agencies, grants, owner, emailUse] = await asUser(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx)] as const);
   const openNow = new Set(grants.filter((g) => !g.sub_account_id).map((g) => g.agency_id));
   const totals = {
     agencies: agencies.length,
@@ -116,6 +116,7 @@ export default async function AdminPage() {
               <th className={table.th}>Plan</th>
               <th className={table.th}>Client accounts</th>
               <th className={table.th}>Team</th>
+              <th className={table.th} title="Built-in (Amazon SES) emails sent this month, against the plan's allowance">Emails this month</th>
               <th className={table.th}>Created</th>
             </tr>
           </thead>
@@ -156,6 +157,18 @@ export default async function AdminPage() {
                   )}
                 </td>
                 <td className={table.td}>{a.members === 0 ? <Badge tone="warning">Owner not joined yet</Badge> : a.members}</td>
+                <td className={`${table.td} tabular-nums`}>
+                  {(() => {
+                    const sent = emailUse.get(a.id)?.sent ?? 0;
+                    const allowance = planOf(a.plan).email;
+                    return (
+                      <span className={allowance !== null && sent >= allowance ? "text-danger" : undefined}>
+                        {sent.toLocaleString("en-IN")}
+                        <span className="text-muted"> / {allowance === null ? "∞" : allowance.toLocaleString("en-IN")}</span>
+                      </span>
+                    );
+                  })()}
+                </td>
                 <td className={`${table.td} text-muted`}>{formatDate(a.createdAt)}</td>
               </tr>
             ))}

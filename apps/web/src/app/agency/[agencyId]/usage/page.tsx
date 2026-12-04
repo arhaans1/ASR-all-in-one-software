@@ -5,6 +5,8 @@ import {
   getAgencyBillingProfile,
   getAgencySubscription,
   getAgencyUsage,
+  parseUsageMonth,
+  startOfUtcMonth,
   listAgencyInvoices,
   PAID_PLANS,
   PLAN_KEYS,
@@ -21,24 +23,29 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { Check } from "lucide-react";
 import { UsageMeter } from "@/components/usage-meter";
-import { Badge, Card, CardBody, CardHeader, formatDate, PageHeader } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, formatDate, inputClass, PageHeader } from "@/components/ui";
+import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireAgency } from "@/lib/session";
-import { cancelSubscriptionAction, changePlanAction, resumeEmailAction, saveBillingDetailsAction, subscribeAction } from "./actions";
+import { cancelSubscriptionAction, changePlanAction, resumeEmailAction, saveBillingDetailsAction, setEmailCapAction, subscribeAction } from "./actions";
 import { AgencyBillingFields } from "./billing-fields";
 
 export const metadata = { title: "Plan & usage" };
 
 const fmt = (n: number | null, unit: string) => (n === null ? `Unlimited ${unit}` : `${n.toLocaleString("en-IN")} ${unit}`);
 
-export default async function UsagePage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ billing?: string }> }) {
+export default async function UsagePage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ billing?: string; month?: string }> }) {
   const { agencyId } = await params;
-  const { billing: returned } = await searchParams;
+  const { billing: returned, month: monthParam } = await searchParams;
+  const emailMonth = parseUsageMonth(monthParam);
+  const thisMonth = emailMonth.getTime() === startOfUtcMonth().getTime();
   const access = await requireAgency(agencyId);
   const canBill = access.role === "owner" || access.role === "platform_admin";
-  const { usage, subscription, email, billingProfile, invoices } = await asUser(async (tx) => ({
+  const canCap = access.permissions.includes("saas_plans.manage");
+  const { usage, subscription, email, emailNow, billingProfile, invoices } = await asUser(async (tx) => ({
     usage: await getAgencyUsage(tx, agencyId),
-    email: await emailUsageByAccount(tx, { agencyId }),
+    email: await emailUsageByAccount(tx, { agencyId }, emailMonth),
+    emailNow: thisMonth ? null : await emailUsageByAccount(tx, { agencyId }),
     subscription: canBill ? await getAgencySubscription(tx, agencyId) : null,
     billingProfile: canBill ? await getAgencyBillingProfile(tx, agencyId) : null,
     invoices: canBill ? await listAgencyInvoices(tx, agencyId) : [],
@@ -53,6 +60,11 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
   const plan = planOf(usage.plan);
   const month = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(usage.periodStart);
   const m = (k: keyof typeof usage.metered) => usage.metered[k] ?? 0;
+  // The plan's email allowance counts built-in (Amazon SES) sends; a client's own SMTP server doesn't count.
+  const builtinSent = (emailNow ?? email).reduce((n, r) => n + r.sent, 0);
+  const fmtMonth = (d: Date) => new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }).format(d);
+  const months = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(usage.periodStart.getUTCFullYear(), usage.periodStart.getUTCMonth() - i, 1)));
+  const ym = (d: Date) => d.toISOString().slice(0, 7);
 
   return (
     <>
@@ -89,7 +101,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
         <Card>
           <CardHeader title={`Messages & AI · ${month}`} description="Resets on the 1st of each month." />
           <CardBody className="space-y-5">
-            <UsageMeter label="Emails" used={m("email")} limit={plan.email} />
+            <UsageMeter label="Built-in emails" used={builtinSent} limit={plan.email} />
             <UsageMeter label="SMS" used={m("sms")} limit={plan.sms} />
             <UsageMeter label="WhatsApp" used={m("whatsapp")} limit={plan.whatsapp} />
             <UsageMeter
@@ -267,7 +279,28 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
       </p>
 
       <Card className="mt-8">
-        <CardHeader title={`Built-in email · ${month}`} description="Per client account. Sending pauses automatically above a 2% bounce rate or a 0.1% spam complaint rate (last 30 days, from 200 emails), and you get an email." />
+        <CardHeader
+          title={`Built-in email · ${new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(emailMonth)}`}
+          description="Per client account. Built-in sends count toward your plan's email allowance (emails through a client's own mail server don't). Sending pauses automatically above a 2% bounce rate or a 0.1% spam complaint rate (last 30 days, from 200 emails), and you get an email."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap gap-1 text-xs">
+                {months.map((d) => (
+                  <Link
+                    key={ym(d)}
+                    href={`/agency/${agencyId}/usage?month=${ym(d)}`}
+                    className={cn("rounded px-2 py-1", ym(d) === ym(emailMonth) ? "bg-brand/10 text-brand" : "text-muted hover:text-ink")}
+                  >
+                    {fmtMonth(d)}
+                  </Link>
+                ))}
+              </div>
+              <a href={`/agency/${agencyId}/usage/email-csv?month=${ym(emailMonth)}`} className={buttonClass("secondary", "sm")}>
+                Download CSV
+              </a>
+            </div>
+          }
+        />
         <CardBody className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-xs text-muted">
@@ -278,6 +311,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
                 <th className="py-2 pr-3 text-right font-medium">Opened</th>
                 <th className="py-2 pr-3 text-right font-medium">Bounce rate</th>
                 <th className="py-2 pr-3 text-right font-medium">Complaint rate</th>
+                <th className="py-2 pr-3 font-medium">Monthly limit</th>
                 <th className="py-2 font-medium">Status</th>
               </tr>
             </thead>
@@ -290,6 +324,24 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
                   <td className="py-2 pr-3 text-right tabular-nums">{r.opened.toLocaleString("en-IN")}</td>
                   <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.bounced, r.sent) > 2 && "text-danger")}>{rate(r.bounced, r.sent)}%</td>
                   <td className={cn("py-2 pr-3 text-right tabular-nums", rate(r.complained, r.sent) > 0.1 && "text-danger")}>{rate(r.complained, r.sent)}%</td>
+                  <td className="py-2 pr-3">
+                    {canCap ? (
+                      <ActionForm action={setEmailCapAction.bind(null, agencyId, r.subAccountId)} className="flex items-center gap-1">
+                        <input
+                          name="cap"
+                          inputMode="numeric"
+                          defaultValue={r.monthlyCap ?? ""}
+                          placeholder="No limit"
+                          aria-label={`Monthly email limit for ${r.name}`}
+                          className={cn(inputClass, "h-8 w-28")}
+                        />
+                        <SubmitButton size="sm" variant="ghost">Save</SubmitButton>
+                      </ActionForm>
+                    ) : (
+                      <span className="text-muted">{r.monthlyCap ? r.monthlyCap.toLocaleString("en-IN") : "No limit"}</span>
+                    )}
+                    {thisMonth && r.monthlyCap && r.sent >= r.monthlyCap ? <p className="mt-1 text-xs text-danger">Reached: built-in email stops until next month.</p> : null}
+                  </td>
                   <td className="py-2">
                     {r.pausedAt ? (
                       <div className="flex items-center gap-2">
