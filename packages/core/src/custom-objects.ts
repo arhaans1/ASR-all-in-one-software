@@ -1,0 +1,398 @@
+import { contacts, customObjectRecordContacts, customObjectRecords, customObjects, profiles, type CustomObjectField, type UserTx } from "@asr/db";
+import { and, asc, count, desc, eq, ilike, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { contactDisplayName } from "./contacts";
+import { fieldKey, parseCustomValues, type CustomFieldDef } from "./custom-fields";
+import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { CUSTOM_FIELD_TYPE_KEYS, OPTION_FIELD_TYPES, type CustomFieldType } from "./field-types";
+
+/**
+ * Custom objects (docs/CONTACTS.md "Custom objects"), like GoHighLevel's: record types an account defines itself
+ * (Properties, Vehicles, Policies…), each with a name and its own fields (the same types as contact custom fields).
+ * Records link to any number of contacts. Admins define objects; records follow the contacts permissions.
+ */
+
+export const MAX_OBJECTS = 20;
+export const MAX_OBJECT_FIELDS = 50;
+const ADMINS_ONLY = "Only admins can change custom objects.";
+const NOT_ALLOWED = "You don't have permission to change these records.";
+const uuidRe = /^[0-9a-f-]{36}$/i;
+
+export type { CustomObjectField };
+
+const name = (what: string) => z.string().trim().min(1, `Enter the ${what}`).max(40);
+
+export const customObjectInput = z.object({
+  name: name("name (one, like “Property”)"),
+  pluralName: name("plural name (like “Properties”)"),
+  description: z
+    .string()
+    .trim()
+    .max(500)
+    .nullish()
+    .transform((v) => v || null),
+  primaryLabel: z
+    .string()
+    .trim()
+    .max(40)
+    .nullish()
+    .transform((v) => v || "Name"),
+});
+export type CustomObjectInput = z.input<typeof customObjectInput>;
+
+export const objectFieldInput = z
+  .object({
+    /** Keep an existing field's key (its values stay); new fields get one from the label. */
+    key: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(),
+    label: z.string().trim().min(1, "Give each field a name").max(60),
+    type: z.enum(CUSTOM_FIELD_TYPE_KEYS),
+    options: z
+      .array(z.string().trim().min(1).max(200))
+      .max(100, "Up to 100 choices")
+      .default([])
+      .transform((l) => [...new Set(l)]),
+  })
+  .refine((f) => !OPTION_FIELD_TYPES.includes(f.type) || f.options.length > 0, { message: "Add at least one choice", path: ["options"] });
+export type ObjectFieldInput = z.input<typeof objectFieldInput>;
+
+function friendly(admin: boolean) {
+  return (error: unknown): never => {
+    if (isUniqueViolation(error)) throw new UserFacingError(admin ? "There's already an object with that name in this account." : "That's already linked.");
+    if (isPermissionDenied(error)) throw new UserFacingError(admin ? ADMINS_ONLY : NOT_ALLOWED);
+    throw error;
+  };
+}
+
+/** An object's fields as custom-field definitions (for the shared inputs, parsing and formatting). */
+export function objectFieldDefs(fields: CustomObjectField[]): CustomFieldDef[] {
+  return fields.map((f, i) => ({
+    id: f.key,
+    object: "contact",
+    key: f.key,
+    label: f.label,
+    type: f.type as CustomFieldType,
+    options: f.options ?? [],
+    groupId: null,
+    folder: null,
+    placeholder: null,
+    position: i,
+    isSystem: false,
+    readOnly: false,
+  }));
+}
+
+/** "Properties" → "property"; unique in the account. */
+async function objectKey(tx: UserTx, subAccountId: string, singular: string) {
+  const base = (fieldKey(singular).replace(/^[^a-z]+/, "") || "object").slice(0, 36);
+  const taken = new Set(
+    (await tx.select({ key: customObjects.key }).from(customObjects).where(eq(customObjects.subAccountId, subAccountId))).map((r) => r.key),
+  );
+  if (!taken.has(base)) return base;
+  for (let i = 2; i < 100; i++) if (!taken.has(`${base}_${i}`)) return `${base}_${i}`;
+  throw new UserFacingError("Pick a different name.");
+}
+
+/** The account's custom objects, with how many records each has. */
+export async function listCustomObjects(tx: UserTx, subAccountId: string) {
+  return tx
+    .select({
+      id: customObjects.id,
+      key: customObjects.key,
+      name: customObjects.name,
+      pluralName: customObjects.pluralName,
+      description: customObjects.description,
+      primaryLabel: customObjects.primaryLabel,
+      fields: customObjects.fields,
+      records: sql<number>`(select count(*)::int from ${customObjectRecords} r where r.object_id = custom_objects.id)`,
+    })
+    .from(customObjects)
+    .where(eq(customObjects.subAccountId, subAccountId))
+    .orderBy(asc(sql`lower(${customObjects.pluralName})`));
+}
+
+/** One object by id or key. */
+export async function getCustomObject(tx: UserTx, subAccountId: string, idOrKey: string) {
+  const [row] = await tx
+    .select()
+    .from(customObjects)
+    .where(and(eq(customObjects.subAccountId, subAccountId), uuidRe.test(idOrKey) ? eq(customObjects.id, idOrKey) : eq(customObjects.key, idOrKey)));
+  return row ?? null;
+}
+
+async function requireObject(tx: UserTx, subAccountId: string, idOrKey: string) {
+  const o = await getCustomObject(tx, subAccountId, idOrKey);
+  if (!o) throw new UserFacingError("No custom object with that id in this account.");
+  return o;
+}
+
+/** Turns field inputs into stored fields: existing keys kept (and their type, so stored values still fit), new keys made unique. */
+function buildFields(input: ObjectFieldInput[], existing: CustomObjectField[]): CustomObjectField[] {
+  const list = z.array(objectFieldInput).max(MAX_OBJECT_FIELDS, `Up to ${MAX_OBJECT_FIELDS} fields`).parse(input);
+  const old = new Map(existing.map((f) => [f.key, f]));
+  const used = new Set<string>();
+  const labels = new Set<string>();
+  return list.map((f) => {
+    const label = f.label.toLowerCase();
+    if (labels.has(label)) throw new UserFacingError(`Two fields are called “${f.label}”. Give each field its own name.`);
+    labels.add(label);
+    const prev = f.key ? old.get(f.key) : undefined;
+    if (prev && prev.type !== f.type) throw new UserFacingError(`“${f.label}” can't change type. Add a new field instead.`);
+    let key = prev?.key ?? fieldKey(f.label);
+    if (!prev) {
+      const base = key;
+      for (let i = 2; used.has(key) || old.has(key); i++) key = `${base}_${i}`.slice(0, 40);
+    }
+    used.add(key);
+    return { key, label: f.label, type: f.type, options: OPTION_FIELD_TYPES.includes(f.type) ? f.options : [] };
+  });
+}
+
+/** Adds an object (admins). Returns its id. */
+export async function createCustomObject(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string },
+  input: CustomObjectInput & { fields?: ObjectFieldInput[] },
+) {
+  const data = customObjectInput.parse(input);
+  const [{ n } = { n: 0 }] = await tx.select({ n: count() }).from(customObjects).where(eq(customObjects.subAccountId, scope.subAccountId));
+  if (n >= MAX_OBJECTS) throw new UserFacingError(`An account can have up to ${MAX_OBJECTS} custom objects.`);
+  const fields = buildFields(input.fields ?? [], []);
+  const key = await objectKey(tx, scope.subAccountId, data.name);
+  const [row] = await tx
+    .insert(customObjects)
+    .values({ ...scope, ...data, key, fields })
+    .returning({ id: customObjects.id })
+    .catch(friendly(true));
+  return row!.id;
+}
+
+/** Changes an object's names and description (admins). */
+export async function updateCustomObject(tx: UserTx, subAccountId: string, objectId: string, input: CustomObjectInput) {
+  const data = customObjectInput.parse(input);
+  const rows = await tx
+    .update(customObjects)
+    .set(data)
+    .where(and(eq(customObjects.subAccountId, subAccountId), eq(customObjects.id, objectId)))
+    .returning({ id: customObjects.id })
+    .catch(friendly(true));
+  if (!rows.length) throw new UserFacingError(ADMINS_ONLY);
+}
+
+/** Replaces an object's fields (admins). Fields keep their key (and values) when passed back with it; removed fields' values are hidden. */
+export async function setCustomObjectFields(tx: UserTx, subAccountId: string, objectId: string, input: ObjectFieldInput[]) {
+  const o = await requireObject(tx, subAccountId, objectId);
+  const fields = buildFields(input, o.fields);
+  const rows = await tx
+    .update(customObjects)
+    .set({ fields })
+    .where(and(eq(customObjects.subAccountId, subAccountId), eq(customObjects.id, o.id)))
+    .returning({ id: customObjects.id })
+    .catch(friendly(true));
+  if (!rows.length) throw new UserFacingError(ADMINS_ONLY);
+  return fields;
+}
+
+/** Deletes an object and all its records (admins). */
+export async function deleteCustomObject(tx: UserTx, subAccountId: string, objectId: string) {
+  const rows = await tx
+    .delete(customObjects)
+    .where(and(eq(customObjects.subAccountId, subAccountId), eq(customObjects.id, objectId)))
+    .returning({ id: customObjects.id })
+    .catch(friendly(true));
+  if (!rows.length) throw new UserFacingError(ADMINS_ONLY);
+}
+
+/** An object's records (name search), newest first, with how many contacts each is linked to (that the person can see). */
+export async function listObjectRecords(tx: UserTx, subAccountId: string, objectId: string, opts: { q?: string; limit?: number } = {}) {
+  const q = opts.q?.trim();
+  const where = [eq(customObjectRecords.subAccountId, subAccountId), eq(customObjectRecords.objectId, objectId)];
+  if (q) where.push(ilike(customObjectRecords.name, `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`));
+  return tx
+    .select({
+      id: customObjectRecords.id,
+      name: customObjectRecords.name,
+      values: customObjectRecords.values,
+      ownerName: sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = custom_object_records.owner_user_id)`,
+      contacts: sql<number>`(select count(*)::int from ${customObjectRecordContacts} l where l.record_id = custom_object_records.id)`,
+      createdAt: customObjectRecords.createdAt,
+      updatedAt: customObjectRecords.updatedAt,
+    })
+    .from(customObjectRecords)
+    .where(and(...where))
+    .orderBy(desc(customObjectRecords.createdAt))
+    .limit(Math.min(opts.limit ?? 500, 1000));
+}
+
+/** One record with its object and linked contacts. */
+export async function getObjectRecord(tx: UserTx, subAccountId: string, recordId: string) {
+  if (!uuidRe.test(recordId)) return null;
+  const [record] = await tx
+    .select()
+    .from(customObjectRecords)
+    .where(and(eq(customObjectRecords.subAccountId, subAccountId), eq(customObjectRecords.id, recordId)));
+  if (!record) return null;
+  const [object] = await tx.select().from(customObjects).where(eq(customObjects.id, record.objectId));
+  const people = await tx
+    .select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, email: contacts.email, phone: contacts.phone })
+    .from(customObjectRecordContacts)
+    .innerJoin(contacts, eq(contacts.id, customObjectRecordContacts.contactId))
+    .where(eq(customObjectRecordContacts.recordId, record.id))
+    .orderBy(asc(contacts.firstName), asc(contacts.lastName))
+    .limit(500);
+  return { ...record, object: object!, contacts: people.map((p) => ({ ...p, name: contactDisplayName(p) })) };
+}
+
+const recordName = z.string().trim().min(1, "Enter a name").max(200);
+
+/**
+ * Field values from text (form inputs, the MCP connector): keyed by field key or label; empty clears. Returns the
+ * values to store, or throws the first problem.
+ */
+function applyValues(fields: CustomObjectField[], current: Record<string, unknown>, raw: Record<string, string | undefined> = {}) {
+  const defs = objectFieldDefs(fields);
+  const byLabel = new Map(defs.map((d) => [d.label.toLowerCase(), d.key]));
+  const keyed: Record<string, string | undefined> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = defs.some((d) => d.key === k) ? k : byLabel.get(k.toLowerCase());
+    if (!key) throw new UserFacingError(`There's no field called “${k}” on this object.`);
+    keyed[key] = v;
+  }
+  const parsed = parseCustomValues(defs, keyed);
+  if (parsed.errors.length) throw new UserFacingError(parsed.errors[0]!);
+  const next: Record<string, unknown> = { ...current, ...parsed.set };
+  for (const k of parsed.clear) delete next[k];
+  return next;
+}
+
+/** Adds a record (and links it to contacts). Returns its id. */
+export async function createObjectRecord(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string },
+  objectId: string,
+  input: { name: string; values?: Record<string, string | undefined>; contactIds?: string[] },
+) {
+  const o = await requireObject(tx, scope.subAccountId, objectId);
+  const values = applyValues(o.fields, {}, input.values);
+  const [row] = await tx
+    .insert(customObjectRecords)
+    .values({ ...scope, objectId: o.id, name: recordName.parse(input.name), values })
+    .returning({ id: customObjectRecords.id })
+    .catch(friendly(false));
+  if (input.contactIds?.length) await linkRecordContacts(tx, scope, row!.id, input.contactIds);
+  return row!.id;
+}
+
+/** Changes a record's name and/or field values (only the fields passed). */
+export async function updateObjectRecord(
+  tx: UserTx,
+  subAccountId: string,
+  recordId: string,
+  input: { name?: string; values?: Record<string, string | undefined> },
+) {
+  const r = await getObjectRecord(tx, subAccountId, recordId);
+  if (!r) throw new UserFacingError("No record with that id in this account.");
+  const values = applyValues(r.object.fields, r.values, input.values);
+  const rows = await tx
+    .update(customObjectRecords)
+    .set({ name: input.name === undefined ? r.name : recordName.parse(input.name), values })
+    .where(and(eq(customObjectRecords.subAccountId, subAccountId), eq(customObjectRecords.id, r.id)))
+    .returning({ id: customObjectRecords.id })
+    .catch(friendly(false));
+  if (!rows.length) throw new UserFacingError(NOT_ALLOWED);
+}
+
+export async function deleteObjectRecord(tx: UserTx, subAccountId: string, recordId: string) {
+  const rows = await tx
+    .delete(customObjectRecords)
+    .where(and(eq(customObjectRecords.subAccountId, subAccountId), eq(customObjectRecords.id, recordId)))
+    .returning({ id: customObjectRecords.id })
+    .catch(friendly(false));
+  if (!rows.length) throw new UserFacingError("You don't have permission to delete these records.");
+}
+
+/** Links contacts to a record (already linked ones are skipped). Returns how many were added. */
+export async function linkRecordContacts(tx: UserTx, scope: { agencyId: string; subAccountId: string }, recordId: string, contactIds: string[]) {
+  const ids = z.array(z.uuid()).min(1, "Pick at least one contact").max(500).parse(contactIds);
+  const [r] = await tx
+    .select({ id: customObjectRecords.id })
+    .from(customObjectRecords)
+    .where(and(eq(customObjectRecords.subAccountId, scope.subAccountId), eq(customObjectRecords.id, recordId)));
+  if (!r) throw new UserFacingError("No record with that id in this account.");
+  const visible = await tx
+    .select({ id: contacts.id })
+    .from(contacts)
+    .where(and(eq(contacts.subAccountId, scope.subAccountId), inArray(contacts.id, ids)));
+  if (!visible.length) throw new UserFacingError("Those contacts weren't found in this account.");
+  const rows = await tx
+    .insert(customObjectRecordContacts)
+    .values(visible.map((c) => ({ ...scope, recordId: r.id, contactId: c.id })))
+    .onConflictDoNothing()
+    .returning({ id: customObjectRecordContacts.contactId })
+    .catch(friendly(false));
+  return rows.length;
+}
+
+export async function unlinkRecordContact(tx: UserTx, subAccountId: string, recordId: string, contactId: string) {
+  const rows = await tx
+    .delete(customObjectRecordContacts)
+    .where(
+      and(
+        eq(customObjectRecordContacts.subAccountId, subAccountId),
+        eq(customObjectRecordContacts.recordId, recordId),
+        eq(customObjectRecordContacts.contactId, contactId),
+      ),
+    )
+    .returning({ id: customObjectRecordContacts.contactId })
+    .catch(friendly(false));
+  if (!rows.length) throw new UserFacingError(NOT_ALLOWED);
+}
+
+/** A contact's linked records, with their object, for the contact page. */
+export async function contactObjectRecords(tx: UserTx, subAccountId: string, contactId: string) {
+  return tx
+    .select({
+      id: customObjectRecords.id,
+      name: customObjectRecords.name,
+      objectId: customObjects.id,
+      objectName: customObjects.name,
+      pluralName: customObjects.pluralName,
+    })
+    .from(customObjectRecordContacts)
+    .innerJoin(customObjectRecords, eq(customObjectRecords.id, customObjectRecordContacts.recordId))
+    .innerJoin(customObjects, eq(customObjects.id, customObjectRecords.objectId))
+    .where(and(eq(customObjectRecordContacts.subAccountId, subAccountId), eq(customObjectRecordContacts.contactId, contactId)))
+    .orderBy(asc(sql`lower(${customObjects.pluralName})`), asc(sql`lower(${customObjectRecords.name})`))
+    .limit(200);
+}
+
+/** Records a contact can be linked to (not linked yet), across the account's objects, by object then name (up to 500). */
+export async function objectRecordChoices(tx: UserTx, subAccountId: string, contactId: string) {
+  return tx
+    .select({ id: customObjectRecords.id, name: customObjectRecords.name, pluralName: customObjects.pluralName })
+    .from(customObjectRecords)
+    .innerJoin(customObjects, eq(customObjects.id, customObjectRecords.objectId))
+    .where(
+      and(
+        eq(customObjectRecords.subAccountId, subAccountId),
+        sql`not exists (select 1 from ${customObjectRecordContacts} l where l.record_id = ${customObjectRecords.id} and l.contact_id = ${contactId})`,
+      ),
+    )
+    .orderBy(asc(sql`lower(${customObjects.pluralName})`), asc(sql`lower(${customObjectRecords.name})`))
+    .limit(500);
+}
+
+/** Contacts a record can be linked to (not linked yet), by name (up to 500). */
+export async function recordContactChoices(tx: UserTx, subAccountId: string, recordId: string) {
+  const rows = await tx
+    .select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, email: contacts.email, phone: contacts.phone })
+    .from(contacts)
+    .where(
+      and(
+        eq(contacts.subAccountId, subAccountId),
+        sql`not exists (select 1 from ${customObjectRecordContacts} l where l.contact_id = ${contacts.id} and l.record_id = ${recordId})`,
+      ),
+    )
+    .orderBy(asc(contacts.firstName), asc(contacts.lastName))
+    .limit(500);
+  return rows.map((r) => ({ id: r.id, name: contactDisplayName(r), detail: r.email ?? r.phone ?? "" }));
+}

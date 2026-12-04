@@ -15,13 +15,15 @@ import {
   listAccountPeople,
   listMetaEventLog,
   listContactTasks,
+  contactObjectRecords,
+  objectRecordChoices,
 } from "@asr/core";
 import { AddTaskButton, TaskList } from "@/components/contact-tasks";
 import { ActivityFeed } from "@/components/activity-feed";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
 import { openConversationAction } from "../../conversations/actions";
 import { AppointmentList } from "@/components/appointment-list";
-import { ArrowLeft, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2, MessagesSquare } from "lucide-react";
+import { ArrowLeft, Boxes, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -32,6 +34,10 @@ import { ContactFieldSections } from "@/components/contact-field-sections";
 import { addNoteAction, deleteContactAction, setContactDndAction, updateContactAction, updateContactCustomFieldsAction } from "../actions";
 import { ContactFields } from "../contact-fields";
 import { ReviewsCard } from "./reviews-card";
+import { FormDialog } from "@/components/form-dialog";
+import { SelectField } from "@/components/ui";
+import { linkRecordToContactAction } from "../objects/actions";
+import { UnlinkButton } from "../objects/object-buttons";
 
 const STATUS_TONE = { open: "brand", won: "success", lost: "danger", abandoned: "neutral" } as const;
 
@@ -59,11 +65,19 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     // Meta events sent about this contact (admins only, like History).
     const metaEvents = canManage(ctx.level) ? await listMetaEventLog(tx, subAccountId, { contactId, limit: 10 }) : [];
     const reviews = canSeeReviews ? await listReviewRequests(tx, subAccountId, { contactId, limit: 5 }) : [];
-    return { contact, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews };
+    const records = await contactObjectRecords(tx, subAccountId, contactId);
+    const recordChoices = ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit") ? await objectRecordChoices(tx, subAccountId, contactId) : [];
+    return { contact, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices };
   });
   if (!data) notFound();
-  const { contact: c, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews } = data;
+  const { contact: c, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices } = data;
   const name = contactDisplayName(c);
+  const recordGroups: [string, typeof recordChoices][] = [];
+  for (const r of recordChoices) {
+    const last = recordGroups.at(-1);
+    if (last?.[0] === r.pluralName) last[1].push(r);
+    else recordGroups.push([r.pluralName, [r]]);
+  }
   const canEdit = ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit");
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const personOpts = people.map((p) => ({ value: p.userId, label: p.name }));
@@ -208,6 +222,49 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
                   ))}
                 </ul>
               )}
+            </Card>
+          ) : null}
+
+          {records.length || recordChoices.length ? (
+            <Card>
+              <CardHeader
+                title="Records"
+                description={records.length ? undefined : "Custom object records linked to this contact."}
+                actions={
+                  canEdit && recordChoices.length ? (
+                    <FormDialog trigger="Link" triggerVariant="secondary" title="Link a record" action={linkRecordToContactAction.bind(null, subAccountId, contactId)} submitLabel="Link" successMessage="Record linked.">
+                      <SelectField label="Record" name="recordId" required defaultValue="">
+                        <option value="" disabled>Pick a record</option>
+                        {recordGroups.map(([group, list]) => (
+                          <optgroup key={group} label={group}>
+                            {list.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </SelectField>
+                    </FormDialog>
+                  ) : null
+                }
+              />
+              {records.length ? (
+                <ul className="divide-y divide-line">
+                  {records.map((r) => (
+                    <li key={r.id} className="flex items-center justify-between gap-2 px-5 py-2.5 text-sm">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Boxes className="size-4 shrink-0 text-muted" />
+                        <Link href={`/s/${subAccountId}/contacts/objects/${r.objectId}/${r.id}`} className="truncate font-medium text-ink hover:text-brand hover:underline">
+                          {r.name}
+                        </Link>
+                        <span className="shrink-0 text-xs text-muted">{r.objectName}</span>
+                      </div>
+                      {canEdit ? <UnlinkButton subAccountId={subAccountId} recordId={r.id} contactId={contactId} label={`Unlink ${r.name}`} /> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </Card>
           ) : null}
 

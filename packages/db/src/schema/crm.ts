@@ -10,6 +10,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -416,5 +417,105 @@ export const contactSmartLists = pgTable(
     index("contact_smart_lists_sub_account_idx").on(t.subAccountId, t.position),
     uniqueIndex("contact_smart_lists_name_key").on(t.subAccountId, sql`lower(${t.name})`),
     check("contact_smart_lists_name_check", sql`length(btrim(${t.name})) between 1 and 80`),
+  ],
+);
+
+/** A field on a custom object (stored in custom_objects.fields; same types as contact custom fields). */
+export type CustomObjectField = { key: string; label: string; type: string; options: string[] };
+
+/**
+ * Custom objects (docs/CONTACTS.md "Custom objects"): record types an account defines itself, like GoHighLevel's
+ * custom objects (Properties, Vehicles, Policies…). Each has a name field and its own fields; records link to contacts.
+ * Admins define them; records follow the contacts permissions.
+ */
+export const customObjects = pgTable(
+  "custom_objects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    /** Stable key for merge fields and the MCP connector ("property"). */
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    pluralName: text("plural_name").notNull(),
+    description: text("description"),
+    /** The label of every record's name ("Address", "Registration number"). */
+    primaryLabel: text("primary_label").notNull().default("Name"),
+    fields: jsonb("fields").$type<CustomObjectField[]>().notNull().default([]),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "custom_objects_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    unique("custom_objects_id_sub_account_key").on(t.id, t.subAccountId),
+    unique("custom_objects_key_unique").on(t.subAccountId, t.key),
+    uniqueIndex("custom_objects_name_key").on(t.subAccountId, sql`lower(btrim(${t.name}))`),
+    check("custom_objects_key_check", sql`${t.key} ~ '^[a-z][a-z0-9_]{0,39}$'`),
+    check("custom_objects_name_check", sql`length(btrim(${t.name})) between 1 and 40 and length(btrim(${t.pluralName})) between 1 and 40`),
+    check("custom_objects_primary_label_check", sql`length(btrim(${t.primaryLabel})) between 1 and 40`),
+    check("custom_objects_description_check", sql`length(${t.description}) <= 500`),
+    check("custom_objects_fields_check", sql`jsonb_typeof(${t.fields}) = 'array' and jsonb_array_length(${t.fields}) <= 50`),
+  ],
+);
+
+/** One record of a custom object: its name and field values (under each field's key). */
+export const customObjectRecords = pgTable(
+  "custom_object_records",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    objectId: uuid("object_id").notNull(),
+    name: text("name").notNull(),
+    values: jsonb("values").$type<Record<string, unknown>>().notNull().default({}),
+    ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "custom_object_records_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "custom_object_records_object_fk",
+      columns: [t.objectId, t.subAccountId],
+      foreignColumns: [customObjects.id, customObjects.subAccountId],
+    }).onDelete("cascade"),
+    unique("custom_object_records_id_sub_account_key").on(t.id, t.subAccountId),
+    index("custom_object_records_object_idx").on(t.objectId, sql`lower(${t.name})`),
+    check("custom_object_records_name_check", sql`length(btrim(${t.name})) between 1 and 200`),
+    check("custom_object_records_values_check", sql`jsonb_typeof(${t.values}) = 'object'`),
+  ],
+);
+
+/** Which contacts a custom object record is linked to (many to many). */
+export const customObjectRecordContacts = pgTable(
+  "custom_object_record_contacts",
+  {
+    ...tenantColumns,
+    recordId: uuid("record_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "custom_object_record_contacts_pkey", columns: [t.recordId, t.contactId] }),
+    foreignKey({
+      name: "custom_object_record_contacts_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "custom_object_record_contacts_record_fk",
+      columns: [t.recordId, t.subAccountId],
+      foreignColumns: [customObjectRecords.id, customObjectRecords.subAccountId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "custom_object_record_contacts_contact_fk",
+      columns: [t.contactId, t.subAccountId],
+      foreignColumns: [contacts.id, contacts.subAccountId],
+    }).onDelete("cascade"),
+    index("custom_object_record_contacts_contact_idx").on(t.contactId),
   ],
 );

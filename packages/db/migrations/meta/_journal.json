@@ -1758,6 +1758,20 @@
       "when": 1796388124053,
       "tag": "0250_chat_widget_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 251,
+      "version": "7",
+      "when": 1796390155231,
+      "tag": "0251_custom_objects",
+      "breakpoints": true
+    },
+    {
+      "idx": 252,
+      "version": "7",
+      "when": 1796390162587,
+      "tag": "0252_custom_objects_rls",
+      "breakpoints": true
     }
   ]
 }

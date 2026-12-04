@@ -5,6 +5,7 @@ export * from "./contacts";
 export * from "./contact-tasks";
 export * from "./companies";
 export * from "./chat-widget";
+export * from "./custom-objects";
 export * from "./opportunities";
 export * from "./team";
 export * from "./branding";
