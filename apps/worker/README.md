@@ -6,7 +6,9 @@ kind `whatsapp_qr`). It:
 - shows the QR the client scans (Conversations → Channels → WhatsApp (QR))
 - keeps the login in Supabase (table `whatsapp_qr_auth`, encrypted with `APP_ENCRYPTION_KEY`), so
   restarts and redeploys don't need a new scan
-- puts incoming messages into the unified inbox and updates sent / delivered / read ticks
+- puts incoming messages into the unified inbox and updates sent / delivered / read ticks; incoming photos,
+  videos, voice notes and documents get a sealed reference the app hands back to `POST /sessions/:id/media`
+  to fetch the file (docs/CONVERSATIONS.md "Incoming WhatsApp files")
 - sends messages for the inbox and automations, and files from the inbox (photos, videos, voice notes,
   documents; `POST /sessions/:id/send-files` downloads each signed link first, see docs/CONVERSATIONS.md)
 

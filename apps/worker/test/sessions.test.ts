@@ -1,12 +1,14 @@
+import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { DisconnectReason, initAuthCreds } from "@whiskeysockets/baileys";
 import { describe, expect, it, vi } from "vitest";
 import { dbAuthState } from "../src/auth-state";
-import { fileContent, messageText, phoneFromJid, SessionManager, type SocketLike } from "../src/sessions";
+import { fileContent, mediaRef, messageText, openMediaRef, phoneFromJid, SessionManager, type MediaDownloader, type SocketLike } from "../src/sessions";
 import { workerServer } from "../src/server";
 import type { WorkerStore } from "../src/store";
 
 const CH = "11111111-2222-4333-8444-555555555555";
+process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
 /** Waits until a check passes (CI machines can be slow). */
 async function until(check: () => boolean, ms = 3000) {
@@ -19,7 +21,7 @@ async function until(check: () => boolean, ms = 3000) {
 
 function memoryStore() {
   const kv = new Map<string, string>();
-  const calls = { states: [] as unknown[][], inbound: [] as unknown[][], receipts: [] as unknown[][], cleared: 0 };
+  const calls = { states: [] as unknown[][], inbound: [] as unknown[][], receipts: [] as unknown[][], media: [] as unknown[][], cleared: 0 };
   const store: WorkerStore = {
     read: async (ch, keys) => Object.fromEntries(keys.filter((k) => kv.has(`${ch}:${k}`)).map((k) => [k, kv.get(`${ch}:${k}`)!])),
     write: async (ch, values) => {
@@ -33,6 +35,7 @@ function memoryStore() {
     channels: async () => [{ id: CH, status: "connected" }],
     inbound: async (...a) => void calls.inbound.push(a),
     receipt: async (...a) => void calls.receipts.push(a),
+    inboundMedia: async (...a) => void calls.media.push(a),
   };
   return { store, kv, calls };
 }
@@ -179,11 +182,75 @@ describe("WhatsApp (QR) sessions", () => {
     expect(fileContent({ url: "", filename: "photo.heic", contentType: "image/heic", data: Buffer.from("h") }, "c")).toMatchObject({ document: Buffer.from("h"), fileName: "photo.heic", caption: "c" });
   });
 
+  it("incoming photos, voice notes and documents: a sealed reference for the app to fetch the file later", async () => {
+    const { store, calls } = memoryStore();
+    const socks: ReturnType<typeof fakeSocket>[] = [];
+    const m = new SessionManager(store, () => {
+      const s = fakeSocket();
+      s.user = { id: "919000000004@s.whatsapp.net" };
+      socks.push(s);
+      setTimeout(() => s.emit("connection.update", { connection: "open" }), 5);
+      return s as unknown as SocketLike;
+    }, () => {});
+    await m.start(CH);
+    const key = Buffer.from("k".repeat(32));
+    socks[0]!.emit("messages.upsert", {
+      type: "notify",
+      messages: [
+        { key: { remoteJid: "919811122233@s.whatsapp.net", fromMe: false, id: "IMG1" }, message: { imageMessage: { caption: "my report", mimetype: "image/jpeg", mediaKey: key, directPath: "/v/t62/abc", url: "https://mmg.whatsapp.net/abc", fileLength: 1234, jpegThumbnail: Buffer.alloc(5000), contextInfo: { quotedMessage: { conversation: "long quoted text" } } } } },
+        { key: { remoteJid: "919811122233@s.whatsapp.net", fromMe: false, id: "DOC1" }, message: { documentWithCaptionMessage: { message: { documentMessage: { caption: "signed form", mimetype: "application/pdf", fileName: "form.pdf", mediaKey: key, directPath: "/v/t62/doc" } } } } },
+        { key: { remoteJid: "919811122233@s.whatsapp.net", fromMe: false, id: "TXT1" }, message: { conversation: "no file here" } },
+      ],
+    });
+    await until(() => calls.inbound.length === 3 && calls.media.length === 2);
+    expect(calls.inbound.map((c) => c[3])).toEqual(["my report", "signed form", "no file here"]);
+    const [img, doc] = calls.media as [string, string, { kind: string; mimeType: string; filename: string | null; raw: string }][];
+    expect([img![1], img![2].kind, img![2].mimeType, img![2].filename]).toEqual(["IMG1", "image", "image/jpeg", null]);
+    expect([doc![1], doc![2].kind, doc![2].filename]).toEqual(["DOC1", "document", "form.pdf"]);
+    // Sealed (not readable as plain JSON), and opens to just what's needed to download (no thumbnail or quotes).
+    expect(img![2].raw).not.toContain("directPath");
+    const opened = openMediaRef(img![2].raw)!;
+    expect(Object.keys(opened).sort()).toEqual(["directPath", "fileLength", "mediaKey", "mimetype", "url"]);
+    expect(Buffer.isBuffer(opened.mediaKey) && (opened.mediaKey as Buffer).equals(key)).toBe(true);
+    expect(openMediaRef("not sealed")).toBeNull();
+    expect(mediaRef({ message: { imageMessage: { caption: "no key" } } })).toBeNull();
+  });
+
   it("reads phone numbers and message text", () => {
     expect(phoneFromJid("14155550123:3@s.whatsapp.net")).toBe("+14155550123");
     expect(messageText({ message: { extendedTextMessage: { text: "link here" } } })).toBe("link here");
     expect(messageText({ message: { audioMessage: {} } })).toBe("[Voice message]");
     expect(messageText({ message: { protocolMessage: {} } })).toBeNull();
+  });
+});
+
+describe("worker HTTP API: incoming files", () => {
+  it("returns the file for a sealed reference; too big is 413; unreadable or expired is 410", async () => {
+    const { store } = memoryStore();
+    const m = new SessionManager(store, () => fakeSocket() as unknown as SocketLike, () => {});
+    const seen: unknown[][] = [];
+    const download: MediaDownloader = async (msg, kind, max) => {
+      seen.push([msg.directPath, kind, max]);
+      if (msg.directPath === "/expired") throw Object.assign(new Error("gone"), { output: { statusCode: 410 } });
+      return msg.directPath === "/big" ? "tooBig" : Buffer.from("OggS-voice");
+    };
+    const secret = "s".repeat(32);
+    const server = workerServer(m, store, secret, download).listen(0);
+    const port = (server.address() as { port: number }).port;
+    const ref = (directPath: string) => mediaRef({ message: { audioMessage: { mimetype: "audio/ogg; codecs=opus", mediaKey: Buffer.from("k"), directPath } } })!.raw;
+    const call = (body: unknown) => fetch(`http://127.0.0.1:${port}/sessions/${CH}/media`, { method: "POST", headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+    try {
+      const ok = await call({ kind: "audio", raw: ref("/v/ok"), maxBytes: 10 * 1024 * 1024 });
+      expect([ok.status, Buffer.from(await ok.arrayBuffer()).toString()]).toEqual([200, "OggS-voice"]);
+      expect(seen[0]).toEqual(["/v/ok", "audio", 10 * 1024 * 1024]);
+      expect((await call({ kind: "audio", raw: ref("/big"), maxBytes: 100 })).status).toBe(413);
+      expect((await call({ kind: "audio", raw: ref("/expired"), maxBytes: 100 })).status).toBe(410);
+      expect((await call({ kind: "audio", raw: "garbage", maxBytes: 100 })).status).toBe(410);
+      expect((await call({ kind: "exe", raw: ref("/v/ok") })).status).toBe(422);
+      expect((await fetch(`http://127.0.0.1:${port}/sessions/${CH}/media`, { method: "POST", body: "{}" })).status).toBe(401);
+    } finally {
+      server.close();
+    }
   });
 });
 

@@ -6,10 +6,11 @@
  *   POST /sessions/:channelId/logout   unlink and forget
  *   POST /sessions/:channelId/send     { to, text } → { id }
  *   POST /sessions/:channelId/send-files { to, text, files: [{ url, filename, contentType }] } → { id }
+ *   POST /sessions/:channelId/media    { kind, raw, maxBytes } → the incoming file's bytes (413 too big, 410 gone)
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import type { FileLink, SessionManager } from "./sessions";
+import { baileysDownload, openMediaRef, type FileLink, type MediaDownloader, type MediaKind, type SessionManager } from "./sessions";
 import type { WorkerStore } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,13 +38,13 @@ const send = (res: ServerResponse, status: number, body: unknown) => {
   res.end(JSON.stringify(body));
 };
 
-export function workerServer(manager: SessionManager, store: WorkerStore, secret: string) {
+export function workerServer(manager: SessionManager, store: WorkerStore, secret: string, download: MediaDownloader = baileysDownload) {
   return createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://worker");
       if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
       if (!authorized(req, secret)) return send(res, 401, { error: "Unauthorized" });
-      const m = url.pathname.match(/^\/sessions\/([^/]+)(?:\/(start|logout|send|send-files))?$/);
+      const m = url.pathname.match(/^\/sessions\/([^/]+)(?:\/(start|logout|send|send-files|media))?$/);
       if (!m || !UUID.test(m[1]!)) return send(res, 404, { error: "Not found" });
       const channelId = m[1]!.toLowerCase();
       const action = m[2];
@@ -68,6 +69,27 @@ export function workerServer(manager: SessionManager, store: WorkerStore, secret
         } catch (error) {
           return send(res, 409, { error: (error as Error).message });
         }
+      }
+      if (action === "media") {
+        const body = await readJson(req);
+        const kind = String(body.kind ?? "") as MediaKind;
+        if (!["image", "video", "audio", "document", "sticker"].includes(kind)) return send(res, 422, { error: "Unknown kind of file" });
+        const message = openMediaRef(String(body.raw ?? ""));
+        if (!message) return send(res, 410, { error: "That file reference can't be opened." });
+        const maxBytes = Math.min(Math.max(Number(body.maxBytes) || 0, 1), 16 * 1024 * 1024);
+        let data: Buffer | "tooBig";
+        try {
+          data = await download(message, kind, maxBytes);
+        } catch (error) {
+          // WhatsApp keeps media for a limited time; an expired file answers 404/410.
+          const status = (error as { output?: { statusCode?: number }; status?: number }).output?.statusCode ?? (error as { status?: number }).status;
+          if (status === 404 || status === 410) return send(res, 410, { error: "WhatsApp no longer has that file." });
+          console.error("[wa] media download failed", (error as Error).message);
+          return send(res, 502, { error: "Couldn't download the file from WhatsApp." });
+        }
+        if (data === "tooBig") return send(res, 413, { error: "The file is too big." });
+        res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(data.length), "cache-control": "no-store" });
+        return res.end(data);
       }
       if (action === "send-files") {
         const body = await readJson(req);

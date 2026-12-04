@@ -2906,3 +2906,18 @@ describe("scheduled messages (send later)", () => {
     expect(mine[0]!.ok).toBe(true);
   });
 });
+
+describe("incoming WhatsApp files", () => {
+  it("only the server marks, claims and saves incoming files; people can't set pending_media", async () => {
+    for (const fn of ["app.set_inbound_media(uuid, text, jsonb)", "app.inbound_media_due(int)", "app.set_inbound_media_files(uuid, jsonb, text)"]) {
+      for (const role of ["anon", "authenticated"]) {
+        const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+        expect(r[0]!.ok, `${role} ${fn}`).toBe(false);
+      }
+      const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
+      expect(s[0]!.ok, fn).toBe(true);
+    }
+    const upd = await t.admin.execute<{ ok: boolean }>(sql`select has_table_privilege('authenticated', 'public.messages', 'update') as ok`);
+    expect(upd[0]!.ok).toBe(false);
+  });
+});

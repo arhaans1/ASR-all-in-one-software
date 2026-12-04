@@ -96,4 +96,19 @@ Files attached in the reply box (up to 5, 10 MB each, the same types as email) c
 - **All or nothing:** every file is downloaded before anything is sent, so an expired link doesn't leave the person with half the files.
 - **Ticks:** delivery receipts follow the last message sent.
 - **Older worker:** a worker from before this change answers 404, and the message fails with "The WhatsApp worker needs an update before it can send files". Update it with `deploy/wa-worker/update.sh` (deploy/wa-worker/README.md).
-- Incoming WhatsApp photos, documents and voice notes still show as a label (`[Photo]`, `[Document]`…) with any caption.
+- Incoming files: see "Incoming WhatsApp files" below.
+
+## Incoming WhatsApp files
+
+Photos, videos, voice notes, documents and stickers people send on WhatsApp (Cloud API or QR) are saved onto their message, so the team can open them from the thread.
+
+- **Straight away:** the message shows with a label and any caption ("[Photo] my report"), and the file is marked in `messages.pending_media` (`app.set_inbound_media`, server only).
+  - Cloud API: the webhook gives a media id.
+  - QR: the worker keeps only what's needed to download the file later (no thumbnail or quoted message), sealed with `APP_ENCRYPTION_KEY`, so only the worker can open it.
+- **Within a minute:** the tick (`runInboundMedia` in `packages/core/src/inbound-media.ts`) claims files that are due (`app.inbound_media_due`), downloads each one and saves it into the private `attachments` bucket with the server key (`SUPABASE_SECRET_KEY`, the same as incoming email attachments), then puts it on the message (`app.set_inbound_media_files`).
+  - Cloud API: the file's short-lived link is looked up with the channel's token, then downloaded with it.
+  - QR: the app posts the sealed reference to the worker (`POST /sessions/:channelId/media`), which downloads and decrypts it from WhatsApp and returns the bytes.
+- **Names:** documents keep their file name; others get one like `photo-20261204-1005.jpg` or `voice-note-20261204-1005.ogg`.
+- **Not saved (a note is added to the message instead):** files over 10 MB, types the bucket doesn't take (the same list as attachments: no HTML, SVG or programs), files WhatsApp no longer has, and an older worker without the media route.
+- **Retries:** a failed download is tried again after 2, 4 and 6 minutes; after 4 tries (or 3 days) it gives up with "(the file couldn't be saved)".
+- Without `SUPABASE_SECRET_KEY` nothing is claimed and messages keep their labels.

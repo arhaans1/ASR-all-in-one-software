@@ -26,7 +26,7 @@ designs where usage (AI, sending) is billed to the client.
   `app.owner_open()`. That creates a 4-hour `support_grants` row of kind `owner_visit`, logged with the owner as the
   actor, so it still goes through the same helpers.
 - Files in Storage are read and written with the signed-in person's Supabase session (storage RLS applies);
-  `SUPABASE_SECRET_KEY` is used only by background jobs without a user (incoming email attachments, images the AI generator runner saves to the `media` bucket), and for portal members' community images (they have no Supabase session): stored only after the signed student session is checked, images only, up to 5 MB, re-encoded, under `media/<account>/community/`, and removed again once RLS (or the member's own delete) removed the post or image (`packages/core/src/community-images.ts`).
+  `SUPABASE_SECRET_KEY` is used only by background jobs without a user (incoming email attachments, incoming WhatsApp files (`packages/core/src/inbound-media.ts`), images the AI generator runner saves to the `media` bucket), and for portal members' community images (they have no Supabase session): stored only after the signed student session is checked, images only, up to 5 MB, re-encoded, under `media/<account>/community/`, and removed again once RLS (or the member's own delete) removed the post or image (`packages/core/src/community-images.ts`).
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `page_slug_redirect` (old page addresses → 308), `page_ab_variant` (a visitor's version in a page's A/B test, recorded once per visitor), `resolve_api_token`, `resolve_domain`, `resolve_app_domain` (the agency's own sign-in page), `get_public_form`,
   `submit_form` (also with the visitor's tracking, which goes through `apply_contact_tracking`), `get_public_calendar`, `calendar_busy`, `book_appointment`, `calendar_team_busy`,
@@ -44,7 +44,7 @@ designs where usage (AI, sending) is billed to the client.
   people's own calendars (`get_user_calendar_connection`, `save_user_calendar_tokens`, `calendar_host_connections`),
   Zoom via Composio (`get_user_meeting_connection`, `set_meeting_connection_error`, `calendar_zoom_hosts`, `set_appointment_meeting`),
   the visitor's tracking on webinar registrations, bookings, orders, subscriptions and trigger-link clicks (`save_conversion_tracking`),
-  `get_messaging_channel`, `message_dnd` (Do not disturb, asked before every send), `messages_scheduled_due` ("Send later" messages that are due), `set_message_status`, `update_message_status`, `record_inbound_message`, `set_channel_error`,
+  `get_messaging_channel`, `message_dnd` (Do not disturb, asked before every send), `messages_scheduled_due` ("Send later" messages that are due), `set_message_status`, `update_message_status`, `record_inbound_message`, `set_channel_error`, incoming WhatsApp files (`set_inbound_media`, `inbound_media_due`, `set_inbound_media_files`),
   built-in email via Amazon SES (`email_sender`, `email_count_sent`, `ses_event` after checking the SNS signature,
   `sending_domains_to_check`, `set_sending_domain_status`, and the same for agency domains `agency_sending_domains_to_check`, `set_agency_sending_domain_status`, SES tenants per account `email_tenant_state`, `email_tenant_record`),
   background checks of clients' custom domains with Vercel (`custom_domains_to_check`, `set_custom_domain_check`),

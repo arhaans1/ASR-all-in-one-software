@@ -2,7 +2,8 @@
  * One WhatsApp Web session per QR channel (client account). Shows a QR until the client scans it,
  * reconnects after drops, puts incoming messages and delivery receipts into the inbox, and sends.
  */
-import makeWASocket, { Browsers, DisconnectReason, type AuthenticationState, type WASocket } from "@whiskeysockets/baileys";
+import makeWASocket, { Browsers, BufferJSON, DisconnectReason, downloadContentFromMessage, type AuthenticationState, type WASocket } from "@whiskeysockets/baileys";
+import { decryptSecret, encryptSecret } from "@asr/core";
 import pino from "pino";
 import { dbAuthState } from "./auth-state";
 import type { QrStatus, WorkerStore } from "./store";
@@ -73,7 +74,8 @@ export const phoneFromJid = (jid: string | undefined | null) => {
 
 /** The text of an incoming message (captions for media; a label for anything else). */
 export function messageText(m: { message?: Record<string, unknown> | null }): string | null {
-  const msg = (m.message ?? {}) as Record<string, { text?: string; caption?: string } | string | undefined>;
+  const inner = ((m.message ?? {}) as { documentWithCaptionMessage?: { message?: Record<string, unknown> } }).documentWithCaptionMessage?.message;
+  const msg = (inner ?? m.message ?? {}) as Record<string, { text?: string; caption?: string } | string | undefined>;
   if (typeof msg.conversation === "string") return msg.conversation;
   const pick = (k: string) => (typeof msg[k] === "object" ? (msg[k] as { text?: string; caption?: string }) : undefined);
   const text = pick("extendedTextMessage")?.text ?? pick("imageMessage")?.caption ?? pick("videoMessage")?.caption ?? pick("documentMessage")?.caption;
@@ -86,6 +88,61 @@ export function messageText(m: { message?: Record<string, unknown> | null }): st
   if (msg.locationMessage) return "[Location]";
   if (msg.contactMessage) return "[Contact card]";
   return null; // protocol messages, reactions, etc.
+}
+
+const MEDIA_KEYS = { imageMessage: "image", videoMessage: "video", audioMessage: "audio", documentMessage: "document", stickerMessage: "sticker" } as const;
+export type MediaKind = (typeof MEDIA_KEYS)[keyof typeof MEDIA_KEYS];
+/** Only what's needed to download the file later (no thumbnails, quoted messages or captions). */
+const KEEP = ["url", "directPath", "mediaKey", "mimetype", "fileLength", "fileSha256", "fileEncSha256", "fileName", "mediaKeyTimestamp"] as const;
+
+/**
+ * An incoming photo, video, voice note, document or sticker: its kind, type, name and a sealed reference
+ * (encrypted with APP_ENCRYPTION_KEY) that the app hands back to POST /sessions/:id/media to fetch the file.
+ */
+export function mediaRef(m: { message?: Record<string, unknown> | null }): { kind: MediaKind; mimeType: string; filename: string | null; raw: string } | null {
+  let msg = (m.message ?? {}) as Record<string, unknown>;
+  const wrapped = (msg.documentWithCaptionMessage as { message?: Record<string, unknown> } | undefined)?.message;
+  if (wrapped) msg = wrapped;
+  for (const [key, kind] of Object.entries(MEDIA_KEYS) as [keyof typeof MEDIA_KEYS, MediaKind][]) {
+    const part = msg[key] as Record<string, unknown> | undefined;
+    if (!part || typeof part !== "object" || !part.mediaKey || !(part.directPath || part.url)) continue;
+    const slim = Object.fromEntries(KEEP.filter((k) => part[k] != null).map((k) => [k, part[k]]));
+    return {
+      kind,
+      mimeType: typeof part.mimetype === "string" ? part.mimetype : "",
+      filename: typeof part.fileName === "string" && part.fileName.trim() ? part.fileName.slice(0, 200) : null,
+      raw: encryptSecret(JSON.stringify(slim, BufferJSON.replacer)),
+    };
+  }
+  return null;
+}
+
+/** Downloads a file from WhatsApp's servers; "tooBig" once it passes maxBytes. */
+export type MediaDownloader = (message: Record<string, unknown>, kind: MediaKind, maxBytes: number) => Promise<Buffer | "tooBig">;
+
+export const baileysDownload: MediaDownloader = async (message, kind, maxBytes) => {
+  const stream = await downloadContentFromMessage(message as Parameters<typeof downloadContentFromMessage>[0], kind);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    size += (chunk as Buffer).length;
+    if (size > maxBytes) {
+      stream.destroy();
+      return "tooBig";
+    }
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks);
+};
+
+/** Opens a sealed reference from mediaRef (null if it isn't one). */
+export function openMediaRef(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(decryptSecret(raw), BufferJSON.reviver) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 export class SessionManager {
@@ -183,6 +240,9 @@ export class SessionManager {
       const from = phoneFromJid(jid);
       if (text === null || !from) continue;
       await this.store.inbound(channelId, from, m.pushName ?? null, text, m.key.id);
+      // The file itself is fetched and saved by the app's every-minute job.
+      const media = mediaRef(m as { message?: Record<string, unknown> | null });
+      if (media) await this.store.inboundMedia(channelId, m.key.id, media);
     }
   }
 

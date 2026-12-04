@@ -1695,6 +1695,20 @@
       "when": 1796378678455,
       "tag": "0241_conversation_scheduled_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 242,
+      "version": "7",
+      "when": 1796381061359,
+      "tag": "0242_whatsapp_inbound_media",
+      "breakpoints": true
+    },
+    {
+      "idx": 243,
+      "version": "7",
+      "when": 1796381069315,
+      "tag": "0243_whatsapp_inbound_media_fns",
+      "breakpoints": true
     }
   ]
 }
