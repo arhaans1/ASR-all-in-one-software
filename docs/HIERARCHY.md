@@ -372,8 +372,17 @@ Platform staff see **no tenant data** without a grant. The platform owner is the
 Arhaan's decision: the platform owner (`platform_admins.role = 'owner'`) can open any agency or client
 account at any time, without the agency granting access.
 
-- **How:** in the super admin console, the **Open** button next to an agency calls
-  `app.owner_open(agency, sub, reason)` and goes to the agency. Other platform staff still need a grant.
+- **How (GHL-style):**
+  - The super admin console lists every agency with its number of client accounts.
+  - **Open** next to an agency calls `app.owner_open(agency, null, reason)` and goes to the agency.
+  - The count links to `/admin/agencies/<id>`, which lists that agency's client accounts
+    (`app.platform_agency_sub_accounts`, owner only: names, kind, created date and whether a visit
+    covers each). **Open** there starts a visit to just that client account and goes to it.
+  - Without a visit, agency pages show a prompt ("Open a visit") instead of empty lists, since RLS hides
+    the data. Other platform staff are told to ask the agency for support access.
+  - Other platform staff still need a grant.
+- **Switcher:** an agency the person is visiting shows under Agencies as "Support visit · ends <time>"
+  (`getWorkspaces`, role `support`). Client accounts are grouped by agency, the current agency's first.
 - **What a visit is:** a `support_grants` row of kind `owner_visit` that the owner gives themselves. It
   lasts 4 hours, so every existing check (`app.platform_access` and the helpers built on it) works
   unchanged. Opening again starts a new visit.

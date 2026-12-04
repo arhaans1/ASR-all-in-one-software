@@ -8,9 +8,10 @@ import {
   roles,
   subAccountMembers,
   subAccounts,
+  supportGrants,
   type UserTx,
 } from "@asr/db";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isUniqueViolation, UserFacingError } from "./errors";
 import { assertWithinLimit } from "./plans";
@@ -75,7 +76,8 @@ export async function createSubAccount(tx: UserTx, input: z.input<typeof createS
 }
 
 export type Workspaces = {
-  agencies: { id: string; name: string; slug: string; role: "owner" | "staff" }[];
+  /** role "support": platform staff on an open support grant or owner visit, until `visitEndsAt`. */
+  agencies: { id: string; name: string; slug: string; role: "owner" | "staff" | "support"; visitEndsAt?: Date }[];
   subAccounts: { id: string; name: string; agencyId: string; agencyName: string }[];
 };
 
@@ -96,7 +98,21 @@ export async function getWorkspaces(tx: UserTx, userId: string): Promise<Workspa
     .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
     .orderBy(asc(agencies.name), asc(subAccounts.name));
 
-  return { agencies: myAgencies.map(({ roleKey, ...a }) => ({ ...a, role: roleKey === "agency_owner" ? ("owner" as const) : ("staff" as const) })), subAccounts: subs };
+  // Agencies platform staff are visiting right now (a whole-agency support grant or owner visit).
+  const visits = await tx
+    .select({ id: agencies.id, name: agencies.name, slug: agencies.slug, expiresAt: supportGrants.expiresAt })
+    .from(supportGrants)
+    .innerJoin(agencies, eq(agencies.id, supportGrants.agencyId))
+    .where(and(eq(supportGrants.platformUserId, userId), isNull(supportGrants.subAccountId), isNull(supportGrants.revokedAt), gt(supportGrants.expiresAt, sql`now()`)))
+    .orderBy(asc(agencies.name));
+
+  const list: Workspaces["agencies"] = myAgencies.map(({ roleKey, ...a }) => ({ ...a, role: roleKey === "agency_owner" ? ("owner" as const) : ("staff" as const) }));
+  for (const v of visits) {
+    const seen = list.find((a) => a.id === v.id);
+    if (!seen) list.push({ id: v.id, name: v.name, slug: v.slug, role: "support", visitEndsAt: v.expiresAt });
+    else if (seen.role === "support" && seen.visitEndsAt && v.expiresAt > seen.visitEndsAt) seen.visitEndsAt = v.expiresAt;
+  }
+  return { agencies: list, subAccounts: subs };
 }
 
 export type SubAccountAccess = {
@@ -221,6 +237,18 @@ export async function listSubAccounts(tx: UserTx, agencyId: string) {
 export async function listAllAgencies(tx: UserTx) {
   const rows = await tx.execute<{ id: string; name: string; slug: string; plan: string; created_at: string; sub_accounts: number; members: number }>(sql`select * from app.platform_agencies()`);
   return rows.map((r) => ({ id: r.id, name: r.name, slug: r.slug, plan: r.plan, createdAt: new Date(r.created_at), subAccounts: r.sub_accounts, members: r.members }));
+}
+
+/** Platform owner: one agency's client accounts (names only) and whether a visit covers each. */
+export async function ownerAgencySubAccounts(tx: UserTx, agencyId: string) {
+  const rows = await tx.execute<{ id: string; name: string; kind: "client" | "internal"; created_at: string; visiting: boolean }>(sql`select * from app.platform_agency_sub_accounts(${agencyId}::uuid)`);
+  return rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, createdAt: new Date(r.created_at), visiting: r.visiting }));
+}
+
+/** Platform staff: whether a support grant or owner visit lets them see this agency's data now. */
+export async function hasAgencyVisit(tx: UserTx, agencyId: string) {
+  const [r] = await tx.execute<{ ok: boolean }>(sql`select app.platform_access(${agencyId}::uuid, null) as ok`);
+  return r?.ok === true;
 }
 
 /** Platform admin: create an agency without joining it (its owner is then invited). */

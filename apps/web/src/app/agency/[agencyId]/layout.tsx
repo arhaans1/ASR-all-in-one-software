@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavSection } from "@/components/shell/icons";
-import { requireAgency } from "@/lib/session";
+import { hasAgencyVisit, isPlatformOwner } from "@asr/core";
+import Link from "next/link";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { buttonClass } from "@/components/ui/button";
+import { asUser, requireAgency } from "@/lib/session";
+import { ownerOpenAction } from "@/app/admin/actions";
 import { appMetadata } from "@/lib/pwa";
 
 export const metadata = appMetadata;
@@ -11,6 +16,9 @@ const ROLE_LABEL = { owner: "Agency owner", staff: "Agency admin", platform_admi
 export default async function AgencyLayout({ children, params }: { children: ReactNode; params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
   const ctx = await requireAgency(agencyId);
+  // Platform staff need an open support grant or owner visit; without one the agency's data is hidden by RLS.
+  const [visit, owner] =
+    ctx.role === "platform_admin" ? await asUser(async (tx) => [(await hasAgencyVisit(tx, agencyId)) ? "open" : "none", await isPlatformOwner(tx)] as const) : (["member", false] as const);
   const base = `/agency/${agencyId}`;
   const sections: NavSection[] = [
     {
@@ -42,12 +50,33 @@ export default async function AgencyLayout({ children, params }: { children: Rea
       currentHref={base}
       branding={ctx.agency.branding}
     >
-      {ctx.role === "platform_admin" ? (
+      {visit === "open" ? (
         <div className="mb-6 rounded-lg border border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning">
-          You're viewing this agency as super admin.
+          You're viewing this agency on a support visit (logged). It ends on its own; end it early from Super admin.
         </div>
       ) : null}
-      {children}
+      {visit === "none" ? (
+        <div className="rounded-xl border border-line bg-surface p-6 text-sm">
+          <p className="font-semibold text-ink">You can't see this agency's data right now</p>
+          {owner ? (
+            <>
+              <p className="mt-1 text-muted">Open a 4-hour support visit to see its client accounts, team and settings. The visit is logged with you as the person who opened it.</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <ActionForm action={ownerOpenAction.bind(null, agencyId)}>
+                  <SubmitButton>Open a visit</SubmitButton>
+                </ActionForm>
+                <Link href={`/admin/agencies/${agencyId}`} className={buttonClass("secondary")}>
+                  Open one client account instead
+                </Link>
+              </div>
+            </>
+          ) : (
+            <p className="mt-1 text-muted">Platform staff see an agency only while it has given them support access. Ask the agency owner to grant it under Support access.</p>
+          )}
+        </div>
+      ) : (
+        children
+      )}
     </AppShell>
   );
 }

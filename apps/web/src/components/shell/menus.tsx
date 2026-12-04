@@ -10,9 +10,26 @@ import { ThemeMenuItems } from "./theme-menu";
 export type SwitcherData = {
   current: { name: string; subtitle: string; logoUrl?: string | null };
   currentHref?: string;
-  agencies: { id: string; name: string }[];
-  subAccounts: { id: string; name: string; agencyName: string }[];
+  agencies: { id: string; name: string; role?: "owner" | "staff" | "support"; visitEndsAt?: Date }[];
+  subAccounts: { id: string; name: string; agencyId?: string; agencyName: string }[];
 };
+
+const timeIn = (d: Date) => new Date(d).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+
+/** Client accounts grouped under their agency, the current agency's first (GHL-style switcher). */
+function groupByAgency(subs: SwitcherData["subAccounts"], currentHref?: string) {
+  const groups = new Map<string, { name: string; subs: SwitcherData["subAccounts"] }>();
+  for (const s of subs) {
+    const key = s.agencyId ?? s.agencyName;
+    const g = groups.get(key) ?? { name: s.agencyName, subs: [] };
+    g.subs.push(s);
+    groups.set(key, g);
+  }
+  const list = [...groups.entries()];
+  const here = list.findIndex(([key, g]) => currentHref === `/agency/${key}` || g.subs.some((s) => currentHref === `/s/${s.id}`));
+  if (here > 0) list.unshift(...list.splice(here, 1));
+  return list.map(([key, g]) => ({ key, ...g }));
+}
 
 /** The block at the top of the sidebar: current workspace, click to switch. */
 export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
@@ -50,33 +67,34 @@ export function WorkspaceSwitcher({ data }: { data: SwitcherData }) {
           {data.agencies.map((a) => (
             <DropdownItem key={a.id} asChild>
               <Link href={`/agency/${a.id}`}>
-                <Building2 /> <span className="flex-1 truncate">{a.name}</span>
+                <Building2 />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{a.name}</span>
+                  {a.role === "support" && a.visitEndsAt ? <span className="block truncate text-xs text-muted">Support visit · ends {timeIn(a.visitEndsAt)}</span> : null}
+                </span>
                 {data.currentHref === `/agency/${a.id}` ? <Check className="!text-brand" /> : null}
               </Link>
             </DropdownItem>
           ))}
         </>
       ) : null}
-      {data.subAccounts.length ? (
-        <>
+      {groupByAgency(data.subAccounts, data.currentHref).map((g, i, all) => (
+        <div key={g.key}>
           <DropdownSeparator />
-          <DropdownLabel>Client accounts</DropdownLabel>
-          {data.subAccounts.map((s) => (
+          <DropdownLabel>{all.length > 1 ? g.name : "Client accounts"}</DropdownLabel>
+          {g.subs.map((s) => (
             <DropdownItem key={s.id} asChild>
               <Link href={`/s/${s.id}`}>
                 <span className="flex size-4 items-center justify-center rounded bg-surface-muted text-[10px] font-semibold text-muted">
                   {s.name.slice(0, 1).toUpperCase()}
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate">{s.name}</span>
-                  <span className="block truncate text-xs text-muted">{s.agencyName}</span>
-                </span>
+                <span className="min-w-0 flex-1 truncate">{s.name}</span>
                 {data.currentHref === `/s/${s.id}` ? <Check className="!text-brand" /> : null}
               </Link>
             </DropdownItem>
           ))}
-        </>
-      ) : null}
+        </div>
+      ))}
     </DropdownMenu>
   );
 }
