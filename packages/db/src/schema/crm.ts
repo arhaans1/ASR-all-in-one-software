@@ -91,6 +91,8 @@ export const customFieldType = pgEnum("custom_field_type", [
   "monetary",
   "multi_select",
   "radio",
+  "time",
+  "datetime",
 ]);
 
 /** Which kind of record a custom field belongs to. */

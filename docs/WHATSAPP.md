@@ -98,7 +98,10 @@ The button only appears when the flag is on and the app ID, config ID and app se
 
 ## What ASR must set up in Meta
 
-ASR is already a verified Meta business and Tech Provider. The WhatsApp app itself doesn't exist yet. In order:
+ASR is a verified Meta business and Tech Provider. The WhatsApp app now exists: **ASR Send**, App ID
+`1214271043928827`, Embedded Signup configuration ID `1812371086550816`. Both IDs are public: they go in
+`META_APP_ID` and `META_ES_CONFIG_ID`. The app secret never goes in the repo. The PM sets the env vars, the webhook
+and App Review (5 Dec 2026). The full list, for reference:
 
 1. **Create the app**: [developers.facebook.com → Create app](https://developers.facebook.com/apps/creation/), use case *Other* → type **Business**. Connect it to ASR's verified business portfolio.
 2. **Add products**: **WhatsApp**, and **Facebook Login for Business**.

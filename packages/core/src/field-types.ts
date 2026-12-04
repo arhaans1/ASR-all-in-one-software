@@ -12,6 +12,8 @@ export const CUSTOM_FIELD_TYPES = [
   { type: "radio", label: "Radio buttons", group: "Choices" },
   { type: "checkbox", label: "Yes / no", group: "Choices" },
   { type: "date", label: "Date", group: "Date" },
+  { type: "time", label: "Time", group: "Date" },
+  { type: "datetime", label: "Date and time", group: "Date" },
 ] as const;
 
 export type CustomFieldType = (typeof CUSTOM_FIELD_TYPES)[number]["type"];
