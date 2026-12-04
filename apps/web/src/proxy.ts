@@ -75,7 +75,7 @@ const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 export async function proxy(request: NextRequest) {
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  const isPublicApi = /^\/(api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|billing-details|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
+  const isPublicApi = /^\/(api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
   if (!isAppHost(host) && !isPublicApi) {
     const site = await lookupDomain(host);
     if (site) {
@@ -117,7 +117,7 @@ export async function proxy(request: NextRequest) {
     const visit = pageVisit(request, host);
     return withVisitCookies(NextResponse.next({ request: { headers: visit.headers } }), visit);
   }
-  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|billing-details|certificate|review|rate|chat|api\/chat|api\/webinars|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/ai/jobs/run" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/auth/send-email" || p === "/api/geo" || p === "/forms.js" || p === "/chat.js" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
+  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|billing-details|doc|certificate|review|rate|chat|api\/chat|api\/webinars|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/ai/jobs/run" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/auth/send-email" || p === "/api/geo" || p === "/forms.js" || p === "/chat.js" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

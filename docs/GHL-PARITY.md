@@ -60,3 +60,15 @@ Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "R
 | Channels | SMS, email, WhatsApp, Facebook / Instagram DMs, web chat, calls | Email (built-in or own mailbox, two-way), WhatsApp (official API and QR), website chat widget, internal notes. SMS and calls: skipped (decided) |
 | Inbox tools | Assign, snippets, scheduled messages, star, mark unread | Assign, snippets, send later, star, mark unread, files (docs/CONVERSATIONS.md) |
 | Chat widget | Bubble on any site, name / email / phone, replies in the inbox | Same (docs/CONVERSATIONS.md "Website chat widget"); no files on the public side |
+
+## Documents, estimates and invoices
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Document types | Proposals, estimates, contracts, invoices | Same, each converting to the next with its lines and client (docs/DOCUMENTS.md) |
+| E-signature | Signature and initials fields | A drawn signature with the signer's name, time and IP when accepting; contracts always need one |
+| Line prices | Products with per-line overrides | Same; prices before GST, the product's price unchanged |
+| Tax | Tax rates | GST bills (CGST + SGST or IGST by place of supply, GSTINs, HSN/SAC) or non-GST bills |
+| Numbering | Prefix and next number | Per type, with separate GST and non-GST invoice series, manual numbers with a duplicate check |
+| Payment | Online payment, record manual payments | Bank details and UPI on the document, record bank / UPI / cash / cheque payments. Online payment link and recurring estimates: next |
+| Client details | Typed in | Prefilled from the contact and company; a hosted form asks the client for them |

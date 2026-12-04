@@ -1,0 +1,226 @@
+"use server";
+
+import {
+  clearDocumentPayment,
+  convertDocument,
+  createDocument,
+  deleteDocument,
+  deliverMessage,
+  publishDocument,
+  recordDocumentPayment,
+  refreshDocumentClient,
+  saveBillingSettings,
+  sendDocument,
+  updateDocument,
+  UserFacingError,
+  voidDocument,
+  type DocumentKind,
+  type SendChannel,
+} from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { formText, requestOrigin, runAction, type ActionState } from "@/lib/actions";
+import { asUser, requireModule } from "@/lib/session";
+
+const base = (sub: string) => `/s/${sub}/payments/documents`;
+const refresh = (sub: string) => revalidatePath(base(sub), "layout");
+
+/** Payments users with payments.manage write and send documents (the database checks it too). */
+async function manager(sub: string) {
+  const ctx = await requireModule(sub, "payments");
+  if (ctx.level !== "platform_admin" && !ctx.permissions.includes("payments.manage")) throw new UserFacingError("You need permission to manage payments to do that.");
+  return { ctx, scope: { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId } };
+}
+
+const bool = (form: FormData, key: string) => form.get(key) === "on" || form.get(key) === "true";
+
+export async function createDocumentAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let id = "";
+  const result = await runAction(async () => {
+    const { scope } = await manager(sub);
+    const productId = formText(form, "productId");
+    id = await asUser((tx) =>
+      createDocument(tx, scope, {
+        kind: formText(form, "kind") as DocumentKind,
+        contactId: formText(form, "contactId") || null,
+        gstMode: formText(form, "gstMode") === "non_gst" ? "non_gst" : "gst",
+        title: formText(form, "title"),
+        productIds: productId ? [productId] : [],
+      }),
+    );
+  });
+  if (!result?.ok) return result;
+  refresh(sub);
+  redirect(`${base(sub)}/${id}`);
+}
+
+/** The editor's save: every field, with the lines as JSON (prices in paise). */
+export async function updateDocumentAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    let lines: unknown;
+    try {
+      lines = JSON.parse(formText(form, "lines") || "[]");
+    } catch {
+      throw new UserFacingError("The lines couldn't be read. Reload the page and try again.");
+    }
+    await asUser((tx) =>
+      updateDocument(tx, sub, id, {
+        title: formText(form, "title"),
+        number: formText(form, "number"),
+        issueDate: formText(form, "issueDate"),
+        dueDate: formText(form, "dueDate"),
+        gstMode: formText(form, "gstMode") === "non_gst" ? "non_gst" : "gst",
+        placeOfSupply: formText(form, "placeOfSupply"),
+        client: {
+          name: formText(form, "clientName"),
+          companyName: formText(form, "clientCompany"),
+          email: formText(form, "clientEmail"),
+          phone: formText(form, "clientPhone"),
+          gstin: formText(form, "clientGstin"),
+          pan: formText(form, "clientPan"),
+          address: formText(form, "clientAddress"),
+          stateCode: formText(form, "clientState"),
+        },
+        lines: lines as never,
+        body: form.has("body") ? formText(form, "body") : undefined,
+        notes: formText(form, "notes"),
+        terms: formText(form, "terms"),
+        showBankDetails: bool(form, "showBankDetails"),
+        requiresSignature: form.has("requiresSignatureShown") ? bool(form, "requiresSignature") : undefined,
+      }),
+    );
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function refreshClientAction(sub: string, id: string): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    await asUser((tx) => refreshDocumentClient(tx, sub, id));
+    return { message: "Client details updated from the contact." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+/** Marks it sent and returns the client's link, to share it yourself. */
+export async function publishDocumentAction(sub: string, id: string): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    const origin = await requestOrigin();
+    const link = await asUser((tx) => publishDocument(tx, sub, id, origin));
+    return { link, message: "Ready to share. Copy the link." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function sendDocumentAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const { scope } = await manager(sub);
+    const origin = await requestOrigin();
+    const { queued } = await asUser((tx) => sendDocument(tx, scope, id, { channel: formText(form, "channel") as SendChannel, origin, message: formText(form, "message") }));
+    const sent = await withService(getDatabase(), (tx) => deliverMessage(tx, queued));
+    if (sent === "failed") throw new UserFacingError("It's marked sent, but the message didn't go out. Check the conversation for the error, or copy the link.");
+    return { message: "Sent." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function recordPaymentAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    const rupees = formText(form, "amount").replace(/[,\s₹]/g, "");
+    if (rupees && !/^\d+(\.\d{1,2})?$/.test(rupees)) throw new UserFacingError("Enter the amount in rupees, like 59000 or 59000.50.");
+    await asUser((tx) =>
+      recordDocumentPayment(tx, sub, id, {
+        method: formText(form, "method") as never,
+        reference: formText(form, "reference"),
+        amount: rupees ? Math.round(Number(rupees) * 100) : null,
+        paidOn: formText(form, "paidOn"),
+      }),
+    );
+    return { message: "Payment recorded." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function clearPaymentAction(sub: string, id: string): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    await asUser((tx) => clearDocumentPayment(tx, sub, id));
+    return { message: "Payment removed." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function convertDocumentAction(sub: string, id: string, to: DocumentKind): Promise<ActionState> {
+  let newId = "";
+  const result = await runAction(async () => {
+    const { scope } = await manager(sub);
+    newId = (await asUser((tx) => convertDocument(tx, scope, id, to)))!;
+  });
+  if (!result?.ok) return result;
+  refresh(sub);
+  redirect(`${base(sub)}/${newId}`);
+}
+
+export async function voidDocumentAction(sub: string, id: string): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    await asUser((tx) => voidDocument(tx, sub, id));
+    return { message: "Voided." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function deleteDocumentAction(sub: string, id: string): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    await asUser((tx) => deleteDocument(tx, sub, id));
+  });
+  if (!result?.ok) return result;
+  refresh(sub);
+  redirect(base(sub));
+}
+
+export async function saveBillingSettingsAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const { ctx } = await manager(sub);
+    const t = (k: string) => formText(form, k);
+    await asUser((tx) =>
+      saveBillingSettings(tx, { agencyId: ctx.agency.id, subAccountId: sub }, {
+        bankAccountName: t("bankAccountName"),
+        bankAccountNumber: t("bankAccountNumber"),
+        bankIfsc: t("bankIfsc"),
+        bankName: t("bankName"),
+        bankBranch: t("bankBranch"),
+        upiId: t("upiId"),
+        paymentNote: t("paymentNote"),
+        defaultTerms: t("defaultTerms"),
+        defaultContract: t("defaultContract"),
+        proposalPrefix: t("proposalPrefix"),
+        proposalNext: t("proposalNext"),
+        estimatePrefix: t("estimatePrefix"),
+        estimateNext: t("estimateNext"),
+        contractPrefix: t("contractPrefix"),
+        contractNext: t("contractNext"),
+        invoicePrefix: t("invoicePrefix"),
+        invoiceNext: t("invoiceNext"),
+        nonGstPrefix: t("nonGstPrefix"),
+        nonGstNext: t("nonGstNext"),
+        numberPadding: t("numberPadding") || 0,
+      }),
+    );
+    return { message: "Settings saved." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}

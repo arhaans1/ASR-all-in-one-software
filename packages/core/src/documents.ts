@@ -1,0 +1,668 @@
+import { billingDocuments, billingSettings, contacts, products, subAccounts, taxProfiles, type DocumentClient, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { contactBilling } from "./billing-details";
+import { contactDisplayName } from "./contacts";
+import { openConversation, queueMessage, type QueuedMessage } from "./conversations";
+import {
+  CONVERTS_TO,
+  DOCUMENT_KINDS,
+  KIND_LABEL,
+  PAYMENT_METHODS,
+  type DocumentKind,
+  type DocumentStatus,
+  type PaymentMethod,
+} from "./document-math";
+import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { GST_STATES } from "./gst-states";
+import { isValidGstin } from "./gst";
+import { formatMoney } from "./payments";
+
+/**
+ * Proposals, estimates (sales orders), contracts and invoices (docs/DOCUMENTS.md), like GoHighLevel's documents and
+ * invoices. The team writes one for a contact (their billing details prefill the client), sends it by email or
+ * WhatsApp; the client opens it on a signed link, accepts or signs it, and pays online or by bank transfer. A document
+ * converts to the next kind with its lines and client. The database numbers documents, copies the seller from the
+ * Business profile while a document is a draft, and works out the GST on each line.
+ */
+
+type Scope = { agencyId: string; subAccountId: string; userId: string };
+
+const NO_PERMISSION = "You need permission to manage payments to do that.";
+
+function friendly(error: unknown): never {
+  const cause = (error as { cause?: { code?: string; message?: string; constraint?: string } }).cause ?? (error as { code?: string; message?: string; constraint?: string });
+  if (isUniqueViolation(error)) throw new UserFacingError("Another document of this kind already has that number.");
+  if (isPermissionDenied(error)) throw new UserFacingError(NO_PERMISSION);
+  if (cause?.code === "55000") throw new UserFacingError("This document was accepted, signed, paid or voided, so it can't be changed. Convert it or make a new one.");
+  if (cause?.code === "22023") throw new UserFacingError("Check the lines: each needs a name, a quantity above 0 and a price.");
+  if (cause?.code === "23514") throw new UserFacingError("Check the details: something is too long or not in the right format.");
+  throw error;
+}
+
+// ── Settings ──────────────────────────────────────────────────────────────────────────
+
+const optional = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => v || null);
+
+const prefix = z
+  .string()
+  .trim()
+  .max(10, "Prefixes are up to 10 characters")
+  .regex(/^[A-Za-z0-9/-]*$/, "Use letters, numbers, - and / in prefixes (GST invoice numbers allow only these)");
+const next = z.coerce.number().int().min(1, "Start from 1 or more").max(99_999_999);
+
+export const billingSettingsInput = z.object({
+  bankAccountName: optional(200),
+  bankAccountNumber: optional(40).refine((v) => !v || /^[0-9A-Za-z ]{4,40}$/.test(v), "Enter the account number"),
+  bankIfsc: optional(11)
+    .transform((v) => v?.toUpperCase() ?? null)
+    .refine((v) => !v || /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v), "An IFSC looks like HDFC0001234"),
+  bankName: optional(200),
+  bankBranch: optional(200),
+  upiId: optional(100).refine((v) => !v || /^[\w.-]{2,}@[\w.-]{2,}$/.test(v), "A UPI ID looks like name@bank"),
+  paymentNote: optional(1000),
+  defaultTerms: optional(20000),
+  defaultContract: optional(50000),
+  proposalPrefix: prefix.default("PRO-"),
+  proposalNext: next.default(1),
+  estimatePrefix: prefix.default("EST-"),
+  estimateNext: next.default(1),
+  contractPrefix: prefix.default("AGR-"),
+  contractNext: next.default(1),
+  invoicePrefix: prefix.default("INV-"),
+  invoiceNext: next.default(1),
+  nonGstPrefix: prefix.default("BILL-"),
+  nonGstNext: next.default(1),
+  numberPadding: z.coerce.number().int().min(0).max(6).default(0),
+});
+export type BillingSettings = z.infer<typeof billingSettingsInput> & { saved: boolean };
+
+/** The account's document settings (the defaults until saved). */
+export async function getBillingSettings(tx: UserTx, subAccountId: string): Promise<BillingSettings> {
+  const [row] = await tx.select().from(billingSettings).where(eq(billingSettings.subAccountId, subAccountId));
+  if (!row) return { ...billingSettingsInput.parse({}), saved: false };
+  const { subAccountId: _s, agencyId: _a, createdAt: _c, updatedAt: _u, ...rest } = row;
+  return { ...rest, saved: true };
+}
+
+export async function saveBillingSettings(tx: UserTx, scope: Omit<Scope, "userId">, input: z.input<typeof billingSettingsInput>) {
+  const data = billingSettingsInput.parse(input);
+  try {
+    await tx
+      .insert(billingSettings)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, ...data })
+      .onConflictDoUpdate({ target: billingSettings.subAccountId, set: data });
+  } catch (error) {
+    friendly(error);
+  }
+}
+
+/** "INV-34": the number the next document of a kind will get (numbers already used by hand are skipped when it's taken). */
+export function nextNumber(s: BillingSettings, kind: DocumentKind, gstMode: "gst" | "non_gst") {
+  const [p, n] =
+    kind === "invoice" && gstMode === "non_gst"
+      ? [s.nonGstPrefix, s.nonGstNext]
+      : ({ proposal: [s.proposalPrefix, s.proposalNext], estimate: [s.estimatePrefix, s.estimateNext], contract: [s.contractPrefix, s.contractNext], invoice: [s.invoicePrefix, s.invoiceNext] } as const)[kind];
+  return `${p}${String(n).padStart(s.numberPadding, "0")}`;
+}
+
+// ── Documents ─────────────────────────────────────────────────────────────────────────
+
+const clientInput = z.object({
+  name: optional(200),
+  companyName: optional(200),
+  email: optional(200).refine((v) => !v || z.email().safeParse(v).success, "Enter a valid email"),
+  phone: optional(40),
+  gstin: z
+    .string()
+    .nullish()
+    .transform((v) => v?.replace(/\s/g, "").toUpperCase() || null)
+    .refine((v) => !v || isValidGstin(v), "That GSTIN doesn't look right"),
+  pan: z
+    .string()
+    .nullish()
+    .transform((v) => v?.trim().toUpperCase() || null)
+    .refine((v) => !v || /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v), "A PAN looks like ABCDE1234F"),
+  address: optional(500),
+  stateCode: z
+    .string()
+    .nullish()
+    .transform((v) => v?.trim() || null)
+    .refine((v) => !v || Boolean(GST_STATES[v]), "Pick a state"),
+});
+
+export const lineInput = z.object({
+  productId: z.uuid().nullish().transform((v) => v ?? null),
+  name: z.string().trim().min(1, "Each line needs a name").max(200),
+  description: optional(2000),
+  hsnSac: optional(8).refine((v) => !v || /^[0-9]{4,8}$/.test(v), "HSN/SAC is 4 to 8 digits"),
+  qty: z.coerce.number().positive("Quantity must be more than 0").max(1_000_000),
+  /** Before GST, in paise. */
+  unitPrice: z.coerce.number().int().min(0).max(100_000_000_000),
+  rate: z.coerce.number().int().min(0).max(40),
+});
+export type DocumentLineInput = z.input<typeof lineInput>;
+
+const date = z
+  .string()
+  .nullish()
+  .transform((v) => v?.trim() || null)
+  .refine((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v), "Pick a date");
+
+export const documentInput = z.object({
+  title: optional(200),
+  number: z.string().trim().max(30).optional(),
+  client: clientInput.optional(),
+  gstMode: z.enum(["gst", "non_gst"]).optional(),
+  placeOfSupply: z
+    .string()
+    .nullish()
+    .transform((v) => (v === undefined ? undefined : v?.trim() || null))
+    .refine((v) => !v || Boolean(GST_STATES[v]), "Pick a state"),
+  issueDate: date.optional(),
+  dueDate: date.optional(),
+  lines: z.array(lineInput).max(100, "Up to 100 lines").optional(),
+  body: optional(50000).optional(),
+  notes: optional(5000).optional(),
+  terms: optional(20000).optional(),
+  showBankDetails: z.boolean().optional(),
+  paymentLink: z.boolean().optional(),
+  requiresSignature: z.boolean().optional(),
+});
+export type DocumentInput = z.input<typeof documentInput>;
+
+export type DocumentRow = typeof billingDocuments.$inferSelect;
+
+/** The account's documents, newest first (a kind, a contact, a status, or a search on number, title and client). */
+export async function listDocuments(tx: UserTx, subAccountId: string, opts: { kind?: DocumentKind; contactId?: string; status?: DocumentStatus; q?: string; limit?: number } = {}) {
+  const where = [eq(billingDocuments.subAccountId, subAccountId)];
+  if (opts.kind) where.push(eq(billingDocuments.kind, opts.kind));
+  if (opts.contactId) where.push(eq(billingDocuments.contactId, opts.contactId));
+  if (opts.status) where.push(eq(billingDocuments.status, opts.status));
+  const q = opts.q?.trim().replace(/[%_\\]/g, (c) => `\\${c}`);
+  if (q) where.push(or(ilike(billingDocuments.number, `%${q}%`), ilike(billingDocuments.title, `%${q}%`), sql`${billingDocuments.client} ->> 'name' ilike ${`%${q}%`}`, sql`${billingDocuments.client} ->> 'companyName' ilike ${`%${q}%`}`)!);
+  return tx
+    .select({
+      id: billingDocuments.id,
+      kind: billingDocuments.kind,
+      number: billingDocuments.number,
+      title: billingDocuments.title,
+      status: billingDocuments.status,
+      contactId: billingDocuments.contactId,
+      client: billingDocuments.client,
+      gstMode: billingDocuments.gstMode,
+      currency: billingDocuments.currency,
+      total: billingDocuments.total,
+      issueDate: billingDocuments.issueDate,
+      dueDate: billingDocuments.dueDate,
+      paidAt: billingDocuments.paidAt,
+      createdAt: billingDocuments.createdAt,
+    })
+    .from(billingDocuments)
+    .where(and(...where))
+    .orderBy(desc(billingDocuments.createdAt))
+    .limit(Math.min(opts.limit ?? 200, 500));
+}
+
+/** One document, with what it came from and what was made from it. */
+export async function getDocument(tx: UserTx, subAccountId: string, id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const [doc] = await tx.select().from(billingDocuments).where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id)));
+  if (!doc) return null;
+  const related = await tx
+    .select({ id: billingDocuments.id, kind: billingDocuments.kind, number: billingDocuments.number, status: billingDocuments.status, sourceDocumentId: billingDocuments.sourceDocumentId })
+    .from(billingDocuments)
+    .where(and(eq(billingDocuments.subAccountId, subAccountId), or(eq(billingDocuments.sourceDocumentId, doc.id), doc.sourceDocumentId ? eq(billingDocuments.id, doc.sourceDocumentId) : sql`false`)));
+  return {
+    ...doc,
+    source: related.find((r) => r.id === doc.sourceDocumentId) ?? null,
+    derived: related.filter((r) => r.sourceDocumentId === doc.id),
+  };
+}
+
+function clientFrom(b: Awaited<ReturnType<typeof contactBilling>>): DocumentClient {
+  if (!b) return {};
+  return { name: b.name, companyName: b.companyName, email: b.email, phone: b.phone, gstin: b.gstin, pan: b.pan, address: b.address, stateCode: b.stateCode };
+}
+
+/** The line a product starts with: its price before GST (an inclusive price is worked back) and the account's GST rate. */
+export async function productLines(tx: UserTx, subAccountId: string, productIds: string[]): Promise<DocumentLineInput[]> {
+  if (!productIds.length) return [];
+  const [tp] = await tx.select({ rate: taxProfiles.gstRate, hsn: taxProfiles.hsnSac }).from(taxProfiles).where(eq(taxProfiles.subAccountId, subAccountId));
+  const rows = await tx.select().from(products).where(and(eq(products.subAccountId, subAccountId), inArray(products.id, productIds)));
+  return productIds.flatMap((id) => {
+    const p = rows.find((r) => r.id === id);
+    if (!p) return [];
+    const rate = p.gstApplicable ? (tp?.rate ?? 18) : 0;
+    const unitPrice = p.gstApplicable && p.gstInclusive && rate ? Math.round((p.amount * 100) / (100 + rate)) : p.amount;
+    return [{ productId: p.id, name: p.name, description: p.description, hsnSac: p.hsnSac ?? tp?.hsn ?? null, qty: 1, unitPrice, rate }];
+  });
+}
+
+/**
+ * Adds a draft for a contact (or nobody yet). The client comes from the contact and their company, a contract starts
+ * with the account's agreement text, and terms with the default terms. Returns the new document's id.
+ */
+export async function createDocument(
+  tx: UserTx,
+  scope: Scope,
+  input: DocumentInput & { kind: DocumentKind; contactId?: string | null; productIds?: string[] },
+): Promise<string> {
+  const kind = z.enum(DOCUMENT_KINDS).parse(input.kind);
+  const data = documentInput.parse(input);
+  const settings = await getBillingSettings(tx, scope.subAccountId);
+  let contactId: string | null = null;
+  let companyId: string | null = null;
+  let client: DocumentClient = data.client ?? {};
+  if (input.contactId) {
+    const b = await contactBilling(tx, scope.subAccountId, input.contactId);
+    if (!b) throw new UserFacingError("Contact not found.");
+    contactId = b.contactId;
+    companyId = b.companyId;
+    client = { ...clientFrom(b), ...Object.fromEntries(Object.entries(data.client ?? {}).filter(([, v]) => v)) };
+  }
+  const lines = data.lines ?? (await productLines(tx, scope.subAccountId, input.productIds ?? []));
+  try {
+    const [row] = await tx
+      .insert(billingDocuments)
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        kind,
+        number: data.number ?? "",
+        title: data.title ?? null,
+        contactId,
+        companyId,
+        client,
+        gstMode: data.gstMode ?? "gst",
+        placeOfSupply: data.placeOfSupply ?? null,
+        issueDate: data.issueDate ?? undefined,
+        dueDate: data.dueDate ?? null,
+        lines: lines.map((l) => lineInput.parse(l)) as unknown as DocumentLine[],
+        body: data.body ?? (kind === "contract" ? settings.defaultContract : null),
+        notes: data.notes ?? null,
+        terms: data.terms ?? settings.defaultTerms,
+        showBankDetails: data.showBankDetails ?? true,
+        paymentLink: data.paymentLink ?? false,
+        requiresSignature: data.requiresSignature ?? kind === "contract",
+        createdBy: scope.userId,
+      })
+      .returning({ id: billingDocuments.id });
+    return row!.id;
+  } catch (error) {
+    friendly(error);
+  }
+}
+
+/** Changes a document. The number can be changed by hand (it must stay unique for its kind). */
+export async function updateDocument(tx: UserTx, subAccountId: string, id: string, input: DocumentInput) {
+  const data = documentInput.parse(input);
+  const set: Partial<typeof billingDocuments.$inferInsert> = {};
+  if (data.title !== undefined) set.title = data.title;
+  if (data.number !== undefined) {
+    if (!data.number) throw new UserFacingError("Enter a number.");
+    set.number = data.number;
+  }
+  if (data.client) set.client = data.client;
+  if (data.gstMode) set.gstMode = data.gstMode;
+  if (data.placeOfSupply !== undefined) set.placeOfSupply = data.placeOfSupply;
+  if (data.issueDate) set.issueDate = data.issueDate;
+  if (data.dueDate !== undefined) set.dueDate = data.dueDate;
+  if (data.lines) set.lines = data.lines as unknown as DocumentLine[];
+  if (data.body !== undefined) set.body = data.body;
+  if (data.notes !== undefined) set.notes = data.notes;
+  if (data.terms !== undefined) set.terms = data.terms;
+  if (data.showBankDetails !== undefined) set.showBankDetails = data.showBankDetails;
+  if (data.paymentLink !== undefined) set.paymentLink = data.paymentLink;
+  if (data.requiresSignature !== undefined) set.requiresSignature = data.requiresSignature;
+  if (!Object.keys(set).length) return;
+  try {
+    const rows = await tx
+      .update(billingDocuments)
+      .set(set)
+      .where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id)))
+      .returning({ id: billingDocuments.id });
+    if (!rows.length) throw new UserFacingError(NO_PERMISSION);
+  } catch (error) {
+    if (error instanceof UserFacingError) throw error;
+    friendly(error);
+  }
+}
+
+/** Takes the client's details again from the contact and their company (e.g. after they filled in the billing details form). */
+export async function refreshDocumentClient(tx: UserTx, subAccountId: string, id: string) {
+  const [doc] = await tx.select({ contactId: billingDocuments.contactId }).from(billingDocuments).where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id)));
+  if (!doc?.contactId) throw new UserFacingError("This document isn't linked to a contact.");
+  const b = await contactBilling(tx, subAccountId, doc.contactId);
+  try {
+    await tx
+      .update(billingDocuments)
+      .set({ client: clientFrom(b), companyId: b?.companyId ?? null, placeOfSupply: b?.stateCode ?? null })
+      .where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id)));
+  } catch (error) {
+    friendly(error);
+  }
+}
+
+async function loadForAction(tx: UserTx, subAccountId: string, id: string) {
+  const [doc] = await tx.select().from(billingDocuments).where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id)));
+  if (!doc) throw new UserFacingError("Document not found.");
+  return doc;
+}
+
+/** Checks a document is ready to go to the client. */
+function readyToSend(doc: DocumentRow) {
+  if (doc.status === "void") throw new UserFacingError("This document was voided.");
+  if ((doc.kind === "estimate" || doc.kind === "invoice") && !doc.lines.length) throw new UserFacingError("Add at least one line first.");
+  if ((doc.kind === "proposal" || doc.kind === "contract") && !doc.lines.length && !doc.body?.trim()) throw new UserFacingError("Write the document or add a line first.");
+  if (doc.gstMode === "gst" && doc.lines.length && !(doc.seller as DocumentSeller).gstin) {
+    throw new UserFacingError("Add your GSTIN in Business profile to send GST documents, or make this a non-GST document.");
+  }
+}
+
+/** The status a document has once it's with the client. */
+function sentStatus(doc: DocumentRow): DocumentStatus {
+  // A declined document that was changed goes back to the client as sent.
+  if (doc.status !== "draft" && doc.status !== "declined") return doc.status as DocumentStatus;
+  return doc.kind === "invoice" && doc.paidAt ? "paid" : "sent";
+}
+
+/** Marks a draft as sent without messaging anyone (to share the link yourself). Returns the client's link. */
+export async function publishDocument(tx: UserTx, subAccountId: string, id: string, origin: string) {
+  const doc = await loadForAction(tx, subAccountId, id);
+  readyToSend(doc);
+  if (doc.status === "draft" || doc.status === "declined") {
+    await tx
+      .update(billingDocuments)
+      .set({ status: sentStatus(doc), sentAt: new Date(), ...(doc.status === "declined" ? { respondedAt: null, declineReason: null } : {}) })
+      .where(eq(billingDocuments.id, doc.id))
+      .catch(friendly);
+  }
+  return documentLink(origin, doc.id);
+}
+
+export const SEND_CHANNELS = ["email", "whatsapp", "whatsapp_qr"] as const;
+export type SendChannel = (typeof SEND_CHANNELS)[number];
+
+/** "Hi Ravi, here is estimate EST-12 from ASR Media for ₹59,000.00: <link>" */
+export function documentMessage(doc: { kind: string; number: string; total: number; currency: string; lines: unknown[] }, v: { firstName?: string | null; business: string; link: string }) {
+  const what = `${KIND_LABEL[doc.kind as DocumentKind].toLowerCase()} ${doc.number}`;
+  const amount = doc.lines.length ? ` for ${formatMoney(doc.total, doc.currency)}` : "";
+  const ask = doc.kind === "contract" ? "Please review and sign it here" : doc.kind === "invoice" ? "You can view and pay it here" : "You can view and accept it here";
+  return `Hi ${v.firstName?.trim() || "there"}, here is ${what} from ${v.business}${amount}. ${ask}: ${v.link}`;
+}
+
+/**
+ * Sends the document's link to its contact by email or WhatsApp (through their conversation, like any message) and
+ * marks it sent. Returns the link, and the queued message for the caller to deliver after the transaction.
+ */
+export async function sendDocument(
+  tx: UserTx,
+  scope: Scope,
+  id: string,
+  input: { channel: SendChannel; origin: string; message?: string | null },
+): Promise<{ link: string; queued: QueuedMessage }> {
+  const channel = z.enum(SEND_CHANNELS).parse(input.channel);
+  const doc = await loadForAction(tx, scope.subAccountId, id);
+  if (!doc.contactId) throw new UserFacingError("Link this document to a contact to send it, or copy the link instead.");
+  readyToSend(doc);
+  const [c] = await tx.select({ firstName: contacts.firstName }).from(contacts).where(eq(contacts.id, doc.contactId));
+  const [account] = await tx.select({ name: subAccounts.name }).from(subAccounts).where(eq(subAccounts.id, scope.subAccountId));
+  const business = account?.name ?? "us";
+  const link = documentLink(input.origin, doc.id);
+  const custom = input.message?.trim();
+  if (custom && custom.length > 2000) throw new UserFacingError("Keep the message under 2,000 characters.");
+  const body = custom ? (custom.includes("{{link}}") ? custom.replaceAll("{{link}}", link) : `${custom}\n\n${link}`) : documentMessage(doc, { firstName: c?.firstName, business, link });
+  let queued: QueuedMessage | null;
+  try {
+    const conversationId = await openConversation(tx, scope, doc.contactId);
+    queued = await queueMessage(tx, scope, conversationId, { channel, subject: channel === "email" ? `${KIND_LABEL[doc.kind as DocumentKind]} ${doc.number} from ${business}` : undefined, body });
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Sending needs access to Conversations. Copy the link instead.");
+    throw error;
+  }
+  if (!queued) throw new UserFacingError("The message couldn't be sent. Copy the link instead.");
+  await tx
+    .update(billingDocuments)
+    .set({ status: sentStatus(doc), sentAt: new Date(), ...(doc.status === "declined" ? { respondedAt: null, declineReason: null } : {}) })
+    .where(eq(billingDocuments.id, doc.id))
+    .catch(friendly);
+  return { link, queued };
+}
+
+export const paymentInput = z.object({
+  method: z.enum(PAYMENT_METHODS).default("bank"),
+  reference: optional(200),
+  /** Paise; the document's total when left out. */
+  amount: z.coerce.number().int().min(1).max(2_000_000_000).nullish(),
+  paidOn: date,
+});
+
+/**
+ * Records a payment the client made by bank transfer, UPI, cash or cheque (or online, outside the app). An invoice
+ * turns paid; an estimate or contract keeps its status and shows it's paid (its invoice is then marked paid too).
+ */
+export async function recordDocumentPayment(tx: UserTx, subAccountId: string, id: string, input: z.input<typeof paymentInput>) {
+  const p = paymentInput.parse(input);
+  const doc = await loadForAction(tx, subAccountId, id);
+  if (doc.status === "void") throw new UserFacingError("This document was voided.");
+  if (doc.kind === "proposal") throw new UserFacingError("Convert the proposal to an estimate or invoice to record a payment.");
+  const paidAt = p.paidOn ? new Date(`${p.paidOn}T12:00:00+05:30`) : new Date();
+  if (paidAt.getTime() > Date.now() + 86_400_000) throw new UserFacingError("The payment date can't be in the future.");
+  await tx
+    .update(billingDocuments)
+    .set({
+      paidAt,
+      paidAmount: p.amount ?? doc.total,
+      paymentMethod: p.method,
+      paymentReference: p.reference,
+      status: doc.kind === "invoice" && doc.status !== "draft" ? "paid" : doc.status,
+    })
+    .where(eq(billingDocuments.id, doc.id))
+    .catch(friendly);
+}
+
+/** Undoes a recorded payment (a mistake): an invoice goes back to sent. */
+export async function clearDocumentPayment(tx: UserTx, subAccountId: string, id: string) {
+  const doc = await loadForAction(tx, subAccountId, id);
+  if (!doc.paidAt) return;
+  if (doc.paymentMethod === "razorpay") throw new UserFacingError("This was paid online through Razorpay; refund it from Payments instead.");
+  await tx
+    .update(billingDocuments)
+    .set({ paidAt: null, paidAmount: null, paymentMethod: null, paymentReference: null, status: doc.status === "paid" ? (doc.viewedAt ? "viewed" : "sent") : doc.status })
+    .where(eq(billingDocuments.id, doc.id))
+    .catch(friendly);
+}
+
+/** Cancels a sent document: it keeps its number (shown as void to the client). Drafts are deleted instead. */
+export async function voidDocument(tx: UserTx, subAccountId: string, id: string) {
+  const doc = await loadForAction(tx, subAccountId, id);
+  if (doc.status === "draft") throw new UserFacingError("Delete a draft instead.");
+  if (doc.paymentMethod === "razorpay" && doc.paidAt) throw new UserFacingError("This was paid online; refund it from Payments first.");
+  await tx.update(billingDocuments).set({ status: "void" }).where(eq(billingDocuments.id, doc.id)).catch(friendly);
+}
+
+/** Deletes a draft (the newest draft's number goes back to its series). */
+export async function deleteDocument(tx: UserTx, subAccountId: string, id: string) {
+  const rows = await tx
+    .delete(billingDocuments)
+    .where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id), eq(billingDocuments.status, "draft")))
+    .returning({ id: billingDocuments.id })
+    .catch(friendly);
+  if (!rows.length) throw new UserFacingError("Only drafts can be deleted; void a sent document instead.");
+}
+
+/**
+ * Makes the next document from this one (proposal → estimate → contract → invoice): same client, lines, GST setting
+ * and notes. A contract starts with the account's agreement text. An invoice made from a paid estimate or contract
+ * comes out paid (with the same payment). Returns the new draft's id.
+ */
+export async function convertDocument(tx: UserTx, scope: Scope, id: string, to: DocumentKind, opts: { gstMode?: "gst" | "non_gst" } = {}) {
+  const doc = await loadForAction(tx, scope.subAccountId, id);
+  if (!CONVERTS_TO[doc.kind as DocumentKind].includes(to)) throw new UserFacingError(`A ${doc.kind} can't be turned into a ${to}.`);
+  if (doc.status === "void") throw new UserFacingError("This document was voided.");
+  const settings = await getBillingSettings(tx, scope.subAccountId);
+  const lines = doc.lines.map(({ productId, name, description, hsnSac, qty, unitPrice, rate }) => ({ productId, name, description, hsnSac, qty, unitPrice, rate }));
+  try {
+    const [row] = await tx
+      .insert(billingDocuments)
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        kind: to,
+        number: "",
+        title: doc.title,
+        contactId: doc.contactId,
+        companyId: doc.companyId,
+        client: doc.client,
+        gstMode: opts.gstMode ?? doc.gstMode,
+        placeOfSupply: doc.placeOfSupply,
+        currency: doc.currency,
+        lines: lines as unknown as DocumentLine[],
+        body: to === "contract" ? (doc.kind === "proposal" ? doc.body : null) ?? settings.defaultContract : to === "invoice" ? null : doc.body,
+        notes: doc.notes,
+        terms: doc.terms ?? settings.defaultTerms,
+        showBankDetails: doc.showBankDetails,
+        paymentLink: doc.paymentLink,
+        requiresSignature: to === "contract" || (to !== "invoice" && doc.requiresSignature),
+        sourceDocumentId: doc.id,
+        ...(to === "invoice" && doc.paidAt
+          ? { paidAt: doc.paidAt, paidAmount: doc.paidAmount, paymentMethod: doc.paymentMethod, paymentReference: doc.paymentReference }
+          : {}),
+        createdBy: scope.userId,
+      })
+      .returning({ id: billingDocuments.id });
+    return row!.id;
+  } catch (error) {
+    friendly(error);
+  }
+}
+
+/** Contacts to pick from for a new document (the most recently added first). */
+export async function documentContactChoices(tx: UserTx, subAccountId: string) {
+  const rows = await tx
+    .select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, email: contacts.email, phone: contacts.phone, companyName: contacts.companyName })
+    .from(contacts)
+    .where(eq(contacts.subAccountId, subAccountId))
+    .orderBy(desc(contacts.createdAt))
+    .limit(1000);
+  return rows.map((r) => ({ id: r.id, name: contactDisplayName(r), detail: [r.companyName, r.email ?? r.phone].filter(Boolean).join(" · ") }));
+}
+
+/** Products to add as lines: the price before GST and the GST rate each starts with (changeable per line). */
+export async function documentProductChoices(tx: UserTx, subAccountId: string) {
+  const [tp] = await tx.select({ rate: taxProfiles.gstRate, hsn: taxProfiles.hsnSac }).from(taxProfiles).where(eq(taxProfiles.subAccountId, subAccountId));
+  const rows = await tx
+    .select({ id: products.id, name: products.name, description: products.description, amount: products.amount, currency: products.currency, gstApplicable: products.gstApplicable, gstInclusive: products.gstInclusive, hsnSac: products.hsnSac, billing: products.billing, status: products.status })
+    .from(products)
+    .where(and(eq(products.subAccountId, subAccountId), eq(products.status, "active")))
+    .orderBy(products.name)
+    .limit(500);
+  return rows.map((p) => {
+    const rate = p.gstApplicable ? (tp?.rate ?? 18) : 0;
+    return {
+      id: p.id,
+      name: p.name,
+      description: p.description,
+      currency: p.currency,
+      billing: p.billing,
+      hsnSac: p.hsnSac ?? tp?.hsn ?? null,
+      rate,
+      unitPrice: p.gstApplicable && p.gstInclusive && rate ? Math.round((p.amount * 100) / (100 + rate)) : p.amount,
+    };
+  });
+}
+export type DocumentProductChoice = Awaited<ReturnType<typeof documentProductChoices>>[number];
+
+/** A contact's documents (their page). */
+export const contactDocuments = (tx: UserTx, subAccountId: string, contactId: string) => listDocuments(tx, subAccountId, { contactId, limit: 20 });
+
+// ── The client's link ─────────────────────────────────────────────────────────────────
+
+function linkKey() {
+  const raw = process.env.APP_ENCRYPTION_KEY;
+  if (!raw) throw new Error("APP_ENCRYPTION_KEY is not set");
+  return createHmac("sha256", Buffer.from(raw, "base64")).update("billing-document-link").digest();
+}
+
+/** `<document id>.<signature>`: the client's link to a document (/doc/<token>). */
+export const documentToken = (id: string) => `${id}.${createHmac("sha256", linkKey()).update(id).digest("base64url").slice(0, 22)}`;
+
+export function verifyDocumentToken(token: string): string | null {
+  const [id, sig, ...rest] = token.split(".");
+  if (!id || !sig || rest.length || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const expected = documentToken(id).split(".")[1]!;
+  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? id : null;
+}
+
+export const documentLink = (origin: string, id: string) => `${origin.replace(/\/+$/, "")}/doc/${documentToken(id)}`;
+
+export type PublicDocument = {
+  id: string;
+  kind: DocumentKind;
+  number: string;
+  title: string | null;
+  status: DocumentStatus;
+  client: DocumentClient;
+  seller: DocumentSeller;
+  gstMode: "gst" | "non_gst";
+  placeOfSupply: string | null;
+  currency: string;
+  lines: DocumentLine[];
+  subtotal: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  total: number;
+  issueDate: string;
+  dueDate: string | null;
+  body: string | null;
+  notes: string | null;
+  terms: string | null;
+  requiresSignature: boolean;
+  paymentLink: boolean;
+  signerName: string | null;
+  signature: string | null;
+  respondedAt: string | null;
+  declineReason: string | null;
+  paidAt: string | null;
+  business: string;
+  bank: { accountName: string | null; accountNumber: string | null; ifsc: string | null; bankName: string | null; branch: string | null; upiId: string | null; note: string | null } | null;
+};
+
+/** The client's copy (withService, after the link's signature is checked). Null for a bad link or a draft. */
+export async function getPublicDocument(service: UserTx, token: string): Promise<PublicDocument | null> {
+  const id = verifyDocumentToken(token);
+  if (!id) return null;
+  const [r] = await service.execute<{ doc: PublicDocument | null }>(sql`select app.document_public(${id}) as doc`);
+  return r?.doc ?? null;
+}
+
+/** The client accepts (signing when asked) or declines (withService, after the link's signature is checked). */
+export async function respondToDocument(
+  service: UserTx,
+  token: string,
+  input: { accept: boolean; name?: string | null; signature?: string | null; reason?: string | null; ip?: string | null },
+): Promise<DocumentStatus> {
+  const id = verifyDocumentToken(token);
+  if (!id) throw new UserFacingError("This link isn't valid.");
+  try {
+    const [r] = await service.execute<{ status: DocumentStatus }>(
+      sql`select app.document_respond(${id}, ${input.accept}, ${input.name ?? null}, ${input.signature ?? null}, ${input.ip ?? null}, ${input.reason ?? null}) as status`,
+    );
+    return r!.status;
+  } catch (error) {
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "55000" || cause?.code === "22023") throw new UserFacingError(`${cause.message!.charAt(0).toUpperCase()}${cause.message!.slice(1)}.`);
+    throw error;
+  }
+}
+
+export type { DocumentKind, DocumentStatus, PaymentMethod };

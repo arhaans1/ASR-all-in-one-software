@@ -19,6 +19,7 @@ import {
   objectRecordChoices,
   contactBilling,
   billingDetailsLink,
+  contactDocuments,
 } from "@asr/core";
 import { requestOrigin } from "@/lib/actions";
 import { AddTaskButton, TaskList } from "@/components/contact-tasks";
@@ -37,6 +38,7 @@ import { ContactFieldSections } from "@/components/contact-field-sections";
 import { addNoteAction, deleteContactAction, setContactDndAction, updateContactAction, updateContactCustomFieldsAction } from "../actions";
 import { ContactFields } from "../contact-fields";
 import { BillingCard } from "./billing-card";
+import { DocumentsCard } from "./documents-card";
 import { ReviewsCard } from "./reviews-card";
 import { FormDialog } from "@/components/form-dialog";
 import { SelectField } from "@/components/ui";
@@ -52,6 +54,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
   const canSeeDeals = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "opportunities");
   const canSeeAppointments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "calendars");
   const canSeeReviews = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "reputation");
+  const canSeePayments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "payments");
 
   const data = await asUser(async (tx) => {
     const contact = await getContact(tx, subAccountId, contactId);
@@ -72,10 +75,11 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     const records = await contactObjectRecords(tx, subAccountId, contactId);
     const billing = await contactBilling(tx, subAccountId, contactId);
     const recordChoices = ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit") ? await objectRecordChoices(tx, subAccountId, contactId) : [];
-    return { contact, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices, billing };
+    const documents = canSeePayments ? await contactDocuments(tx, subAccountId, contactId) : null;
+    return { contact, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices, billing, documents };
   });
   if (!data) notFound();
-  const { contact: c, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices, billing } = data;
+  const { contact: c, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices, billing, documents } = data;
   const name = contactDisplayName(c);
   const recordGroups: [string, typeof recordChoices][] = [];
   for (const r of recordChoices) {
@@ -187,6 +191,9 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
             </CardBody>
           </Card>
           {billing ? <BillingCard subAccountId={subAccountId} billing={billing} link={billingDetailsLink(await requestOrigin(), contactId)} canSend={canEdit} /> : null}
+          {documents ? (
+            <DocumentsCard subAccountId={subAccountId} contactId={contactId} docs={documents} canCreate={ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage")} />
+          ) : null}
           <ContactFieldSections
             sections={fieldSections(fields, groups)}
             values={values}

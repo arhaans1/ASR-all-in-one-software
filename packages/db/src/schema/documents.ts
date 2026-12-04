@@ -1,0 +1,190 @@
+import { sql } from "drizzle-orm";
+import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { profiles, subAccounts } from "./tenancy";
+
+const tenantColumns = {
+  agencyId: uuid("agency_id").notNull(),
+  subAccountId: uuid("sub_account_id").notNull(),
+};
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+/** Who a document is for, copied from the contact and their company (editable while it's a draft). */
+export type DocumentClient = {
+  name?: string | null;
+  companyName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  gstin?: string | null;
+  pan?: string | null;
+  address?: string | null;
+  stateCode?: string | null;
+};
+
+/** The business sending it, copied from the Business profile while the document is a draft. */
+export type DocumentSeller = { businessName: string; legalName: string | null; gstin: string | null; address: string | null; stateCode: string | null };
+
+/**
+ * One line: what the team typed (product, name, description, quantity, unit price before GST, GST rate) and what the
+ * database worked out (amount, GST split). The unit price is per document: changing it doesn't touch the product.
+ */
+export type DocumentLine = {
+  productId: string | null;
+  name: string;
+  description: string | null;
+  hsnSac: string | null;
+  qty: number;
+  /** Before GST, in the smallest unit (paise). */
+  unitPrice: number;
+  /** GST percent (0 on non-GST documents). */
+  rate: number;
+  amount: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  total: number;
+};
+
+/**
+ * An account's settings for proposals, estimates, contracts and invoices (docs/DOCUMENTS.md): bank details shown when
+ * the client pays by bank transfer, default terms and contract text, and the number series (prefix and next number)
+ * for each kind. GST and non-GST invoices have separate series.
+ */
+export const billingSettings = pgTable(
+  "billing_settings",
+  {
+    subAccountId: uuid("sub_account_id").primaryKey(),
+    agencyId: uuid("agency_id").notNull(),
+    bankAccountName: text("bank_account_name"),
+    bankAccountNumber: text("bank_account_number"),
+    bankIfsc: text("bank_ifsc"),
+    bankName: text("bank_name"),
+    bankBranch: text("bank_branch"),
+    upiId: text("upi_id"),
+    /** Shown under the bank details ("Please share the UTR after paying"). */
+    paymentNote: text("payment_note"),
+    defaultTerms: text("default_terms"),
+    /** The agreement text a new contract starts with. */
+    defaultContract: text("default_contract"),
+    proposalPrefix: text("proposal_prefix").notNull().default("PRO-"),
+    proposalNext: integer("proposal_next").notNull().default(1),
+    estimatePrefix: text("estimate_prefix").notNull().default("EST-"),
+    estimateNext: integer("estimate_next").notNull().default(1),
+    contractPrefix: text("contract_prefix").notNull().default("AGR-"),
+    contractNext: integer("contract_next").notNull().default(1),
+    invoicePrefix: text("invoice_prefix").notNull().default("INV-"),
+    invoiceNext: integer("invoice_next").notNull().default(1),
+    nonGstPrefix: text("non_gst_prefix").notNull().default("BILL-"),
+    nonGstNext: integer("non_gst_next").notNull().default(1),
+    /** Minimum digits in a number (0: as is, 3: INV-007). */
+    numberPadding: integer("number_padding").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "billing_settings_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check(
+      "billing_settings_prefix_check",
+      sql`${t.proposalPrefix} ~ '^[A-Za-z0-9/-]{0,10}$' and ${t.estimatePrefix} ~ '^[A-Za-z0-9/-]{0,10}$' and ${t.contractPrefix} ~ '^[A-Za-z0-9/-]{0,10}$' and ${t.invoicePrefix} ~ '^[A-Za-z0-9/-]{0,10}$' and ${t.nonGstPrefix} ~ '^[A-Za-z0-9/-]{0,10}$'`,
+    ),
+    check(
+      "billing_settings_next_check",
+      sql`${t.proposalNext} between 1 and 99999999 and ${t.estimateNext} between 1 and 99999999 and ${t.contractNext} between 1 and 99999999 and ${t.invoiceNext} between 1 and 99999999 and ${t.nonGstNext} between 1 and 99999999`,
+    ),
+    check("billing_settings_padding_check", sql`${t.numberPadding} between 0 and 6`),
+    check("billing_settings_ifsc_check", sql`${t.bankIfsc} is null or ${t.bankIfsc} ~ '^[A-Z]{4}0[A-Z0-9]{6}$'`),
+    check(
+      "billing_settings_lengths_check",
+      sql`length(${t.bankAccountName}) <= 200 and length(${t.bankAccountNumber}) <= 40 and length(${t.bankName}) <= 200 and length(${t.bankBranch}) <= 200 and length(${t.upiId}) <= 100 and length(${t.paymentNote}) <= 1000 and length(${t.defaultTerms}) <= 20000 and length(${t.defaultContract}) <= 50000`,
+    ),
+  ],
+);
+
+/**
+ * A proposal, estimate (sales order), contract or invoice sent to a client (docs/DOCUMENTS.md). Numbered from the
+ * account's series when added (a number can be changed by hand; numbers are unique per kind). The client opens it on a
+ * signed link (/doc/<token>), accepts, declines or signs it there; the team converts it to the next kind, records a
+ * payment by bank transfer, or (with a payment link) the client pays online.
+ */
+export const billingDocuments = pgTable(
+  "billing_documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    kind: text("kind").notNull(),
+    /** Set by the database from the series when left empty. */
+    number: text("number").notNull().default(""),
+    title: text("title"),
+    status: text("status").notNull().default("draft"),
+    contactId: uuid("contact_id"),
+    companyId: uuid("company_id"),
+    client: jsonb("client").$type<DocumentClient>().notNull().default({}),
+    seller: jsonb("seller").$type<DocumentSeller>().notNull().default(sql`'{}'::jsonb`),
+    /** gst: CGST + SGST within the seller's state, IGST across states. non_gst: no tax lines. */
+    gstMode: text("gst_mode").notNull().default("gst"),
+    /** Two-digit GST state code (the client's state; the seller's own when unknown). */
+    placeOfSupply: text("place_of_supply"),
+    currency: text("currency").notNull().default("INR"),
+    lines: jsonb("lines").$type<DocumentLine[]>().notNull().default([]),
+    subtotal: integer("subtotal").notNull().default(0),
+    cgst: integer("cgst").notNull().default(0),
+    sgst: integer("sgst").notNull().default(0),
+    igst: integer("igst").notNull().default(0),
+    total: integer("total").notNull().default(0),
+    issueDate: date("issue_date").notNull().default(sql`(now() at time zone 'Asia/Kolkata')::date`),
+    /** Invoices: pay by. Proposals and estimates: valid until. */
+    dueDate: date("due_date"),
+    /** Proposal / contract text (plain text, shown with line breaks). */
+    body: text("body"),
+    notes: text("notes"),
+    terms: text("terms"),
+    /** Show the account's bank details for paying by transfer. */
+    showBankDetails: boolean("show_bank_details").notNull().default(true),
+    /** Offer a Razorpay payment link on the document. */
+    paymentLink: boolean("payment_link").notNull().default(false),
+    /** The client must sign (contracts always do). */
+    requiresSignature: boolean("requires_signature").notNull().default(false),
+    sourceDocumentId: uuid("source_document_id"),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    viewedAt: timestamp("viewed_at", { withTimezone: true }),
+    /** Accepted, signed or declined by the client on the document's page. */
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    signerName: text("signer_name"),
+    /** The drawn signature: "signature:v1:" and an SVG path (as on forms). */
+    signature: text("signature"),
+    signerIp: text("signer_ip"),
+    declineReason: text("decline_reason"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    paidAmount: integer("paid_amount"),
+    paymentMethod: text("payment_method"),
+    paymentReference: text("payment_reference"),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "billing_documents_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    // The contact, company and source-document keys are in the custom migration (ON DELETE SET NULL of one column).
+    unique("billing_documents_id_sub_account_key").on(t.id, t.subAccountId),
+    uniqueIndex("billing_documents_number_key").on(t.subAccountId, t.kind, sql`lower(${t.number})`),
+    index("billing_documents_sub_account_idx").on(t.subAccountId, t.kind, t.createdAt.desc()),
+    index("billing_documents_contact_idx").on(t.contactId),
+    index("billing_documents_source_idx").on(t.sourceDocumentId),
+    check("billing_documents_kind_check", sql`${t.kind} in ('proposal', 'estimate', 'contract', 'invoice')`),
+    check(
+      "billing_documents_status_check",
+      sql`${t.status} in ('draft', 'sent', 'viewed', 'accepted', 'declined', 'signed', 'paid', 'void')`,
+    ),
+    check("billing_documents_gst_mode_check", sql`${t.gstMode} in ('gst', 'non_gst')`),
+    check("billing_documents_number_check", sql`length(btrim(${t.number})) between 1 and 30`),
+    check("billing_documents_pos_check", sql`${t.placeOfSupply} is null or ${t.placeOfSupply} ~ '^[0-9]{2}$'`),
+    check("billing_documents_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("billing_documents_lines_check", sql`jsonb_typeof(${t.lines}) = 'array' and jsonb_array_length(${t.lines}) <= 100`),
+    check("billing_documents_payment_method_check", sql`${t.paymentMethod} is null or ${t.paymentMethod} in ('bank', 'upi', 'cash', 'cheque', 'razorpay', 'other')`),
+    check(
+      "billing_documents_lengths_check",
+      sql`length(${t.title}) <= 200 and length(${t.body}) <= 50000 and length(${t.notes}) <= 5000 and length(${t.terms}) <= 20000 and length(${t.signerName}) <= 120 and length(${t.signature}) <= 5000 and length(${t.declineReason}) <= 1000 and length(${t.paymentReference}) <= 200`,
+    ),
+  ],
+);

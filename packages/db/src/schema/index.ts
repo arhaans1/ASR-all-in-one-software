@@ -20,3 +20,4 @@ export * from "./studio";
 export * from "./ai-gen";
 export * from "./tracking";
 export * from "./reputation";
+export * from "./documents";

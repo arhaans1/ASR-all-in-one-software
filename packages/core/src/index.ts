@@ -133,3 +133,4 @@ export * from "./gst";
 export * from "./reputation";
 export * from "./two-factor";
 export * from "./billing-details";
+export * from "./documents";
