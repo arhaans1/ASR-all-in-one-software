@@ -65,3 +65,24 @@ fills the subject only when it is empty.
   `apps/web/src/app/s/[subAccountId]/conversations/snippets`.
 - MCP connector: `list_snippets`, `fill_snippet` (ready to send with `send_message`), `create_snippet`,
   `update_snippet`, `delete_snippet`.
+
+## Send later
+
+Tick **Send later** in the composer, pick a date and time (in the account's time zone, Settings) and press the
+calendar button. The message waits at the bottom of the thread under **Scheduled** until then and doesn't move the
+conversation up the inbox; it goes out from the every-minute tick, lands in the thread at the time it was sent, and
+counts towards usage then. Up to 90 days ahead.
+
+- **Cancel**: whoever scheduled it, or an admin of the account (`app.cancel_scheduled_message`). Cancelled messages
+  stay in the thread, marked cancelled.
+- **Checked again when it goes out**: the contact's current email / phone is used; Do not disturb blocks it
+  (docs/CONTACTS.md); a free-form WhatsApp API message needs the 24-hour window to still be open (it's refused up front
+  if the window will have closed by then; schedule an approved template instead, which works any time). A message that
+  can't go out is marked failed with the reason.
+- Not for internal notes or messages with files (send those now).
+- Database: `messages.scheduled_for` and `messages.template` (a scheduled template send), statuses `scheduled` /
+  `cancelled` (migrations 0240/0241). People can insert a scheduled message only with a future time; there's still
+  no UPDATE on messages for users. `app.messages_scheduled_due` (server only) claims due messages with
+  `FOR UPDATE SKIP LOCKED`, moves them to `queued`, records usage and returns the contact's current address;
+  `runScheduledMessages` in `packages/core/src/conversations.ts` sends them.
+- MCP connector: `send_message` takes `send_at`; `cancel_scheduled_message`; `get_conversation` shows `scheduledFor`.

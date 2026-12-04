@@ -22,6 +22,7 @@ import {
   type WhatsAppWebhook,
 } from "./messaging-providers";
 import { assertWithinMeter, recordUsage } from "./plans";
+import { zonedTimeToUtc } from "./availability";
 import type { EmailDesign } from "./email-design";
 import { attachmentListInput, type MailAttachment, type MediaLink, type MessageAttachment } from "./attachments";
 import { builtinEmailReady, deliverEmail, getEmailSettings, setEmailProvider, type EmailDeps } from "./email-service";
@@ -197,6 +198,8 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       error: messages.error,
       attachments: messages.attachments,
       origin: messages.origin,
+      scheduledFor: messages.scheduledFor,
+      sentBy: messages.sentBy,
       createdAt: messages.createdAt,
       sentByName: profiles.fullName,
     })
@@ -265,6 +268,9 @@ export const messageInput = z.object({
       urlButtons: z.array(z.object({ index: z.number().int().min(0).max(9), param: z.string().trim().max(500) })).max(2).default([]),
     })
     .optional(),
+  /** "Send later": when to send it (an ISO time with offset, or "YYYY-MM-DDTHH:mm" in the account's time zone with `timezone`). */
+  sendAt: z.string().trim().max(40).optional(),
+  timezone: z.string().max(64).optional(),
 });
 
 export type QueuedMessage = {
@@ -300,6 +306,25 @@ export const dndLabel = (c: DndChannel) => (c === "email" ? "email" : "WhatsApp"
 
 const WHATSAPP_WINDOW_MS = 24 * 3_600_000;
 
+/** "Send later" goes up to this many days ahead. */
+export const SCHEDULE_MAX_DAYS = 90;
+
+/** An ISO time with an offset, or "YYYY-MM-DDTHH:mm" read in `tz` (the account's time zone). */
+export function parseSendAt(raw: string, tz = "Asia/Kolkata"): Date | null {
+  const v = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?([zZ]|[+-]\d{2}:?\d{2})$/.test(v)) {
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})$/.exec(v);
+  if (!m) return null;
+  const [y, mo, d] = m[1]!.split("-").map(Number) as [number, number, number];
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  const [h, mi] = m[2]!.split(":").map(Number) as [number, number];
+  if (check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d || h > 23 || mi > 59) return null;
+  return zonedTimeToUtc(m[1]!, m[2]!, tz);
+}
+
 /** Saves the message (as the user, under RLS) and checks plan limits. Notes are done here. */
 export async function queueMessage(tx: UserTx, scope: Scope, conversationId: string, input: z.input<typeof messageInput>): Promise<QueuedMessage | null> {
   const d = messageInput.parse(input);
@@ -317,16 +342,37 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
     template = { name: t.name, language: t.language, params: d.template.params.slice(0, n), header: templateVariables(t.headerText).length ? d.template.header || null : null, urlButtons: d.template.urlButtons };
     d.body = [t.headerText ? fillTemplate(t.headerText, [d.template.header]) : null, fillTemplate(t.body, template.params), t.footer].filter(Boolean).join("\n\n");
   }
+  let sendAt: Date | null = null;
+  if (d.sendAt) {
+    if (d.channel === "note") throw new UserFacingError("Notes are saved straight away. Pick email or WhatsApp to send later.");
+    if (attachments.length) throw new UserFacingError("Messages with files can't be scheduled yet. Send them now, or schedule the text on its own.");
+    sendAt = parseSendAt(d.sendAt, d.timezone);
+    if (!sendAt) throw new UserFacingError("Pick a valid date and time to send it.");
+    if (sendAt.getTime() < Date.now() + 60_000) throw new UserFacingError("Pick a time at least a minute from now.");
+    if (sendAt.getTime() > Date.now() + SCHEDULE_MAX_DAYS * 86_400_000) throw new UserFacingError(`Messages can be scheduled up to ${SCHEDULE_MAX_DAYS} days ahead.`);
+  }
   const conv = await getConversation(tx, scope.subAccountId, conversationId);
   if (!conv) throw new UserFacingError("Conversation not found.");
   const dnd = dndChannelOf(d.channel);
   if (dnd && conv.dndChannels.includes(dnd)) {
     throw new UserFacingError(`Do not disturb is on for ${dndLabel(dnd)} for this contact. If they've asked to hear from you again, turn it off on their contact page.`);
   }
-  const insert = (status: "queued" | "sent", subject: string | null) =>
+  const insert = (status: "queued" | "sent" | "scheduled", subject: string | null) =>
     tx
       .insert(messages)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, conversationId, direction: d.channel === "note" ? "note" : "outbound", channel: d.channel, subject, body: d.body, status, sentBy: scope.userId, attachments })
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        conversationId,
+        direction: d.channel === "note" ? "note" : "outbound",
+        channel: d.channel,
+        subject,
+        body: d.body,
+        status,
+        sentBy: scope.userId,
+        attachments,
+        ...(status === "scheduled" ? { scheduledFor: sendAt, template: template ? { ...template, header: template.header ?? null, urlButtons: template.urlButtons ?? [] } : null } : {}),
+      })
       .returning({ id: messages.id });
   if (d.channel === "note") {
     await insert("sent", null);
@@ -348,14 +394,23 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   } else {
     if (!conv.phone || conv.phone.replace(/\D/g, "").length < 8) throw new UserFacingError("This contact has no phone number with a country code.");
     // The official API only allows free text within 24 hours of their last message; a linked (QR) WhatsApp has no such window.
-    if (d.channel === "whatsapp" && !template && (!conv.lastInboundWhatsappAt || Date.now() - conv.lastInboundWhatsappAt.getTime() > WHATSAPP_WINDOW_MS)) {
-      throw new UserFacingError("WhatsApp only allows free-form replies within 24 hours of the customer's last message. Send an approved template instead.");
+    if (d.channel === "whatsapp" && !template && (!conv.lastInboundWhatsappAt || (sendAt ?? new Date()).getTime() - conv.lastInboundWhatsappAt.getTime() > WHATSAPP_WINDOW_MS)) {
+      throw new UserFacingError(
+        sendAt
+          ? "The 24-hour WhatsApp window will have closed by then. Schedule an approved template instead."
+          : "WhatsApp only allows free-form replies within 24 hours of the customer's last message. Send an approved template instead.",
+      );
     }
     to = conv.phone;
   }
   const meter = d.channel === "email" ? "email" : "whatsapp";
   // Email is limited when it's sent (built-in sends only, from email_usage); WhatsApp here.
   if (meter !== "email") await assertWithinMeter(tx, scope.agencyId, meter);
+  if (sendAt) {
+    // Sent by the tick (runScheduledMessages); usage is recorded then.
+    await insert("scheduled", subject);
+    return null;
+  }
   const [row] = await insert("queued", subject);
   await recordUsage(tx, { agencyId: scope.agencyId, subAccountId: scope.subAccountId, meter, metadata: { message_id: row!.id } });
   return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body, template, attachments };
@@ -474,4 +529,64 @@ export async function handleWhatsAppWebhook(tx: UserTx, channelId: string, rawBo
   }
   await applyWhatsAppEvents(tx, ch, parsed);
   return true;
+}
+
+// ── Send later ─────────────────────────────────────────────────────────────────────
+
+type ScheduledDue = {
+  id: string;
+  agency_id: string;
+  sub_account_id: string;
+  channel: "email" | "whatsapp" | "whatsapp_qr";
+  subject: string | null;
+  body: string;
+  template: QueuedMessage["template"] | null;
+  email: string | null;
+  phone: string | null;
+  last_inbound_whatsapp_at: Date | string | null;
+};
+
+/**
+ * Sends scheduled messages that are due (every-minute tick, withService). The contact's current email or phone is used;
+ * Do not disturb is checked by deliverMessage. A message that can't go out is marked failed with the reason.
+ */
+export async function runScheduledMessages(
+  run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2] } = {},
+): Promise<{ claimed: number; sent: number; failed: number }> {
+  const due = await run((tx) => tx.execute<ScheduledDue>(sql`select * from app.messages_scheduled_due(${opts.limit ?? 50})`));
+  const out = { claimed: due.length, sent: 0, failed: 0 };
+  for (const m of due) {
+    const fail = async (error: string) => {
+      await run((tx) => tx.execute(sql`select app.set_message_status(${m.id}, 'failed', null, ${error})`));
+      out.failed += 1;
+    };
+    const to = m.channel === "email" ? m.email : m.phone;
+    if (!to || (m.channel !== "email" && to.replace(/\D/g, "").length < 8)) {
+      await fail(m.channel === "email" ? "Not sent: the contact has no email address now." : "Not sent: the contact has no phone number with a country code now.");
+      continue;
+    }
+    const last = m.last_inbound_whatsapp_at ? new Date(m.last_inbound_whatsapp_at).getTime() : 0;
+    if (m.channel === "whatsapp" && !m.template && Date.now() - last > WHATSAPP_WINDOW_MS) {
+      await fail("Not sent: the 24-hour WhatsApp window had closed. Send an approved template instead.");
+      continue;
+    }
+    try {
+      const q: QueuedMessage = { messageId: m.id, subAccountId: m.sub_account_id, channel: m.channel, to, subject: m.subject, body: m.body, template: m.template ?? undefined };
+      const r = await run((tx) => deliverMessage(tx, q, opts.deps));
+      if (r === "sent") out.sent += 1;
+      else out.failed += 1;
+    } catch (error) {
+      console.error("scheduled message failed", m.id, error instanceof Error ? error.message : "error");
+      await fail("Not sent: something went wrong. Try sending it again.");
+    }
+  }
+  return out;
+}
+
+/** Calls off a scheduled message (whoever scheduled it, or an admin). */
+export async function cancelScheduledMessage(tx: UserTx, messageId: string): Promise<void> {
+  const id = z.uuid().parse(messageId);
+  const [row] = await tx.execute<{ ok: boolean }>(sql`select app.cancel_scheduled_message(${id}::uuid) as ok`);
+  if (!row?.ok) throw new UserFacingError("That message has already gone out, was cancelled, or isn't yours to cancel.");
 }

@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  cancelScheduledMessage,
   APPOINTMENT_STATUSES,
   bookAppointment,
   createSnippet,
@@ -137,6 +138,12 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     { readOnly: true },
   );
 
+  tool("cancel_scheduled_message", "Cancel a message scheduled to send later (yours, or anyone's if you're an admin). Get its id from get_conversation (status \"scheduled\").", { ...subArg, message_id: z.uuid() }, async ({ sub_account_id, message_id }) => {
+    await ctx.account(sub_account_id);
+    await ctx.as((tx) => cancelScheduledMessage(tx, message_id));
+    return { ok: true };
+  });
+
   tool("get_conversation", "A thread's messages with channel, direction and delivery status.", { ...subArg, conversation_id: z.uuid() }, async ({ sub_account_id, conversation_id }) => {
     const a = await ctx.account(sub_account_id);
     const c = await ctx.as((tx) => getConversation(tx, a.scope.subAccountId, conversation_id));
@@ -155,12 +162,19 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       subject: z.string().max(200).optional().describe("Email only"),
       template_id: z.uuid().optional().describe("WhatsApp API: an approved template id (works outside the 24-hour window)"),
       template_params: z.array(z.string().max(500)).max(20).default([]),
+      send_at: z
+        .string()
+        .max(40)
+        .optional()
+        .describe("Send later: an ISO time with offset (e.g. 2026-12-05T10:00:00+05:30), or YYYY-MM-DDTHH:mm in the account's time zone. Up to 90 days ahead; not for notes or files."),
     },
-    async ({ sub_account_id, contact_id, channel, body, subject, template_id, template_params }) => {
+    async ({ sub_account_id, contact_id, channel, body, subject, template_id, template_params, send_at }) => {
       const a = await ctx.account(sub_account_id);
       const conversationId = await ctx.as((tx) => openConversation(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, contact_id));
-      const queued = await ctx.as((tx) => queueMessage(tx, a.scope, conversationId, { channel, body, subject, template: template_id ? { id: template_id, params: template_params } : undefined }));
-      const status = queued ? await ctx.service((tx) => deliverMessage(tx, queued)) : "noted";
+      const queued = await ctx.as((tx) =>
+        queueMessage(tx, a.scope, conversationId, { channel, body, subject, template: template_id ? { id: template_id, params: template_params } : undefined, sendAt: send_at, timezone: a.subAccount.timezone || "Asia/Kolkata" }),
+      );
+      const status = send_at && channel !== "note" ? "scheduled" : queued ? await ctx.service((tx) => deliverMessage(tx, queued)) : "noted";
       return { conversationId, status, url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations?c=${conversationId}` };
     },
   );

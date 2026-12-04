@@ -1681,6 +1681,20 @@
       "when": 1796376262315,
       "tag": "0239_contact_dnd_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1796378656535,
+      "tag": "0240_conversation_scheduled",
+      "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1796378678455,
+      "tag": "0241_conversation_scheduled_fns",
+      "breakpoints": true
     }
   ]
 }
