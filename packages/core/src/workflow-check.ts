@@ -50,6 +50,10 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
 export const TRIGGER_EXAMPLES = [
   { type: "form_submitted", formIds: ["<form id>"] },
   { type: "tag_added", tag: "lead" },
+  { type: "tag_removed", tag: "lead" },
+  { type: "opportunity_stage_changed", pipelineId: "<pipeline id or null>", stageId: "<stage id or null>" },
+  { type: "opportunity_status_changed", pipelineId: "<pipeline id or null>", status: "won" },
+  { type: "customer_replied", channel: "whatsapp" },
   { type: "contact_created" },
   { type: "appointment_booked", calendarIds: [] },
   { type: "order_paid", productIds: ["<product id>"] },

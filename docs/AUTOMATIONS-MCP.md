@@ -67,6 +67,10 @@ work in texts and parameters.
 
 - `{"type":"form_submitted","formIds":["<form id>"]}`
 - `{"type":"tag_added","tag":"lead"}`
+- `{"type":"tag_removed","tag":"lead"}`
+- `{"type":"opportunity_stage_changed","pipelineId":"<pipeline id>","stageId":"<stage id>"}`: a deal created in the stage or moved to it (null pipeline / stage = any; a stage needs its pipeline)
+- `{"type":"opportunity_status_changed","pipelineId":null,"status":"won"}`: status `won`, `lost`, `abandoned`, `open` (reopened) or null (any change)
+- `{"type":"customer_replied","channel":"whatsapp"}`: an incoming message; channel `email`, `whatsapp` (Cloud API or QR) or null (either)
 - `{"type":"contact_created"}`
 - `{"type":"appointment_booked","calendarIds":[]}`
 - `{"type":"order_paid","productIds":["<product id>"]}`
