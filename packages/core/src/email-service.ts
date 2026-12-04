@@ -12,7 +12,7 @@ import { decryptSecret } from "./ai";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { smtpTransport, type SmtpSettings, type TransportFactory } from "./messaging-providers";
 import { sendPlatformEmail } from "./platform-email";
-import { domainDnsRecords, mailFromFor, sesApi, sesConfig, SesError, sharedEmailDomain, textToHtml, type SesDnsRecord, type SesApi } from "./ses";
+import { domainDnsRecords, mailFromFor, sesApi, sesConfig, SesError, sesTenantName, sharedEmailDomain, textToHtml, type SesDnsRecord, type SesApi } from "./ses";
 import { isSnsUrl, parseSnsMessage, verifySnsMessage } from "./sns";
 import type { MailAttachment } from "./attachments";
 import { renderEmailHtml, type EmailDesign } from "./email-design";
@@ -315,7 +315,39 @@ export type EmailToSend = {
   design?: EmailDesign;
 };
 
-export type EmailDeps = { ses?: SesApi | null; transport?: TransportFactory };
+export type EmailDeps = {
+  ses?: SesApi | null;
+  transport?: TransportFactory;
+  /** Override AWS_SES_TENANTS (tests). */
+  tenants?: boolean;
+};
+
+/** The SES identity behind the shared alias domain (the domain itself, or a verified parent: AWS_SES_SHARED_IDENTITY). */
+const sharedIdentity = () => (process.env.AWS_SES_SHARED_IDENTITY ?? "").trim().toLowerCase() || sharedEmailDomain();
+
+/**
+ * The client account's SES tenant, with the identity and configuration set this send uses associated
+ * with it (created and associated on first use, remembered in email_settings). Null when tenants are
+ * off or SES refused: the email then goes out without a tenant rather than not at all.
+ */
+async function tenantFor(tx: UserTx, ses: SesApi, m: { subAccountId: string; agencyId: string; identity: string; configurationSet: string | null }) {
+  if (!ses.ensureTenant || !ses.resourceArn) return null;
+  const name = sesTenantName(m.subAccountId);
+  try {
+    const [state] = await tx.execute<{ tenant: string | null; resources: string[] | null }>(sql`select * from app.email_tenant_state(${m.subAccountId}::uuid)`);
+    const have = new Set(state?.tenant === name ? (state.resources ?? []) : []);
+    const needed = [await ses.resourceArn("identity", m.identity), ...(m.configurationSet ? [await ses.resourceArn("configuration-set", m.configurationSet)] : [])];
+    const missing = needed.filter((arn) => !have.has(arn));
+    if (missing.length || state?.tenant !== name) {
+      await ses.ensureTenant(name, missing, { sub_account_id: m.subAccountId, agency_id: m.agencyId });
+      await tx.execute(sql`select app.email_tenant_record(${m.subAccountId}::uuid, ${name}, ${pgTextArray(missing)}::text[])`);
+    }
+    return name;
+  } catch (error) {
+    console.warn("SES tenant setup failed; sending without a tenant", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
 
 type SenderRow = {
   provider: EmailProvider;
@@ -391,9 +423,15 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   const ses = deps.ses !== undefined ? deps.ses : cfg ? sesApi(cfg) : null;
   // Automatic sending needs deliverability events (bounces, complaints) wired up: a configuration set.
   if (!ses || (deps.ses === undefined && !cfg?.configurationSet && !m.test)) return { ok: false, error: "The built-in email service isn't switched on yet." };
-  const address = s.domain && s.from_local ? `${s.from_local}@${s.domain}` : `${s.fallback_local}@${s.shared_domain || sharedEmailDomain()}`;
+  const ownDomain = !!(s.domain && s.from_local);
+  const address = ownDomain ? `${s.from_local}@${s.domain}` : `${s.fallback_local}@${s.shared_domain || sharedEmailDomain()}`;
+  const configurationSet = cfg?.configurationSet ?? null;
+  const tenant =
+    (deps.tenants ?? cfg?.tenants)
+      ? await tenantFor(tx, ses, { subAccountId: m.subAccountId, agencyId: s.agency_id, identity: ownDomain ? s.domain! : s.shared_domain || sharedIdentity(), configurationSet })
+      : null;
   try {
-    const r = await ses.send({
+    const message = {
       from: `${quoteName(s.from_name ?? s.business_name)} <${address}>`,
       to: m.to,
       replyTo: s.reply_to,
@@ -403,8 +441,18 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
       headers,
       attachments: m.attachments,
       tags: { sub_account_id: m.subAccountId, agency_id: s.agency_id, kind: m.test ? "test" : m.marketing ? "marketing" : "transactional" },
-      configurationSet: cfg?.configurationSet ?? null,
-    });
+      configurationSet,
+    };
+    let r: { messageId: string };
+    try {
+      r = await ses.send({ ...message, tenant });
+    } catch (error) {
+      // The tenant lost an association (changed in AWS): forget what we knew and send without it this time.
+      if (!(tenant && error instanceof SesError && /tenant/i.test(error.message))) throw error;
+      console.warn("SES refused the tenant; sending without it", error.message);
+      await tx.execute(sql`select app.email_tenant_record(${m.subAccountId}::uuid, null, null)`);
+      r = await ses.send(message);
+    }
     await tx.execute(sql`select app.email_count_sent(${m.subAccountId}::uuid)`);
     return { ok: true, providerId: r.messageId, via: "builtin_ses", from: address };
   } catch (error) {

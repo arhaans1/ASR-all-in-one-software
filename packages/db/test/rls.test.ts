@@ -1957,6 +1957,17 @@ describe("built-in email (SES)", () => {
     expect(await as(ids.ownerB, (tx) => tx.select().from(emailUsage))).toEqual([]);
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.email_count_sent(${ids.subA1})`)))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.ses_event('x', 'Delivery', '{}', null, false)`)))).toBe("42501");
+    // SES tenants: only the server reads and records them; admins can't change the columns either.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.email_tenant_state(${ids.subA1})`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.email_tenant_record(${ids.subA1}, 'sa-x', '{arn}')`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(emailSettings).set({ sesTenant: "sa-x" }).where(eq(emailSettings.subAccountId, ids.subA1))))).toBe("42501");
+    await service((tx) => tx.execute(sql`select app.email_tenant_record(${ids.subA1}, 'sa-1', '{arn:b,arn:a}')`));
+    await service((tx) => tx.execute(sql`select app.email_tenant_record(${ids.subA1}, 'sa-1', '{arn:a,arn:c}')`));
+    expect(await service((tx) => tx.execute(sql`select * from app.email_tenant_state(${ids.subA1})`))).toEqual([{ tenant: "sa-1", resources: ["arn:a", "arn:b", "arn:c"] }]);
+    await service((tx) => tx.execute(sql`select app.email_tenant_record(${ids.subA1}, 'sa-2', '{arn:d}')`));
+    expect(await service((tx) => tx.execute(sql`select * from app.email_tenant_state(${ids.subA1})`))).toEqual([{ tenant: "sa-2", resources: ["arn:d"] }]);
+    await service((tx) => tx.execute(sql`select app.email_tenant_record(${ids.subA1}, null, null)`));
+    expect(await service((tx) => tx.execute(sql`select * from app.email_tenant_state(${ids.subA1})`))).toEqual([{ tenant: null, resources: [] }]);
   });
 
   it("agency sending domains: the owner adds and picks them, the team sees them, client accounts only get the shared domain", async () => {

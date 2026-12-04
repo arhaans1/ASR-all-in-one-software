@@ -30,6 +30,8 @@ import {
   saveEmailSettings,
   sendTestEmail,
   sesApi,
+  SesError,
+  sesTenantName,
   snsStringToSign,
   textToHtml,
   verifySnsMessage,
@@ -122,6 +124,40 @@ describe("SES API client", () => {
     // Errors carry SES's code; an identity that's gone reads as null.
     const notFound = (async () => new Response(JSON.stringify({ message: "nope" }), { status: 404, headers: { "x-amzn-ErrorType": "NotFoundException:http://x" } })) as unknown as typeof fetch;
     expect(await sesApi({ accessKeyId: "A", secretAccessKey: "s", region: "ap-south-1", configurationSet: null }, notFound).getDomain("x.com")).toBeNull();
+  });
+
+  it("sets up tenants: looks up the account id once, ignores what already exists, and sends with the tenant", async () => {
+    const calls: { url: string; body: string }[] = [];
+    const f = (async (req: Request) => {
+      const body = await req.text();
+      calls.push({ url: req.url, body });
+      if (req.url.startsWith("https://sts.")) return new Response("<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>");
+      if (req.url.endsWith("/v2/email/tenants")) return new Response(JSON.stringify({ message: "exists" }), { status: 400, headers: { "x-amzn-ErrorType": "AlreadyExistsException:http://x" } });
+      if (req.url.endsWith("/v2/email/tenants/resources") && body.includes("configuration-set")) return new Response(JSON.stringify({ message: "denied" }), { status: 403, headers: { "x-amzn-ErrorType": "AccessDeniedException:http://x" } });
+      return new Response(JSON.stringify({ MessageId: "m1" }));
+    }) as unknown as typeof fetch;
+    const api = sesApi({ accessKeyId: "AKIA", secretAccessKey: "s", region: "ap-south-1", configurationSet: "cs" }, f);
+    expect(await api.resourceArn!("identity", "smile.in")).toBe("arn:aws:ses:ap-south-1:123456789012:identity/smile.in");
+    expect(await api.resourceArn!("configuration-set", "cs")).toBe("arn:aws:ses:ap-south-1:123456789012:configuration-set/cs");
+    expect(calls.filter((c) => c.url.startsWith("https://sts.")).length).toBe(1);
+    // Given in the environment: no lookup at all.
+    expect(await sesApi({ accessKeyId: "A", secretAccessKey: "s", region: "us-east-1", configurationSet: null, accountId: "999999999999" }, f).resourceArn!("identity", "x.com")).toBe("arn:aws:ses:us-east-1:999999999999:identity/x.com");
+    expect(calls.filter((c) => c.url.startsWith("https://sts.")).length).toBe(1);
+
+    calls.length = 0;
+    const name = sesTenantName("1111-2222");
+    await api.ensureTenant!(name, ["arn:aws:ses:ap-south-1:123456789012:identity/smile.in"], { sub_account_id: "1111-2222" });
+    expect(calls.map((c) => c.url.replace("https://email.ap-south-1.amazonaws.com/v2/email", ""))).toEqual(["/tenants", "/tenants/resources"]);
+    expect(JSON.parse(calls[0]!.body)).toEqual({ TenantName: "sa-1111-2222", Tags: [{ Key: "sub_account_id", Value: "1111-2222" }] });
+    expect(JSON.parse(calls[1]!.body)).toEqual({ TenantName: "sa-1111-2222", ResourceArn: "arn:aws:ses:ap-south-1:123456789012:identity/smile.in" });
+    // Other errors (missing IAM permission) are not swallowed.
+    await expect(api.ensureTenant!(name, ["arn:aws:ses:ap-south-1:123456789012:configuration-set/cs"])).rejects.toThrow(SesError);
+
+    calls.length = 0;
+    await api.send({ from: "a@smile.in", to: "b@c.com", subject: "Hi", text: "Hello", tenant: name });
+    expect(JSON.parse(calls[0]!.body)).toMatchObject({ TenantName: "sa-1111-2222" });
+    await api.send({ from: "a@smile.in", to: "b@c.com", subject: "Hi", text: "Hello" });
+    expect(JSON.parse(calls[1]!.body).TenantName).toBeUndefined();
   });
 
   it("builds the DNS records and simple HTML", () => {
@@ -247,6 +283,69 @@ describe("built-in email", () => {
     await as(owner, (tx) => removeAgencySendingDomain(tx, agencyId, id, ses));
     expect(deleted.at(-1)).toBe("mail.asrclients.in");
     expect(await as(owner, (tx) => listAgencySendingDomains(tx, agencyId))).toEqual([]);
+  });
+
+  it("with tenants on, each account sends through its own SES tenant, set up once per identity", async () => {
+    const tenantCalls: { name: string; arns: string[]; tags?: Record<string, string> }[] = [];
+    let refuseTenant = false;
+    const tses: SesApi = {
+      ...ses,
+      send: async (m) => {
+        if (refuseTenant && m.tenant) throw new SesError("The resource is not associated with tenant sa-x", 400, "BadRequestException");
+        return ses.send(m);
+      },
+      resourceArn: async (kind, name) => `arn:aws:ses:ap-south-1:123456789012:${kind}/${name}`,
+      ensureTenant: async (name, arns, tags) => void tenantCalls.push({ name, arns, tags }),
+    };
+    const deps = { ses: tses, tenants: true };
+    const name = sesTenantName(subAccountId);
+    const state = () => run((tx) => tx.execute<{ tenant: string | null; resources: string[] }>(sql`select * from app.email_tenant_state(${subAccountId}::uuid)`)).then((r) => r[0]);
+
+    // Off (the default): no tenant.
+    await sendTestEmail(run, subAccountId, "me@example.com", { ses: tses });
+    expect(sent.at(-1)!.tenant).toBeFalsy();
+    expect(tenantCalls).toEqual([]);
+
+    // First send: tenant created with the shared domain's identity and the configuration set.
+    await sendTestEmail(run, subAccountId, "me@example.com", deps);
+    expect(sent.at(-1)!.tenant).toBe(name);
+    expect(tenantCalls).toEqual([
+      {
+        name,
+        arns: ["arn:aws:ses:ap-south-1:123456789012:identity/mail.asrmediapro.com", "arn:aws:ses:ap-south-1:123456789012:configuration-set/asr-crm"],
+        tags: { sub_account_id: subAccountId, agency_id: agencyId },
+      },
+    ]);
+    expect(await state()).toEqual({ tenant: name, resources: ["arn:aws:ses:ap-south-1:123456789012:configuration-set/asr-crm", "arn:aws:ses:ap-south-1:123456789012:identity/mail.asrmediapro.com"] });
+
+    // Next send: nothing new to set up.
+    await sendTestEmail(run, subAccountId, "me@example.com", deps);
+    expect(sent.at(-1)!.tenant).toBe(name);
+    expect(tenantCalls.length).toBe(1);
+
+    // Its own verified domain: only that identity is added.
+    identity = { verified: true, dkimStatus: "SUCCESS", dkimTokens: ["tok1", "tok2", "tok3"], mailFromDomain: "bounce.smile.in", mailFromStatus: "SUCCESS" };
+    const { id } = await as(owner, (tx) => addSendingDomain(tx, scope(), "smile.in", tses));
+    await run((tx) => checkSendingDomain(tx, id, "smile.in", tses));
+    await as(owner, (tx) => saveEmailSettings(tx, subAccountId, { provider: "builtin_ses", domainId: id, fromLocal: "hello" }));
+    await sendTestEmail(run, subAccountId, "me@example.com", deps);
+    expect(tenantCalls.at(-1)!.arns).toEqual(["arn:aws:ses:ap-south-1:123456789012:identity/smile.in"]);
+    expect((await state())!.resources).toHaveLength(3);
+
+    // SES refuses the tenant (changed in AWS): the email still goes out, without it, and the state is reset.
+    refuseTenant = true;
+    await sendTestEmail(run, subAccountId, "me@example.com", deps);
+    expect(sent.at(-1)!.tenant).toBeFalsy();
+    expect(await state()).toEqual({ tenant: null, resources: [] });
+    refuseTenant = false;
+
+    // Tenant setup failing (e.g. missing IAM permission) never blocks sending.
+    await sendTestEmail(run, subAccountId, "me@example.com", { ...deps, ses: { ...tses, ensureTenant: async () => Promise.reject(new SesError("not authorized", 403, "AccessDeniedException")) } });
+    expect(sent.at(-1)!.tenant).toBeFalsy();
+    expect((await state())!.tenant).toBeNull();
+
+    await as(owner, (tx) => saveEmailSettings(tx, subAccountId, { provider: "builtin_ses" }));
+    await as(owner, (tx) => removeSendingDomain(tx, subAccountId, id, tses));
   });
 
   it("applies SES events: delivery, opens and clicks, hard bounces and complaints suppress the address", async () => {

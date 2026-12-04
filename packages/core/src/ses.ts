@@ -5,7 +5,16 @@
  */
 import { AwsClient } from "aws4fetch";
 
-export type SesConfig = { accessKeyId: string; secretAccessKey: string; region: string; configurationSet: string | null };
+export type SesConfig = {
+  accessKeyId: string;
+  secretAccessKey: string;
+  region: string;
+  configurationSet: string | null;
+  /** SES tenants per client account (AWS_SES_TENANTS=on): each account's mail goes through its own tenant. */
+  tenants?: boolean;
+  /** The AWS account id for resource ARNs (AWS_SES_ACCOUNT_ID, else looked up once with STS). */
+  accountId?: string | null;
+};
 
 export function sesConfig(): SesConfig | null {
   const accessKeyId = process.env.AWS_SES_ACCESS_KEY_ID?.trim();
@@ -16,6 +25,8 @@ export function sesConfig(): SesConfig | null {
     secretAccessKey,
     region: process.env.AWS_SES_REGION?.trim() || "ap-south-1",
     configurationSet: process.env.AWS_SES_CONFIGURATION_SET?.trim() || null,
+    tenants: /^(on|true|1)$/i.test(process.env.AWS_SES_TENANTS?.trim() ?? ""),
+    accountId: process.env.AWS_SES_ACCOUNT_ID?.trim() || null,
   };
 }
 
@@ -45,6 +56,8 @@ export type SesMessage = {
   tags?: Record<string, string>;
   configurationSet?: string | null;
   attachments?: { filename: string; contentType: string; content: Buffer }[];
+  /** Send through this SES tenant (its identity and configuration set must be associated with it). */
+  tenant?: string | null;
 };
 
 export type SesIdentity = { verified: boolean; dkimStatus: string; dkimTokens: string[]; mailFromDomain: string | null; mailFromStatus: string | null };
@@ -55,7 +68,14 @@ export type SesApi = {
   getDomain(domain: string): Promise<SesIdentity | null>;
   deleteDomain(domain: string): Promise<void>;
   send(m: SesMessage): Promise<{ messageId: string }>;
+  /** Creates the tenant if needed and associates these resources with it (existing ones are fine). */
+  ensureTenant?(name: string, resourceArns: string[], tags?: Record<string, string>): Promise<void>;
+  /** The ARN of a domain identity or configuration set in this SES account. */
+  resourceArn?(kind: "identity" | "configuration-set", name: string): Promise<string>;
 };
+
+/** The tenant name for a client account (letters, digits, - and _; at most 64). */
+export const sesTenantName = (subAccountId: string) => `sa-${subAccountId}`;
 
 type IdentityResponse = {
   VerifiedForSendingStatus?: boolean;
@@ -92,7 +112,39 @@ export function sesApi(cfg: SesConfig, f: typeof fetch = fetch): SesApi {
   }
 
   const enc = encodeURIComponent;
+  let accountId: Promise<string> | null = cfg.accountId ? Promise.resolve(cfg.accountId) : null;
+  // GetCallerIdentity needs no IAM permission; it tells us the account id for ARNs.
+  const lookupAccount = async () => {
+    const sts = new AwsClient({ accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey, region: cfg.region, service: "sts" });
+    const req = await sts.sign(`https://sts.${cfg.region}.amazonaws.com/`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "Action=GetCallerIdentity&Version=2011-06-15",
+    });
+    const res = await f(req, { signal: AbortSignal.timeout(15_000) });
+    const id = /<Account>(\d{12})<\/Account>/.exec(await res.text())?.[1];
+    if (!res.ok || !id) throw new SesError("Couldn't look up the AWS account id", res.status, null);
+    return id;
+  };
+  const ignoreExisting = async (p: Promise<unknown>) => {
+    try {
+      await p;
+    } catch (error) {
+      if (!(error instanceof SesError && error.code === "AlreadyExistsException")) throw error;
+    }
+  };
   return {
+    async resourceArn(kind, name) {
+      accountId ??= lookupAccount().catch((error) => {
+        accountId = null;
+        throw error;
+      });
+      return `arn:aws:ses:${cfg.region}:${await accountId}:${kind}/${name}`;
+    },
+    async ensureTenant(name, resourceArns, tags = {}) {
+      await ignoreExisting(call("POST", "/tenants", { TenantName: name, Tags: Object.entries(tags).map(([Key, Value]) => ({ Key, Value: Value.replace(TAG_VALUE, "_").slice(0, 256) || "_" })) }));
+      for (const arn of resourceArns) await ignoreExisting(call("POST", "/tenants/resources", { TenantName: name, ResourceArn: arn }));
+    },
     async createDomain(domain) {
       try {
         const r = await call<IdentityResponse>("POST", "/identities", { EmailIdentity: domain });
@@ -144,6 +196,7 @@ export function sesApi(cfg: SesConfig, f: typeof fetch = fetch): SesApi {
           Content: { Raw: { Data: raw.toString("base64") } },
           EmailTags: tags,
           ConfigurationSetName: m.configurationSet ?? undefined,
+          TenantName: m.tenant ?? undefined,
         });
         if (!r?.MessageId) throw new SesError("SES didn't return a message id", 502, null);
         return { messageId: r.MessageId };
@@ -161,6 +214,7 @@ export function sesApi(cfg: SesConfig, f: typeof fetch = fetch): SesApi {
         },
         EmailTags: tags,
         ConfigurationSetName: m.configurationSet ?? undefined,
+        TenantName: m.tenant ?? undefined,
       });
       if (!r?.MessageId) throw new SesError("SES didn't return a message id", 502, null);
       return { messageId: r.MessageId };
