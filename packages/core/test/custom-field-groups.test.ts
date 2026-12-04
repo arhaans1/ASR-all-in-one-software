@@ -203,7 +203,7 @@ describe("contact sections", () => {
 
 describe("forms: save answers on the contact", () => {
   it("maps each question type to its field type", () => {
-    expect(ANSWER_FIELD_TYPES).toEqual({ text: "text", textarea: "textarea", select: "select", radio: "radio", checkboxes: "multi_select", date: "date", number: "number" });
+    expect(ANSWER_FIELD_TYPES).toEqual({ text: "text", textarea: "textarea", select: "select", radio: "radio", checkboxes: "multi_select", date: "date", number: "number", rating: "number" });
     for (const kind of ["consent", "hidden", "heading", "page_break", "custom", "email", "phone", "first_name"] as const) expect(ANSWER_FIELD_TYPES[kind]).toBeUndefined();
     expect(answerToCustomValue({ type: "multi_select" }, ["Implants, crowns", "Braces"])).toEqual(["Implants, crowns", "Braces"]);
     expect(answerToCustomValue({ type: "number" }, "1,50,000")).toBe(150000);
