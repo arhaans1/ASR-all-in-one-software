@@ -15,6 +15,9 @@ const timestamps = {
 /** Weekly opening hours in the calendar's time zone: { mon: [{ start: "09:00", end: "17:00" }], … }. */
 export type WeeklyHours = Partial<Record<"mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun", { start: string; end: string }[]>>;
 
+/** Hours for particular dates (YYYY-MM-DD, calendar time zone) that replace that weekday's hours; [] = closed all day. */
+export type DateHours = Record<string, { start: string; end: string }[]>;
+
 /** A bookable calendar (e.g. "Free consultation, 30 min"). Visitors book through app.book_appointment(). */
 export const calendars = pgTable(
   "calendars",
@@ -32,6 +35,8 @@ export const calendars = pgTable(
     weeklyHours: jsonb("weekly_hours").$type<WeeklyHours>().notNull().default({}),
     /** Dates (YYYY-MM-DD, calendar time zone) with no availability, e.g. holidays. */
     blockedDates: text("blocked_dates").array().notNull().default(sql`'{}'::text[]`),
+    /** Date-specific hours (docs/CALENDARS.md "Date-specific hours"): replace the weekly hours on those dates. */
+    dateHours: jsonb("date_hours").$type<DateHours>().notNull().default({}),
     location: text("location"),
     confirmationMessage: text("confirmation_message"),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),

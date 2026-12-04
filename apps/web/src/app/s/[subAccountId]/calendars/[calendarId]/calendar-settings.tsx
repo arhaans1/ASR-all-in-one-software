@@ -1,6 +1,6 @@
 "use client";
 
-import { WEEKDAYS, type WeeklyHours } from "@asr/core/availability";
+import { WEEKDAYS, weekdayOf, type DateHours, type WeeklyHours } from "@asr/core/availability";
 import { Check, Copy, Loader2, Plus, Trash2, X } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -23,6 +23,8 @@ type Settings = {
   timezone: string;
   weeklyHours: WeeklyHours;
   blockedDates: string[];
+  /** Hours that replace the weekly hours on chosen dates ([] = closed that day). */
+  dateHours: DateHours;
   location: string | null;
   confirmationMessage: string | null;
   tags: string[];
@@ -59,11 +61,19 @@ export function CalendarSettings({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, start] = useTransition();
   const [newBlocked, setNewBlocked] = useState("");
+  const [newDate, setNewDate] = useState("");
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => {
     setS((x) => ({ ...x, [k]: v }));
     setDirty(true);
   };
   const setDay = (day: (typeof WEEKDAYS)[number], ranges: { start: string; end: string }[]) => set("weeklyHours", { ...s.weeklyHours, [day]: ranges });
+  const setDate = (ymd: string, ranges: { start: string; end: string }[] | null) => {
+    const next = { ...s.dateHours };
+    if (ranges) next[ymd] = ranges;
+    else delete next[ymd];
+    set("dateHours", Object.fromEntries(Object.entries(next).sort(([a], [b]) => a.localeCompare(b))));
+  };
+  const dateLabel = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
   const num = (k: "durationMinutes" | "slotIntervalMinutes" | "bufferMinutes" | "minNoticeMinutes" | "maxDaysAhead", label: string, hint?: string) => (
     <div>
       <Label htmlFor={k} hint={hint}>{label}</Label>
@@ -143,6 +153,64 @@ export function CalendarSettings({
                   </li>
                 );
               })}
+            </ul>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Date-specific hours"
+              description="Different hours on particular dates, like a late evening or a half day. They replace the weekly hours on that date only. For a full day off, use Days off below."
+            />
+            <ul className="divide-y divide-line">
+              {Object.entries(s.dateHours).map(([ymd, ranges]) => (
+                <li key={ymd} className="flex flex-wrap items-start gap-3 px-5 py-3">
+                  <div className="w-40 pt-1.5 text-sm font-medium text-ink">
+                    {dateLabel(ymd)}
+                    <label className="mt-1 flex items-center gap-2 text-xs font-normal text-muted">
+                      <input type="checkbox" checked={ranges.length > 0} onChange={(e) => setDate(ymd, e.target.checked ? [{ start: "10:00", end: "18:00" }] : [])} className="size-3.5 accent-brand" />
+                      Open
+                    </label>
+                  </div>
+                  <div className="flex-1 space-y-2">
+                    {ranges.length === 0 ? <p className="pt-1.5 text-sm text-muted">Closed</p> : null}
+                    {ranges.map((r, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <Input type="time" value={r.start} aria-label={`${dateLabel(ymd)} from`} onChange={(e) => setDate(ymd, ranges.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} className="w-32" />
+                        <span className="text-muted">–</span>
+                        <Input type="time" value={r.end} aria-label={`${dateLabel(ymd)} until`} onChange={(e) => setDate(ymd, ranges.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} className="w-32" />
+                        <button type="button" aria-label="Remove time range" onClick={() => setDate(ymd, ranges.filter((_, j) => j !== i))} className="rounded p-1 text-muted hover:text-danger">
+                          <X className="size-4" />
+                        </button>
+                      </div>
+                    ))}
+                    {ranges.length > 0 && ranges.length < 4 ? (
+                      <button type="button" onClick={() => setDate(ymd, [...ranges, { start: "16:00", end: "18:00" }])} className="text-sm text-brand hover:underline">
+                        <Plus className="inline size-3.5" /> Add hours
+                      </button>
+                    ) : null}
+                  </div>
+                  <button type="button" aria-label={`Remove ${dateLabel(ymd)}`} onClick={() => setDate(ymd, null)} className="rounded p-1.5 text-muted hover:text-danger">
+                    <Trash2 className="size-4" />
+                  </button>
+                </li>
+              ))}
+              <li className="flex flex-wrap items-center gap-2 px-5 py-3">
+                <Input type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} className="w-40" aria-label="Date with different hours" />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={!newDate || newDate in s.dateHours}
+                  onClick={() => {
+                    // Start from that weekday's usual hours.
+                    const usual = s.weeklyHours[weekdayOf(newDate)] ?? [];
+                    setDate(newDate, usual.length ? usual.map((r) => ({ ...r })) : [{ start: "10:00", end: "18:00" }]);
+                    setNewDate("");
+                  }}
+                >
+                  <Plus /> Add date
+                </Button>
+              </li>
             </ul>
           </Card>
 

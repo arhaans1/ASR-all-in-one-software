@@ -2,6 +2,7 @@ import { withAnon, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  addDays,
   availableSlots,
   bookAppointment,
   createAgency,
@@ -13,7 +14,10 @@ import {
   listAppointments,
   listContacts,
   setAppointmentStatus,
+  setCalendarDateHours,
   updateCalendar,
+  ymdInZone,
+  zonedTimeToUtc,
 } from "../src";
 
 let t: TestDb;
@@ -76,5 +80,39 @@ describe("calendars", () => {
     await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: slot.toISOString(), name: "Other Person", email: "o@example.com", phone: "+91 98000 00000", notes: "" }));
     // ...and restoring the cancelled one now clashes.
     await expect(as(owner, (tx) => setAppointmentStatus(tx, subAccountId, list[0]!.id, "booked"))).rejects.toThrow("taken");
+  });
+
+  it("date-specific hours: set, shown to visitors, enforced when booking, and removed", async () => {
+    const today = ymdInZone(new Date(), "Asia/Kolkata");
+    const evening = addDays(today, 2);
+    const closed = addDays(today, 3);
+    await as(owner, (tx) => setCalendarDateHours(tx, subAccountId, calendarId, evening, [{ start: "18:00", end: "19:00" }]));
+    await as(owner, (tx) => setCalendarDateHours(tx, subAccountId, calendarId, closed, []));
+    await expect(as(owner, (tx) => setCalendarDateHours(tx, subAccountId, calendarId, evening, [{ start: "19:00", end: "18:00" }]))).rejects.toThrow("ends before it starts");
+    await expect(as(owner, (tx) => setCalendarDateHours(tx, subAccountId, calendarId, "2099-02-30", []))).rejects.toThrow("Not a real date");
+
+    let cal = (await visitor((tx) => getPublicCalendar(tx, calendarId)))!;
+    expect(cal.dateHours).toEqual({ [evening]: [{ start: "18:00", end: "19:00" }], [closed]: [] });
+    const slots = availableSlots(cal, []);
+    expect(slots.get(evening)![0]!.toISOString()).toBe(zonedTimeToUtc(evening, "18:00", "Asia/Kolkata").toISOString());
+    expect(slots.get(evening)!.every((s) => s >= zonedTimeToUtc(evening, "18:00", "Asia/Kolkata") && s < zonedTimeToUtc(evening, "19:00", "Asia/Kolkata"))).toBe(true);
+    expect(slots.get(closed)).toBeUndefined();
+
+    const at = (ymd: string, hhmm: string) => zonedTimeToUtc(ymd, hhmm, "Asia/Kolkata").toISOString();
+    await expect(visitor((tx) => bookAppointment(tx, calendarId, { startsAt: at(evening, "10:00"), name: "Early", email: "early@example.com", phone: "", notes: "" }))).rejects.toThrow("isn't available");
+    await expect(visitor((tx) => bookAppointment(tx, calendarId, { startsAt: at(closed, "10:00"), name: "Closed", email: "closed@example.com", phone: "", notes: "" }))).rejects.toThrow("isn't available");
+    await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: at(evening, "18:00"), name: "Evening", email: "evening@example.com", phone: "", notes: "" }));
+
+    // Past dates are dropped on save.
+    await as(owner, (tx) => setCalendarDateHours(tx, subAccountId, calendarId, "2020-01-01", []));
+    expect(Object.keys((await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!.dateHours)).toEqual([evening, closed]);
+
+    // A full save keeps them; removing one date brings back the weekly hours.
+    const saved = (await as(owner, (tx) => getCalendar(tx, subAccountId, calendarId)))!;
+    await as(owner, (tx) => updateCalendar(tx, subAccountId, calendarId, { ...saved, dateHours: undefined }));
+    await as(owner, (tx) => setCalendarDateHours(tx, subAccountId, calendarId, closed, null));
+    cal = (await visitor((tx) => getPublicCalendar(tx, calendarId)))!;
+    expect(Object.keys(cal.dateHours ?? {})).toEqual([evening]);
+    expect(availableSlots(cal, []).get(closed)?.length).toBeGreaterThan(0);
   });
 });

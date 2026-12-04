@@ -1,12 +1,15 @@
 /**
  * Browser-safe booking availability: turns weekly hours in a calendar's time zone into concrete
- * slots, minus busy times (with buffers), the notice period and blocked dates. Uses only Intl,
+ * slots (date-specific hours replace them on chosen dates), minus busy times (with buffers), the
+ * notice period and blocked dates. Uses only Intl,
  * so it runs the same on the server (to validate a booking) and in the visitor's browser.
  */
 
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export type Weekday = (typeof WEEKDAYS)[number];
 export type WeeklyHours = Partial<Record<Weekday, { start: string; end: string }[]>>;
+/** Hours for chosen dates (YYYY-MM-DD) that replace the weekly hours on that day; [] = closed all day. */
+export type DateHours = Record<string, { start: string; end: string }[]>;
 
 export type AvailabilitySettings = {
   durationMinutes: number;
@@ -17,6 +20,8 @@ export type AvailabilitySettings = {
   timezone: string;
   weeklyHours: WeeklyHours;
   blockedDates: string[];
+  /** Date-specific hours: on these dates they replace the weekly hours (every team member gets them). */
+  dateHours?: DateHours;
 };
 
 export type Busy = { start: Date; end: Date };
@@ -85,7 +90,7 @@ export function availableSlots(cal: AvailabilitySettings, busy: Busy[], now = ne
   for (let i = 0; i <= span; i++) {
     const ymd = addDays(today, i);
     if (blocked.has(ymd)) continue;
-    const ranges = cal.weeklyHours[weekdayOf(ymd)] ?? [];
+    const ranges = cal.dateHours?.[ymd] ?? cal.weeklyHours[weekdayOf(ymd)] ?? [];
     const slots: Date[] = [];
     for (const r of ranges) {
       const end = toMinutes(r.end);

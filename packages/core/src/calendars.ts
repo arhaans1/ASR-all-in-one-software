@@ -1,22 +1,42 @@
 import { agencyMembers, appointments, calendarMembers, calendars, contacts, products, profiles, subAccountMembers, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { DEFAULT_WEEKLY_HOURS, isSlotOpen, membersFreeAt, WEEKDAYS, type AvailabilitySettings, type Busy, type TeamMember, type WeeklyHours } from "./availability";
+import { DEFAULT_WEEKLY_HOURS, isSlotOpen, membersFreeAt, WEEKDAYS, type AvailabilitySettings, type Busy, type DateHours, type TeamMember, type WeeklyHours } from "./availability";
 import { calendarNotifications } from "./calendar-notifications";
 import { isPermissionDenied, UserFacingError } from "./errors";
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
-const weeklyHoursSchema = z
-  .partialRecord(z.enum(WEEKDAYS), z.array(z.object({ start: hhmm, end: hhmm })).max(4))
+const rangesSchema = z.array(z.object({ start: hhmm, end: hhmm })).max(4);
+function checkRanges(v: Record<string, { start: string; end: string }[] | undefined>, ctx: z.RefinementCtx) {
+  for (const [day, ranges] of Object.entries(v)) {
+    const sorted = [...(ranges ?? [])].sort((a, b) => a.start.localeCompare(b.start));
+    sorted.forEach((r, i) => {
+      if (r.end <= r.start) ctx.addIssue({ code: "custom", message: `${day}: ${r.start}–${r.end} ends before it starts` });
+      if (i > 0 && r.start < sorted[i - 1]!.end) ctx.addIssue({ code: "custom", message: `${day}: times overlap` });
+    });
+  }
+}
+const weeklyHoursSchema = z.partialRecord(z.enum(WEEKDAYS), rangesSchema).superRefine(checkRanges);
+const isRealDate = (ymd: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return false;
+  const d = new Date(`${ymd}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === ymd;
+};
+/** Past dates no longer matter; dropping them keeps the list (max 200) from filling up. */
+function dropPastDates<T>(v: Record<string, T>, now = new Date()): Record<string, T> {
+  const cutoff = new Date(now.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
+  return Object.fromEntries(Object.entries(v).filter(([d]) => d >= cutoff));
+}
+/** Date-specific hours: YYYY-MM-DD → ranges that replace that day's weekly hours ([] = closed). */
+export const dateHoursSchema = z
+  .record(z.string(), rangesSchema)
   .superRefine((v, ctx) => {
-    for (const [day, ranges] of Object.entries(v)) {
-      const sorted = [...(ranges ?? [])].sort((a, b) => a.start.localeCompare(b.start));
-      sorted.forEach((r, i) => {
-        if (r.end <= r.start) ctx.addIssue({ code: "custom", message: `${day}: ${r.start}–${r.end} ends before it starts` });
-        if (i > 0 && r.start < sorted[i - 1]!.end) ctx.addIssue({ code: "custom", message: `${day}: times overlap` });
-      });
-    }
-  });
+    const bad = Object.keys(v).find((d) => !isRealDate(d));
+    if (bad) ctx.addIssue({ code: "custom", message: `${bad}: Not a real date (use YYYY-MM-DD)` });
+    if (Object.keys(v).length > 200) ctx.addIssue({ code: "custom", message: "Up to 200 dates" });
+    checkRanges(v, ctx);
+  })
+  .transform((v) => Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([d, r]) => [d, [...r].sort((x, y) => x.start.localeCompare(y.start))])) as DateHours);
 
 function validTimeZone(tz: string) {
   try {
@@ -38,6 +58,8 @@ export const calendarInput = z.object({
   timezone: z.string().refine(validTimeZone, "Unknown time zone"),
   weeklyHours: weeklyHoursSchema,
   blockedDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(200),
+  /** Left out = unchanged. */
+  dateHours: dateHoursSchema.optional(),
   location: z.string().trim().max(500).nullable(),
   confirmationMessage: z.string().trim().max(1000).nullable(),
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
@@ -91,7 +113,7 @@ export async function createCalendar(tx: UserTx, scope: { agencyId: string; subA
 }
 
 export async function updateCalendar(tx: UserTx, subAccountId: string, calendarId: string, input: z.input<typeof calendarInput>) {
-  const data = calendarInput.parse(input);
+  const data = calendarInput.parse(input.dateHours ? { ...input, dateHours: dropPastDates(input.dateHours) } : input);
   if (data.productId) {
     const [p] = await tx.select({ billing: products.billing, status: products.status }).from(products).where(and(eq(products.subAccountId, subAccountId), eq(products.id, data.productId)));
     if (!p || p.status !== "active") throw new UserFacingError("Pick an active product from Payments.");
@@ -106,6 +128,28 @@ export async function updateCalendar(tx: UserTx, subAccountId: string, calendarI
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change calendar settings.");
     throw error;
   }
+}
+
+/** Sets (or with `ranges` null, removes) the hours for one date, leaving the other dates as they are. */
+export async function setCalendarDateHours(tx: UserTx, subAccountId: string, calendarId: string, date: string, ranges: { start: string; end: string }[] | null) {
+  const cal = await getCalendar(tx, subAccountId, calendarId);
+  if (!cal) throw new UserFacingError("No calendar with that id in this client account.");
+  const next: Record<string, { start: string; end: string }[]> = { ...cal.dateHours };
+  if (ranges) next[date] = ranges;
+  else delete next[date];
+  const parsed = dateHoursSchema.safeParse(dropPastDates(next));
+  if (!parsed.success) throw new UserFacingError(parsed.error.issues[0]?.message ?? "Check the date and times.");
+  const rows = await tx
+    .update(calendars)
+    .set({ dateHours: parsed.data })
+    .where(and(eq(calendars.subAccountId, subAccountId), eq(calendars.id, calendarId)))
+    .returning({ id: calendars.id })
+    .catch((error) => {
+      if (isPermissionDenied(error)) throw new UserFacingError("Only admins can change calendar settings.");
+      throw error;
+    });
+  if (!rows.length) throw new UserFacingError("Only admins can change calendar settings.");
+  return parsed.data;
 }
 
 /** Saves the booking messages and manage-link rules (admins / managers, like the rest of the calendar). */
@@ -219,6 +263,7 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     timezone: r.timezone as string,
     weeklyHours: (r.weekly_hours as AvailabilitySettings["weeklyHours"]) ?? {},
     blockedDates: (r.blocked_dates as string[]) ?? [],
+    dateHours: (r.date_hours as DateHours | null) ?? {},
     location: r.location as string | null,
     confirmationMessage: r.confirmation_message as string | null,
     status: r.status as string,

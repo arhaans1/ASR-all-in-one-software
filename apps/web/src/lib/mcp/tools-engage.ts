@@ -34,6 +34,7 @@ import {
   openConversation,
   queueMessage,
   setAppointmentStatus,
+  setCalendarDateHours,
   setConversationStatus,
   setWorkflowStatus,
   STEP_TYPES,
@@ -51,6 +52,22 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     return (await ctx.as((tx) => listCalendars(tx, a.scope.subAccountId))).map((c) => ({ id: c.id, name: c.name, durationMinutes: c.durationMinutes, status: c.status, bookingUrl: `${ctx.origin}/book/${c.id}` }));
   }, { readOnly: true });
+
+  tool(
+    "set_calendar_date_hours",
+    "Different opening hours on one date (they replace that weekday's usual hours for that date only). Give hours [] to close the whole day, or hours null to go back to the usual weekly hours. Times are HH:MM in the calendar's time zone.",
+    {
+      ...subArg,
+      calendar_id: z.uuid(),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
+      hours: z.array(z.object({ start: z.string(), end: z.string() })).max(4).nullable(),
+    },
+    async ({ sub_account_id, calendar_id, date, hours }) => {
+      const a = await ctx.account(sub_account_id);
+      const dateHours = await ctx.as((tx) => setCalendarDateHours(tx, a.scope.subAccountId, calendar_id, date, hours));
+      return { dateHours };
+    },
+  );
 
   tool(
     "list_appointments",
