@@ -1,5 +1,17 @@
 import "server-only";
 import {
+  createCustomObject,
+  createObjectRecord,
+  deleteCustomObject,
+  deleteObjectRecord,
+  getCustomObject,
+  getObjectRecord,
+  linkRecordContacts,
+  listCustomObjects,
+  listObjectRecords,
+  setCustomObjectFields,
+  unlinkRecordContact,
+  updateObjectRecord,
   createCompaniesFromContacts,
   createCompany,
   deleteCompany,
@@ -47,6 +59,7 @@ import {
   UserFacingError,
   type DealStatus,
 } from "@asr/core";
+import { CUSTOM_FIELD_TYPE_KEYS } from "@asr/core/field-types";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -304,6 +317,115 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
   tool("delete_company", "Delete a company. Its contacts stay (unlinked, with the company name kept). Only when the user clearly asks.", { ...subArg, company_id: z.uuid() }, async ({ sub_account_id, company_id }) => {
     const a = await ctx.account(sub_account_id);
     await ctx.as((tx) => deleteCompany(tx, a.scope.subAccountId, company_id));
+    return { ok: true };
+  }, { destructive: true });
+
+  // ── Custom objects ──
+  const objectUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/contacts/objects/${id}`;
+  const fieldArg = z.object({
+    key: z.string().max(40).optional().describe("An existing field's key, to keep it (and its values). Leave out for a new field."),
+    label: z.string().min(1).max(60),
+    type: z.enum(CUSTOM_FIELD_TYPE_KEYS),
+    options: z.array(z.string().max(200)).max(100).optional().describe("Choices, for select / multi_select / radio"),
+  });
+  const valuesArg = z
+    .record(z.string(), z.string().max(10_000))
+    .optional()
+    .describe('Field values as text, keyed by field key or label, e.g. {"price": "4500000", "Status": "For sale"}. Empty text clears a field.');
+  tool("list_custom_objects", "The account's custom objects (record types like Properties or Vehicles) with their fields and record counts.", { ...subArg }, async ({ sub_account_id }) => {
+    const a = await ctx.account(sub_account_id);
+    const rows = await ctx.as((tx) => listCustomObjects(tx, a.scope.subAccountId));
+    return rows.map((o) => ({ ...o, url: objectUrl(a.scope.subAccountId, o.id) }));
+  }, { readOnly: true });
+  tool(
+    "create_custom_object",
+    "Create a custom object (admins only), e.g. name \"Property\", plural \"Properties\", primary_label \"Address\", with fields. Up to 20 objects and 50 fields each.",
+    {
+      ...subArg,
+      name: z.string().min(1).max(40),
+      plural_name: z.string().min(1).max(40),
+      primary_label: z.string().max(40).optional().describe('What each record\'s name is called (default "Name")'),
+      description: z.string().max(500).optional(),
+      fields: z.array(fieldArg).max(50).default([]),
+    },
+    async ({ sub_account_id, name, plural_name, primary_label, description, fields }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => createCustomObject(tx, a.scope, { name, pluralName: plural_name, primaryLabel: primary_label, description, fields }));
+      return { id, url: objectUrl(a.scope.subAccountId, id) };
+    },
+  );
+  tool(
+    "set_custom_object_fields",
+    "Replace a custom object's fields (admins only). Send every field to keep, with its key; fields left out are removed (their values hidden). A saved field keeps its type.",
+    { ...subArg, object_id: z.string().max(40).describe("The object's id or key"), fields: z.array(fieldArg).max(50) },
+    async ({ sub_account_id, object_id, fields }) => {
+      const a = await ctx.account(sub_account_id);
+      return { fields: await ctx.as((tx) => setCustomObjectFields(tx, a.scope.subAccountId, object_id, fields)) };
+    },
+  );
+  tool("delete_custom_object", "Delete a custom object and all its records (admins only). Only when the user clearly asks.", { ...subArg, object_id: z.uuid() }, async ({ sub_account_id, object_id }) => {
+    const a = await ctx.account(sub_account_id);
+    await ctx.as((tx) => deleteCustomObject(tx, a.scope.subAccountId, object_id));
+    return { ok: true };
+  }, { destructive: true });
+  tool(
+    "list_object_records",
+    "A custom object's records (newest first), with field values and linked-contact counts. Search by name.",
+    { ...subArg, object_id: z.string().max(40).describe("The object's id or key"), query: z.string().max(200).optional(), limit: z.number().int().min(1).max(1000).default(200) },
+    async ({ sub_account_id, object_id, query, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as(async (tx) => {
+        const o = await getCustomObject(tx, a.scope.subAccountId, object_id);
+        if (!o) throw new UserFacingError("No custom object with that id or key in this account.");
+        const rows = await listObjectRecords(tx, a.scope.subAccountId, o.id, { q: query, limit });
+        return rows.map((r) => ({ ...r, url: `${objectUrl(a.scope.subAccountId, o.id)}/${r.id}` }));
+      });
+    },
+    { readOnly: true },
+  );
+  tool("get_object_record", "One custom object record with its values and linked contacts.", { ...subArg, record_id: z.uuid() }, async ({ sub_account_id, record_id }) => {
+    const a = await ctx.account(sub_account_id);
+    const r = await ctx.as((tx) => getObjectRecord(tx, a.scope.subAccountId, record_id));
+    if (!r) throw new UserFacingError("No record with that id in this account.");
+    const { object, ...rest } = r;
+    return { ...rest, object: { id: object.id, key: object.key, name: object.name, fields: object.fields }, url: `${objectUrl(a.scope.subAccountId, object.id)}/${r.id}` };
+  }, { readOnly: true });
+  tool(
+    "create_object_record",
+    "Add a record to a custom object, optionally linked to contacts.",
+    { ...subArg, object_id: z.string().max(40).describe("The object's id or key"), name: z.string().min(1).max(200), values: valuesArg, contact_ids: z.array(z.uuid()).max(500).optional() },
+    async ({ sub_account_id, object_id, name, values, contact_ids }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => createObjectRecord(tx, a.scope, object_id, { name, values, contactIds: contact_ids }));
+      return { id };
+    },
+  );
+  tool(
+    "update_object_record",
+    "Change a record's name and/or field values (only the fields sent change).",
+    { ...subArg, record_id: z.uuid(), name: z.string().min(1).max(200).optional(), values: valuesArg },
+    async ({ sub_account_id, record_id, name, values }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => updateObjectRecord(tx, a.scope.subAccountId, record_id, { name, values }));
+      return { ok: true };
+    },
+  );
+  tool(
+    "link_object_record_contacts",
+    "Link contacts to a custom object record, or with unlink: true, unlink them.",
+    { ...subArg, record_id: z.uuid(), contact_ids: z.array(z.uuid()).min(1).max(500), unlink: z.boolean().default(false) },
+    async ({ sub_account_id, record_id, contact_ids, unlink }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!unlink) return { linked: await ctx.as((tx) => linkRecordContacts(tx, a.scope, record_id, contact_ids)) };
+      await ctx.as(async (tx) => {
+        for (const id of contact_ids) await unlinkRecordContact(tx, a.scope.subAccountId, record_id, id);
+      });
+      return { unlinked: contact_ids.length };
+    },
+  );
+  tool("delete_object_record", "Delete a custom object record (its contacts stay). Only when the user clearly asks.", { ...subArg, record_id: z.uuid() }, async ({ sub_account_id, record_id }) => {
+    const a = await ctx.account(sub_account_id);
+    await ctx.as((tx) => deleteObjectRecord(tx, a.scope.subAccountId, record_id));
     return { ok: true };
   }, { destructive: true });
 

@@ -144,3 +144,25 @@ contacts (add one, or remove one from the company) and their deals.
   `company_contacts_sync` (on companies) keep names and links in step.
 - MCP connector: `list_companies`, `get_company`, `create_company`, `update_company`, `link_contacts_to_company`,
   `create_companies_from_contacts`, `delete_company`; `list_contacts` shows `companyId`.
+
+## Custom objects
+
+**Contacts → Objects** lets an account keep its own kinds of records, like GoHighLevel's custom objects: Properties for
+a real-estate client, Vehicles for a garage, Policies for an insurance agent. Each record has a name (called whatever
+fits, e.g. "Address") and the object's own fields, and links to any number of contacts.
+
+- **Objects (admins):** "New object" asks for the name (one and many), what each record is called and a description;
+  then add fields with the same types as contact custom fields (text, number, money, dropdowns, yes / no, dates…).
+  Fields can be renamed, reordered and removed (their values are hidden, not lost); a saved field keeps its type.
+  Up to 20 objects per account and 50 fields per object. Deleting an object deletes its records.
+- **Records:** each object's page lists its records (name search, the first three fields as columns, linked contacts).
+  A record's page shows its values and contacts: edit it, link or unlink contacts, delete it. Adding, changing and
+  deleting records follow **Add / Edit / Delete contacts**; everyone with Contacts sees them.
+- **On a contact:** a "Records" card lists the records it's linked to and links another one. Links only show for
+  contacts the person can see. Deleting a contact removes its links, not the records.
+- Database: `custom_objects` (fields kept as a list on the object), `custom_object_records` (values under each field's
+  key), `custom_object_record_contacts`; all with RLS and audit, each tied to its account by composite foreign keys.
+  Migrations 0251/0252. Logic in `packages/core/src/custom-objects.ts`.
+- MCP connector: `list_custom_objects`, `create_custom_object`, `set_custom_object_fields`, `delete_custom_object`,
+  `list_object_records`, `get_object_record`, `create_object_record`, `update_object_record`,
+  `link_object_record_contacts`, `delete_object_record`. Objects can be named by id or key (e.g. `property`).

@@ -2973,3 +2973,60 @@ describe("companies", () => {
     }
   });
 });
+
+describe("custom objects", () => {
+  it("admins define objects; records and contact links follow the contacts permissions, within the account; anon and other agencies see nothing", async () => {
+    const { customObjects, customObjectRecords, customObjectRecordContacts } = await import("../src/schema");
+    const addObject = (by: string, name: string, key: string, sub = ids.subA1) =>
+      as(by, (tx) => tx.insert(customObjects).values({ agencyId: ids.agencyA, subAccountId: sub, key, name, pluralName: `${name}s` }).returning({ id: customObjects.id }));
+    // Only admins define objects.
+    expect(await pgError(addObject(ids.clientUser, "Vehicle", "vehicle"))).toBe("42501");
+    const [obj] = await addObject(ids.clientAdmin, "Vehicle", "vehicle");
+    expect(await pgError(addObject(ids.clientAdmin, "Bad key", "Bad Key"))).toBe("23514");
+    expect(await as(ids.clientUser, (tx) => tx.update(customObjects).set({ name: "Car" }).where(eq(customObjects.id, obj!.id)).returning())).toHaveLength(0);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(customObjects))).toHaveLength(1);
+
+    // Team members add and edit records (owner defaults to them) but can't delete.
+    const addRecord = (by: string, name: string, objectId = obj!.id, sub = ids.subA1) =>
+      as(by, (tx) => tx.insert(customObjectRecords).values({ agencyId: ids.agencyA, subAccountId: sub, objectId, name }).returning({ id: customObjectRecords.id }));
+    const [rec] = await addRecord(ids.clientUser, "KA-01-1234");
+    expect((await t.admin.select().from(customObjectRecords).where(eq(customObjectRecords.id, rec!.id)))[0]!.ownerUserId).toBe(ids.clientUser);
+    await as(ids.clientUser, (tx) => tx.update(customObjectRecords).set({ values: { colour: "red" } }).where(eq(customObjectRecords.id, rec!.id)));
+    expect(await as(ids.clientUser, (tx) => tx.delete(customObjectRecords).where(eq(customObjectRecords.id, rec!.id)).returning())).toHaveLength(0);
+    // A record can't sit under another account's object.
+    expect(await pgError(t.admin.insert(customObjectRecords).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, objectId: obj!.id, name: "Cross" }))).toBe("23503");
+
+    // Links: only to contacts in the same account.
+    const [asha] = await t.admin.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.subAccountId, ids.subA1), eq(contacts.firstName, "Asha")));
+    const [ravi] = await t.admin.select({ id: contacts.id }).from(contacts).where(eq(contacts.firstName, "Ravi"));
+    const link = (by: string, contactId: string) =>
+      as(by, (tx) => tx.insert(customObjectRecordContacts).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, recordId: rec!.id, contactId }));
+    await link(ids.clientUser, asha!.id);
+    // Another account's contact: the policy refuses it (can't be seen), and the foreign key would too.
+    expect(await pgError(link(ids.clientAdmin, ravi!.id))).toBe("42501");
+    expect(await pgError(t.admin.insert(customObjectRecordContacts).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, recordId: rec!.id, contactId: ravi!.id }))).toBe("23503");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(customObjectRecordContacts))).toHaveLength(1);
+
+    // Other agencies and visitors see and change nothing.
+    for (const table of [customObjects, customObjectRecords, customObjectRecordContacts]) {
+      expect(await as(ids.ownerB, (tx) => tx.select().from(table))).toHaveLength(0);
+      expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(table)))).toBe("42501");
+    }
+    expect(await pgError(addRecord(ids.ownerB, "Sneaky"))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.update(customObjectRecords).set({ name: "Hijack" }).where(eq(customObjectRecords.id, rec!.id)).returning())).toHaveLength(0);
+
+    // Without the contacts module: nothing.
+    await t.admin.update(subAccountMembers).set({ modules: [] }).where(eq(subAccountMembers.userId, ids.clientUser));
+    expect(await as(ids.clientUser, (tx) => tx.select().from(customObjectRecords))).toHaveLength(0);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(customObjectRecordContacts))).toHaveLength(0);
+    expect(await pgError(addRecord(ids.clientUser, "No module"))).toBe("42501");
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(eq(subAccountMembers.userId, ids.clientUser));
+
+    // Audited; deleting the object (admin) removes its records and links.
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'custom_object_records' and entity_id = ${rec!.id}`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(2);
+    await as(ids.clientAdmin, (tx) => tx.delete(customObjects).where(eq(customObjects.id, obj!.id)));
+    expect(await t.admin.select().from(customObjectRecords).where(eq(customObjectRecords.id, rec!.id))).toHaveLength(0);
+    expect(await t.admin.select().from(customObjectRecordContacts).where(eq(customObjectRecordContacts.recordId, rec!.id))).toHaveLength(0);
+  });
+});
