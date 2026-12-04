@@ -23,7 +23,7 @@ export async function YouTubeCard({ tx, subAccountId, webinar, notice }: { tx: U
       <CardBody className="space-y-3 text-sm">
         {notice && NOTICES[notice] ? <p className="rounded-md bg-surface-muted px-3 py-2 text-ink">{NOTICES[notice]}</p> : null}
         {!youtubeConfigured() ? (
-          <p className="text-muted">Connecting YouTube needs the Google sign-in keys set up for this app. Until then, start a stream in YouTube Studio and paste its link in Video link.</p>
+          <p className="text-muted">Start a live stream in YouTube Studio (or the YouTube app), set it to Unlisted, and paste its link in Video link above. Attendees watch it in your own player.</p>
         ) : !conn ? (
           <>
             <p className="text-muted">Connect your YouTube channel once. We'll create an unlisted live stream for each webinar and give you the stream key.</p>
