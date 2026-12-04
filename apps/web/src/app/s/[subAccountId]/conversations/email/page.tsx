@@ -3,14 +3,12 @@ import { AlertTriangle, ArrowLeft, PauseCircle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { CopyText } from "@/components/copy-text";
+import { SendingDomainCard } from "@/components/sending-domain-card";
 import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select, SelectField, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { addDomainAction, removeDomainAction, saveEmailSettingsAction, sendTestEmailAction, verifyDomainAction } from "./actions";
 
 export const metadata = { title: "Email services" };
-
-const STATUS = { verified: ["success", "Verified"], pending: ["warning", "Waiting for DNS"], failed: ["danger", "Failed"] } as const;
 
 export default async function EmailServicesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
@@ -74,7 +72,7 @@ export default async function EmailServicesPage({ params }: { params: Promise<{ 
                     <input name="fromLocal" defaultValue={settings.fromLocal ?? ""} placeholder="hello" className="h-9 w-36 rounded-md border border-line bg-surface px-3 text-sm" aria-label="Before the @" />
                     <span className="text-muted">@</span>
                     <Select name="domainId" defaultValue={settings.domainId ?? ""} className="flex-1" aria-label="Domain">
-                      <option value="">{settings.fallbackAddress.split("@")[1]} (shared)</option>
+                      <option value="">{settings.fallbackAddress.split("@")[1]} ({settings.agencyDomain ? "your agency's" : "shared"})</option>
                       {verified.map((d) => (
                         <option key={d.id} value={d.id}>
                           {d.domain}
@@ -131,59 +129,24 @@ export default async function EmailServicesPage({ params }: { params: Promise<{ 
       <Card className="mt-6">
         <CardHeader title="Sending domains" description="Send from your own domain (like hello@yourclinic.in). Add these records where your domain's DNS is managed (GoDaddy, Cloudflare, Hostinger…). We check every few minutes." />
         <CardBody className="space-y-6">
-          {domains.map((d) => {
-            const [tone, label] = STATUS[d.status as keyof typeof STATUS] ?? STATUS.pending;
-            return (
-              <div key={d.id} className="rounded-lg border border-line p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-ink">{d.domain}</span>
-                    <Badge tone={tone}>{label}</Badge>
-                    {d.mailFromStatus === "SUCCESS" ? <Badge tone="success">MAIL FROM ready</Badge> : null}
-                  </div>
-                  <div className="flex gap-2">
-                    {d.status !== "verified" ? (
-                      <ActionForm action={verifyDomainAction.bind(null, subAccountId, d.id)}>
-                        <SubmitButton size="sm" variant="secondary">Verify now</SubmitButton>
-                      </ActionForm>
-                    ) : null}
-                    <ActionForm action={removeDomainAction.bind(null, subAccountId, d.id)}>
-                      <SubmitButton size="sm" variant="ghost" className="text-danger">Remove</SubmitButton>
+          {domains.map((d) => (
+            <SendingDomainCard
+              key={d.id}
+              d={d}
+              actions={
+                <>
+                  {d.status !== "verified" ? (
+                    <ActionForm action={verifyDomainAction.bind(null, subAccountId, d.id)}>
+                      <SubmitButton size="sm" variant="secondary">Verify now</SubmitButton>
                     </ActionForm>
-                  </div>
-                </div>
-                {d.lastError ? <p className="mt-2 text-sm text-danger">{d.lastError}</p> : null}
-                {d.status !== "verified" || d.mailFromStatus !== "SUCCESS" ? (
-                  <div className="mt-3 overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="text-xs text-muted">
-                        <tr>
-                          <th className="py-1 pr-3 font-medium">For</th>
-                          <th className="py-1 pr-3 font-medium">Type</th>
-                          <th className="py-1 pr-3 font-medium">Name / host</th>
-                          <th className="py-1 font-medium">Value</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {d.records.map((r, i) => (
-                          <tr key={i} className="border-t border-line align-top">
-                            <td className="py-2 pr-3 whitespace-nowrap">
-                              {r.purpose}
-                              {r.required ? null : <span className="block text-xs text-muted">recommended</span>}
-                            </td>
-                            <td className="py-2 pr-3">{r.type}</td>
-                            <td className="py-2 pr-3"><CopyText text={r.name} /></td>
-                            <td className="py-2"><CopyText text={r.value} /></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    <p className="mt-2 text-xs text-muted">Some DNS providers add your domain to the name automatically: then enter only the part before .{d.domain}. If you already have an SPF or DMARC record, keep it and don't add a second one.</p>
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
+                  ) : null}
+                  <ActionForm action={removeDomainAction.bind(null, subAccountId, d.id)}>
+                    <SubmitButton size="sm" variant="ghost" className="text-danger">Remove</SubmitButton>
+                  </ActionForm>
+                </>
+              }
+            />
+          ))}
           <ActionForm action={addDomainAction.bind(null, subAccountId)} className="flex items-end gap-2" resetOnSuccess>
             <Field label="Add a domain" name="domain" required placeholder="yourclinic.in" className="flex-1" />
             <SubmitButton>Add domain</SubmitButton>

@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
-import { check, date, foreignKey, integer, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import { profiles, subAccounts } from "./tenancy";
+import { boolean, check, date, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { agencies, profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
   agencyId: uuid("agency_id").notNull(),
@@ -42,6 +42,41 @@ export const sendingDomains = pgTable(
     unique("sending_domains_id_sub_account_key").on(t.id, t.subAccountId),
     check("sending_domains_status_check", sql`${t.status} in ('pending', 'verified', 'failed')`),
     check("sending_domains_domain_check", sql`${t.domain} ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$'`),
+  ],
+);
+
+/**
+ * An agency's own domain for the built-in email service (Amazon SES identity with Easy DKIM). The
+ * default one is shared by the agency's client accounts: those without their own verified domain
+ * send from <account-alias>@<this domain> instead of the platform's shared domain.
+ */
+export const agencySendingDomains = pgTable(
+  "agency_sending_domains",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    domain: text("domain").notNull(),
+    /** pending → verified, or failed (DNS records not found in time / removed). */
+    status: text("status").notNull().default("pending"),
+    dkimTokens: text("dkim_tokens").array().notNull().default(sql`'{}'::text[]`),
+    mailFromDomain: text("mail_from_domain"),
+    mailFromStatus: text("mail_from_status"),
+    lastError: text("last_error"),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    /** The domain client accounts share (one per agency; used only while verified). */
+    isDefault: boolean("is_default").notNull().default(false),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    unique("agency_sending_domains_domain_key").on(t.domain),
+    index("agency_sending_domains_agency_idx").on(t.agencyId),
+    uniqueIndex("agency_sending_domains_default_key").on(t.agencyId).where(sql`${t.isDefault}`),
+    check("agency_sending_domains_status_check", sql`${t.status} in ('pending', 'verified', 'failed')`),
+    check("agency_sending_domains_domain_check", sql`${t.domain} ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$'`),
   ],
 );
 

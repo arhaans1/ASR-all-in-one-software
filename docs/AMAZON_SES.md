@@ -15,6 +15,14 @@ can switch to their own SMTP mailbox under **Conversations → Channels**. Platf
   (`bounce.<domain>`). The page shows the 3 DKIM CNAMEs, the MAIL FROM MX and SPF records, and a
   DMARC record, each with a copy button. **Verify now** checks SES at once. The jobs tick checks
   pending domains every 10 minutes for 3 days, and verified ones daily.
+- **Agency domains.** Under **Email sending** in the agency, the owner (`white_label.manage`) adds
+  the agency's own domain (a subdomain such as `mail.youragency.com` is best), with the same DNS
+  records and checks. Once it's verified, **Use for client accounts** makes it the shared domain:
+  every client account without its own verified domain then sends as `<account-slug>@mail.youragency.com`
+  instead of `@mail.asrmediapro.com`. A client account's own verified domain always wins. If the
+  agency domain stops being verified, or is removed, sending falls back to the platform's domain.
+  A domain lives in one place only (an agency or one client account), because SES has one identity
+  per domain. Table `agency_sending_domains`; `app.email_sender` returns `shared_domain`.
 - **Tags.** Every send carries the SES tags `sub_account_id`, `agency_id` and `kind`
   (transactional / marketing / test), and uses the configuration set in `AWS_SES_CONFIGURATION_SET`.
 - **Events.** SES sends events to SNS, which posts them to `https://crm.asrmediapro.com/api/email/ses-events`.

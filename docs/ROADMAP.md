@@ -148,5 +148,5 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 ### Later (agreed to postpone)
 - [x] Two-factor sign-in (Supabase MFA): opt-in authenticator apps, enforced by the proxy (docs/ARCHITECTURE.md "Two-step sign-in")
 - [ ] Platform emails (invitations, sign-in) stay on Resend; clients' email uses SES (above)
-- [ ] Built-in email later: agency-level sending domains shared by client accounts, SES tenants per account, billing from email_usage
+- [ ] Built-in email later: ~~agency-level sending domains shared by client accounts~~ (done, docs/AMAZON_SES.md "Agency domains"), SES tenants per account, billing from email_usage
 - [ ] Paid in-browser live video (LiveKit etc.): on hold (💰)

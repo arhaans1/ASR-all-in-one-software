@@ -4,12 +4,12 @@
  * events (SES → SNS → /api/email/ses-events). "custom_smtp": the client's own mailbox (Channels).
  * Platform/system emails (invitations, sign-in) keep using Resend (platform-email.ts).
  */
-import { emailSettings, emailUsage, messagingChannels, sendingDomains, subAccounts, type UserTx } from "@asr/db";
+import { agencySendingDomains, emailSettings, emailUsage, messagingChannels, sendingDomains, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { decryptSecret } from "./ai";
-import { isPermissionDenied, UserFacingError } from "./errors";
+import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { smtpTransport, type SmtpSettings, type TransportFactory } from "./messaging-providers";
 import { sendPlatformEmail } from "./platform-email";
 import { domainDnsRecords, mailFromFor, sesApi, sesConfig, SesError, sharedEmailDomain, textToHtml, type SesDnsRecord, type SesApi } from "./ses";
@@ -57,6 +57,7 @@ export async function getEmailSettings(tx: UserTx, subAccountId: string) {
     throw error;
   }
   if (!row) throw new UserFacingError("Account not found.");
+  const [shared] = await tx.execute<{ domain: string | null }>(sql`select app.email_shared_domain(${subAccountId}::uuid) as domain`);
   return {
     provider: row.provider,
     domainId: row.domain_id,
@@ -64,7 +65,9 @@ export async function getEmailSettings(tx: UserTx, subAccountId: string) {
     fromName: row.from_name,
     replyTo: row.reply_to,
     physicalAddress: row.physical_address,
-    fallbackAddress: `${row.fallback_local}@${sharedEmailDomain()}`,
+    fallbackAddress: `${row.fallback_local}@${shared?.domain ?? sharedEmailDomain()}`,
+    /** The agency's shared domain, when the agency has set one (else the platform's is used). */
+    agencyDomain: shared?.domain ?? null,
     pausedAt: row.paused_at ? new Date(row.paused_at) : null,
     pauseReason: row.pause_reason,
   };
@@ -139,17 +142,43 @@ export function normalizeDomain(raw: string) {
     .replace(/\.$/, "");
 }
 
+const sesRegion = () => sesConfig()?.region ?? process.env.AWS_SES_REGION ?? "ap-south-1";
+
+/** Normalises and checks a domain someone wants to send from. */
+function checkedDomain(rawDomain: string) {
+  const domain = normalizeDomain(rawDomain);
+  if (!DOMAIN.test(domain) || domain.length > 253) throw new UserFacingError("Enter a domain like yourclinic.in");
+  const platform = sharedEmailDomain().split(".").slice(-2).join(".");
+  if (domain === platform || domain.endsWith(`.${platform}`)) throw new UserFacingError("That domain belongs to the platform. Use your own domain.");
+  return domain;
+}
+
+/** Creates the SES identity (Easy DKIM) and its MAIL FROM subdomain; undoes the row if SES refuses. */
+async function createSesIdentity(ses: SesApi, domain: string, undo: () => Promise<unknown>) {
+  let tokens: string[];
+  try {
+    tokens = (await ses.createDomain(domain)).dkimTokens;
+  } catch (error) {
+    await undo();
+    throw new UserFacingError(`Amazon SES couldn't add the domain: ${(error as Error).message.slice(0, 200)}`);
+  }
+  const mailFrom = mailFromFor(domain);
+  try {
+    await ses.setMailFrom(domain, mailFrom);
+  } catch (error) {
+    console.warn("SES mail-from setup failed", (error as Error).message);
+  }
+  return { tokens, mailFrom };
+}
+
 export async function listSendingDomains(tx: UserTx, subAccountId: string) {
-  const region = sesConfig()?.region ?? process.env.AWS_SES_REGION ?? "ap-south-1";
+  const region = sesRegion();
   const rows = await tx.select().from(sendingDomains).where(eq(sendingDomains.subAccountId, subAccountId)).orderBy(asc(sendingDomains.createdAt));
   return rows.map((d) => ({ ...d, records: domainDnsRecords(d.domain, d.dkimTokens, region, d.mailFromDomain) as SesDnsRecord[] }));
 }
 
 export async function addSendingDomain(tx: UserTx, scope: Scope, rawDomain: string, ses: SesApi | null = defaultSes()) {
-  const domain = normalizeDomain(rawDomain);
-  if (!DOMAIN.test(domain) || domain.length > 253) throw new UserFacingError("Enter a domain like yourclinic.in");
-  const platform = sharedEmailDomain().split(".").slice(-2).join(".");
-  if (domain === platform || domain.endsWith(`.${platform}`)) throw new UserFacingError("That domain belongs to the platform. Use your own domain.");
+  const domain = checkedDomain(rawDomain);
   if (!ses) throw new UserFacingError("The built-in email service isn't set up yet.");
   let id: string;
   try {
@@ -160,22 +189,10 @@ export async function addSendingDomain(tx: UserTx, scope: Scope, rawDomain: stri
     id = row!.id;
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can add sending domains.");
-    if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("That domain has already been added (here or in another account).");
+    if (isUniqueViolation(error)) throw new UserFacingError("That domain has already been added (here, in another account or by your agency).");
     throw error;
   }
-  let tokens: string[];
-  try {
-    tokens = (await ses.createDomain(domain)).dkimTokens;
-  } catch (error) {
-    await tx.delete(sendingDomains).where(eq(sendingDomains.id, id));
-    throw new UserFacingError(`Amazon SES couldn't add the domain: ${(error as Error).message.slice(0, 200)}`);
-  }
-  const mailFrom = mailFromFor(domain);
-  try {
-    await ses.setMailFrom(domain, mailFrom);
-  } catch (error) {
-    console.warn("SES mail-from setup failed", (error as Error).message);
-  }
+  const { tokens, mailFrom } = await createSesIdentity(ses, domain, () => tx.delete(sendingDomains).where(eq(sendingDomains.id, id)));
   await tx.execute(sql`select app.set_sending_domain_tokens(${id}::uuid, ${pgTextArray(tokens)}::text[], ${mailFrom})`);
   return { id, domain };
 }
@@ -193,7 +210,7 @@ export async function removeSendingDomain(tx: UserTx, subAccountId: string, id: 
 }
 
 /** Reads the domain's state from SES and stores it (server side). */
-export async function checkSendingDomain(tx: UserTx, id: string, domain: string, ses: SesApi) {
+export async function checkSendingDomain(tx: UserTx, id: string, domain: string, ses: SesApi, owner: "account" | "agency" = "account") {
   let status: "pending" | "verified" | "failed" = "pending";
   let mailFrom: string | null = null;
   let error: string | null = null;
@@ -213,7 +230,8 @@ export async function checkSendingDomain(tx: UserTx, id: string, domain: string,
   } catch (e) {
     error = e instanceof SesError ? `Amazon SES: ${e.message.slice(0, 200)}` : "Couldn't reach Amazon SES. It will try again.";
   }
-  await tx.execute(sql`select app.set_sending_domain_status(${id}::uuid, ${status}, ${mailFrom}, ${error})`);
+  if (owner === "agency") await tx.execute(sql`select app.set_agency_sending_domain_status(${id}::uuid, ${status}, ${mailFrom}, ${error})`);
+  else await tx.execute(sql`select app.set_sending_domain_status(${id}::uuid, ${status}, ${mailFrom}, ${error})`);
   return { status, mailFromStatus: mailFrom, error };
 }
 
@@ -222,7 +240,59 @@ export async function runSendingDomainChecks(run: Run, ses: SesApi | null = defa
   if (!ses) return 0;
   const due = await run((tx) => tx.execute<{ id: string; domain: string }>(sql`select * from app.sending_domains_to_check(20)`));
   for (const d of due) await run((tx) => checkSendingDomain(tx, d.id, d.domain, ses));
-  return due.length;
+  const agencyDue = await run((tx) => tx.execute<{ id: string; domain: string }>(sql`select * from app.agency_sending_domains_to_check(10)`));
+  for (const d of agencyDue) await run((tx) => checkSendingDomain(tx, d.id, d.domain, ses, "agency"));
+  return due.length + agencyDue.length;
+}
+
+// ── Agency sending domains (shared by the agency's client accounts) ────────────────────
+
+/** The agency's domains with their DNS records (its team, RLS). */
+export async function listAgencySendingDomains(tx: UserTx, agencyId: string) {
+  const region = sesRegion();
+  const rows = await tx.select().from(agencySendingDomains).where(eq(agencySendingDomains.agencyId, agencyId)).orderBy(asc(agencySendingDomains.createdAt));
+  return rows.map((d) => ({ ...d, records: domainDnsRecords(d.domain, d.dkimTokens, region, d.mailFromDomain) as SesDnsRecord[] }));
+}
+
+export async function addAgencySendingDomain(tx: UserTx, scope: { agencyId: string; userId: string }, rawDomain: string, ses: SesApi | null = defaultSes()) {
+  const domain = checkedDomain(rawDomain);
+  if (!ses) throw new UserFacingError("The built-in email service isn't set up yet.");
+  let id: string;
+  try {
+    const [row] = await tx.insert(agencySendingDomains).values({ agencyId: scope.agencyId, domain, createdBy: scope.userId }).returning({ id: agencySendingDomains.id });
+    id = row!.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only the agency owner can add sending domains.");
+    if (isUniqueViolation(error)) throw new UserFacingError("That domain has already been added (here or in a client account).");
+    throw error;
+  }
+  const { tokens, mailFrom } = await createSesIdentity(ses, domain, () => tx.delete(agencySendingDomains).where(eq(agencySendingDomains.id, id)));
+  await tx.execute(sql`select app.set_agency_sending_domain_tokens(${id}::uuid, ${pgTextArray(tokens)}::text[], ${mailFrom})`);
+  return { id, domain };
+}
+
+export async function removeAgencySendingDomain(tx: UserTx, agencyId: string, id: string, ses: SesApi | null = defaultSes()) {
+  const rows = await tx
+    .delete(agencySendingDomains)
+    .where(and(eq(agencySendingDomains.agencyId, agencyId), eq(agencySendingDomains.id, id)))
+    .returning({ domain: agencySendingDomains.domain });
+  if (!rows.length) throw new UserFacingError("Only the agency owner can remove sending domains.");
+  try {
+    await ses?.deleteDomain(rows[0]!.domain);
+  } catch (error) {
+    console.warn("SES identity delete failed", (error as Error).message);
+  }
+}
+
+/** Makes a verified agency domain the one client accounts share (or none, with null). */
+export async function setAgencyDefaultSendingDomain(tx: UserTx, agencyId: string, id: string | null) {
+  try {
+    await tx.execute(sql`select app.set_agency_default_sending_domain(${agencyId}::uuid, ${id}::uuid)`);
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only the agency owner can change this.");
+    if ((error as { cause?: { code?: string } }).cause?.code === "22023") throw new UserFacingError("Pick a verified domain.");
+    throw error;
+  }
 }
 
 // ── Sending (server side, withService) ──────────────────────────────────────────────────
@@ -260,6 +330,8 @@ type SenderRow = {
   suppressed: boolean;
   business_name: string;
   agency_id: string;
+  /** The agency's shared domain (verified), or null for the platform's. */
+  shared_domain?: string | null;
 };
 
 type ChannelRow = { address: string; display_name: string | null; settings: Record<string, unknown>; encrypted_secret: string };
@@ -319,7 +391,7 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   const ses = deps.ses !== undefined ? deps.ses : cfg ? sesApi(cfg) : null;
   // Automatic sending needs deliverability events (bounces, complaints) wired up: a configuration set.
   if (!ses || (deps.ses === undefined && !cfg?.configurationSet && !m.test)) return { ok: false, error: "The built-in email service isn't switched on yet." };
-  const address = s.domain && s.from_local ? `${s.from_local}@${s.domain}` : `${s.fallback_local}@${sharedEmailDomain()}`;
+  const address = s.domain && s.from_local ? `${s.from_local}@${s.domain}` : `${s.fallback_local}@${s.shared_domain || sharedEmailDomain()}`;
   try {
     const r = await ses.send({
       from: `${quoteName(s.from_name ?? s.business_name)} <${address}>`,
