@@ -5,10 +5,11 @@
  *   GET  /sessions/:channelId          current status and QR
  *   POST /sessions/:channelId/logout   unlink and forget
  *   POST /sessions/:channelId/send     { to, text } → { id }
+ *   POST /sessions/:channelId/send-files { to, text, files: [{ url, filename, contentType }] } → { id }
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import type { SessionManager } from "./sessions";
+import type { FileLink, SessionManager } from "./sessions";
 import type { WorkerStore } from "./store";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,7 +43,7 @@ export function workerServer(manager: SessionManager, store: WorkerStore, secret
       const url = new URL(req.url ?? "/", "http://worker");
       if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
       if (!authorized(req, secret)) return send(res, 401, { error: "Unauthorized" });
-      const m = url.pathname.match(/^\/sessions\/([^/]+)(?:\/(start|logout|send))?$/);
+      const m = url.pathname.match(/^\/sessions\/([^/]+)(?:\/(start|logout|send|send-files))?$/);
       if (!m || !UUID.test(m[1]!)) return send(res, 404, { error: "Not found" });
       const channelId = m[1]!.toLowerCase();
       const action = m[2];
@@ -64,6 +65,20 @@ export function workerServer(manager: SessionManager, store: WorkerStore, secret
         if (!text.trim() || text.length > 4096) return send(res, 422, { error: "Write a message (up to 4096 characters)." });
         try {
           return send(res, 200, { id: await manager.send(channelId, to, text) });
+        } catch (error) {
+          return send(res, 409, { error: (error as Error).message });
+        }
+      }
+      if (action === "send-files") {
+        const body = await readJson(req);
+        const to = String(body.to ?? "");
+        const text = String(body.text ?? "");
+        const files = Array.isArray(body.files) ? (body.files as Record<string, unknown>[]) : [];
+        if (text.length > 1024) return send(res, 422, { error: "A caption can be up to 1024 characters." });
+        if (files.length < 1 || files.length > 5) return send(res, 422, { error: "Attach between 1 and 5 files." });
+        const links: FileLink[] = files.map((f) => ({ url: String(f?.url ?? ""), filename: String(f?.filename ?? "file").slice(0, 200), contentType: String(f?.contentType ?? "") }));
+        try {
+          return send(res, 200, { id: await manager.sendFiles(channelId, to, text, links) });
         } catch (error) {
           return send(res, 409, { error: (error as Error).message });
         }

@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { DisconnectReason, initAuthCreds } from "@whiskeysockets/baileys";
 import { describe, expect, it, vi } from "vitest";
 import { dbAuthState } from "../src/auth-state";
-import { messageText, phoneFromJid, SessionManager, type SocketLike } from "../src/sessions";
+import { fileContent, messageText, phoneFromJid, SessionManager, type SocketLike } from "../src/sessions";
 import { workerServer } from "../src/server";
 import type { WorkerStore } from "../src/store";
 
@@ -129,6 +129,56 @@ describe("WhatsApp (QR) sessions", () => {
     expect(initAuthCreds().noiseKey).toBeDefined();
   });
 
+  it("sends files: downloads each signed link, photo/document/voice as WhatsApp media, caption on the first", async () => {
+    const { store } = memoryStore();
+    const socks: ReturnType<typeof fakeSocket>[] = [];
+    const m = new SessionManager(store, () => {
+      const s = fakeSocket();
+      s.user = { id: "919000000003@s.whatsapp.net" };
+      socks.push(s);
+      setTimeout(() => s.emit("connection.update", { connection: "open" }), 5);
+      return s as unknown as SocketLike;
+    }, () => {});
+    await m.start(CH);
+    const fetched: string[] = [];
+    const files: Record<string, Response | (() => Response)> = {
+      "https://store.test/a.jpg?token=1": () => new Response(Buffer.from("JPEGDATA")),
+      "https://store.test/p.pdf?token=2": () => new Response(Buffer.from("%PDF-1.4")),
+      "https://store.test/v.ogg?token=3": () => new Response(Buffer.from("OggS")),
+      "https://store.test/gone.pdf": () => new Response("expired", { status: 400 }),
+      "https://store.test/big.mp4": () => new Response("x", { headers: { "content-length": String(17 * 1024 * 1024) } }),
+    };
+    const f = (async (url: URL) => (fetched.push(String(url)), (files[String(url)] as () => Response)())) as unknown as typeof fetch;
+    const s = socks[0]!;
+    const id = await m.sendFiles(CH, "+91 98111 22233", "Your report and price list", [
+      { url: "https://store.test/a.jpg?token=1", filename: "report.jpg", contentType: "image/jpeg" },
+      { url: "https://store.test/p.pdf?token=2", filename: "Price list.pdf", contentType: "application/pdf" },
+    ], f);
+    expect(id).toBe("MSG-919811122233");
+    expect(s.sendMessage.mock.calls).toEqual([
+      ["919811122233@s.whatsapp.net", { image: Buffer.from("JPEGDATA"), mimetype: "image/jpeg", caption: "Your report and price list" }],
+      ["919811122233@s.whatsapp.net", { document: Buffer.from("%PDF-1.4"), mimetype: "application/pdf", fileName: "Price list.pdf" }],
+    ]);
+    // A voice note can't carry a caption: the text goes first, on its own.
+    s.sendMessage.mockClear();
+    await m.sendFiles(CH, "+919811122233", "Listen to this", [{ url: "https://store.test/v.ogg?token=3", filename: "note.ogg", contentType: "audio/ogg" }], f);
+    expect(s.sendMessage.mock.calls).toEqual([
+      ["919811122233@s.whatsapp.net", { text: "Listen to this" }],
+      ["919811122233@s.whatsapp.net", { audio: Buffer.from("OggS"), mimetype: "audio/ogg; codecs=opus", ptt: true }],
+    ]);
+    // Nothing is sent when any file can't be read: expired link, too big, not https.
+    s.sendMessage.mockClear();
+    const ok = { url: "https://store.test/a.jpg?token=1", filename: "a.jpg", contentType: "image/jpeg" };
+    await expect(m.sendFiles(CH, "+919811122233", "", [ok, { url: "https://store.test/gone.pdf", filename: "gone.pdf", contentType: "application/pdf" }], f)).rejects.toThrow("link may have expired");
+    await expect(m.sendFiles(CH, "+919811122233", "", [{ url: "https://store.test/big.mp4", filename: "big.mp4", contentType: "video/mp4" }], f)).rejects.toThrow("16 MB");
+    const before = fetched.length;
+    await expect(m.sendFiles(CH, "+919811122233", "", [{ url: "http://169.254.169.254/latest", filename: "x", contentType: "text/plain" }], f)).rejects.toThrow("Couldn't read the file");
+    expect(fetched.length).toBe(before);
+    expect(s.sendMessage).not.toHaveBeenCalled();
+    expect(fileContent({ url: "", filename: "clip.mp4", contentType: "video/mp4", data: Buffer.from("v") }, "")).toEqual({ video: Buffer.from("v"), mimetype: "video/mp4" });
+    expect(fileContent({ url: "", filename: "photo.heic", contentType: "image/heic", data: Buffer.from("h") }, "c")).toMatchObject({ document: Buffer.from("h"), fileName: "photo.heic", caption: "c" });
+  });
+
   it("reads phone numbers and message text", () => {
     expect(phoneFromJid("14155550123:3@s.whatsapp.net")).toBe("+14155550123");
     expect(messageText({ message: { extendedTextMessage: { text: "link here" } } })).toBe("link here");
@@ -158,6 +208,9 @@ describe("worker HTTP API", () => {
       expect(await (await call("POST", `/sessions/${CH}/start`, {})).json()).toMatchObject({ status: "connected", phone: "+919000000002" });
       expect(await (await call("POST", `/sessions/${CH}/send`, { to: "+919811122233", text: "Thank you for your enquiry" })).json()).toEqual({ id: "MSG-919811122233" });
       expect((await call("POST", `/sessions/${CH}/send`, { to: "+919811122233", text: "" })).status).toBe(422);
+      expect((await call("POST", `/sessions/${CH}/send-files`, { to: "+919811122233", text: "x", files: [] })).status).toBe(422);
+      const bad = await call("POST", `/sessions/${CH}/send-files`, { to: "+919811122233", text: "x", files: [{ url: "http://localhost/x", filename: "x.pdf", contentType: "application/pdf" }] });
+      expect([bad.status, await bad.json()]).toEqual([409, { error: "Couldn't read the file x.pdf." }]);
       expect(await (await call("POST", `/sessions/${CH}/logout`, {})).json()).toEqual({ ok: true });
       expect(await (await call("GET", `/sessions/${CH}`)).json()).toMatchObject({ status: "disconnected" });
     } finally {

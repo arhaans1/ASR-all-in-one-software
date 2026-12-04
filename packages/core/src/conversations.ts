@@ -331,7 +331,6 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   const attachments = attachmentListInput(scope.subAccountId).parse(d.attachments);
   if (d.template && d.channel !== "whatsapp") throw new UserFacingError("Templates are for the WhatsApp API channel.");
   if (attachments.length && d.template) throw new UserFacingError("Send files separately from a template.");
-  if (attachments.length && d.channel === "whatsapp_qr") throw new UserFacingError("Files can't be sent over WhatsApp (QR) yet. Use email or the WhatsApp API.");
   if (!d.template && !d.body && !attachments.length) throw new UserFacingError("Write a message");
   let template: QueuedMessage["template"];
   if (d.template) {
@@ -452,6 +451,11 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
   if (!ch) return finish("failed", null, "Channel not connected");
   try {
     if (m.channel === "whatsapp_qr") {
+      if (m.attachments?.length) {
+        if ((m.media?.length ?? 0) < m.attachments.length) return finish("failed", null, "Couldn't read the attached files. Try again.");
+        const { id } = await workerClient(deps.fetch).sendFiles(ch.id, m.to, m.body.slice(0, 1024), m.media!);
+        return finish("sent", id, null);
+      }
       const { id } = await workerClient(deps.fetch).send(ch.id, m.to, m.body);
       return finish("sent", id, null);
     }

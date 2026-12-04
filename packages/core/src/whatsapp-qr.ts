@@ -23,7 +23,7 @@ export function workerConfig(env: Record<string, string | undefined> = process.e
 
 export const whatsappQrConfigured = () => workerConfig() !== null;
 
-async function worker<T>(method: string, path: string, body: unknown, f: Fetch, env?: Record<string, string | undefined>): Promise<T> {
+async function worker<T>(method: string, path: string, body: unknown, f: Fetch, env?: Record<string, string | undefined>, timeoutMs = 20_000): Promise<T> {
   const cfg = workerConfig(env);
   if (!cfg) throw new UserFacingError("WhatsApp (QR) isn't set up yet: the WhatsApp worker's address and secret aren't configured.");
   let res: Response;
@@ -32,7 +32,7 @@ async function worker<T>(method: string, path: string, body: unknown, f: Fetch, 
       method,
       headers: { Authorization: `Bearer ${cfg.secret}`, ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new UserFacingError("Couldn't reach the WhatsApp worker. Check that it's running.");
@@ -47,6 +47,16 @@ export const workerClient = (f: Fetch = fetch, env?: Record<string, string | und
   status: (channelId: string) => worker<WorkerSession>("GET", `/sessions/${channelId}`, null, f, env),
   logout: (channelId: string) => worker<{ ok: true }>("POST", `/sessions/${channelId}/logout`, {}, f, env),
   send: (channelId: string, to: string, text: string) => worker<{ id: string }>("POST", `/sessions/${channelId}/send`, { to, text }, f, env),
+  /** Files by short-lived signed link; the worker downloads and sends each one (text = first file's caption). */
+  sendFiles: async (channelId: string, to: string, text: string, files: { url: string; filename: string; contentType: string }[]) => {
+    try {
+      return await worker<{ id: string }>("POST", `/sessions/${channelId}/send-files`, { to, text, files }, f, env, 90_000);
+    } catch (error) {
+      // A worker from before file sending answers "Not found".
+      if (error instanceof UserFacingError && error.message === "Not found") throw new UserFacingError("The WhatsApp worker needs an update before it can send files (deploy/wa-worker/update.sh).");
+      throw error;
+    }
+  },
 });
 
 /** Creates (or reuses) the account's WhatsApp (QR) channel; the worker then shows the QR to scan. */

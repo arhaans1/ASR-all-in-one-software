@@ -21,6 +21,44 @@ export const baileysFactory: SocketFactory = (auth) =>
     logger: pino({ level: process.env.WA_LOG_LEVEL ?? "warn" }),
   }) as unknown as SocketLike;
 
+/** A file the app wants sent: a short-lived https link to it, its name and type. */
+export type FileLink = { url: string; filename: string; contentType: string };
+
+/** WhatsApp's own limit for photos and voice notes is 16 MB; the app allows 10 MB per file. */
+export const FILE_MAX_BYTES = 16 * 1024 * 1024;
+
+export async function downloadFile(file: FileLink, f: typeof fetch = fetch): Promise<Buffer> {
+  let url: URL;
+  try {
+    url = new URL(file.url);
+  } catch {
+    throw new Error(`Couldn't read the file ${file.filename}.`);
+  }
+  if (url.protocol !== "https:") throw new Error(`Couldn't read the file ${file.filename}.`);
+  let res: Response;
+  try {
+    res = await f(url, { signal: AbortSignal.timeout(30_000), redirect: "error" });
+  } catch {
+    throw new Error(`Couldn't download the file ${file.filename}. Try again.`);
+  }
+  if (!res.ok) throw new Error(`Couldn't download the file ${file.filename} (the link may have expired). Try again.`);
+  if (Number(res.headers.get("content-length") ?? 0) > FILE_MAX_BYTES) throw new Error(`${file.filename} is too big for WhatsApp (16 MB at most).`);
+  const data = Buffer.from(await res.arrayBuffer());
+  if (data.length > FILE_MAX_BYTES) throw new Error(`${file.filename} is too big for WhatsApp (16 MB at most).`);
+  if (data.length === 0) throw new Error(`The file ${file.filename} is empty.`);
+  return data;
+}
+
+/** The Baileys message for one file: photos and videos show inline, audio plays, anything else is a document. */
+export function fileContent(file: FileLink & { data: Buffer }, caption: string) {
+  const type = file.contentType.toLowerCase();
+  const withCaption = caption ? { caption } : {};
+  if (type === "image/jpeg" || type === "image/png" || type === "image/webp") return { image: file.data, mimetype: type, ...withCaption };
+  if (type === "video/mp4" || type === "video/3gpp") return { video: file.data, mimetype: type, ...withCaption };
+  if (type.startsWith("audio/")) return { audio: file.data, mimetype: type === "audio/ogg" ? "audio/ogg; codecs=opus" : type, ptt: type === "audio/ogg" };
+  return { document: file.data, mimetype: type || "application/octet-stream", fileName: file.filename, ...withCaption };
+}
+
 export type Snapshot = { status: QrStatus; qr: string | null; phone: string | null; error: string | null };
 
 type Session = Snapshot & { sock: SocketLike | null; stopped: boolean; retries: number; timer: ReturnType<typeof setTimeout> | null };
@@ -156,6 +194,35 @@ export class SessionManager {
     if (digits.length < 8 || digits.length > 15) throw new Error("That phone number needs a country code, e.g. +91…");
     const sent = await s.sock.sendMessage(`${digits}@s.whatsapp.net`, { text });
     const id = sent?.key?.id;
+    if (!id) throw new Error("WhatsApp didn't accept the message.");
+    return id;
+  }
+
+  /**
+   * Sends files (each as its own WhatsApp message: photo, video, voice/audio or document) with the text as the first
+   * file's caption. The app passes short-lived signed links to its private storage; the worker downloads each one.
+   * Returns the last message's id (used for delivery receipts).
+   */
+  async sendFiles(channelId: string, to: string, text: string, files: FileLink[], f: typeof fetch = fetch): Promise<string> {
+    const s = this.sessions.get(channelId);
+    if (!s?.sock || s.status !== "connected") throw new Error("WhatsApp isn't linked. Scan the QR under Conversations → Channels.");
+    const digits = to.replace(/\D/g, "");
+    if (digits.length < 8 || digits.length > 15) throw new Error("That phone number needs a country code, e.g. +91…");
+    const jid = `${digits}@s.whatsapp.net`;
+    // Download everything first, so a bad link doesn't leave the person with half the files.
+    const loaded = [];
+    for (const file of files) loaded.push({ ...file, data: await downloadFile(file, f) });
+    let id: string | null | undefined = null;
+    let caption = text.trim();
+    // Voice notes and audio can't carry a caption: send the text on its own first.
+    if (caption && loaded[0]!.contentType.startsWith("audio/")) {
+      id = (await s.sock.sendMessage(jid, { text: caption }))?.key?.id;
+      caption = "";
+    }
+    for (const file of loaded) {
+      id = (await s.sock.sendMessage(jid, fileContent(file, caption)))?.key?.id;
+      caption = "";
+    }
     if (!id) throw new Error("WhatsApp didn't accept the message.");
     return id;
   }

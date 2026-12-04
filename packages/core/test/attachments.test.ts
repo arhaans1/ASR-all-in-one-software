@@ -1,5 +1,5 @@
 import { messages, messagingChannels, withService, withUser, type UserTx } from "@asr/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -10,6 +10,7 @@ import {
   createAgency,
   createContact,
   createSubAccount,
+  createWhatsAppQrChannel,
   deliverMessage,
   getConversation,
   newAttachmentPath,
@@ -61,14 +62,13 @@ describe("attachments", () => {
     expect(() => checkUpload({ name: "ok.pdf", size: 10, type: "application/pdf" })).not.toThrow();
   });
 
-  it("sends files by email (SMTP) and keeps them on the message; refuses other accounts' files and WhatsApp QR", async () => {
+  it("sends files by email (SMTP) and keeps them on the message; refuses other accounts' files", async () => {
     await as(owner, (tx) => connectEmailChannel(tx, scope(), { address: "hi@smile.in", displayName: "Smile", host: "smtp.test", port: 465, user: "u", password: "p" }, transport));
     const c = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Asha", email: "asha@example.com", phone: "+919800000001" }))).id;
     const conv = await as(owner, (tx) => openConversation(tx, scope(), c));
     const foreign = { ...pdf(), path: newAttachmentPath(otherSub, "x.pdf") };
     await expect(as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "email", body: "Hi", attachments: [foreign] }))).rejects.toThrow("doesn't belong");
     await expect(as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "email", body: "Hi", attachments: [{ ...pdf(), type: "text/html" }] }))).rejects.toThrow();
-    await expect(as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "whatsapp_qr", body: "Hi", attachments: [pdf()] }))).rejects.toThrow("WhatsApp (QR)");
 
     const file = pdf();
     const q = (await as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "email", subject: "Prices", body: "", attachments: [file] })))!;
@@ -104,6 +104,39 @@ describe("attachments", () => {
     await sendWhatsAppMedia("123", "tok", "+919800000001", { url: "https://x/a.jpg?sig", filename: "a.jpg", contentType: "image/jpeg" }, "", wf);
     expect(wa[0]!.body).toMatchObject({ to: "919800000001", type: "document", document: { link: "https://x/doc.pdf?sig", filename: "doc.pdf", caption: "Here you go" } });
     expect(wa[1]!.body).toMatchObject({ type: "image", image: { link: "https://x/a.jpg?sig" } });
+  });
+
+  it("WhatsApp (QR) sends files through the worker by signed link, the text as the caption", async () => {
+    const qrId = await as(owner, (tx) => createWhatsAppQrChannel(tx, scope()));
+    await run((tx) => tx.execute(sql`select app.wa_qr_set_state(${qrId}::uuid, 'connected', '+919000000009', null)`));
+    const c = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Ravi", phone: "+919800000077" }))).id;
+    const conv = await as(owner, (tx) => openConversation(tx, scope(), c));
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    let reply: Response = Response.json({ id: "3EB0FILES" });
+    const f = (async (url: string, init?: RequestInit) => (calls.push({ url, body: JSON.parse(String(init?.body)) }), reply.clone())) as unknown as typeof fetch;
+    Object.assign(process.env, { WHATSAPP_WORKER_URL: "http://worker.test", WHATSAPP_WORKER_SECRET: "s".repeat(32) });
+    try {
+      const file = pdf();
+      const q = (await as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "whatsapp_qr", body: "Here's the price list", attachments: [file] })))!;
+      // Without the signed links it fails clearly, before calling the worker.
+      expect(await run((tx) => deliverMessage(tx, q, { fetch: f }))).toBe("failed");
+      expect(calls).toHaveLength(0);
+      q.media = [{ url: "https://storage.test/sign/a.pdf?token=x", filename: file.name, contentType: file.type }];
+      expect(await run((tx) => deliverMessage(tx, q, { fetch: f }))).toBe("sent");
+      expect(calls).toEqual([{ url: `http://worker.test/sessions/${qrId}/send-files`, body: { to: "+919800000077", text: "Here's the price list", files: q.media } }]);
+      const thread = (await as(owner, (tx) => getConversation(tx, subAccountId, conv)))!;
+      expect(thread.messages.at(-1)).toMatchObject({ channel: "whatsapp_qr", status: "sent", attachments: [file] });
+
+      // A worker from before file sending answers 404: the message says to update it.
+      reply = Response.json({ error: "Not found" }, { status: 404 });
+      const q2 = (await as(owner, (tx) => queueMessage(tx, scope(), conv, { channel: "whatsapp_qr", body: "", attachments: [file] })))!;
+      q2.media = q.media;
+      expect(await run((tx) => deliverMessage(tx, q2, { fetch: f }))).toBe("failed");
+      expect((await as(owner, (tx) => getConversation(tx, subAccountId, conv)))!.messages.at(-1)!.error).toContain("needs an update");
+    } finally {
+      delete process.env.WHATSAPP_WORKER_URL;
+      delete process.env.WHATSAPP_WORKER_SECRET;
+    }
   });
 
   it("incoming email: saves allowed files when the server can store them, lists the rest by name", async () => {

@@ -86,3 +86,14 @@ counts towards usage then. Up to 90 days ahead.
   `FOR UPDATE SKIP LOCKED`, moves them to `queued`, records usage and returns the contact's current address;
   `runScheduledMessages` in `packages/core/src/conversations.ts` sends them.
 - MCP connector: `send_message` takes `send_at`; `cancel_scheduled_message`; `get_conversation` shows `scheduledFor`.
+
+## Files over WhatsApp (QR)
+
+Files attached in the reply box (up to 5, 10 MB each, the same types as email) can go out over the WhatsApp (QR) channel too.
+
+- **How it works:** the app makes a one-hour signed link to each file in the private `attachments` bucket, as the signed-in person (storage rules apply), and posts the links to the worker (`POST /sessions/:channelId/send-files`). The worker downloads each one (https only, no redirects, 16 MB at most, 30 s timeout) and sends it from the linked WhatsApp.
+- **What the person sees:** each file is its own WhatsApp message. JPEG, PNG and WebP go as photos, MP4 as a video, OGG as a voice note and MP3 as audio; anything else (PDF, Word, Excel, GIF, HEIC…) as a document with its file name. The text is the caption of the first file (up to 1024 characters). Voice notes and audio can't carry a caption, so the text is sent first on its own.
+- **All or nothing:** every file is downloaded before anything is sent, so an expired link doesn't leave the person with half the files.
+- **Ticks:** delivery receipts follow the last message sent.
+- **Older worker:** a worker from before this change answers 404, and the message fails with "The WhatsApp worker needs an update before it can send files". Update it with `deploy/wa-worker/update.sh` (deploy/wa-worker/README.md).
+- Incoming WhatsApp photos, documents and voice notes still show as a label (`[Photo]`, `[Document]`…) with any caption.
