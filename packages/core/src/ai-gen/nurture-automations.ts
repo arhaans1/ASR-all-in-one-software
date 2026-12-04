@@ -86,7 +86,7 @@ export function emailStep(e: Email, id: string): WorkflowStep {
 }
 
 function whatsappStep(text: string, id: string, channel: "qr" | "api"): WorkflowStep {
-  return { id, type: "send_whatsapp", channel, body: greet(text).trim().slice(0, 4096) || "(write the message)", template: "", language: "en", params: [], header: "", urlButtons: [] };
+  return { id, type: "send_whatsapp", channel, body: greet(text).trim().slice(0, 4096) || "(write the message)", template: "", language: "en", params: [], header: "", urlButtons: [], qrFrom: "auto" };
 }
 
 const wait = (amount: number, unit: "minutes" | "hours" | "days", id: string): WorkflowStep => ({ id, type: "wait", amount, unit });

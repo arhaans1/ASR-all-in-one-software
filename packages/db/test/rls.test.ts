@@ -3155,3 +3155,89 @@ describe("round robin lead assignment (docs/CALENDARS.md \"Assigning the lead\")
     expect(await pgError(as(rep, (tx) => tx.execute(sql`select app.assign_booking_lead(${before.appt}::uuid, null)`)))).toBe("42501");
   });
 });
+
+describe("several WhatsApp (QR) numbers (docs/CONVERSATIONS.md \"WhatsApp (QR) numbers\")", () => {
+  it("many QR numbers but one email / WhatsApp API / mailbox / chat per account; people add and remove only their own; only admins pick the default", async () => {
+    const { messagingChannels, conversations } = await import("../src/schema");
+    const rep = await t.createUser("qr-rep@example.com");
+    const other = await t.createUser("qr-other@example.com");
+    await t.admin.insert(subAccountMembers).values([
+      { subAccountId: ids.subA2, agencyId: ids.agencyA, userId: rep, role: "user", modules: ["conversations"] },
+      { subAccountId: ids.subA2, agencyId: ids.agencyA, userId: other, role: "user", modules: ["conversations"] },
+    ]);
+    const scope = { agencyId: ids.agencyA, subAccountId: ids.subA2 };
+    const channel = (kind: string, extra: Partial<typeof messagingChannels.$inferInsert> = {}) =>
+      ({ ...scope, kind, address: `${kind}-${Math.random()}`, settings: {}, encryptedSecret: "x", ...extra }) as typeof messagingChannels.$inferInsert;
+    const ret = { id: messagingChannels.id, isDefault: messagingChannels.isDefault };
+
+    // Email, WhatsApp API, mailbox and chat stay one per account.
+    for (const kind of ["email", "whatsapp", "imap", "chat"]) {
+      await t.admin.insert(messagingChannels).values(channel(kind));
+      expect(await pgError(t.admin.insert(messagingChannels).values(channel(kind)))).toBe("23505");
+    }
+
+    // The account's line (shared, the first: the default), then the rep's own.
+    const [line] = await as(ids.ownerA, (tx) => tx.insert(messagingChannels).values(channel("whatsapp_qr")).returning(ret));
+    expect(line!.isDefault).toBe(true);
+    const [mine] = await as(rep, (tx) => tx.insert(messagingChannels).values(channel("whatsapp_qr", { ownerUserId: rep, isDefault: true })).returning(ret));
+    expect(mine!.isDefault).toBe(false); // only admins choose the default
+    // Not for someone else, not a shared line, not a second one; outsiders can't own one.
+    expect(await pgError(as(rep, (tx) => tx.insert(messagingChannels).values(channel("whatsapp_qr", { ownerUserId: other }))))).toBe("42501");
+    expect(await pgError(as(rep, (tx) => tx.insert(messagingChannels).values(channel("whatsapp_qr"))))).toBe("42501");
+    expect(await pgError(as(rep, (tx) => tx.insert(messagingChannels).values(channel("whatsapp_qr", { ownerUserId: rep }))))).toBe("23505");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(messagingChannels).values(channel("whatsapp_qr", { ownerUserId: ids.ownerB }))))).toBe("23514");
+    // People can't change channels (the default, owners); admins can. One default per account.
+    expect(await as(rep, (tx) => tx.update(messagingChannels).set({ isDefault: true }).where(eq(messagingChannels.id, mine!.id)).returning(ret))).toHaveLength(0);
+    expect(await pgError(t.admin.update(messagingChannels).set({ isDefault: true }).where(eq(messagingChannels.id, mine!.id)))).toBe("23505");
+    // Removing: only their own.
+    expect(await as(rep, (tx) => tx.delete(messagingChannels).where(eq(messagingChannels.id, line!.id)).returning(ret))).toHaveLength(0);
+    // The same phone linked on two lines of an account is refused.
+    await t.admin.update(messagingChannels).set({ address: "+919000000099", settings: { status: "connected" } }).where(eq(messagingChannels.id, line!.id));
+    expect(await pgError(t.admin.update(messagingChannels).set({ address: "+919000000099", settings: { status: "connected" } }).where(eq(messagingChannels.id, mine!.id)))).toBe("23505");
+    // A thread can stick only to a number of its own account.
+    const [c] = await t.admin.insert(contacts).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "QR" }).returning();
+    expect(await pgError(t.admin.insert(conversations).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, contactId: c!.id, whatsappQrChannelId: line!.id }))).toBe("23503");
+    // Removing the default passes it on.
+    expect(await as(rep, (tx) => tx.delete(messagingChannels).where(eq(messagingChannels.id, mine!.id)).returning(ret))).toHaveLength(1);
+    const [again] = await as(rep, (tx) => tx.insert(messagingChannels).values(channel("whatsapp_qr", { ownerUserId: rep })).returning(ret));
+    await as(ids.ownerA, (tx) => tx.delete(messagingChannels).where(eq(messagingChannels.id, line!.id)));
+    expect((await t.admin.select().from(messagingChannels).where(eq(messagingChannels.id, again!.id)))[0]!.isDefault).toBe(true);
+    await t.admin.delete(messagingChannels).where(eq(messagingChannels.subAccountId, ids.subA2));
+  });
+
+  it("team alerts: only the person they're for reads them and marks them read; the routing and alert functions are server-only", async () => {
+    const { teamNotifications } = await import("../src/schema");
+    const cols = { id: teamNotifications.id, readAt: teamNotifications.readAt };
+    const [n] = await t.admin
+      .insert(teamNotifications)
+      .values({ agencyId: ids.agencyA, subAccountId: ids.subA1, userId: ids.clientAdmin, kind: "whatsapp_qr_unlinked", title: "WhatsApp number unlinked", body: "…", link: `/s/${ids.subA1}/conversations/channels` })
+      .returning();
+    expect(await as(ids.clientAdmin, (tx) => tx.select(cols).from(teamNotifications).where(eq(teamNotifications.id, n!.id)))).toHaveLength(1);
+    expect(await as(ids.ownerA, (tx) => tx.select(cols).from(teamNotifications).where(eq(teamNotifications.id, n!.id)))).toHaveLength(0);
+    expect(await as(ids.ownerB, (tx) => tx.select(cols).from(teamNotifications).where(eq(teamNotifications.id, n!.id)))).toHaveLength(0);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select(cols).from(teamNotifications).where(eq(teamNotifications.id, n!.id))))).toBe("42501");
+    // Read: only read_at, only their own; nobody adds them.
+    expect(await as(ids.clientAdmin, (tx) => tx.update(teamNotifications).set({ readAt: new Date() }).where(eq(teamNotifications.id, n!.id)).returning({ id: teamNotifications.id }))).toHaveLength(1);
+    expect(await as(ids.ownerA, (tx) => tx.update(teamNotifications).set({ readAt: new Date() }).where(eq(teamNotifications.id, n!.id)).returning({ id: teamNotifications.id }))).toHaveLength(0);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(teamNotifications).set({ title: "x" }).where(eq(teamNotifications.id, n!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(teamNotifications).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, userId: ids.clientAdmin, kind: "whatsapp_qr_unlinked", title: "x", body: "x" })))).toBe("42501");
+    expect(await pgError(t.admin.insert(teamNotifications).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, userId: ids.clientAdmin, kind: "whatsapp_qr_unlinked", title: "x", body: "x", link: "https://evil.test" }))).toBe("23514");
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'team_notifications' and entity_id = ${n!.id}`);
+    expect(audited[0]!.n).toBe(1);
+
+    const z = "00000000-0000-4000-8000-000000000000";
+    for (const q of [
+      sql`select * from app.whatsapp_qr_route(${z}::uuid, null, null, false)`,
+      sql`select app.whatsapp_qr_used(${z}::uuid, ${z}::uuid, true)`,
+      sql`select app.whatsapp_qr_down_alerts(15)`,
+      sql`select * from app.team_notifications_email_due(10)`,
+      sql`select app.notify_whatsapp_qr(${ids.subA1}::uuid, null, 'x', 'down')`,
+      sql`select * from app.appointment_due_reminders(10)`,
+    ]) {
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    await withService(t.admin, (tx) => tx.execute(sql`select app.whatsapp_qr_down_alerts(15)`));
+    expect(await pgError(withService(t.admin, (tx) => tx.execute(sql`select app.notify_whatsapp_qr(${ids.subA1}::uuid, null, 'x', 'down')`)))).toBe("42501");
+  });
+});

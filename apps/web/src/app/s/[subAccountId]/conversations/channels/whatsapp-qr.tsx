@@ -6,10 +6,16 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui";
 import { linkWhatsAppQrAction, whatsAppQrStatusAction, type QrView } from "../actions";
 
-/** Shows the QR to scan and waits until the phone is linked (polls the worker every 3 s). */
-export function WhatsAppQrLink({ subAccountId, relink }: { subAccountId: string; relink: boolean }) {
+type Target = { channelId: string } | { owner: string };
+
+/**
+ * Shows the QR to scan and waits until the phone is linked (polls the worker every 3 s). `target`: an existing number
+ * (Scan QR / Reconnect) or a new one for `owner` ("me", a team member's id, or "shared").
+ */
+export function WhatsAppQrLink({ subAccountId, target, label, variant = "primary" }: { subAccountId: string; target: Target; label: string; variant?: "primary" | "secondary" }) {
   const router = useRouter();
   const [view, setView] = useState<QrView | null>(null);
+  const [channelId, setChannelId] = useState<string | null>("channelId" in target ? target.channelId : null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const polls = useRef(0);
@@ -17,28 +23,29 @@ export function WhatsAppQrLink({ subAccountId, relink }: { subAccountId: string;
   const waiting = view?.status === "qr" || view?.status === "connecting";
 
   useEffect(() => {
-    if (!waiting) return;
+    if (!waiting || !channelId) return;
     const t = setTimeout(async () => {
       polls.current += 1;
       if (polls.current > 60) {
         setView(null); // ~3 minutes: stop; a fresh click shows a new QR
-        setError("The QR expired. Click “Show QR code” to get a new one.");
+        setError("The QR expired. Click the button again to get a new one.");
         return;
       }
-      const r = await whatsAppQrStatusAction(subAccountId);
+      const r = await whatsAppQrStatusAction(subAccountId, channelId);
       if ("error" in r) return setError(r.error);
       setView(r.data);
       if (r.data.status === "connected") router.refresh();
     }, 3000);
     return () => clearTimeout(t);
-  }, [view, waiting, subAccountId, router]);
+  }, [view, waiting, subAccountId, channelId, router]);
 
   const begin = () =>
     start(async () => {
       setError(null);
       polls.current = 0;
-      const r = await linkWhatsAppQrAction(subAccountId);
+      const r = await linkWhatsAppQrAction(subAccountId, channelId ? { channelId } : target);
       if ("error" in r) return setError(r.error);
+      setChannelId(r.data.channelId);
       setView(r.data);
       if (r.data.status === "connected") router.refresh();
     });
@@ -69,10 +76,34 @@ export function WhatsAppQrLink({ subAccountId, relink }: { subAccountId: string;
       ) : null}
       {error ? <p className="text-danger">{error}</p> : null}
       {!waiting ? (
-        <Button onClick={begin} disabled={pending} variant={relink ? "secondary" : "primary"}>
-          <QrCode /> {pending ? "Getting the QR…" : relink ? "Link again" : "Show QR code"}
+        <Button onClick={begin} disabled={pending} variant={variant} size="sm">
+          <QrCode /> {pending ? "Getting the QR…" : label}
         </Button>
       ) : null}
+    </div>
+  );
+}
+
+/** Adds a number: admins pick whose it is (a team member or the shared line); others link their own. */
+export function NewWhatsAppQr({ subAccountId, people, canPickOwner, hasOwn }: { subAccountId: string; people: { userId: string; name: string }[]; canPickOwner: boolean; hasOwn: boolean }) {
+  const [owner, setOwner] = useState(hasOwn ? "shared" : "me");
+  if (!canPickOwner) return hasOwn ? null : <WhatsAppQrLink subAccountId={subAccountId} target={{ owner: "me" }} label="Link my WhatsApp" />;
+  return (
+    <div className="space-y-2 rounded-lg border border-dashed border-line p-3">
+      <label className="flex flex-wrap items-center gap-2">
+        <span className="font-medium text-ink">Add a number for</span>
+        <select value={owner} onChange={(e) => setOwner(e.target.value)} className="rounded-md border border-line bg-surface px-2 py-1 text-sm">
+          {!hasOwn ? <option value="me">Me</option> : null}
+          <option value="shared">The account (shared line)</option>
+          {people.map((p) => (
+            <option key={p.userId} value={p.userId}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {/* A new key restarts the flow when the owner changes. */}
+      <WhatsAppQrLink key={owner} subAccountId={subAccountId} target={{ owner }} label="Show QR code" />
     </div>
   );
 }

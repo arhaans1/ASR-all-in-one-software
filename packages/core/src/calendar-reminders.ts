@@ -63,12 +63,14 @@ type Due = {
   plan: string | null;
   meeting_url: string | null;
   host_name: string | null;
+  /** The booked team member (round robin) or the calendar's owner: WhatsApp (QR) messages go from their number. */
+  host_user_id: string | null;
 };
 
 /** The messages one due item turns into (pure; exported for tests). */
 export function bookingMessages(
   r: Pick<Due, "kind" | "email" | "phone" | "first_name" | "unsubscribed" | "calendar_name" | "starts_at" | "timezone" | "location" | "business_name" | "appointment_id" | "origin"> &
-    Partial<Pick<Due, "meeting_url" | "host_name">> & { notifications: CalendarNotifications },
+    Partial<Pick<Due, "meeting_url" | "host_name" | "host_user_id">> & { notifications: CalendarNotifications },
 ) {
   const n = r.notifications;
   const confirmation = r.kind === "confirmation";
@@ -88,7 +90,7 @@ export function bookingMessages(
   const out: Omit<QueuedMessage, "messageId" | "subAccountId">[] = [];
   if (n.email && r.email && !r.unsubscribed) out.push({ channel: "email", to: r.email, subject, body });
   const phone = r.phone && r.phone.replace(/\D/g, "").length >= 8 ? r.phone : null;
-  if (phone && n.whatsapp === "qr") out.push({ channel: "whatsapp_qr", to: phone, subject: null, body });
+  if (phone && n.whatsapp === "qr") out.push({ channel: "whatsapp_qr", to: phone, subject: null, body, ...(r.host_user_id ? { qr: { userId: r.host_user_id } } : {}) });
   const tpl: NotificationTemplate | null = confirmation ? n.confirmTemplate : n.reminderTemplate;
   if (phone && n.whatsapp === "api" && tpl?.name) {
     const fill = (s: string) => fillBooking(s, fields);

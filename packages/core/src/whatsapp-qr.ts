@@ -6,8 +6,8 @@
  * Not affiliated with WhatsApp: numbers used this way can be restricted by WhatsApp, especially
  * for bulk or unsolicited messages. The official Cloud API channel stays available.
  */
-import { messagingChannels, type UserTx } from "@asr/db";
-import { and, eq } from "drizzle-orm";
+import { messagingChannels, profiles, teamNotifications, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
 
@@ -77,24 +77,200 @@ export async function workerMedia(channelId: string, media: { kind: string; raw:
   return data.length > maxBytes ? { tooBig: true } : data;
 }
 
-/** Creates (or reuses) the account's WhatsApp (QR) channel; the worker then shows the QR to scan. */
-export async function createWhatsAppQrChannel(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }) {
-  const [existing] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, scope.subAccountId), eq(messagingChannels.kind, "whatsapp_qr")));
+// ── Numbers (several per account: docs/CONVERSATIONS.md "WhatsApp (QR) numbers") ─────────────
+
+/** Linked numbers per account (the worker on a 1 GB server; more need a bigger one: apps/worker/README.md). */
+export const QR_NUMBER_LIMIT = 5;
+
+export type QrNumber = {
+  id: string;
+  ownerUserId: string | null;
+  ownerName: string | null;
+  phone: string | null;
+  status: QrStatus;
+  isDefault: boolean;
+  lastError: string | null;
+  createdAt: Date;
+};
+
+const ownerName = sql<string | null>`(select coalesce(nullif(p.full_name, ''), p.email) from ${profiles} p where p.id = ${messagingChannels.ownerUserId})`;
+
+/** The account's WhatsApp (QR) numbers: the default first, then by owner. */
+export async function listWhatsAppQrNumbers(tx: UserTx, subAccountId: string): Promise<QrNumber[]> {
+  const rows = await tx
+    .select({
+      id: messagingChannels.id,
+      ownerUserId: messagingChannels.ownerUserId,
+      ownerName,
+      address: messagingChannels.address,
+      settings: messagingChannels.settings,
+      isDefault: messagingChannels.isDefault,
+      lastError: messagingChannels.lastError,
+      createdAt: messagingChannels.createdAt,
+    })
+    .from(messagingChannels)
+    .where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "whatsapp_qr")))
+    .orderBy(desc(messagingChannels.isDefault), asc(messagingChannels.createdAt));
+  return rows.map((r) => {
+    const status = (["connecting", "qr", "connected", "disconnected"].includes(String(r.settings.status)) ? r.settings.status : "disconnected") as QrStatus;
+    return { id: r.id, ownerUserId: r.ownerUserId, ownerName: r.ownerName, phone: /\d/.test(r.address) ? r.address : null, status, isDefault: r.isDefault, lastError: r.lastError, createdAt: r.createdAt };
+  });
+}
+
+/** Whether this person may link, reconnect and remove the number (admins: any; others: their own). */
+export const canManageQrNumber = (n: Pick<QrNumber, "ownerUserId">, me: { userId: string; admin: boolean }) => me.admin || n.ownerUserId === me.userId;
+
+function qrWriteError(error: unknown): never {
+  const e = (error as { cause?: { code?: string; constraint_name?: string; message?: string } }).cause ?? (error as { code?: string; constraint_name?: string; message?: string });
+  if (isPermissionDenied(error)) throw new UserFacingError("You can link and remove only your own WhatsApp number. Ask an admin to change other numbers.");
+  if (e?.code === "54000") throw new UserFacingError(`An account can link up to ${QR_NUMBER_LIMIT} WhatsApp (QR) numbers. More linked numbers need a bigger WhatsApp server: ask your agency.`);
+  if (e?.code === "23505" && e.constraint_name === "messaging_channels_qr_owner_key") throw new UserFacingError("That team member already has a WhatsApp number here. Each person has one.");
+  if (e?.code === "23514" && /owner/.test(e.message ?? "")) throw new UserFacingError("Pick someone on this account's team.");
+  throw error;
+}
+
+/**
+ * Starts linking a WhatsApp (QR) number; the worker then shows the QR to scan. `ownerUserId`: whose number it is
+ * (null: the account's shared line; only admins add numbers for others or shared ones). Reuses that person's (or the
+ * shared) line if it exists. Without options: the account's default line (or a new shared one), as before.
+ */
+export async function createWhatsAppQrChannel(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, opts?: { ownerUserId: string | null }) {
+  const base = and(eq(messagingChannels.subAccountId, scope.subAccountId), eq(messagingChannels.kind, "whatsapp_qr"));
+  const [existing] = await tx
+    .select({ id: messagingChannels.id })
+    .from(messagingChannels)
+    .where(and(base, opts === undefined ? eq(messagingChannels.isDefault, true) : opts.ownerUserId ? eq(messagingChannels.ownerUserId, opts.ownerUserId) : isNull(messagingChannels.ownerUserId)))
+    .orderBy(asc(messagingChannels.createdAt))
+    .limit(1);
   if (existing) return existing.id;
+  const [{ n }] = (await tx.select({ n: sql<number>`count(*)::int` }).from(messagingChannels).where(base)) as [{ n: number }];
+  if (n >= QR_NUMBER_LIMIT) qrWriteError({ code: "54000" });
   try {
     const [row] = await tx
       .insert(messagingChannels)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, kind: "whatsapp_qr", address: "Not linked yet", settings: { status: "connecting" }, encryptedSecret: encryptSecret("{}"), createdBy: scope.userId })
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        kind: "whatsapp_qr",
+        address: "Not linked yet",
+        settings: { status: "connecting" },
+        encryptedSecret: encryptSecret("{}"),
+        createdBy: scope.userId,
+        ownerUserId: opts?.ownerUserId ?? null,
+      })
       .returning({ id: messagingChannels.id });
     return row!.id;
   } catch (error) {
-    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can connect channels.");
+    qrWriteError(error);
+  }
+}
+
+/** One of the account's numbers, if this person can see channels (for the QR and status). */
+export async function getWhatsAppQrNumber(tx: UserTx, subAccountId: string, channelId: string): Promise<QrNumber | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(channelId)) return null;
+  return (await listWhatsAppQrNumbers(tx, subAccountId)).find((n) => n.id === channelId) ?? null;
+}
+
+/** Removes a number (its owner or an admin; RLS decides). The default passes to another number. */
+export async function removeWhatsAppQrChannel(tx: UserTx, subAccountId: string, channelId: string) {
+  let rows: { id: string }[];
+  try {
+    rows = await tx
+      .delete(messagingChannels)
+      .where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "whatsapp_qr"), eq(messagingChannels.id, channelId)))
+      .returning({ id: messagingChannels.id });
+  } catch (error) {
+    qrWriteError(error);
+  }
+  if (!rows.length) throw new UserFacingError("You can remove only your own WhatsApp number. Ask an admin to remove this one.");
+}
+
+/** Makes a number the account's default (admins). */
+export async function setDefaultWhatsAppQr(tx: UserTx, subAccountId: string, channelId: string) {
+  const base = and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "whatsapp_qr"));
+  const [target] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(base, eq(messagingChannels.id, channelId)));
+  if (!target) throw new UserFacingError("That number isn't on this account.");
+  try {
+    await tx.update(messagingChannels).set({ isDefault: false }).where(and(base, eq(messagingChannels.isDefault, true)));
+    const rows = await tx.update(messagingChannels).set({ isDefault: true }).where(and(base, eq(messagingChannels.id, channelId))).returning({ id: messagingChannels.id });
+    if (!rows.length) throw new UserFacingError("Only admins choose the default number.");
+  } catch (error) {
+    if (error instanceof UserFacingError) throw error;
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins choose the default number.");
     throw error;
   }
 }
 
-/** The account's WhatsApp (QR) channel id, if it has one (null when the user can't see channels). */
+/** Gives a number to a team member, or makes it the shared line (null) (admins). */
+export async function setWhatsAppQrOwner(tx: UserTx, subAccountId: string, channelId: string, ownerUserId: string | null) {
+  if (ownerUserId !== null && !/^[0-9a-f-]{36}$/i.test(ownerUserId)) throw new UserFacingError("Pick someone on this account's team.");
+  let rows: { id: string }[];
+  try {
+    rows = await tx
+      .update(messagingChannels)
+      .set({ ownerUserId })
+      .where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "whatsapp_qr"), eq(messagingChannels.id, channelId)))
+      .returning({ id: messagingChannels.id });
+  } catch (error) {
+    qrWriteError(error);
+  }
+  if (!rows.length) throw new UserFacingError("Only admins give numbers to team members.");
+}
+
+/** The account's default WhatsApp (QR) number id, if it has one (null when the user can't see channels). */
 export async function whatsAppQrChannelId(tx: UserTx, subAccountId: string): Promise<string | null> {
-  const [row] = await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "whatsapp_qr")));
+  const [row] = await tx
+    .select({ id: messagingChannels.id })
+    .from(messagingChannels)
+    .where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, "whatsapp_qr")))
+    .orderBy(desc(messagingChannels.isDefault), asc(messagingChannels.createdAt))
+    .limit(1);
   return row?.id ?? null;
+}
+
+// ── Alerts (team_notifications) ───────────────────────────────────────────────────────────
+
+export type TeamNotification = { id: string; kind: string; title: string; body: string; link: string | null; createdAt: Date };
+
+/** The signed-in person's unread alerts in this account (newest first). */
+export async function listTeamNotifications(tx: UserTx, subAccountId: string, userId: string): Promise<TeamNotification[]> {
+  return tx
+    .select({ id: teamNotifications.id, kind: teamNotifications.kind, title: teamNotifications.title, body: teamNotifications.body, link: teamNotifications.link, createdAt: teamNotifications.createdAt })
+    .from(teamNotifications)
+    .where(and(eq(teamNotifications.subAccountId, subAccountId), eq(teamNotifications.userId, userId), isNull(teamNotifications.readAt)))
+    .orderBy(desc(teamNotifications.createdAt))
+    .limit(10);
+}
+
+export async function markTeamNotificationRead(tx: UserTx, subAccountId: string, id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+  await tx.update(teamNotifications).set({ readAt: new Date() }).where(and(eq(teamNotifications.subAccountId, subAccountId), eq(teamNotifications.id, id)));
+}
+
+type DueAlertEmail = { id: string; email: string; full_name: string | null; title: string; body: string; link: string | null; account_name: string };
+
+/**
+ * Every-minute tick (withService): numbers disconnected for 15 minutes alert their owner and the admins, then alerts
+ * are emailed once each.
+ */
+export async function runTeamAlerts(
+  run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  opts: { send?: (m: { to: string; subject: string; text: string }) => Promise<unknown>; origin?: string | null; downMinutes?: number } = {},
+) {
+  const [down] = await run((tx) => tx.execute<{ n: number }>(sql`select app.whatsapp_qr_down_alerts(${opts.downMinutes ?? 15}::int) as n`));
+  const send = opts.send ?? ((m: { to: string; subject: string; text: string }) => import("./platform-email").then((pe) => pe.sendPlatformEmail(m)));
+  const origin = opts.origin === undefined ? (await import("./trigger-links")).appOrigin() : opts.origin;
+  const due = await run((tx) => tx.execute<DueAlertEmail>(sql`select * from app.team_notifications_email_due(50)`));
+  let emailed = 0;
+  for (const n of due) {
+    const link = origin && n.link ? `${origin}${n.link}` : null;
+    const text = [`Hi ${n.full_name?.split(" ")[0] || "there"},`, "", n.body, ...(link ? ["", `Reconnect it: ${link}`] : [])].join("\n");
+    try {
+      await send({ to: n.email, subject: `${n.title} (${n.account_name})`.slice(0, 200), text });
+      emailed++;
+    } catch (error) {
+      console.error("team alert email failed", n.id, error instanceof Error ? error.message : "error");
+    }
+  }
+  return { alerted: Number(down?.n ?? 0), emailed };
 }

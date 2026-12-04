@@ -1842,6 +1842,20 @@
       "when": 1796409768879,
       "tag": "0262_round_robin_leads_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 263,
+      "version": "7",
+      "when": 1796411680516,
+      "tag": "0263_multi_whatsapp_qr",
+      "breakpoints": true
+    },
+    {
+      "idx": 264,
+      "version": "7",
+      "when": 1796411860345,
+      "tag": "0264_multi_whatsapp_qr_fns",
+      "breakpoints": true
     }
   ]
 }

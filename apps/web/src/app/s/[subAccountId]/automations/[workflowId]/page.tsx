@@ -61,7 +61,10 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
           dateFields: data.dateFields.map((f) => ({ id: f.key, name: f.label })),
           contactFields: data.contactFields.map((f) => ({ id: f.key, name: f.label, type: f.type, options: f.options })),
           people: data.people.map((p) => ({ id: p.userId, name: p.name })),
-          whatsapp: data.channels.flatMap((c) => (c.kind === "whatsapp_qr" ? ["qr" as const] : c.kind === "whatsapp" ? ["api" as const] : [])),
+          whatsapp: [...new Set(data.channels.flatMap((c) => (c.kind === "whatsapp_qr" ? ["qr" as const] : c.kind === "whatsapp" ? ["api" as const] : [])))],
+          qrNumbers: data.channels
+            .filter((c) => c.kind === "whatsapp_qr")
+            .map((c) => ({ id: c.id, name: [data.people.find((p) => p.userId === c.ownerUserId)?.name ?? (c.ownerUserId ? "Team member" : "Shared line"), /\d/.test(c.address) ? c.address : null].filter(Boolean).join(" · ") })),
           pipelines: data.pipelines.map((p) => ({ id: p.id, name: p.name, stages: p.stages.map((s) => ({ id: s.id, name: s.name })) })),
           datasets: data.datasets.map((d) => ({ id: d.id, name: d.name, test: Boolean(d.testEventCode), enabled: d.enabled, hasToken: d.hasToken })),
           funnel: data.funnel,

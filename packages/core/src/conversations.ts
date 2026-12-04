@@ -59,17 +59,23 @@ export async function listChannels(tx: UserTx, subAccountId: string) {
       verifyToken: messagingChannels.verifyToken,
       lastError: messagingChannels.lastError,
       settings: messagingChannels.settings,
+      ownerUserId: messagingChannels.ownerUserId,
+      isDefault: messagingChannels.isDefault,
     })
     .from(messagingChannels)
-    .where(eq(messagingChannels.subAccountId, subAccountId));
+    .where(eq(messagingChannels.subAccountId, subAccountId))
+    .orderBy(desc(messagingChannels.isDefault), asc(messagingChannels.createdAt));
 }
+
+/** The partial unique index on (sub_account_id, kind): one of each kind per account, except WhatsApp (QR). */
+export const ONE_PER_KIND = sql`kind <> 'whatsapp_qr'`;
 
 async function saveChannel(tx: UserTx, scope: Scope, kind: ChannelKind, values: { address: string; displayName: string | null; settings: Record<string, string | number | boolean>; encryptedSecret: string; verifyToken: string | null }) {
   try {
     await tx
       .insert(messagingChannels)
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, kind, createdBy: scope.userId, lastError: null, ...values })
-      .onConflictDoUpdate({ target: [messagingChannels.subAccountId, messagingChannels.kind], set: { ...values, lastError: null } });
+      .onConflictDoUpdate({ target: [messagingChannels.subAccountId, messagingChannels.kind], targetWhere: ONE_PER_KIND, set: { ...values, lastError: null } });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can connect channels.");
     throw error;
@@ -124,7 +130,7 @@ export async function setWhatsAppBusinessAccount(userTx: UserTx, serviceCheck: (
 }
 export { checkWhatsAppBusinessAccount };
 
-export async function disconnectChannel(tx: UserTx, subAccountId: string, kind: ChannelKind) {
+export async function disconnectChannel(tx: UserTx, subAccountId: string, kind: Exclude<ChannelKind, "whatsapp_qr">) {
   await tx.delete(messagingChannels).where(and(eq(messagingChannels.subAccountId, subAccountId), eq(messagingChannels.kind, kind)));
   if (kind === "email") await setEmailProvider(tx, subAccountId, "builtin_ses");
 }
@@ -185,6 +191,9 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       email: contacts.email,
       phone: contacts.phone,
       dndChannels: contacts.dndChannels,
+      /** WhatsApp (QR): the number this thread sticks to. */
+      whatsappQrChannelId: conversations.whatsappQrChannelId,
+      contactOwnerId: contacts.ownerUserId,
     })
     .from(conversations)
     .innerJoin(contacts, eq(contacts.id, conversations.contactId))
@@ -205,6 +214,8 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       sentBy: messages.sentBy,
       createdAt: messages.createdAt,
       sentByName: profiles.fullName,
+      /** WhatsApp (QR): the number it came in on or went out from. */
+      messagingChannelId: messages.messagingChannelId,
     })
     .from(messages)
     .leftJoin(profiles, eq(profiles.id, messages.sentBy))
@@ -294,6 +305,8 @@ export const messageInput = z.object({
   /** "Send later": when to send it (an ISO time with offset, or "YYYY-MM-DDTHH:mm" in the account's time zone with `timezone`). */
   sendAt: z.string().trim().max(40).optional(),
   timezone: z.string().max(64).optional(),
+  /** WhatsApp (QR): send from this number (the inbox's number picker). Empty: picked automatically. */
+  qrChannelId: z.union([z.literal(""), z.uuid()]).optional(),
 });
 
 export type QueuedMessage = {
@@ -319,6 +332,12 @@ export type QueuedMessage = {
   design?: EmailDesign;
   /** The person asked for this message just now (a sign-in link): it goes out even with Do not disturb on. */
   requested?: boolean;
+  /**
+   * WhatsApp (QR): which number to send from (app.whatsapp_qr_route). channelId: this number; ownerFirst: the contact
+   * owner's number; userId: this person's number (a booking's team member). Otherwise the conversation's number, the
+   * contact owner's, the sender's, then the default.
+   */
+  qr?: { channelId?: string | null; userId?: string | null; ownerFirst?: boolean };
 };
 
 /** Do not disturb works per channel; both WhatsApp channels count as "whatsapp". */
@@ -379,6 +398,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   if (dnd && conv.dndChannels.includes(dnd)) {
     throw new UserFacingError(`Do not disturb is on for ${dndLabel(dnd)} for this contact. If they've asked to hear from you again, turn it off on their contact page.`);
   }
+  const qrPick = d.channel === "whatsapp_qr" && d.qrChannelId ? d.qrChannelId : null;
   const insert = (status: "queued" | "sent" | "scheduled", subject: string | null) =>
     tx
       .insert(messages)
@@ -393,6 +413,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
         status,
         sentBy: scope.userId,
         attachments,
+        ...(qrPick ? { messagingChannelId: qrPick } : {}),
         ...(status === "scheduled" ? { scheduledFor: sendAt, template: template ? { ...template, header: template.header ?? null, urlButtons: template.urlButtons ?? [] } : null } : {}),
       })
       .returning({ id: messages.id });
@@ -413,8 +434,13 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   const needsChannel = d.channel !== "email" || (await getEmailSettings(tx, scope.subAccountId)).provider === "custom_smtp";
   if (!needsChannel && !builtinEmailReady()) throw new UserFacingError("The built-in email service isn't switched on yet. Connect an email account under Conversations → Channels to send now.");
   const [channel] = needsChannel
-    ? await tx.select({ id: messagingChannels.id }).from(messagingChannels).where(and(eq(messagingChannels.subAccountId, scope.subAccountId), eq(messagingChannels.kind, d.channel)))
+    ? await tx
+        .select({ id: messagingChannels.id })
+        .from(messagingChannels)
+        .where(and(eq(messagingChannels.subAccountId, scope.subAccountId), eq(messagingChannels.kind, d.channel), qrPick ? eq(messagingChannels.id, qrPick) : undefined))
+        .limit(1)
     : [{ id: null }];
+  if (!channel && qrPick) throw new UserFacingError("That WhatsApp number isn't on this account any more. Pick another.");
   if (!channel) throw new UserFacingError(d.channel === "email" ? "Connect an email account under Conversations → Channels first, or switch to the built-in email service." : d.channel === "whatsapp_qr" ? "Link WhatsApp (QR) under Conversations → Channels first." : "Connect WhatsApp under Conversations → Channels first.");
   let to: string;
   let subject: string | null = null;
@@ -444,7 +470,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   }
   const [row] = await insert("queued", subject);
   await recordUsage(tx, { agencyId: scope.agencyId, subAccountId: scope.subAccountId, meter, metadata: { message_id: row!.id } });
-  return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body, template, attachments };
+  return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body, template, attachments, ...(qrPick ? { qr: { channelId: qrPick } } : {}) };
 }
 
 export type ChannelRow = { id: string; kind: ChannelKind; address: string; display_name: string | null; settings: Record<string, unknown>; encrypted_secret: string; verify_token: string | null; sub_account_id: string };
@@ -474,6 +500,7 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
     await tx.execute(sql`select app.set_message_status(${m.messageId}, ${r.ok ? "sent" : "failed"}, ${r.ok ? r.providerId : null}, ${r.ok ? null : r.error})`);
     return r.ok ? "sent" : "failed";
   }
+  if (m.channel === "whatsapp_qr") return deliverWhatsAppQr(tx, m, deps);
   const ch = await channelFor(tx, { subAccountId: m.subAccountId, kind: m.channel });
   const finish = async (status: "sent" | "failed", providerId: string | null, error: string | null) => {
     await tx.execute(sql`select app.set_message_status(${m.messageId}, ${status}, ${providerId}, ${error})`);
@@ -482,15 +509,6 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
   };
   if (!ch) return finish("failed", null, "Channel not connected");
   try {
-    if (m.channel === "whatsapp_qr") {
-      if (m.attachments?.length) {
-        if ((m.media?.length ?? 0) < m.attachments.length) return finish("failed", null, "Couldn't read the attached files. Try again.");
-        const { id } = await workerClient(deps.fetch).sendFiles(ch.id, m.to, m.body.slice(0, 1024), m.media!);
-        return finish("sent", id, null);
-      }
-      const { id } = await workerClient(deps.fetch).send(ch.id, m.to, m.body);
-      return finish("sent", id, null);
-    }
     const secret = JSON.parse(decryptSecret(ch.encrypted_secret)) as { accessToken: string };
     const phoneId = String(ch.settings.phoneNumberId);
     if (m.attachments?.length) {
@@ -506,12 +524,57 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
     return finish("sent", id, null);
   } catch (error) {
     console.error("message delivery failed", error);
-    const text = (error as Error).message ?? "";
-    const friendly = /fetch failed|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|getaddrinfo/i.test(text)
-      ? "Couldn't reach WhatsApp. Try again in a minute."
-      : text.slice(0, 300) || "Sending failed";
-    return finish("failed", null, friendly);
+    return finish("failed", null, friendlySendError(error));
   }
+}
+
+function friendlySendError(error: unknown) {
+  const text = (error as Error).message ?? "";
+  return /fetch failed|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|getaddrinfo/i.test(text) ? "Couldn't reach WhatsApp. Try again in a minute." : text.slice(0, 300) || "Sending failed";
+}
+
+type QrRoute = { channel_id: string | null; default_id: string | null; default_linked: boolean };
+
+/**
+ * WhatsApp (QR): sends from the first linked number that fits (app.whatsapp_qr_route: the picked number, the booked
+ * team member's, the conversation's, the contact owner's, the sender's, the default). If that send fails, the default
+ * number tries once ("include all failures"). The message keeps the number it went from; the conversation sticks to it.
+ */
+async function deliverWhatsAppQr(tx: UserTx, m: QueuedMessage, deps: { fetch?: typeof fetch }): Promise<"sent" | "failed"> {
+  const status = (s: "sent" | "failed", providerId: string | null, error: string | null) => tx.execute(sql`select app.set_message_status(${m.messageId}, ${s}, ${providerId}, ${error})`);
+  const [r] = await tx.execute<QrRoute>(
+    sql`select * from app.whatsapp_qr_route(${m.messageId}::uuid, ${m.qr?.channelId || null}::uuid, ${m.qr?.userId || null}::uuid, ${m.qr?.ownerFirst ?? false})`,
+  );
+  // Nothing linked fits: the default still gets a try (its status may be out of date; the worker knows).
+  const first = r?.channel_id ?? r?.default_id ?? null;
+  const tries = [first, r?.default_linked && r.default_id !== first ? r.default_id : null].filter((id): id is string => !!id);
+  if (!tries.length) {
+    await status("failed", null, "No WhatsApp (QR) number is linked. Scan the QR code under Conversations → Channels.");
+    return "failed";
+  }
+  if (m.attachments?.length && (m.media?.length ?? 0) < m.attachments.length) {
+    await status("failed", null, "Couldn't read the attached files. Try again.");
+    return "failed";
+  }
+  let lastError = "Sending failed";
+  for (const id of tries) {
+    try {
+      const worker = workerClient(deps.fetch);
+      const { id: providerId } = m.attachments?.length ? await worker.sendFiles(id, m.to, m.body.slice(0, 1024), m.media!) : await worker.send(id, m.to, m.body);
+      await tx.execute(sql`select app.whatsapp_qr_used(${m.messageId}::uuid, ${id}::uuid, true)`);
+      await tx.execute(sql`select app.set_channel_error(${id}, null)`);
+      await status("sent", providerId, null);
+      return "sent";
+    } catch (error) {
+      console.error("WhatsApp (QR) send failed", error instanceof Error ? error.message : "error");
+      lastError = friendlySendError(error);
+      await tx.execute(sql`select app.whatsapp_qr_used(${m.messageId}::uuid, ${id}::uuid, false)`);
+      await tx.execute(sql`select app.set_channel_error(${id}, ${lastError})`);
+    }
+  }
+  const rescan = /scan/i.test(lastError) ? "" : " If the phone was unlinked, scan its QR code again under Conversations → Channels.";
+  await status("failed", null, `${lastError}${tries.length > 1 ? " (the default number couldn't send it either)" : ""}${rescan}`.slice(0, 500));
+  return "failed";
 }
 
 // ── WhatsApp webhooks (run withService) ─────────────────────────────────────────────────

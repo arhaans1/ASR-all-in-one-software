@@ -50,6 +50,7 @@ export function Thread({
   meId,
   timezone = "Asia/Kolkata",
   canManage = false,
+  qrNumbers = [],
 }: {
   subAccountId: string;
   conversation: Conv;
@@ -64,6 +65,8 @@ export function Thread({
   timezone?: string;
   /** Admins can cancel anyone's scheduled message. */
   canManage?: boolean;
+  /** WhatsApp (QR) numbers (docs/CONVERSATIONS.md "WhatsApp (QR) numbers"): the composer's "From" picker. */
+  qrNumbers?: { id: string; label: string; phone: string | null; linked: boolean }[];
 }) {
   const router = useRouter();
   const whatsappOpen = !!c.lastInboundWhatsappAt && Date.now() - new Date(c.lastInboundWhatsappAt).getTime() < 24 * 3_600_000;
@@ -81,6 +84,10 @@ export function Thread({
           ? "email"
           : "note";
   const [channel, setChannel] = useState<Send>(defaultChannel);
+  /** WhatsApp (QR) number to send from; "" = automatic (this thread's number, the contact owner's, yours, the default). */
+  const [qrFrom, setQrFrom] = useState("");
+  const qrPhone = (id: string | null) => (id ? qrNumbers.find((n) => n.id === id)?.phone ?? null : null);
+  const stickyQr = qrNumbers.find((n) => n.id === c.whatsappQrChannelId);
   const [body, setBody] = useState("");
   const [subject, setSubject] = useState("");
   const [useTemplate, setUseTemplate] = useState(!whatsappOpen);
@@ -162,7 +169,7 @@ export function Thread({
         c.id,
         templateMode && chosen
           ? { channel: "whatsapp", body: "", template: { id: chosen.id, params: tpl.params, header: tpl.header, urlButtons: tpl.urlButtons }, sendAt: scheduling ? sendAt : undefined }
-          : { channel, body, subject: channel === "email" ? subject : undefined, attachments: canAttach ? files : [], sendAt: scheduling ? sendAt : undefined },
+          : { channel, body, subject: channel === "email" ? subject : undefined, attachments: canAttach ? files : [], sendAt: scheduling ? sendAt : undefined, qrChannelId: channel === "whatsapp_qr" ? qrFrom : undefined },
       );
       if (!res.ok) return void toast.error(res.error);
       if (res.data === "failed") toast.error("Couldn't send. See the message for details.");
@@ -289,6 +296,7 @@ export function Thread({
                 ) : null}
                 <p className={cn("mt-1 flex items-center justify-end gap-1 text-[11px]", mine && m.direction !== "note" ? "text-white/75" : "text-muted")}>
                   {m.channel !== "note" ? <span className="capitalize">{m.channel === "whatsapp" ? "WhatsApp" : m.channel === "whatsapp_qr" ? "WhatsApp (QR)" : m.channel === "chat" ? "Website chat" : "Email"} ·</span> : null}
+                  {m.channel === "whatsapp_qr" && qrNumbers.length > 1 && qrPhone(m.messagingChannelId) ? <span title={m.direction === "inbound" ? "Received on this number" : "Sent from this number"}>{qrPhone(m.messagingChannelId)} ·</span> : null}
                   {m.origin === "mailbox" ? <span title="Sent from the connected mailbox (Gmail, Outlook…), not from this app">Sent from mailbox ·</span> : null}
                   {m.sentByName && mine ? <span>{m.sentByName} ·</span> : null}
                   {TIME.format(new Date(m.createdAt))}
@@ -351,6 +359,17 @@ export function Thread({
             {hasChat ? <option value="chat">Website chat</option> : null}
             <option value="note">Internal note</option>
           </Select>
+          {channel === "whatsapp_qr" && qrNumbers.length > 1 ? (
+            <Select value={qrFrom} onChange={(e) => setQrFrom(e.target.value)} aria-label="Send from" className="h-8 w-auto text-xs">
+              <option value="">From: automatic{stickyQr?.phone ? ` (${stickyQr.phone})` : ""}</option>
+              {qrNumbers.map((n) => (
+                <option key={n.id} value={n.id} disabled={!n.linked}>
+                  From: {n.label}
+                  {n.linked ? "" : " (not linked)"}
+                </option>
+              ))}
+            </Select>
+          ) : null}
           {channel === "email" ? <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className="h-8 flex-1 text-sm" /> : null}
           {!templateMode ? (
             <Select

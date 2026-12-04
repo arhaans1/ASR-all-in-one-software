@@ -1,16 +1,15 @@
-import { canManage, chatEmbedCode, chatWidgetInput, embeddedSignupConfig, listChannels, whatsappQrConfigured } from "@asr/core";
+import { canManage, chatEmbedCode, chatWidgetInput, embeddedSignupConfig, listChannels, listHostCandidates, listWhatsAppQrNumbers } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Field, Label, PageHeader, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
-import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, saveChatWidgetAction, unlinkWhatsAppQrAction } from "../actions";
-import { WhatsAppQrLink } from "./whatsapp-qr";
+import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, saveChatWidgetAction } from "../actions";
+import { QrNumbersCard } from "./qr-numbers";
 import { WhatsAppEmbeddedSignup } from "./whatsapp-embedded";
 import { WhatsAppGuideBody, WhatsAppGuideCard, WhatsAppGuideLive } from "./whatsapp-guide";
 import { setWabaAction } from "../templates/actions";
@@ -20,17 +19,29 @@ export const metadata = { title: "Channels" };
 export default async function ChannelsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "conversations");
-  if (!canManage(ctx.level)) notFound();
-  const channels = await asUser((tx) => listChannels(tx, subAccountId));
+  const admin = canManage(ctx.level);
+  const [channels, qrNumbers, people] = await asUser((tx) =>
+    Promise.all([listChannels(tx, subAccountId), listWhatsAppQrNumbers(tx, subAccountId), listHostCandidates(tx, subAccountId).catch(() => [])]),
+  );
+  const qrCard = <QrNumbersCard subAccountId={subAccountId} numbers={qrNumbers} me={{ userId: ctx.userId, admin }} people={people.map((p) => ({ userId: p.userId, name: p.name }))} />;
+  // Team members (not admins) manage only their own WhatsApp (QR) number here.
+  if (!admin) {
+    return (
+      <>
+        <Link href={`/s/${subAccountId}/conversations`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
+          <ArrowLeft className="size-4" /> Conversations
+        </Link>
+        <PageHeader title="Your WhatsApp" description="Link your own WhatsApp number to message your contacts from it. Admins manage the other channels." />
+        <div className="grid gap-6 lg:grid-cols-2">{qrCard}</div>
+      </>
+    );
+  }
   const email = channels.find((c) => c.kind === "email");
   const wa = channels.find((c) => c.kind === "whatsapp");
-  const qr = channels.find((c) => c.kind === "whatsapp_qr");
   const imap = channels.find((c) => c.kind === "imap");
   const chat = channels.find((c) => c.kind === "chat");
   const chatSettings = chatWidgetInput.parse({ ...(chat?.settings ?? {}), color: (chat?.settings as { color?: string } | undefined)?.color || undefined });
   const imapSync = (imap?.settings as { lastSyncAt?: string; createContacts?: boolean; sentPath?: string | null } | undefined) ?? {};
-  const qrStatus = (qr?.settings as { status?: string } | null)?.status ?? null;
-  const qrLinked = qrStatus === "connected";
   const origin = await requestOrigin();
   const es = embeddedSignupConfig();
   const waSettings = (wa?.settings as { wabaId?: string; mode?: string; coexistence?: boolean } | undefined) ?? {};
@@ -175,29 +186,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
           </CardBody>
         </Card>
 
-        <Card>
-          <CardHeader
-            title="WhatsApp (QR)"
-            description={qrLinked ? `Linked to ${qr!.address}` : "Link your normal WhatsApp or WhatsApp Business app by scanning a QR code, like WhatsApp Web. No Meta account or per-message fees."}
-            actions={qr ? <Badge tone={qrLinked ? (qr.lastError ? "warning" : "success") : "neutral"}>{qrLinked ? (qr.lastError ? "Reconnecting" : "Linked") : "Not linked"}</Badge> : null}
-          />
-          <CardBody className="space-y-3 text-sm">
-            {qr?.lastError ? <p className={qrLinked ? "text-warning" : "text-danger"}>{qr.lastError}</p> : null}
-            {!whatsappQrConfigured() ? (
-              <p className="text-muted">Not available yet: the WhatsApp worker server isn&apos;t set up for this app.</p>
-            ) : qrLinked ? (
-              <p className="text-muted">Messages to and from this number show in Conversations. Keep the phone connected to the internet at least every couple of weeks, or WhatsApp unlinks it.</p>
-            ) : (
-              <WhatsAppQrLink subAccountId={subAccountId} relink={Boolean(qr)} />
-            )}
-            <p className="text-xs text-muted">Unofficial: WhatsApp may restrict numbers that send bulk or unsolicited messages. Use it for replies and messages people expect.</p>
-            {qr ? (
-              <ActionForm action={unlinkWhatsAppQrAction.bind(null, subAccountId)}>
-                <SubmitButton variant="ghost" size="sm" className="text-danger">{qrLinked ? "Unlink" : "Remove"}</SubmitButton>
-              </ActionForm>
-            ) : null}
-          </CardBody>
-        </Card>
+        {qrCard}
 
         <Card>
           <CardHeader

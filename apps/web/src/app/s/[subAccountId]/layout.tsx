@@ -1,8 +1,9 @@
-import { canManage, isPaused, MODULES, modulePath, PAUSE_REASONS, visibleModules } from "@asr/core";
+import { canManage, isPaused, listTeamNotifications, MODULES, modulePath, PAUSE_REASONS, visibleModules } from "@asr/core";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavIcon, NavSection } from "@/components/shell/icons";
-import { requireSubAccount } from "@/lib/session";
+import { TeamAlerts } from "@/components/team-alerts";
+import { asUser, requireSubAccount } from "@/lib/session";
 import { appMetadata } from "@/lib/pwa";
 
 export const metadata = appMetadata;
@@ -85,6 +86,9 @@ export default async function SubAccountLayout({
     </div>
   ) : null;
 
+  // The person's unread alerts here (a WhatsApp (QR) number unlinked or disconnected), with a link to fix it.
+  const alerts = lockedOut ? [] : await asUser((tx) => listTeamNotifications(tx, subAccountId, ctx.userId)).catch(() => []);
+
   return (
     <AppShell
       sections={sections}
@@ -107,6 +111,7 @@ export default async function SubAccountLayout({
       ) : (
         <>
           {banner}
+          <TeamAlerts subAccountId={subAccountId} alerts={alerts.map((a) => ({ id: a.id, title: a.title, body: a.body, link: a.link }))} />
           {children}
         </>
       )}

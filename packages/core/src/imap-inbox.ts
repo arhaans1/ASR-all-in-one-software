@@ -136,7 +136,7 @@ export async function connectImapChannel(tx: UserTx, scope: Scope, input: z.inpu
     await tx
       .insert(messagingChannels)
       .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, kind: "imap", createdBy: scope.userId, ...values })
-      .onConflictDoUpdate({ target: [messagingChannels.subAccountId, messagingChannels.kind], set: values });
+      .onConflictDoUpdate({ target: [messagingChannels.subAccountId, messagingChannels.kind], targetWhere: sql`kind <> 'whatsapp_qr'`, set: values });
   } catch (error) {
     if (isPermissionDenied(error)) throw new UserFacingError("Only admins can connect a mailbox.");
     throw error;
