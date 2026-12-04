@@ -1,12 +1,13 @@
 /**
- * Inbound email: the client connects their own mailbox over IMAP (read-only use) and replies from
- * their contacts appear in Conversations. Synced from the jobs tick; only mail that arrives after
- * connecting is imported, messages aren't marked as read, and each email is stored once.
+ * Two-way email: the client connects their own mailbox over IMAP (read-only use). Replies from their
+ * contacts (INBOX) and emails the client sends from Gmail / Outlook itself (the Sent folder) appear in
+ * Conversations. Synced from the jobs tick; only mail after connecting is imported, nothing is marked
+ * as read or changed in the mailbox, and each email is stored once.
  */
 import { messagingChannels, type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { simpleParser } from "mailparser";
+import { simpleParser, type AddressObject, type Attachment } from "mailparser";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -17,9 +18,15 @@ type Scope = { agencyId: string; subAccountId: string; userId: string };
 type Run = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
 export type ImapSettings = { host: string; port: number; user: string };
-export type ImapState = { uidValidity: string | null; lastUid: number | null };
-export type FetchedMail = { uidValidity: string; lastUid: number; messages: Buffer[] };
-/** Connects, checks the login, and returns new messages after `state` (none on the first run). */
+/** Where the Sent folder sync got to (its path is found once, by the \Sent flag or a usual name). */
+export type SentState = { path: string | null; uidValidity: string | null; lastUid: number | null };
+export type ImapState = { uidValidity: string | null; lastUid: number | null; sent?: SentState };
+export type FetchedSent = { path: string; uidValidity: string; lastUid: number; messages: Buffer[] };
+export type FetchedMail = { uidValidity: string; lastUid: number; messages: Buffer[]; sent?: FetchedSent | null };
+/**
+ * Connects, checks the login, and returns new messages after `state` (none on the first run) from
+ * INBOX and, when `state.sent` is given, from the Sent folder (null when the mailbox has none).
+ */
 export type ImapFetcher = (s: ImapSettings, password: string, state: ImapState, limit: number) => Promise<FetchedMail>;
 type Lookup = (host: string) => Promise<string[]>;
 
@@ -44,33 +51,69 @@ async function checkHost(host: string, lookup: Lookup) {
   if (!addresses.length || addresses.some(isPrivateAddress)) throw new UserFacingError("That server isn't public.");
 }
 
-/** imapflow: INBOX, read-only peeks, at most `limit` new messages of up to 2 MB each. */
+/** Usual Sent folder names when the server doesn't flag it (\Sent special use, RFC 6154). */
+const SENT_NAMES = ["[Gmail]/Sent Mail", "[Google Mail]/Sent Mail", "Sent", "Sent Items", "Sent Messages", "Sent Mail", "INBOX.Sent", "INBOX/Sent"];
+
+/** The mailbox's Sent folder: the one flagged \Sent, else a usual name; null when there is none. */
+export function pickSentFolder(boxes: { path: string; specialUse?: string; flags?: Set<string> }[]): string | null {
+  const flagged = boxes.find((b) => b.specialUse === "\\Sent" || b.flags?.has("\\Sent"));
+  if (flagged) return flagged.path;
+  for (const name of SENT_NAMES) {
+    const b = boxes.find((x) => x.path.toLowerCase() === name.toLowerCase());
+    if (b) return b.path;
+  }
+  return null;
+}
+
+type Flow = InstanceType<(typeof import("imapflow"))["ImapFlow"]>;
+
+/** New messages in one folder after (uidValidity, lastUid), opened read-only (EXAMINE: nothing is marked as read). */
+async function readFolder(client: Flow, path: string, uidValidityBefore: string | null, lastUidBefore: number | null, limit: number) {
+  const lock = await client.getMailboxLock(path, { readOnly: true });
+  try {
+    const mb = client.mailbox;
+    if (!mb) throw new Error(`No ${path}`);
+    const uidValidity = String(mb.uidValidity);
+    const top = mb.uidNext - 1;
+    // First sync, or the folder was rebuilt: start from now.
+    if (uidValidityBefore !== uidValidity || lastUidBefore === null || lastUidBefore > top) return { uidValidity, lastUid: top, messages: [] as Buffer[] };
+    if (top <= lastUidBefore) return { uidValidity, lastUid: lastUidBefore, messages: [] as Buffer[] };
+    const messages: Buffer[] = [];
+    let lastUid = lastUidBefore;
+    for await (const msg of client.fetch(`${lastUidBefore + 1}:*`, { uid: true, size: true, source: { maxLength: 2_000_000 } }, { uid: true })) {
+      if (msg.uid <= lastUidBefore) continue;
+      if (messages.length >= limit) break;
+      lastUid = Math.max(lastUid, msg.uid);
+      if (msg.source && (msg.size ?? 0) <= 2_000_000) messages.push(msg.source);
+    }
+    return { uidValidity, lastUid, messages };
+  } finally {
+    lock.release();
+  }
+}
+
+/** imapflow: INBOX (and the Sent folder), read-only peeks, at most `limit` new messages of up to 2 MB each per folder. */
 export const imapFetcher: ImapFetcher = async (s, password, state, limit) => {
   const { ImapFlow } = await import("imapflow");
   const client = new ImapFlow({ host: s.host, port: s.port, secure: s.port === 993, auth: { user: s.user, pass: password }, logger: false, socketTimeout: 20_000, greetingTimeout: 10_000, connectionTimeout: 10_000 });
   await client.connect();
   try {
-    const lock = await client.getMailboxLock("INBOX", { readOnly: true });
-    try {
-      const mb = client.mailbox;
-      if (!mb) throw new Error("No INBOX");
-      const uidValidity = String(mb.uidValidity);
-      const top = mb.uidNext - 1;
-      // First sync, or the mailbox was rebuilt: start from now.
-      if (state.uidValidity !== uidValidity || state.lastUid === null || state.lastUid > top) return { uidValidity, lastUid: top, messages: [] };
-      if (top <= state.lastUid) return { uidValidity, lastUid: state.lastUid, messages: [] };
-      const messages: Buffer[] = [];
-      let lastUid = state.lastUid;
-      for await (const msg of client.fetch(`${state.lastUid + 1}:*`, { uid: true, size: true, source: { maxLength: 2_000_000 } }, { uid: true })) {
-        if (msg.uid <= state.lastUid) continue;
-        if (messages.length >= limit) break;
-        lastUid = Math.max(lastUid, msg.uid);
-        if (msg.source && (msg.size ?? 0) <= 2_000_000) messages.push(msg.source);
+    const inbox = await readFolder(client, "INBOX", state.uidValidity, state.lastUid, limit);
+    if (!state.sent) return inbox;
+    let sent: FetchedSent | null = null;
+    const find = async () => pickSentFolder(await client.list());
+    let path = state.sent.path ?? (await find());
+    if (path) {
+      const known = state.sent.path === path ? state.sent : { uidValidity: null, lastUid: null };
+      try {
+        sent = { path, ...(await readFolder(client, path, known.uidValidity, known.lastUid, limit)) };
+      } catch {
+        // The remembered folder was renamed or removed: look it up again and start from now.
+        path = await find();
+        sent = path ? { path, ...(await readFolder(client, path, null, null, limit)) } : null;
       }
-      return { uidValidity, lastUid, messages };
-    } finally {
-      lock.release();
     }
+    return { ...inbox, sent };
   } finally {
     await client.logout().catch(() => client.close());
   }
@@ -82,11 +125,12 @@ export async function connectImapChannel(tx: UserTx, scope: Scope, input: z.inpu
   await checkHost(d.host, deps.lookup ?? defaultLookup);
   let first: FetchedMail;
   try {
-    first = await (deps.fetcher ?? imapFetcher)({ host: d.host, port: d.port, user: d.user }, d.password, { uidValidity: null, lastUid: null }, 0);
+    first = await (deps.fetcher ?? imapFetcher)({ host: d.host, port: d.port, user: d.user }, d.password, { uidValidity: null, lastUid: null, sent: { path: null, uidValidity: null, lastUid: null } }, 0);
   } catch (error) {
     throw new UserFacingError(`Couldn't sign in to the mailbox: ${((error as { responseText?: string }).responseText ?? (error as Error).message ?? "unknown error").slice(0, 160)}`);
   }
-  const settings = { host: d.host, port: d.port, user: d.user, createContacts: d.createContacts, uidValidity: first.uidValidity, lastUid: first.lastUid, lastSyncAt: new Date().toISOString() };
+  const sent: Record<string, string | number> = first.sent ? { sentPath: first.sent.path, sentUidValidity: first.sent.uidValidity, sentLastUid: first.sent.lastUid } : {};
+  const settings = { host: d.host, port: d.port, user: d.user, createContacts: d.createContacts, uidValidity: first.uidValidity, lastUid: first.lastUid, ...sent, lastSyncAt: new Date().toISOString() };
   const values = { address: d.address.toLowerCase(), settings, encryptedSecret: encryptSecret(d.password), lastError: null };
   try {
     await tx
@@ -134,20 +178,51 @@ export async function parseInboundEmail(raw: Buffer | string): Promise<InboundEm
     header("list-id") !== "" ||
     /^(mailer-daemon|postmaster|no-?reply|do-?not-?reply)@/i.test(from.address);
   const text = stripQuotedReply(m.text ?? "").slice(0, 10_000);
-  // Real attachments only (not inline images in signatures).
-  const files = (m.attachments ?? [])
+  return { from: from.address.toLowerCase(), name: from.name || null, subject: (m.subject ?? "").slice(0, 200), text, messageId: (m.messageId ?? `${from.address}-${m.date?.getTime() ?? Date.now()}`).slice(0, 250), automated, files: realFiles(m.attachments) };
+}
+
+/** Real attachments only (not inline images in signatures). */
+function realFiles(list: Attachment[] | undefined): InboundFile[] {
+  return (list ?? [])
     .filter((a) => a.contentDisposition !== "inline" && a.filename)
     .map((a) => ({ filename: a.filename!, contentType: (a.contentType || "application/octet-stream").toLowerCase(), content: a.content, size: a.size ?? a.content.length }));
-  return { from: from.address.toLowerCase(), name: from.name || null, subject: (m.subject ?? "").slice(0, 200), text, messageId: (m.messageId ?? `${from.address}-${m.date?.getTime() ?? Date.now()}`).slice(0, 250), automated, files };
+}
+
+/** An email from the mailbox's Sent folder: who it went to (To, then Cc), and what it replies to. */
+export type SentEmail = { recipients: string[]; subject: string; text: string; messageId: string | null; refs: string[]; files: InboundFile[] };
+
+const MESSAGE_ID = /<[^<>\s]+>/g;
+
+export async function parseSentEmail(raw: Buffer | string): Promise<SentEmail | null> {
+  const m = await simpleParser(raw, { skipImageLinks: true, skipTextToHtml: true });
+  const addresses = (field: AddressObject | AddressObject[] | undefined) =>
+    (Array.isArray(field) ? field : field ? [field] : []).flatMap((a) => a.value).flatMap((v) => (v.group ? v.group : [v])).map((v) => v.address?.toLowerCase() ?? "").filter(Boolean);
+  const recipients = [...new Set([...addresses(m.to), ...addresses(m.cc)])];
+  if (!recipients.length) return null;
+  const refs = [m.inReplyTo ?? "", ...(Array.isArray(m.references) ? m.references : [m.references ?? ""])].flatMap((r) => r.match(MESSAGE_ID) ?? []);
+  return {
+    recipients: recipients.slice(0, 50),
+    subject: (m.subject ?? "").slice(0, 200),
+    text: stripQuotedReply(m.text ?? "").slice(0, 10_000),
+    messageId: m.messageId?.slice(0, 250) ?? null,
+    refs: [...new Set(refs)].slice(0, 50),
+    files: realFiles(m.attachments),
+  };
 }
 
 // ── Sync (server side, withService) ─────────────────────────────────────────────────────
 
-type DueChannel = { id: string; sub_account_id: string; address: string; settings: ImapSettings & ImapState & { createContacts?: boolean }; encrypted_secret: string };
+type DueChannel = {
+  id: string;
+  sub_account_id: string;
+  address: string;
+  settings: ImapSettings & ImapState & { createContacts?: boolean; sentPath?: string | null; sentUidValidity?: string | null; sentLastUid?: number | null };
+  encrypted_secret: string;
+};
 
-export type InboxSyncResult = { mailboxes: number; imported: number; skipped: number; failed: number };
+/** `imported`: replies from contacts (INBOX); `sent`: emails sent from the mailbox itself (Sent folder). */
+export type InboxSyncResult = { mailboxes: number; imported: number; sent: number; skipped: number; failed: number };
 
-/** Pulls new mail for mailboxes not synced in the last 2 minutes (a few per run, oldest first). */
 /**
  * Saves allowed files (images, PDF, Office…, ≤ 10 MB, up to 5) when the server can write to Storage;
  * anything not saved is listed by name in the message instead.
@@ -173,8 +248,12 @@ async function storeInboundFiles(subAccountId: string, files: InboundFile[], upl
   return { attachments, notes };
 }
 
+/** A text[] parameter (sent as JSON, so any character in an address or Message-ID survives). */
+const textArray = (a: string[]) => sql`array(select jsonb_array_elements_text(${JSON.stringify(a)}::jsonb))`;
+
+/** Pulls new mail for mailboxes not synced in the last 2 minutes (a few per run, oldest first). */
 export async function runInboxSync(run: Run, deps: { fetcher?: ImapFetcher; lookup?: Lookup; limit?: number; deadline?: number; upload?: typeof uploadAttachmentAsServer } = {}): Promise<InboxSyncResult> {
-  const result: InboxSyncResult = { mailboxes: 0, imported: 0, skipped: 0, failed: 0 };
+  const result: InboxSyncResult = { mailboxes: 0, imported: 0, sent: 0, skipped: 0, failed: 0 };
   const due = await run((tx) => tx.execute<DueChannel>(sql`select * from app.imap_channels_due(5)`));
   for (const ch of due) {
     if (deps.deadline && Date.now() > deps.deadline) break;
@@ -182,7 +261,13 @@ export async function runInboxSync(run: Run, deps: { fetcher?: ImapFetcher; look
     const s = ch.settings;
     try {
       await checkHost(s.host, deps.lookup ?? defaultLookup);
-      const fetched = await (deps.fetcher ?? imapFetcher)({ host: s.host, port: Number(s.port), user: s.user }, decryptSecret(ch.encrypted_secret), { uidValidity: s.uidValidity ?? null, lastUid: s.lastUid ?? null }, deps.limit ?? 25);
+      const sentBefore: SentState = { path: s.sentPath ?? null, uidValidity: s.sentUidValidity ?? null, lastUid: s.sentLastUid == null ? null : Number(s.sentLastUid) };
+      const fetched = await (deps.fetcher ?? imapFetcher)(
+        { host: s.host, port: Number(s.port), user: s.user },
+        decryptSecret(ch.encrypted_secret),
+        { uidValidity: s.uidValidity ?? null, lastUid: s.lastUid ?? null, sent: sentBefore },
+        deps.limit ?? 25,
+      );
       for (const raw of fetched.messages) {
         const mail = await parseInboundEmail(raw).catch(() => null);
         if (!mail || mail.automated || mail.from === ch.address.toLowerCase() || (!mail.text && !mail.files.length)) {
@@ -199,6 +284,29 @@ export async function runInboxSync(run: Run, deps: { fetcher?: ImapFetcher; look
         if (row?.id) result.imported += 1;
         else result.skipped += 1;
       }
+      // Emails the client sent from the mailbox itself (Gmail / Outlook): outbound, "sent from mailbox".
+      for (const raw of fetched.sent?.messages ?? []) {
+        const mail = await parseSentEmail(raw).catch(() => null);
+        if (!mail?.messageId || (!mail.text && !mail.files.length)) {
+          result.skipped += 1;
+          continue;
+        }
+        const [row] = await run((tx) =>
+          tx.execute<{ id: string | null }>(
+            sql`select app.record_mailbox_sent_email(${ch.id}::uuid, ${textArray(mail.recipients)}, ${mail.subject || null}, ${mail.text}, ${mail.messageId}, ${textArray(mail.refs)}, '[]'::jsonb) as id`,
+          ),
+        );
+        if (!row?.id) {
+          result.skipped += 1; // not to a contact, already stored, or sent by the app itself
+          continue;
+        }
+        result.sent += 1;
+        if (mail.files.length) {
+          const { attachments, notes } = await storeInboundFiles(ch.sub_account_id, mail.files, deps.upload);
+          await run((tx) => tx.execute(sql`select app.set_mailbox_message_files(${row.id}::uuid, ${JSON.stringify(attachments)}::jsonb, ${notes.join("\n\n") || null})`));
+        }
+      }
+      if (fetched.sent) await run((tx) => tx.execute(sql`select app.set_imap_sent_state(${ch.id}::uuid, ${fetched.sent!.path}, ${fetched.sent!.uidValidity}, ${fetched.sent!.lastUid})`));
       await run((tx) => tx.execute(sql`select app.set_imap_state(${ch.id}::uuid, ${fetched.uidValidity}, ${fetched.lastUid}, null)`));
     } catch (error) {
       result.failed += 1;

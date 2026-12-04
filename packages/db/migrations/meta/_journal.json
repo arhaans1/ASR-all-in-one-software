@@ -1555,6 +1555,20 @@
       "when": 1796359728585,
       "tag": "0221_email_billing_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 222,
+      "version": "7",
+      "when": 1796361518147,
+      "tag": "0222_mailbox_sent",
+      "breakpoints": true
+    },
+    {
+      "idx": 223,
+      "version": "7",
+      "when": 1796361521668,
+      "tag": "0223_mailbox_sent_fns",
+      "breakpoints": true
     }
   ]
 }

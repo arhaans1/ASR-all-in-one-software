@@ -89,6 +89,8 @@ export const messages = pgTable(
     sentBy: uuid("sent_by").references(() => profiles.id, { onDelete: "set null" }),
     /** Files sent with the message: [{ path, name, size, type }] in the private "attachments" bucket (path starts with the sub-account id). */
     attachments: jsonb("attachments").$type<MessageAttachment[]>().notNull().default([]),
+    /** Where an outbound message came from when it wasn't sent by the app: "mailbox" = sent from the connected mailbox itself (its Sent folder). */
+    origin: text("origin"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -98,6 +100,7 @@ export const messages = pgTable(
     check("messages_direction_check", sql`${t.direction} in ('inbound', 'outbound', 'note')`),
     check("messages_channel_check", sql`${t.channel} in ('email', 'whatsapp', 'whatsapp_qr', 'note')`),
     check("messages_status_check", sql`${t.status} in ('queued', 'sent', 'delivered', 'read', 'failed', 'received')`),
+    check("messages_origin_check", sql`${t.origin} is null or ${t.origin} in ('mailbox')`),
     index("messages_conversation_idx").on(t.conversationId, t.createdAt),
   ],
 );

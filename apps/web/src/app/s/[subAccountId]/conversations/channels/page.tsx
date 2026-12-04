@@ -23,7 +23,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
   const wa = channels.find((c) => c.kind === "whatsapp");
   const qr = channels.find((c) => c.kind === "whatsapp_qr");
   const imap = channels.find((c) => c.kind === "imap");
-  const imapSync = (imap?.settings as { lastSyncAt?: string; createContacts?: boolean } | undefined) ?? {};
+  const imapSync = (imap?.settings as { lastSyncAt?: string; createContacts?: boolean; sentPath?: string | null } | undefined) ?? {};
   const qrStatus = (qr?.settings as { status?: string } | null)?.status ?? null;
   const qrLinked = qrStatus === "connected";
   const origin = await requestOrigin();
@@ -70,15 +70,16 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
 
         <Card>
           <CardHeader
-            title="Incoming email (IMAP)"
-            description={imap ? `Reading ${imap.address}` : "Connect the mailbox your contacts reply to, and their emails appear in their conversation. Works with built-in email (set it as your reply-to address) or your own SMTP."}
+            title="Two-way email (IMAP)"
+            description={imap ? `Reading ${imap.address}` : "Connect the mailbox your contacts reply to. Their emails, and the replies you send from Gmail or Outlook itself, appear in their conversation. Works with built-in email (set it as your reply-to address) or your own SMTP."}
             actions={imap ? <Badge tone={imap.lastError ? "warning" : "success"}>{imap.lastError ? "Needs attention" : "Connected"}</Badge> : null}
           />
           <CardBody className="space-y-3 text-sm">
             {imap?.lastError ? <p className="text-danger">Last problem: {imap.lastError}</p> : null}
             {imap ? (
               <p className="text-muted">
-                Checked every few minutes{imapSync.lastSyncAt ? ` (last ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(imapSync.lastSyncAt))})` : ""}. {imapSync.createContacts ? "New senders become contacts." : "Only emails from existing contacts are added."} Emails are left unread in your mailbox.
+                Checked every few minutes{imapSync.lastSyncAt ? ` (last ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(imapSync.lastSyncAt))})` : ""}. {imapSync.createContacts ? "New senders become contacts." : "Only emails from existing contacts are added."}{" "}
+                {imapSync.sentPath ? `Replies you send from the mailbox (${imapSync.sentPath}) show as “Sent from mailbox”.` : "Replies you send from the mailbox show once its Sent folder is found."} Nothing in your mailbox is changed; emails stay unread.
               </p>
             ) : (
               <p className="text-muted">Only new emails from the moment you connect. Newsletters and auto-replies are skipped. Gmail and Zoho need an “app password”.</p>

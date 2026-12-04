@@ -1,0 +1,2 @@
+ALTER TABLE "messages" ADD COLUMN "origin" text;--> statement-breakpoint
+ALTER TABLE "messages" ADD CONSTRAINT "messages_origin_check" CHECK ("messages"."origin" is null or "messages"."origin" in ('mailbox'));

@@ -191,6 +191,7 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       status: messages.status,
       error: messages.error,
       attachments: messages.attachments,
+      origin: messages.origin,
       createdAt: messages.createdAt,
       sentByName: profiles.fullName,
     })
