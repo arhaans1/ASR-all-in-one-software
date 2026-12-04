@@ -2837,3 +2837,26 @@ describe("contact tasks", () => {
     expect(s[0]!.ok).toBe(true);
   });
 });
+
+describe("message snippets", () => {
+  it("conversations.view reads them, conversations.send writes them (as the author); anon and other agencies see nothing", async () => {
+    const { messageSnippets } = await import("../src/schema");
+    const add = (by: string, extra: Partial<typeof messageSnippets.$inferInsert> = {}) =>
+      as(by, (tx) => tx.insert(messageSnippets).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, name: "Prices", body: "Our prices…", createdBy: by, ...extra }).returning({ id: messageSnippets.id }));
+    const [s] = await add(ids.clientAdmin);
+    // The author must be the person adding it; clientUser has only the contacts module.
+    expect(await pgError(add(ids.ownerA, { createdBy: ids.clientAdmin }))).toBe("42501");
+    expect(await pgError(add(ids.clientUser))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(messageSnippets))).toHaveLength(0);
+    expect(await as(ids.ownerA, (tx) => tx.select().from(messageSnippets))).toHaveLength(1);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(messageSnippets))).toHaveLength(0);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(messageSnippets)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.delete(messageSnippets).where(eq(messageSnippets.id, s!.id)).returning())).toHaveLength(0);
+    // The account and author can't be changed.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(messageSnippets).set({ subAccountId: ids.subA2 }).where(eq(messageSnippets.id, s!.id))))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.update(messageSnippets).set({ body: "New prices" }).where(eq(messageSnippets.id, s!.id)));
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'message_snippets' and entity_id = ${s!.id}`);
+    expect(audited[0]!.n).toBe(2);
+    expect(await pgError(add(ids.ownerA, { name: " " }))).toBe("23514");
+  });
+});

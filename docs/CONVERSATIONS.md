@@ -47,3 +47,21 @@ Go to **Conversations → Channels → Two-way email (IMAP)**.
   - `app.record_mailbox_sent_email`
   - `app.set_mailbox_message_files`
   - `app.set_imap_sent_state` (the folder path and UID position in `messaging_channels.settings`)
+
+## Snippets
+
+Saved replies for questions the team answers often (price list, directions, how to pay). **Conversations →
+Snippets** lists them; in a conversation, the **Snippets** menu next to "Send as" drops one into the message box at
+the cursor, with merge fields filled for that contact, and you can edit it before sending. A snippet's email subject
+fills the subject only when it is empty.
+
+- Merge fields: `{{contact.*}}` (including custom fields), `{{custom_values.*}}`, `{{location.name}}`,
+  `{{agency.name}}`, `{{right_now.*}}`, and the person inserting it: `{{user.name}}`, `{{user.first_name}}`,
+  `{{user.email}}`. Fallbacks work: `{{contact.first_name | there}}`.
+- Table `message_snippets` (migrations 0232/0233), shared by the account's team: **Open conversations**
+  (`conversations.view`) reads them, **Send messages** (`conversations.send`) adds, changes and deletes them. The
+  account and author are fixed once written; changes are audited.
+- Code: `packages/core/src/snippets.ts` (`fillSnippet` renders them), the page in
+  `apps/web/src/app/s/[subAccountId]/conversations/snippets`.
+- MCP connector: `list_snippets`, `fill_snippet` (ready to send with `send_message`), `create_snippet`,
+  `update_snippet`, `delete_snippet`.

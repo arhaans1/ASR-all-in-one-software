@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { fillSnippetAction } from "./snippets/actions";
 import { assignConversationAction, markReadAction, sendMessageAction, setConversationStatusAction, uploadAttachmentAction } from "./actions";
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
@@ -43,6 +44,7 @@ export function Thread({
   backHref,
   templates = [],
   team = [],
+  snippets = [],
   meId,
 }: {
   subAccountId: string;
@@ -51,6 +53,8 @@ export function Thread({
   backHref: string;
   templates?: TemplateChoice[];
   team?: { userId: string; name: string }[];
+  /** Saved replies (docs/CONVERSATIONS.md "Snippets"). */
+  snippets?: { id: string; name: string }[];
   meId?: string;
 }) {
   const router = useRouter();
@@ -75,6 +79,25 @@ export function Thread({
   const [files, setFiles] = useState<MessageAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const bodyBox = useRef<HTMLTextAreaElement>(null);
+  const [filling, setFilling] = useState(false);
+  /** Drops a snippet (merge fields filled for this contact) in at the cursor; its subject fills an empty email subject. */
+  const insertSnippet = async (id: string) => {
+    setFilling(true);
+    const r = await fillSnippetAction(subAccountId, id, c.contactId);
+    setFilling(false);
+    if (!r.ok) return void toast.error(r.error);
+    const el = bodyBox.current;
+    const at = el ? el.selectionStart : body.length;
+    const end = el ? el.selectionEnd : body.length;
+    const next = body.slice(0, at) + r.data.body + body.slice(end);
+    setBody(next);
+    if (channel === "email" && !subject.trim() && r.data.subject) setSubject(r.data.subject);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(at + r.data.body.length, at + r.data.body.length);
+    });
+  };
   const canAttach = !templateMode && channel !== "whatsapp_qr";
   const canSend = templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !uploading && (!!body.trim() || (canAttach && files.length > 0));
   const upload = async (list: FileList | null) => {
@@ -225,6 +248,24 @@ export function Thread({
             <option value="note">Internal note</option>
           </Select>
           {channel === "email" ? <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className="h-8 flex-1 text-sm" /> : null}
+          {!templateMode ? (
+            <Select
+              value=""
+              disabled={filling}
+              onChange={(e) => {
+                if (e.target.value === "manage") router.push(`/s/${subAccountId}/conversations/snippets`);
+                else if (e.target.value) void insertSnippet(e.target.value);
+              }}
+              aria-label="Insert a snippet"
+              className="h-8 w-auto text-xs"
+            >
+              <option value="">{filling ? "Inserting…" : "Snippets"}</option>
+              {snippets.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+              <option value="manage">{snippets.length ? "Manage snippets…" : "Add snippets…"}</option>
+            </Select>
+          ) : null}
           {channel === "whatsapp" ? (
             <label className="flex items-center gap-1.5 text-xs text-muted">
               <input type="checkbox" checked={templateMode} disabled={!whatsappOpen} onChange={(e) => setUseTemplate(e.target.checked)} />
@@ -270,6 +311,7 @@ export function Thread({
             {uploading ? <Loader2 className="animate-spin" /> : <Paperclip />}
           </Button>
           <Textarea
+            ref={bodyBox}
             value={body}
             onChange={(e) => setBody(e.target.value)}
             onKeyDown={(e) => {
