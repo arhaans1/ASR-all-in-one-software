@@ -2786,3 +2786,54 @@ describe("contact merge", () => {
     expect(trig[0]!.ok).toBe(false);
   });
 });
+
+describe("contact tasks", () => {
+  it("need the contacts module and the contact in scope; the assignee is on the team; anon and other agencies see nothing", async () => {
+    const { contactTasks } = await import("../src/schema");
+    const [asha] = await t.admin.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.subAccountId, ids.subA1), eq(contacts.firstName, "Asha")));
+    const [ravi] = await t.admin.select({ id: contacts.id }).from(contacts).where(eq(contacts.firstName, "Ravi"));
+    const task = (by: string, extra: Partial<typeof contactTasks.$inferInsert> = {}) =>
+      as(by, (tx) => tx.insert(contactTasks).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, contactId: asha!.id, title: "Call Asha", createdBy: by, ...extra }).returning({ id: contactTasks.id }));
+
+    const [mine] = await task(ids.clientUser, { assignedUserId: ids.clientUser });
+    // created_by must be the person adding it; the contact must be in the same client account.
+    expect(await pgError(task(ids.clientUser, { createdBy: ids.clientAdmin }))).toBe("42501");
+    expect(await pgError(task(ids.ownerA, { contactId: ravi!.id }))).toBe("23503");
+    // Only people who can open the account can be given a task.
+    expect(await pgError(task(ids.ownerA, { assignedUserId: ids.ownerB }))).toBe("23514");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.update(contactTasks).set({ assignedUserId: ids.ownerB }).where(eq(contactTasks.id, mine!.id))))).toBe("23514");
+    // Agency staff (no membership row in the client account) can be assigned.
+    await as(ids.clientAdmin, (tx) => tx.update(contactTasks).set({ assignedUserId: ids.ownerA }).where(eq(contactTasks.id, mine!.id)));
+
+    // Done stamps who and when (not settable by hand), reopening clears it.
+    await as(ids.clientUser, (tx) => tx.update(contactTasks).set({ status: "done", completedBy: ids.ownerA }).where(eq(contactTasks.id, mine!.id)));
+    let [row] = await t.admin.select().from(contactTasks).where(eq(contactTasks.id, mine!.id));
+    expect(row).toMatchObject({ status: "done", completedBy: ids.clientUser });
+    await as(ids.clientUser, (tx) => tx.update(contactTasks).set({ status: "open" }).where(eq(contactTasks.id, mine!.id)));
+    [row] = await t.admin.select().from(contactTasks).where(eq(contactTasks.id, mine!.id));
+    expect(row).toMatchObject({ status: "open", completedBy: null, completedAt: null });
+
+    expect(await as(ids.clientUser, (tx) => tx.select().from(contactTasks))).toHaveLength(1);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(contactTasks))).toHaveLength(0);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(contactTasks)))).toBe("42501");
+    // Other agencies can't change or delete it (matches nothing).
+    expect(await as(ids.ownerB, (tx) => tx.delete(contactTasks).where(eq(contactTasks.id, mine!.id)).returning())).toHaveLength(0);
+
+    // Without the contacts module: nothing.
+    await t.admin.update(subAccountMembers).set({ modules: [] }).where(eq(subAccountMembers.userId, ids.clientUser));
+    expect(await as(ids.clientUser, (tx) => tx.select().from(contactTasks))).toHaveLength(0);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(eq(subAccountMembers.userId, ids.clientUser));
+
+    // Audited.
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'contact_tasks' and entity_id = ${mine!.id}`);
+    expect(audited[0]!.n).toBeGreaterThanOrEqual(3);
+
+    // The automation step's function runs only on the server.
+    for (const role of ["anon", "authenticated"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, 'app.workflow_create_task(uuid, text, text, timestamptz, uuid, boolean)', 'execute') as ok`);
+      expect(r[0]!.ok).toBe(false);
+    }
+    const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', 'app.workflow_create_task(uuid, text, text, timestamptz, uuid, boolean)', 'execute') as ok`);
+    expect(s[0]!.ok).toBe(true);
+  });
+});

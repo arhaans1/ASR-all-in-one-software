@@ -195,6 +195,48 @@ export const contactNotes = pgTable(
   ],
 );
 
+/**
+ * A follow-up on a contact (GHL "Tasks"): a call to make, a document to send. Assigned to someone on the
+ * account's team (or nobody), optionally due at a time, open until marked done. Made by people, the MCP
+ * connector or the "Create task" automation step.
+ */
+export const contactTasks = pgTable(
+  "contact_tasks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    contactId: uuid("contact_id").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    assignedUserId: uuid("assigned_user_id").references(() => profiles.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("open"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    completedBy: uuid("completed_by").references(() => profiles.id, { onDelete: "set null" }),
+    /** Null: made by an automation (or the person was removed). */
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "contact_tasks_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "contact_tasks_contact_fk",
+      columns: [t.contactId, t.subAccountId],
+      foreignColumns: [contacts.id, contacts.subAccountId],
+    }).onDelete("cascade"),
+    check("contact_tasks_status_check", sql`${t.status} in ('open', 'done')`),
+    check("contact_tasks_title_check", sql`length(${t.title}) between 1 and 200`),
+    check("contact_tasks_body_check", sql`length(${t.body}) <= 5000`),
+    index("contact_tasks_list_idx").on(t.subAccountId, t.status, t.dueAt),
+    index("contact_tasks_contact_idx").on(t.contactId, t.status),
+    index("contact_tasks_assignee_idx").on(t.assignedUserId, t.status, t.dueAt),
+  ],
+);
+
 export const opportunityStatus = pgEnum("opportunity_status", ["open", "won", "lost", "abandoned"]);
 
 export const pipelines = pgTable(

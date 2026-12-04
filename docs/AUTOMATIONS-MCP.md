@@ -40,6 +40,7 @@ the current list.
 | `update_field` (Update contact field) | `{"type":"update_field","field":"lead_score","value":"10"}` | field: first_name, last_name, company_name, source or a contact custom field key (list_custom_fields). value: text with merge fields, turned into the field's type (numbers, yes / no, 30/11/2026, choices by name, several choices comma-separated); empty clears it. {{right_now.date}} is today. |
 | `assign_owner` (Assign owner) | `{"type":"assign_owner","userIds":["<user id>"],"keepExisting":true}` | userIds: people on the account's team (list_team); with several, whoever owns the fewest contacts. keepExisting: leave an existing owner alone. |
 | `add_note` (Add note) | `{"type":"add_note","body":"Came in from the {{contact.source}} form"}` |  |
+| `create_task` (Create task) | `{"type":"create_task","title":"Call {{contact.first_name}}","body":"","dueAmount":1,"dueUnit":"days","assignTo":"owner"}` | dueAmount 0 = no due time; dueUnit: minutes \| hours \| days (after the step runs); assignTo: owner (the contact's owner) \| user (userId from list_team) \| none. |
 | `notify_team` (Notify team) | `{"type":"notify_team","to":"admins","subject":"New lead: {{contact.name}}","body":"{{contact.phone}}"}` | to: admins \| emails (emails: comma-separated addresses). |
 | `grant_course` (Give course access) | `{"type":"grant_course","courseId":"<course id>"}` |  |
 | `grant_community` (Give community access) | `{"type":"grant_community","communityId":"<community id>"}` |  |
@@ -61,6 +62,9 @@ What the contact-record steps do:
 - **Set deal status**: the contact's most recent deal in the pipeline (or any pipeline); skipped when they have none.
   It fires "Deal status changed" automations like a change made by hand.
 - **Add note**: shows in the contact's Notes with no author (written by the automation).
+- **Create task**: adds a task on the contact (docs/CONTACTS.md "Tasks"). The due time counts from when the step runs.
+  "The contact's owner" leaves it unassigned when the contact has no owner; a chosen person who has left the account
+  also leaves it unassigned.
 
 `send_email` is written in the tool's short form and stored as `{ subject, body, design }`:
 - `template_id`: copies an email template's design (and subject when none is given);

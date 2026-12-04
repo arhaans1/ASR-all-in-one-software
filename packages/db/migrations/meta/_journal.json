@@ -1611,6 +1611,20 @@
       "when": 1796370301242,
       "tag": "0229_automation_more_steps",
       "breakpoints": true
+    },
+    {
+      "idx": 230,
+      "version": "7",
+      "when": 1796370973266,
+      "tag": "0230_contact_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 231,
+      "version": "7",
+      "when": 1796370980028,
+      "tag": "0231_contact_tasks_rls",
+      "breakpoints": true
     }
   ]
 }
