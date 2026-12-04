@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  cancelScheduledMessage,
   ATTACHMENT_BUCKET,
   checkUpload,
   newAttachmentPath,
@@ -46,11 +47,19 @@ export async function sendMessageAction(
     body: string;
     template?: { id: string; params: string[]; header?: string; urlButtons?: { index: number; param: string }[] };
     attachments?: MessageAttachment[];
+    /** "Send later": "YYYY-MM-DDTHH:mm" in the account's time zone. */
+    sendAt?: string;
   },
-): Promise<DataResult<"sent" | "failed" | "noted">> {
+): Promise<DataResult<"sent" | "failed" | "noted" | "scheduled">> {
   return runDataAction(async () => {
     const ctx = await requireModule(subAccountId, "conversations");
-    const queued = await asUser((tx) => queueMessage(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, conversationId, data));
+    const queued = await asUser((tx) =>
+      queueMessage(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, conversationId, { ...data, timezone: ctx.subAccount.timezone || "Asia/Kolkata" }),
+    );
+    if (data.sendAt && data.channel !== "note") {
+      revalidatePath(path(subAccountId));
+      return "scheduled" as const;
+    }
     if (queued?.attachments?.length) {
       // Read the files as the signed-in person (storage rules apply): bytes for email, short links for WhatsApp.
       const storage = (await createSupabaseServerClient()).storage.from(ATTACHMENT_BUCKET);
@@ -71,6 +80,15 @@ export async function sendMessageAction(
     const result = queued ? await withService(getDatabase(), (tx) => deliverMessage(tx, queued)) : "noted";
     revalidatePath(path(subAccountId));
     return result;
+  });
+}
+
+export async function cancelScheduledAction(subAccountId: string, messageId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    await asUser((tx) => cancelScheduledMessage(tx, messageId));
+    revalidatePath(path(subAccountId));
+    return null;
   });
 }
 

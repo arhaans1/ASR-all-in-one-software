@@ -91,6 +91,10 @@ export const messages = pgTable(
     attachments: jsonb("attachments").$type<MessageAttachment[]>().notNull().default([]),
     /** Where an outbound message came from when it wasn't sent by the app: "mailbox" = sent from the connected mailbox itself (its Sent folder). */
     origin: text("origin"),
+    /** "Send later": when a scheduled message goes out (status "scheduled" until then; "cancelled" if called off). */
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
+    /** A scheduled WhatsApp template send: { name, language, params, header, urlButtons }. */
+    template: jsonb("template").$type<{ name: string; language: string; params: string[]; header: string | null; urlButtons: { index: number; param: string }[] }>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -99,9 +103,11 @@ export const messages = pgTable(
     unique("messages_provider_id_key").on(t.channel, t.providerMessageId),
     check("messages_direction_check", sql`${t.direction} in ('inbound', 'outbound', 'note')`),
     check("messages_channel_check", sql`${t.channel} in ('email', 'whatsapp', 'whatsapp_qr', 'note')`),
-    check("messages_status_check", sql`${t.status} in ('queued', 'sent', 'delivered', 'read', 'failed', 'received')`),
+    check("messages_status_check", sql`${t.status} in ('queued', 'sent', 'delivered', 'read', 'failed', 'received', 'scheduled', 'cancelled')`),
+    check("messages_scheduled_check", sql`(${t.status} = 'scheduled') <= (${t.scheduledFor} is not null)`),
     check("messages_origin_check", sql`${t.origin} is null or ${t.origin} in ('mailbox')`),
     index("messages_conversation_idx").on(t.conversationId, t.createdAt),
+    index("messages_scheduled_idx").on(t.scheduledFor).where(sql`${t.status} = 'scheduled'`),
   ],
 );
 

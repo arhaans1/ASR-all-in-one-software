@@ -1,4 +1,4 @@
-import { getConversation, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, templateChoice } from "@asr/core";
+import { canManage, getConversation, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, templateChoice } from "@asr/core";
 import { MessageSquareText, MessagesSquare, Settings2, TextQuote } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
@@ -88,7 +88,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         </aside>
         <section className={cn("flex min-w-0 flex-col", !thread && "hidden lg:flex")}>
           {thread ? (
-            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} meId={ctx.userId} backHref={href({ c: undefined })} />
+            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} meId={ctx.userId} timezone={ctx.subAccount.timezone || "Asia/Kolkata"} canManage={canManage(ctx.level)} backHref={href({ c: undefined })} />
           ) : (
             <div className="m-auto p-8">
               <EmptyState icon={MessagesSquare} title={list.length ? "Pick a conversation" : "No conversations yet"}>

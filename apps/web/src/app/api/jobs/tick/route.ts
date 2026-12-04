@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, runAppointmentReminders, runBookingHolds, runMetaAutoEvents, runBroadcasts, runCustomDomainChecks, runDateTriggers, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
+import { pruneMetaEventLog, runAppointmentReminders, runBookingHolds, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboxSync, runSendingDomainChecks, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -35,6 +35,8 @@ async function tick(request: Request) {
     total.failed += r.failed;
     if (r.claimed === 0) break;
   }
+  // "Send later" messages from Conversations that are due.
+  const scheduled = await runScheduledMessages(run).catch((error) => (console.error("scheduled messages failed", error instanceof Error ? error.message : "error"), null));
   // Broadcast emails: one batch per minute keeps sending gentle on clients' mail servers.
   const b = await runBroadcasts(run);
   total.emails = b.sent;
@@ -63,7 +65,7 @@ async function tick(request: Request) {
   // Automatic Meta events (form submits, bookings, payments, trials, webinar sign-ups) queued by the database.
   const metaAuto = await runMetaAutoEvents(run).catch((error) => (console.error("meta auto events failed", error instanceof Error ? error.message : "error"), null));
   const metaLogPruned = await pruneMetaEventLog(run).catch((error) => (console.error("meta log prune failed", error), 0));
-  return Response.json({ ...total, domains, customDomains, inbox, moves, formAlerts, formConfirmations, holdsReleased, metaAuto, metaLogPruned });
+  return Response.json({ ...total, scheduled, domains, customDomains, inbox, moves, formAlerts, formConfirmations, holdsReleased, metaAuto, metaLogPruned });
 }
 
 export const GET = tick;

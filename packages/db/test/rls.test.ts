@@ -2880,3 +2880,29 @@ describe("contact Do not disturb", () => {
     expect(row!.d).toEqual(["email", "whatsapp"]);
   });
 });
+
+describe("scheduled messages (send later)", () => {
+  it("only the server claims due messages; cancelling is a checked function; people can't change message rows", async () => {
+    for (const role of ["anon", "authenticated"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, 'app.messages_scheduled_due(int)', 'execute') as ok`);
+      expect(r[0]!.ok).toBe(false);
+    }
+    const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', 'app.messages_scheduled_due(int)', 'execute') as ok`);
+    expect(s[0]!.ok).toBe(true);
+    const anonCancel = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('anon', 'app.cancel_scheduled_message(uuid)', 'execute') as ok`);
+    expect(anonCancel[0]!.ok).toBe(false);
+    const upd = await t.admin.execute<{ ok: boolean }>(sql`select has_table_privilege('authenticated', 'public.messages', 'update') as ok`);
+    expect(upd[0]!.ok).toBe(false);
+    // Another agency's owner can't cancel a message they can't see.
+    const { conversations, messages } = await import("../src/schema");
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Sched" }).returning({ id: contacts.id }));
+    const [conv] = await as(ids.ownerA, (tx) => tx.insert(conversations).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, contactId: c!.id }).returning({ id: conversations.id }));
+    const [m] = await as(ids.ownerA, (tx) =>
+      tx.insert(messages).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, conversationId: conv!.id, direction: "outbound", channel: "email", body: "later", status: "scheduled", scheduledFor: new Date(Date.now() + 3_600_000), sentBy: ids.ownerA }).returning({ id: messages.id }),
+    );
+    const other = await as(ids.ownerB, (tx) => tx.execute<{ ok: boolean }>(sql`select app.cancel_scheduled_message(${m!.id}::uuid) as ok`));
+    expect(other[0]!.ok).toBe(false);
+    const mine = await as(ids.ownerA, (tx) => tx.execute<{ ok: boolean }>(sql`select app.cancel_scheduled_message(${m!.id}::uuid) as ok`));
+    expect(mine[0]!.ok).toBe(true);
+  });
+});

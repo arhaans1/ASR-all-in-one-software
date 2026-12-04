@@ -2,7 +2,7 @@
 
 import type { getConversation, MessageAttachment, TemplateChoice } from "@asr/core";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
-import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Loader2, Paperclip, Send, X } from "lucide-react";
+import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, Loader2, Paperclip, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { fillSnippetAction } from "./snippets/actions";
-import { assignConversationAction, markReadAction, sendMessageAction, setConversationStatusAction, uploadAttachmentAction } from "./actions";
+import { assignConversationAction, cancelScheduledAction, markReadAction, sendMessageAction, setConversationStatusAction, uploadAttachmentAction } from "./actions";
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -30,6 +30,8 @@ export function AutoRefresh() {
 }
 
 function StatusIcon({ status }: { status: string }) {
+  if (status === "scheduled") return <CalendarClock className="size-3" aria-label="Scheduled" />;
+  if (status === "cancelled") return <Ban className="size-3" aria-label="Cancelled" />;
   if (status === "queued") return <Clock className="size-3" aria-label="Sending" />;
   if (status === "failed") return <AlertCircle className="size-3 text-red-300" aria-label="Failed" />;
   if (status === "read") return <CheckCheck className="size-3 text-sky-200" aria-label="Read" />;
@@ -46,6 +48,8 @@ export function Thread({
   team = [],
   snippets = [],
   meId,
+  timezone = "Asia/Kolkata",
+  canManage = false,
 }: {
   subAccountId: string;
   conversation: Conv;
@@ -56,6 +60,10 @@ export function Thread({
   /** Saved replies (docs/CONVERSATIONS.md "Snippets"). */
   snippets?: { id: string; name: string }[];
   meId?: string;
+  /** The account's time zone: "Send later" times are in it. */
+  timezone?: string;
+  /** Admins can cancel anyone's scheduled message. */
+  canManage?: boolean;
 }) {
   const router = useRouter();
   const whatsappOpen = !!c.lastInboundWhatsappAt && Date.now() - new Date(c.lastInboundWhatsappAt).getTime() < 24 * 3_600_000;
@@ -77,6 +85,9 @@ export function Thread({
   const templateMode = channel === "whatsapp" && (useTemplate || !whatsappOpen);
   const chosen = templates.find((t) => t.name === tpl.name && t.language === tpl.language) ?? null;
   const [files, setFiles] = useState<MessageAttachment[]>([]);
+  /** "Send later" (docs/CONVERSATIONS.md): a time in the account's time zone. */
+  const [later, setLater] = useState(false);
+  const [sendAt, setSendAt] = useState("");
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const bodyBox = useRef<HTMLTextAreaElement>(null);
@@ -102,7 +113,7 @@ export function Thread({
   /** Do not disturb (docs/CONTACTS.md): nothing goes out on that channel. */
   const dndFor = (ch: string) => (ch === "email" ? c.dndChannels.includes("email") : ch === "whatsapp" || ch === "whatsapp_qr" ? c.dndChannels.includes("whatsapp") : false);
   const dnd = dndFor(channel);
-  const canSend = dnd ? false : templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !uploading && (!!body.trim() || (canAttach && files.length > 0));
+  const canSend = dnd || (later && channel !== "note" && (!sendAt || files.length > 0)) ? false : templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !uploading && (!!body.trim() || (canAttach && files.length > 0));
   const upload = async (list: FileList | null) => {
     if (!list?.length) return;
     setUploading(true);
@@ -120,6 +131,18 @@ export function Thread({
     }
   };
   const [pending, start] = useTransition();
+  const scheduling = later && channel !== "note";
+  const nowLocal = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date()).replace(" ", "T");
+  const zoneTime = new Intl.DateTimeFormat("en-IN", { timeZone: timezone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const visible = c.messages.filter((m) => m.status !== "scheduled");
+  const upcoming = c.messages.filter((m) => m.status === "scheduled").sort((a, b) => new Date(a.scheduledFor!).getTime() - new Date(b.scheduledFor!).getTime());
+  const cancel = (id: string) =>
+    start(async () => {
+      const res = await cancelScheduledAction(subAccountId, id);
+      if (!res.ok) return void toast.error(res.error);
+      toast.success("Scheduled message cancelled.");
+      router.refresh();
+    });
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -135,11 +158,16 @@ export function Thread({
         subAccountId,
         c.id,
         templateMode && chosen
-          ? { channel: "whatsapp", body: "", template: { id: chosen.id, params: tpl.params, header: tpl.header, urlButtons: tpl.urlButtons } }
-          : { channel, body, subject: channel === "email" ? subject : undefined, attachments: canAttach ? files : [] },
+          ? { channel: "whatsapp", body: "", template: { id: chosen.id, params: tpl.params, header: tpl.header, urlButtons: tpl.urlButtons }, sendAt: scheduling ? sendAt : undefined }
+          : { channel, body, subject: channel === "email" ? subject : undefined, attachments: canAttach ? files : [], sendAt: scheduling ? sendAt : undefined },
       );
       if (!res.ok) return void toast.error(res.error);
       if (res.data === "failed") toast.error("Couldn't send. See the message for details.");
+      if (res.data === "scheduled") {
+        toast.success("Scheduled.");
+        setLater(false);
+        setSendAt("");
+      }
       setBody("");
       setSubject("");
       setFiles([]);
@@ -196,7 +224,7 @@ export function Thread({
       </header>
       <div className="flex-1 space-y-3 overflow-y-auto bg-surface-muted/40 p-4">
         {c.messages.length === 0 ? <p className="py-10 text-center text-sm text-muted">No messages yet. Say hello below.</p> : null}
-        {c.messages.map((m) => {
+        {visible.map((m) => {
           const mine = m.direction !== "inbound";
           return (
             <div key={m.id} className={cn("flex", mine ? "justify-end" : "justify-start")}>
@@ -230,10 +258,36 @@ export function Thread({
                   {m.direction === "outbound" ? <StatusIcon status={m.status} /> : null}
                 </p>
                 {m.status === "failed" && m.error ? <p className="mt-1 text-[11px] text-red-100">{m.error}</p> : null}
+                {m.status === "cancelled" ? <p className="mt-1 text-[11px] text-white/75">Cancelled (was scheduled for {m.scheduledFor ? zoneTime.format(new Date(m.scheduledFor)) : "later"})</p> : null}
               </div>
             </div>
           );
         })}
+        {upcoming.length ? (
+          <div className="space-y-2 border-t border-dashed border-line pt-3">
+            <p className="text-center text-xs font-medium text-muted">Scheduled</p>
+            {upcoming.map((m) => (
+              <div key={m.id} className="flex justify-end">
+                <div className="max-w-[80%] rounded-2xl border border-dashed border-brand/50 bg-surface px-3.5 py-2 text-sm text-ink">
+                  {m.subject ? <p className="font-semibold">{m.subject}</p> : null}
+                  <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                  <div className="mt-1 flex items-center justify-end gap-2 text-[11px] text-muted">
+                    <span className="inline-flex items-center gap-1">
+                      <CalendarClock className="size-3" />
+                      {m.channel === "whatsapp" ? "WhatsApp" : m.channel === "whatsapp_qr" ? "WhatsApp (QR)" : "Email"} · {zoneTime.format(new Date(m.scheduledFor!))}
+                      {m.sentByName ? ` · ${m.sentByName}` : ""}
+                    </span>
+                    {m.sentBy === meId || canManage ? (
+                      <button type="button" disabled={pending} onClick={() => cancel(m.id)} className="font-medium text-danger hover:underline">
+                        Cancel
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
         <div ref={end} />
       </div>
       <form
@@ -284,14 +338,28 @@ export function Thread({
               Approved template{!whatsappOpen ? " (needed: 24-hour window closed)" : ""}
             </label>
           ) : null}
+          {channel !== "note" ? (
+            <label className="flex items-center gap-1.5 text-xs text-muted">
+              <input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} />
+              Send later
+            </label>
+          ) : null}
         </div>
+        {scheduling ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <CalendarClock className="size-4" />
+            <Input type="datetime-local" value={sendAt} min={nowLocal} onChange={(e) => setSendAt(e.target.value)} aria-label="Send at" className="h-8 w-auto text-sm" />
+            <span>Account time ({timezone}).</span>
+            {files.length ? <span className="text-danger">Messages with files can&apos;t be scheduled yet.</span> : null}
+          </div>
+        ) : null}
         {templateMode ? (
           <div className="flex items-end gap-2">
             <div className="max-h-72 flex-1 overflow-y-auto">
               <TemplatePicker templates={templates} value={tpl} onChange={setTpl} manageHref={`/s/${subAccountId}/conversations/templates`} idPrefix="inbox" />
             </div>
-            <Button type="submit" disabled={pending || !canSend} aria-label="Send template">
-              {pending ? <Loader2 className="animate-spin" /> : <Send />}
+            <Button type="submit" disabled={pending || !canSend} aria-label={scheduling ? "Schedule template" : "Send template"}>
+              {pending ? <Loader2 className="animate-spin" /> : scheduling ? <CalendarClock /> : <Send />}
             </Button>
           </div>
         ) : (
@@ -334,8 +402,8 @@ export function Thread({
             aria-label="Message"
             className="min-h-[44px] flex-1 resize-y"
           />
-          <Button type="submit" disabled={pending || !canSend} aria-label="Send">
-            {pending ? <Loader2 className="animate-spin" /> : <Send />}
+          <Button type="submit" disabled={pending || !canSend} aria-label={scheduling ? "Schedule" : "Send"} title={scheduling ? "Schedule" : undefined}>
+            {pending ? <Loader2 className="animate-spin" /> : scheduling ? <CalendarClock /> : <Send />}
           </Button>
         </div>
         </>
