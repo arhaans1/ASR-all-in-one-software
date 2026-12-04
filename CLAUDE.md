@@ -30,7 +30,7 @@ designs where usage (AI, sending) is billed to the client.
 - Public (signed-out) reads use `withAnon` and go only through SECURITY DEFINER functions granted
   to `anon` (currently `get_published_page`, `page_slug_redirect` (old page addresses → 308), `page_ab_variant` (a visitor's version in a page's A/B test, recorded once per visitor), `resolve_api_token`, `resolve_domain`, `resolve_app_domain` (the agency's own sign-in page), `get_public_form`,
   `submit_form` (also with the visitor's tracking, which goes through `apply_contact_tracking`), `get_public_calendar`, `calendar_busy`, `book_appointment`, `calendar_team_busy`,
-  `book_team_appointment`, `published_page_values`, `published_page_tracking` (pixel id and head / body code of a published page, never the token), website (HTML) pages `published_page_kind` and `submit_site_form` (both versions), `save_form_lead` (two-step forms that turned it on), course certificates by code `get_certificate` (name, course, business and date only), review requests' private rating page `reputation_open`, `reputation_rate`, `reputation_review_link` (by the link's token), and the guest review links `review_guest_open`,
+  `book_team_appointment`, `published_page_values`, `published_page_tracking` (pixel id and head / body code of a published page, never the token), website (HTML) pages `published_page_kind` and `submit_site_form` (both versions), `save_form_lead` (two-step forms that turned it on), the website chat widget's look and first message `chat_widget`, `chat_start`, course certificates by code `get_certificate` (name, course, business and date only), review requests' private rating page `reputation_open`, `reputation_rate`, `reputation_review_link` (by the link's token), and the guest review links `review_guest_open`,
   `review_guest_comment`, `review_guest_decide`, which check the link token and password); never grant `anon` table rows.
 - Trusted server steps (reading clients' encrypted payment keys, recording checkouts, applying
   payment/billing events after a verified webhook or provider check) use `withService` (role
@@ -56,6 +56,7 @@ designs where usage (AI, sending) is billed to the client.
   `oauth_refresh`, `oauth_resolve_token`, `oauth_revoke`),
   booking messages and the visitor's manage link (`appointment_due_reminders`, `appointment_mark_reminder`, `appointment_queue_message`,
   `appointment_set_origin`, `public_appointment`, `cancel_appointment_public`, `reschedule_appointment_public`, after checking the signed link),
+  website chat replies and the visitor's next messages (`chat_visitor_messages`, `chat_visitor_send`, after checking the signed chat session),
   the AI generator runner (`ai_jobs_claim`, `ai_job_*`, including `ai_job_wait`, `ai_job_save_asset` and `ai_job_funnel_assets` for images),
   the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`, including the funnel helpers `workflow_funnel`, `workflow_webinar`, `workflow_register_webinar`) and broadcasts
   (`claim_broadcast_batch`, `broadcast_queue_message`, `finish_broadcast_recipient`, `unsubscribe_contact`), and the

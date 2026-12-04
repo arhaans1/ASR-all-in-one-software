@@ -4,6 +4,7 @@ export * from "./tenancy";
 export * from "./contacts";
 export * from "./contact-tasks";
 export * from "./companies";
+export * from "./chat-widget";
 export * from "./opportunities";
 export * from "./team";
 export * from "./branding";

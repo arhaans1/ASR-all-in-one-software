@@ -184,11 +184,11 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "send_message",
-    "Send a message to a contact: email, WhatsApp (official API; free text only within 24 hours of their last message), WhatsApp QR (linked phone), or an internal note. Opens the thread if needed. Only send when the user asks.",
+    "Send a message to a contact: email, WhatsApp (official API; free text only within 24 hours of their last message), WhatsApp QR (linked phone), website chat (answers the visitor in the chat widget straight away; for threads that started there), or an internal note. Opens the thread if needed. Only send when the user asks.",
     {
       ...subArg,
       contact_id: z.uuid(),
-      channel: z.enum(["email", "whatsapp", "whatsapp_qr", "note"]),
+      channel: z.enum(["email", "whatsapp", "whatsapp_qr", "chat", "note"]),
       body: z.string().max(10_000).default(""),
       subject: z.string().max(200).optional().describe("Email only"),
       template_id: z.uuid().optional().describe("WhatsApp API: an approved template id (works outside the 24-hour window)"),
@@ -205,7 +205,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const queued = await ctx.as((tx) =>
         queueMessage(tx, a.scope, conversationId, { channel, body, subject, template: template_id ? { id: template_id, params: template_params } : undefined, sendAt: send_at, timezone: a.subAccount.timezone || "Asia/Kolkata" }),
       );
-      const status = send_at && channel !== "note" ? "scheduled" : queued ? await ctx.service((tx) => deliverMessage(tx, queued)) : "noted";
+      const status = channel === "chat" ? "sent" : send_at && channel !== "note" ? "scheduled" : queued ? await ctx.service((tx) => deliverMessage(tx, queued)) : "noted";
       return { conversationId, status, url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations?c=${conversationId}` };
     },
   );
