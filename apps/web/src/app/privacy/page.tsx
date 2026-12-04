@@ -4,7 +4,7 @@ export const metadata = { title: "Privacy policy", description: "How ASR Media P
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy policy" updated="2 December 2026">
+    <LegalPage title="Privacy policy" updated="4 December 2026">
       <p>
         ASR All-in-One (“the app”, at crm.asrmediapro.com) is a customer relationship management platform operated by ASR Media Pro, Mumbai, India (“we”, “us”). This policy explains what we collect, how we use it,
         and the choices you have. Contact: <a href="mailto:asrmediapro@gmail.com">asrmediapro@gmail.com</a>.
@@ -35,10 +35,6 @@ export default function PrivacyPage() {
           <strong>Google Calendar</strong> (calendar.events, calendar.freebusy): to read your free/busy times so booking pages don’t offer slots when you’re busy, and to create, update and delete the events for
           appointments booked through the app (including Google Meet links when you choose them). We don’t read the details of your other events.
         </li>
-        <li>
-          <strong>YouTube</strong> (youtube.force-ssl): to create and manage live broadcasts and streams for webinars you schedule in the app, and to read their status. We don’t upload, delete or change your other
-          videos.
-        </li>
       </ul>
       <p>
         ASR All-in-One’s use and transfer of information received from Google APIs adheres to the{" "}
@@ -55,7 +51,7 @@ export default function PrivacyPage() {
         <li>We do not use Google user data to train AI or machine-learning models.</li>
       </ul>
       <p>
-        Tokens from Google are stored encrypted. You can disconnect Google at any time in the app (Your calendar, Webinars) or at{" "}
+        Tokens from Google are stored encrypted. You can disconnect Google at any time in the app (Your calendar) or at{" "}
         <a href="https://myaccount.google.com/permissions" target="_blank" rel="noreferrer">
           myaccount.google.com/permissions
         </a>

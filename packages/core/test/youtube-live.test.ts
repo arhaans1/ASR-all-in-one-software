@@ -16,6 +16,7 @@ import {
   updateWebinar,
   verifyYouTubeState,
   youtubeAuthorizeUrl,
+  youtubeConfigured,
   youtubeConnection,
   youtubeStreamStatus,
 } from "../src";
@@ -23,6 +24,7 @@ import {
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 process.env.GOOGLE_OAUTH_CLIENT_ID = "client-id.apps.googleusercontent.com";
 process.env.GOOGLE_OAUTH_CLIENT_SECRET = "client-secret";
+process.env.YOUTUBE_OAUTH_ENABLED = "true";
 
 type Call = { method: string; url: URL; body: Record<string, unknown> | null; auth: string | null };
 
@@ -75,6 +77,22 @@ afterAll(async () => {
 });
 
 describe("Connect YouTube", () => {
+  it("is off without YOUTUBE_OAUTH_ENABLED=true, and then never asks Google for the YouTube scope", () => {
+    const before = process.env.YOUTUBE_OAUTH_ENABLED;
+    try {
+      for (const v of [undefined, "", "false", "1", "TRUE"]) {
+        if (v === undefined) delete process.env.YOUTUBE_OAUTH_ENABLED;
+        else process.env.YOUTUBE_OAUTH_ENABLED = v;
+        expect(youtubeConfigured()).toBe(false);
+        expect(() => youtubeAuthorizeUrl("https://app.test/api/youtube-oauth/callback", "s")).toThrow(/isn't switched on/);
+      }
+      process.env.YOUTUBE_OAUTH_ENABLED = "true";
+      expect(youtubeConfigured()).toBe(true);
+    } finally {
+      process.env.YOUTUBE_OAUTH_ENABLED = before;
+    }
+  });
+
   it("signs the OAuth state and asks for YouTube access with offline tokens", () => {
     const state = signYouTubeState({ subAccountId, userId: owner, webinarId });
     expect(verifyYouTubeState(state)).toMatchObject({ subAccountId, userId: owner, webinarId });

@@ -21,7 +21,14 @@ const API = "https://www.googleapis.com/youtube/v3";
 export const YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl";
 type Fetch = typeof fetch;
 
-export const youtubeConfigured = () => oauthApp("google") !== null;
+/**
+ * "Connect YouTube" is off unless YOUTUBE_OAUTH_ENABLED=true and the Google keys are set. The
+ * youtube.force-ssl scope is left out of the current Google verification (docs/GOOGLE_OAUTH.md), so
+ * without the flag the app never asks for it: the button is hidden, the OAuth routes 404 and webinars
+ * use a pasted stream link.
+ */
+export const youtubeOAuthEnabled = () => process.env.YOUTUBE_OAUTH_ENABLED === "true";
+export const youtubeConfigured = () => youtubeOAuthEnabled() && oauthApp("google") !== null;
 
 // ── OAuth (signed state so a callback can't be forged or replayed) ──────────────────────
 
@@ -52,6 +59,7 @@ export function verifyYouTubeState(state: string, now = Date.now()): YouTubeStat
 }
 
 export function youtubeAuthorizeUrl(redirectUri: string, state: string) {
+  if (!youtubeOAuthEnabled()) throw new UserFacingError("Connecting YouTube isn't switched on. Paste a stream link in Video link instead.");
   const app = oauthApp("google");
   if (!app) throw new UserFacingError("Connecting YouTube isn't switched on yet (the Google sign-in keys aren't set).");
   const p = new URLSearchParams({ client_id: app.clientId, redirect_uri: redirectUri, response_type: "code", scope: YOUTUBE_SCOPE, state, access_type: "offline", prompt: "consent", include_granted_scopes: "true" });

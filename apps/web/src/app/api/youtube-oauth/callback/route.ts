@@ -1,4 +1,4 @@
-import { canManage, connectYouTube, UserFacingError, verifyYouTubeState } from "@asr/core";
+import { canManage, connectYouTube, UserFacingError, verifyYouTubeState, youtubeConfigured } from "@asr/core";
 import { NextResponse } from "next/server";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
@@ -7,6 +7,8 @@ export const dynamic = "force-dynamic";
 
 /** Google sends the admin back here after they allow YouTube access. */
 export async function GET(request: Request) {
+  // Off unless YOUTUBE_OAUTH_ENABLED=true (docs/GOOGLE_OAUTH.md).
+  if (!youtubeConfigured()) return new Response("Not found", { status: 404 });
   const url = new URL(request.url);
   const state = verifyYouTubeState(url.searchParams.get("state") ?? "");
   if (!state) return new Response("This link has expired. Please try connecting again.", { status: 400 });
