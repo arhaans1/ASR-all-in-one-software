@@ -24,6 +24,7 @@ export * from "./agency-domain";
 export * from "./form-schema";
 export * from "./form-signature";
 export * from "./forms";
+export * from "./form-spec";
 export * from "./availability";
 export * from "./calendars";
 export * from "./payment-providers";

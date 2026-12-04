@@ -1,0 +1,133 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// add_funnel_step, create_custom_field and create_form / update_form, with the core functions replaced:
+// checks where a step goes, admin-only access, the argument mapping and the reply.
+vi.mock("server-only", () => ({}));
+const calls: unknown[] = [];
+const STEPS = [
+  { id: "s1", name: "Opt-in", kind: "page", pageId: "p1", slug: "optin", url: null },
+  { id: "s2", name: "Thanks", kind: "page", pageId: "p2", slug: "thanks", url: null },
+];
+vi.mock("@asr/core", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@asr/core")>();
+  return {
+    ...real,
+    getFunnel: async () => ({ id: "f1", name: "Masterclass", status: "draft", steps: STEPS }),
+    listDomains: async () => [
+      { hostname: "go.example.com", status: "active", homePageId: "p1" },
+      { hostname: "old.example.com", status: "pending", homePageId: null },
+    ],
+    addFunnelStep: async (_tx: unknown, _scope: unknown, _f: string, input: unknown) => (calls.push(["add", input]), { id: "new", pageId: "p9" }),
+    moveFunnelStep: async (_tx: unknown, _s: string, _f: string, id: string, to: number) => (calls.push(["move", id, to]), []),
+    publishFunnelStepPage: async (_tx: unknown, _s: string, _f: string, id: string) => void calls.push(["publish", id]),
+    listCustomFields: async () => [{ id: "cf1", key: "city", label: "City", type: "text", options: [] }],
+    createCustomField: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["field", input]), "cf1"),
+    createFormFromSpec: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["create_form", input]), form),
+    updateFormFromSpec: async (_tx: unknown, _s: string, _id: string, input: unknown) => (calls.push(["update_form", input]), form),
+  };
+});
+
+const real = await vi.importActual<typeof import("@asr/core")>("@asr/core");
+const form = {
+  id: "form-1",
+  name: "Sign-up",
+  status: "active",
+  fields: [{ ...real.newField("email", "email"), required: true }, { ...real.newField("hidden", "h1"), param: "coupon" }],
+  settings: { ...real.NEW_FORM_SETTINGS, tags: ["vip"] },
+  updatedAt: new Date(),
+};
+const { pageTools } = await import("../src/lib/mcp/tools-pages");
+const { crmTools } = await import("../src/lib/mcp/tools-crm");
+const { engageTools } = await import("../src/lib/mcp/tools-engage");
+const SUB = "11111111-2222-4333-8444-555555555555";
+const FUNNEL = "22222222-2222-4333-8444-555555555555";
+const PAGE = "33333333-2222-4333-8444-555555555555";
+
+function setup(level: string) {
+  const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+  const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+  const ctx = {
+    userId: "u",
+    origin: "https://crm.example.test",
+    as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    account: async () => ({ level, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+  };
+  pageTools(tool, ctx as never);
+  crmTools(tool, ctx as never);
+  engageTools(tool, ctx as never);
+  return (name: string) => tools.get(name)!;
+}
+
+describe("MCP add_funnel_step", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("attaches an existing page at a position, publishes it, and lists the steps with domain links", async () => {
+    const out = (await setup("admin")("add_funnel_step")({ sub_account_id: SUB, funnel_id: FUNNEL, page_id: PAGE, position: 2, publish: true })) as { steps: { domainUrls: string[] }[] };
+    expect(calls).toEqual([
+      ["add", { kind: "existing_page", pageId: PAGE, name: undefined, afterStepId: "s1" }],
+      ["publish", "new"],
+    ]);
+    // The connected domain's home page is served at /, other pages at /<slug>; pending domains are left out.
+    expect(out.steps.map((s) => s.domainUrls)).toEqual([["https://go.example.com/"], ["https://go.example.com/thanks"]]);
+  });
+
+  it("adds a blank page first (moved to the front) or a link at the end", async () => {
+    const tool = setup("admin")("add_funnel_step");
+    await tool({ funnel_id: FUNNEL, name: "Welcome", position: 1, publish: false });
+    await tool({ funnel_id: FUNNEL, name: "Group", url: "{{funnel.whatsapp_group_link}}", publish: false });
+    expect(calls).toEqual([
+      ["add", { kind: "page", name: "Welcome", afterStepId: null }],
+      ["move", "new", 0],
+      ["add", { kind: "link", name: "Group", url: "{{funnel.whatsapp_group_link}}", afterStepId: "s2" }],
+    ]);
+  });
+
+  it("refuses people who aren't admins and unclear calls", async () => {
+    await expect(setup("user")("add_funnel_step")({ funnel_id: FUNNEL, page_id: PAGE })).rejects.toThrow(/Only admins/);
+    await expect(setup("admin")("add_funnel_step")({ funnel_id: FUNNEL })).rejects.toThrow(/Pass page_id/);
+    await expect(setup("admin")("add_funnel_step")({ funnel_id: FUNNEL, page_id: PAGE, url: "https://x.example" })).rejects.toThrow(/not both/);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("MCP create_custom_field and forms", () => {
+  beforeEach(() => void (calls.length = 0));
+
+  it("returns the existing field's key for a name already used, else creates it", async () => {
+    const tool = setup("admin")("create_custom_field");
+    expect(await tool({ sub_account_id: SUB, label: " city ", type: "text", object: "contact" })).toMatchObject({ key: "city", created: false });
+    expect(calls).toEqual([]);
+    await tool({ sub_account_id: SUB, label: "Budget", type: "select", options: ["Low", "High"], object: "contact" }).catch(() => null);
+    expect(calls).toEqual([["field", { object: "contact", label: "Budget", type: "select", options: ["Low", "High"], placeholder: undefined }]]);
+  });
+
+  it("maps create_form's snake_case arguments and replies with input names and a snippet", async () => {
+    const out = (await setup("user")("create_form")({
+      sub_account_id: SUB,
+      name: "Sign-up",
+      fields: [{ kind: "email", required: true }, { kind: "custom", custom_field_key: "city", show_if: { field_id: "email", equals: "x" } }],
+      settings: { tags: ["vip"], redirect_url: "", meta_event: "Lead" },
+    })) as { fields: { input_name: string }[]; headless_html: string; url: string };
+    expect(calls[0]).toEqual([
+      "create_form",
+      {
+        name: "Sign-up",
+        fields: [
+          { kind: "email", required: true, id: undefined, label: undefined, placeholder: undefined, options: undefined, customFieldKey: undefined, param: undefined, showIf: undefined },
+          { kind: "custom", customFieldKey: "city", showIf: { fieldId: "email", equals: "x" }, id: undefined, label: undefined, required: undefined, placeholder: undefined, options: undefined, param: undefined },
+        ],
+        settings: expect.objectContaining({ tags: ["vip"], redirectUrl: null, metaEvent: "Lead", submitLabel: undefined }),
+      },
+    ]);
+    expect(out.url).toBe("https://crm.example.test/f/form-1");
+    expect(out.fields.map((f) => f.input_name)).toEqual(["email", "coupon"]);
+    expect(out.headless_html).toContain('<form data-asr-form="form-1">');
+  });
+
+  it("update_form needs something to change", async () => {
+    await expect(setup("user")("update_form")({ sub_account_id: SUB, form_id: PAGE })).rejects.toThrow(/at least one/);
+    await setup("user")("update_form")({ sub_account_id: SUB, form_id: PAGE, settings: { submit_label: "Go" } });
+    expect(calls).toEqual([["update_form", { name: undefined, fields: undefined, settings: expect.objectContaining({ submitLabel: "Go", redirectUrl: undefined }) }]]);
+  });
+});

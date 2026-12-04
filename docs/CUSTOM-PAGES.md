@@ -97,6 +97,29 @@ A plain `<form method="post" action="https://crm.asrmediapro.com/api/forms/FORM_
 goes to the form's redirect or sees a short thank-you page. Add your own hidden tracking inputs (`utm_source`…) in that
 case; the script isn't there to send them.
 
+### Building it through MCP (AI apps)
+
+An AI app can build the whole flow (landing page, its own form design, funnel, live on the client's domain):
+
+1. `list_custom_fields` / `create_custom_field` (label, type, choices; returns the **key**; a name already
+   used returns that field's key).
+2. `create_form`: fields by kind (`first_name`, `last_name`, `email`, `phone`, `company`, `custom` with
+   `custom_field_key`, questions `text`, `textarea`, `select`, `radio`, `checkboxes` (with `options`),
+   `date`, `number`, `consent`, `signature`, `hidden` with `param`, `heading`, `page_break` for steps),
+   `required`, `show_if`, and settings (`tags`, `redirect_url`, `meta_event`, `layout`, `submit_label`,
+   `success_message`, `save_answers`, `save_first_step`, `validate_leads`). The reply has the form id,
+   each field's **`input_name`** (the name the `<form data-asr-form>` input must use, checked to fill that
+   field; `also_accepted` lists the other names), and `headless_html`, a starting form with one input per
+   field. `get_form` returns the same; `update_form` renames, replaces the field list (pass the ids from
+   `get_form` to keep fields and their saved answers) and/or changes some settings.
+3. `create_website_page` with `<form data-asr-form="<id>">` using those input names.
+4. `add_funnel_step` (admins) with `page_id` (and `position`, `publish: true`), or `publish_page`.
+   `list_funnel_steps` shows the steps with their live links, including the account's connected domains
+   (`https://<domain>/<slug>`, the domain's home page at `/`).
+
+The core is `packages/core/src/form-spec.ts` (`createFormFromSpec`, `updateFormFromSpec`,
+`formInputNames`, `headlessFormSnippet`); the checks are the form builder's (`saveFormInput`).
+
 ## 2. Pop-up forms
 
 Any button or link with `data-asr-popup="FORM_ID"`, or a link to `#popup:FORM_ID`, opens the form in a pop-up. This

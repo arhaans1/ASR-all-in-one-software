@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  addFunnelStep,
   aiPageSchema,
   canManage,
   createHtmlPage,
@@ -11,6 +12,7 @@ import {
   getFunnel,
   getPage,
   instantiateFunnelTemplate,
+  listDomains,
   listFunnels,
   listPages,
   MAX_PAGE_HTML,
@@ -18,7 +20,9 @@ import {
   renameFunnelStep,
   setFunnelStepPath,
   setFunnelStepUrl,
+  publishFunnelStepPage,
   publishPage,
+  syncPageFunnels,
   saveHtmlPage,
   savePageContent,
   sectionSchema,
@@ -36,6 +40,9 @@ const pageBody = aiPageSchema.omit({ title: true });
 /** Pages & funnels: build pages from typed sections, then publish. */
 export function pageTools(tool: ToolFn, ctx: McpCtx) {
   const urls = (sub: string) => ({ editor: (id: string) => `${ctx.origin}/s/${sub}/pages/${id}`, live: (slug: string) => `${ctx.origin}/p/${sub}/${slug}` });
+  /** The page's addresses on the account's connected domains that are live (the domain's home page at /). */
+  const domainUrls = async (tx: Parameters<Parameters<McpCtx["as"]>[0]>[0], sub: string, pageId: string, slug: string) =>
+    (await listDomains(tx, sub)).filter((d) => d.status === "active").map((d) => `https://${d.hostname}/${d.homePageId === pageId ? "" : slug}`);
 
   tool("get_brand_kit", "The business's name, brand colour and known facts (custom values). Call before writing pages or messages.", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);
@@ -148,6 +155,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       const page = await getPage(tx, a.scope.subAccountId, page_id);
       if (!page) throw new UserFacingError("No page with that id.");
       await unpublishPage(tx, a.scope.subAccountId, page_id);
+      if (canManage(a.level)) await syncPageFunnels(tx, a.scope.subAccountId, page_id);
       return { ok: true };
     });
   });
@@ -158,7 +166,9 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       const page = await getPage(tx, a.scope.subAccountId, page_id);
       if (!page) throw new UserFacingError("No page with that id.");
       await publishPage(tx, a.scope.subAccountId, page_id);
-      return { ok: true, liveUrl: urls(a.scope.subAccountId).live(page.slug) };
+      // A funnel step's page: the funnel's forms now send people to it.
+      if (canManage(a.level)) await syncPageFunnels(tx, a.scope.subAccountId, page_id);
+      return { ok: true, liveUrl: urls(a.scope.subAccountId).live(page.slug), domainUrls: await domainUrls(tx, a.scope.subAccountId, page_id, page.slug) };
     });
   });
 
@@ -249,6 +259,67 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         ...(previousPath ? { redirect: `${urls(sub).live(previousPath)} now sends visitors to the new address (308).` } : {}),
         url: funnelUrl(sub, funnel_id),
       };
+    },
+  );
+
+  /** A funnel's steps in order, with each page's live addresses (app link and connected domains). */
+  const stepList = (sub: string, funnelId: string) =>
+    ctx.as(async (tx) => {
+      const f = await getFunnel(tx, sub, funnelId);
+      if (!f) throw new UserFacingError("No funnel with that id.");
+      const live = await listDomains(tx, sub).then((ds) => ds.filter((d) => d.status === "active"));
+      return {
+        funnel: { id: f.id, name: f.name, status: f.status },
+        steps: f.steps.map((s, i) => ({
+          position: i + 1,
+          id: s.id,
+          name: s.name,
+          kind: s.kind,
+          pageId: s.pageId,
+          slug: s.slug,
+          url: s.url,
+          liveUrl: s.slug ? urls(sub).live(s.slug) : null,
+          domainUrls: s.slug ? live.map((d) => `https://${d.hostname}/${d.homePageId && d.homePageId === s.pageId ? "" : s.slug}`) : [],
+        })),
+        url: funnelUrl(sub, f.id),
+      };
+    });
+
+  tool("list_funnel_steps", "A funnel's steps in order (position 1 = first) with ids, page ids, web addresses and live links (also on the account's connected domains).", { ...subArg, funnel_id: z.uuid() }, async ({ sub_account_id, funnel_id }) => {
+    const a = await ctx.account(sub_account_id);
+    return stepList(a.scope.subAccountId, funnel_id);
+  }, { readOnly: true });
+
+  tool(
+    "add_funnel_step",
+    "Add a step to a funnel (admins), at a position (default: the end). Pass page_id to attach an existing page (a built page from create_page or an HTML page from create_website_page; it keeps its web address and can be in one funnel only), or name alone for a new blank draft page, or name + url for an outside link (https:// or {{funnel.offer_link}}). publish: true makes the page live. The funnel's forms send people to the step after their page. Typical flow: create_form → create_website_page with <form data-asr-form> → add_funnel_step (page_id, publish) → the page serves on the connected domain at /<slug>.",
+    {
+      ...subArg,
+      funnel_id: z.uuid(),
+      page_id: z.uuid().optional().describe("An existing page to attach (list_pages / create_website_page)"),
+      name: z.string().min(1).max(80).optional().describe("Step name (default for page_id: the page's title)"),
+      url: z.string().min(1).max(2000).optional().describe("Link steps only: https://… or {{funnel.offer_link}}"),
+      position: z.number().int().min(1).optional().describe("1 = first; default: after the last step"),
+      publish: z.boolean().default(false).describe("Make the step's page live now"),
+    },
+    async ({ sub_account_id, funnel_id, page_id, name, url, position, publish }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
+      if (page_id && url) throw new UserFacingError("Pass page_id or url, not both.");
+      if (!page_id && !name) throw new UserFacingError("Pass page_id (attach a page), or a name for a new page or link step.");
+      const sub = a.scope.subAccountId;
+      await ctx.as(async (tx) => {
+        const f = await getFunnel(tx, sub, funnel_id);
+        if (!f) throw new UserFacingError("No funnel with that id.");
+        // addFunnelStep inserts after a step: position p goes after step p-1.
+        const afterStepId = position === undefined || position > f.steps.length ? (f.steps.at(-1)?.id ?? null) : position === 1 ? null : f.steps[position - 2]!.id;
+        const input = page_id ? { kind: "existing_page" as const, pageId: page_id, name, afterStepId } : url ? { kind: "link" as const, name: name!, url, afterStepId } : { kind: "page" as const, name: name!, afterStepId };
+        const added = await addFunnelStep(tx, a.scope, funnel_id, input);
+        // At position 1 there's no step to go after: move it to the front.
+        if (position === 1 && f.steps.length) await moveFunnelStep(tx, sub, funnel_id, added.id, 0);
+        if (publish && added.pageId) await publishFunnelStepPage(tx, sub, funnel_id, added.id);
+      });
+      return stepList(sub, funnel_id);
     },
   );
 }

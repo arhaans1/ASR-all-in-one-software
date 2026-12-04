@@ -99,6 +99,7 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] WhatsApp Cloud API templates: in-app editor, submitted to Meta, approval/rejection by webhook + Refresh; picker in inbox, automations and broadcasts (WhatsApp broadcasts)
 - [x] Deal cards: choose card fields per person, created/updated dates, conversation and notes icons; light/dark mode per person
 - [x] MCP connector with OAuth 2.1 (Claude, Grok, ChatGPT), 54 tools, scoped by role; OpenRouter one-click AI connect
+- [x] MCP: landing page + custom form end to end: `create_custom_field`, `create_form` / `update_form` / `get_form` (returns each field's input name for `<form data-asr-form>`), `add_funnel_step` (attach an existing page, at a position, publish) and `list_funnel_steps` with links on the connected domain (docs/CUSTOM-PAGES.md "Building it through MCP")
 - [ ] Native iOS/Android apps (store fees): skipped (Arhaan, 4 Dec; the installable web app covers phones)
 
 ### Webinar parity (Arhaan's priority)
