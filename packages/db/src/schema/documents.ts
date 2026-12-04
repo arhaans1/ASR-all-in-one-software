@@ -163,6 +163,8 @@ export const billingDocuments = pgTable(
     /** Email the client their copy (a paid invoice made by an online payment); emailedAt once it went. */
     autoEmail: boolean("auto_email").notNull().default(false),
     emailedAt: timestamp("emailed_at", { withTimezone: true }),
+    /** A subscription charge's invoice: the charge (order) it's for (docs/DOCUMENTS.md "Recurring estimates"). */
+    orderId: uuid("order_id"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },

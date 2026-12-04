@@ -2889,6 +2889,7 @@ describe("proposals, estimates, contracts and invoices", () => {
       "app.create_document_order(uuid, uuid, text, text, text)",
       "app.documents_email_due(integer)",
       "app.document_mark_emailed(uuid)",
+      "app.create_document_subscription(uuid, uuid, text, text, text, text)",
     ]) {
       for (const role of ["anon", "authenticated"]) {
         const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
@@ -2897,7 +2898,7 @@ describe("proposals, estimates, contracts and invoices", () => {
       const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
       expect(s[0]!.ok).toBe(true);
     }
-    for (const fn of ["app.take_document_number(uuid, uuid, text, text)", "app.billing_document_prepare()", "app.document_paid_invoice(uuid)", "app.on_document_order_paid()"]) {
+    for (const fn of ["app.take_document_number(uuid, uuid, text, text)", "app.billing_document_prepare()", "app.document_paid_invoice(uuid)", "app.on_document_order_paid()", "app.document_charge_invoice(uuid)", "app.order_subscription_document()"]) {
       const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', ${fn}, 'execute') as ok`);
       expect(r[0]!.ok).toBe(false);
     }

@@ -1,5 +1,5 @@
-import { documentLink, documentProductChoices, formatMoney, getBillingSettings, getDocument, type DocumentKind, type PublicDocument } from "@asr/core";
-import { CONVERTS_TO, KIND_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
+import { documentLink, documentProductChoices, documentRecurring, formatMoney, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument } from "@asr/core";
+import { CONVERTS_TO, everyLabel, KIND_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
 import type { DocumentSeller } from "@asr/db";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import Link from "next/link";
@@ -26,8 +26,13 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
   const { subAccountId, documentId } = await params;
   const ctx = await requireModule(subAccountId, "payments");
   const canManage = ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage");
-  const [doc, products, settings] = await asUser((tx) =>
-    Promise.all([getDocument(tx, subAccountId, documentId), canManage ? documentProductChoices(tx, subAccountId) : [], getBillingSettings(tx, subAccountId)]),
+  const [doc, products, settings, rec] = await asUser((tx) =>
+    Promise.all([
+      getDocument(tx, subAccountId, documentId),
+      canManage ? documentProductChoices(tx, subAccountId) : [],
+      getBillingSettings(tx, subAccountId),
+      documentRecurring(tx, subAccountId, documentId),
+    ]),
   );
   if (!doc) notFound();
   const base = `/s/${subAccountId}/payments/documents`;
@@ -49,6 +54,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
     paidAt: doc.paidAt?.toISOString() ?? null,
     business: seller.businessName ?? "",
     payOnline: false,
+    recurring: rec.recurring,
     bank:
       doc.showBankDetails && (settings.bankAccountNumber || settings.upiId)
         ? { accountName: settings.bankAccountName, accountNumber: settings.bankAccountNumber, ifsc: settings.bankIfsc, bankName: settings.bankName, branch: settings.bankBranch, upiId: settings.upiId, note: settings.paymentNote }
@@ -170,6 +176,40 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
                   </>
                 ) : (
                   <p className="text-muted">Not paid yet.</p>
+                )}
+              </CardBody>
+            </Card>
+          ) : null}
+
+          {rec.recurring ? (
+            <Card>
+              <CardHeader title={rec.recurring.error === undefined && rec.recurring.billing === "instalments" ? "Instalments" : "Subscription"} />
+              <CardBody className="space-y-2 text-sm">
+                {rec.recurring.error !== undefined ? (
+                  <p className="text-danger">{rec.recurring.error}, so it can&apos;t be paid online.</p>
+                ) : (
+                  <>
+                    <p>
+                      <span className="font-medium text-ink">{formatMoney(rec.recurring.amount, doc.currency)}</span> {everyLabel(rec.recurring.interval, rec.recurring.intervalCount)}
+                      {rec.recurring.totalCount ? `, ${rec.recurring.totalCount} payments` : ", until cancelled"}
+                      {rec.recurring.oneTime > 0 ? `. First payment ${formatMoney(rec.recurring.firstAmount, doc.currency)} with the one-time items.` : "."}
+                    </p>
+                    {rec.subscription ? (
+                      <p>
+                        {SUBSCRIPTION_STATUSES[rec.subscription.status as keyof typeof SUBSCRIPTION_STATUSES] ?? rec.subscription.status} · {rec.subscription.paidCount} paid
+                        {rec.subscription.currentPeriodEnd ? ` · next ${DATE.format(rec.subscription.currentPeriodEnd)}` : ""}.{" "}
+                        <Link href={`/s/${subAccountId}/payments`} className="text-brand hover:underline">
+                          Subscriptions
+                        </Link>
+                      </p>
+                    ) : (
+                      <p className="text-muted">
+                        {doc.paymentLink
+                          ? `When the client pays online, a Razorpay subscription starts and charges them ${everyLabel(rec.recurring.interval, rec.recurring.intervalCount)}. Each charge makes a paid invoice with the next number, emailed to them.`
+                          : "Turn on the Razorpay payment link so the client can start the subscription online. Each charge then makes a paid invoice."}
+                      </p>
+                    )}
+                  </>
                 )}
               </CardBody>
             </Card>

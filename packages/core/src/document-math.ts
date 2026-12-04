@@ -98,3 +98,25 @@ export function computeLines(lines: LineInput[], gstMode: "gst" | "non_gst", sel
 
 /** A GST-inclusive price worked back to the price before GST (products priced "GST included"). */
 export const exclusivePrice = (amount: number, rate: number) => (rate > 0 ? round((amount * 100) / (100 + rate)) : amount);
+
+/** What a recurring estimate or contract bills (app.document_recurring): its subscription or instalment products. */
+export type DocumentRecurring =
+  | {
+      billing: "subscription" | "instalments";
+      interval: "week" | "month" | "year";
+      intervalCount: number;
+      /** Instalments: the number of charges. Null: until cancelled. */
+      totalCount: number | null;
+      /** Each charge (the recurring lines with GST), in paise. */
+      amount: number;
+      /** One-time lines, added to the first charge only. */
+      oneTime: number;
+      firstAmount: number;
+      error?: undefined;
+    }
+  | { error: string };
+
+/** "every month", "every 3 months", "every year". */
+export function everyLabel(interval: string, count: number) {
+  return count === 1 ? `every ${interval}` : `every ${count} ${interval}s`;
+}

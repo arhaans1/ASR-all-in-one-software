@@ -243,6 +243,8 @@ export type RecurringCheckoutRequest = {
   /** Razorpay only: the name and colour shown on Checkout. */
   businessName?: string | null;
   themeColor?: string | null;
+  /** One-time charges added to the first payment only (a recurring estimate's one-time items). */
+  addons?: { name: string; amount: number }[];
 };
 
 /**
@@ -298,6 +300,7 @@ export async function createRecurringCheckout(
           // with a small amount Razorpay refunds.
           ...(req.trialDays ? { start_at: Math.floor(Date.now() / 1000) + req.trialDays * 86_400 } : {}),
           notes: { subscription_id: req.subscriptionId, name: req.customer.name.slice(0, 250), email: req.customer.email.slice(0, 250) },
+          ...(req.addons?.length ? { addons: req.addons.map((x) => ({ item: { name: x.name.slice(0, 200), amount: x.amount, currency: req.currency } })) } : {}),
         }),
       }),
     );
@@ -339,6 +342,14 @@ export async function createRecurringCheckout(
         "line_items[0][price_data][recurring][interval_count]": req.intervalCount,
         "line_items[0][price_data][product_data][name]": req.productName,
         "line_items[0][price_data][product_data][description]": req.description ?? undefined,
+        ...Object.fromEntries(
+          (req.addons ?? []).flatMap((x, i) => [
+            [`line_items[${i + 1}][quantity]`, 1],
+            [`line_items[${i + 1}][price_data][currency]`, req.currency.toLowerCase()],
+            [`line_items[${i + 1}][price_data][unit_amount]`, x.amount],
+            [`line_items[${i + 1}][price_data][product_data][name]`, x.name.slice(0, 200)],
+          ]),
+        ),
       }),
     }),
   );

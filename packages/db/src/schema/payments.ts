@@ -181,6 +181,10 @@ export const subscriptions = pgTable(
     cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
     cancelRequestedBy: uuid("cancel_requested_by").references(() => profiles.id, { onDelete: "set null" }),
     cancelMode: text("cancel_mode"),
+    /** Started from a recurring estimate or contract (docs/DOCUMENTS.md "Recurring estimates"): each charge makes a paid invoice. */
+    documentId: uuid("document_id"),
+    /** The provider's page for paying the first charge, reused while it's pending (documents). */
+    checkoutUrl: text("checkout_url"),
     cancelSentAt: timestamp("cancel_sent_at", { withTimezone: true }),
     /**
      * A plan change asked for (to another product in the plan group): mode now (upgrade, charged the

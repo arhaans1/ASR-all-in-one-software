@@ -99,6 +99,26 @@ transfers stay the norm; turn on **Show bank details** too to offer both). A con
   once. The payment goes on the document's contact (tagged `customer`); no separate checkout invoice is issued.
 - **Record a payment** still works for anything paid another way.
 
+## Recurring estimates
+
+An estimate or contract whose lines include **subscription** or **instalment** products (Payments → Products) is
+recurring. Prices on the lines can still be changed per client; the product only says how often it's charged.
+
+- The client's page and the team's page show what it bills: the recurring lines' total with GST, how often, how many
+  payments (instalments) or "until cancelled", and the first payment, which also carries the one-time lines.
+- With **Add a Razorpay payment link** on, the client's Pay button (after they accept or sign) starts a subscription
+  with the account's own Razorpay: a plan for that client's amount, a subscription (Razorpay's mandate or card), and the
+  one-time lines as an addon on the first charge. Stripe works the same way (one-time lines go on the first invoice).
+  It needs the account's payment webhook set up (Payments settings), because charges arrive by webhook.
+- It uses the existing subscription code: `createRazorpayPlan`, `createRecurringCheckout`, and each charge goes through
+  `app.subscription_charged` (webhook or Razorpay's signed callback). The subscription shows under Payments →
+  Subscriptions, where it can be cancelled.
+- **Each charge makes a paid invoice**: the estimate's client and GST setting (GST or non-GST series), the recurring
+  lines (plus the one-time lines on the first charge), the next number, marked paid by Razorpay with the payment id,
+  titled "… · payment N", and emailed to the client by the tick. The first charge also marks the estimate paid.
+- Recurring products with different billing periods on one estimate can't be paid online (the team page says so).
+  A recurring document never gets a one-off payment link.
+
 ## Data and access
 
 - `billing_settings` (one row per account, created on first save or first number) and `billing_documents` are tenant
@@ -116,6 +136,11 @@ transfers stay the norm; turn on **Show bank details** too to offer both). A con
   marks the document paid and calls `app.document_paid_invoice`; `app.mark_order_paid` puts a document's payment on
   its contact and `on_order_paid_invoice` skips it. The tick emails with `app.documents_email_due` and
   `app.document_mark_emailed` (`app_service`).
+- Recurring: `app.document_recurring(d)` works out the schedule from the lines' products. The server starts the
+  subscription and records it with `app.create_document_subscription` (`app_service`; `subscriptions.document_id`,
+  `checkout_url` for reuse). A BEFORE INSERT trigger on `orders` gives a document subscription's charges its
+  `document_id` and contact, so `mark_order_paid` and the checkout invoice skip work as for one-off payments, and
+  `document_order_paid` calls `app.document_charge_invoice` (once per charge: `billing_documents.order_id` is unique).
 - Signatures are stored as on forms: `signature:v1:` plus an SVG path (`@asr/core/form-signature`). The signer's name,
   time and IP are kept.
 - MCP connector: `list_documents`, `get_document`, `create_document` and `update_document` (with `payment_link`), `send_document` (email,
@@ -124,5 +149,4 @@ transfers stay the norm; turn on **Show bank details** too to offer both). A con
 
 ## Not built yet
 
-- Recurring products on estimates: a Razorpay subscription when the estimate is accepted, with a paid invoice per charge
 - Partial payments and payment schedules
