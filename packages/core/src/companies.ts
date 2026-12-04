@@ -144,12 +144,12 @@ export async function setContactsCompany(tx: UserTx, subAccountId: string, conta
 }
 
 /**
- * Makes a company for each company name typed on contacts that has no company yet, and links those contacts
- * (only contacts the person can see). Returns how many companies were made and contacts linked.
+ * Makes a company for each company name typed on contacts that has no company yet (spelled as on the first contact
+ * that has it), and links those contacts (only contacts the person can see). Returns how many companies were made and contacts linked.
  */
 export async function createCompaniesFromContacts(tx: UserTx, scope: { agencyId: string; subAccountId: string }) {
   const names = await tx.execute<{ name: string }>(sql`
-    select min(btrim(c.company_name)) as name from ${contacts} c
+    select (array_agg(btrim(c.company_name) order by c.created_at, c.id))[1] as name from ${contacts} c
     where c.sub_account_id = ${scope.subAccountId} and c.company_id is null and nullif(btrim(c.company_name), '') is not null
       and length(btrim(c.company_name)) <= 200
     group by lower(btrim(c.company_name))
