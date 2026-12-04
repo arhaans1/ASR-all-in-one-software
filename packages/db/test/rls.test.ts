@@ -3276,8 +3276,8 @@ describe("social planner (docs/SOCIAL.md)", () => {
     expect(target!.externalId).toBeNull();
     expect(target!.permalink).toBeNull();
     // Not someone else's account, and only the publisher marks posts published.
-    const [other] = await as(ids.ownerB, (tx) =>
-      tx.insert(socialAccounts).values({ agencyId: ids.agencyB, subAccountId: ids.subB1, platform: "facebook", externalId: "333", pageId: "333", name: "B", encryptedToken: "b", connectedBy: ids.ownerB }).returning(acctCols),
+    const [other] = await t.admin.transaction((tx) =>
+      tx.insert(socialAccounts).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, platform: "facebook", externalId: "333", pageId: "333", name: "Other client", encryptedToken: "b", connectedBy: ids.ownerA }).returning(acctCols),
     );
     expect(await pgError(as(writer, (tx) => tx.insert(socialPostTargets).values({ ...scope, postId: post!.id, accountId: other!.id })))).not.toBeUndefined();
     expect(await pgError(as(writer, (tx) => tx.update(socialPosts).set({ status: "posted" }).where(eq(socialPosts.id, post!.id))))).toBe("42501");
