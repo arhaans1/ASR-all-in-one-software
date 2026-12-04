@@ -23,6 +23,7 @@ import {
 import { checkEmailTypo, checkLeadPhone, parseEmail } from "./lead-check";
 import { checkLeadEmail, getPhoneOtpHook, type MailboxChecker, type ResolveMx } from "./lead-check-server";
 import { safeHref } from "./page-schema";
+import { answerText, signaturePath } from "./form-signature";
 import { cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 
@@ -276,6 +277,10 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
       case "radio":
         if (!f.options.includes(str)) errors[f.id] = "Choose one of the options.";
         break;
+      case "signature":
+        // Checked on the raw value: the 5000-character cut above would break a long drawing.
+        if (!signaturePath(typeof value === "string" ? value.trim() : "")) errors[f.id] = "Please sign in the box (draw your signature).";
+        break;
       case "checkboxes": {
         const picked = Array.isArray(value) ? value : [str];
         if (picked.some((p) => !f.options.includes(p))) errors[f.id] = "Choose from the options.";
@@ -292,7 +297,7 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
     // those (submission + Tracking details), so they aren't kept twice as answers.
     if (f.kind === "hidden" && f.param && isTrackingKey(f.param)) continue;
     if (!errors[f.id]) {
-      answers.push({ label, value: f.kind === "consent" ? "Yes" : str });
+      answers.push({ label, value: f.kind === "consent" ? "Yes" : f.kind === "signature" ? String(value).trim() : str });
       const def = ANSWER_FIELD_TYPES[f.kind] && f.customFieldKey ? answerDefs.get(f.customFieldKey) : undefined;
       if (def) {
         const stored = answerToCustomValue(def, Array.isArray(value) ? value : str);
@@ -401,7 +406,7 @@ type DueNotification = {
 
 /** The email a team member gets for one new response. */
 export function formNotificationEmail(n: Pick<DueNotification, "form_name" | "account_name" | "answers" | "disqualified" | "sub_account_id" | "contact_id" | "form_id">, origin: string | null) {
-  const lines = n.answers.map((a) => `${a.label}: ${a.value}`);
+  const lines = n.answers.map((a) => `${a.label}: ${answerText(a.value)}`);
   const link = origin ? (n.contact_id ? `${origin}/s/${n.sub_account_id}/contacts/${n.contact_id}` : `${origin}/s/${n.sub_account_id}/forms/${n.form_id}`) : null;
   const text = [
     `New response to "${n.form_name}" in ${n.account_name}${n.disqualified ? " (disqualified by an answer)" : ""}.`,

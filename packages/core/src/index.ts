@@ -22,6 +22,7 @@ export * from "./domains";
 export * from "./vercel-domains";
 export * from "./agency-domain";
 export * from "./form-schema";
+export * from "./form-signature";
 export * from "./forms";
 export * from "./availability";
 export * from "./calendars";

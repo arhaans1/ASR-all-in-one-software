@@ -421,7 +421,7 @@ function FieldEditor({ field: f, earlier, defs, onChange }: { field: FormField; 
             <Input id={`l-${f.id}`} value={f.label} onChange={(e) => onChange({ label: e.target.value })} />
           )}
         </div>
-        {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "consent" && f.kind !== "hidden" && !["radio", "checkboxes"].includes(f.kind) ? (
+        {f.kind !== "heading" && f.kind !== "page_break" && f.kind !== "consent" && f.kind !== "hidden" && !["radio", "checkboxes", "signature"].includes(f.kind) ? (
           <div>
             <Label htmlFor={`p-${f.id}`} hint="optional">Placeholder</Label>
             <Input id={`p-${f.id}`} value={f.placeholder ?? ""} onChange={(e) => onChange({ placeholder: e.target.value || null })} />

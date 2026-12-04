@@ -7,6 +7,7 @@ import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, t
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { browserTracking, firePixelEvent } from "@/lib/tracker-client";
 import { cn } from "../ui/cn";
+import { SignaturePad } from "./signature-pad";
 
 export type PublicFormData = {
   id: string;
@@ -360,6 +361,15 @@ function FieldInput({
     options = def?.options ?? [];
   }
 
+  if (kind === "signature") {
+    return (
+      <div>
+        {label}
+        <SignaturePad id={id} value={str} invalid={!!error} describedBy={error ? `${id}-err` : undefined} onChange={onChange} />
+        {err}
+      </div>
+    );
+  }
   if (kind === "consent") {
     return (
       <div>
