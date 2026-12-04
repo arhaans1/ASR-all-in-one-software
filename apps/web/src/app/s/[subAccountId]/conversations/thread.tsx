@@ -2,7 +2,7 @@
 
 import type { getConversation, MessageAttachment, TemplateChoice } from "@asr/core";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
-import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, Loader2, Paperclip, Send, X } from "lucide-react";
+import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, Loader2, Mail, Paperclip, Send, Star, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { fillSnippetAction } from "./snippets/actions";
-import { assignConversationAction, cancelScheduledAction, markReadAction, sendMessageAction, setConversationStatusAction, uploadAttachmentAction } from "./actions";
+import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationStatusAction, setStarredAction, uploadAttachmentAction } from "./actions";
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -185,6 +185,40 @@ export function Thread({
           <Link href={`/s/${subAccountId}/contacts/${c.contactId}`} className="font-semibold text-ink hover:underline">{c.name}</Link>
           <p className="truncate text-xs text-muted">{[c.phone, c.email].filter(Boolean).join(" · ") || "No phone or email"}</p>
         </div>
+        <button
+          type="button"
+          disabled={pending}
+          aria-pressed={c.starred}
+          aria-label={c.starred ? "Unstar" : "Star"}
+          title={c.starred ? "Unstar" : "Star (find it again under Starred)"}
+          className={cn("rounded-md p-1.5 hover:bg-surface-muted", c.starred ? "text-amber-500" : "text-muted hover:text-ink")}
+          onClick={() =>
+            start(async () => {
+              const res = await setStarredAction(subAccountId, c.id, !c.starred);
+              if (!res.ok) toast.error(res.error);
+              else router.refresh();
+            })
+          }
+        >
+          <Star className={cn("size-4", c.starred && "fill-current")} />
+        </button>
+        <button
+          type="button"
+          disabled={pending}
+          aria-label="Mark as unread"
+          title="Mark as unread"
+          className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink"
+          onClick={() =>
+            start(async () => {
+              const res = await markUnreadAction(subAccountId, c.id);
+              if (!res.ok) toast.error(res.error);
+              // Leave the thread, or opening it would mark it read again straight away.
+              else router.push(backHref);
+            })
+          }
+        >
+          <Mail className="size-4" />
+        </button>
         <Select
           aria-label="Assigned to"
           className="h-8 w-auto max-w-44 text-xs"

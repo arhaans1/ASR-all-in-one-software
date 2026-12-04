@@ -1,5 +1,5 @@
 import { canManage, getConversation, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, templateChoice } from "@asr/core";
-import { MessageSquareText, MessagesSquare, Settings2, TextQuote } from "lucide-react";
+import { MessageSquareText, MessagesSquare, Settings2, Star, TextQuote } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -13,6 +13,7 @@ const FILTERS = [
   { key: "mine", label: "Mine" },
   { key: "unassigned", label: "Unassigned" },
   { key: "unread", label: "Unread" },
+  { key: "starred", label: "Starred" },
   { key: "closed", label: "Closed" },
 ] as const;
 
@@ -73,7 +74,10 @@ export default async function ConversationsPage({ params, searchParams }: { para
               <li key={row.id}>
                 <Link href={href({ c: row.id })} className={cn("block border-b border-line px-4 py-3 hover:bg-surface-muted", row.id === thread?.id && "bg-brand/5")}>
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className={cn("truncate text-sm text-ink", row.unreadCount > 0 && "font-semibold")}>{row.name}</span>
+                    <span className={cn("flex min-w-0 items-center gap-1 text-sm text-ink", row.unreadCount > 0 && "font-semibold")}>
+                      <span className="truncate">{row.name}</span>
+                      {row.starred ? <Star className="size-3 shrink-0 fill-amber-400 text-amber-400" aria-label="Starred" /> : null}
+                    </span>
                     <span className="shrink-0 text-xs text-muted">{when(row.lastMessageAt)}</span>
                   </div>
                   <div className="mt-0.5 flex items-center gap-2">

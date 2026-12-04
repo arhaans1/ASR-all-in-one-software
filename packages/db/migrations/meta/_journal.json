@@ -1709,6 +1709,13 @@
       "when": 1796381069315,
       "tag": "0243_whatsapp_inbound_media_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 244,
+      "version": "7",
+      "when": 1796382212475,
+      "tag": "0244_conversation_starred",
+      "breakpoints": true
     }
   ]
 }
