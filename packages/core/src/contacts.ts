@@ -2,7 +2,7 @@ import { contactNotes, contacts, profiles, type UserTx } from "@asr/db";
 import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isUniqueViolation, UserFacingError } from "./errors";
-import { cleanFilter, type ContactFilter } from "./contact-filter";
+import { cleanFilter, dateCompareKind, isNumberValue, type ContactFilter } from "./contact-filter";
 import { assertWithinLimit } from "./plans";
 import { normalizeStoredPhone } from "./phone";
 
@@ -69,6 +69,26 @@ function fieldValue(key: string): SQL {
   }
 }
 
+/**
+ * Before / after on stored ISO values ("2026-12-31", "2026-12-31T14:30", "14:30"), which sort as text. The
+ * stored value is cut to the length of the one asked for, so "after 5 Dec" leaves out times on 5 Dec, and
+ * values that aren't in that shape (or an asked value that isn't a date or time) match nothing.
+ */
+function dateCompare(v: SQL, op: "before" | "after", value: string): SQL {
+  const kind = dateCompareKind(value);
+  if (!kind) return sql`false`;
+  const len = kind === "date" ? 10 : kind === "datetime" ? 16 : 5;
+  const shape = kind === "time" ? "^\\d{2}:\\d{2}" : "^\\d{4}-\\d{2}-\\d{2}";
+  const cut = sql`left(btrim(${v}), ${len}::int)`;
+  return sql`(btrim(${v}) ~ ${shape} and ${cut} ${op === "before" ? sql`<` : sql`>`} ${value.trim()})`;
+}
+
+/** More / less than on numbers and amounts; values that aren't numbers match nothing. */
+function numberCompare(v: SQL, op: "gt" | "lt", value: string): SQL {
+  if (!isNumberValue(value)) return sql`false`;
+  return sql`(btrim(${v}) ~ '^-?\\d+(\\.\\d+)?$' and btrim(${v})::numeric ${op === "gt" ? sql`>` : sql`<`} ${value.trim()}::numeric)`;
+}
+
 const likeEscape = (v: string) => `%${v.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
@@ -101,6 +121,8 @@ export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
     else if (c.op === "not_empty") filters.push(sql`coalesce(btrim(${v}), '') <> ''`);
     else if (c.op === "is") filters.push(sql`lower(btrim(${v})) = lower(${c.value})`);
     else if (c.op === "is_not") filters.push(sql`coalesce(lower(btrim(${v})), '') <> lower(${c.value})`);
+    else if (c.op === "before" || c.op === "after") filters.push(dateCompare(v, c.op, c.value));
+    else if (c.op === "gt" || c.op === "lt") filters.push(numberCompare(v, c.op, c.value));
     else filters.push(sql`${v} ilike ${likeEscape(c.value)}`);
   }
   return and(...filters)!;

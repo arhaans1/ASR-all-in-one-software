@@ -1,6 +1,6 @@
 "use client";
 
-import { cleanFilter, FIELD_OP_LABELS, FIELD_OPS, STANDARD_FILTER_FIELDS, type ContactFilter, type FieldCondition } from "@asr/core/contact-filter";
+import { cleanFilter, FIELD_OP_LABELS, fieldOpsFor, STANDARD_FILTER_FIELDS, VALUELESS_OPS, type ContactFilter, type FieldCondition } from "@asr/core/contact-filter";
 import { Filter, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,6 +10,10 @@ import { Dialog } from "@/components/ui/overlay";
 import { contactsHref } from "./query";
 
 type Option = { value: string; label: string };
+type FieldOption = Option & { type?: string };
+
+/** The value box for a condition: a date, time or number picker when the field is one. */
+const VALUE_INPUT: Record<string, string> = { date: "date", datetime: "datetime-local", time: "time", number: "number", monetary: "number" };
 
 function TagPicker({ label, value, onChange }: { label: string; value: string[]; onChange: (v: string[]) => void }) {
   const [draft, setDraft] = useState("");
@@ -68,7 +72,7 @@ export function FilterBuilder({
   filter: ContactFilter;
   tag: string;
   tags: string[];
-  fields: Option[];
+  fields: FieldOption[];
   people: Option[];
 }) {
   const router = useRouter();
@@ -83,7 +87,13 @@ export function FilterBuilder({
   };
   const conditions = f.fields ?? [];
   const setCondition = (i: number, c: Partial<FieldCondition>) => set("fields", conditions.map((x, j) => (j === i ? { ...x, ...c } : x)));
-  const fieldOptions: Option[] = [...Object.entries(STANDARD_FILTER_FIELDS).map(([value, label]) => ({ value, label })), ...fields];
+  const fieldOptions: FieldOption[] = [...Object.entries(STANDARD_FILTER_FIELDS).map(([value, label]) => ({ value, label })), ...fields];
+  const typeOf = (key: string) => fields.find((o) => o.value === key)?.type;
+  const pickField = (i: number, key: string) => {
+    const ops = fieldOpsFor(typeOf(key));
+    const cur = conditions[i]!;
+    setCondition(i, { key, ...(ops.includes(cur.op) ? {} : { op: ops[0]!, value: "" }) });
+  };
   const active = Object.keys(cleanFilter({ ...filter, q: undefined })).length + (tag ? 1 : 0);
   const days = f.createdWithinDays ? String(f.createdWithinDays) : "";
 
@@ -105,7 +115,7 @@ export function FilterBuilder({
           className="space-y-5"
           onSubmit={(e) => {
             e.preventDefault();
-            const clean = cleanFilter({ ...f, fields: conditions.filter((c) => c.key && (c.op === "empty" || c.op === "not_empty" || c.value.trim())) });
+            const clean = cleanFilter({ ...f, fields: conditions.filter((c) => c.key && (VALUELESS_OPS.includes(c.op) || c.value.trim())) });
             setOpen(false);
             router.push(contactsHref(base, { list, filter: clean, listFilter, tag }));
           }}
@@ -176,7 +186,7 @@ export function FilterBuilder({
             <div className="space-y-2">
               {conditions.map((c, i) => (
                 <div key={i} className="flex flex-wrap items-center gap-2">
-                  <Select aria-label="Field" value={c.key} onChange={(e) => setCondition(i, { key: e.target.value })} className="w-48">
+                  <Select aria-label="Field" value={c.key} onChange={(e) => pickField(i, e.target.value)} className="w-48">
                     <option value="">Pick a field</option>
                     {fieldOptions.map((o) => (
                       <option key={o.value} value={o.value}>
@@ -185,14 +195,22 @@ export function FilterBuilder({
                     ))}
                   </Select>
                   <Select aria-label="Condition" value={c.op} onChange={(e) => setCondition(i, { op: e.target.value as FieldCondition["op"] })} className="w-36">
-                    {FIELD_OPS.map((op) => (
+                    {fieldOpsFor(typeOf(c.key)).map((op) => (
                       <option key={op} value={op}>
                         {FIELD_OP_LABELS[op]}
                       </option>
                     ))}
                   </Select>
-                  {c.op === "empty" || c.op === "not_empty" ? null : (
-                    <Input aria-label="Value" value={c.value} onChange={(e) => setCondition(i, { value: e.target.value })} maxLength={200} className="w-48 flex-1" />
+                  {VALUELESS_OPS.includes(c.op) ? null : (
+                    <Input
+                      aria-label="Value"
+                      type={VALUE_INPUT[typeOf(c.key) ?? ""] ?? "text"}
+                      step={typeOf(c.key) === "number" || typeOf(c.key) === "monetary" ? "any" : undefined}
+                      value={c.value}
+                      onChange={(e) => setCondition(i, { value: e.target.value })}
+                      maxLength={200}
+                      className="w-48 flex-1"
+                    />
                   )}
                   <Button variant="ghost" size="sm" aria-label="Remove condition" onClick={() => set("fields", conditions.filter((_, j) => j !== i))}>
                     <X />
@@ -205,7 +223,7 @@ export function FilterBuilder({
                 </Button>
               ) : null}
             </div>
-            <p className="mt-1 text-xs text-muted">Tracking fields (UTM source, campaign…) are in the field list when the account has them.</p>
+            <p className="mt-1 text-xs text-muted">Date, time and number fields can also be before / after or more / less than a value. Tracking fields (UTM source, campaign…) are in the field list when the account has them.</p>
           </div>
 
           <div className="flex flex-wrap justify-between gap-2 border-t border-line pt-4">

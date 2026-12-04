@@ -7,9 +7,44 @@ import { z } from "zod";
 
 /** Contact columns a field condition can test; anything else is a custom field key (tracking fields included, e.g. utm_source). */
 export const STANDARD_FILTER_FIELDS = { first_name: "First name", last_name: "Last name", email: "Email", phone: "Phone", company_name: "Company", source: "Source" } as const;
-export const FIELD_OPS = ["is", "is_not", "contains", "empty", "not_empty"] as const;
+export const FIELD_OPS = ["is", "is_not", "contains", "empty", "not_empty", "before", "after", "gt", "lt"] as const;
 export type FieldOp = (typeof FIELD_OPS)[number];
-export const FIELD_OP_LABELS: Record<FieldOp, string> = { is: "is", is_not: "is not", contains: "contains", empty: "is empty", not_empty: "is not empty" };
+export const FIELD_OP_LABELS: Record<FieldOp, string> = {
+  is: "is",
+  is_not: "is not",
+  contains: "contains",
+  empty: "is empty",
+  not_empty: "is not empty",
+  before: "is before",
+  after: "is after",
+  gt: "is more than",
+  lt: "is less than",
+};
+/** Conditions without a value. */
+export const VALUELESS_OPS: readonly FieldOp[] = ["empty", "not_empty"];
+/** Date, date-and-time and time fields compare in order with before / after; numbers and amounts with more / less than. */
+export const DATE_OPS: readonly FieldOp[] = ["before", "after"];
+export const NUMBER_OPS: readonly FieldOp[] = ["gt", "lt"];
+const DATE_TYPES = ["date", "datetime", "time"];
+const NUMBER_TYPES = ["number", "monetary"];
+
+/** The conditions that make sense for a field of this type (standard fields and unknown keys are text). */
+export function fieldOpsFor(type: string | undefined): FieldOp[] {
+  const base: FieldOp[] = ["is", "is_not", "contains", "empty", "not_empty"];
+  if (type && DATE_TYPES.includes(type)) return ["before", "after", "is", "is_not", "empty", "not_empty"];
+  if (type && NUMBER_TYPES.includes(type)) return ["gt", "lt", "is", "is_not", "empty", "not_empty"];
+  return base;
+}
+
+/** What a before / after value compares as: a day, a day and time, or a time of day; null if it's none of them. */
+export function dateCompareKind(value: string): "date" | "datetime" | "time" | null {
+  const v = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return "date";
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return "datetime";
+  if (/^\d{2}:\d{2}$/.test(v)) return "time";
+  return null;
+}
+export const isNumberValue = (value: string) => /^-?\d+(\.\d+)?$/.test(value.trim());
 
 const tag = z.string().trim().min(1).max(50);
 const tags = z.array(tag).max(20).optional();
@@ -108,6 +143,6 @@ export function describeFilter(f: ContactFilter, labels: { field?: (key: string)
   for (const m of f.missing ?? []) out.push(`No ${m}`);
   if (f.emailable) out.push("Can get marketing email");
   if (f.owner) out.push(f.owner === "none" ? "No owner" : `Owner: ${labels.person?.(f.owner) ?? "someone"}`);
-  for (const c of f.fields ?? []) out.push(`${field(c.key)} ${FIELD_OP_LABELS[c.op]}${c.op === "empty" || c.op === "not_empty" ? "" : ` "${c.value}"`}`);
+  for (const c of f.fields ?? []) out.push(`${field(c.key)} ${FIELD_OP_LABELS[c.op]}${VALUELESS_OPS.includes(c.op) ? "" : ` "${c.value}"`}`);
   return out;
 }
