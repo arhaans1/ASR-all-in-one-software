@@ -1,10 +1,11 @@
 import { billingDocuments, billingSettings, contacts, products, subAccounts, taxProfiles, type DocumentClient, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { contactBilling } from "./billing-details";
 import { contactDisplayName } from "./contacts";
-import { openConversation, queueMessage, type QueuedMessage } from "./conversations";
+import { decryptSecret } from "./ai";
+import { deliverMessage, openConversation, queueMessage, type QueuedMessage } from "./conversations";
 import {
   CONVERTS_TO,
   DOCUMENT_KINDS,
@@ -17,7 +18,9 @@ import {
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { GST_STATES } from "./gst-states";
 import { isValidGstin } from "./gst";
+import { createCheckout, ProviderError, type ProviderKey } from "./payment-providers";
 import { formatMoney } from "./payments";
+import { appOrigin } from "./trigger-links";
 
 /**
  * Proposals, estimates (sales orders), contracts and invoices (docs/DOCUMENTS.md), like GoHighLevel's documents and
@@ -628,6 +631,9 @@ export type PublicDocument = {
   terms: string | null;
   requiresSignature: boolean;
   paymentLink: boolean;
+  /** The Pay button shows: the payment link is on and the document can be paid now. */
+  payOnline: boolean;
+  paymentMethod: string | null;
   signerName: string | null;
   signature: string | null;
   respondedAt: string | null;
@@ -663,6 +669,97 @@ export async function respondToDocument(
     if (cause?.code === "55000" || cause?.code === "22023") throw new UserFacingError(`${cause.message!.charAt(0).toUpperCase()}${cause.message!.slice(1)}.`);
     throw error;
   }
+}
+
+// ── Paying online ─────────────────────────────────────────────────────────────────────
+
+type CheckoutRow = {
+  document_id: string;
+  sub_account_id: string;
+  label: string;
+  amount: number;
+  currency: string;
+  customer: { name: string; email: string; phone: string };
+  provider: ProviderKey;
+  public_key: string | null;
+  encrypted_secret: string;
+  pending_order_id: string | null;
+  pending_url: string | null;
+};
+
+/**
+ * The client's Pay button (withService, after the link's signature is checked): a payment link with the account's own
+ * Razorpay (or Stripe) for the document's total, reused while it's pending. When the provider confirms the payment,
+ * the database marks the document paid (and makes the paid invoice for an estimate or contract). Returns where to go.
+ */
+export async function startDocumentPayment(service: UserTx, token: string, origin: string, f: typeof fetch = fetch): Promise<string> {
+  const id = verifyDocumentToken(token);
+  if (!id) throw new UserFacingError("This link isn't valid.");
+  const [r] = await service.execute<CheckoutRow>(sql`select * from app.document_checkout(${id})`);
+  if (!r) throw new UserFacingError("This can't be paid online right now. Use the bank details, or ask us for a new link.");
+  if (r.pending_url) return r.pending_url;
+  const orderId = randomUUID();
+  const base = origin.replace(/\/+$/, "");
+  let result;
+  try {
+    result = await createCheckout(
+      { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret) },
+      {
+        orderId,
+        amount: r.amount,
+        currency: r.currency,
+        productName: r.label,
+        description: null,
+        customer: r.customer,
+        returnUrl: `${base}/pay/return?order=${orderId}`,
+        cancelUrl: `${base}/doc/${token}`,
+      },
+      f,
+    );
+  } catch (error) {
+    if (error instanceof ProviderError) throw new UserFacingError(`Payment couldn't start: ${error.message}`);
+    console.error("payment provider unreachable", error);
+    throw new UserFacingError("Payment couldn't start. Please try again in a minute.");
+  }
+  await service.execute(sql`select app.create_document_order(${orderId}, ${id}, ${r.provider}, ${result.providerRef}, ${result.url})`);
+  return result.url;
+}
+
+type DueEmail = { id: string; sub_account_id: string; contact_id: string; email: string; first_name: string | null; kind: string; number: string; total: number; currency: string; business: string };
+
+/** The email a client gets with a paid invoice made from an online payment (or a subscription charge). */
+export function paidDocumentEmail(d: Pick<DueEmail, "kind" | "number" | "total" | "currency" | "business" | "first_name">, link: string) {
+  const what = `${KIND_LABEL[d.kind as DocumentKind] ?? "Invoice"} ${d.number}`;
+  return {
+    subject: `${what} from ${d.business} (paid)`.slice(0, 200),
+    body: `Hi ${d.first_name?.trim() || "there"},\n\nThank you for your payment of ${formatMoney(d.total, d.currency)}. Here is your ${what.charAt(0).toLowerCase()}${what.slice(1)}, marked paid:\n${link}\n\nYou can print it or save it as a PDF from that page.\n\n${d.business}`,
+  };
+}
+
+/**
+ * The tick: emails clients the paid invoices made by online payments, from the account's own email (like form
+ * confirmations). Each is sent once; a failed send isn't retried (the invoice is on the document's page).
+ */
+export async function runDocumentEmails(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2]; origin?: string | null } = {}) {
+  const origin = opts.origin ?? appOrigin();
+  if (!origin) return { due: 0, sent: 0 };
+  const due = await run((tx) => tx.execute<DueEmail>(sql`select * from app.documents_email_due(${opts.limit ?? 25}::int)`));
+  let sent = 0;
+  for (const d of due) {
+    try {
+      const email = paidDocumentEmail(d, documentLink(origin, d.id));
+      const status = await run(async (tx) => {
+        await tx.execute(sql`select app.document_mark_emailed(${d.id})`);
+        const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${d.sub_account_id}::uuid, ${d.contact_id}::uuid, ${email.subject}, ${email.body}) as id`);
+        if (!row?.id) return "failed" as const;
+        return deliverMessage(tx, { messageId: row.id, subAccountId: d.sub_account_id, channel: "email", to: d.email, subject: email.subject, body: email.body }, opts.deps);
+      });
+      if (status === "sent") sent++;
+    } catch (error) {
+      console.error("document email failed", d.id, error);
+    }
+  }
+  return { due: due.length, sent };
 }
 
 export type { DocumentKind, DocumentStatus, PaymentMethod };

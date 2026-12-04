@@ -19,7 +19,7 @@ then a GST or non-GST invoice once the client pays (often by bank transfer).
 4. **Payment**. With **Show bank details** on, the client sees the account's bank details and UPI ID. After they pay,
    **Record a payment** (bank transfer, UPI, cash, cheque or other, with amount, date and UTR) marks an invoice
    **Paid**. An estimate or contract shows it's paid, and the invoice made from it comes out paid with the same
-   payment. A Razorpay payment link per document comes next (see "Not built yet").
+   payment. With **Add a Razorpay payment link** on, the client can also pay online (see "Paying online").
 5. **Invoice**. It's numbered from the invoice series, shown as a "Tax invoice" (GST) or "Invoice" (non-GST), and sent
    like the others. Once paid, the client's copy shows it's paid.
 
@@ -81,6 +81,24 @@ The client's page can be printed or saved as PDF (Print button).
 
 The contact page has a **Proposals & invoices** card with the contact's documents and a **New** button.
 
+## Paying online
+
+Each estimate, contract and invoice has its own **Add a Razorpay payment link** toggle (off by default, so bank
+transfers stay the norm; turn on **Show bank details** too to offer both). A converted document keeps the setting.
+
+- The client sees **Pay ₹X online** once an invoice is sent, an estimate is accepted or a contract signed, as long as
+  it isn't paid or void and the account has connected Razorpay (or Stripe) in Payments settings. The payment goes to
+  the account's own Razorpay, so the fees are theirs.
+- Pressing it makes a Razorpay payment link for the document's total (an order with `document_id`, no product).
+  Pressing it again within 7 days opens the same link.
+- When Razorpay confirms it (the return page or the webhook, the same as checkout orders), the document is marked
+  paid by Razorpay with the payment id as the reference. An invoice turns **Paid**. An estimate or contract gets its
+  invoice made straight away: the same client, lines and GST setting, the next number in the GST or non-GST series,
+  already paid.
+- The paid invoice is emailed to the client (the contact's email) from the account's own email by the jobs tick,
+  once. The payment goes on the document's contact (tagged `customer`); no separate checkout invoice is issued.
+- **Record a payment** still works for anything paid another way.
+
 ## Data and access
 
 - `billing_settings` (one row per account, created on first save or first number) and `billing_documents` are tenant
@@ -93,14 +111,18 @@ The contact page has a **Proposals & invoices** card with the contact's document
 - The client's page goes through `app.document_public` (marks it viewed; no drafts; bank details only when shown) and
   answers through `app.document_respond`. Both are `app_service` only, called after the server checks the link's
   signature.
+- Paying online: `app.document_checkout` (the amount, the provider keys and a pending order to reuse) and
+  `app.create_document_order` (`app_service`, after the link check). The `document_order_paid` trigger on `orders`
+  marks the document paid and calls `app.document_paid_invoice`; `app.mark_order_paid` puts a document's payment on
+  its contact and `on_order_paid_invoice` skips it. The tick emails with `app.documents_email_due` and
+  `app.document_mark_emailed` (`app_service`).
 - Signatures are stored as on forms: `signature:v1:` plus an SVG path (`@asr/core/form-signature`). The signer's name,
   time and IP are kept.
-- MCP connector: `list_documents`, `get_document`, `create_document`, `update_document`, `send_document` (email,
+- MCP connector: `list_documents`, `get_document`, `create_document` and `update_document` (with `payment_link`), `send_document` (email,
   WhatsApp, or `link`), `convert_document`, `record_document_payment`, `void_document`, `get_document_settings` and
   `update_document_settings`. Amounts in results are in paise; prices passed in are in rupees.
 
 ## Not built yet
 
-- A Razorpay payment link on a document (per-document toggle), marking it paid automatically
 - Recurring products on estimates: a Razorpay subscription when the estimate is accepted, with a paid invoice per charge
 - Partial payments and payment schedules

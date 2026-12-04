@@ -256,6 +256,8 @@ export const orders = pgTable(
     parentOrderId: uuid("parent_order_id"),
     offerStep: text("offer_step"),
     checkoutUrl: text("checkout_url"),
+    /** Paid online from a proposal, estimate, contract or invoice's page (docs/DOCUMENTS.md); key in the custom migration. */
+    documentId: uuid("document_id"),
     ...timestamps,
   },
   (t) => [

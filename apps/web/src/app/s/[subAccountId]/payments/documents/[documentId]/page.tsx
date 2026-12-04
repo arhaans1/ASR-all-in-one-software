@@ -39,7 +39,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
   const p = { subAccountId, documentId: doc.id };
   const payable = kind !== "proposal" && status !== "void";
 
-  const view: PublicDocument & { paymentMethod: string | null } = {
+  const view: PublicDocument = {
     ...doc,
     kind,
     status,
@@ -48,6 +48,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
     respondedAt: doc.respondedAt?.toISOString() ?? null,
     paidAt: doc.paidAt?.toISOString() ?? null,
     business: seller.businessName ?? "",
+    payOnline: false,
     bank:
       doc.showBankDetails && (settings.bankAccountNumber || settings.upiId)
         ? { accountName: settings.bankAccountName, accountNumber: settings.bankAccountNumber, ifsc: settings.bankIfsc, bankName: settings.bankName, branch: settings.bankBranch, upiId: settings.upiId, note: settings.paymentNote }
@@ -148,6 +149,12 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
                     {canManage ? <ClearPaymentButton {...p} /> : null}
                   </>
                 ) : canManage ? (
+                  <>
+                    {doc.paymentLink ? (
+                      <p className="text-muted">
+                        Online payment is on: the client sees a Pay button{kind === "invoice" ? "" : ` after they ${kind === "contract" ? "sign" : "accept"}`}. It turns paid by itself when Razorpay confirms the payment.
+                      </p>
+                    ) : null}
                   <FormDialog trigger="Record a payment" triggerVariant="secondary" title="Record a payment" description="For a bank transfer, UPI, cash or cheque. An invoice turns paid." action={recordPaymentAction.bind(null, subAccountId, doc.id)} submitLabel="Record payment" plusIcon={false}>
                     <SelectField label="Paid by" name="method" defaultValue="bank">
                       {PAYMENT_METHODS.filter((m) => m !== "razorpay").map((m) => (
@@ -160,6 +167,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
                     <Field label="Paid on" name="paidOn" type="date" defaultValue={today()} max={today()} />
                     <Field label="Reference" name="reference" hint="optional" maxLength={200} placeholder="UTR or cheque number" />
                   </FormDialog>
+                  </>
                 ) : (
                   <p className="text-muted">Not paid yet.</p>
                 )}

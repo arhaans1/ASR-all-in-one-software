@@ -89,6 +89,7 @@ export async function updateDocumentAction(sub: string, id: string, _: ActionSta
         terms: formText(form, "terms"),
         showBankDetails: bool(form, "showBankDetails"),
         requiresSignature: form.has("requiresSignatureShown") ? bool(form, "requiresSignature") : undefined,
+        paymentLink: form.has("paymentLinkShown") ? bool(form, "paymentLink") : undefined,
       }),
     );
   });

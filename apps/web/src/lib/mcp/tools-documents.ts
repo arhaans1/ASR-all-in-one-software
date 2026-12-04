@@ -95,6 +95,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Invoice due date, or 'valid until' for proposals and estimates"),
       show_bank_details: z.boolean().optional(),
       requires_signature: z.boolean().optional(),
+      payment_link: z.boolean().optional().describe("Let the client pay online with the account's Razorpay (estimates, contracts and invoices)"),
     },
     async (i) => {
       const a = await ctx.account(i.sub_account_id);
@@ -114,6 +115,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
           dueDate: i.due_date,
           showBankDetails: i.show_bank_details,
           requiresSignature: i.requires_signature,
+          paymentLink: i.payment_link,
         }),
       );
       return { id, url: url(a.scope.subAccountId, id) };
@@ -138,6 +140,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       show_bank_details: z.boolean().optional(),
       requires_signature: z.boolean().optional(),
+      payment_link: z.boolean().optional().describe("Let the client pay online with the account's Razorpay (estimates, contracts and invoices)"),
     },
     async (i) => {
       const a = await ctx.account(i.sub_account_id);
@@ -155,6 +158,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
           dueDate: i.due_date,
           showBankDetails: i.show_bank_details,
           requiresSignature: i.requires_signature,
+          paymentLink: i.payment_link,
         }),
       );
       return { ok: true, url: url(a.scope.subAccountId, i.document_id) };
