@@ -2156,6 +2156,27 @@ describe("media library (AI generators PR C)", () => {
     expect(await as(ids.ownerB, (tx) => tx.update(mediaAssets).set({ name: "hijack" }).where(eq(mediaAssets.id, mine!.id)).returning())).toEqual([]);
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.ai_job_save_asset(gen_random_uuid(), 'x', 'other', 'x', 'x', 'image/png', 1, 1, 1, 'medium', false)`)))).toBe("42501");
   });
+
+  it("people who send email (Conversations or Automations) use the library too: the Emails folder, files in the bucket", async () => {
+    const { mediaAssets, subAccountMembers: sam } = await import("../src/schema");
+    const row = (f: string) => ({ agencyId: ids.agencyA, subAccountId: ids.subA1, folder: "emails", name: f, path: `${ids.subA1}/emails/${f}.png`, mime: "image/png", sizeBytes: 10, createdBy: ids.clientUser });
+    const canFile = (name: string) => as(ids.clientUser, (tx) => tx.execute<{ ok: boolean }>(sql`select app.media_can(app.media_path_sub(${name})) as ok`)).then((r) => r[0]!.ok);
+    // Contacts only: no library, no files.
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(mediaAssets).values(row("no"))))).toBe("42501");
+    expect(await canFile(`${ids.subA1}/emails/a.png`)).toBe(false);
+    for (const modules of [["contacts", "conversations"], ["contacts", "automations"]]) {
+      await t.admin.update(sam).set({ modules }).where(eq(sam.userId, ids.clientUser));
+      const name = `banner-${modules[1]}`;
+      await as(ids.clientUser, (tx) => tx.insert(mediaAssets).values(row(name)));
+      expect((await as(ids.clientUser, (tx) => tx.select({ name: mediaAssets.name }).from(mediaAssets).where(eq(mediaAssets.name, name))))).toEqual([{ name }]);
+      expect(await canFile(`${ids.subA1}/emails/a.png`)).toBe(true);
+      expect(await canFile(`${ids.subA2}/emails/a.png`)).toBe(false); // not another account's folder
+    }
+    await t.admin.update(sam).set({ modules: ["contacts"] }).where(eq(sam.userId, ids.clientUser));
+    expect(await as(ids.clientUser, (tx) => tx.select().from(mediaAssets))).toEqual([]);
+    // The folder list is fixed.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(mediaAssets).values({ ...row("odd"), folder: "random", createdBy: ids.ownerA })))).toBe("23514");
+  });
 });
 
 describe("lead validation", () => {

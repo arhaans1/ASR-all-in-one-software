@@ -17,6 +17,21 @@ start from one. Find it under **Broadcasts → Email templates** (`/s/<account>/
 - **Templates are copied, not linked.** Changing or deleting a template never changes broadcasts or automation emails
   already made from it.
 
+## Images
+
+- An **Image** block in any email designer has **Upload** and **Library** next to the image address.
+  - **Upload** saves a PNG, JPEG, WebP or GIF (up to 10 MB) to the account's media library, folder **Emails**, and puts
+    its address in the block.
+  - **Library** picks any image already in the media library (generated product boxes and banners included).
+  - A public image link from elsewhere still works.
+- Library images live in the public `media` bucket, so every inbox can load them, and the address keeps working after
+  the email is sent. Archiving an image in the library hides it there; emails already sent still show it.
+- Uploads are written with the person's own session (Storage RLS). People with Conversations or Automations in the
+  account can upload, alongside Project Studio and Pages & websites (`app.media_can`, migration
+  `0205_media_email_senders`; the Emails folder is `0204_media_emails_folder`). The media library shows in their
+  sidebar after Broadcasts or Automations when they have neither Project Studio nor Pages & websites.
+- Keep images about 1200 px wide and under 1 MB; the email is 600 px wide.
+
 ## Who can do what
 
 | | Read and use | Create, edit, delete |

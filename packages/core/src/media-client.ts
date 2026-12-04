@@ -1,5 +1,5 @@
 /** Browser-safe media library and image generator constants (no database or image libraries). */
-export const MEDIA_FOLDERS = ["brand", "product_boxes", "lms_banners", "image_ads", "testimonials", "other"] as const;
+export const MEDIA_FOLDERS = ["brand", "product_boxes", "lms_banners", "image_ads", "testimonials", "emails", "other"] as const;
 export type MediaFolder = (typeof MEDIA_FOLDERS)[number];
 export const MEDIA_FOLDER_LABELS: Record<MediaFolder, string> = {
   brand: "Brand",
@@ -7,6 +7,7 @@ export const MEDIA_FOLDER_LABELS: Record<MediaFolder, string> = {
   lms_banners: "LMS Banners",
   image_ads: "Image Ads",
   testimonials: "Testimonials",
+  emails: "Emails",
   other: "Other",
 };
 

@@ -229,7 +229,7 @@ export const mediaAssets = pgTable(
   (t) => [
     foreignKey({ name: "media_assets_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("media_assets_path_key").on(t.path),
-    check("media_assets_folder_check", sql`${t.folder} in ('brand', 'product_boxes', 'lms_banners', 'image_ads', 'testimonials', 'other')`),
+    check("media_assets_folder_check", sql`${t.folder} in ('brand', 'product_boxes', 'lms_banners', 'image_ads', 'testimonials', 'emails', 'other')`),
     check("media_assets_path_check", sql`split_part(${t.path}, '/', 1) = ${t.subAccountId}::text`),
     check("media_assets_mime_check", sql`${t.mime} in ('image/png', 'image/jpeg', 'image/webp', 'image/gif')`),
     index("media_assets_sub_account_idx").on(t.subAccountId, t.folder, t.createdAt.desc()),
