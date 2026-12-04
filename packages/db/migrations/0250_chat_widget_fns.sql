@@ -1,4 +1,4 @@
--- Website chat widget (docs/CONVERSATIONS.md "Chat widget"): visitors chat from the client's website; their messages
+-- Website chat widget (docs/CONVERSATIONS.md "Website chat widget"): visitors chat from the client's website; their messages
 -- land in Conversations on the "chat" channel and the team's chat replies show in the widget.
 -- The channel row (kind 'chat') holds the widget's look in settings: title, greeting, color, askPhone, enabled.
 
