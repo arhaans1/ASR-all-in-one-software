@@ -19,6 +19,7 @@ import {
   verifyWhatsAppBusinessAccount,
   type SmtpSettings,
   type TransportFactory,
+  type WhatsAppWebhook,
 } from "./messaging-providers";
 import { assertWithinMeter, recordUsage } from "./plans";
 import type { EmailDesign } from "./email-design";
@@ -104,6 +105,9 @@ export async function connectWhatsAppChannel(tx: UserTx, scope: Scope, input: z.
     verifyToken: randomBytes(18).toString("base64url"),
   });
 }
+
+/** Saves a messaging channel as the signed-in admin (also used by WhatsApp Embedded Signup). */
+export const saveMessagingChannel = saveChannel;
 
 /** Adds (or changes) the WhatsApp Business Account ID on the API connection, after checking it with Meta. */
 export async function setWhatsAppBusinessAccount(userTx: UserTx, serviceCheck: (wabaId: string) => Promise<string>, subAccountId: string, wabaId: string) {
@@ -344,7 +348,7 @@ export async function queueMessage(tx: UserTx, scope: Scope, conversationId: str
   return { messageId: row!.id, subAccountId: scope.subAccountId, channel: d.channel, to, subject, body: d.body, template, attachments };
 }
 
-type ChannelRow = { id: string; kind: ChannelKind; address: string; display_name: string | null; settings: Record<string, unknown>; encrypted_secret: string; verify_token: string | null; sub_account_id: string };
+export type ChannelRow = { id: string; kind: ChannelKind; address: string; display_name: string | null; settings: Record<string, unknown>; encrypted_secret: string; verify_token: string | null; sub_account_id: string };
 
 async function channelFor(tx: UserTx, opts: { id?: string; subAccountId?: string; kind?: ChannelKind }): Promise<ChannelRow | null> {
   const [row] = await tx.execute<ChannelRow>(sql`select * from app.get_messaging_channel(${opts.id ?? null}::uuid, ${opts.subAccountId ?? null}::uuid, ${opts.kind ?? null})`);
@@ -406,13 +410,37 @@ export async function whatsappChallenge(tx: UserTx, channelId: string, mode: str
   return !!ch && ch.kind === "whatsapp" && ch.verify_token === token;
 }
 
+/**
+ * The app secret that signs a WhatsApp channel's webhooks: the client's own app (manual setup), or ASR's
+ * Meta app for numbers connected with Embedded Signup (META_APP_SECRET).
+ */
+export function whatsappAppSecret(ch: Pick<ChannelRow, "settings" | "encrypted_secret">): string | null {
+  if (ch.settings.mode === "embedded") return process.env.META_APP_SECRET || null;
+  return (JSON.parse(decryptSecret(ch.encrypted_secret)) as { appSecret?: string }).appSecret ?? null;
+}
+
+/** Stores a channel's incoming messages, receipts and template reviews (signature already checked). */
+export async function applyWhatsAppEvents(tx: UserTx, ch: Pick<ChannelRow, "id" | "sub_account_id">, parsed: WhatsAppWebhook) {
+  for (const m of parsed.messages) {
+    await tx.execute(sql`select app.record_inbound_message(${ch.id}, ${m.from}, ${m.name}, ${m.body}, ${m.id})`);
+  }
+  for (const s of parsed.statuses) {
+    await tx.execute(sql`select app.update_message_status('whatsapp', ${s.id}, ${s.status}, ${s.error})`);
+  }
+  await applyTemplateUpdates(tx, ch.sub_account_id, parsed.templates);
+  // The setup guide shows the webhook (and, with a real incoming message, Live mode) as working.
+  await tx.execute(sql`select app.whatsapp_webhook_seen(${ch.id}::uuid, ${parsed.messages.length > 0})`);
+}
+
 /** Incoming messages and delivery receipts. False when the signature doesn't check out. */
 export async function handleWhatsAppWebhook(tx: UserTx, channelId: string, rawBody: string, signature: string | null) {
   if (!/^[0-9a-f-]{36}$/i.test(channelId)) return false;
   const ch = await channelFor(tx, { id: channelId });
   if (!ch || ch.kind !== "whatsapp") return false;
   try {
-    verifyMetaSignature((JSON.parse(decryptSecret(ch.encrypted_secret)) as { appSecret: string }).appSecret, rawBody, signature);
+    const secret = whatsappAppSecret(ch);
+    if (!secret) return false;
+    verifyMetaSignature(secret, rawBody, signature);
   } catch {
     return false;
   }
@@ -422,12 +450,6 @@ export async function handleWhatsAppWebhook(tx: UserTx, channelId: string, rawBo
   } catch {
     return false;
   }
-  for (const m of parsed.messages) {
-    await tx.execute(sql`select app.record_inbound_message(${ch.id}, ${m.from}, ${m.name}, ${m.body}, ${m.id})`);
-  }
-  for (const s of parsed.statuses) {
-    await tx.execute(sql`select app.update_message_status('whatsapp', ${s.id}, ${s.status}, ${s.error})`);
-  }
-  await applyTemplateUpdates(tx, ch.sub_account_id, parsed.templates);
+  await applyWhatsAppEvents(tx, ch, parsed);
   return true;
 }

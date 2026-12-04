@@ -16,6 +16,9 @@ import {
   workerClient,
   type WorkerSession,
   connectWhatsAppChannel,
+  completeEmbeddedSignup,
+  embeddedNumberTaken,
+  releaseEmbeddedChannel,
   deliverMessage,
   disconnectChannel,
   markConversationRead,
@@ -125,9 +128,28 @@ export async function connectWhatsAppAction(subAccountId: string, _: ActionState
   });
 }
 
+/** Embedded Signup's last step: Meta's code and the chosen business account and number (docs/WHATSAPP.md). */
+export async function completeEmbeddedSignupAction(
+  subAccountId: string,
+  input: { code: string; wabaId: string; phoneNumberId: string; coexistence: boolean; pin: string },
+): Promise<DataResult<{ address: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireChannelAdmin(subAccountId);
+    const result = await asUser((tx) =>
+      completeEmbeddedSignup(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input, {
+        numberTaken: (phoneNumberId) => withService(getDatabase(), (s) => embeddedNumberTaken(s, subAccountId, phoneNumberId)),
+      }),
+    );
+    revalidatePath(`${path(subAccountId)}/channels`);
+    return result;
+  }, "completeEmbeddedSignup");
+}
+
 export async function disconnectChannelAction(subAccountId: string, kind: ChannelKind, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
-    await requireModule(subAccountId, "conversations");
+    const ctx = await requireModule(subAccountId, "conversations");
+    // A number connected with Embedded Signup: stop ASR's app getting its webhooks first (admins only).
+    if (kind === "whatsapp" && canManage(ctx.level)) await withService(getDatabase(), (s) => releaseEmbeddedChannel(s, subAccountId));
     await asUser((tx) => disconnectChannel(tx, subAccountId, kind));
     revalidatePath(`${path(subAccountId)}/channels`);
   });

@@ -1583,6 +1583,13 @@
       "when": 1796362549763,
       "tag": "0225_ses_inbound_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 226,
+      "version": "7",
+      "when": 1796366614915,
+      "tag": "0226_whatsapp_onboarding_fns",
+      "breakpoints": true
     }
   ]
 }
