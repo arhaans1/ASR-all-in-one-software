@@ -1,0 +1,94 @@
+"use client";
+
+import { Check, RotateCcw, Trash2, Unplug, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { Button, Textarea } from "@/components/ui";
+import { decideSocialPostAction, deleteSocialPostAction, removeSocialAccountAction, retrySocialPostAction } from "./actions";
+
+type Result = { ok: true } | { error: string };
+
+function useRun() {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const run = (fn: () => Promise<Result>, ok: string, then?: () => void) =>
+    start(async () => {
+      const r = await fn();
+      if ("error" in r) return void toast.error(r.error);
+      toast.success(ok);
+      if (then) then();
+      else router.refresh();
+    });
+  return { busy, run, router };
+}
+
+/** Approve, or reject with a note (the note goes to whoever sent it). */
+export function ApprovalButtons({ subAccountId, postId, override }: { subAccountId: string; postId: string; override: boolean }) {
+  const { busy, run } = useRun();
+  const [rejecting, setRejecting] = useState(false);
+  const [note, setNote] = useState("");
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={busy} onClick={() => run(() => decideSocialPostAction(subAccountId, postId, "approve", null), override ? "Approved (override recorded)." : "Approved. It will go out as scheduled.")}>
+          <Check /> {override ? "Approve (agency override)" : "Approve"}
+        </Button>
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => setRejecting((v) => !v)}>
+          <X /> Ask for changes
+        </Button>
+      </div>
+      {rejecting ? (
+        <div className="space-y-2">
+          <Textarea aria-label="What should change?" rows={3} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} placeholder="What should change?" />
+          <Button size="sm" variant="danger" disabled={busy || !note.trim()} onClick={() => run(() => decideSocialPostAction(subAccountId, postId, "reject", note.trim()), "Sent back with your note.")}>
+            Send back
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function RetryButton({ subAccountId, postId }: { subAccountId: string; postId: string }) {
+  const { busy, run } = useRun();
+  return (
+    <Button size="sm" disabled={busy} onClick={() => run(() => retrySocialPostAction(subAccountId, postId), "Trying again now.")}>
+      <RotateCcw /> Retry failed accounts
+    </Button>
+  );
+}
+
+export function DeletePostButton({ subAccountId, postId }: { subAccountId: string; postId: string }) {
+  const { busy, run, router } = useRun();
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={busy}
+      onClick={() => {
+        if (!confirm("Delete this post from the planner? Anything already published stays on Facebook and Instagram.")) return;
+        run(() => deleteSocialPostAction(subAccountId, postId), "Deleted.", () => router.push(`/s/${subAccountId}/social`));
+      }}
+    >
+      <Trash2 /> Delete
+    </Button>
+  );
+}
+
+export function RemoveAccountButton({ subAccountId, accountId, name }: { subAccountId: string; accountId: string; name: string }) {
+  const { busy, run } = useRun();
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={busy}
+      onClick={() => {
+        if (!confirm(`Disconnect ${name}? Posts waiting to go out to it are removed from those posts.`)) return;
+        run(() => removeSocialAccountAction(subAccountId, accountId), "Disconnected.");
+      }}
+    >
+      <Unplug /> Disconnect
+    </Button>
+  );
+}

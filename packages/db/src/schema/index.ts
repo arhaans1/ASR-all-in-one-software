@@ -22,3 +22,4 @@ export * from "./tracking";
 export * from "./reputation";
 export * from "./documents";
 export * from "./notifications";
+export * from "./social";

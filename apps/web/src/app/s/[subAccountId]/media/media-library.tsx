@@ -5,9 +5,10 @@ import { Archive, ArchiveRestore, Copy, Sparkles, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { archiveMediaAction, updateMediaAction, uploadMediaAction } from "@/app/media-actions";
+import { archiveMediaAction, updateMediaAction } from "@/app/media-actions";
 import { DriveImagesImport } from "@/components/drive-import";
 import { Badge, Button, Card, EmptyState, Input, Select } from "@/components/ui";
+import { uploadToLibrary } from "@/lib/media-upload";
 
 export function MediaLibrary({ subAccountId, items, folder, archived }: { subAccountId: string; items: MediaItem[]; folder: string | null; archived: boolean }) {
   const [busy, start] = useTransition();
@@ -16,10 +17,7 @@ export function MediaLibrary({ subAccountId, items, folder, archived }: { subAcc
   const router = useRouter();
   const send = async (files: File[]) => {
     for (const file of files) {
-      const form = new FormData();
-      form.set("file", file);
-      form.set("folder", target);
-      const res = await uploadMediaAction(subAccountId, form);
+      const res = await uploadToLibrary(subAccountId, file, target);
       if (!res.ok) toast.error(`${file.name}: ${res.error}`);
     }
     router.refresh();
@@ -40,12 +38,12 @@ export function MediaLibrary({ subAccountId, items, folder, archived }: { subAcc
               </option>
             ))}
           </Select>
-          <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple className="hidden" onChange={(e) => upload(e.target.files)} aria-label="Images to upload" />
+          <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime" multiple className="hidden" onChange={(e) => upload(e.target.files)} aria-label="Files to upload" />
           <Button size="sm" disabled={busy} onClick={() => input.current?.click()}>
-            <Upload /> {busy ? "Uploading…" : "Upload images"}
+            <Upload /> {busy ? "Uploading…" : "Upload"}
           </Button>
           <DriveImagesImport disabled={busy} onFiles={(files) => start(() => send(files))} />
-          <span className="text-xs text-muted">PNG, JPEG, WebP or GIF, up to 10 MB. Logos work best as transparent PNGs.</span>
+          <span className="text-xs text-muted">Images: PNG, JPEG, WebP or GIF, up to 10 MB (logos work best as transparent PNGs). Videos for social posts: MP4 or MOV, up to 50 MB.</span>
         </Card>
       ) : null}
       {items.length === 0 ? (
@@ -77,8 +75,12 @@ function MediaCard({ subAccountId, item, }: { subAccountId: string; item: MediaI
   return (
     <li>
       <Card className="overflow-hidden">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={item.url} alt={item.name} loading="lazy" className="aspect-square w-full bg-surface-muted object-contain" />
+        {item.mime.startsWith("video/") ? (
+          <video src={item.url} controls preload="metadata" className="aspect-square w-full bg-surface-muted object-contain" aria-label={item.name} />
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={item.url} alt={item.name} loading="lazy" className="aspect-square w-full bg-surface-muted object-contain" />
+        )}
         <div className="space-y-2 p-3 text-xs">
           <Input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== item.name && save({ name })} className="h-8 text-xs" />
           <p className="flex flex-wrap items-center gap-1 text-muted">

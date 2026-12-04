@@ -59,6 +59,7 @@ designs where usage (AI, sending) is billed to the client.
   booking messages and the visitor's manage link (`appointment_due_reminders`, `appointment_mark_reminder`, `appointment_queue_message`,
   `appointment_set_origin`, `public_appointment`, `cancel_appointment_public`, `reschedule_appointment_public`, after checking the signed link),
   website chat replies and the visitor's next messages (`chat_visitor_messages`, `chat_visitor_send`, after checking the signed chat session),
+  the social planner's publisher on the worker and "Post now" (`social_publish_claim`, which returns the sealed Page token, and `social_target_result`),
   the AI generator runner (`ai_jobs_claim`, `ai_job_*`, including `ai_job_wait`, `ai_job_save_asset` and `ai_job_funnel_assets` for images),
   the automations runner (`claim_due_enrollments`, `advance_enrollment`, `workflow_*`, including the funnel helpers `workflow_funnel`, `workflow_webinar`, `workflow_register_webinar`) and broadcasts
   (`claim_broadcast_batch`, `broadcast_queue_message`, `finish_broadcast_recipient`, `unsubscribe_contact`), and the

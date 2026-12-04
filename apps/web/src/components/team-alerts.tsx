@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { dismissTeamAlertAction } from "@/app/s/[subAccountId]/alerts-actions";
 
-export type TeamAlert = { id: string; title: string; body: string; link: string | null };
+export type TeamAlert = { id: string; kind?: string; title: string; body: string; link: string | null };
 
 /** The signed-in person's unread alerts for this account (e.g. a WhatsApp number was unlinked), above every page. */
 export function TeamAlerts({ subAccountId, alerts }: { subAccountId: string; alerts: TeamAlert[] }) {
@@ -23,7 +23,7 @@ export function TeamAlerts({ subAccountId, alerts }: { subAccountId: string; ale
             <p className="mt-0.5 text-muted">{a.body}</p>
             {a.link ? (
               <Link href={a.link} className="mt-1 inline-block font-medium text-brand hover:underline">
-                Reconnect
+                {a.kind?.startsWith("social_") ? "Open the post" : "Reconnect"}
               </Link>
             ) : null}
           </div>

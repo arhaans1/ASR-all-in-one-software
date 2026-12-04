@@ -48,6 +48,7 @@ export const SUB_ACCOUNT_MODULES = {
   courses: "Courses (memberships)",
   community: "Community",
   reputation: "Reputation (reviews)",
+  social: "Social planner",
   meta_ads: "Meta Ads",
   onboarding: "Client onboarding",
   projects: "Projects",
@@ -103,6 +104,11 @@ export const PERMISSIONS: PermissionDef[] = [
   sub("reputation", "view", "Open Reputation"),
   sub("reputation", "send", "Send review requests"),
   sub("reputation", "manage", "Change review settings"),
+  sub("social", "view", "Open the social planner"),
+  sub("social", "create", "Write and edit social posts"),
+  sub("social", "publish", "Schedule and publish social posts"),
+  sub("social", "approve", "Approve social posts"),
+  sub("social", "manage", "Connect Facebook and Instagram accounts", { sensitive: true }),
   sub("meta_ads", "view", "Open Meta Ads"),
   sub("meta_ads", "manage", "Connect and change Meta Ads", { sensitive: true }),
   sub("onboarding", "view", "Open client onboarding"),
@@ -178,7 +184,7 @@ export const SYSTEM_ROLES = [
   { key: "sub_admin", level: "sub_account", name: "Account admin", rank: 200, permissions: keys(subKeys, (x) => !x.superadminOnly && x.key !== "settings.billing") },
   // Members get modules one by one (membership overrides); the role itself only opens the dashboard.
   { key: "sub_member", level: "sub_account", name: "Team member", rank: 100, permissions: ["dashboard.view"] },
-  { key: "client_reviewer", level: "sub_account", name: "Client reviewer", rank: 50, permissions: ["dashboard.view", "reporting.view", "project_studio.view", "project_studio.comment", "project_studio.approve"] },
+  { key: "client_reviewer", level: "sub_account", name: "Client reviewer", rank: 50, permissions: ["dashboard.view", "reporting.view", "project_studio.view", "project_studio.comment", "project_studio.approve", "social.view", "social.approve"] },
 ] as const satisfies readonly { key: string; level: PermissionLevel; name: string; rank: number; permissions: readonly string[] }[];
 export type SystemRoleKey = (typeof SYSTEM_ROLES)[number]["key"];
 
@@ -214,6 +220,7 @@ export const FEATURES: FeatureDef[] = [
   { key: "courses", label: "Courses (memberships)", gates: "courses", defaultState: "enabled" },
   { key: "community", label: "Community", gates: "community", defaultState: "enabled" },
   { key: "reputation", label: "Reputation (reviews)", gates: "reputation", defaultState: "enabled" },
+  { key: "social", label: "Social planner", gates: "social", defaultState: "enabled" },
   { key: "meta_ads", label: "Meta Ads", gates: "meta_ads", defaultState: "enabled" },
   { key: "onboarding", label: "Client onboarding", gates: "onboarding", defaultState: "enabled" },
   { key: "projects", label: "Projects", gates: "projects", defaultState: "enabled" },

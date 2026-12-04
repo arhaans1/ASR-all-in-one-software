@@ -1856,6 +1856,20 @@
       "when": 1796411860345,
       "tag": "0264_multi_whatsapp_qr_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 265,
+      "version": "7",
+      "when": 1796415584500,
+      "tag": "0265_social_planner",
+      "breakpoints": true
+    },
+    {
+      "idx": 266,
+      "version": "7",
+      "when": 1796415599393,
+      "tag": "0266_social_planner_fns",
+      "breakpoints": true
     }
   ]
 }

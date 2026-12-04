@@ -264,7 +264,7 @@ export async function runTeamAlerts(
   let emailed = 0;
   for (const n of due) {
     const link = origin && n.link ? `${origin}${n.link}` : null;
-    const text = [`Hi ${n.full_name?.split(" ")[0] || "there"},`, "", n.body, ...(link ? ["", `Reconnect it: ${link}`] : [])].join("\n");
+    const text = [`Hi ${n.full_name?.split(" ")[0] || "there"},`, "", n.body, ...(link ? ["", `Open it: ${link}`] : [])].join("\n");
     try {
       await send({ to: n.email, subject: `${n.title} (${n.account_name})`.slice(0, 200), text });
       emailed++;

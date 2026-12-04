@@ -1,9 +1,11 @@
 /**
- * WhatsApp (QR) worker. Needs: DATABASE_URL (the app's own database login), APP_ENCRYPTION_KEY
- * (same as the app), WHATSAPP_WORKER_SECRET (24+ characters; same value in the app), PORT (8080).
+ * WhatsApp (QR) worker, which also publishes the social planner's scheduled posts. Needs: DATABASE_URL (the app's own
+ * database login), APP_ENCRYPTION_KEY (same as the app), WHATSAPP_WORKER_SECRET (24+ characters; same value in the
+ * app), PORT (8080). Optional: SOCIAL_META_APP_SECRET (adds appsecret_proof to Graph calls), SOCIAL_PUBLISHER=off.
  */
 import { SessionManager } from "./sessions";
 import { workerServer } from "./server";
+import { startSocialPublisher } from "./social";
 import { dbStore } from "./store";
 
 const secret = process.env.WHATSAPP_WORKER_SECRET ?? "";
@@ -23,9 +25,11 @@ const resume = (attempt = 1): void => {
   });
 };
 resume();
+const stopSocial = startSocialPublisher();
 
 const stop = async () => {
   console.log("[wa] shutting down");
+  stopSocial();
   server.close();
   await manager.shutdown();
   process.exit(0);

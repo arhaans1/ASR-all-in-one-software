@@ -1,6 +1,6 @@
 "use server";
 
-import { archiveMedia, dimensions, listMedia, MEDIA_BUCKET, MEDIA_MIME, mediaPublicUrl, mediaUploadPath, registerMediaUpload, updateMedia, UserFacingError, type MediaItem } from "@asr/core";
+import { archiveMedia, dimensions, listMedia, MEDIA_BUCKET, MEDIA_MIME, MEDIA_VIDEO_MAX_BYTES, MEDIA_VIDEO_MIME, mediaPublicUrl, mediaUploadPath, registerMediaUpload, updateMedia, UserFacingError, type MediaItem } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
 import { asUser, requireMediaLibrary } from "@/lib/session";
@@ -48,6 +48,38 @@ export async function uploadMediaImageAction(subAccountId: string, form: FormDat
   }, "uploadMedia");
 }
 
+/**
+ * Videos skip the server: this makes a one-time upload address with the person's own session (Storage RLS checks
+ * they may add files here), the browser sends the file straight to Storage, then finishVideoUploadAction records it.
+ */
+export async function startVideoUploadAction(subAccountId: string, input: { name: string; mime: string; size: number; folder: string }): Promise<DataResult<{ path: string; signedUrl: string }>> {
+  return runDataAction(async () => {
+    await requireMediaLibrary(subAccountId);
+    if (!(MEDIA_VIDEO_MIME as readonly string[]).includes(input.mime)) throw new UserFacingError("Use an MP4 or MOV video.");
+    if (!(input.size > 0) || input.size > MEDIA_VIDEO_MAX_BYTES) throw new UserFacingError("Videos can be up to 50 MB.");
+    const path = mediaUploadPath(subAccountId, input.folder, input.mime === "video/quicktime" ? "video.mov" : "video.mp4");
+    const supabase = await createSupabaseServerClient();
+    const { data, error } = await supabase.storage.from(MEDIA_BUCKET).createSignedUploadUrl(path);
+    if (error || !data) {
+      console.error("video upload url failed", error?.message);
+      throw new UserFacingError("You can't upload videos here, or the upload couldn't start. Please try again.");
+    }
+    return { path, signedUrl: data.signedUrl };
+  }, "startVideoUpload");
+}
+
+export async function finishVideoUploadAction(subAccountId: string, input: { path: string; name: string; mime: string; size: number; folder: string }): Promise<DataResult<{ id: string; url: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireMediaLibrary(subAccountId);
+    if (!(MEDIA_VIDEO_MIME as readonly string[]).includes(input.mime)) throw new UserFacingError("Use an MP4 or MOV video.");
+    const id = await asUser((tx) =>
+      registerMediaUpload(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, { path: input.path, name: input.name.slice(0, 200) || "Video", mime: input.mime as (typeof MEDIA_VIDEO_MIME)[number], sizeBytes: input.size, folder: input.folder as "other" }),
+    );
+    revalidatePath(libraryPath(subAccountId));
+    return { id, url: mediaPublicUrl(input.path) };
+  }, "finishVideoUpload");
+}
+
 export async function updateMediaAction(subAccountId: string, id: string, input: { name?: string; folder?: string; tags?: string[] }): Promise<DataResult<null>> {
   return runDataAction(async () => {
     await requireMediaLibrary(subAccountId);
@@ -66,10 +98,10 @@ export async function archiveMediaAction(subAccountId: string, id: string, archi
   });
 }
 
-/** For the image picker in the page, funnel and email editors. */
-export async function listMediaAction(subAccountId: string, folder: string | null): Promise<DataResult<MediaItem[]>> {
+/** For the image picker in the page, funnel and email editors (images only), and the social composer (`kind: "all"`). */
+export async function listMediaAction(subAccountId: string, folder: string | null, kind: "image" | "all" = "image"): Promise<DataResult<MediaItem[]>> {
   return runDataAction(async () => {
     await requireMediaLibrary(subAccountId);
-    return asUser((tx) => listMedia(tx, subAccountId, { folder }));
+    return asUser((tx) => listMedia(tx, subAccountId, { folder, kind }));
   });
 }

@@ -15,13 +15,16 @@ import { UserFacingError } from "./errors";
 
 export const MEDIA_MIME = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 export const MEDIA_MAX_BYTES = 15 * 1024 * 1024;
+/** Videos (for the social planner): MP4 / MOV up to 50 MB, uploaded straight from the browser to Storage. */
+export const MEDIA_VIDEO_MIME = ["video/mp4", "video/quicktime"] as const;
+export const MEDIA_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 const tag = z.string().trim().toLowerCase().regex(/^[a-z0-9_:-]{1,60}$/, "Tags use letters, numbers, - _ :");
 
 export const mediaUploadInput = z.object({
   path: z.string().min(40).max(500),
   name: z.string().trim().min(1).max(200),
-  mime: z.enum(MEDIA_MIME),
-  sizeBytes: z.number().int().min(1).max(MEDIA_MAX_BYTES),
+  mime: z.enum([...MEDIA_MIME, ...MEDIA_VIDEO_MIME]),
+  sizeBytes: z.number().int().min(1).max(MEDIA_VIDEO_MAX_BYTES),
   width: z.number().int().min(1).max(20000).nullable().optional(),
   height: z.number().int().min(1).max(20000).nullable().optional(),
   folder: z.enum(MEDIA_FOLDERS).default("other"),
@@ -37,8 +40,11 @@ export function mediaUploadPath(subAccountId: string, folder: string, fileName: 
 }
 
 
-export async function listMedia(tx: UserTx, subAccountId: string, opts: { folder?: string | null; archived?: boolean; funnelId?: string | null } = {}): Promise<MediaItem[]> {
+/** `kind`: "image" (the default: image pickers), "video", or "all" (the library page and the social composer). */
+export async function listMedia(tx: UserTx, subAccountId: string, opts: { folder?: string | null; archived?: boolean; funnelId?: string | null; kind?: "image" | "video" | "all" } = {}): Promise<MediaItem[]> {
   const where = [eq(mediaAssets.subAccountId, subAccountId), opts.archived ? isNotNull(mediaAssets.deletedAt) : isNull(mediaAssets.deletedAt)];
+  const kind = opts.kind ?? "image";
+  if (kind !== "all") where.push(kind === "video" ? sql`${mediaAssets.mime} like 'video/%'` : sql`${mediaAssets.mime} like 'image/%'`);
   if (opts.folder && (MEDIA_FOLDERS as readonly string[]).includes(opts.folder)) where.push(eq(mediaAssets.folder, opts.folder));
   if (opts.funnelId) where.push(eq(mediaAssets.funnelId, opts.funnelId));
   const rows = await tx.select().from(mediaAssets).where(and(...where)).orderBy(desc(mediaAssets.createdAt)).limit(500);
@@ -46,6 +52,7 @@ export async function listMedia(tx: UserTx, subAccountId: string, opts: { folder
     id: r.id,
     name: r.name,
     folder: r.folder,
+    path: r.path,
     url: mediaPublicUrl(r.path),
     draftUrl: r.draftPath ? mediaPublicUrl(r.draftPath) : null,
     mime: r.mime,
@@ -67,6 +74,7 @@ export async function listMedia(tx: UserTx, subAccountId: string, opts: { folder
 export async function registerMediaUpload(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: z.input<typeof mediaUploadInput>) {
   const d = mediaUploadInput.parse(input);
   if (!d.path.startsWith(`${scope.subAccountId}/`) || d.path.includes("..")) throw new UserFacingError("That file isn't in this account's library.");
+  if ((MEDIA_MIME as readonly string[]).includes(d.mime) && d.sizeBytes > MEDIA_MAX_BYTES) throw new UserFacingError("Images can be up to 15 MB.");
   try {
     const [row] = await tx
       .insert(mediaAssets)
