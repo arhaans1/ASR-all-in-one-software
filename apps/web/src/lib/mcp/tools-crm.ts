@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  DEAL_STATUSES,
   FIELD_OPS,
   addNote,
   bulkAddTag,
@@ -57,12 +58,16 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
         .array(z.object({ key: z.string().regex(/^[a-z0-9_]{1,64}$/).describe("first_name, last_name, email, phone, company_name, source, or a custom field key"), op: z.enum(FIELD_OPS), value: z.string().max(200).default("") }))
         .max(10)
         .optional(),
+      deal: z
+        .object({ pipeline_id: z.uuid().optional(), stage_id: z.uuid().optional(), status: z.enum(DEAL_STATUSES).optional(), none: z.boolean().optional() })
+        .optional()
+        .describe("Only contacts with a deal matching every part given (pipeline, stage, status); with none: true, only contacts without one. {} = has any deal."),
       limit: z.number().int().min(1).max(200).default(25),
       offset: z.number().int().min(0).default(0),
     },
-    async ({ sub_account_id, query, tag, field_conditions, limit, offset }) => {
+    async ({ sub_account_id, query, tag, field_conditions, deal, limit, offset }) => {
       const a = await ctx.account(sub_account_id);
-      const r = await ctx.as((tx) => listContacts(tx, a.scope.subAccountId, { q: query, tag, fields: field_conditions, limit, offset }));
+      const r = await ctx.as((tx) => listContacts(tx, a.scope.subAccountId, { q: query, tag, fields: field_conditions, deal: deal && { pipelineId: deal.pipeline_id, stageId: deal.stage_id, status: deal.status, none: deal.none }, limit, offset }));
       return {
         total: r.total,
         contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, tags: c.tags, source: c.source, createdAt: c.createdAt })),

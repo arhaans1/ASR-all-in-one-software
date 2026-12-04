@@ -17,6 +17,7 @@ The contacts list (`/s/<account>/contacts`) searches, filters and acts on contac
 | Owner | a person on the account's team, or "No owner" |
 | Has email / phone, No email / phone | blank values count as missing |
 | Can get marketing email | has an email, not unsubscribed, no bounce or spam complaint |
+| Deals | has a deal / has no deal, optionally in a pipeline, at a stage of it, with a status (open, won, lost, abandoned), e.g. "has an open deal in Sales › Booked" or "no deal in Sales". Shown to people with the Opportunities module; deals someone can't see don't count |
 | Field conditions (up to 10) | first name, last name, email, phone, company, source, or any custom field by key, including the tracking fields (`utm_source`, `utm_campaign`, `fbclid`…): is, is not, contains, is empty, is not empty (ignoring case). Date, date-and-time and time fields also have **is before / is after** (stored values compare in order; a day against a date-and-time field compares the day only, so "after 4 Dec" leaves out 4 Dec), and number and amount fields **is more than / is less than** (as numbers). Values in another shape, or a value that isn't a date or number, match nothing. The builder only offers the conditions that fit the field's type |
 
 The filter lives in the address as `f=` (base64url JSON of `ContactFilter`, cleaned of empty parts), so a filtered list

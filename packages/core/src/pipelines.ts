@@ -47,6 +47,17 @@ export async function listStages(tx: UserTx, subAccountId: string, pipelineId: s
     .orderBy(asc(pipelineStages.position), asc(pipelineStages.createdAt));
 }
 
+/** Every pipeline with its stages in order (for pickers such as the contacts filter). */
+export async function listPipelinesWithStages(tx: UserTx, subAccountId: string): Promise<{ id: string; name: string; stages: { id: string; name: string }[] }[]> {
+  const ps = await tx.select({ id: pipelines.id, name: pipelines.name }).from(pipelines).where(eq(pipelines.subAccountId, subAccountId)).orderBy(asc(pipelines.createdAt));
+  const stages = await tx
+    .select({ id: pipelineStages.id, name: pipelineStages.name, pipelineId: pipelineStages.pipelineId })
+    .from(pipelineStages)
+    .where(eq(pipelineStages.subAccountId, subAccountId))
+    .orderBy(asc(pipelineStages.position), asc(pipelineStages.createdAt));
+  return ps.map((p) => ({ ...p, stages: stages.filter((s) => s.pipelineId === p.id).map(({ id, name }) => ({ id, name })) }));
+}
+
 export async function createPipeline(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string },

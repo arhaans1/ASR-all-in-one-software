@@ -22,6 +22,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | System fields | Attribution fields | "Qualifying details" and "Tracking details" groups in every account; read-only system fields (tracking fills them) |
 | Bulk import | CSV with mapping | CSV with auto-mapping, duplicate handling, problem report |
 | Filters on fields | Is, contains, empty, before / after, greater / less than | Is, is not, contains, empty; before / after on date, time and date-and-time fields; more / less than on number and amount fields (smart lists save them) |
+| Filters on deals | Opportunity pipeline, stage, status | Has / has no deal, by pipeline, stage and status (smart lists save it) |
 
 ## Custom values and merge fields
 

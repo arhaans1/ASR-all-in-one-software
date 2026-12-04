@@ -46,6 +46,21 @@ export function dateCompareKind(value: string): "date" | "datetime" | "time" | n
 }
 export const isNumberValue = (value: string) => /^-?\d+(\.\d+)?$/.test(value.trim());
 
+export const DEAL_STATUSES = ["open", "won", "lost", "abandoned"] as const;
+export const DEAL_STATUS_LABELS: Record<(typeof DEAL_STATUSES)[number], string> = { open: "open", won: "won", lost: "lost", abandoned: "abandoned" };
+
+/**
+ * Deals (opportunities): contacts with a deal (or, with `none`, without one) matching every part given:
+ * a pipeline, a stage of it, a status. `{}` is "has any deal", `{ none: true }` "has no deal".
+ */
+export const dealConditionSchema = z.object({
+  pipelineId: z.uuid().optional(),
+  stageId: z.uuid().optional(),
+  status: z.enum(DEAL_STATUSES).optional(),
+  none: z.boolean().optional(),
+});
+export type DealCondition = z.infer<typeof dealConditionSchema>;
+
 const tag = z.string().trim().min(1).max(50);
 const tags = z.array(tag).max(20).optional();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-12-31").optional();
@@ -79,6 +94,7 @@ export const contactFilterSchema = z.object({
   /** "none" for no owner, or a person's id. */
   owner: z.preprocess(blankToUndef, z.union([z.literal("none"), z.uuid()]).optional()),
   fields: z.array(fieldConditionSchema).max(10).optional(),
+  deal: dealConditionSchema.optional(),
 });
 export type ContactFilter = z.infer<typeof contactFilterSchema>;
 
@@ -128,7 +144,10 @@ export function decodeFilter(raw: string | null | undefined): ContactFilter {
 }
 
 /** Short descriptions of a filter's parts, for chips ("Tag: vip", "Added in the last 7 days"). */
-export function describeFilter(f: ContactFilter, labels: { field?: (key: string) => string; person?: (id: string) => string } = {}): string[] {
+export function describeFilter(
+  f: ContactFilter,
+  labels: { field?: (key: string) => string; person?: (id: string) => string; pipeline?: (id: string) => string; stage?: (id: string) => string } = {},
+): string[] {
   const out: string[] = [];
   const field = (k: string) => (STANDARD_FILTER_FIELDS as Record<string, string>)[k] ?? labels.field?.(k) ?? k;
   if (f.q) out.push(`Search: ${f.q}`);
@@ -143,6 +162,12 @@ export function describeFilter(f: ContactFilter, labels: { field?: (key: string)
   for (const m of f.missing ?? []) out.push(`No ${m}`);
   if (f.emailable) out.push("Can get marketing email");
   if (f.owner) out.push(f.owner === "none" ? "No owner" : `Owner: ${labels.person?.(f.owner) ?? "someone"}`);
+  if (f.deal) {
+    const d = f.deal;
+    const where = [d.pipelineId ? ` in ${labels.pipeline?.(d.pipelineId) ?? "a pipeline"}` : "", d.stageId ? ` › ${labels.stage?.(d.stageId) ?? "a stage"}` : ""].join("");
+    const status = d.status ? DEAL_STATUS_LABELS[d.status] : "";
+    out.push(`${d.none ? "No" : /^[aeiou]/.test(status) ? "Has an" : "Has a"}${status ? ` ${status}` : ""} deal${where}`);
+  }
   for (const c of f.fields ?? []) out.push(`${field(c.key)} ${FIELD_OP_LABELS[c.op]}${VALUELESS_OPS.includes(c.op) ? "" : ` "${c.value}"`}`);
   return out;
 }

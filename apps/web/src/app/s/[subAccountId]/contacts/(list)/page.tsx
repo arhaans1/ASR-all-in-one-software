@@ -8,6 +8,7 @@ import {
   listAccountPeople,
   listContacts,
   listCustomFields,
+  listPipelinesWithStages,
   listSmartLists,
   listTags,
   listWorkflows,
@@ -45,15 +46,17 @@ export default async function ContactsPage({
   const canEdit = can("contacts.edit");
   const canMerge = canEdit && can("contacts.delete");
   const canAskReview = can("reputation.send") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "reputation");
+  const canDeals = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "opportunities");
   const canEnroll = can("automations.edit") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "automations");
   const pageNum = Math.max(1, Number.parseInt(page, 10) || 1);
 
-  const { lists, tags, fields, people, workflows } = await asUser(async (tx) => ({
+  const { lists, tags, fields, people, workflows, pipelines } = await asUser(async (tx) => ({
     lists: await listSmartLists(tx, subAccountId),
     tags: await listTags(tx, subAccountId),
     fields: await listCustomFields(tx, subAccountId),
     people: await listAccountPeople(tx, ctx.agency.id, subAccountId),
     workflows: canEnroll ? (await listWorkflows(tx, subAccountId)).filter((w) => w.status === "active") : null,
+    pipelines: canDeals ? await listPipelinesWithStages(tx, subAccountId) : [],
   }));
   // The open smart list's filters, unless the address has edited ones (`f=`); a search (`q=`) replaces the filters' search.
   const active = sp.list ? (lists.find((l) => l.id === sp.list) ?? null) : null;
@@ -75,7 +78,12 @@ export default async function ContactsPage({
   const filtered = Boolean(tag) || Object.keys(filter).length > 0;
   const fieldLabel = new Map(fields.map((f) => [f.key, f.label]));
   const personName = new Map(people.map((p) => [p.userId, p.name]));
-  const chips = describeFilter({ ...filter, q: undefined }, { field: (k) => fieldLabel.get(k) ?? k, person: (id) => personName.get(id) ?? "someone" });
+  const pipelineName = new Map(pipelines.map((p) => [p.id, p.name]));
+  const stageName = new Map(pipelines.flatMap((p) => p.stages.map((s) => [s.id, s.name] as const)));
+  const chips = describeFilter(
+    { ...filter, q: undefined },
+    { field: (k) => fieldLabel.get(k) ?? k, person: (id) => personName.get(id) ?? "someone", pipeline: (id) => pipelineName.get(id) ?? "a pipeline", stage: (id) => stageName.get(id) ?? "a stage" },
+  );
   const exportParams = new URLSearchParams({ ...(encodeFilter(filter) ? { f: encodeFilter(filter) } : {}), ...(tag ? { tag } : {}) });
   // On an edited smart list, "Clear filters" goes back to the list's own filters; otherwise to all contacts.
   const clearHref = active && dirty ? `${base}?list=${active.id}` : base;
@@ -149,6 +157,7 @@ export default async function ContactsPage({
           tags={tags.map((t) => t.tag)}
           fields={fields.map((f) => ({ value: f.key, label: f.label, type: f.type }))}
           people={people.map((p) => ({ value: p.userId, label: p.name }))}
+          pipelines={pipelines}
         />
         <TagFilter tags={tags} current={tag} href={contactsHref(base, { list: active?.id, filter, listFilter: active?.filter })} />
         {filtered ? (
