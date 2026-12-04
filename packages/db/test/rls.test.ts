@@ -1958,6 +1958,52 @@ describe("built-in email (SES)", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.email_count_sent(${ids.subA1})`)))).toBe("42501");
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.ses_event('x', 'Delivery', '{}', null, false)`)))).toBe("42501");
   });
+
+  it("agency sending domains: the owner adds and picks them, the team sees them, client accounts only get the shared domain", async () => {
+    const { agencySendingDomains, sendingDomains } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    // Client-account admins and other agencies can't add one; nobody adds one already verified or default.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(agencySendingDomains).values({ agencyId: ids.agencyA, domain: "mail.agency-a.example" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(agencySendingDomains).values({ agencyId: ids.agencyA, domain: "mail.agency-a.example" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencySendingDomains).values({ agencyId: ids.agencyA, domain: "x.agency-a.example", status: "verified" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencySendingDomains).values({ agencyId: ids.agencyA, domain: "x.agency-a.example", isDefault: true })))).toBe("42501");
+    const [d] = await as(ids.ownerA, (tx) => tx.insert(agencySendingDomains).values({ agencyId: ids.agencyA, domain: "mail.agency-a.example" }).returning({ id: agencySendingDomains.id }));
+    // The same domain can't also be a client account's (and the reverse).
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(sendingDomains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, domain: "mail.agency-a.example" })))).toBe("23505");
+    const [cd] = await as(ids.clientAdmin, (tx) => tx.insert(sendingDomains).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, domain: "client-owned.example" }).returning({ id: sendingDomains.id }));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencySendingDomains).values({ agencyId: ids.agencyA, domain: "client-owned.example" })))).toBe("23505");
+    await as(ids.clientAdmin, (tx) => tx.delete(sendingDomains).where(eq(sendingDomains.id, cd!.id)));
+    // Status and the default change only through the functions.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(agencySendingDomains).set({ status: "verified" }).where(eq(agencySendingDomains.id, d!.id))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_agency_sending_domain_status(${d!.id}, 'verified', null, null)`)))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.set_agency_sending_domain_tokens(${d!.id}, '{a,b,c}', 'bounce.mail.agency-a.example')`));
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.set_agency_sending_domain_tokens(${d!.id}, '{x}', 'x')`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.set_agency_default_sending_domain(${ids.agencyA}, ${d!.id})`)))).toBe("22023"); // not verified yet
+    await service((tx) => tx.execute(sql`select app.set_agency_sending_domain_status(${d!.id}, 'verified', 'SUCCESS', null)`));
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.set_agency_default_sending_domain(${ids.agencyA}, ${d!.id})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.set_agency_default_sending_domain(${ids.agencyA}, ${d!.id})`)))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.set_agency_default_sending_domain(${ids.agencyA}, ${d!.id})`));
+    // Agency B's owner can't point agency B at agency A's domain.
+    expect(["22023", "42501"]).toContain(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.set_agency_default_sending_domain(${ids.agencyB}, ${d!.id})`))));
+    // Who sees what: the agency team sees the rows; client accounts and other agencies don't.
+    expect(await as(ids.ownerA, (tx) => tx.select({ isDefault: agencySendingDomains.isDefault, status: agencySendingDomains.status }).from(agencySendingDomains))).toEqual([{ isDefault: true, status: "verified" }]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(agencySendingDomains))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(agencySendingDomains))).toEqual([]);
+    // Client-account admins get only the shared domain name (with the Conversations module); the sender uses it.
+    expect((await as(ids.clientAdmin, (tx) => tx.execute<{ d: string }>(sql`select app.email_shared_domain(${ids.subA1}) as d`)))[0]!.d).toBe("mail.agency-a.example");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select app.email_shared_domain(${ids.subA1})`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.email_shared_domain(${ids.subA1})`)))).toBe("42501");
+    const [snd] = await service((tx) => tx.execute<{ shared_domain: string | null }>(sql`select * from app.email_sender(${ids.subA1}, 'x@example.com')`));
+    expect(snd!.shared_domain).toBe("mail.agency-a.example");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.email_sender(${ids.subA1}, 'x@example.com')`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.agency_sending_domains_to_check(5)`)))).toBe("42501");
+    // Clearing the default, then removing: other agencies can't delete it.
+    await as(ids.ownerA, (tx) => tx.execute(sql`select app.set_agency_default_sending_domain(${ids.agencyA}, null)`));
+    expect((await as(ids.clientAdmin, (tx) => tx.execute<{ d: string | null }>(sql`select app.email_shared_domain(${ids.subA1}) as d`)))[0]!.d).toBeNull();
+    expect(await as(ids.ownerB, (tx) => tx.delete(agencySendingDomains).where(eq(agencySendingDomains.id, d!.id)).returning({ id: agencySendingDomains.id }))).toEqual([]);
+    await as(ids.ownerA, (tx) => tx.delete(agencySendingDomains).where(eq(agencySendingDomains.id, d!.id)));
+    expect(await t.admin.select().from(agencySendingDomains)).toEqual([]);
+  });
 });
 
 describe("funnels", () => {

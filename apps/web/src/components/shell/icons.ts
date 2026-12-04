@@ -1,4 +1,5 @@
 import {
+  AtSign,
   Images,
   PenTool,
   Layers,
@@ -64,6 +65,7 @@ export const NAV_ICONS = {
   snapshots: Layers,
   project_studio: PenTool,
   media: Images,
+  email: AtSign,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;

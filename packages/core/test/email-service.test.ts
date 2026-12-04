@@ -4,6 +4,7 @@ import { createSign, generateKeyPairSync, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  addAgencySendingDomain,
   addSendingDomain,
   checkSendingDomain,
   connectEmailChannel,
@@ -15,7 +16,11 @@ import {
   emailUsageByAccount,
   getEmailSettings,
   handleSesNotification,
+  listAgencySendingDomains,
   listSendingDomains,
+  removeAgencySendingDomain,
+  runSendingDomainChecks,
+  setAgencyDefaultSendingDomain,
   marketingCompliance,
   normalizeDomain,
   openConversation,
@@ -210,6 +215,38 @@ describe("built-in email", () => {
     await as(owner, (tx) => removeSendingDomain(tx, subAccountId, id, ses));
     expect(deleted).toEqual(["smile.in"]);
     expect(await as(owner, (tx) => listSendingDomains(tx, subAccountId))).toEqual([]);
+  });
+
+  it("an agency domain, once verified and chosen, is shared by client accounts without their own", async () => {
+    identity = { verified: false, dkimStatus: "PENDING", dkimTokens: ["tok1", "tok2", "tok3"], mailFromDomain: null, mailFromStatus: null };
+    const { id } = await as(owner, (tx) => addAgencySendingDomain(tx, { agencyId, userId: owner }, "Mail.ASRclients.in", ses));
+    // One SES identity, one place: a client account can't claim the agency's domain (or the reverse).
+    await expect(as(owner, (tx) => addSendingDomain(tx, scope(), "mail.asrclients.in", ses))).rejects.toThrow("already been added");
+    await expect(as(owner, (tx) => addAgencySendingDomain(tx, { agencyId, userId: owner }, "mail.asrclients.in", ses))).rejects.toThrow("already been added");
+    let [d] = await as(owner, (tx) => listAgencySendingDomains(tx, agencyId));
+    expect(d).toMatchObject({ domain: "mail.asrclients.in", status: "pending", isDefault: false, mailFromDomain: "bounce.mail.asrclients.in" });
+    // Only a verified domain can be chosen.
+    await expect(as(owner, (tx) => setAgencyDefaultSendingDomain(tx, agencyId, id))).rejects.toThrow("verified domain");
+
+    // The background check verifies it.
+    identity = { ...identity!, verified: true, dkimStatus: "SUCCESS", mailFromStatus: "SUCCESS" };
+    expect(await runSendingDomainChecks(run, ses)).toBeGreaterThanOrEqual(1);
+    [d] = await as(owner, (tx) => listAgencySendingDomains(tx, agencyId));
+    expect(d).toMatchObject({ status: "verified", verifiedAt: expect.any(Date) });
+    await as(owner, (tx) => setAgencyDefaultSendingDomain(tx, agencyId, id));
+    const s = await as(owner, (tx) => getEmailSettings(tx, subAccountId));
+    expect(s).toMatchObject({ agencyDomain: "mail.asrclients.in", fallbackAddress: expect.stringMatching(/^smile-dental-[0-9a-f]{6}@mail\.asrclients\.in$/) });
+    await sendTestEmail(run, subAccountId, "me@example.com", { ses });
+    expect(sent.at(-1)!.from).toBe(`"Smile" <${s.fallbackAddress}>`);
+
+    // Not verified any more: back to the platform's domain until it is.
+    identity = { ...identity!, verified: false, dkimStatus: "FAILED" };
+    await run((tx) => checkSendingDomain(tx, id, "mail.asrclients.in", ses, "agency"));
+    await sendTestEmail(run, subAccountId, "me@example.com", { ses });
+    expect(sent.at(-1)!.from).toMatch(/<smile-dental-[0-9a-f]{6}@mail\.asrmediapro\.com>$/);
+    await as(owner, (tx) => removeAgencySendingDomain(tx, agencyId, id, ses));
+    expect(deleted.at(-1)).toBe("mail.asrclients.in");
+    expect(await as(owner, (tx) => listAgencySendingDomains(tx, agencyId))).toEqual([]);
   });
 
   it("applies SES events: delivery, opens and clicks, hard bounces and complaints suppress the address", async () => {
