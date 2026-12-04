@@ -1,6 +1,6 @@
 "use client";
 
-import { renderEmailHtml, type EmailDesign } from "@asr/core/email-design";
+import { isHtmlDesign, renderEmailHtml, type EmailDesign } from "@asr/core/email-design";
 import type { EmailTemplateChoice } from "@asr/core";
 import { BookmarkPlus, LayoutTemplate } from "lucide-react";
 import { useState, useTransition } from "react";
@@ -58,7 +58,7 @@ export function EmailTemplateBar({ subAccountId, design, subject, onPick }: { su
             <Label htmlFor="tpl-name">Template name</Label>
             <Input id="tpl-name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="e.g. Monthly newsletter" autoFocus />
           </div>
-          <Button type="button" size="sm" disabled={pending || !name.trim() || !design.blocks.length} onClick={save}>Save template</Button>
+          <Button type="button" size="sm" disabled={pending || !name.trim() || (isHtmlDesign(design) ? !design.html.trim() : !design.blocks.length)} onClick={save}>Save template</Button>
         </div>
       ) : null}
       {mode === "pick" ? (
@@ -78,6 +78,7 @@ export function EmailTemplateBar({ subAccountId, design, subject, onPick }: { su
                       className={cn("w-full rounded-md px-2.5 py-1.5 text-left text-sm", c.id === selected ? "bg-brand/10 font-medium text-brand" : "text-ink hover:bg-subtle")}
                     >
                       {c.name}
+                      {isHtmlDesign(c.design) ? <span className="ml-1 text-xs text-muted">(HTML)</span> : null}
                       {c.starter ? <span className="ml-1 text-xs text-muted">(starter)</span> : null}
                     </button>
                   </li>

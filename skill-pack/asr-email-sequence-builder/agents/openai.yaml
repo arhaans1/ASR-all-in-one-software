@@ -1,0 +1,11 @@
+interface:
+  display_name: ASR Email Sequence Builder
+  short_description: Design emails and build email sequences in ASR CRM
+  default_prompt: Use $asr-email-sequence-builder to design a welcome email sequence for this client account and save it as a draft.
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true

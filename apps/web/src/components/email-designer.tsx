@@ -1,8 +1,9 @@
 "use client";
 
-import { emptyEmailDesign, renderEmailHtml, type EmailBlock, type EmailDesign } from "@asr/core/email-design";
-import { ArrowDown, ArrowUp, Heading, Image as ImageIcon, Minus, MousePointerClick, MoveVertical, Plus, Trash2, Type } from "lucide-react";
-import { useMemo, useState } from "react";
+import { emptyEmailDesign, emptyHtmlDesign, isHtmlDesign, MAX_EMAIL_HTML, renderEmailHtml, type BlockEmailDesign, type EmailBlock, type EmailDesign, type HtmlEmailDesign } from "@asr/core/email-design";
+import { ArrowDown, ArrowUp, Code, Heading, Image as ImageIcon, LayoutList, Minus, MousePointerClick, MoveVertical, Plus, Trash2, Type, Upload } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { EmailImageField } from "./email-image-field";
@@ -39,20 +40,105 @@ function newBlock(type: EmailBlock["type"]): EmailBlock {
 
 const SAMPLE_FOOTER = "Your business, your address<br>Don't want these emails? <a href=\"#\" style=\"color:#8a8a93\">Unsubscribe</a>";
 
-/** Block editor for designed (HTML) emails, with a live preview. */
-export function EmailDesigner({
-  value,
-  onChange,
-  subject,
-  templates,
-}: {
-  value: EmailDesign;
+type DesignerProps<D> = {
+  value: D;
   onChange: (d: EmailDesign) => void;
   subject?: string;
   /** Shows "Start from a template" / "Save as template" (the account's email template library). */
   templates?: { subAccountId: string; onSubject?: (subject: string) => void };
-}) {
-  const d = value ?? emptyEmailDesign();
+};
+
+/** True when there's nothing to save yet (no blocks, or no HTML). */
+export const designIsEmpty = (d: EmailDesign) => (isHtmlDesign(d) ? !d.html.trim() : !d.blocks.length);
+
+/**
+ * Designed emails, with a live preview: the block editor, or "Custom HTML" (paste or upload your own HTML;
+ * it's cleaned when saved and merge tags are filled when it's sent).
+ */
+export function EmailDesigner(props: DesignerProps<EmailDesign>) {
+  const d = props.value ?? emptyEmailDesign();
+  const html = isHtmlDesign(d);
+  const toHtml = () => {
+    // Start from the current blocks so nothing written so far is lost.
+    const fromBlocks = !designIsEmpty(d) && !html ? renderEmailHtml(d, (s) => s) : null;
+    props.onChange(fromBlocks ? { version: 1, kind: "html", preheader: d.preheader, html: fromBlocks } : { ...emptyHtmlDesign(), preheader: d.preheader });
+  };
+  const toBlocks = () => {
+    if (!window.confirm("Switch to the block editor? Your custom HTML will be replaced with a simple starting design.")) return;
+    props.onChange({ ...emptyEmailDesign(), preheader: d.preheader });
+  };
+  return (
+    <div className="space-y-3">
+      <div className="inline-flex rounded-lg border border-line p-0.5 text-sm" role="group" aria-label="Email editor">
+        <button type="button" aria-pressed={!html} className={cn("inline-flex items-center gap-1.5 rounded-md px-2.5 py-1", !html ? "bg-brand/10 font-medium text-brand" : "text-muted")} onClick={() => html && toBlocks()}>
+          <LayoutList className="size-4" /> Blocks
+        </button>
+        <button type="button" aria-pressed={html} className={cn("inline-flex items-center gap-1.5 rounded-md px-2.5 py-1", html ? "bg-brand/10 font-medium text-brand" : "text-muted")} onClick={() => !html && toHtml()}>
+          <Code className="size-4" /> Custom HTML
+        </button>
+      </div>
+      {html ? <HtmlDesigner {...props} value={d} /> : <BlockDesigner {...props} value={d} />}
+    </div>
+  );
+}
+
+/** Your own HTML: paste it or upload an .html file. Previewed in a sandbox (no scripts run). */
+function HtmlDesigner({ value: d, onChange, subject, templates }: DesignerProps<HtmlEmailDesign>) {
+  const file = useRef<HTMLInputElement>(null);
+  const preview = useMemo(() => renderEmailHtml(d, (s) => s, { subject, footerHtml: SAMPLE_FOOTER }), [d, subject]);
+  const set = (patch: Partial<HtmlEmailDesign>) => onChange({ ...d, ...patch });
+  const upload = async (f: File | undefined) => {
+    if (!f) return;
+    if (f.size > MAX_EMAIL_HTML) return void toast.error("That file is too big. Keep it under 100 KB (Gmail cuts off longer emails).");
+    set({ html: await f.text() });
+    toast.success(`Loaded ${f.name}.`);
+  };
+  const size = new Blob([d.html]).size;
+  return (
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="space-y-3">
+        {templates ? (
+          <EmailTemplateBar
+            subAccountId={templates.subAccountId}
+            design={d}
+            subject={subject}
+            onPick={(design, tplSubject) => {
+              onChange(design);
+              if (tplSubject && !subject?.trim()) templates.onSubject?.(tplSubject);
+            }}
+          />
+        ) : null}
+        <div>
+          <Label htmlFor="ed-pre-html" hint="optional">Preview text</Label>
+          <Input id="ed-pre-html" value={d.preheader} maxLength={200} onChange={(e) => set({ preheader: e.target.value })} placeholder="Shown next to the subject in the inbox" />
+        </div>
+        <div>
+          <div className="flex items-end justify-between gap-2">
+            <Label htmlFor="ed-html">HTML</Label>
+            <div className="flex items-center gap-2">
+              <span className={cn("text-xs", size > MAX_EMAIL_HTML ? "text-danger" : "text-muted")}>{Math.ceil(size / 1024)} / 100 KB</span>
+              <input ref={file} type="file" accept=".html,.htm,text/html" className="hidden" onChange={(e) => void upload(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+              <Button type="button" size="sm" variant="secondary" onClick={() => file.current?.click()}><Upload /> Upload .html</Button>
+            </div>
+          </div>
+          <Textarea id="ed-html" rows={22} spellCheck={false} value={d.html} onChange={(e) => set({ html: e.target.value })} className="font-mono text-xs leading-5" placeholder="<!doctype html>…" />
+        </div>
+        <p className="text-xs text-muted">
+          Use tables and inline styles for the best results in every inbox. Merge tags work anywhere, also in links ({"{{contact.first_name | there}}"}, {"{{location.name}}"}, {"{{trigger_link.…}}"}).
+          When you save, scripts, forms, embeds and event handlers (onclick and the like) are removed. The unsubscribe footer is added at the bottom, and a plain-text version is made for you.
+        </p>
+      </div>
+      <div>
+        <Label>Preview</Label>
+        <iframe title="Email preview" srcDoc={preview} sandbox="" referrerPolicy="no-referrer" className="h-[640px] w-full rounded-lg border border-line bg-white" />
+      </div>
+    </div>
+  );
+}
+
+function BlockDesigner({ value, onChange: change, subject, templates }: DesignerProps<BlockEmailDesign>) {
+  const d = value;
+  const onChange = change as (d: BlockEmailDesign) => void;
   const [open, setOpen] = useState<string | null>(d.blocks[0]?.id ?? null);
   const preview = useMemo(() => {
     try {
@@ -61,7 +147,7 @@ export function EmailDesigner({
       return "<p style='font-family:sans-serif;padding:16px'>Fix the highlighted fields to see the preview.</p>";
     }
   }, [d, subject]);
-  const set = (patch: Partial<EmailDesign>) => onChange({ ...d, ...patch });
+  const set = (patch: Partial<BlockEmailDesign>) => onChange({ ...d, ...patch });
   const setBlock = (id: string, patch: Partial<EmailBlock>) => set({ blocks: d.blocks.map((b) => (b.id === id ? ({ ...b, ...patch } as EmailBlock) : b)) });
   const move = (i: number, by: number) => {
     const blocks = [...d.blocks];
@@ -84,8 +170,8 @@ export function EmailDesigner({
             design={d}
             subject={subject}
             onPick={(design, tplSubject) => {
-              onChange(design);
-              setOpen(design.blocks[0]?.id ?? null);
+              change(design);
+              setOpen(isHtmlDesign(design) ? null : (design.blocks[0]?.id ?? null));
               if (tplSubject && !subject?.trim()) templates.onSubject?.(tplSubject);
             }}
           />

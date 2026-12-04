@@ -2,6 +2,7 @@ import { emailTemplates, type UserTx } from "@asr/db";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { emailDesignSchema, STARTER_EMAIL_TEMPLATES, type EmailDesign } from "./email-design";
+import { cleanDesign } from "./email-html";
 import { UserFacingError } from "./errors";
 
 /**
@@ -53,7 +54,8 @@ export async function getEmailTemplate(tx: UserTx, subAccountId: string, id: str
 
 /** Creates a template, or updates it when `id` is given. Returns its id. */
 export async function saveEmailTemplate(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: z.input<typeof emailTemplateInput> & { id?: string | null }): Promise<string> {
-  const data = emailTemplateInput.parse(input);
+  const parsed = emailTemplateInput.parse(input);
+  const data = { ...parsed, design: cleanDesign(parsed.design) };
   try {
     if (input.id) {
       const rows = await tx

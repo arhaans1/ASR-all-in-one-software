@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { deleteEmailTemplateAction, saveEmailTemplateAction } from "@/app/email-template-actions";
-import { EmailDesigner } from "@/components/email-designer";
+import { designIsEmpty, EmailDesigner } from "@/components/email-designer";
 import { Button, Card, CardBody, Input, Label } from "@/components/ui";
 
 type T = { id: string | null; name: string; subject: string; design: EmailDesign };
@@ -61,7 +61,7 @@ export function TemplateEditor({ subAccountId, initial, canEdit }: { subAccountI
           ) : (
             <span />
           )}
-          <Button type="button" onClick={save} disabled={pending || !t.name.trim() || !t.design.blocks.length}>
+          <Button type="button" onClick={save} disabled={pending || !t.name.trim() || designIsEmpty(t.design)}>
             {t.id ? "Save template" : "Create template"}
           </Button>
         </div>

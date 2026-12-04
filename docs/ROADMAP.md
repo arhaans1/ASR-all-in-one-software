@@ -36,7 +36,7 @@ Five phases; each ends with a real client using it end to end before the next st
 
 ### Next
 - [x] Custom app domain per agency (app.youragency.com) with its own login page: set in Agency settings (owners), DNS records shown, automatic HTTPS through the Vercel API when `VERCEL_API_TOKEN` is set, sign-in page with the agency's name, logo and colour, invitations link there once live
-- [ ] Sentry error tracking
+- [ ] Sentry error tracking (built; on once the DSN is added to Vercel)
 
 ### Phase 2 (in progress, in this order)
 - [x] AI page builder: clients add their own Claude / ChatGPT / Grok key (encrypted); AI writes whole pages and single sections from a description; click-to-edit text; reorder, duplicate, rewrite sections; links/images/items panel; colours and fonts; publish to a public link
@@ -79,7 +79,7 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Email broadcasts: plain-text campaigns to everyone or to tags (with exclusions), live audience count, send now or schedule, sent in batches every minute from the client's own email account, progress and failures, cancel; signed unsubscribe link + List-Unsubscribe header in every email; unsubscribed contacts are skipped by broadcasts and automation emails
 - [x] Sequences: automations end a contact's run early when they book, pay, reply or get a tag (exit goals), and "Stop if" steps check booked / paid / replied / tags mid-sequence
 - [x] Built-in email (Amazon SES): default for every client account, no setup; own sending domains with Easy DKIM (DNS records with copy buttons, Verify button + background checks, status badges, custom MAIL FROM); shared alias <account>@mail.asrmediapro.com with the client's reply-to; every send tagged with the account; SES → SNS events (signature-checked) update delivery/opens/clicks, hard bounces and complaints suppress the address; daily usage per account and an agency table; marketing mail carries postal address, unsubscribe link and one-click List-Unsubscribe headers; automatic pause above 2% bounces / 0.1% complaints with an email to the agency owner; own SMTP remains an option; billing hook ready (email_usage), billing itself later
-- [ ] Conversations later: inbound email, WhatsApp templates (with automations), SMS, assignment, attachments
+- [x] Conversations later: ~~inbound email~~ (client's mailbox over IMAP), ~~WhatsApp templates (with automations)~~, ~~assignment~~, ~~attachments~~ (done). SMS: skipped (Arhaan, 4 Dec)
 
 ### Phase 4 (done)
 - [x] Courses: modules (drip: unlock N days after enrollment) and lessons with embedded video from the client's own YouTube / Vimeo / Bunny / Loom / Drive, notes and downloads; access manually, on payment (product → course) or by an automation step; student portal with sign-in links sent from the client's email account, progress, locked modules; student list with progress
@@ -88,18 +88,18 @@ Five phases; each ends with a real client using it end to end before the next st
 - [x] Community + courses blend, C2: Skool-style portal tabs (Community, Groups, Learning, Profile), locked groups and courses with Pay buttons that open the checkout and come back to the portal with access
 - [x] Community + courses blend, C3: Members and Leaderboard tabs, points (posts, comments, likes, lessons) and levels 1-9, member profiles (bio, link) and email settings, reply emails
 - [x] Community + courses blend, C4: admin tools (which products give each group, a product's Access, announcement emails, delete from the feed and a recent-activity list)
-- [ ] Community later: ~~mentions~~ (done: in-portal notifications), ~~events calendar~~ (done), ~~images on team posts~~ (done), member image uploads (needs a decision: portal members have no Supabase session for Storage)
+- [ ] Community later: ~~mentions~~ (done: in-portal notifications), ~~events calendar~~ (done), ~~images on team posts~~ (done), member image uploads (decided 4 Dec: a server upload path for portal members, images only, up to 5 MB, compressed)
 - [x] Courses later: ~~quizzes, certificates, comments, course bundles~~ (done, docs/COURSES.md). Videos stay unlisted YouTube links through the wrapped player (no video uploads)
 
 ### Phase 5 (in progress)
 - [x] Webinars: live (client's YouTube Live / Zoom) or evergreen (recording replayed at daily times, in sync per session); registration page with session picker; confirmation, 1-hour and "we're live" emails from the client's email account; room with countdown, synced video, offer button at a set minute; attendance and offer clicks tracked; automation triggers "registered" / "attended"
 - [x] Reporting dashboards (client dashboard with 7/30/90-day ranges; agency side-by-side report)
 - [x] Mobile: installable web app (Add to Home Screen) for the team app and for each client's student portal (own icon, no ASR branding); phone layout fixes (no sideways scrolling, no zoom on form fields)
-- [x] WhatsApp QR (unofficial, Baileys): always-on worker (apps/worker, Docker; free host Oracle Cloud Always Free), QR linking under Channels, send and receive in the inbox, "Send WhatsApp (QR)" automation step. Going live needs the server set up (Arhaan) and a `wa.` DNS record
+- [x] WhatsApp QR (unofficial, Baileys): always-on worker (apps/worker, Docker), QR linking under Channels, send and receive in the inbox, "Send WhatsApp (QR)" automation step. **Live since 2 Dec 2026** on a Vultr server in Mumbai (https://wa.asrmediapro.com/health); the app reaches it through `WHATSAPP_WORKER_URL` / `WHATSAPP_WORKER_SECRET` (apps/worker/README.md)
 - [x] WhatsApp Cloud API templates: in-app editor, submitted to Meta, approval/rejection by webhook + Refresh; picker in inbox, automations and broadcasts (WhatsApp broadcasts)
 - [x] Deal cards: choose card fields per person, created/updated dates, conversation and notes icons; light/dark mode per person
 - [x] MCP connector with OAuth 2.1 (Claude, Grok, ChatGPT), 54 tools, scoped by role; OpenRouter one-click AI connect
-- [ ] Native iOS/Android apps (store fees): skipped
+- [ ] Native iOS/Android apps (store fees): skipped (Arhaan, 4 Dec; the installable web app covers phones)
 
 ### Webinar parity (Arhaan's priority)
 - [x] Wrapped YouTube player (unlisted links; no YouTube logo, links or suggestions; no seeking in evergreen sessions) for webinars and course lessons
@@ -129,8 +129,8 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 2. ~~Importer~~: dropped (the app starts fresh)
 3. ~~Calendars: reminders, reschedule/cancel links, round-robin, own Google connection with Meet links, Zoom links, two-way moves~~ (done)
 4. ~~Automations: if/else branches, outbound webhook action, trigger links, date-based triggers~~ (done)
-5. ~~Conversations: assignment, inbound email (client's mailbox over IMAP), attachments~~ (done; WhatsApp QR files later). SMS: on hold (email + WhatsApp only for now)
-6. ~~Rich HTML email builder for broadcasts and automations~~ (done: block designer; ~~templates library~~ done, docs/EMAIL-TEMPLATES.md; ~~image uploads~~ done, docs/EMAIL-TEMPLATES.md "Images")
+5. ~~Conversations: assignment, inbound email (client's mailbox over IMAP), attachments~~ (done; WhatsApp QR files later). SMS: skipped (Arhaan, 4 Dec; email + WhatsApp only)
+6. ~~Rich HTML email builder for broadcasts and automations~~ (done: block designer; ~~templates library~~ done, docs/EMAIL-TEMPLATES.md; ~~image uploads~~ done, docs/EMAIL-TEMPLATES.md "Images"; ~~custom HTML emails and MCP tools to build email sequences~~ done, docs/EMAIL-TEMPLATES.md "Custom HTML" and "AI tools (MCP)")
 7. Forms: ~~phone field with country picker (India default, E.164); popup forms on CTAs (plus video and countdown page sections); multi-step forms; team notifications; lead validation~~ (done). Decided: no file uploads on public forms, ever; CAPTCHA dropped (lead validation instead)
 8. Funnels: funnel types with auto-created pages, forms, automations (~~free webinar; starter templates for paid webinar, long-form and VSL call booking, CAM, lead magnet~~ done, see docs/FUNNELS.md; ~~order bumps, coupons~~ done; ~~multi-step forms, no-show, call-done and module-completed triggers, saving the lead after step 1 of the two-step application~~ done; ~~upsell/downsell after checkout (one click with Stripe)~~ done, docs/PAYMENTS.md; ~~A/B tests~~ done, docs/FUNNELS.md "A/B tests")
 8b. ~~**High priority (after A/B tests): custom-designed pages and forms with our features kept.** Arhaan's pages are designed in HTML with AI; keep full design freedom without losing contacts, automations, tracking or Meta events: (1) headless forms: `data-asr-form="<form id>"` on any `<form>` in an HTML page (or the forms script on an outside page) posts into one of our forms, inputs mapped by `name` to the form's fields and hidden fields, with the same lead validation and typo hint, contact matching, tags, "Form submitted" automations, tracking and Pixel + Conversions API Lead with one event id; optional steps and inline errors by attributes; (2) an embed script for built-in forms (auto-height iframe that passes the parent page's UTMs, fbclid, referrer and Meta cookies); (3) a custom code (HTML) block in section pages, sandboxed like HTML pages; (4) form theming: custom CSS per form and a one-question-per-screen layout; (5) docs/CUSTOM-PAGES.md with a copy-paste prompt for Claude Code; (6) pop-up forms from any button or link: `data-asr-popup="<form id>"` opens that form in a modal on section pages, HTML pages and outside pages (forms script), built-in or headless and multi-step, with every hidden tracking field filled from the page address and cookies (utm_source/medium/campaign/term/content, fbclid, gclid, fbc/fbp, referrer, landing page; first-touch UTMs kept across pages), keeping the redirect or thank-you, automations and Pixel + Conversions API dedup (today only one `#popup` form per section page)~~ (done, docs/CUSTOM-PAGES.md)
@@ -139,10 +139,10 @@ Move over from the current ASR app (arhaans1/ASR-Interal-Project-Management):
 10. ~~Contacts: smart lists, filters (tags, dates, source, owner, marketing email, custom and tracking fields), bulk actions on every matching contact, assign owner, add to automation, duplicate merge~~ (done, docs/CONTACTS.md)
 11. ~~Courses: quizzes, certificates, comments, bundles~~ (done, docs/COURSES.md; videos stay unlisted YouTube)
 12. Community: ~~profiles, leaderboard, reply emails, events, in-portal notifications, images on team posts, mentions~~ (done, docs/COMMUNITY.md); member image uploads wait for a decision (portal members have no Supabase session, so they can't write to Storage)
-13. ~~Reputation: review requests~~ (done, docs/REPUTATION.md: private rating page, review link for everyone, private feedback); ~~automation step~~ (done: "Ask for a review"); ~~bulk requests~~ (done: "Ask for a review" on the contacts list, up to 200 at a time); later: reading Google reviews
+13. ~~Reputation: review requests~~ (done, docs/REPUTATION.md: private rating page, review link for everyone, private feedback); ~~automation step~~ (done: "Ask for a review"); ~~bulk requests~~ (done: "Ask for a review" on the contacts list, up to 200 at a time); reading Google reviews / Business Profile: skipped (Arhaan, 4 Dec)
 14. ~~crm.asrmediapro.com as the main address; platform email through Resend~~ (done); Google OAuth verification (YouTube, Calendar, Meet)
-15. 🧑🌐 WhatsApp QR worker go-live (Oracle signup, `wa.` DNS)
-16. Sentry error tracking (built; on once the DSN is added); 🧑 visibility hierarchy (super admin / agency / sub-account) discussion
+15. ~~WhatsApp QR worker go-live~~ (done: live on Vultr, Mumbai, https://wa.asrmediapro.com, since 2 Dec 2026)
+16. Sentry error tracking (built; on once the DSN is added); ~~visibility hierarchy~~ (decided 4 Dec: the GHL model; the platform owner sees every agency with its client-account count and can open any agency or client account, agencies switch between their own client accounts; docs/HIERARCHY.md)
 17. ~~🌐 Custom app domain per agency with white-label login~~ (done; ~~branded auth emails per agency~~ done, docs/ARCHITECTURE.md "Branded sign-in emails": on once the Send Email Hook is set in Supabase)
 
 ### Later (agreed to postpone)
