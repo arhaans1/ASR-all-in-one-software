@@ -1,6 +1,6 @@
 "use client";
 
-import { cleanFilter, FIELD_OP_LABELS, fieldOpsFor, STANDARD_FILTER_FIELDS, VALUELESS_OPS, type ContactFilter, type FieldCondition } from "@asr/core/contact-filter";
+import { cleanFilter, DEAL_STATUS_LABELS, DEAL_STATUSES, FIELD_OP_LABELS, fieldOpsFor, STANDARD_FILTER_FIELDS, VALUELESS_OPS, type ContactFilter, type FieldCondition } from "@asr/core/contact-filter";
 import { Filter, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -65,6 +65,7 @@ export function FilterBuilder({
   tags,
   fields,
   people,
+  pipelines,
 }: {
   base: string;
   list: string | null;
@@ -74,6 +75,8 @@ export function FilterBuilder({
   tags: string[];
   fields: FieldOption[];
   people: Option[];
+  /** Pipelines and their stages (empty without the Opportunities module: no deal filter). */
+  pipelines: { id: string; name: string; stages: { id: string; name: string }[] }[];
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -172,6 +175,51 @@ export function FilterBuilder({
               </Select>
             </div>
           </div>
+
+          {pipelines.length ? (
+            <div>
+              <p className="mb-1.5 text-sm font-medium text-ink">Deals</p>
+              <div className="grid gap-2 sm:grid-cols-4">
+                <Select
+                  aria-label="Has a deal"
+                  value={f.deal ? (f.deal.none ? "none" : "has") : ""}
+                  onChange={(e) => set("deal", e.target.value ? { ...f.deal, none: e.target.value === "none" || undefined } : undefined)}
+                >
+                  <option value="">Any (deal or not)</option>
+                  <option value="has">Has a deal</option>
+                  <option value="none">Has no deal</option>
+                </Select>
+                {f.deal ? (
+                  <>
+                    <Select aria-label="Pipeline" value={f.deal.pipelineId ?? ""} onChange={(e) => set("deal", { ...f.deal, pipelineId: e.target.value || undefined, stageId: undefined })}>
+                      <option value="">In any pipeline</option>
+                      {pipelines.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select aria-label="Stage" value={f.deal.stageId ?? ""} disabled={!f.deal.pipelineId} onChange={(e) => set("deal", { ...f.deal, stageId: e.target.value || undefined })}>
+                      <option value="">At any stage</option>
+                      {(pipelines.find((p) => p.id === f.deal?.pipelineId)?.stages ?? []).map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select aria-label="Deal status" value={f.deal.status ?? ""} onChange={(e) => set("deal", { ...f.deal, status: (e.target.value || undefined) as (typeof DEAL_STATUSES)[number] | undefined })}>
+                      <option value="">Any status</option>
+                      {DEAL_STATUSES.map((s) => (
+                        <option key={s} value={s}>
+                          {DEAL_STATUS_LABELS[s][0]!.toUpperCase() + DEAL_STATUS_LABELS[s].slice(1)}
+                        </option>
+                      ))}
+                    </Select>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap gap-x-6 gap-y-2">
             <Checkbox label="Has email" checked={f.has?.includes("email") ?? false} onChange={(e) => toggle("has", "email", e.target.checked)} />

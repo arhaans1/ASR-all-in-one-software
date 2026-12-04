@@ -1,4 +1,4 @@
-import { contactNotes, contacts, profiles, type UserTx } from "@asr/db";
+import { contactNotes, contacts, opportunities, profiles, type UserTx } from "@asr/db";
 import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isUniqueViolation, UserFacingError } from "./errors";
@@ -115,6 +115,16 @@ export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
   if (opts.emailable) filters.push(sql`(coalesce(btrim(${contacts.email}), '') <> '' and ${contacts.unsubscribedAt} is null and ${contacts.emailStatus} = 'ok')`);
   if (opts.owner === "none") filters.push(sql`${contacts.ownerUserId} is null`);
   else if (opts.owner) filters.push(eq(contacts.ownerUserId, opts.owner));
+  if (opts.deal) {
+    // Deals the person can see (row-level security): without the Opportunities module, "has a deal" matches no one.
+    const d = opts.deal;
+    const conds: SQL[] = [sql`o.contact_id = ${contacts.id}`];
+    if (d.pipelineId) conds.push(sql`o.pipeline_id = ${d.pipelineId}`);
+    if (d.stageId) conds.push(sql`o.stage_id = ${d.stageId}`);
+    if (d.status) conds.push(sql`o.status = ${d.status}`);
+    const exists = sql`exists (select 1 from ${opportunities} o where ${sql.join(conds, sql` and `)})`;
+    filters.push(d.none ? sql`not ${exists}` : exists);
+  }
   for (const c of opts.fields ?? []) {
     const v = fieldValue(c.key);
     if (c.op === "empty") filters.push(sql`coalesce(btrim(${v}), '') = ''`);
