@@ -35,8 +35,8 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   `agency_members`, `sub_accounts`, `sub_account_members`), not in an auth vendor's
   "organisations" feature. This keeps white-label login on any agency domain possible and
   avoids per-user auth pricing.
-- Branded login emails per agency will be sent through our own email service via Supabase's
-  send-email hook (Supabase's built-in templates are one set per project).
+- Branded login emails per agency go through our own platform email via Supabase's Send Email
+  Hook (Supabase's built-in templates are one set per project). See "Branded sign-in emails" below.
 
 ### White-label app domain
 - An agency owner sets `branding.appDomain` (e.g. `app.youragency.com`) in Agency settings. One
@@ -53,6 +53,26 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   confirmation) and Google sign-in redirect back to the domain, so each domain must be added once
   to Supabase Auth → URL Configuration → Redirect URLs (`https://app.youragency.com/**`).
 - Sessions are per domain: people sign in again on the agency's domain.
+
+### Branded sign-in emails
+- Supabase Auth's **Send Email Hook** calls `POST /api/auth/send-email` instead of sending its own
+  emails (sign-up confirmation, magic link, password reset, invite, email change, codes, security
+  notices). The request is checked against `SEND_EMAIL_HOOK_SECRET` (Standard Webhooks signature,
+  5-minute window); anything else gets 401.
+- When the sign-in started on an agency's app domain (the email's `redirect_to` host resolves through
+  `app.resolve_app_domain`), the email carries the agency's name (as the sender name, the address stays
+  `EMAIL_FROM`'s), logo and colour, with no mention of ASR, and its link opens `/auth/confirm` on that
+  domain so the session is set there. Otherwise it's ASR's look on `APP_URL`. Links use `token_hash`, so
+  they skip Supabase's own verify page. Code in `packages/core/src/auth-emails.ts`.
+- Team invitations (agency and client teams, new client owners) use the same brand once the agency's
+  app domain is live (`agencyEmailBrand`).
+- Email change with "Secure email change" sends two emails; Supabase's hash names are swapped
+  (`token_hash_new` goes to the current address, `token_hash` to the new one).
+- Turning it on (platform owner, once): add `SEND_EMAIL_HOOK_SECRET` in Vercel and redeploy first, then
+  Supabase → Authentication → Hooks → Send Email → HTTPS, URL `https://crm.asrmediapro.com/api/auth/send-email`,
+  with the same secret. Resend must be set up (`RESEND_API_KEY`): while the hook is on, a failed send
+  means no sign-in email, and Supabase shows the error to the person. Turning the hook off goes back to
+  Supabase's own emails.
 
 ### 2. Data access: Drizzle + row-level security on every query
 - `packages/db` holds the Drizzle schema and migrations.

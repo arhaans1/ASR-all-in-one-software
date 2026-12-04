@@ -1,3 +1,5 @@
+import { brandedEmail, type EmailBrand } from "./auth-emails";
+
 /**
  * Emails from the platform itself (invitations, sign-in help, notices to the team), sent through
  * Resend from ASR Media Pro's own domain. Clients' messages to their contacts keep going out from
@@ -5,7 +7,17 @@
  */
 export const DEFAULT_EMAIL_FROM = "ASR Media Pro <noreply@asrmediapro.com>";
 
-export type PlatformEmail = { to: string; subject: string; text: string; html?: string; replyTo?: string };
+/** fromName replaces the sender's display name (an agency's name on white-label emails); the address stays ours. */
+export type PlatformEmail = { to: string; subject: string; text: string; html?: string; replyTo?: string; fromName?: string };
+
+/** EMAIL_FROM (or the default) with another display name, cleaned so it can't break the header. */
+export function platformFrom(fromName?: string): string {
+  const base = process.env.EMAIL_FROM || DEFAULT_EMAIL_FROM;
+  const name = (fromName ?? "").replace(/[<>"\\\r\n,;:@]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!name) return base;
+  const address = /<([^<>\s]+@[^<>\s]+)>\s*$/.exec(base)?.[1] ?? (/^[^<>\s]+@[^<>\s]+$/.test(base.trim()) ? base.trim() : null);
+  return address ? `"${name}" <${address}>` : base;
+}
 
 export const platformEmailConfigured = () => !!process.env.RESEND_API_KEY;
 
@@ -17,7 +29,7 @@ export async function sendPlatformEmail(m: PlatformEmail, f: typeof fetch = fetc
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      from: process.env.EMAIL_FROM || DEFAULT_EMAIL_FROM,
+      from: platformFrom(m.fromName),
       to: [m.to],
       subject: m.subject.slice(0, 200),
       text: m.text,
@@ -32,8 +44,22 @@ export async function sendPlatformEmail(m: PlatformEmail, f: typeof fetch = fetc
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-/** The invitation email: plain text plus a simple HTML version with one button. */
-export function invitationEmail(i: { to: string; link: string; teamName: string; invitedBy: string | null; validDays: number }): PlatformEmail {
+/**
+ * The invitation email: plain text plus a simple HTML version with one button. With the agency's
+ * brand (its own app domain is live) it carries the agency's name, logo and colour instead of ASR's.
+ */
+export function invitationEmail(i: { to: string; link: string; teamName: string; invitedBy: string | null; validDays: number; brand?: EmailBrand | null }): PlatformEmail {
+  if (i.brand) {
+    const who = i.invitedBy ? `${i.invitedBy} has invited you` : "You've been invited";
+    return brandedEmail({
+      to: i.to,
+      subject: `${who} to ${i.teamName}`,
+      intro: `${who} to join ${i.teamName}.`,
+      button: { label: "Accept invitation", url: i.link },
+      footer: `The link works once and expires in ${i.validDays} days. If you weren't expecting this, you can ignore this email.`,
+      brand: i.brand,
+    });
+  }
   const who = i.invitedBy ? `${i.invitedBy} has invited you` : "You've been invited";
   const subject = `${who} to ${i.teamName} on ASR All-in-One`;
   const text = `Hi,\n\n${who} to join ${i.teamName} on ASR All-in-One.\n\nAccept the invitation: ${i.link}\n\nThe link works once and expires in ${i.validDays} days. If you weren't expecting this, you can ignore this email.\n\nASR Media Pro`;
