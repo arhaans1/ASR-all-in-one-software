@@ -1625,6 +1625,20 @@
       "when": 1796370980028,
       "tag": "0231_contact_tasks_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1796372076934,
+      "tag": "0232_message_snippets",
+      "breakpoints": true
+    },
+    {
+      "idx": 233,
+      "version": "7",
+      "when": 1796372081188,
+      "tag": "0233_message_snippets_rls",
+      "breakpoints": true
     }
   ]
 }

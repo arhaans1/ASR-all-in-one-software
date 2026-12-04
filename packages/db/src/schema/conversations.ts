@@ -165,3 +165,28 @@ export const whatsappTemplates = pgTable(
     check("whatsapp_templates_name_check", sql`${t.name} ~ '^[a-z0-9_]+$' and length(${t.name}) <= 512`),
   ],
 );
+
+/**
+ * Snippets: saved replies the team inserts into a conversation (docs/CONVERSATIONS.md "Snippets"). Merge fields
+ * ({{contact.first_name}}, {{custom_values.*}}, {{user.name}}) are filled for the conversation's contact when inserted.
+ */
+export const messageSnippets = pgTable(
+  "message_snippets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    /** Used as the email subject when the email has none yet. */
+    subject: text("subject").notNull().default(""),
+    body: text("body").notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "message_snippets_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("message_snippets_sub_idx").on(t.subAccountId, t.name),
+    check("message_snippets_name_check", sql`length(btrim(${t.name})) between 1 and 80`),
+    check("message_snippets_subject_check", sql`length(${t.subject}) <= 200`),
+    check("message_snippets_body_check", sql`length(btrim(${t.body})) between 1 and 5000`),
+  ],
+);

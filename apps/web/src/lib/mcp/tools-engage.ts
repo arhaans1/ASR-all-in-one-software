@@ -2,6 +2,11 @@ import "server-only";
 import {
   APPOINTMENT_STATUSES,
   bookAppointment,
+  createSnippet,
+  deleteSnippet,
+  fillSnippet,
+  listSnippets,
+  updateSnippet,
   assignConversation,
   createFormFromSpec,
   FIELD_KINDS,
@@ -142,6 +147,45 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       return { ok: true };
     },
   );
+
+  // ── Snippets (saved replies) ──
+  tool("list_snippets", "Saved replies the team inserts into conversations (with merge fields like {{contact.first_name}}).", { ...subArg }, async ({ sub_account_id }) => {
+    const a = await ctx.account(sub_account_id);
+    return ctx.as((tx) => listSnippets(tx, a.scope.subAccountId));
+  }, { readOnly: true });
+
+  tool(
+    "fill_snippet",
+    "A snippet with its merge fields filled for a contact (and you as {{user.*}}), ready to send with send_message.",
+    { ...subArg, snippet_id: z.uuid(), contact_id: z.uuid().optional() },
+    async ({ sub_account_id, snippet_id, contact_id }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as((tx) => fillSnippet(tx, a.scope.subAccountId, snippet_id, { contactId: contact_id ?? null, userId: ctx.userId }));
+    },
+    { readOnly: true },
+  );
+
+  const snippetArgs = {
+    name: z.string().min(1).max(80),
+    body: z.string().min(1).max(5000).describe("The reply; merge fields work: {{contact.first_name | there}}, {{user.first_name}}, {{location.name}}, {{custom_values.<key>}}"),
+    subject: z.string().max(200).optional().describe("Email subject used when the email has none yet"),
+  };
+  tool("create_snippet", "Save a reply the team can insert into conversations.", { ...subArg, ...snippetArgs }, async ({ sub_account_id, name, body, subject }) => {
+    const a = await ctx.account(sub_account_id);
+    return { id: await ctx.as((tx) => createSnippet(tx, a.scope, { name, body, subject })) };
+  });
+
+  tool("update_snippet", "Change a snippet's name, reply or email subject.", { ...subArg, snippet_id: z.uuid(), ...snippetArgs }, async ({ sub_account_id, snippet_id, name, body, subject }) => {
+    const a = await ctx.account(sub_account_id);
+    await ctx.as((tx) => updateSnippet(tx, a.scope.subAccountId, snippet_id, { name, body, subject }));
+    return { ok: true };
+  });
+
+  tool("delete_snippet", "Delete a snippet.", { ...subArg, snippet_id: z.uuid() }, async ({ sub_account_id, snippet_id }) => {
+    const a = await ctx.account(sub_account_id);
+    await ctx.as((tx) => deleteSnippet(tx, a.scope.subAccountId, snippet_id));
+    return { ok: true };
+  }, { destructive: true });
 
   tool("list_broadcasts", "Email and WhatsApp broadcasts with their delivery counts.", { ...subArg }, async ({ sub_account_id }) => {
     const a = await ctx.account(sub_account_id);

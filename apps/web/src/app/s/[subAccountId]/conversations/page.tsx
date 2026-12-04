@@ -1,5 +1,5 @@
-import { getConversation, listChannels, listConversations, listHostCandidates, listTemplates, templateChoice } from "@asr/core";
-import { MessageSquareText, MessagesSquare, Settings2 } from "lucide-react";
+import { getConversation, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, templateChoice } from "@asr/core";
+import { MessageSquareText, MessagesSquare, Settings2, TextQuote } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -31,13 +31,14 @@ export default async function ConversationsPage({ params, searchParams }: { para
   const { c, f = "open", q } = await searchParams;
   const ctx = await requireModule(subAccountId, "conversations");
   const filter = FILTERS.some((x) => x.key === f) ? (f as "open") : "open";
-  const { list, thread, channels, templates, team } = await asUser(async (tx) => ({
+  const { list, thread, channels, templates, team, snippets } = await asUser(async (tx) => ({
     list: await listConversations(tx, subAccountId, { status: filter, q, userId: ctx.userId }),
     thread: c && /^[0-9a-f-]{36}$/i.test(c) ? await getConversation(tx, subAccountId, c) : null,
     // A QR channel counts once a phone has been linked (it may be reconnecting).
     channels: (await listChannels(tx, subAccountId)).filter((ch) => ch.kind !== "whatsapp_qr" || qrUsable(ch)).map((ch) => ch.kind),
     templates: c ? (await listTemplates(tx, subAccountId, { approvedOnly: true })).map(templateChoice) : [],
     team: c ? (await listHostCandidates(tx, subAccountId)).map((m) => ({ userId: m.userId, name: m.name })) : [],
+    snippets: c ? (await listSnippets(tx, subAccountId)).map((s) => ({ id: s.id, name: s.name })) : [],
   }));
   const base = `/s/${subAccountId}/conversations`;
   const href = (extra: Record<string, string | undefined>) => {
@@ -51,7 +52,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
       <PageHeader
         title="Conversations"
         description="Every email, WhatsApp message and team note with a contact, in one thread."
-        actions={<div className="flex gap-2"><ButtonLink href={`${base}/templates`} variant="secondary" size="sm"><MessageSquareText /> Templates</ButtonLink><ButtonLink href={`${base}/channels`} variant="secondary" size="sm"><Settings2 /> Channels</ButtonLink></div>}
+        actions={<div className="flex gap-2"><ButtonLink href={`${base}/snippets`} variant="secondary" size="sm"><TextQuote /> Snippets</ButtonLink><ButtonLink href={`${base}/templates`} variant="secondary" size="sm"><MessageSquareText /> Templates</ButtonLink><ButtonLink href={`${base}/channels`} variant="secondary" size="sm"><Settings2 /> Channels</ButtonLink></div>}
       />
       <div className="grid min-h-[70vh] overflow-hidden rounded-xl border border-line bg-surface lg:grid-cols-[340px_minmax(0,1fr)]">
         <aside className={cn("flex flex-col border-line lg:border-r", thread && "hidden lg:flex")}>
@@ -87,7 +88,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         </aside>
         <section className={cn("flex min-w-0 flex-col", !thread && "hidden lg:flex")}>
           {thread ? (
-            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} meId={ctx.userId} backHref={href({ c: undefined })} />
+            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} meId={ctx.userId} backHref={href({ c: undefined })} />
           ) : (
             <div className="m-auto p-8">
               <EmptyState icon={MessagesSquare} title={list.length ? "Pick a conversation" : "No conversations yet"}>

@@ -48,6 +48,7 @@ export * from "./zoom";
 export * from "./webhook-out";
 export * from "./trigger-links";
 export * from "./conversations";
+export * from "./snippets";
 export * from "./messaging-providers";
 export * from "./whatsapp-onboarding";
 export * from "./automations";
