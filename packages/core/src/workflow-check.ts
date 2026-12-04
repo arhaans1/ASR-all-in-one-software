@@ -32,6 +32,9 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   if_else: { type: "if_else", condition: "has_tag", tag: "vip", yes: [{ type: "add_tag", tag: "priority" }], no: [{ type: "wait", amount: 1, unit: "days" }] },
   webhook: { type: "webhook", url: "https://hooks.example.com/lead", secret: "" },
   meta_event: { type: "meta_event", datasetId: "", event: "Lead", actionSource: "auto", value: "", currency: "INR" },
+  social_reply_comment: { type: "social_reply_comment", body: "Thanks {{contact.first_name}}! Sent you a DM 🙂" },
+  social_private_reply: { type: "social_private_reply", body: "Hi {{contact.first_name}}, here's the link you asked for: …" },
+  social_send_dm: { type: "social_send_dm", body: "Hi {{contact.first_name}}, …" },
 };
 
 /** Field notes per step type (what the examples don't show). */
@@ -54,6 +57,9 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
   assign_owner: "userIds: people on the account's team (list_team); with several, whoever owns the fewest contacts. keepExisting: leave an existing owner alone.",
   request_review: "channel: email | whatsapp_qr | whatsapp.",
   meta_event: "datasetId '' uses the funnel's dataset; event: a standard event (Lead, Purchase, CompleteRegistration, Schedule…) or a custom name; a Purchase needs value.",
+  social_reply_comment: "A public reply under the Facebook / Instagram comment that started the run (social_comment or social_comment_keyword triggers).",
+  social_private_reply: "A DM answering the comment that started the run: once per comment, within 7 days of it (Meta's rule); skipped otherwise.",
+  social_send_dm: "Messenger / Instagram DM, only within 24 hours of the contact's last message to the account (no cold DMs); skipped otherwise.",
 };
 
 /** One example per trigger type ([] = any form / calendar / product / webinar). */
@@ -72,6 +78,10 @@ export const TRIGGER_EXAMPLES = [
   { type: "trigger_link_clicked", linkId: "<link id>" },
   { type: "website_form_submitted" },
   { type: "date_reminder", field: "birthday", offsetDays: 0, annual: true, hour: 9 },
+  { type: "social_comment", platform: null, accountId: null, postIds: [] },
+  { type: "social_comment_keyword", platform: "instagram", accountId: null, postIds: ["17895695668004550"], keywords: ["guide", "link"] },
+  { type: "social_dm", platform: null, accountId: null },
+  { type: "instagram_story", accountId: null, kind: "story_mention" },
 ];
 
 /** The step reference shown by the MCP tools. */

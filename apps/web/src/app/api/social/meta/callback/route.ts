@@ -1,4 +1,5 @@
-import { exchangeSocialCode, saveSocialAccounts, UserFacingError, verifySocialState } from "@asr/core";
+import { exchangeSocialCode, saveSocialAccounts, subscribeSocialWebhooks, UserFacingError, verifySocialState } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { NextResponse } from "next/server";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
@@ -21,7 +22,13 @@ export async function GET(request: Request) {
     const pages = await exchangeSocialCode(code, `${origin}/api/social/meta/callback`);
     if (!pages.length) return back("connect=none");
     const r = await asUser((tx) => saveSocialAccounts(tx, { agencyId: ctx.agency.id, subAccountId: state.subAccountId, userId: ctx.userId }, pages));
+    // Turn on comments and messages for these Pages (and their Instagram accounts). Best effort: the accounts page
+    // shows the result and a "Turn on" button; the fresh Page tokens are used here and never logged.
+    const hooks = await subscribeSocialWebhooks((fn) => withService(getDatabase(), fn), state.subAccountId, { pages: pages.map((p) => ({ pageId: p.pageId, token: p.token })) }).catch(
+      () => null,
+    );
     const q = new URLSearchParams({ connect: "ok", fb: String(r.facebook), ig: String(r.instagram) });
+    if (hooks && hooks.failed) q.set("hooks", "error");
     if (r.withoutInstagram.length) q.set("noig", r.withoutInstagram.slice(0, 5).join(", ").slice(0, 300));
     return back(q.toString());
   } catch (error) {

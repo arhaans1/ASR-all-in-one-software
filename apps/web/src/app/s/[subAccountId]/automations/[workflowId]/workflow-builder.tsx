@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isProductTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -20,7 +20,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -182,7 +182,15 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                     ? { type, webinarId: null, minutes: 30 }
                     : isWebinarTrigger(type)
                       ? { type, webinarId: null }
-                      : { type },
+                      : type === "social_comment"
+                        ? { type, platform: null, accountId: null, postIds: [] }
+                        : type === "social_comment_keyword"
+                          ? { type, platform: null, accountId: null, postIds: [], keywords: [] }
+                          : type === "social_dm"
+                            ? { type, platform: null, accountId: null }
+                            : type === "instagram_story"
+                              ? { type, accountId: null, kind: null }
+                              : { type },
     );
     touch();
   };
@@ -374,6 +382,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   <p className="mt-1 text-xs text-muted">Every incoming message counts; someone already in this automation isn&apos;t added again until their run ends.</p>
                 </div>
               ) : null}
+              {isSocialTrigger(trigger.type) ? <SocialTriggerFields trigger={trigger as SocialTrigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
               {trigger.type === "tag_added" || trigger.type === "tag_removed" ? (
                 <div>
                   <Label htmlFor="trig-tag">Tag</Label>
@@ -823,6 +832,26 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
         </div>
       );
     }
+    case "social_reply_comment":
+    case "social_private_reply":
+    case "social_send_dm": {
+      const max = s.type === "social_reply_comment" ? 2200 : 1000;
+      const comment = triggerType === "social_comment" || triggerType === "social_comment_keyword";
+      return (
+        <div className={box}>
+          <Label htmlFor={f("body")} hint="merge fields work">{s.type === "social_reply_comment" ? "Reply" : "Message"}</Label>
+          <Textarea id={f("body")} rows={3} maxLength={max} value={s.body} disabled={disabled} onChange={(e) => onChange({ body: e.target.value })} />
+          <p className="text-xs text-muted">
+            {s.type === "social_reply_comment"
+              ? "Posted publicly under the comment that started this run (Facebook / Instagram comment triggers only)."
+              : s.type === "social_private_reply"
+                ? "A DM answering the comment that started this run. Meta allows one per comment, within 7 days of it; otherwise the step is skipped."
+                : "Only sent within 24 hours of the contact's last DM to the Page or Instagram account (Meta's messaging window); otherwise the step is skipped. No cold DMs."}
+          </p>
+          {s.type !== "social_send_dm" && !comment ? <p className="text-xs text-warning">Use this with the &ldquo;New comment&rdquo; or &ldquo;Comment with a keyword&rdquo; trigger; otherwise there&apos;s no comment to answer and it&apos;s skipped.</p> : null}
+        </div>
+      );
+    }
     case "add_note":
       return (
         <div className={box}>
@@ -966,5 +995,108 @@ function EmailDesignDialog({ subAccountId, step, disabled, onChange }: { subAcco
         </Button>
       </div>
     </Dialog>
+  );
+}
+
+type SocialTrigger = Extract<WorkflowTrigger, { type: "social_comment" | "social_comment_keyword" | "social_dm" | "instagram_story" }>;
+
+/** Platform / account / post / keyword pickers for the Facebook and Instagram triggers. Empty = any. */
+function SocialTriggerFields({ trigger, options, disabled, onChange }: { trigger: SocialTrigger; options: Options; disabled: boolean; onChange: (t: WorkflowTrigger) => void }) {
+  const [postId, setPostId] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const platform = trigger.type === "instagram_story" ? "instagram" : trigger.platform;
+  const accounts = options.socialAccounts.filter((a) => !platform || a.platform === platform);
+  const hasPosts = trigger.type === "social_comment" || trigger.type === "social_comment_keyword";
+  const postIds = hasPosts ? trigger.postIds : [];
+  const posts = options.socialPosts.filter((p) => !trigger.accountId || p.accountId === trigger.accountId);
+  const addPost = (id: string) => {
+    const v = id.trim();
+    if (!hasPosts || !/^[0-9_]{1,100}$/.test(v) || postIds.includes(v) || postIds.length >= 50) return;
+    onChange({ ...trigger, postIds: [...postIds, v] });
+  };
+  const keywords = trigger.type === "social_comment_keyword" ? trigger.keywords : [];
+  const addKeyword = () => {
+    const v = keyword.trim();
+    if (trigger.type !== "social_comment_keyword" || !v || keywords.some((k) => k.toLowerCase() === v.toLowerCase()) || keywords.length >= 20) return;
+    onChange({ ...trigger, keywords: [...keywords, v.slice(0, 100)] });
+    setKeyword("");
+  };
+  const label = (id: string) => options.socialPosts.find((p) => p.id === id)?.label ?? id;
+  return (
+    <>
+      {trigger.type !== "instagram_story" ? (
+        <div>
+          <Label htmlFor="trig-platform">Platform</Label>
+          <Select id="trig-platform" value={trigger.platform ?? ""} disabled={disabled} onChange={(e) => onChange({ ...trigger, platform: (e.target.value || null) as "facebook" | null, accountId: null })}>
+            <option value="">Facebook or Instagram</option>
+            <option value="facebook">Facebook</option>
+            <option value="instagram">Instagram</option>
+          </Select>
+        </div>
+      ) : null}
+      <div>
+        <Label htmlFor="trig-account">Account</Label>
+        <Select id="trig-account" value={trigger.accountId ?? ""} disabled={disabled} onChange={(e) => onChange({ ...trigger, accountId: e.target.value || null })}>
+          <option value="">Any connected account</option>
+          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          {trigger.accountId && !accounts.some((a) => a.id === trigger.accountId) ? <option value={trigger.accountId}>Disconnected account</option> : null}
+        </Select>
+        {options.socialAccounts.length === 0 ? <p className="mt-1 text-xs text-muted">Connect a Facebook Page in Social planner → Accounts first.</p> : null}
+      </div>
+      {trigger.type === "instagram_story" ? (
+        <div>
+          <Label htmlFor="trig-story">Which</Label>
+          <Select id="trig-story" value={trigger.kind ?? ""} disabled={disabled} onChange={(e) => onChange({ ...trigger, kind: (e.target.value || null) as "story_reply" | null })}>
+            <option value="">Story replies and mentions</option>
+            <option value="story_reply">Replies to our story</option>
+            <option value="story_mention">Mentions of us in their story</option>
+          </Select>
+        </div>
+      ) : null}
+      {trigger.type === "social_comment_keyword" ? (
+        <div className="sm:col-span-2">
+          <Label htmlFor="trig-kw" hint="any of them, not case sensitive">Keywords</Label>
+          <div className="flex flex-wrap items-center gap-2">
+            {keywords.map((k) => (
+              <span key={k} className="inline-flex items-center gap-1 rounded-full border border-brand bg-brand/10 px-3 py-1 text-sm text-brand">
+                {k}
+                {!disabled ? <button type="button" aria-label={`Remove ${k}`} onClick={() => onChange({ ...trigger, keywords: keywords.filter((x) => x !== k) })}>×</button> : null}
+              </span>
+            ))}
+            <Input id="trig-kw" className="h-8 max-w-48" value={keyword} disabled={disabled} placeholder="e.g. price" onChange={(e) => setKeyword(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addKeyword(); } }} />
+            <Button type="button" size="sm" variant="secondary" disabled={disabled || !keyword.trim()} onClick={addKeyword}>Add</Button>
+          </div>
+        </div>
+      ) : null}
+      {hasPosts ? (
+        <div className="sm:col-span-2">
+          <Label htmlFor="trig-post" hint={postIds.length ? `Any of the ${postIds.length} picked` : "Any post. Pick posts to narrow it."}>Posts</Label>
+          <div className="flex flex-wrap items-center gap-2">
+            {postIds.map((id) => (
+              <span key={id} className="inline-flex max-w-full items-center gap-1 rounded-full border border-brand bg-brand/10 px-3 py-1 text-sm text-brand">
+                <span className="truncate">{label(id)}</span>
+                {!disabled ? <button type="button" aria-label="Remove post" onClick={() => onChange({ ...trigger, postIds: postIds.filter((x) => x !== id) })}>×</button> : null}
+              </span>
+            ))}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {posts.length ? (
+              <Select aria-label="Pick a post" className="max-w-sm" value="" disabled={disabled} onChange={(e) => addPost(e.target.value)}>
+                <option value="">Pick a post from the planner…</option>
+                {posts.filter((p) => !postIds.includes(p.id)).map((p) => <option key={`${p.accountId}-${p.id}`} value={p.id}>{p.label}</option>)}
+              </Select>
+            ) : null}
+            <Input id="trig-post" className="h-9 max-w-48" value={postId} disabled={disabled} placeholder="or a post id" onChange={(e) => setPostId(e.target.value)} />
+            <Button type="button" size="sm" variant="secondary" disabled={disabled || !/^[0-9_]{1,100}$/.test(postId.trim())} onClick={() => { addPost(postId); setPostId(""); }}>Add</Button>
+          </div>
+          <p className="mt-1 text-xs text-muted">Post ids are the numbers in the post&apos;s Meta id (Facebook: PageId_PostId). Posts made outside the planner can be added by id.</p>
+        </div>
+      ) : null}
+      <p className="text-xs text-muted sm:col-span-2">
+        {trigger.type === "social_dm" || trigger.type === "instagram_story"
+          ? "The contact is matched by their Facebook / Instagram id, or added as a new contact. Reply with the DM step within 24 hours."
+          : "The commenter is matched by their Facebook / Instagram id, or added as a new contact. Use the reply and private reply steps to answer the comment."}
+      </p>
+    </>
   );
 }

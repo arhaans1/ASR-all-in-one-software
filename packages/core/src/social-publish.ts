@@ -61,6 +61,10 @@ export class GraphError extends Error {
 function classify(status: number, err: { message?: string; code?: number; error_subcode?: number; is_transient?: boolean } | undefined): GraphError {
   const code = err?.code;
   const message = (err?.message || `Facebook returned ${status}`).replace(/access_token=[^&\s]+/g, "access_token=…").slice(0, 400);
+  // Messaging rules (outside the 24-hour window, already replied privately…) come back as code 10 / 200 with a
+  // 20xxxxx or 25xxxxx subcode: the message can't go, but the token is fine.
+  if ((code === 10 || code === 200 || code === 551) && err?.error_subcode && err.error_subcode >= 2_000_000) return new GraphError(message, "permanent", code);
+  if (code === 10900 || code === 551) return new GraphError(message, "permanent", code);
   if (code === 190 || code === 102 || code === 10 || (code !== undefined && code >= 200 && code < 300)) {
     return new GraphError(`${message} Reconnect the account in Social planner → Accounts.`, "auth", code);
   }

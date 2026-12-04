@@ -3322,4 +3322,75 @@ describe("social planner (docs/SOCIAL.md)", () => {
     await t.admin.delete(socialAccounts).where(eq(socialAccounts.id, other!.id));
     await t.admin.delete(socialAccounts).where(eq(socialAccounts.subAccountId, ids.subA1));
   });
+
+  it("stage 2: identities and comments are read-only for people, scoped to Conversations and the contact; insights, followers and webhooks are server-only", async () => {
+    const { socialAccounts, socialComments, socialIdentities, socialPosts, socialPostTargets } = await import("../src/schema");
+    const inboxer = await t.createUser("social-inbox@example.com");
+    const planner = await t.createUser("social-planner@example.com");
+    await t.admin.insert(subAccountMembers).values([
+      { subAccountId: ids.subA1, agencyId: ids.agencyA, userId: inboxer, role: "user", modules: ["conversations", "contacts"] },
+      { subAccountId: ids.subA1, agencyId: ids.agencyA, userId: planner, role: "user", modules: ["social"] },
+    ]);
+    const scope = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    // Server-only columns are reset when people insert.
+    const [acct] = await as(ids.ownerA, (tx) =>
+      tx
+        .insert(socialAccounts)
+        .values({ ...scope, platform: "facebook", externalId: "444", pageId: "444", name: "Page", encryptedToken: "sealed", connectedBy: ids.ownerA, followersCount: 999999, webhooksStatus: "on" })
+        .returning({ id: socialAccounts.id }),
+    );
+    const [acctRow] = await t.admin.select().from(socialAccounts).where(eq(socialAccounts.id, acct!.id));
+    expect(acctRow).toMatchObject({ followersCount: null, webhooksStatus: null });
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(socialAccounts).set({ followersCount: 5 }).where(eq(socialAccounts.id, acct!.id))))).toBe("42501");
+    const [post] = await as(planner, (tx) => tx.insert(socialPosts).values({ ...scope, body: "x", createdBy: planner }).returning({ id: socialPosts.id }));
+    const [target] = await as(planner, (tx) => tx.insert(socialPostTargets).values({ ...scope, postId: post!.id, accountId: acct!.id, insights: { reach: 1000000 } }).returning({ id: socialPostTargets.id }));
+    expect((await t.admin.select().from(socialPostTargets).where(eq(socialPostTargets.id, target!.id)))[0]!.insights).toBeNull();
+    // The inbox (Conversations) sees the account's name, not its token.
+    expect(await as(inboxer, (tx) => tx.select({ id: socialAccounts.id, name: socialAccounts.name, followers: socialAccounts.followersCount }).from(socialAccounts).where(eq(socialAccounts.id, acct!.id)))).toHaveLength(1);
+    expect(await pgError(as(inboxer, (tx) => tx.select({ token: socialAccounts.encryptedToken }).from(socialAccounts)))).toBe("42501");
+
+    const [contact] = await t.admin.insert(contacts).values({ ...scope, firstName: "Commenter" }).returning({ id: contacts.id });
+    const [ident] = await t.admin.insert(socialIdentities).values({ ...scope, accountId: acct!.id, externalUserId: "5001", contactId: contact!.id, name: "Commenter" }).returning({ id: socialIdentities.id });
+    const [comment] = await t.admin.insert(socialComments).values({ ...scope, accountId: acct!.id, identityId: ident!.id, contactId: contact!.id, externalId: "444_1_2", postExternalId: "444_1", body: "Price?", commentedAt: new Date() }).returning({ id: socialComments.id });
+    const idCols = { id: socialIdentities.id };
+    const cCols = { id: socialComments.id };
+    expect(await as(inboxer, (tx) => tx.select(idCols).from(socialIdentities).where(eq(socialIdentities.id, ident!.id)))).toHaveLength(1);
+    expect(await as(inboxer, (tx) => tx.select(cCols).from(socialComments).where(eq(socialComments.id, comment!.id)))).toHaveLength(1);
+    expect(await as(planner, (tx) => tx.select(cCols).from(socialComments).where(eq(socialComments.id, comment!.id)))).toHaveLength(0); // no Conversations
+    expect(await as(ids.ownerB, (tx) => tx.select(cCols).from(socialComments).where(eq(socialComments.id, comment!.id)))).toHaveLength(0);
+    expect(await as(ids.ownerB, (tx) => tx.select(idCols).from(socialIdentities).where(eq(socialIdentities.id, ident!.id)))).toHaveLength(0);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select(cCols).from(socialComments)))).toBe("42501");
+    // Nobody writes them directly: only the webhook and the sender (app_service).
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(socialIdentities).values({ ...scope, accountId: acct!.id, externalUserId: "5002", contactId: contact!.id })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(socialComments).set({ privateReplyMessageId: null, repliedAt: new Date() }).where(eq(socialComments.id, comment!.id))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(socialComments).where(eq(socialComments.id, comment!.id))))).toBe("42501");
+    // Identities from another client account can't point at this account's contacts.
+    expect(await pgError(t.admin.insert(socialIdentities).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, accountId: acct!.id, externalUserId: "5003", contactId: contact!.id }))).not.toBeUndefined();
+    const audited = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'social_identities' and entity_id = ${ident!.id}`);
+    expect(audited[0]!.n).toBeGreaterThan(0);
+
+    // Stage 2's server functions: app_service only.
+    const z = "00000000-0000-4000-8000-000000000000";
+    for (const q of [
+      sql`select * from app.social_route('facebook', '444')`,
+      sql`select app.social_identity_name(${z}::uuid, '1')`,
+      sql`select app.social_record_inbound(${z}::uuid, '{}'::jsonb)`,
+      sql`select app.social_send_context(${z}::uuid)`,
+      sql`select app.social_send_result(${z}::uuid, 'sent', null, null, null, null, false)`,
+      sql`select * from app.social_outbox_due(10)`,
+      sql`select app.workflow_social_queue(${z}::uuid, 'dm', 'x')`,
+      sql`select * from app.social_account_tokens(${ids.subA1}::uuid, null)`,
+      sql`select app.social_webhooks_result(${ids.subA1}::uuid, '444', null)`,
+      sql`select * from app.social_insights_due(10, null)`,
+      sql`select app.social_insights_save(${z}::uuid, '{}'::jsonb, false)`,
+      sql`select * from app.social_followers_due(10, null)`,
+      sql`select app.social_followers_save(${z}::uuid, 1)`,
+    ]) {
+      expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(withAnon(t.admin, (tx) => tx.execute(q)))).toBe("42501");
+    }
+    expect(await withService(t.admin, (tx) => tx.execute(sql`select * from app.social_route('facebook', '444')`))).toHaveLength(1);
+    await t.admin.delete(socialAccounts).where(eq(socialAccounts.subAccountId, ids.subA1));
+    await t.admin.delete(contacts).where(eq(contacts.id, contact!.id));
+  });
 });

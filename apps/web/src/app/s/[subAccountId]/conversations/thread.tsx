@@ -2,7 +2,7 @@
 
 import type { getConversation, MessageAttachment, TemplateChoice } from "@asr/core";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
-import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, Loader2, Mail, Paperclip, Send, Star, X } from "lucide-react";
+import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Star, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -16,6 +16,8 @@ type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const fileHref = (path: string) => `/api/attachments/${path.split("/").map(encodeURIComponent).join("/")}`;
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const SOCIAL_KIND: Record<string, string> = { comment: "comment", dm: "DM", story_reply: "story reply", story_mention: "story mention", comment_reply: "reply", private_reply: "private reply" };
+const channelLabel = (ch: string) => (ch === "whatsapp" ? "WhatsApp" : ch === "whatsapp_qr" ? "WhatsApp (QR)" : ch === "chat" ? "Website chat" : ch === "facebook" ? "Facebook" : ch === "instagram" ? "Instagram" : "Email");
 
 /** Refreshes the inbox every 15 seconds while the tab is visible (new WhatsApp messages); every 5 during a website chat. */
 export function AutoRefresh({ every = 15_000 }: { every?: number }) {
@@ -70,11 +72,15 @@ export function Thread({
 }) {
   const router = useRouter();
   const whatsappOpen = !!c.lastInboundWhatsappAt && Date.now() - new Date(c.lastInboundWhatsappAt).getTime() < 24 * 3_600_000;
-  type Send = "email" | "whatsapp" | "whatsapp_qr" | "note" | "chat";
+  /** Facebook / Instagram DMs are "dm:<social account id>" (only within 24 hours of the contact's last DM). */
+  type Send = "email" | "whatsapp" | "whatsapp_qr" | "note" | "chat" | `dm:${string}`;
   const lastChannel = c.messages.filter((m) => m.channel !== "note").at(-1)?.channel;
+  const dmOpen = c.social.identities.find((i) => i.windowOpen);
   const hasChat = channels.includes("chat") && c.messages.some((m) => m.channel === "chat");
   const defaultChannel: Send =
-    lastChannel === "chat" && hasChat
+    (lastChannel === "facebook" || lastChannel === "instagram") && dmOpen
+      ? `dm:${dmOpen.accountId}`
+      : lastChannel === "chat" && hasChat
       ? "chat"
       : channels.includes("whatsapp_qr") && c.phone && (lastChannel === "whatsapp_qr" || !(whatsappOpen && channels.includes("whatsapp")))
       ? "whatsapp_qr"
@@ -84,6 +90,10 @@ export function Thread({
           ? "email"
           : "note";
   const [channel, setChannel] = useState<Send>(defaultChannel);
+  /** Answering a Facebook / Instagram comment: publicly under it, or with a private reply (one DM per comment, within 7 days). */
+  const [reply, setReply] = useState<{ kind: "comment_reply" | "private_reply"; commentId: string; platform: "facebook" | "instagram"; snippet: string } | null>(null);
+  const dmIdentity = channel.startsWith("dm:") ? c.social.identities.find((i) => `dm:${i.accountId}` === channel) ?? null : null;
+  const social = !!reply || channel.startsWith("dm:");
   /** WhatsApp (QR) number to send from; "" = automatic (this thread's number, the contact owner's, yours, the default). */
   const [qrFrom, setQrFrom] = useState("");
   const qrPhone = (id: string | null) => (id ? qrNumbers.find((n) => n.id === id)?.phone ?? null : null);
@@ -119,11 +129,11 @@ export function Thread({
       el?.setSelectionRange(at + r.data.body.length, at + r.data.body.length);
     });
   };
-  const canAttach = !templateMode && channel !== "chat";
+  const canAttach = !templateMode && channel !== "chat" && !social;
   /** Do not disturb (docs/CONTACTS.md): nothing goes out on that channel. */
   const dndFor = (ch: string) => (ch === "email" ? c.dndChannels.includes("email") : ch === "whatsapp" || ch === "whatsapp_qr" ? c.dndChannels.includes("whatsapp") : false);
   const dnd = dndFor(channel);
-  const canSend = dnd || (later && channel !== "note" && channel !== "chat" && (!sendAt || files.length > 0)) ? false : templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !uploading && (!!body.trim() || (canAttach && files.length > 0));
+  const canSend = social ? !uploading && !!body.trim() && (!!reply || !!dmIdentity?.windowOpen) : dnd || (later && channel !== "note" && channel !== "chat" && (!sendAt || files.length > 0)) ? false : templateMode ? !!chosen && tpl.params.length >= chosen.variables && tpl.params.every((p) => p.trim()) : !uploading && (!!body.trim() || (canAttach && files.length > 0));
   const upload = async (list: FileList | null) => {
     if (!list?.length) return;
     setUploading(true);
@@ -141,7 +151,7 @@ export function Thread({
     }
   };
   const [pending, start] = useTransition();
-  const scheduling = later && channel !== "note" && channel !== "chat";
+  const scheduling = later && channel !== "note" && channel !== "chat" && !social;
   const nowLocal = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date()).replace(" ", "T");
   const zoneTime = new Intl.DateTimeFormat("en-IN", { timeZone: timezone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const visible = c.messages.filter((m) => m.status !== "scheduled");
@@ -167,9 +177,13 @@ export function Thread({
       const res = await sendMessageAction(
         subAccountId,
         c.id,
-        templateMode && chosen
+        reply
+          ? { channel: reply.platform, body, social: { kind: reply.kind, commentId: reply.commentId } }
+          : dmIdentity
+          ? { channel: dmIdentity.platform, body, social: { kind: "dm", accountId: dmIdentity.accountId } }
+          : templateMode && chosen
           ? { channel: "whatsapp", body: "", template: { id: chosen.id, params: tpl.params, header: tpl.header, urlButtons: tpl.urlButtons }, sendAt: scheduling ? sendAt : undefined }
-          : { channel, body, subject: channel === "email" ? subject : undefined, attachments: canAttach ? files : [], sendAt: scheduling ? sendAt : undefined, qrChannelId: channel === "whatsapp_qr" ? qrFrom : undefined },
+          : { channel: channel as Exclude<Send, `dm:${string}`>, body, subject: channel === "email" ? subject : undefined, attachments: canAttach ? files : [], sendAt: scheduling ? sendAt : undefined, qrChannelId: channel === "whatsapp_qr" ? qrFrom : undefined },
       );
       if (!res.ok) return void toast.error(res.error);
       if (res.data === "failed") toast.error("Couldn't send. See the message for details.");
@@ -181,6 +195,7 @@ export function Thread({
       setBody("");
       setSubject("");
       setFiles([]);
+      setReply(null);
       setTpl(emptyTemplateValue);
       router.refresh();
     });
@@ -281,6 +296,11 @@ export function Thread({
                 {m.direction === "note" ? <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide opacity-70">Internal note</p> : null}
                 {m.subject ? <p className="font-semibold">{m.subject}</p> : null}
                 {m.body ? <p className="whitespace-pre-wrap break-words">{m.body}</p> : null}
+                {m.social?.mediaUrl ? (
+                  <a href={m.social.mediaUrl} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs underline-offset-2 hover:underline">
+                    Open attachment <ExternalLink className="size-3" />
+                  </a>
+                ) : null}
                 {m.attachments?.length ? (
                   <ul className="mt-1.5 space-y-1">
                     {m.attachments.map((a) => (
@@ -295,7 +315,12 @@ export function Thread({
                   </ul>
                 ) : null}
                 <p className={cn("mt-1 flex items-center justify-end gap-1 text-[11px]", mine && m.direction !== "note" ? "text-white/75" : "text-muted")}>
-                  {m.channel !== "note" ? <span className="capitalize">{m.channel === "whatsapp" ? "WhatsApp" : m.channel === "whatsapp_qr" ? "WhatsApp (QR)" : m.channel === "chat" ? "Website chat" : "Email"} ·</span> : null}
+                  {m.channel !== "note" ? <span>{channelLabel(m.channel)}{m.social ? ` ${SOCIAL_KIND[m.social.kind] ?? ""}` : ""} ·</span> : null}
+                  {m.social?.permalink ? (
+                    <a href={m.social.permalink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline" title="Open the post on Facebook / Instagram">
+                      Post <ExternalLink className="size-3" /> ·
+                    </a>
+                  ) : null}
                   {m.channel === "whatsapp_qr" && qrNumbers.length > 1 && qrPhone(m.messagingChannelId) ? <span title={m.direction === "inbound" ? "Received on this number" : "Sent from this number"}>{qrPhone(m.messagingChannelId)} ·</span> : null}
                   {m.origin === "mailbox" ? <span title="Sent from the connected mailbox (Gmail, Outlook…), not from this app">Sent from mailbox ·</span> : null}
                   {m.sentByName && mine ? <span>{m.sentByName} ·</span> : null}
@@ -303,6 +328,23 @@ export function Thread({
                   {m.direction === "outbound" ? <StatusIcon status={m.status} /> : null}
                 </p>
                 {m.status === "failed" && m.error ? <p className="mt-1 text-[11px] text-red-100">{m.error}</p> : null}
+                {m.direction === "inbound" && c.social.comments[m.id] ? (() => {
+                  const cm = c.social.comments[m.id]!;
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-line pt-1.5 text-[11px]">
+                      <button type="button" className="inline-flex items-center gap-1 rounded-md bg-surface-muted px-2 py-0.5 font-medium text-ink hover:bg-line" onClick={() => setReply({ kind: "comment_reply", commentId: cm.commentId, platform: cm.platform, snippet: m.body.slice(0, 60) })}>
+                        <Reply className="size-3" /> {cm.replied ? "Reply again" : "Reply publicly"}
+                      </button>
+                      {cm.canPrivateReply ? (
+                        <button type="button" className="inline-flex items-center gap-1 rounded-md bg-surface-muted px-2 py-0.5 font-medium text-ink hover:bg-line" title={`One private reply per comment, until ${zoneTime.format(new Date(cm.privateReplyBefore))}`} onClick={() => setReply({ kind: "private_reply", commentId: cm.commentId, platform: cm.platform, snippet: m.body.slice(0, 60) })}>
+                          <Lock className="size-3" /> Private reply
+                        </button>
+                      ) : (
+                        <span className="text-muted">{cm.privateReplied ? "Private reply sent" : "Private reply no longer possible (7 days)"}</span>
+                      )}
+                    </div>
+                  );
+                })() : null}
                 {m.status === "cancelled" ? <p className="mt-1 text-[11px] text-white/75">Cancelled (was scheduled for {m.scheduledFor ? zoneTime.format(new Date(m.scheduledFor)) : "later"})</p> : null}
               </div>
             </div>
@@ -351,12 +393,34 @@ export function Thread({
             .
           </p>
         ) : null}
+        {reply ? (
+          <div className="flex items-center gap-2 rounded-lg bg-brand/10 px-3 py-1.5 text-xs text-ink" role="status">
+            {reply.kind === "comment_reply" ? <Reply className="size-3.5 text-brand" /> : <Lock className="size-3.5 text-brand" />}
+            <span className="min-w-0 flex-1 truncate">
+              {reply.kind === "comment_reply" ? "Public reply" : "Private reply (DM)"} on {reply.platform === "facebook" ? "Facebook" : "Instagram"} to &ldquo;{reply.snippet}&rdquo;
+            </span>
+            <button type="button" aria-label="Cancel reply" onClick={() => setReply(null)} className="text-muted hover:text-ink">
+              <X className="size-3.5" />
+            </button>
+          </div>
+        ) : null}
+        {dmIdentity && !dmIdentity.windowOpen ? (
+          <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-ink" role="status">
+            Meta only allows replies within 24 hours of the contact&apos;s last message, so this DM can&apos;t be sent now. Wait for them to write again.
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={channel} onChange={(e) => setChannel(e.target.value as Send)} aria-label="Send as" className="h-8 w-auto text-xs">
+          <Select value={channel} disabled={!!reply} onChange={(e) => setChannel(e.target.value as Send)} aria-label="Send as" className="h-8 w-auto text-xs">
             {channels.includes("whatsapp_qr") ? <option value="whatsapp_qr" disabled={!c.phone}>WhatsApp (QR){dndFor("whatsapp") ? " (Do not disturb)" : ""}</option> : null}
             {channels.includes("whatsapp") ? <option value="whatsapp" disabled={!c.phone}>WhatsApp{dndFor("whatsapp") ? " (Do not disturb)" : !whatsappOpen ? " (24h window closed)" : ""}</option> : null}
             {channels.includes("email") ? <option value="email" disabled={!c.email}>Email{dndFor("email") ? " (Do not disturb)" : ""}</option> : null}
             {hasChat ? <option value="chat">Website chat</option> : null}
+            {c.social.identities.map((i) => (
+              <option key={i.accountId} value={`dm:${i.accountId}`} disabled={!i.windowOpen}>
+                {i.platform === "facebook" ? "Messenger" : "Instagram DM"} · {i.accountName}
+                {i.windowOpen ? "" : " (24h window closed)"}
+              </option>
+            ))}
             <option value="note">Internal note</option>
           </Select>
           {channel === "whatsapp_qr" && qrNumbers.length > 1 ? (
@@ -395,7 +459,12 @@ export function Thread({
               Approved template{!whatsappOpen ? " (needed: 24-hour window closed)" : ""}
             </label>
           ) : null}
-          {channel !== "note" && channel !== "chat" ? (
+          {social ? (
+            <span className="inline-flex items-center gap-1 text-xs text-muted">
+              <MessageCircle className="size-3.5" /> Sent through Meta straight away
+            </span>
+          ) : null}
+          {channel !== "note" && channel !== "chat" && !social ? (
             <label className="flex items-center gap-1.5 text-xs text-muted">
               <input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} />
               Send later

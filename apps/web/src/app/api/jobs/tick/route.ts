@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, runAppointmentReminders, runBookingHolds, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runDocumentEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runTeamAlerts, runWebinarReminders } from "@asr/core";
+import { pruneMetaEventLog, runAppointmentReminders, runBookingHolds, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runDocumentEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -72,7 +72,11 @@ async function tick(request: Request) {
   // Automatic Meta events (form submits, bookings, payments, trials, webinar sign-ups) queued by the database.
   const metaAuto = await runMetaAutoEvents(run).catch((error) => (console.error("meta auto events failed", error instanceof Error ? error.message : "error"), null));
   const metaLogPruned = await pruneMetaEventLog(run).catch((error) => (console.error("meta log prune failed", error), 0));
-  return Response.json({ ...total, scheduled, inboundMedia, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, holdsReleased, metaAuto, metaLogPruned });
+  // Facebook / Instagram replies and DMs that Meta was too busy for (rate limits), tried again (docs/SOCIAL.md).
+  const socialOutbox = await runSocialOutbox(run).catch((error) => (console.error("social outbox failed", error instanceof Error ? error.message : "error"), null));
+  // Post insights and follower counts that are due (a few per minute; the worker does the same once updated).
+  const socialInsights = Date.now() - started < 50_000 ? await runSocialInsights(run, { limit: 5 }).catch((error) => (console.error("social insights failed", error instanceof Error ? error.message : "error"), null)) : null;
+  return Response.json({ ...total, scheduled, inboundMedia, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, holdsReleased, metaAuto, metaLogPruned, socialOutbox, socialInsights });
 }
 
 export const GET = tick;

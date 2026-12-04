@@ -1,4 +1,4 @@
-import { canManage, getWorkflow, listAccountPeople, listCustomFields, listTriggerLinks, listCalendars, listChannels, listTemplates, templateChoice, listCommunities, listWebinars, listCourses, listForms, listPipelineSummaries, listProducts, listStages, listMetaDatasets, workflowFunnelDataset, workflowProgress } from "@asr/core";
+import { canManage, getWorkflow, listAccountPeople, listCustomFields, listTriggerLinks, listCalendars, listChannels, listTemplates, templateChoice, listCommunities, listWebinars, listCourses, listForms, listPipelineSummaries, listProducts, listStages, listMetaDatasets, listSocialAccounts, listSocialPostChoices, workflowFunnelDataset, workflowProgress } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -33,6 +33,8 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
       people: await listAccountPeople(tx, ctx.agency.id, subAccountId).catch(() => []),
       datasets: await listMetaDatasets(tx, subAccountId).catch(() => []),
       funnel: await workflowFunnelDataset(tx, subAccountId, workflowId),
+      socialAccounts: await listSocialAccounts(tx, subAccountId).catch(() => []),
+      socialPosts: await listSocialPostChoices(tx, subAccountId).catch(() => []),
       pipelines: await Promise.all(pipelines.map(async (p) => ({ id: p.id, name: p.name, stages: await listStages(tx, subAccountId, p.id) }))),
     };
   });
@@ -68,6 +70,8 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
           pipelines: data.pipelines.map((p) => ({ id: p.id, name: p.name, stages: p.stages.map((s) => ({ id: s.id, name: s.name })) })),
           datasets: data.datasets.map((d) => ({ id: d.id, name: d.name, test: Boolean(d.testEventCode), enabled: d.enabled, hasToken: d.hasToken })),
           funnel: data.funnel,
+          socialAccounts: data.socialAccounts.map((a) => ({ id: a.id, name: a.username ? `${a.name} (@${a.username})` : a.name, platform: a.platform })),
+          socialPosts: data.socialPosts,
         }}
       />
     </>

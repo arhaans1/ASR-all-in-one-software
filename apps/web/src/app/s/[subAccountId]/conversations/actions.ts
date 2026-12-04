@@ -49,7 +49,9 @@ export async function sendMessageAction(
   subAccountId: string,
   conversationId: string,
   data: {
-    channel: "email" | "whatsapp" | "whatsapp_qr" | "note" | "chat";
+    channel: "email" | "whatsapp" | "whatsapp_qr" | "note" | "chat" | "facebook" | "instagram";
+    /** Facebook / Instagram: a public reply or private reply to a comment, or a DM inside the 24-hour window. */
+    social?: { kind: "comment_reply" | "private_reply" | "dm"; commentId?: string; accountId?: string };
     subject?: string;
     body: string;
     template?: { id: string; params: string[]; header?: string; urlButtons?: { index: number; param: string }[] };

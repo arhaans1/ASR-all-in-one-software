@@ -2,8 +2,8 @@
 
 Plan, approve and publish posts to clients' Facebook Pages and Instagram professional accounts from each client
 account (sidebar → **Social planner**, module `social`). Stage 1 covers the planner, composer, media and scheduled
-publishing. Stage 2 (comments and DMs in Conversations, workflow triggers and actions, insights) is not built yet; see
-"Stage 2" below.
+publishing. Stage 2 adds comments and DMs in Conversations, workflow triggers and actions, and insights; see
+"Stage 2: engagement and insights" below.
 
 ## Pieces
 
@@ -17,6 +17,10 @@ publishing. Stage 2 (comments and DMs in Conversations, workflow triggers and ac
 | `apps/worker/src/social.ts` | the publisher loop on the Vultr worker (every 30 s) |
 | `apps/web/src/app/s/[subAccountId]/social/` | calendar (month / week / list, drag to reschedule), composer, post page, accounts page |
 | `apps/web/src/app/api/social/meta/start`, `callback` | Facebook Login for connecting Pages |
+| `packages/db/migrations/0267_social_engagement.sql`, `0268_social_engagement_fns.sql` | stage 2: `social_identities`, `social_comments`, `messages.social`, insights / followers / webhook columns, `workflow_enrollments.context`; RLS and the server functions below |
+| `packages/core/src/social-engage.ts` | stage 2: webhook check and parsing, recording comments and DMs, sending replies / private replies / DMs, the outbox, webhook subscriptions, insights and follower counts, the inbox and insights views |
+| `apps/web/src/app/api/social/meta/webhook` | Meta's webhook (GET check, POST signed deliveries) |
+| `apps/web/src/app/s/[subAccountId]/social/insights` | the insights overview |
 
 ## Meta app
 
@@ -35,8 +39,7 @@ Without the app id and secret the accounts page says publishing isn't set up and
 The app needs Facebook Login with the redirect URI `https://<app domain>/api/social/meta/callback` and these
 permissions (Advanced Access through App Review for clients' Pages): `pages_show_list`, `pages_read_engagement`,
 `pages_manage_posts`, `pages_manage_engagement`, `instagram_basic`, `instagram_content_publish`,
-`instagram_manage_comments`, `business_management`. The comment and engagement scopes are asked for now so Stage 2
-doesn't need everyone to reconnect.
+`instagram_manage_comments`, `business_management`, plus Stage 2's permissions (see "App Review for Stage 2").
 
 ## Connecting accounts
 
@@ -109,15 +112,142 @@ anything slower, like videos still processing, is finished by the worker.
   `fetch`; no real tokens.
 - `packages/db/test/rls.test.ts` "social planner": tenant isolation, unreadable tokens, insert resets, publisher-only
   statuses, locks while publishing, server-only claim / result / notify.
-- `apps/worker/test/social.test.ts`: the loop and `SOCIAL_PUBLISHER=off`.
+- `packages/core/test/social-engage.test.ts` (stage 2, mocked Graph and signed webhook bodies; no real tokens): the
+  verify token and signature checks, parsing (echoes and the Page's own comments left out), recording comments, DMs,
+  story replies and mentions on new or existing contacts (once, in every client account that connected the Page),
+  inbox replies (public, one private reply per comment within 7 days, DMs only inside the 24-hour window), rate-limit
+  retries through the outbox, token errors, the workflow triggers (keyword, per post, DM, story) and steps, merging
+  contacts, webhook subscriptions, insights with refused metrics and follower counts, and the overview.
+- `packages/db/test/rls.test.ts` "stage 2": identities and comments read-only and scoped to Conversations and the
+  contact, server-only insights / followers / webhook columns, app_service-only functions.
+- `apps/worker/test/social.test.ts`: the loop, the outbox and insights passes, and `SOCIAL_PUBLISHER=off`.
 
-## Stage 2 (not built)
+## Stage 2: engagement and insights
 
-- Facebook and Instagram comments and DMs in Conversations (webhooks on the same Meta app).
-- Workflow triggers: new comment, keyword comment, new DM, story reply. Actions: reply, private reply DM (within 7 days
-  of a comment), tag, create contact, create deal, assign owner.
-- Respect the 24-hour messaging window: no cold DMs.
-- Insights: reach, engagement, followers per post and account.
+### Comments and DMs in Conversations
 
-Hook points: `social_accounts` already has each Page and Instagram id and token; `social_post_targets.external_id` is
-the published post's id for comments and insights.
+Meta's webhooks come in at `POST /api/social/meta/webhook`. Every delivery is checked against `X-Hub-Signature-256`
+(HMAC-SHA256 of the raw body with `SOCIAL_META_APP_SECRET`); a wrong or missing signature gets 401 and nothing is
+stored. Meta's subscription check (`GET` with `hub.mode=subscribe`) only passes with `SOCIAL_META_VERIFY_TOKEN`.
+
+What is recorded (`parseSocialWebhook`, then `app.social_record_inbound` as app_service):
+
+| Webhook | Field | Becomes |
+|---|---|---|
+| Page (`object: page`) | `feed` (item `comment`, verb `add`) | a Facebook comment |
+| Page | `messages` | a Messenger DM |
+| Instagram (`object: instagram`) | `comments` | an Instagram comment |
+| Instagram | `messages` | an Instagram DM, story reply (`reply_to.story`) or story mention (`story_mention` attachment) |
+
+Echoes of our own sends, deletions, edits, reads and the Page's own comments are left out. Each event goes to every
+client account that connected that Page or Instagram account (`app.social_route`); the same id is stored once per
+account (`provider_message_id` is `<social account id>:<Meta id>`), so Meta's re-deliveries do nothing.
+
+The person is matched by their Facebook / Instagram id on that account (`social_identities`), or a new contact is
+created through `app.upsert_public_contact` (name from the comment, the Messenger profile or the Instagram username;
+source "Facebook" / "Instagram"). Comments are also kept in `social_comments` (post id, permalink, whether we replied
+and whether a private reply was sent). Messages land in the contact's conversation with channel `facebook` or
+`instagram` and `messages.social` saying what it was (`comment`, `dm`, `story_reply`, `story_mention`, `comment_reply`,
+`private_reply`). Comments don't count as "replied" for automations' **Stop early when they reply**; DMs do.
+
+### Replying from the inbox
+
+- **Reply publicly** on a comment bubble: posted under the comment (`POST /{comment}/comments` on Facebook,
+  `/{comment}/replies` on Instagram).
+- **Private reply** on a comment bubble: a DM answering the comment (`POST /{page}/messages` with
+  `recipient.comment_id`). Meta allows **one per comment, within 7 days** of it; the database claims the comment
+  (`social_comments.private_reply_message_id`) so two people can't both send one, and releases it if sending fails. The
+  reply's `recipient_id` links the commenter's Messenger id to the contact, so later DMs land in the same thread.
+- **Messenger / Instagram DM** in the channel picker: only while the 24-hour window is open (the contact messaged that
+  Page or account in the last 24 hours, `social_identities.last_inbound_dm_at`). **No cold DMs**: outside the window the
+  option is disabled, the server refuses it, and `app.social_send_context` checks again right before sending.
+
+Text limits: Facebook comments 8,000, Instagram comments 2,200, Messenger 2,000, Instagram DMs 1,000 characters. Files
+and "Send later" aren't offered for these channels.
+
+### Rate limits and retries
+
+A send that Meta rejects as busy or rate-limited stays `queued` with a retry time (1 minute, or 5 for rate limits,
+doubling up to 3 times); the every-minute tick (`runSocialOutbox` in `/api/jobs/tick`) and, once updated, the worker
+retry it. After 4 tries, or a day in the queue, it's marked failed. A dead token (code 190 etc.) marks the account
+**Reconnect**. Nothing here needs the worker: the tick does all of it, and the worker only adds capacity after
+`deploy/wa-worker/update.sh` is run.
+
+### Workflow triggers and steps
+
+| Trigger | Settings |
+|---|---|
+| New Facebook / Instagram comment | platform, account, posts (any, or picked: posts from the planner or a pasted post id) |
+| Comment with a keyword | the same plus keywords (any of them, not case sensitive) |
+| New Facebook / Instagram DM | platform, account (story replies and mentions don't count) |
+| Instagram story reply or mention | account; replies, mentions or both |
+
+The event is saved on the enrollment (`workflow_enrollments.context.social`: platform, account, comment, post, kind,
+text), so the steps know which comment to answer.
+
+| Step | What it does |
+|---|---|
+| Reply to the comment | a public reply under the comment that started the run |
+| Private reply to the commenter (DM) | one per comment, within 7 days; skipped otherwise |
+| Send a Facebook / Instagram DM | only inside the 24-hour window; skipped otherwise |
+
+Tag, create or update contact, create deal and assign owner are the existing steps (**Add tag**, **Update contact
+field**, **Create deal**, **Assign owner**); the contact already exists when the run starts. Per-post
+matching uses the post id Meta sends (`<page>_<post>` on Facebook; the media id on Instagram); a picked post matches
+either the full id or the part after `_`. Comments on Facebook videos and Reels may carry a different id than the one
+the planner stored, so pick those by pasting the id Meta shows.
+
+### Insights
+
+The tick reads numbers for posts published from the planner (hourly for 2 days, every 6 hours up to 14 days, then daily,
+up to 90 days) and follower counts every 6 hours (`runSocialInsights`; a rate limit stops the pass). Shown on the post
+page (with **Refresh numbers**, at most every 2 minutes per post) and on **Social planner → Insights** (followers per
+account, and reach, impressions and engagement per post for 7 / 30 / 90 days).
+
+| Platform | Reach | Impressions | Engagement |
+|---|---|---|---|
+| Instagram | `reach` | `views` | `total_interactions` (or likes + comments + shares + saves) |
+| Facebook post / photo | `post_impressions_unique` (or `post_total_media_view_unique`) | `post_impressions` (or `post_media_view`) | reactions + comments + shares |
+| Facebook video / Reel | `total_video_impressions_unique` | `total_video_impressions` (or `blue_reels_play_count`) | likes + comments |
+
+Metrics Meta refuses for a post (retired or not valid for that post type) are tried one by one and left out.
+
+### Setting it up
+
+1. Vercel: `SOCIAL_META_VERIFY_TOKEN` (a long random string you choose; never commit it).
+2. In the Meta app (done by the app's admin, not by the code): Webhooks → **Page**: callback
+   `https://<app domain>/api/social/meta/webhook`, the verify token above, fields `feed` and `messages`. **Instagram**:
+   the same callback and token, fields `comments` and `messages`.
+3. Each Page is subscribed to the app automatically when it's connected (`POST /{page}/subscribed_apps` with
+   `feed,messages`); **Social planner → Accounts** shows "Comments and messages: on" and has a **Turn on** button.
+4. Accounts connected before Stage 2 click **Connect more or reconnect** once to grant the new permissions.
+5. For Instagram DMs the account's owner turns on Instagram app → Settings → Messages and story replies → Message
+   controls → Connected tools → **Allow access to messages**.
+
+### App Review for Stage 2
+
+New permissions (asked for at connect time; Advanced Access through App Review for clients' Pages):
+
+| Permission | Why |
+|---|---|
+| `pages_manage_metadata` | subscribe each Page to the app's webhooks |
+| `pages_read_user_content` | read comments and commenters on the Page's posts |
+| `pages_messaging` | Messenger DMs and private replies to comments |
+| `read_insights` | Page post insights |
+| `instagram_manage_messages` | Instagram DMs, story replies and mentions, private replies to Instagram comments |
+| `instagram_manage_insights` | Instagram media insights and follower counts |
+
+Already asked for in Stage 1 and used here: `pages_manage_engagement` (public replies on Facebook),
+`pages_read_engagement`, `instagram_manage_comments` (Instagram comments and replies), `instagram_basic`.
+
+Webhook fields to subscribe: Page `feed`, `messages`; Instagram `comments`, `messages`. (`live_comments`, `mentions`
+and message reactions / reads are not used.)
+
+### Server functions (app_service only)
+
+`app.social_route`, `app.social_identity_name`, `app.social_record_inbound`, `app.social_send_context`,
+`app.social_send_result`, `app.social_outbox_due`, `app.workflow_social_queue`, `app.social_account_tokens`,
+`app.social_webhooks_result`, `app.social_insights_due`, `app.social_insights_save`, `app.social_followers_due`,
+`app.social_followers_save`. People only read `social_identities` and `social_comments` (Conversations module and the
+contact in their scope); the insights, follower and webhook columns are set by the server only (reset on insert,
+no update grant).
