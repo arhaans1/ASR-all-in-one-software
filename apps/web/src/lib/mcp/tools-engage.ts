@@ -5,6 +5,7 @@ import {
   assignConversation,
   createFormFromSpec,
   FIELD_KINDS,
+  ratingScale,
   formInputNames,
   getForm,
   headlessFormSnippet,
@@ -198,12 +199,13 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
   const formFieldArg = z.object({
     id: z.string().max(40).optional().describe("Keep a field when updating: its id from get_form. New fields get one automatically."),
     kind: z.enum(FIELD_KINDS).describe(
-      "Contact fields: first_name, last_name, email, phone, company. custom: fills a contact custom field (custom_field_key). Questions: text, textarea, select, radio, checkboxes (need options), date, number, consent, signature. hidden: filled from a link parameter (param). heading: a note. page_break: starts a new step (multi-step form).",
+      "Contact fields: first_name, last_name, email, phone, company. custom: fills a contact custom field (custom_field_key). Questions: text, textarea, select, radio, checkboxes (need options), date, number, rating (1-5 stars, or 0-10 with scale nps; answers are the numbers as text), consent, signature. hidden: filled from a link parameter (param). heading: a note. page_break: starts a new step (multi-step form).",
     ),
     label: z.string().max(300).optional().describe("Question text (defaults: the kind's name, or the custom field's name)"),
     required: z.boolean().optional(),
     placeholder: z.string().max(200).optional(),
     options: z.array(z.string().min(1).max(200)).max(50).optional().describe("Choices for select, radio and checkboxes"),
+    scale: z.enum(["stars", "nps"]).optional().describe("kind rating: stars (1 to 5, default) or nps (0 to 10)"),
     custom_field_key: z.string().max(80).optional().describe("kind custom: the contact custom field's key (list_custom_fields / create_custom_field)"),
     param: z.string().max(60).optional().describe("kind hidden: the link parameter, e.g. coupon"),
     show_if: z.object({ field_id: z.string().max(40), equals: z.string().max(200) }).optional().describe("Show only when an earlier field (by id) has this answer"),
@@ -211,7 +213,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       .array(z.object({ equals: z.string().max(200), to: z.string().min(1).max(40) }))
       .max(50)
       .optional()
-      .describe('select / radio in a multi-step form: when the answer equals `equals`, skip ahead to the later page_break whose id is `to` (give that page_break an id), or to "submit" to finish the form'),
+      .describe('select / radio / rating in a multi-step form: when the answer equals `equals`, skip ahead to the later page_break whose id is `to` (give that page_break an id), or to "submit" to finish the form'),
   });
   const formSettingsArg = z
     .object({
@@ -228,7 +230,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     })
     .optional();
   const toSpecFields = (fields: z.infer<typeof formFieldArg>[]): FormSpecField[] =>
-    fields.map((f) => ({ id: f.id, kind: f.kind, label: f.label, required: f.required, placeholder: f.placeholder, options: f.options, customFieldKey: f.custom_field_key, param: f.param, showIf: f.show_if && { fieldId: f.show_if.field_id, equals: f.show_if.equals }, jumps: f.jumps }));
+    fields.map((f) => ({ id: f.id, kind: f.kind, label: f.label, required: f.required, placeholder: f.placeholder, options: f.options, scale: f.scale, customFieldKey: f.custom_field_key, param: f.param, showIf: f.show_if && { fieldId: f.show_if.field_id, equals: f.show_if.equals }, jumps: f.jumps }));
   const toSpecSettings = (s: z.infer<typeof formSettingsArg>): FormSpecSettings | undefined =>
     s && {
       submitLabel: s.submit_label,
@@ -259,6 +261,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
         also_accepted: x.alsoAccepted,
         ...(full?.showIf ? { show_if: { field_id: full.showIf.fieldId, equals: full.showIf.equals } } : {}),
         ...(full?.jumps?.length ? { jumps: full.jumps } : {}),
+        ...(full?.kind === "rating" ? { scale: ratingScale(full) } : {}),
       };
     }),
     steps: f.fields.filter((x) => x.kind === "page_break").length + 1,

@@ -1,7 +1,7 @@
 "use client";
 
 import { formSteps, missingInStep, safeFormCss, type FormField, type FormLayout, type FormValues } from "@asr/core/form-schema";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
 import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
@@ -370,6 +370,18 @@ function FieldInput({
       </div>
     );
   }
+  if (kind === "rating") {
+    return (
+      <fieldset aria-describedby={error ? `${id}-err` : undefined}>
+        <legend className="asr-label mb-1.5 text-sm font-medium">
+          {f.label}
+          {f.required ? <span className="ml-0.5 text-red-500">*</span> : null}
+        </legend>
+        <RatingInput id={id} options={options} value={str} onChange={onChange} />
+        {err}
+      </fieldset>
+    );
+  }
   if (kind === "consent") {
     return (
       <div>
@@ -438,6 +450,69 @@ function FieldInput({
         />
       )}
       {err}
+    </div>
+  );
+}
+
+/**
+ * A rating question: five stars, or a 0 to 10 row of numbers (how likely to recommend). Works like radio
+ * buttons (arrow keys move between them); picking the same one again clears an optional answer.
+ */
+function RatingInput({ id, options, value, onChange }: { id: string; options: string[]; value: string; onChange: (v: string) => void }) {
+  const stars = options.length <= 5;
+  const [hover, setHover] = useState<string | null>(null);
+  const shown = Number(hover ?? value);
+  const move = (i: number) => {
+    const next = options[Math.max(0, Math.min(options.length - 1, i))]!;
+    onChange(next);
+    document.getElementById(`${id}-r${next}`)?.focus();
+  };
+  return (
+    <div>
+      <div role="radiogroup" className={cn("asr-rating flex flex-wrap", stars ? "gap-1" : "gap-1.5")} onMouseLeave={() => setHover(null)}>
+        {options.map((o, i) => {
+          const checked = value === o;
+          const on = stars && (value !== "" || hover !== null) && Number(o) <= shown;
+          return (
+            <button
+              key={o}
+              id={`${id}-r${o}`}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              aria-label={stars ? `${o} star${o === "1" ? "" : "s"}` : o}
+              tabIndex={checked || (value === "" && i === 0) ? 0 : -1}
+              onClick={() => onChange(checked ? "" : o)}
+              onMouseEnter={() => setHover(o)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  move(i + 1);
+                } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+                  e.preventDefault();
+                  move(i - 1);
+                }
+              }}
+              className={
+                stars
+                  ? "rounded p-0.5 text-[var(--fp)] focus-visible:outline-2 focus-visible:outline-[var(--fp)]"
+                  : cn(
+                      "size-9 rounded-lg border text-sm font-medium tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fp)]",
+                      checked ? "border-[var(--fp)] bg-[var(--fp)] text-white" : "border-black/15 hover:border-[var(--fp)]",
+                    )
+              }
+            >
+              {stars ? <Star className={cn("size-8", on ? "fill-current" : "fill-transparent opacity-40")} strokeWidth={1.5} /> : o}
+            </button>
+          );
+        })}
+      </div>
+      {!stars ? (
+        <div className="mt-1 flex max-w-[calc(11*2.625rem)] justify-between text-xs opacity-60">
+          <span>Not likely</span>
+          <span>Very likely</span>
+        </div>
+      ) : null}
     </div>
   );
 }

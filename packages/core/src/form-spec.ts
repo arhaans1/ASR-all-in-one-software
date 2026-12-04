@@ -2,7 +2,7 @@ import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { listCustomFields } from "./custom-fields";
 import { UserFacingError } from "./errors";
-import { CONTACT_FIELD_KINDS, FIELD_KINDS, NEW_FORM_SETTINGS, OPTION_KINDS, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
+import { CONTACT_FIELD_KINDS, FIELD_KINDS, NEW_FORM_SETTINGS, OPTION_KINDS, RATING_SCALES, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
 import { createForm, getForm, newFieldId, saveForm, saveFormInput, type FormRecord } from "./forms";
 import { headlessNames, labelName, normName, resolveHeadlessField } from "./headless-forms";
 
@@ -21,6 +21,8 @@ export const formSpecFieldSchema = z.object({
   required: z.boolean().optional(),
   placeholder: z.string().trim().max(200).optional(),
   options: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+  /** kind "rating": 1 to 5 stars ("stars", the default) or a 0 to 10 scale ("nps"). */
+  scale: z.enum(["stars", "nps"]).optional(),
   /** kind "custom": the contact custom field it fills (its key, from list_custom_fields). */
   customFieldKey: z.string().trim().max(80).optional(),
   /** kind "hidden": the link parameter it captures, e.g. "coupon". */
@@ -82,7 +84,7 @@ export function buildFormFields(spec: FormSpecField[], customFields: { key: stri
       label,
       required: f.required ?? base.required,
       placeholder: f.placeholder || null,
-      options: OPTION_KINDS.includes(f.kind) ? f.options! : [],
+      options: OPTION_KINDS.includes(f.kind) ? f.options! : f.kind === "rating" ? [...RATING_SCALES[f.scale ?? "stars"]] : [],
       customFieldKey: f.kind === "custom" ? f.customFieldKey! : null,
       param: f.kind === "hidden" ? f.param! : null,
       showIf: f.showIf ?? null,
@@ -116,7 +118,7 @@ export function headlessFormSnippet(formId: string, fields: FormField[], submitL
   const lines = formInputNames(fields).map((f) => {
     const req = f.required ? " required" : "";
     if (f.kind === "hidden") return `  <input type="hidden" name="${f.inputName}">`;
-    if (f.kind === "select" || f.kind === "radio") return `  <select name="${f.inputName}"${req}>${f.options.map((o) => `<option>${esc(o)}</option>`).join("")}</select>`;
+    if (f.kind === "select" || f.kind === "radio" || f.kind === "rating") return `  <select name="${f.inputName}"${req}>${f.options.map((o) => `<option>${esc(o)}</option>`).join("")}</select>`;
     if (f.kind === "checkboxes") return f.options.map((o) => `  <label><input type="checkbox" name="${f.inputName}" value="${esc(o)}"> ${esc(o)}</label>`).join("\n");
     if (f.kind === "consent") return `  <label><input type="checkbox" name="${f.inputName}"${req}> ${esc(f.label)}</label>`;
     if (f.kind === "textarea") return `  <textarea name="${f.inputName}" placeholder="${esc(f.label)}"${req}></textarea>`;

@@ -97,7 +97,7 @@ describe("form jumps", () => {
     const withJump = (jumps: FormField["jumps"], kind: FormField["kind"] = "radio") => fields.map((f) => (f.id === "biz" ? { ...f, kind, jumps } : f));
     await expect(save(withJump([{ equals: "No", to: "name" }]))).rejects.toThrow("further down");
     await expect(save(withJump([{ equals: "Maybe", to: "last" }]))).rejects.toThrow("isn't one of its choices");
-    await expect(save(withJump([{ equals: "No", to: "last" }], "checkboxes"))).rejects.toThrow("only dropdown and single-choice");
+    await expect(save(withJump([{ equals: "No", to: "last" }], "checkboxes"))).rejects.toThrow("only dropdown, single-choice and rating");
     await save(fields);
     expect((await as(owner, (tx) => getForm(tx, subAccountId, formId)))!.fields.find((f) => f.id === "biz")!.jumps).toEqual(fields[3]!.jumps);
 
