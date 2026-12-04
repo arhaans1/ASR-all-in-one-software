@@ -13,6 +13,7 @@ import {
   createSubAccount,
   defaultInvoicePrefix,
   financialYear,
+  getCreditNote,
   getInvoice,
   getInvoiceForBuyer,
   getPublicProduct,
@@ -20,9 +21,13 @@ import {
   handlePaymentWebhook,
   invoiceTokenFor,
   isValidGstin,
+  listCreditNotes,
   listInvoices,
+  processRefund,
   quoteCheckout,
+  requestCreditNote,
   requestInvoice,
+  requestRefund,
   saveTaxProfile,
   setOrderBump,
   setProductGst,
@@ -161,6 +166,51 @@ describe("GST invoices", () => {
         { name: "Recipe book", rate: 0, taxable: 45000, cgst: 0, total: 45000 },
       ],
     });
+  });
+
+  it("refunds of invoiced orders get credit notes, shared across the invoice's lines", async () => {
+    const main = await as((tx) => createProduct(tx, scope(), { ...base, name: "Yoga plan", price: 2000, gstApplicable: true, gstInclusive: false }));
+    const bump = await as((tx) => createProduct(tx, scope(), { ...base, name: "Mat guide", price: 500 })); // no GST
+    await as((tx) => setOrderBump(tx, subAccountId, main, { bumpProductId: bump }));
+    const orderId = await buy(main, { bump: true }); // 2,360 (2,000 + 18%) + 500 = 2,860
+    const inv = (await invoiceOf(orderId))!;
+    expect(inv.total).toBe(286000);
+    const rzpRefund = (async (url: string, init?: RequestInit) => {
+      const pay = url.match(/payments\/(pay_\w+)\/refund$/)?.[1];
+      if (pay && init?.method === "POST") return Response.json({ id: `rfnd_${++seq}`, status: "processed", amount: JSON.parse(String(init.body)).amount });
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    const refundId = await as((tx) => requestRefund(tx, { ...scope(), userId: owner }, orderId, { amount: 1000, reason: "Moved cities", revokeAccess: false }));
+    expect(await processRefund(service, refundId, rzpRefund)).toMatchObject({ status: "succeeded" });
+
+    const [row] = (await as((tx) => listCreditNotes(tx, subAccountId))).filter((c) => c.refundId === refundId);
+    expect(row).toMatchObject({ invoiceId: inv.id, total: 100000, cancelledAt: null });
+    expect(row!.number).toBe(`FIT/CN${fy.slice(2, 4)}${fy.slice(5)}/0001`);
+    const note = await as((tx) => getCreditNote(tx, subAccountId, row!.id));
+    // 1,000 shared 2,360 : 500 → 825.17 (GST included) and 174.83 (no GST).
+    expect(note).toMatchObject({
+      invoiceNumber: inv.number,
+      reason: "Moved cities",
+      total: 100000,
+      taxable: 69930 + 17483,
+      cgst: 6293,
+      sgst: 6294,
+      igst: 0,
+      lines: [
+        { name: "Yoga plan", rate: 18, taxable: 69930, cgst: 6293, sgst: 6294, total: 82517 },
+        { name: "Mat guide", rate: 0, taxable: 17483, cgst: 0, sgst: 0, total: 17483 },
+      ],
+    });
+    expect(await as((tx) => requestCreditNote(tx, refundId))).toBe(row!.id); // asking again gives the same note
+    expect(await as((tx) => getCreditNote(tx, subAccountId, "not-an-id"))).toBeNull();
+
+    // A refund of an order without an invoice gets no credit note.
+    const plain = await as((tx) => createProduct(tx, scope(), { ...base, name: "Drop-in class", price: 300 }));
+    const plainOrder = await buy(plain);
+    const plainRefund = await as((tx) => requestRefund(tx, { ...scope(), userId: owner }, plainOrder, { revokeAccess: false }));
+    expect(await processRefund(service, plainRefund, rzpRefund)).toMatchObject({ status: "succeeded" });
+    expect((await as((tx) => listCreditNotes(tx, subAccountId))).some((c) => c.refundId === plainRefund)).toBe(false);
+    await expect(as((tx) => requestCreditNote(tx, plainRefund))).rejects.toThrow("No credit note");
   });
 
   it("products without GST get no invoice, and GST can be turned on later", async () => {
