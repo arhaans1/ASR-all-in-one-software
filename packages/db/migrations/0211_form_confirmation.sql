@@ -1,0 +1,1 @@
+ALTER TABLE "form_submissions" ADD COLUMN "confirmed_at" timestamp with time zone;

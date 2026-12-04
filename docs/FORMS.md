@@ -74,6 +74,26 @@ template, are put in the group of that name); a later release stops writing it.
   response's meta after dropping any `survey_*` keys the visitor sent, and `app.submit_form` adds that
   outcome's tags and the score field. Visitors can't choose an outcome or a score.
 
+## Confirmation email
+
+Settings → **Confirmation email** sends the person who filled the form in a short email of the
+form's own (subject and message, with merge tags), from the client account's own email: built-in
+email (Amazon SES) unless the account connected its own SMTP. Turning it on needs a subject, a
+message and an email question on the form.
+
+- Tags: `{{contact.first_name}}`, `{{contact.last_name}}`, `{{contact.name}}`, `{{contact.email}}`,
+  `{{form.name}}`, `{{form.answers}}` (every answer, one per line, signatures as "Signed"),
+  `{{location.name}}`; `{{tag | fallback}}` for empty values.
+- The tick (`/api/jobs/tick`, every minute) claims each new response once
+  (`form_submissions.confirmed_at`, `app.form_confirmations_due`, service only) and queues the email
+  with `app.queue_system_email`, so it shows in the contact's conversation and counts as email usage.
+- Not sent for disqualified responses, addresses that bounced or complained, or the same person on the
+  same form again within an hour (a double submit, or someone typing another person's address
+  twice). Only responses from the last 30 minutes are picked up, so switching it on doesn't email
+  older ones.
+- Visitors never see the email's settings (the public form gets it switched off).
+- Longer follow-ups, WhatsApp or anything with waits: a "Form submitted" automation.
+
 ## Save the lead after the first step
 
 For multi-step forms, such as the call funnels' two-step application. In the builder: **Lead
