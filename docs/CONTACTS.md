@@ -48,7 +48,8 @@ Tick rows (or the header box for the page) to:
 - **Ask for a review** (Reputation on, `reputation.send`): sends review requests to up to 200 contacts at a time, skipping
   those asked in the last week or with no address on the channel (docs/REPUTATION.md "Bulk requests").
 - **Merge** (2–10 ticked contacts, with Edit and Delete contacts): see Duplicates below
-- **Delete** (admins)
+- **Delete** (admins). The contact's active automation runs are cancelled and broadcast messages not sent yet are
+  skipped (trigger `contact_deleted`); orders, bookings and form submissions stay.
 
 With the whole page ticked, **Select all N matching** applies the action to every contact matching the search and
 filters, up to 5,000 at a time (narrow the filters for more). The server works out the contacts again from the filter
@@ -66,10 +67,12 @@ contacts** and **Delete contacts**.
 
 - Moves everything linked to the duplicate: notes, deals, appointments, form submissions, orders, subscriptions,
   automation runs and their history, Meta event logs and queue, trigger-link clicks, webinar watch time, community
-  posts and comments, broadcasts, course enrollments, community memberships and likes, webinar registrations,
-  assignees and the portal profile.
-- Where both contacts have the same thing (the same course, community, webinar session, broadcast, assignee or
-  portal profile), the kept contact's stays and the duplicate's is dropped. A live run of an automation both are in
+  posts and comments, lesson comments, social comments and identities, broadcasts, course enrollments, community
+  memberships and likes, webinar registrations, proposals, estimates, contracts and invoices, custom object record
+  links, review requests, assignees and the portal profile. Anything that points at a contact needs a line here:
+  without one, deleting the duplicate clears or deletes it.
+- Where both contacts have the same thing (the same course, community, webinar session, broadcast, object record,
+  assignee or portal profile), the kept contact's stays and the duplicate's is dropped. A live run of an automation both are in
   is cancelled for the duplicate.
 - Conversations: the duplicate's moves over, or, when both have one, its messages move into the kept contact's
   conversation (unread counts added, the latest preview kept).
