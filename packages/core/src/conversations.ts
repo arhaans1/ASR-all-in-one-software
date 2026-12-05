@@ -68,6 +68,18 @@ export async function listChannels(tx: UserTx, subAccountId: string) {
     .orderBy(desc(messagingChannels.isDefault), asc(messagingChannels.createdAt));
 }
 
+/**
+ * Whether email can be sent from this account, as `sendMessage` decides it: built-in email (the
+ * default, no channel row) once the service is set up, or the account's own SMTP channel.
+ */
+export async function canSendEmail(tx: UserTx, subAccountId: string, channels?: { kind: string }[]): Promise<boolean> {
+  // In a savepoint: people who can't read email settings get "no", and the page's transaction carries on.
+  const settings = await tx.transaction((sp) => getEmailSettings(sp as unknown as UserTx, subAccountId)).catch(() => null);
+  if (!settings) return false;
+  if (settings.provider !== "custom_smtp") return builtinEmailReady();
+  return (channels ?? (await listChannels(tx, subAccountId))).some((c) => c.kind === "email");
+}
+
 /** The partial unique index on (sub_account_id, kind): one of each kind per account, except WhatsApp (QR). */
 export const ONE_PER_KIND = sql`kind <> 'whatsapp_qr'`;
 

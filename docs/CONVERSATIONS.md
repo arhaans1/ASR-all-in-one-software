@@ -9,6 +9,10 @@ Each contact has one conversation (email, WhatsApp, notes). Email reaches a thre
 | Replies the client sends from Gmail / Outlook itself | The connected mailbox's **Sent folder**, read over IMAP | Outbound, **“Sent from mailbox”** |
 | Replies to built-in emails, with no mailbox (default for built-in email) | Amazon SES receiving on a signed reply address; see `docs/AMAZON_SES.md` → *Receiving replies* | Inbound |
 
+**Send as → Email** is offered whenever the account can send email: with built-in email (the default, no
+channel to connect) once the service is set up, or with the account's own SMTP connected
+(`canSendEmail`, the same rule `sendMessage` applies). Booking notifications use the same check.
+
 ## Connecting a mailbox (IMAP)
 
 Go to **Conversations → Channels → Two-way email (IMAP)**.

@@ -68,7 +68,7 @@ export function NotificationsCard({
               <input type="checkbox" className="size-4 accent-brand" checked={n.email} onChange={(e) => set("email", e.target.checked)} />
               From your connected email account
             </label>
-            {!channels.email ? <p className="mt-1 text-xs text-warning">Connect an email account under Conversations → Channels first.</p> : null}
+            {!channels.email ? <p className="mt-1 text-xs text-warning">Email isn't set up yet: turn on built-in email or connect an email account under Conversations → Channels.</p> : null}
           </div>
           <div>
             <Label htmlFor="n-wa">Send by WhatsApp</Label>
