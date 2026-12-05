@@ -7,7 +7,7 @@ export function AgencyBillingFields({ profile, agencyName }: { profile: AgencyBi
     <>
       <Field label="Business name" name="legalName" required maxLength={200} defaultValue={profile?.legalName ?? agencyName} hint="as on your GST registration, if you have one" />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="GSTIN" name="gstin" maxLength={15} defaultValue={profile?.gstin ?? ""} placeholder="27ABCDE1234F1Z5" hint="optional" autoComplete="off" />
+        <Field label="GSTIN" name="gstin" maxLength={20} defaultValue={profile?.gstin ?? ""} placeholder="27ABCDE1234F1Z5" hint="optional" autoComplete="off" />
         <SelectField label="State" name="stateCode" defaultValue={profile?.stateCode ?? ""}>
           <option value="">Choose…</option>
           {Object.entries(GST_STATES)
