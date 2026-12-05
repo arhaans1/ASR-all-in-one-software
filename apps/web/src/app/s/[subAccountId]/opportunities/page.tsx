@@ -1,4 +1,4 @@
-import { canManage, contactDisplayName, contactPickList, getBoard, getPreferences, listCustomFields, listPipelineSummaries, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
+import { canManage, contactDisplayName, contactPickList, getPreferences, listCustomFields, listPipelineSummaries, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { KanbanSquare, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, cn, EmptyState, formatMoney, PageHeader } from "@/components/ui";
@@ -25,22 +25,29 @@ export default async function OpportunitiesPage({
   const { subAccountId } = await params;
   const { pipeline: pipelineParam, status: statusParam } = await searchParams;
   const status = (STATUSES.find((s) => s.key === statusParam)?.key ?? "open") as DealStatus;
-  // The board loads while the access check runs (RLS applies).
-  const boardData = startLoading(
-    asUser(async (tx, user) => {
-      const [pipelines, dealFields, prefs] = await oneByOne(
+  // The board loads while the access check runs (RLS applies). The pipeline list and the board load side by side in
+  // two transactions: the board guesses the pipeline (the one asked for, else the first) and loads again in the rare
+  // case the list picks another (an id that isn't one of the account's pipelines).
+  const listsLoad = startLoading(
+    asUser((tx, user) =>
+      oneByOne(
         () => listPipelineSummaries(tx, subAccountId),
         () => listCustomFields(tx, subAccountId, "opportunity"),
         () => getPreferences(tx, user.sub),
-      );
+      ),
+    ),
+  );
+  const guessLoad = startLoading(asUser((tx) => loadBoard(tx, subAccountId, pipelineParam, status)).catch(() => null));
+  const boardData = startLoading(
+    (async () => {
+      const [[pipelines, dealFields, prefs], guess] = await Promise.all([listsLoad(), guessLoad()]);
       const pipeline = pipelines.find((p) => p.id === pipelineParam) ?? pipelines[0];
       if (!pipeline) return null;
-      const [board, openBoard] = await oneByOne(
-        () => getBoard(tx, subAccountId, pipeline.id, status),
-        () => status === "open" ? null : getBoard(tx, subAccountId, pipeline.id, "open"),
-      );
-      return { pipelines, pipeline, board, openBoard: openBoard ?? board, dealFields, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
-    }),
+      const loaded = guess?.pipelineId === pipeline.id ? guess : await asUser((tx) => loadBoard(tx, subAccountId, pipeline.id, status));
+      if (!loaded) return null;
+      const { board, openBoard } = loaded;
+      return { pipelines, pipeline, board, openBoard, dealFields, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
+    })(),
   );
   // The contact picker is checked row by row by RLS, so it loads in its own transaction alongside the board and the
   // access check; it is used only when the person can open Contacts.

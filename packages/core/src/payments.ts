@@ -34,9 +34,16 @@ import { descNullsLast } from "./sql-order";
 export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe" } as const;
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD"] as const;
 
+// Making an Intl formatter costs 30-70 µs and pages format a value per row, so each currency's is made once.
+const moneyFormats = new Map<string, Intl.NumberFormat>();
 /** "₹4,999.00" from 499900 paise. */
 export function formatMoney(amount: number, currency: string) {
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(amount / 100);
+  let f = moneyFormats.get(currency);
+  if (!f) {
+    f = new Intl.NumberFormat("en-IN", { style: "currency", currency }); // throws for an unknown code, as before
+    if (moneyFormats.size < 200) moneyFormats.set(currency, f);
+  }
+  return f.format(amount / 100);
 }
 
 export const BILLING_KINDS = { one_time: "One-time payment", subscription: "Subscription", instalments: "Instalments" } as const;

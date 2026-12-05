@@ -108,7 +108,9 @@ export default async function ClientOnboarding({ params, searchParams }: { param
                 ? "Finish these steps and our team starts work right away. Most take a few minutes."
                 : journey?.current
                   ? `Now: ${journey.current.title}${journey.launch?.date && journey.launch.status !== "done" ? ` · Launch around ${formatProjectDate(journey.launch.date)}` : ""}`
-                  : "Thank you for working with us."}
+                  : summary.percent < 100
+                    ? "Our team is working on it. You'll see updates here as each part is finished." // one-phase projects have no road to launch
+                    : "Thank you for working with us."}
             </p>
           </div>
           {steps.length ? <Badge tone="warning">{steps.length} waiting on you</Badge> : <Badge tone="success">Nothing waiting on you</Badge>}

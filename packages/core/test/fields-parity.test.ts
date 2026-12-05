@@ -141,6 +141,9 @@ describe("custom values and merge tags", () => {
     await expect(as(owner, (tx) => createCustomValue(tx, scope(), { name: "booking link", value: "x" }))).rejects.toThrow("already exists");
     await expect(as(member, (tx) => createCustomValue(tx, scope(), { name: "Mine", value: "x" }))).rejects.toThrow("Only admins");
     await as(owner, (tx) => updateCustomValue(tx, subAccountId, id, { name: "Book a visit", value: "https://cal.example/mehta-new" }));
+    await expect(as(owner, (tx) => updateCustomValue(tx, subAccountId, id, { name: "SUPPORT PHONE", value: "x" }))).rejects.toThrow("already exists");
+    await as(owner, (tx) => updateCustomValue(tx, subAccountId, id, { name: "book a visit", value: "https://cal.example/mehta-new" })); // its own name, other capitals
+    await as(owner, (tx) => updateCustomValue(tx, subAccountId, id, { name: "Book a visit", value: "https://cal.example/mehta-new" }));
     const values = await as(member, (tx) => listCustomValues(tx, subAccountId));
     expect(values.map((v) => [v.key, v.name, v.value])).toEqual([
       ["booking_link", "Book a visit", "https://cal.example/mehta-new"], // folder "Links"
