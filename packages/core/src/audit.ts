@@ -90,6 +90,11 @@ export async function listAuditLog(
   if (scope.entityId) where.push(eq(auditLog.entityId, scope.entityId));
   if (scope.contactId) {
     // Notes and tasks are logged under their own ids; a deleted one no longer has a contact to match.
+    // The `= any(array(...))` prefilter lists the same ids so audit_log_entity_idx finds the rows: the OR alone made
+    // Postgres scan the agency's whole log and run its RLS check on every row first (~100 ms on 2,600 rows).
+    where.push(sql`${auditLog.entityId} = any(array(select ${scope.contactId}::uuid
+      union all select n.id from public.contact_notes n where n.contact_id = ${scope.contactId}
+      union all select k.id from public.contact_tasks k where k.contact_id = ${scope.contactId}))`);
     where.push(sql`(${auditLog.entityId} = ${scope.contactId}
       or (${auditLog.entityType} = 'contact_notes' and ${auditLog.entityId} in (select n.id from public.contact_notes n where n.contact_id = ${scope.contactId}))
       or (${auditLog.entityType} = 'contact_tasks' and ${auditLog.entityId} in (select k.id from public.contact_tasks k where k.contact_id = ${scope.contactId})))`);

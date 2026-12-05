@@ -34,9 +34,15 @@ export const extendSupportGrant = (tx: UserTx, grantId: string, hours: number) =
   guarded(async () => void (await tx.execute(sql`select app.extend_support_grant(${grantId}::uuid, ${z.number().int().min(1).max(720).parse(hours)}::int)`)));
 export const revokeSupportGrant = (tx: UserTx, grantId: string) => guarded(async () => void (await tx.execute(sql`select app.revoke_support_grant(${grantId}::uuid)`)));
 
+/**
+ * The agency's support grants and platform owner visits. Platform staff aren't in the agency, so profile RLS hides their
+ * names from it: those come from app.list_platform_staff (the "Who" list), and a person who has left the platform team
+ * shows as such.
+ */
 export async function listSupportGrants(tx: UserTx, agencyId: string) {
-  return tx.execute<{
+  const rows = await tx.execute<{
     id: string;
+    platform_user_id: string;
     platform_user_name: string | null;
     sub_account_name: string | null;
     reason: string | null;
@@ -47,7 +53,7 @@ export async function listSupportGrants(tx: UserTx, agencyId: string) {
     kind: "grant" | "owner_visit";
     status: "active" | "expired" | "revoked";
   }>(sql`
-    select g.id, g.kind, coalesce(p.full_name, p.email) as platform_user_name, s.name as sub_account_name, g.reason,
+    select g.id, g.kind, g.platform_user_id, coalesce(p.full_name, p.email) as platform_user_name, s.name as sub_account_name, g.reason,
       coalesce(b.full_name, b.email) as granted_by_name, g.expires_at, g.revoked_at, g.created_at,
       case when g.revoked_at is not null then 'revoked' when g.expires_at <= now() then 'expired' else 'active' end as status
     from public.support_grants g
@@ -55,6 +61,9 @@ export async function listSupportGrants(tx: UserTx, agencyId: string) {
     left join public.profiles b on b.id = g.granted_by
     left join public.sub_accounts s on s.id = g.sub_account_id
     where g.agency_id = ${agencyId}::uuid order by (g.revoked_at is null and g.expires_at > now()) desc, g.created_at desc limit 100`);
+  if (rows.every((r) => r.platform_user_name)) return rows;
+  const staff = new Map((await listPlatformStaff(tx, agencyId).catch(() => [])).map((p) => [p.user_id, p.name]));
+  return rows.map((r) => ({ ...r, platform_user_name: r.platform_user_name ?? staff.get(r.platform_user_id) ?? "A former ASR team member" }));
 }
 export const listPlatformStaff = (tx: UserTx, agencyId: string) =>
   guarded(() => tx.execute<{ user_id: string; name: string; email: string | null; role: string }>(sql`select * from app.list_platform_staff(${agencyId}::uuid)`));
