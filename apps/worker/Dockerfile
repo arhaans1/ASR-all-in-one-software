@@ -7,6 +7,8 @@ RUN git config --global url."https://github.com/".insteadOf "ssh://git@github.co
   && corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+# pnpm applies these to dependencies while installing (patchedDependencies in pnpm-workspace.yaml).
+COPY patches patches/
 COPY packages/db/package.json packages/db/
 COPY packages/core/package.json packages/core/
 COPY apps/worker/package.json apps/worker/

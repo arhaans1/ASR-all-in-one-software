@@ -128,6 +128,11 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
 - Pages load their access context in one query (`getSubAccountAccess`, `getAgencyAccess`, `loadShellData`). postgres.js
   doesn't pipeline statements behind the transaction pooler, so cut the number of statements rather than wrapping them in
   `Promise.all`.
+- **One round trip per query, after its first run.** Without prepared statements, postgres.js asked the server for a
+  query's parameter types (Describe) before every run with parameters: two round trips each. Our patch
+  (`patches/postgres@3.4.9.patch`) remembers the answer per query text in each client, so later runs send the types with
+  the query and take one. If a column's type changes while the app runs, a query using it can fail once before it asks
+  again (migrations are additive, so this should not happen). When upgrading postgres.js, port the patch or drop it.
 - **Start a page's data before its access check** with `startLoading(asUser(...))` and await it after `requireModule` /
   `requireAgency`. RLS applies to the early load and nothing renders before the check passes, so the page no longer waits
   for the check and then for its data. Work that writes, or that the check decides (a manager-only list), stays after it.

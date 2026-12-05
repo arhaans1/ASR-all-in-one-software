@@ -20,8 +20,9 @@ import { Dialog } from "@/components/ui/overlay";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Review = { id: string; status: string; content: StudioContent; message: string | null; decidedByGuest: string | null; decisionNote: string | null };
-type LinkRow = { id: string; expiresAt: string; revoked: boolean; hasPassword: boolean; lastUsedAt: string | null };
+type LinkRow = { id: string; expiresAt: string; revoked: boolean; hasPassword: boolean; older: boolean; lastUsedAt: string | null };
 const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
+const REVIEW_STATUS: Record<string, string> = { in_review: "In review", approved: "Approved", changes_requested: "Changes requested", cancelled: "Replaced by a newer version" };
 
 export function StudioItemView(p: {
   subAccountId: string;
@@ -85,7 +86,7 @@ export function StudioItemView(p: {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-semibold text-ink">
             Review{" "}
-            {p.review ? <Badge tone={p.review.status === "approved" ? "success" : p.review.status === "in_review" ? "warning" : "danger"}>{p.review.status.replace("_", " ")}</Badge> : null}
+            {p.review ? <Badge tone={p.review.status === "approved" ? "success" : p.review.status === "in_review" ? "warning" : "danger"}>{REVIEW_STATUS[p.review.status] ?? p.review.status.replace("_", " ")}</Badge> : null}
           </p>
           {open ? (
             <div className="flex flex-wrap gap-2">
@@ -161,6 +162,7 @@ export function StudioItemView(p: {
                 <span className="text-muted">
                   {l.revoked ? "Turned off" : new Date(l.expiresAt) < new Date() ? "Expired" : `Works until ${DATE.format(new Date(l.expiresAt))}`}
                   {l.hasPassword ? " · password" : ""}
+                  {l.older ? " · earlier version" : ""}
                   {l.lastUsedAt ? ` · last opened ${DATE.format(new Date(l.lastUsedAt))}` : ""}
                 </span>
                 {!l.revoked ? (
