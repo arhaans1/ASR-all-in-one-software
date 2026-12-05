@@ -6,6 +6,11 @@ Short state of the second parallel build session, for whoever picks it up next.
 - Own branches only (`claude/<topic>-<timestamp>`), rebase on `origin/main` before each PR, small PRs,
   squash-merge on green CI (`check` + `e2e`). Draft PR → `.../pulls/N/ccr/ready_for_review` → merge.
 - **Migrations: 0300–0349 only** (the other session uses numbers below 0300). Used: 0300, 0301.
+- **Apply each of this session's migrations to prod (`uizmnieoaojzckutudtt`) as soon as its PR merges**, with
+  Supabase `apply_migration` (name = the file name without `.sql`, the file's SQL as is), then check that it matches the
+  repo: `md5(pg_get_functiondef(...))` and grants on prod against a database freshly migrated from the repo (the e2e
+  server's `asr_e2e` after a restart). Prod records migrations only in Supabase's list; `drizzle.__drizzle_migrations`
+  stopped at 0273, so don't add rows there.
 - **Don't touch WhatsApp code** (the other session owns it: `whatsapp*`, `wa-*`, `apps/worker`, QR numbers).
 - Never buy anything or upgrade a paid plan.
 - Vercel prod deploys are capped until about 16:35 IST on 6 Dec 2026: **batch merges** (each merge to
@@ -82,7 +87,7 @@ older than the last applied one, so the other session's migrations must also be 
 0300 has no `meta/_snapshot.json` on purpose (schema unchanged; avoids a second snapshot with the same `prevId`).
 Open question for Arhaan: the agency's own (internal) workspace counts toward the plan's client-account limit
 (usage page and onboarding), so a Free agency can't sell a client plan (its one place is the workspace).
-Ideas for more hunting: instalments (spec 19's mock covers the Razorpay side), a client account sold on a subscription (spec 21 covers a one-time sale), archiving / restoring accounts in the UI.
+The handoff's earlier hunting ideas are covered now: archiving / restoring accounts (36), instalments (38), a client account sold on a subscription (39).
 Tip: dnd-kit's keyboard reordering in specs needs a short pause between key presses (see spec 17).
 
 ## QA list from Arhaan's manual E2E run on prod (16 items), 2026-12-05
@@ -116,7 +121,12 @@ the app's start route in hand (`route.fetch({ maxRedirects: 0 })`). Meta Ads and
 `GRAPH_URL` in `packages/core/src/meta-ads.ts`; the mock answers unknown Graph GETs with `{ data: [] }`.
 | #240 | GHL parity: calendars | Collective calendars (docs/CALENDARS.md "Collective calendars"): a time is open only when every member is free; a booking blocks each member on their other team calendars; checked again in the database under the members' locks. Migration **0301** (hand-written, no snapshot) | 35 |
 
-**Migration 0301** (`0301_collective_calendars.sql`): apply on prod **after** 0300 and 0279 (journal `when` order).
+**Migration 0301** (`0301_collective_calendars.sql`): **applied on prod 5 Dec 2026** (after 0279 and 0300); all 8
+functions, their grants and `calendars_kind_check` match the repo (md5 of `pg_get_functiondef`).
 It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`, `reschedule_appointment_public` and
 `calendar_host_connections` with versions that know `collective`, and adds `host_busy`, `collective_busy` and
 `book_collective_appointment` (granted to `anon`, like `book_team_appointment`).
+
+| PR | Area | Found / fixed | Spec |
+|---|---|---|---|
+| #241 | Accounts, Meta datasets, instalments | No `not-found.tsx` anywhere: every `notFound()` (a deleted client account, a wrong link, a booking link of a deleted account) showed Next's bare unbranded 404 with no way back → `app/not-found.tsx` (neutral wording, visitors see it too). The dataset's edit and remove buttons were icon-only with no accessible name → `FormDialog` `triggerLabel`. Graph mock answers Conversions API events (JSON body; `e2e-bad-token-…` is refused like an expired token). Instalments and client accounts sold on a subscription (failed payment → grace warning → cleared; cancelled → paused; subscribing again relinks the same account): no bugs | 36–39 |

@@ -231,3 +231,127 @@ describe("access helpers after 0274 return exactly what the 0273 versions did", 
     expect(await as(u.subVisitor, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.platform_sub_access(${ids.sub}::uuid) as ok`))[0]!.ok)).toBe(true);
   });
 });
+
+// Migration 0280 remembers app.can / app.has_module / app.platform_sub_access / app.data_scope answers for the rest
+// of one statement (the transaction-local setting app.access_memo). The rules moved unchanged into *_uncached
+// copies; these tests check the remembered answers always equal a fresh one.
+describe("access memo (0280)", () => {
+  /** Every person x place x key: memoised (first call and repeat) vs uncached, in one statement. */
+  async function compareMemo(tx: UserTx, a: Args) {
+    const uuids = (xs: string[]) => sql`${`{${xs.join(",")}}`}::uuid[]`;
+    const [row] = await tx.execute<{ mismatches: string[] | null; calls: number; trues: number; memo: number }>(sql`
+      with subs as (select unnest(${uuids(a.subs)}) id),
+      keys as (select key from public.permissions union all select 'nope.view' union all select 'odd=key' union all select E'odd\nkey'),
+      mods as (select distinct module from public.permissions union all select 'nope'),
+      cmp(f, arg, n, r, o) as (
+        select 'can', s.id || ' ' || k.key, app.can(s.id, k.key)::text, app.can(s.id, k.key)::text, app.can_uncached(s.id, k.key)::text from subs s, keys k
+        union all select 'has_module', s.id || ' ' || m.module, app.has_module(s.id, m.module)::text, app.has_module(s.id, m.module)::text, app.has_module_uncached(s.id, m.module)::text from subs s, mods m
+        union all select 'platform_sub_access', s.id::text, app.platform_sub_access(s.id)::text, app.platform_sub_access(s.id)::text, app.platform_sub_access_uncached(s.id)::text from subs s
+        union all select 'data_scope', s.id::text, app.data_scope(s.id), app.data_scope(s.id), app.data_scope_uncached(s.id) from subs s
+        union all select 'null sub', k.key, app.can(null, k.key)::text, app.has_module(null, k.key)::text, app.can_uncached(null, k.key)::text from keys k
+      )
+      select array_agg(f || '(' || arg || '): ' || coalesce(n, 'null') || ' / ' || coalesce(r, 'null') || ' <> ' || coalesce(o, 'null'))
+          filter (where n is distinct from o or r is distinct from o or (f = 'null sub' and r is distinct from 'false')) as mismatches,
+        count(*)::int as calls, count(*) filter (where o = 'true')::int as trues, length(current_setting('app.access_memo', true))::int as memo
+      from cmp`);
+    return row!;
+  }
+
+  it("remembered answers equal fresh ones for every person, place and key", async () => {
+    const a = await args();
+    for (const [name, who] of Object.entries(u)) {
+      const r = await asClaims(who, (tx) => compareMemo(tx, a));
+      expect(r.mismatches ?? [], name).toEqual([]);
+      expect(r.calls).toBeGreaterThan(1000);
+    }
+    const owner = await asClaims(u.owner, (tx) => compareMemo(tx, a));
+    expect(owner.trues).toBeGreaterThan(100);
+    expect(owner.memo).toBeGreaterThan(80); // the memo was really used
+  }, 180_000);
+
+  /** Reads `expr` (as text), runs `write`, reads it again and fresh, all inside ONE top-level statement; rolled back. */
+  async function probe(who: string, expr: string, fresh: string, write: string) {
+    let out: string | undefined;
+    await t.admin
+      .transaction(async (tx) => {
+        await tx.execute(sql`select set_config('request.jwt.claims', ${JSON.stringify({ sub: who, role: "authenticated" })}, true)`);
+        await tx.execute(
+          sql.raw(`create function pg_temp.memo_probe() returns text language plpgsql as $p$
+            declare a text; b text; c text;
+            begin
+              execute 'select (' || ${pgLit(expr)} || ')::text' into a;
+              execute ${pgLit(write)};
+              execute 'select (' || ${pgLit(expr)} || ')::text' into b;
+              execute 'select (' || ${pgLit(fresh)} || ')::text' into c;
+              return concat_ws(',', coalesce(a, 'null'), coalesce(b, 'null'), coalesce(c, 'null'));
+            end $p$`),
+        );
+        out = (await tx.execute<{ r: string }>(sql`select pg_temp.memo_probe() as r`))[0]!.r;
+        throw new Rollback();
+      })
+      .catch((e) => {
+        if (!(e instanceof Rollback)) throw e;
+      });
+    return out!;
+  }
+  class Rollback extends Error {}
+  const pgLit = (s: string) => `'${s.replaceAll("'", "''")}'`;
+
+  it("a write to anything the rules read, later in the same statement, is seen straight away", async () => {
+    const sub = ids.sub;
+    const can = (k: string) => [`app.can('${sub}', '${k}')`, `app.can_uncached('${sub}', '${k}')`] as const;
+    const mod = (m: string) => [`app.has_module('${sub}', '${m}')`, `app.has_module_uncached('${sub}', '${m}')`] as const;
+    const clientUserM = await membershipId(u.clientUser, ids.sub);
+    const staffM = await membershipId(u.staff, null);
+    const cases: [string, string, readonly [string, string], string, string][] = [
+      ["membership suspended", u.clientAdmin, can("contacts.view"), `update public.memberships set status = 'suspended' where user_id = '${u.clientAdmin}'`, "true,false,false"],
+      ["override added", u.clientUser, can("opportunities.view"), `insert into public.membership_overrides (membership_id, permission_key, effect) values ('${clientUserM}', 'opportunities.view', 'deny') on conflict (membership_id, permission_key) do update set effect = 'deny'`, "true,false,false"],
+      ["override removed", u.staff, can("contacts.delete"), `delete from public.membership_overrides where membership_id = '${staffM}' and permission_key = 'contacts.delete'`, "false,true,true"],
+      ["role permission removed", u.manager, can("contacts.view"), `delete from public.role_permissions where permission_key = 'contacts.view' and role_id = (select role_id from public.memberships where user_id = '${u.manager}')`, "true,false,false"],
+      ["account suspended", u.owner, mod("contacts"), `update public.sub_accounts set status = 'suspended' where id = '${sub}'`, "true,false,false"],
+      ["agency archived", u.owner, mod("contacts"), `update public.agencies set deleted_at = now() where id = '${ids.agency}'`, "true,false,false"],
+      ["feature hidden for the agency", u.owner, mod("courses"), `insert into public.agency_feature_overrides (agency_id, feature_key, state) values ('${ids.agency}', 'courses', 'hidden')`, "true,false,false"],
+      ["feature hidden for the account", u.owner, mod("contacts"), `insert into public.sub_account_features (agency_id, sub_account_id, feature_key, state) values ('${ids.agency}', '${sub}', 'contacts', 'hidden')`, "true,false,false"],
+      ["super-admin key removed", u.owner, can("conversations.whatsapp_qr"), `delete from public.agency_superadmin_keys where agency_id = '${ids.agency}'`, "true,false,false"],
+      ["support grant revoked", u.subVisitor, [`app.platform_sub_access('${sub}')`, `app.platform_sub_access_uncached('${sub}')`], `update public.support_grants set revoked_at = now() where platform_user_id = '${u.subVisitor}'`, "true,false,false"],
+      ["support grant via has_module", u.visitor, mod("contacts"), `update public.support_grants set revoked_at = now() where platform_user_id = '${u.visitor}'`, "true,false,false"],
+      ["data scope widened", u.staff, [`app.data_scope('${sub}')`, `app.data_scope_uncached('${sub}')`], `update public.memberships set data_scope = 'all' where id = '${staffM}'`, "assigned,all,all"],
+      ["membership added", u.outsider, mod("contacts"), `insert into public.memberships (agency_id, user_id, status, role_id) values ('${ids.agency}', '${u.outsider}', 'active', (select role_id from public.memberships where user_id = '${u.staff}'))`, "false,true,true"],
+      ["signed-in person changes", u.owner, can("contacts.view"), `select set_config('request.jwt.claims', '{"sub":"${u.outsider}","role":"authenticated"}', true)`, "true,false,false"],
+    ];
+    for (const [name, who, [expr, fresh], write, want] of cases) expect(await probe(who, expr, fresh, write), name).toBe(want);
+  });
+
+  it("every table the rules read clears the memo when written", async () => {
+    // Walk the helpers the *_uncached functions call (by name in their bodies) and collect the tables they read.
+    const rows = await t.admin.execute<{ tbl: string; has: boolean }>(sql`
+      with recursive fns(name) as (
+        select unnest(array['can_uncached', 'has_module_uncached', 'platform_sub_access_uncached', 'data_scope_uncached']) collate "C"
+        union
+        select m[1] from fns join pg_proc p on p.proname = fns.name and p.pronamespace = 'app'::regnamespace,
+          regexp_matches(p.prosrc, 'app\\.([a-z_]+)\\(', 'g') m
+      ),
+      tbls as (
+        select distinct m[1] as tbl from fns join pg_proc p on p.proname = fns.name and p.pronamespace = 'app'::regnamespace,
+          regexp_matches(p.prosrc, 'public\\.([a-z_]+)', 'g') m
+        where exists (select 1 from pg_class c where c.relname = m[1] and c.relnamespace = 'public'::regnamespace and c.relkind = 'r')
+      )
+      select tbl, exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || tbl)::regclass and g.tgname = '_access_memo_reset')
+        and exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || tbl)::regclass and g.tgname = '_access_memo_reset_truncate') as has
+      from tbls order by tbl`);
+    expect(rows.length).toBeGreaterThanOrEqual(14);
+    expect(rows.filter((r) => !r.has).map((r) => r.tbl)).toEqual([]);
+  });
+
+  it("odd keys never forge or read an entry", async () => {
+    const r = await asClaims(u.clientUser, async (tx) =>
+      (
+        await tx.execute<{ forged: boolean; real: boolean; memo: string }>(sql`
+          select app.can(${ids.sub}::uuid, ${`x=t\nc ${ids.sub} contacts.delete`}) as forged, app.can(${ids.sub}::uuid, 'contacts.delete') as real,
+            current_setting('app.access_memo', true) as memo`)
+      )[0]!,
+    );
+    expect(r).toMatchObject({ forged: false, real: false });
+    expect(r.memo).not.toContain("x=t");
+  });
+});
