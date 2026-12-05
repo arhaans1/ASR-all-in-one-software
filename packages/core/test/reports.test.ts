@@ -1,4 +1,5 @@
 import { orders, products, subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import { agencyReport, clientReport, createAgency, createContact, createSubAccount, reportDays } from "../src";
@@ -45,6 +46,29 @@ describe("reports", () => {
     // A user without the Payments module sees contacts but no revenue.
     const s = await as(staff, (tx) => clientReport(tx, subA, 30));
     expect(s.kpis).toMatchObject({ newContacts: 2, ordersPaid: 0, revenue: null });
+  });
+
+  it("counts calendar days in the account's own time zone, the tiles matching the daily chart", async () => {
+    const tz = "America/Los_Angeles";
+    const laAgency = await as(owner, (tx) => createAgency(tx, { name: "ASR US", slug: "asr-us" }));
+    const subC = await as(owner, (tx) => createSubAccount(tx, { agencyId: laAgency, name: "Clinic LA" }));
+    await t.admin.execute(sql`update sub_accounts set timezone = ${tz} where id = ${subC}`);
+    const scope = { agencyId: laAgency, subAccountId: subC, userId: owner };
+    const at = async (name: string, when: ReturnType<typeof sql>) => {
+      const c = await as(owner, (tx) => createContact(tx, scope, { firstName: name }));
+      await t.admin.execute(sql`update contacts set created_at = ${when} where id = ${c.id}`);
+    };
+    const firstDay = sql`((now() at time zone ${tz})::date - 6)::timestamp at time zone ${tz}`;
+    await at("Just inside", sql`${firstDay} + interval '1 minute'`);
+    await at("Just before", sql`${firstDay} - interval '1 minute'`);
+    await at("Today", sql`now()`);
+    const r = await as(owner, (tx) => clientReport(tx, subC, 7));
+    const [{ today }] = (await t.admin.execute(sql`select to_char((now() at time zone ${tz})::date, 'YYYY-MM-DD') as today`)) as unknown as [{ today: string }];
+    expect(r.leadsByDay.at(-1)!.day).toBe(today);
+    expect(r.leadsByDay[0]!.value).toBe(1);
+    expect(r.kpis.newContacts).toBe(2);
+    expect(r.leadsByDay.reduce((sum, d) => sum + d.value, 0)).toBe(r.kpis.newContacts);
+    expect(r.previous.newContacts).toBe(1);
   });
 
   it("compares client accounts for the agency (only those the viewer can see)", async () => {

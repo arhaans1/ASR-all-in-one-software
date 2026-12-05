@@ -111,9 +111,9 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             </button>
             {canEdit ? (
               <>
-                <IconBtn label="Move up" disabled={i === 0} onClick={() => move(key, i, -1)}><ArrowUp /></IconBtn>
-                <IconBtn label="Move down" disabled={i === list.length - 1} onClick={() => move(key, i, 1)}><ArrowDown /></IconBtn>
-                <IconBtn label="Remove step" onClick={() => remove(key, s.id)}><Trash2 /></IconBtn>
+                <IconBtn label={`Move step ${prefix}${i + 1} up`} disabled={i === 0} onClick={() => move(key, i, -1)}><ArrowUp /></IconBtn>
+                <IconBtn label={`Move step ${prefix}${i + 1} down`} disabled={i === list.length - 1} onClick={() => move(key, i, 1)}><ArrowDown /></IconBtn>
+                <IconBtn label={`Remove step ${prefix}${i + 1}`} onClick={() => remove(key, s.id)}><Trash2 /></IconBtn>
               </>
             ) : null}
           </div>
@@ -617,8 +617,8 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
       return (
         <div className={box}>
           <div className="max-w-sm">
-            <Label>Community</Label>
-            <Select value={s.communityId} disabled={disabled} onChange={(e) => onChange({ communityId: e.target.value })}>
+            <Label htmlFor={f("community")}>Community</Label>
+            <Select id={f("community")} value={s.communityId} disabled={disabled} onChange={(e) => onChange({ communityId: e.target.value })}>
               <option value="">Choose…</option>
               {options.communities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
@@ -645,8 +645,8 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
       return (
         <div className={box}>
           <div className="max-w-sm">
-            <Label>Course</Label>
-            <Select value={s.courseId} disabled={disabled} onChange={(e) => onChange({ courseId: e.target.value })}>
+            <Label htmlFor={f("course")}>Course</Label>
+            <Select id={f("course")} value={s.courseId} disabled={disabled} onChange={(e) => onChange({ courseId: e.target.value })}>
               <option value="">Choose…</option>
               {options.courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
@@ -725,8 +725,8 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
           </div>
           {s.source === "webinar" || s.source === "appointment" ? (
             <div>
-              <Label>{s.source === "webinar" ? "Webinar" : "Calendar"}</Label>
-              <Select value={s.ref} disabled={disabled} onChange={(e) => onChange({ ref: e.target.value })}>
+              <Label htmlFor={f("ref")}>{s.source === "webinar" ? "Webinar" : "Calendar"}</Label>
+              <Select id={f("ref")} value={s.ref} disabled={disabled} onChange={(e) => onChange({ ref: e.target.value })}>
                 <option value="">{s.source === "webinar" ? "The webinar they registered for last" : "Any calendar"}</option>
                 {(s.source === "webinar" ? options.webinars : options.calendars).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               </Select>
@@ -751,8 +751,8 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
     case "register_webinar":
       return (
         <div className={box}>
-          <Label>Webinar</Label>
-          <Select value={s.webinarId} disabled={disabled} onChange={(e) => onChange({ webinarId: e.target.value })}>
+          <Label htmlFor={f("webinar")}>Webinar</Label>
+          <Select id={f("webinar")} value={s.webinarId} disabled={disabled} onChange={(e) => onChange({ webinarId: e.target.value })}>
             <option value="">Choose a webinar…</option>
             {options.webinars.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </Select>
@@ -763,8 +763,8 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
       return (
         <div className={cn(box, "grid gap-3 sm:grid-cols-2")}>
           <div>
-            <Label>Pipeline</Label>
-            <Select value={s.pipelineId} disabled={disabled} onChange={(e) => onChange({ pipelineId: e.target.value })}>
+            <Label htmlFor={f("pipeline")}>Pipeline</Label>
+            <Select id={f("pipeline")} value={s.pipelineId} disabled={disabled} onChange={(e) => onChange({ pipelineId: e.target.value })}>
               <option value="">Any pipeline (their latest deal)</option>
               {options.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
@@ -788,8 +788,8 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
       return (
         <div className={cn(box, "grid gap-3 sm:grid-cols-2")}>
           <div>
-            <Label>Field</Label>
-            <Select value={known ? s.field : "__other"} disabled={disabled} onChange={(e) => onChange({ field: e.target.value === "__other" ? s.field : e.target.value, value: "" })}>
+            <Label htmlFor={f("field")}>Field</Label>
+            <Select id={f("field")} value={known ? s.field : "__other"} disabled={disabled} onChange={(e) => onChange({ field: e.target.value === "__other" ? s.field : e.target.value, value: "" })}>
               <option value="">Choose…</option>
               <optgroup label="Contact">
                 {Object.entries(UPDATABLE_FIELDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -915,15 +915,15 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
       return (
         <div className={cn(box, "grid gap-3 sm:grid-cols-2")}>
           <div>
-            <Label>Pipeline</Label>
-            <Select value={s.pipelineId} disabled={disabled} onChange={(e) => onChange({ pipelineId: e.target.value, stageId: options.pipelines.find((p) => p.id === e.target.value)?.stages[0]?.id ?? "" })}>
+            <Label htmlFor={f("pipeline")}>Pipeline</Label>
+            <Select id={f("pipeline")} value={s.pipelineId} disabled={disabled} onChange={(e) => onChange({ pipelineId: e.target.value, stageId: options.pipelines.find((p) => p.id === e.target.value)?.stages[0]?.id ?? "" })}>
               <option value="">Choose…</option>
               {options.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </div>
           <div>
-            <Label>Move to stage</Label>
-            <Select value={s.stageId} disabled={disabled || !pipeline} onChange={(e) => onChange({ stageId: e.target.value })}>
+            <Label htmlFor={f("move-to-stage")}>Move to stage</Label>
+            <Select id={f("move-to-stage")} value={s.stageId} disabled={disabled || !pipeline} onChange={(e) => onChange({ stageId: e.target.value })}>
               <option value="">Choose…</option>
               {pipeline?.stages.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
             </Select>
@@ -959,15 +959,15 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
       return (
         <div className={cn(box, "grid gap-3 sm:grid-cols-2")}>
           <div>
-            <Label>Pipeline</Label>
-            <Select value={s.pipelineId} disabled={disabled} onChange={(e) => onChange({ pipelineId: e.target.value, stageId: options.pipelines.find((p) => p.id === e.target.value)?.stages[0]?.id ?? "" })}>
+            <Label htmlFor={f("pipeline")}>Pipeline</Label>
+            <Select id={f("pipeline")} value={s.pipelineId} disabled={disabled} onChange={(e) => onChange({ pipelineId: e.target.value, stageId: options.pipelines.find((p) => p.id === e.target.value)?.stages[0]?.id ?? "" })}>
               <option value="">Choose…</option>
               {options.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </div>
           <div>
-            <Label>Stage</Label>
-            <Select value={s.stageId} disabled={disabled || !pipeline} onChange={(e) => onChange({ stageId: e.target.value })}>
+            <Label htmlFor={f("stage")}>Stage</Label>
+            <Select id={f("stage")} value={s.stageId} disabled={disabled || !pipeline} onChange={(e) => onChange({ stageId: e.target.value })}>
               <option value="">Choose…</option>
               {pipeline?.stages.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
             </Select>
