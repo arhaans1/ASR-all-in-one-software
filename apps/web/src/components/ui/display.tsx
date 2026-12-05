@@ -121,14 +121,27 @@ export const table = {
   td: "px-4 py-3",
 };
 
+// Making an Intl formatter costs 30-70 µs and lists format hundreds of values, so each one is made once and reused.
+const moneyFormats = new Map<string, Intl.NumberFormat | null>();
+
 export function formatMoney(value: number, currency: string) {
-  try {
-    return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 0 }).format(value);
-  } catch {
-    return `${currency} ${value.toLocaleString("en-IN")}`;
+  let f = moneyFormats.get(currency);
+  if (f === undefined) {
+    try {
+      f = new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 0 });
+    } catch {
+      f = null; // not a currency code Intl knows
+    }
+    if (moneyFormats.size < 200) moneyFormats.set(currency, f);
   }
+  return f ? f.format(value) : `${currency} ${value.toLocaleString("en-IN")}`;
 }
 
+const dateFormats = {
+  medium: new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }),
+  short: new Intl.DateTimeFormat("en-IN", { dateStyle: "short" }),
+};
+
 export function formatDate(d: Date, style: "medium" | "short" = "medium") {
-  return d.toLocaleDateString("en-IN", { dateStyle: style });
+  return dateFormats[style].format(d);
 }

@@ -133,6 +133,28 @@ export async function getBoard(
   });
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The board of the given pipeline, or of the account's first pipeline when none (or not an id) is given, plus its
+ * open deals when another status is shown (the stage editor counts those). Null when the account has no pipeline.
+ * The page runs this beside listPipelineSummaries and checks the pipeline against that list.
+ */
+export async function loadBoard(
+  tx: UserTx,
+  subAccountId: string,
+  pipelineId: string | null | undefined,
+  status: DealStatus = "open",
+): Promise<{ pipelineId: string; board: BoardStage[]; openBoard: BoardStage[] } | null> {
+  const id = pipelineId && UUID.test(pipelineId) ? pipelineId : (
+    await tx.select({ id: pipelines.id }).from(pipelines).where(eq(pipelines.subAccountId, subAccountId)).orderBy(asc(pipelines.createdAt)).limit(1)
+  )[0]?.id;
+  if (!id) return null;
+  const board = await getBoard(tx, subAccountId, id, status);
+  const openBoard = status === "open" ? board : await getBoard(tx, subAccountId, id, "open");
+  return { pipelineId: id, board, openBoard };
+}
+
 export async function createOpportunity(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string; userId: string },
