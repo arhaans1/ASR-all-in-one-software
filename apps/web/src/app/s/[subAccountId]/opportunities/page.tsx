@@ -99,6 +99,7 @@ export default async function OpportunitiesPage({
         contacts={contactOptions}
         dealFields={dealFields}
         cardFields={cardFields}
+        timeZone={ctx.subAccount.timezone}
         access={{ conversations: canConverse, contacts: canReadContacts }}
         toolbar={
           <>

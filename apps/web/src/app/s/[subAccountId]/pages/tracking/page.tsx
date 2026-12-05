@@ -40,7 +40,7 @@ export default async function TrackingPage({ params }: { params: Promise<{ subAc
           <Card>
             <CardHeader title="Recent events" description="Conversions API events (automatic, from automations and from page events): sent, skipped or failed, and why. Kept for 90 days." />
             <CardBody>
-              <MetaEventLogList entries={events} datasets={Object.fromEntries(datasets.map((d) => [d.id, d.name]))} subAccountId={subAccountId} />
+              <MetaEventLogList entries={events} datasets={Object.fromEntries(datasets.map((d) => [d.id, d.name]))} subAccountId={subAccountId} timeZone={ctx.subAccount.timezone} />
             </CardBody>
           </Card>
         ) : null}

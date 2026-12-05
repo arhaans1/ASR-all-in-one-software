@@ -4,12 +4,12 @@ import type { StudioContent } from "@asr/db";
 import { MessageSquarePlus } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button, Textarea } from "../ui";
+import { zoneTime } from "@/lib/zone-time";
 
 export type Anchor = { type: "text"; block: number; start: number; end: number; quote: string } | { type: "region"; block: number; x: number; y: number; w: number; h: number } | null;
 export type ReviewNote = { id: string; kind: string; body: string; anchor: Anchor | Record<string, unknown> | null; author: string | null; at: string | Date };
 
 const KIND: Record<string, string> = { approved: "approved", changes_requested: "asked for changes", copy_edit: "edited the copy" };
-const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
 /**
  * The content under review, with comments: select text to comment on that range, or click an image
@@ -96,7 +96,7 @@ export function ReviewDocument({ content, notes, canComment, onComment }: { cont
             return (
               <li key={n.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
                 <p className="text-xs text-muted">
-                  <span className="font-medium text-ink">{n.author ?? "Someone"}</span> {KIND[n.kind] ?? ""} · {TIME.format(new Date(n.at))}
+                  <span className="font-medium text-ink">{n.author ?? "Someone"}</span> {KIND[n.kind] ?? ""} · {zoneTime(n.at, null)}
                 </p>
                 {a?.type === "text" ? <p className="mt-1 border-l-2 border-warning pl-2 text-xs italic text-muted">&ldquo;{a.quote.slice(0, 160)}&rdquo;</p> : null}
                 {a?.type === "region" ? <p className="mt-1 text-xs text-muted">On an image</p> : null}

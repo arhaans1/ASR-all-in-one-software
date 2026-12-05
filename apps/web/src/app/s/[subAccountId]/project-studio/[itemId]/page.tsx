@@ -41,7 +41,7 @@ export default async function StudioItemPage({ params }: { params: Promise<{ sub
         can={{ edit: has("edit"), send: has("send_for_review"), comment: has("comment"), approve: has("approve"), editCopy: has("edit_copy") || has("edit") }}
       />
       {pick ? <NurtureAutomations subAccountId={subAccountId} itemId={itemId} {...pick} /> : null}
-      <Versions subAccountId={subAccountId} itemId={itemId} versions={versions.map((v) => ({ ...v, created_at: String(v.created_at) }))} canRestore={has("edit")} />
+      <Versions subAccountId={subAccountId} itemId={itemId} versions={versions.map((v) => ({ ...v, created_at: String(v.created_at) }))} canRestore={has("edit")} timeZone={ctx.subAccount.timezone} />
     </>
   );
 }

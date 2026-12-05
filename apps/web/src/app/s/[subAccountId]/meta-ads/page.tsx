@@ -22,6 +22,7 @@ import Link from "next/link";
 import { DailyBars, StatTile } from "@/components/charts";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, cn, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { zoneTime } from "@/lib/zone-time";
 import { LAUNCH_STATUS } from "./launch/status";
 import { MetaSettings } from "./settings";
 
@@ -118,7 +119,7 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
                       <Badge tone={LAUNCH_STATUS[l.status].tone}>{LAUNCH_STATUS[l.status].label}</Badge>
                     </td>
                     <td className={`${table.td} text-muted`}>{String(l.payload.campaign?.objective ?? "").replace("OUTCOME_", "").toLowerCase()}</td>
-                    <td className={`${table.td} text-muted`}>{new Date(l.updatedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
+                    <td className={`${table.td} text-muted`}>{zoneTime(l.updatedAt, ctx.subAccount.timezone)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -268,7 +269,7 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
               </div>
             </div>
           ) : null}
-          <p className="text-xs text-subtle">From Meta, updated {new Date(report.updatedAt).toLocaleString("en-IN", { timeStyle: "short", dateStyle: "medium" })}. Results are what the Meta pixel reports.</p>
+          <p className="text-xs text-subtle">From Meta, updated {zoneTime(report.updatedAt, ctx.subAccount.timezone)}. Results are what the Meta pixel reports.</p>
         </div>
       ) : null}
     </>

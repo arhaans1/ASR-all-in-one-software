@@ -27,6 +27,7 @@ export default async function SubAccountActivityPage({
         <CardBody>
           <ActivityFeed
             entries={entries}
+            timeZone={ctx.subAccount.timezone}
             olderHref={entries.length === PAGE && last ? `/s/${subAccountId}/activity?before=${encodeURIComponent(last.at.toISOString())}` : null}
           />
         </CardBody>

@@ -12,6 +12,7 @@ import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Textarea } fr
 import { cn } from "@/components/ui/cn";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import type { ActionState } from "@/lib/actions";
+import { zoneTime } from "@/lib/zone-time";
 
 type Message = { id: string; name: string; kind: string; body: string; host: boolean; registrationId: string | null; replyTo: string | null; private: boolean; pinned: boolean; highlighted: boolean; hidden: boolean; createdAt: Date | string };
 type ConsoleData = {
@@ -36,7 +37,7 @@ type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
  */
 type YouTubeStatus = { connected: boolean; channel: string | null; live: { watchUrl: string; studioUrl: string; ingestionAddress: string; rtmpsAddress: string | null; streamKey: string } | null; status: { stream: string; health: string | null } | null } | null;
 
-export function HostConsole({ load, act, copy, youtube }: { load: () => Promise<Result<ConsoleData | null>>; act: (a: HostAction) => Promise<Result<string | null>>; copy: (s: ActionState) => Promise<ActionState>; youtube: () => Promise<Result<YouTubeStatus>> }) {
+export function HostConsole({ load, act, copy, youtube, timeZone }: { timeZone?: string | null; load: () => Promise<Result<ConsoleData | null>>; act: (a: HostAction) => Promise<Result<string | null>>; copy: (s: ActionState) => Promise<ActionState>; youtube: () => Promise<Result<YouTubeStatus>> }) {
   const [data, setData] = useState<ConsoleData | null>(null);
   const [pending, start] = useTransition();
   const [tab, setTab] = useState<"chat" | "qa">("chat");
@@ -93,7 +94,7 @@ export function HostConsole({ load, act, copy, youtube }: { load: () => Promise<
         <CardBody className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-ink">{data.title}</p>
-            <p className="text-sm text-muted">{data.startsAt ? `Scheduled ${new Date(data.startsAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : "Set the session time in Setup"} · {data.registered} registered</p>
+            <p className="text-sm text-muted">{data.startsAt ? `Scheduled ${zoneTime(data.startsAt, timeZone)}` : "Set the session time in Setup"} · {data.registered} registered</p>
           </div>
           {live ? (
             <span className="inline-flex items-center gap-1.5 rounded bg-danger px-2 py-0.5 text-xs font-bold text-white">
@@ -160,7 +161,7 @@ export function HostConsole({ load, act, copy, youtube }: { load: () => Promise<
                     <div className="min-w-0 flex-1">
                       <p className="text-xs text-muted">
                         <span className={m.host ? "font-semibold text-brand" : "font-medium text-ink"}>{m.name}</span>
-                        {m.host ? " (Host)" : ""} · {new Date(m.createdAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}
+                        {m.host ? " (Host)" : ""} · {zoneTime(m.createdAt, timeZone, { hour: "numeric", minute: "2-digit" })}
                         {m.pinned ? " · 📌 pinned" : ""}
                         {m.hidden ? " · hidden" : ""}
                         {m.registrationId && muted.has(m.registrationId) ? " · muted" : ""}

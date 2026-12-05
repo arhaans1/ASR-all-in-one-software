@@ -5,10 +5,10 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
+import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { deleteCommentAction, deletePostAction, removePostImageAction, teamCommentAction } from "../../../actions";
 
 export const metadata = { title: "Post" };
-const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export default async function StaffPost({ params }: { params: Promise<{ subAccountId: string; communityId: string; postId: string }> }) {
   const { subAccountId, communityId, postId } = await params;
@@ -27,7 +27,7 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
       <Link href={`/s/${subAccountId}/community/${communityId}`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Feed</Link>
       <Card>
         <CardBody className="space-y-2">
-          <p className="text-xs text-muted">{TIME.format(post.createdAt)} · {post.likeCount} likes</p>
+          <p className="text-xs text-muted">{zoneTime(post.createdAt, ctx.subAccount.timezone, SHORT_TIME)} · {post.likeCount} likes</p>
           {post.title ? <p className="text-lg font-semibold text-ink">{post.title}</p> : null}
           <p className="text-sm whitespace-pre-wrap text-ink">{post.body}</p>
           {post.imageUrl ? (
@@ -46,7 +46,7 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
       <ul className="space-y-3">
         {comments.map((c) => (
           <li key={c.id} className="rounded-xl border border-line bg-surface px-4 py-3">
-            <p className="flex items-center gap-2 text-xs text-muted"><span className="font-medium text-ink">{c.authorName}</span>{c.authorIsTeam ? <Badge tone="brand">Team</Badge> : null}<span>{TIME.format(c.createdAt)}</span>
+            <p className="flex items-center gap-2 text-xs text-muted"><span className="font-medium text-ink">{c.authorName}</span>{c.authorIsTeam ? <Badge tone="brand">Team</Badge> : null}<span>{zoneTime(c.createdAt, ctx.subAccount.timezone, SHORT_TIME)}</span>
               {manager ? <ActionForm action={deleteCommentAction.bind(null, subAccountId, communityId, postId, c.id)} className="ml-auto"><SubmitButton variant="ghost" size="sm" className="h-6 text-xs text-danger">Delete</SubmitButton></ActionForm> : null}
             </p>
             <p className="mt-1 text-sm whitespace-pre-wrap text-ink">{c.body}</p>

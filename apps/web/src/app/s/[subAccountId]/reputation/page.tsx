@@ -5,10 +5,10 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { StatTile } from "@/components/charts";
 import { Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Textarea, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { saveReviewSettingsAction } from "./actions";
 
 export const metadata = { title: "Reputation" };
-const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const CHANNEL: Record<string, string> = { email: "Email", whatsapp: "WhatsApp", whatsapp_qr: "WhatsApp (QR)" };
 
 function Stars({ n }: { n: number }) {
@@ -79,7 +79,7 @@ export default async function ReputationPage({ params }: { params: Promise<{ sub
                       <Link href={`/s/${subAccountId}/contacts/${r.contactId}`} className="font-medium text-ink hover:underline">{r.contactName}</Link>
                     </td>
                     <td className={`${table.td} text-muted`}>
-                      {DATE.format(r.createdAt)} · {CHANNEL[r.channel] ?? r.channel}
+                      {zoneTime(r.createdAt, ctx.subAccount.timezone, SHORT_TIME)} · {CHANNEL[r.channel] ?? r.channel}
                       <span className="block text-xs">{r.reviewClickedAt ? "Went to your review page" : r.openedAt ? "Opened" : "Not opened yet"}</span>
                     </td>
                     <td className={table.td}>{r.rating ? <Stars n={r.rating} /> : <span className="text-muted">–</span>}</td>

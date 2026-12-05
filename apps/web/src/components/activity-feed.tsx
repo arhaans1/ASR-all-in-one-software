@@ -1,9 +1,8 @@
 import type { AuditEntry } from "@asr/core";
 import { History } from "lucide-react";
 import Link from "next/link";
+import { zoneTime } from "@/lib/zone-time";
 import { Avatar, EmptyState } from "./ui";
-
-const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
 /** A timeline of audit entries. `olderHref` links to the next page when there may be more. */
 export function ActivityFeed({
@@ -11,11 +10,14 @@ export function ActivityFeed({
   showClient = false,
   olderHref,
   compact = false,
+  timeZone,
 }: {
   entries: AuditEntry[];
   showClient?: boolean;
   olderHref?: string | null;
   compact?: boolean;
+  /** The account's time zone (agency pages: the default, India). */
+  timeZone?: string | null;
 }) {
   if (entries.length === 0) {
     return compact ? (
@@ -41,7 +43,7 @@ export function ActivityFeed({
                   {e.changed.length ? <span className="text-muted"> ({e.changed.slice(0, 4).join(", ")}{e.changed.length > 4 ? "…" : ""})</span> : null}
                 </p>
                 <p className="text-xs text-muted">
-                  <time dateTime={e.at.toISOString()}>{TIME.format(e.at)}</time>
+                  <time dateTime={e.at.toISOString()}>{zoneTime(e.at, timeZone)}</time>
                   {showClient && e.subAccountName ? ` · ${e.subAccountName}` : ""}
                 </p>
               </div>

@@ -4,11 +4,11 @@ import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, EmptyState, Field, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { zoneTime } from "@/lib/zone-time";
 import { createBroadcastAction } from "./actions";
 import { STATUS } from "./status";
 
 export const metadata = { title: "Broadcasts" };
-const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
 export default async function BroadcastsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
@@ -57,7 +57,7 @@ export default async function BroadcastsPage({ params }: { params: Promise<{ sub
                     <td className={table.td}><Badge tone={tone}>{label}</Badge></td>
                     <td className={table.td}>{b.recipients || "—"}</td>
                     <td className={table.td}>{b.status === "draft" ? "—" : `${b.sentCount}${b.failedCount ? ` (${b.failedCount} failed)` : ""}`}</td>
-                    <td className={`${table.td} text-muted`}>{when ? TIME.format(when) : "—"}</td>
+                    <td className={`${table.td} text-muted`}>{when ? zoneTime(when, ctx.subAccount.timezone) : "—"}</td>
                   </tr>
                 );
               })}

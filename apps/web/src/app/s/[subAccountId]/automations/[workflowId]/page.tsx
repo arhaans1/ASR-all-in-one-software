@@ -77,6 +77,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
         subAccountId={subAccountId}
         workflow={data.wf}
         canEdit={canManage(ctx.level)}
+        timeZone={ctx.subAccount.timezone || "Asia/Kolkata"}
         progress={{ ...data.progress, recent: data.progress.recent.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) }}
         options={{
           subAccountId,

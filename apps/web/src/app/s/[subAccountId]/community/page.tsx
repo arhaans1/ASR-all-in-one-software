@@ -5,9 +5,9 @@ import { FormDialog } from "@/components/form-dialog";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardHeader, EmptyState, Field, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { createCommunityAction, moderateAction } from "./actions";
 
-const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export const metadata = { title: "Community" };
 
@@ -64,7 +64,7 @@ export default async function CommunityList({ params }: { params: Promise<{ subA
                   <p className="text-xs text-muted">
                     <span className="font-medium text-ink">{a.author}</span>
                     {a.team ? <Badge tone="brand" className="mx-1">Team</Badge> : null}
-                    {a.kind === "post" ? " posted" : " commented"} in {a.community} · {TIME.format(a.createdAt)}
+                    {a.kind === "post" ? " posted" : " commented"} in {a.community} · {zoneTime(a.createdAt, ctx.subAccount.timezone, SHORT_TIME)}
                   </p>
                   <Link href={`/s/${subAccountId}/community/${a.communityId}/p/${a.postId}`} className="mt-0.5 line-clamp-2 block text-sm text-ink hover:underline">
                     {a.title ? <span className="font-medium">{a.title}: </span> : null}

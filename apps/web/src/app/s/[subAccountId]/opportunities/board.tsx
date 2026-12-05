@@ -23,6 +23,7 @@ import { Avatar, Badge, Button, cn, Field, formatMoney, Label, Select, Textarea 
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
+import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 
 export type ContactOption = { id: string; name: string };
 
@@ -207,9 +208,7 @@ function CardFieldsDialog({ open, onOpenChange, value, dealFields, onSave, pendi
   );
 }
 
-const NOTE_TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-
-function NotesSheet({ subAccountId, deal, onClose, onAdded }: { subAccountId: string; deal: BoardDeal | null; onClose: () => void; onAdded: (contactId: string) => void }) {
+function NotesSheet({ subAccountId, deal, onClose, onAdded, timeZone }: { subAccountId: string; timeZone?: string | null; deal: BoardDeal | null; onClose: () => void; onAdded: (contactId: string) => void }) {
   const [notes, setNotes] = useState<DealNote[] | null>(null);
   const [draft, setDraft] = useState("");
   const [pending, start] = useTransition();
@@ -245,7 +244,7 @@ function NotesSheet({ subAccountId, deal, onClose, onAdded }: { subAccountId: st
             {notes.map((n) => (
               <li key={n.id} className="rounded-lg bg-surface-muted p-3">
                 <p className="text-sm whitespace-pre-wrap text-ink">{n.body}</p>
-                <p className="mt-1 text-xs text-muted">{n.author} · {NOTE_TIME.format(new Date(n.createdAt))}</p>
+                <p className="mt-1 text-xs text-muted">{n.author} · {zoneTime(n.createdAt, timeZone, SHORT_TIME)}</p>
               </li>
             ))}
           </ul>
@@ -381,6 +380,7 @@ export function Board({
   dealFields = [],
   cardFields,
   access = { conversations: false, contacts: false },
+  timeZone,
 }: {
   subAccountId: string;
   pipelineId: string;
@@ -392,6 +392,8 @@ export function Board({
   access?: Access;
   /** Left side of the row above the board (filters, hints). */
   toolbar?: ReactNode;
+  /** The account's time zone, for note times. */
+  timeZone?: string | null;
 }) {
   const [columns, setColumns] = useState(stages);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -523,7 +525,7 @@ export function Board({
       </Sheet>
 
       <CardFieldsDialog open={editFields} onOpenChange={setEditFields} value={fields} dealFields={dealFields} onSave={saveFields} pending={savingFields} />
-      <NotesSheet subAccountId={subAccountId} deal={notesFor} onClose={() => setNotesFor(null)} onAdded={noteAdded} />
+      <NotesSheet subAccountId={subAccountId} deal={notesFor} onClose={() => setNotesFor(null)} onAdded={noteAdded} timeZone={timeZone} />
 
       <Dialog
         open={addTo !== null}

@@ -6,9 +6,9 @@ import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
 import { SignatureImage } from "@/components/forms/signature-image";
 import { TrackingSnapshot, trackingSource } from "@/components/tracking-snapshot";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { zoneTime } from "@/lib/zone-time";
 
 export const metadata = { title: "Submissions" };
-const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
 export default async function SubmissionsPage({ params }: { params: Promise<{ subAccountId: string; formId: string }> }) {
   const { subAccountId, formId } = await params;
@@ -22,7 +22,7 @@ export default async function SubmissionsPage({ params }: { params: Promise<{ su
         })
       : Promise.resolve(null),
   );
-  await requireModule(subAccountId, "funnels");
+  const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
@@ -55,7 +55,7 @@ export default async function SubmissionsPage({ params }: { params: Promise<{ su
               {rows.map((r) => (
                 <tr key={r.id} className={table.row}>
                   <td className={`${table.td} whitespace-nowrap text-muted`}>
-                    {TIME.format(r.createdAt)}
+                    {zoneTime(r.createdAt, ctx.subAccount.timezone)}
                     {r.disqualified ? <Badge tone="warning" className="ml-2">Disqualified</Badge> : null}
                   </td>
                   {labels.map((l) => {
