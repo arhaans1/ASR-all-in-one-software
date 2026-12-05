@@ -205,7 +205,8 @@ describe("access helpers after 0274 return exactly what the 0273 versions did", 
     const outsider = await asClaims(u.outsider, (tx) => compare(tx, a));
     expect(owner.trues).toBeGreaterThan(outsider.trues + 100);
     expect(calls).toBeGreaterThan(14 * 4000);
-  });
+    // ~56k helper calls on both versions: well over the default 30 s on a busy CI runner.
+  }, 180_000);
 
   it("covers the interesting cases (paused, archived, client plan, overrides, custom role, support grants)", async () => {
     const perms = (who: string, sub: string) => as(who, async (tx) => (await tx.execute<{ k: string }>(sql`select app.my_permissions(${sub}::uuid) as k`)).map((r) => r.k));
