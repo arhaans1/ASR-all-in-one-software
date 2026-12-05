@@ -56,8 +56,8 @@ export function normalizePhone(raw: string, country: CountryCode = DEFAULT_COUNT
 
 /**
  * For numbers saved on contacts: numbers with a +country code keep their digits exactly, only
- * spaces, dashes, dots and brackets are removed ("+91 98765 43210" → "+919876543210", so forms and
- * bookings find the contact by number); others are read as Indian (or `country`) and converted
+ * spaces, dashes, dots and brackets are removed ("+91 98765 43210" → "+919876543210": one format,
+ * found when searching by the digits); others are read as Indian (or `country`) and converted
  * when valid. Returns null to leave it.
  */
 export function normalizeStoredPhone(raw: string | null | undefined, country: CountryCode = DEFAULT_COUNTRY): string | null {
