@@ -1,4 +1,4 @@
-import { customValues, forms, opportunities, pipelineStages, webinarRegistrations, webinars, withAnon, withService, withUser, workflowEnrollments, workflows, type UserTx } from "@asr/db";
+import { customValues, forms, opportunities, pages, pipelineStages, webinarRegistrations, webinars, withAnon, withService, withUser, workflowEnrollments, workflows, type UserTx } from "@asr/db";
 import { asc, eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -166,6 +166,35 @@ describe("starter templates", () => {
     expect(await redirect()).toBe("https://pay.example.com/ticket");
     const cam = (await t.admin.execute<{ settings: { price: string } }>(sql`select settings from funnels where name = 'Course'`))[0]!;
     expect(cam.settings.price).toBe("₹699");
+  });
+});
+
+describe("call funnels' booking page", () => {
+  it("shows the booking calendar picked in the funnel settings, on the live page too; one picked in the page editor stays", async () => {
+    const { id } = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "vsl_call", name: "Booking check" }));
+    const booking = async (published = false) => {
+      const [p] = await t.admin.select({ content: pages.content, publishedContent: pages.publishedContent }).from(pages).where(eq(pages.slug, "booking-check-book"));
+      const c = (published ? p!.publishedContent : p!.content) as { sections: { type: string; calendarId?: string | null }[] };
+      return c.sections.filter((x) => x.type === "booking").map((x) => x.calendarId ?? null);
+    };
+    expect(await booking()).toEqual([null]);
+    const first = "00000000-0000-4000-8000-0000000000c1";
+    const second = "00000000-0000-4000-8000-0000000000c2";
+    let f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, calendarId: first }));
+    expect(await booking()).toEqual([first]);
+    await as((tx) => publishFunnel(tx, subAccountId, id, { allowPlaceholders: true }));
+    f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, calendarId: second }));
+    expect(await booking()).toEqual([second]);
+    expect(await booking(true)).toEqual([second]);
+    // Pointed at another calendar in the page editor: a later settings change leaves it.
+    const other = "00000000-0000-4000-8000-0000000000c3";
+    await t.admin.execute(sql`update pages set content = jsonb_set(content, '{sections}', (select jsonb_agg(case when s->>'type' = 'booking' then s || jsonb_build_object('calendarId', ${other}::text) else s end) from jsonb_array_elements(content->'sections') s)) where slug = 'booking-check-book'`);
+    f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    await as((tx) => saveFunnelSettings(tx, scope(), id, { ...f.settings, calendarId: first }));
+    expect(await booking()).toEqual([other]);
+    await as((tx) => unpublishFunnel(tx, subAccountId, id));
   });
 });
 
