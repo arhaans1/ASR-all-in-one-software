@@ -81,7 +81,7 @@ Only the **platform owner** can switch these on for an agency (`agency_superadmi
 | Client reviewer | sub-account | Project Studio view, comment and approve; reports read-only; no CRM |
 
 Custom roles (phase 2) are `roles` rows with an `agency_id`, cloned from a system role and edited.
-Edits apply to everyone who holds the role.
+Edits apply to everyone who holds the role. Client accounts can keep their own roles too (see "Client account roles").
 
 ## Memberships
 
@@ -185,7 +185,7 @@ the contact, its deal and its conversations, not just the appointment. See docs/
 | `app.copy_membership_permissions(from, to)` | Role, scope and exceptions |
 | `app.assign_staff(agency, user, sub, role\|null)` | Agency staff in assigned client accounts (Manager, Staff, custom agency roles) |
 | `app.set_agency_wide(agency, user, role\|null)` | Every client account, or assigned ones only |
-| `app.create_role` (clone), `app.update_role`, `app.set_role_permission`, `app.delete_role` (only when unused) | Agency custom roles; edits apply to everyone who holds the role |
+| `app.create_role` (clone), `app.update_role`, `app.set_role_permission`, `app.delete_role` (with a replacement when in use) | Agency custom roles; edits apply to everyone who holds the role. Client accounts' own roles: see "Client account roles" |
 | `app.set_agency_superadmin_key(agency, key, on)` | **Platform owner only** (`platform_admins.role = 'owner'`) |
 
 Rules enforced in the database:
@@ -200,10 +200,43 @@ Rules enforced in the database:
 
 | Screen | What |
 |---|---|
-| Client account → Team | **Permissions** per person: role, records they see, status, every module and key (role default / allow / deny), copy from someone. Assigned agency staff are listed too. |
-| Agency → Roles | System roles (view) and custom roles (clone, rename, edit the matrix, delete), plus the super-admin-only list (switchable by the platform owner only) |
+| Client account → Team | **Invite** with a role (picking one fills the modules and records setting, still tweakable). **Permissions** per person: role, records they see, status, every module and key (role default / allow / deny), copy from someone. Assigned agency staff are listed too. |
+| Client account → Team → Roles | The account's own role templates (create, rename, edit, delete with a replacement), plus the agency's and the built-in ones to view or clone. See "Client account roles" below. |
+| Agency → Roles | System roles (view) and custom roles (clone, rename, edit the matrix, delete with a replacement, push client roles to every client account), plus the super-admin-only list (switchable by the platform owner only) |
 | Agency → Team | **Client accounts** per person: every account with one agency role, or only the accounts you choose, each with its own role |
 | Contact page | **Owner** picker |
+
+## Client account roles
+
+A client account's admins (`users.manage_users` there) keep their own role templates, e.g. *Sales closer*
+(contacts, opportunities, conversations) or *Media buyer* (Meta Ads). They're `roles` rows with
+`sub_account_id` set (level `sub_account`, never system), seen only by people who can open that account.
+
+| Column | What |
+|---|---|
+| `roles.sub_account_id` | The client account a role belongs to (composite key with `agency_id`) |
+| `roles.data_scope` | The records setting the role fills in (null: set per person) |
+| `roles.pushed_from`, `roles.push_default` | A client account's copy of an agency client role; agency client roles copied into every client account |
+| `invitations.role_id`, `invitations.data_scope` | The role picked in an invite |
+
+| Function | What |
+|---|---|
+| `app.create_sub_account_role(sub, name, clone_from, data_scope)` | Clone a system role, an agency client role or one of the account's own. Rank capped at the creator's; only keys the creator holds are copied |
+| `app.save_role(role, name, data_scope, keys[])` | The whole role in one go; applies to everyone holding it (their records setting follows the role's when it has one). Returns how many hold it |
+| `app.delete_role(role, replacement)` | Holders and pending invitations move to the replacement, which must fit each of their places and not outrank the person deleting. `app.delete_role(role)` refuses a role in use |
+| `app.set_role_default(role, on, overwrite)` | Agency: copy a client role into every client account now and into new ones (trigger `copy_default_roles` on `sub_accounts`). `overwrite` brings existing copies back in line; `on = false` only stops new copies |
+| `app.role_editable(role)` | Platform owner, the agency's `team.manage`, or the account's `users.manage_users` for a role not above their rank |
+
+Rules, enforced in the database:
+- Never above the creator: a role can't rank above them, and keys they don't hold can't be added (`app.set_role_permission` / `app.save_role`).
+- A client account's role can only be given in that account (`app.role_fits`), in memberships and invitations.
+- Giving a custom role in a client account (Permissions sheet or invite) needs every key of it (`app.actor_holds_role`), so a client admin can't hand out an agency role with billing keys they don't have. The agency owner can.
+- An invitation with a role is checked by the `check_role` trigger on `invitations` (same rules as `app.set_membership`).
+- Accepting an invite with a role: the membership takes the role and its records setting; the invite's module ticks are the tweaks (a module the role lacks is allowed, a role module left unticked is denied; dashboard, media, settings and users aren't offered as ticks).
+
+The role list in Invite and in the Permissions sheet is `listSubAccountRoles`: built-in, the agency's client roles
+and the account's own (an agency role the account has a copy of shows as the copy). MCP: `list_roles`,
+`create_role` and `invite_team_member` (sub-account scope).
 
 ## Phase 3: plans and feature gating
 

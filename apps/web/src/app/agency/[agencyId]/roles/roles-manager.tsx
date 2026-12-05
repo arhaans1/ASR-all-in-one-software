@@ -1,16 +1,16 @@
 "use client";
 
 import { PERMISSIONS } from "@asr/core/permissions-catalog";
-import { Copy, Eye, Loader2, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { Copy, Eye, Loader2, Lock, Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { createRoleAction, deleteRoleAction, renameRoleAction, setRolePermissionAction, setSuperadminKeyAction } from "@/app/permission-actions";
+import { createRoleAction, deleteRoleAction, renameRoleAction, setRoleDefaultAction, setRolePermissionAction, setSuperadminKeyAction } from "@/app/permission-actions";
 import { PermissionMatrix } from "@/components/permissions/permission-matrix";
-import { Badge, Button, Card, Input, Label, Select } from "@/components/ui";
+import { Badge, Button, Card, Checkbox, Input, Label, Select } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
 
-type Role = { id: string; key: string | null; name: string; level: string; isSystem: boolean; rank: number; members: number; permissions: string[] };
+type Role = { id: string; key: string | null; name: string; level: string; isSystem: boolean; rank: number; members: number; permissions: string[]; pushDefault: boolean };
 
 const LEVEL_LABEL: Record<string, string> = { agency: "Agency roles (staff)", sub_account: "Client account roles" };
 
@@ -66,6 +66,7 @@ export function RolesManager({
                   <div className="min-w-0">
                     <p className="flex items-center gap-2 font-medium text-ink">
                       {r.name} {r.isSystem ? <Badge>System</Badge> : <Badge tone="brand">Custom</Badge>}
+                      {r.pushDefault ? <Badge tone="success">In every client account</Badge> : null}
                     </p>
                     <p className="text-xs text-muted">
                       {r.permissions.length} permissions · {r.members} {r.members === 1 ? "person" : "people"}
@@ -169,23 +170,17 @@ export function RolesManager({
                 },
               }}
             />
+            {!current.isSystem && canEdit && current.level === "sub_account" ? <PushToAccounts agencyId={agencyId} role={current} /> : null}
             {!current.isSystem && canEdit ? (
-              <Button
-                variant="danger"
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  start(async () => {
-                    const res = await deleteRoleAction(agencyId, current.id);
-                    if (!res.ok) return void toast.error(res.error);
-                    toast.success("Role deleted.");
-                    setEditing(null);
-                    router.refresh();
-                  })
-                }
-              >
-                <Trash2 /> Delete role
-              </Button>
+              <DeleteRole
+                agencyId={agencyId}
+                role={current}
+                replacements={roles.filter((r) => r.id !== current.id && r.level === current.level)}
+                onDeleted={() => {
+                  setEditing(null);
+                  router.refresh();
+                }}
+              />
             ) : null}
           </div>
         ) : null}
@@ -235,5 +230,89 @@ function CreateRole({ open, onOpenChange, agencyId, roles, onCreated }: { open: 
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** Copy a client role into every client account (and new ones from now on), so each account has its own version to adjust. */
+function PushToAccounts({ agencyId, role }: { agencyId: string; role: Role }) {
+  const [overwrite, setOverwrite] = useState(false);
+  const [busy, start] = useTransition();
+  const router = useRouter();
+  const run = (on: boolean) =>
+    start(async () => {
+      const res = await setRoleDefaultAction(agencyId, role.id, on, overwrite);
+      if (!res.ok) return void toast.error(res.error);
+      toast.success(on ? `Pushed: ${res.data.created} new, ${res.data.updated} updated. New client accounts get it too.` : "New client accounts won't get this role. Copies already made stay.");
+      router.refresh();
+    });
+  return (
+    <div className="space-y-2 rounded-lg border border-line p-3">
+      <p className="text-sm font-medium text-ink">Default in every client account</p>
+      <p className="text-xs text-muted">
+        Gives each client account its own copy of this role (new accounts too), which its admins can adjust. {role.pushDefault ? "It's a default now." : ""}
+      </p>
+      <Checkbox label="Also replace copies already in client accounts with this version" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(true)}>
+          {busy ? <Loader2 className="animate-spin" /> : <Send />} Push to all client accounts
+        </Button>
+        {role.pushDefault ? (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(false)}>
+            Stop adding to new accounts
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Delete a custom role; if people hold it, they move to the role picked here. */
+function DeleteRole({ agencyId, role, replacements, onDeleted }: { agencyId: string; role: Role; replacements: Role[]; onDeleted: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [replacement, setReplacement] = useState(replacements.find((r) => r.isSystem)?.id ?? replacements[0]?.id ?? "");
+  const [busy, start] = useTransition();
+  const people = `${role.members} ${role.members === 1 ? "person has" : "people have"}`;
+  return (
+    <>
+      <Button variant="danger" size="sm" disabled={busy} onClick={() => setOpen(true)}>
+        <Trash2 /> Delete role
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen} title={`Delete “${role.name}”?`} description={role.members ? `${people} this role. Pick the role they move to.` : "Nobody has this role. It can't be undone."}>
+        <div className="space-y-4">
+          {role.members ? (
+            <div>
+              <Label htmlFor="role-replace">Move them to</Label>
+              <Select id="role-replace" value={replacement} onChange={(e) => setReplacement(e.target.value)}>
+                {replacements.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={busy || (role.members > 0 && !replacement)}
+              onClick={() =>
+                start(async () => {
+                  const res = await deleteRoleAction(agencyId, role.id, role.members ? replacement : null);
+                  if (!res.ok) return void toast.error(res.error);
+                  toast.success("Role deleted.");
+                  setOpen(false);
+                  onDeleted();
+                })
+              }
+            >
+              {busy ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete role
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </>
   );
 }

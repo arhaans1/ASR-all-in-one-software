@@ -3540,3 +3540,53 @@ describe("editing, archiving, restoring and purging agencies and client accounts
     expect(await t.admin.select().from(memberships).where(eq(memberships.agencyId, agency))).toEqual([]);
   });
 });
+
+describe("client account roles (Team → Roles)", () => {
+  const roleIdOf = async (key: string) => (await t.admin.execute<{ id: string }>(sql`select id from roles where key = ${key}`))[0]!.id;
+  const visible = (userId: string, id: string) => as(userId, async (tx) => (await tx.execute(sql`select id from roles where id = ${id}::uuid`)).length === 1);
+
+  it("an account's own roles are seen only in that account; agency client roles only by its client accounts; nothing for visitors", async () => {
+    const member = await roleIdOf("sub_member");
+    const own = await as(ids.clientAdmin, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_sub_account_role(${ids.subA1}::uuid, 'Front desk', ${member}::uuid, 'assigned') as id`))[0]!.id);
+    const clientRole = await as(ids.ownerA, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_role(${ids.agencyA}::uuid, 'Agency closer', ${member}::uuid) as id`))[0]!.id);
+    const staffSource = await roleIdOf("agency_staff");
+    const staffRole = await as(ids.ownerA, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_role(${ids.agencyA}::uuid, 'Agency junior', ${staffSource}::uuid) as id`))[0]!.id);
+
+    expect(await visible(ids.clientUser, own)).toBe(true);
+    expect(await visible(ids.ownerA, own)).toBe(true);
+    expect(await visible(ids.ownerB, own)).toBe(false);
+    expect(await visible(ids.clientUser, clientRole)).toBe(true);
+    expect(await visible(ids.ownerB, clientRole)).toBe(false);
+    expect(await visible(ids.clientUser, staffRole)).toBe(false); // agency staff roles stay with the agency team
+    expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from role_permissions where role_id = ${own}::uuid`))).toHaveLength(0);
+    expect(await withAnon(t.admin, (tx) => tx.execute(sql`select id from roles where id = ${own}::uuid`)).catch(() => [])).toHaveLength(0);
+
+    // No direct writes: only the checked functions change roles.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into roles (level, agency_id, sub_account_id, name, rank) values ('sub_account', ${ids.agencyA}::uuid, ${ids.subA1}::uuid, 'Sneaky', 999)`)))).toBe("42501");
+    expect(await as(ids.clientAdmin, (tx) => tx.execute(sql`update roles set rank = 999 where id = ${own}::uuid returning id`)).catch(() => [])).toHaveLength(0);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into role_permissions (role_id, permission_key) values (${own}::uuid, 'settings.billing')`)))).toBe("42501");
+    // A client account's role must belong to that account's agency (composite key), and only client-level, non-system.
+    expect(await pgError(t.admin.execute(sql`insert into roles (level, agency_id, sub_account_id, name) values ('sub_account', ${ids.agencyB}::uuid, ${ids.subA1}::uuid, 'Cross')`))).toBe("23503");
+    expect(await pgError(t.admin.execute(sql`insert into roles (level, agency_id, sub_account_id, name) values ('agency', ${ids.agencyA}::uuid, ${ids.subA1}::uuid, 'Wrong level')`))).toBe("23514");
+
+    // Invitations can't carry another account's role, and the role is checked even on a direct insert.
+    const [other] = await as(ids.ownerA, (tx) => tx.execute<{ id: string }>(sql`select app.create_sub_account_role(${ids.subA2}::uuid, 'Other desk', ${member}::uuid, null) as id`));
+    expect(
+      await pgError(
+        as(ids.clientAdmin, (tx) =>
+          tx.execute(sql`insert into invitations (agency_id, sub_account_id, email, sub_account_role, token_hash, invited_by, expires_at, role_id)
+            values (${ids.agencyA}::uuid, ${ids.subA1}::uuid, 'x@example.com', 'user', 'h-roles-1', ${ids.clientAdmin}::uuid, now() + interval '1 day', ${other!.id}::uuid)`),
+        ),
+      ),
+    ).toBe("22023");
+    const ownerRole = await roleIdOf("sub_owner");
+    expect(
+      await pgError(
+        as(ids.clientAdmin, (tx) =>
+          tx.execute(sql`insert into invitations (agency_id, sub_account_id, email, sub_account_role, token_hash, invited_by, expires_at, role_id)
+            values (${ids.agencyA}::uuid, ${ids.subA1}::uuid, 'y@example.com', 'user', 'h-roles-2', ${ids.clientAdmin}::uuid, now() + interval '1 day', ${ownerRole}::uuid)`),
+        ),
+      ),
+    ).toBe("42501");
+  });
+});

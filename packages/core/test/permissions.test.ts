@@ -189,7 +189,7 @@ describe("agency custom roles", () => {
     const listed = await as(u.owner, (tx) => listRoles(tx, agencyId));
     expect(listed.find((r) => r.id === rid)).toMatchObject({ name: "Reception", members: 2, isSystem: false, permissions: expect.arrayContaining(["webinars.view"]) });
     expect(listed.some((r) => r.key === "agency_owner" && r.isSystem)).toBe(true);
-    expect(await errorOf(as(u.owner, (tx) => deleteRole(tx, rid)))).toMatch(/move everyone/i);
+    expect(await errorOf(as(u.owner, (tx) => deleteRole(tx, rid)))).toMatch(/pick a role for the people who hold this one/i);
     for (const who of [u.member, u.other]) await as(u.admin, async (tx) => setMembership(tx, (await membershipOf(who, subA)).id, { roleId: (listed.find((r) => r.key === "sub_member"))!.id, dataScope: "all" }));
     await as(u.owner, (tx) => deleteRole(tx, rid));
   });

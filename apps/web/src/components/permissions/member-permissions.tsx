@@ -10,7 +10,7 @@ import { Button, Label, Select } from "../ui";
 import { Sheet } from "../ui/overlay";
 import { PermissionMatrix } from "./permission-matrix";
 
-export type RoleOption = { id: string; name: string; level: string; rank: number; permissions: string[]; isSystem: boolean };
+export type RoleOption = { id: string; name: string; level: string; rank: number; permissions: string[]; isSystem: boolean; dataScope?: DataScope | null; place?: "system" | "agency" | "account" };
 export type MemberRow = {
   membershipId: string;
   name: string;
@@ -72,11 +72,21 @@ export function MemberPermissions({
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <Label htmlFor="pm-role">Role</Label>
-              <Select id="pm-role" value={roleId} onChange={(e) => setRoleId(e.target.value)} disabled={disabled}>
+              <Select
+                id="pm-role"
+                value={roleId}
+                onChange={(e) => {
+                  // Picking a role fills its records setting too; both stay changeable before saving.
+                  setRoleId(e.target.value);
+                  const picked = roles.find((r) => r.id === e.target.value);
+                  if (picked?.dataScope) setScope(picked.dataScope);
+                }}
+                disabled={disabled}
+              >
                 {options.map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.name}
-                    {r.isSystem ? "" : " (custom)"}
+                    {r.isSystem ? "" : r.place === "account" ? " (this account)" : " (custom)"}
                   </option>
                 ))}
               </Select>

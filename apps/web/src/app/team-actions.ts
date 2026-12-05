@@ -100,6 +100,8 @@ export async function inviteSubAccountMemberAction(subAccountId: string, _: Acti
         email,
         role: formText(form, "role") === "admin" ? "admin" : "user",
         modules: checkedModules(form) as never,
+        roleId: formText(form, "roleId") || null,
+        dataScope: (formText(form, "dataScope") || null) as never,
       }),
     );
     revalidatePath(`/s/${subAccountId}/team`);

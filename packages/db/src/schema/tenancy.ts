@@ -170,6 +170,9 @@ export const invitations = pgTable(
     modules: text("modules").array().notNull().default(sql`'{}'::text[]`),
     /** A system role given on accept instead of the legacy one (e.g. "sub_owner" for a new client's owner). */
     membershipRole: text("membership_role"),
+    /** A role picked in the invite (custom or system; roles.id, foreign key in migration 0276), applied on accept with data_scope. */
+    roleId: uuid("role_id"),
+    dataScope: text("data_scope"),
     tokenHash: text("token_hash").notNull().unique(),
     invitedBy: uuid("invited_by").references(() => profiles.id, { onDelete: "set null" }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -189,6 +192,7 @@ export const invitations = pgTable(
       sql`(${t.subAccountId} is null and ${t.agencyRole} is not null and ${t.subAccountRole} is null)
         or (${t.subAccountId} is not null and ${t.subAccountRole} is not null and ${t.agencyRole} is null)`,
     ),
+    check("invitations_data_scope_check", sql`${t.dataScope} is null or ${t.dataScope} in ('all', 'team', 'assigned')`),
     index("invitations_agency_idx").on(t.agencyId),
     index("invitations_sub_account_idx").on(t.subAccountId),
   ],

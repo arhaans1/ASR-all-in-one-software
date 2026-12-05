@@ -1,12 +1,14 @@
-import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountTeam } from "@asr/core";
+import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountRoles, listSubAccountTeam, MODULES, myRoleRank } from "@asr/core";
 import { LogInAs } from "@/components/permissions/log-in-as";
 import { MemberPermissions } from "@/components/permissions/member-permissions";
-import { Users } from "lucide-react";
+import { KeyRound, Users } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { InviteRoleFields } from "@/components/permissions/invite-role-fields";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
-import { ModuleCheckboxes, PendingInvites, RoleBadge, moduleLabels } from "@/components/team";
-import { Avatar, Badge, Card, EmptyState, Field, PageHeader, SelectField } from "@/components/ui";
+import { PendingInvites, RoleBadge, moduleLabels } from "@/components/team";
+import { Avatar, Badge, Card, EmptyState, Field, PageHeader } from "@/components/ui";
 import { asUser, requireSubAccount } from "@/lib/session";
 import { inviteSubAccountMemberAction, removeSubAccountMemberAction } from "../../../team-actions";
 
@@ -21,14 +23,21 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
     return <ReadOnlyTeam subAccountId={subAccountId} name={ctx.subAccount.name} agencyName={ctx.agency.name} me={ctx.userId} />;
   }
 
-  const { team, invites, access, roles, superadmin, platformOwner } = await asUser(async (tx) => ({
+  const { team, invites, access, accountRoles, agencyRoles, superadmin, platformOwner, rank } = await asUser(async (tx) => ({
     team: await listSubAccountTeam(tx, subAccountId),
     invites: await listPendingInvitations(tx, { agencyId: ctx.agency.id, subAccountId }),
     access: await listSubAccountAccess(tx, subAccountId),
-    roles: await listRoles(tx, ctx.agency.id),
+    // Client account roles (built in, the agency's, this account's own) for invites and the Permissions sheet;
+    // agency staff roles for assigned agency staff.
+    accountRoles: (await listSubAccountRoles(tx, ctx.agency.id, subAccountId)).filter((r) => r.level === "sub_account"),
+    agencyRoles: (await listRoles(tx, ctx.agency.id)).filter((r) => r.level === "agency"),
     superadmin: await listAgencySuperadminKeys(tx, ctx.agency.id),
     platformOwner: await isPlatformOwner(tx),
+    rank: await myRoleRank(tx, ctx.agency.id, subAccountId, ctx.userId),
   }));
+  const roles = [...accountRoles, ...agencyRoles];
+  // Invites offer the roles ranked no higher than the inviter's (the database refuses the rest).
+  const inviteRoles = accountRoles.filter((r) => r.rank <= rank);
   const enabledSuperadmin = superadmin.filter((k) => k.enabled).map((k) => k.key);
   const legacyIds = new Set(team.map((m) => m.userId));
   // Agency staff assigned to this account (not on its own team) are listed too.
@@ -59,12 +68,20 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
       keepOpenOnSuccess
     >
       <Field label="Email" name="email" type="email" required autoFocus placeholder="name@company.com" />
-      <SelectField label="Role" name="role" defaultValue="user">
-        <option value="user">Team member: only the modules below</option>
-        <option value="admin">Admin: everything, can invite others</option>
-      </SelectField>
-      <ModuleCheckboxes selected={["contacts"]} />
+      <InviteRoleFields
+        roles={inviteRoles.map((r) => ({ id: r.id, key: r.key, name: r.name, place: r.place, dataScope: r.dataScope, permissions: r.permissions }))}
+        modules={MODULES.filter((m) => m.available).map((m) => ({ key: m.key, label: m.label }))}
+        defaultRoleId={inviteRoles.find((r) => r.key === "sub_member")?.id ?? inviteRoles[0]?.id ?? ""}
+      />
     </FormDialog>
+  );
+  const headerActions = (
+    <div className="flex items-center gap-2">
+      <Link href={`/s/${subAccountId}/team/roles`} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line px-3 text-sm font-medium text-ink hover:bg-surface-muted">
+        <KeyRound className="size-4" /> Roles
+      </Link>
+      {invite}
+    </div>
   );
 
   return (
@@ -72,7 +89,7 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
       <PageHeader
         title="Team"
         description={`People at ${ctx.subAccount.name} who can sign in. ${ctx.agency.name}'s agency team always has access.`}
-        actions={invite}
+        actions={headerActions}
       />
       {team.length === 0 ? (
         <EmptyState icon={Users} title="No team members yet" action={invite}>

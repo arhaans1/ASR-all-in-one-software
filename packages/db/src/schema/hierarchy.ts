@@ -23,7 +23,10 @@ export const permissions = pgTable(
   (t) => [check("permissions_level_check", sql`${t.level} in ('platform', 'agency', 'sub_account')`)],
 );
 
-/** System roles (agency_id null, is_system) and agency custom roles (cloned from a system role). */
+/**
+ * System roles (agency_id null, is_system), agency custom roles (cloned from a system role) and a client account's
+ * own roles (sub_account_id set, level sub_account). data_scope is the records setting a role fills in.
+ */
 export const roles = pgTable(
   "roles",
   {
@@ -36,6 +39,12 @@ export const roles = pgTable(
     isSystem: boolean("is_system").notNull().default(false),
     clonedFrom: uuid("cloned_from"),
     rank: integer("rank").notNull().default(0),
+    subAccountId: uuid("sub_account_id"),
+    dataScope: text("data_scope"),
+    /** A client account's copy of one of the agency's client roles (app.set_role_default). */
+    pushedFrom: uuid("pushed_from"),
+    /** Agency client roles copied into every client account, including new ones. */
+    pushDefault: boolean("push_default").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -43,7 +52,13 @@ export const roles = pgTable(
     check("roles_level_check", sql`${t.level} in ('platform', 'agency', 'sub_account')`),
     check("roles_system_check", sql`(${t.isSystem} and ${t.agencyId} is null and ${t.key} is not null) or (not ${t.isSystem} and ${t.agencyId} is not null)`),
     foreignKey({ name: "roles_cloned_from_fk", columns: [t.clonedFrom], foreignColumns: [t.id] }).onDelete("set null"),
+    foreignKey({ name: "roles_pushed_from_fk", columns: [t.pushedFrom], foreignColumns: [t.id] }).onDelete("set null"),
+    foreignKey({ name: "roles_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("roles_sub_account_check", sql`${t.subAccountId} is null or (${t.level} = 'sub_account' and not ${t.isSystem})`),
+    check("roles_data_scope_check", sql`${t.dataScope} is null or ${t.dataScope} in ('all', 'team', 'assigned')`),
     index("roles_agency_idx").on(t.agencyId),
+    index("roles_sub_account_idx").on(t.subAccountId),
+    unique("roles_pushed_copy_key").on(t.pushedFrom, t.subAccountId),
   ],
 );
 
