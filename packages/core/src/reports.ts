@@ -40,11 +40,21 @@ const n = (v: unknown) => Number(v ?? 0);
 /** Runs work in its own transaction as the signed-in person (row-level security applies), e.g. `asUser`. */
 export type ReportRunner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
-function reportSql(subAccountId: string, days: ReportDays) {
-  const since = sql`now() - make_interval(days => ${days})`;
-  const prevSince = sql`now() - make_interval(days => ${days * 2})`;
-  const tz = "Asia/Kolkata";
+/**
+ * "Last N days" are N calendar days in the account's own time zone, today included: the tiles count from the
+ * start of the first day, like the daily charts (a rolling N × 24 hours left part of the first bar out of the
+ * tiles). The previous period is the N days before.
+ */
+function reportWindow(subAccountId: string, days: ReportDays) {
+  const tz = sql`coalesce((select nullif(timezone, '') from sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
   const firstDay = sql`((now() at time zone ${tz})::date - (${days} - 1))`;
+  const since = sql`(${firstDay}::timestamp at time zone ${tz})`;
+  const prevSince = sql`((${firstDay} - ${days}::int)::timestamp at time zone ${tz})`;
+  return { tz, firstDay, since, prevSince };
+}
+
+function reportSql(subAccountId: string, days: ReportDays) {
+  const { tz, firstDay, since, prevSince } = reportWindow(subAccountId, days);
   // Each table is read once: row-level security checks every row a query reads, so the old separate counts over
   // the same rows (four over contacts, three over orders, ...) paid for that check each time. The report is two
   // statements of about the same cost, so the page can run them side by side (clientReportParallel).
@@ -66,10 +76,10 @@ function reportSql(subAccountId: string, days: ReportDays) {
       (select count(*) from workflow_events where sub_account_id = ${subAccountId} and kind in ('completed', 'goal') and created_at >= ${since}) as automations_completed,
       (select json_agg(json_build_object('day', to_char(d.day, 'YYYY-MM-DD'), 'value', coalesce(x.value, 0)) order by d.day)
         from d left join (select (created_at at time zone ${tz})::date as day, count(*) as value from c
-          where created_at >= (${firstDay}::timestamp at time zone ${tz}) group by 1) x on x.day = d.day) as leads,
+          where created_at >= ${since} group by 1) x on x.day = d.day) as leads,
       (select json_agg(json_build_object('day', to_char(d.day, 'YYYY-MM-DD'), 'value', coalesce(x.value, 0)) order by d.day)
         from d left join (select (paid_at at time zone ${tz})::date as day, sum(amount) as value from o
-          where paid_at >= (${firstDay}::timestamp at time zone ${tz}) group by 1) x on x.day = d.day) as rev,
+          where paid_at >= ${since} group by 1) x on x.day = d.day) as rev,
       (select coalesce(json_agg(json_build_object('source', s.source, 'count', s.count) order by s.count desc, s.source), '[]')
         from (select coalesce(nullif(trim(source), ''), 'Added by the team') as source, count(*) as count from c
           where created_at >= ${since} group by 1 order by 2 desc, 1 limit 8) s) as sources,
