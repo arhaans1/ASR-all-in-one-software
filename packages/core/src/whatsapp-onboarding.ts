@@ -414,7 +414,9 @@ export async function retryEmbeddedRegistration(serviceTx: UserTx, ch: ChannelRo
   const pin = opts.pin && /^\d{6}$/.test(opts.pin) ? opts.pin : (secret.pin ?? String(randomInt(0, 1_000_000)).padStart(6, "0"));
   const tries = Number(settings.registrationTries ?? 0) + 1;
   const p = await advanceEmbedded(
-    { token: secret.accessToken, wabaId: String(settings.wabaId), phoneNumberId: settings.phoneNumberId ? String(settings.phoneNumberId) : null, coexistence: settings.coexistence === true, pin, subscribed: settings.subscribed === true },
+    // The button subscribes ASR's app to the business account again (Meta treats a repeat as a no-op): a saved
+    // "subscribed" can be stale if the subscription was removed on Meta's side.
+    { token: secret.accessToken, wabaId: String(settings.wabaId), phoneNumberId: settings.phoneNumberId ? String(settings.phoneNumberId) : null, coexistence: settings.coexistence === true, pin, subscribed: opts.reason === "button" ? false : settings.subscribed === true },
     opts.fetch ?? fetch,
     (id) => embeddedNumberTaken(serviceTx, ch.sub_account_id, id),
     { subAccountId: ch.sub_account_id, channelId: ch.id, retry: opts.reason ?? "manual" },
@@ -528,6 +530,10 @@ export async function handleWhatsAppAppWebhook(serviceTx: UserTx, rawBody: strin
       if (!parsed.messages.length && !parsed.statuses.length && !parsed.templates.length) continue;
       const phone = change.value?.metadata?.phone_number_id ?? null;
       const channels = await serviceTx.execute<ChannelRow>(sql`select * from app.whatsapp_embedded_channels(${phone}, ${entry.id ?? null})`);
+      // One line per change (ids and counts only, no message text or sender), so a missing message can be traced.
+      const summary = JSON.stringify({ field: change.field ?? null, wabaId: entry.id ?? null, phoneNumberId: phone, messages: parsed.messages.length, statuses: parsed.statuses.length, templates: parsed.templates.length, channels: channels.map((c) => c.id) });
+      if (channels.length) console.info("whatsapp app webhook", summary);
+      else console.warn("whatsapp app webhook: no channel for this number", summary);
       for (const ch of channels) await applyWhatsAppEvents(serviceTx, ch, parsed);
     }
   }
@@ -654,15 +660,31 @@ export async function whatsappSetupChecks(serviceTx: UserTx, subAccountId: strin
   set("ids", settings.phoneNumberId && settings.wabaId ? "done" : "todo", settings.wabaId ? "Both IDs are saved." : "Add the WhatsApp Business Account ID (needed for templates).");
 
   // 8. Webhook: our app subscribed to the business account, and events arriving.
-  const subscribedApps = subscribed?.data ?? [];
-  const appSubscribed = subscribedApps.length > 0 && (!d?.app_id || subscribedApps.some((a) => (a.whatsapp_business_api_data?.id ?? a.id) === d.app_id));
-  if (settings.lastWebhookAt) set("webhook", "done", `Last webhook ${new Date(settings.lastWebhookAt).toISOString().slice(0, 16).replace("T", " ")} UTC.`);
+  const subscribedApps = subscribed && !subscribed.error ? (subscribed.data ?? []) : null;
+  const ourAppId = embedded ? (env.META_APP_ID ?? null) : (d?.app_id ?? null);
+  const appSubscribed = !!subscribedApps?.length && (!ourAppId || subscribedApps.some((a) => (a.whatsapp_business_api_data?.id ?? a.id) === ourAppId));
+  const lastWebhook = settings.lastWebhookAt ? `Last webhook ${new Date(settings.lastWebhookAt).toISOString().slice(0, 16).replace("T", " ")} UTC.` : "";
+  if (embedded && subscribedApps && !appSubscribed && settings.wabaId) {
+    // Without this subscription Meta sends none of the number's messages to ASR (its dashboard's Test button still
+    // works), e.g. after it was removed in Meta Business Suite. Subscribe again: same call as at connect.
+    let again: { success?: boolean } | null = null;
+    let why = "";
+    try {
+      again = await graphCall<{ success?: boolean }>(f, `${settings.wabaId}/subscribed_apps`, token, { method: "POST" });
+    } catch (error) {
+      why = error instanceof ChannelError ? error.message : "Couldn't reach Meta.";
+    }
+    console.warn("whatsapp setup check: app not subscribed to the business account", JSON.stringify({ subAccountId, channelId: ch.id, wabaId: settings.wabaId, resubscribed: again?.success === true, error: why || null }));
+    if (again?.success) set("webhook", "done", `ASR's app wasn't subscribed to this WhatsApp Business Account, so Meta sent no messages; it's subscribed again now. ${lastWebhook}`.trim());
+    else set("webhook", "todo", `ASR's app isn't subscribed to this WhatsApp Business Account, so Meta sends no messages, and subscribing again failed${why ? `: ${why}` : "."} Press Retry registration or connect the number again.`);
+  } else if (embedded && subscribed?.error) set("webhook", lastWebhook ? "done" : "unknown", `${lastWebhook} Couldn't check the app subscription with Meta: ${subscribed.error.message ?? "error"}`.trim());
+  else if (lastWebhook) set("webhook", "done", lastWebhook);
   else if (appSubscribed) set("webhook", "unknown", "The app is subscribed; waiting for the first webhook (send a message to the number).");
   else set("webhook", subscribed ? "todo" : "unknown", "No webhooks received yet: add the callback URL and verify token, and subscribe to messages and message_template_status_update.");
 
   // 9. Live mode: real customers' messages only arrive once the app is Live.
-  if (embedded) set("live", "done", "ASR's app is Live.");
-  else if (settings.lastInboundAt) set("live", "done", "Incoming messages are arriving.");
+  if (settings.lastInboundAt) set("live", "done", "Incoming messages are arriving.");
+  else if (embedded) set("live", "unknown", "Shows as done once a real incoming message arrives. ASR's Meta app must be Live (published): in Development mode Meta only sends its dashboard's test webhooks.");
   else set("live", "unknown", "Shows as done once a real incoming message arrives (apps in Development mode only get test webhooks).");
 
   return WHATSAPP_SETUP_STEPS.map((s) => out.get(s)!);
