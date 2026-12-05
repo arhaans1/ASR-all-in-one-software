@@ -190,8 +190,9 @@ export async function deleteOwnAction(subAccountId: string, communityId: string,
     const image = await withService(getDatabase(), (tx) => deleteOwnPost(tx, subAccountId, contactId, id));
     await removeCommunityImage(image, subAccountId);
   } else await withService(getDatabase(), (tx) => deleteOwn(tx, subAccountId, contactId, kind, id));
-  if (kind === "post") redirect(`/learn/${subAccountId}/community/${communityId}`);
+  // Before the redirect (which throws): otherwise the feed it lands on still shows the post.
   revalidatePath(`/learn/${subAccountId}`, "layout");
+  if (kind === "post") redirect(`/learn/${subAccountId}/community/${communityId}`);
 }
 
 /** The buyer cancels their own subscription: it ends at the end of the paid period. */
