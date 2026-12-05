@@ -20,7 +20,8 @@ const COLUMNS: { key: TeamTaskStatus; label: string }[] = [
   { key: "doing", label: "Doing" },
   { key: "done", label: "Done" },
 ];
-const today = () => new Date().toISOString().slice(0, 10);
+/** Today in the viewer's own time zone (YYYY-MM-DD), not UTC: in India a UTC date is yesterday until 5:30 am. */
+const today = () => new Date().toLocaleDateString("en-CA");
 const DUE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
 
 export function TeamBoardView({ agencyId, boardUserId, me, canSeeAll, team, clients, tasks: initial, projectWork }: { agencyId: string; boardUserId: string; me: string; canSeeAll: boolean; team: Opt[]; clients: Opt[]; tasks: Task[]; projectWork: ProjectTask[] }) {
@@ -134,22 +135,26 @@ function TaskDialog({ open, task, onClose, agencyId, boardUserId, me, team, clie
   const [dueOn, setDueOn] = useState(task?.dueOn ?? "");
   const [client, setClient] = useState(task?.subAccountId ?? "");
   const [owner, setOwner] = useState(boardUserId);
+  const [status, setStatus] = useState<TeamTaskStatus>((task?.status ?? "todo") as TeamTaskStatus);
   const [pending, start] = useTransition();
   const save = () =>
     start(async () => {
-      const data = { title, notes, dueOn, subAccountId: client, status: (task?.status ?? "todo") as TeamTaskStatus };
+      const data = { title, notes, dueOn, subAccountId: client, status };
       const r = task ? await saveTeamTaskAction(agencyId, task.id, data) : await addTeamTaskAction(agencyId, owner, data);
       if (!r.ok) return void toast.error(r.error);
       if (task && owner !== boardUserId) {
         const h = await handTeamTaskAction(agencyId, task.id, owner);
         if (!h.ok) return void toast.error(h.error);
         toast.success(`Handed to ${team.find((m) => m.id === owner)?.name ?? "your colleague"}.`);
-      } else if (!task && owner !== boardUserId) toast.success(`Added to ${team.find((m) => m.id === owner)?.name ?? "their"}'s board.`);
+      } else if (!task && owner !== boardUserId) {
+        const name = team.find((m) => m.id === owner)?.name;
+        toast.success(name ? `Added to ${name}'s board.` : "Added to their board.");
+      }
       onDone();
     });
   const remove = () =>
     start(async () => {
-      if (!task) return;
+      if (!task || !confirm(`Delete the task “${task.title}”? This can't be undone.`)) return;
       const r = await deleteTeamTaskAction(agencyId, task.id);
       if (!r.ok) return void toast.error(r.error);
       onDone();
@@ -168,6 +173,13 @@ function TaskDialog({ open, task, onClose, agencyId, boardUserId, me, team, clie
               {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </Select>
           </div>
+        </div>
+        {/* Dragging isn't the only way: keyboard and screen reader users move a task here. */}
+        <div>
+          <Label htmlFor="tt-status">Status</Label>
+          <Select id="tt-status" value={status} onChange={(e) => setStatus(e.target.value as TeamTaskStatus)}>
+            {COLUMNS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+          </Select>
         </div>
         <div>
           <Label htmlFor="tt-owner">{task ? "Board" : "Put it on"}</Label>
