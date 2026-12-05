@@ -59,14 +59,16 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
                     variant="ghost"
                     aria-label={`Delete ${s.name}`}
                     disabled={busy}
-                    onClick={() =>
+                    onClick={() => {
+                      const plans = s.plans ? ` ${s.plans === 1 ? "A plan loads it" : `${s.plans} plans load it`}: new accounts on ${s.plans === 1 ? "that plan" : "those plans"} start blank.` : "";
+                      if (!confirm(`Delete the template “${s.name}”?${plans} Accounts already made from it keep their setup.`)) return;
                       start(async () => {
                         const res = await deleteSnapshotAction(agencyId, s.id);
                         if (!res.ok) return void toast.error(res.error);
                         toast.success("Template deleted.");
                         router.refresh();
-                      })
-                    }
+                      });
+                    }}
                   >
                     <Trash2 />
                   </Button>
