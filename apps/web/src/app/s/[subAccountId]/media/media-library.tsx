@@ -98,13 +98,13 @@ function MediaCard({ subAccountId, item, }: { subAccountId: string; item: MediaI
                 </option>
               ))}
             </Select>
-            <Button size="sm" variant="ghost" aria-label="Copy link" onClick={() => navigator.clipboard.writeText(item.url).then(() => toast.success("Link copied. Paste it into any image field."))}>
+            <Button size="sm" variant="ghost" aria-label={`Copy link to ${item.name}`} onClick={() => navigator.clipboard.writeText(item.url).then(() => toast.success("Link copied. Paste it into any image field."))}>
               <Copy />
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              aria-label={item.archived ? "Bring back" : "Archive"}
+              aria-label={`${item.archived ? "Bring back" : "Archive"} ${item.name}`}
               disabled={busy}
               onClick={() =>
                 start(async () => {
