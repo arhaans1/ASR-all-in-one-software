@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { agencyAiKeys, type UserTx } from "@asr/db";
+import { agencyAiKeys, aiBudgets, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import OpenAI, { toFile } from "openai";
 import { z } from "zod";
@@ -57,7 +57,7 @@ export async function getRouting(tx: UserTx, agencyId: string): Promise<Record<J
   ) as Record<JobType, { provider: GenProvider; model: string; custom: boolean }>;
 }
 export const setRouting = (tx: UserTx, agencyId: string, jobType: JobType, provider: GenProvider, model: string) =>
-  guarded(async () => void (await tx.execute(sql`select app.set_ai_routing(${agencyId}::uuid, ${z.enum(JOB_TYPES).parse(jobType)}, ${z.enum(GEN_PROVIDERS).parse(provider)}, ${z.string().trim().min(2).max(100).parse(model)})`)));
+  guarded(async () => void (await tx.execute(sql`select app.set_ai_routing(${agencyId}::uuid, ${z.enum(JOB_TYPES).parse(jobType)}, ${z.enum(GEN_PROVIDERS).parse(provider)}, ${z.string().trim().min(2, "Enter the model's name").max(100, "That model name is too long").parse(model)})`)));
 
 // ── Price book ────────────────────────────────────────────────────────────────────────────
 export type PriceRow = { id: string; agency_id: string | null; provider: string; model: string; version: number; input_per_mtok: string; output_per_mtok: string; cache_read_per_mtok: string; cache_write_per_mtok: string; per_image: Record<string, number>; batch_multiplier: string };
@@ -69,15 +69,16 @@ export async function listPrices(tx: UserTx, agencyId: string) {
     where agency_id is null or agency_id = ${agencyId}::uuid
     order by provider, model, (agency_id is null), version desc`);
 }
+const perMtok = z.coerce.number().min(0, "Prices can't be below 0").max(10_000, "Prices can be at most $10,000 per million tokens");
 export const priceInput = z.object({
   provider: z.enum(GEN_PROVIDERS),
   model: z.string().trim().min(2).max(100),
-  inputPerMtok: z.coerce.number().min(0).max(10_000),
-  outputPerMtok: z.coerce.number().min(0).max(10_000),
-  cacheReadPerMtok: z.coerce.number().min(0).max(10_000).default(0),
-  cacheWritePerMtok: z.coerce.number().min(0).max(10_000).default(0),
-  perImage: z.record(z.string(), z.coerce.number().min(0).max(100)).default({}),
-  batchMultiplier: z.coerce.number().min(0).max(1).default(1),
+  inputPerMtok: perMtok,
+  outputPerMtok: perMtok,
+  cacheReadPerMtok: perMtok.default(0),
+  cacheWritePerMtok: perMtok.default(0),
+  perImage: z.record(z.string(), z.coerce.number().min(0, "Image prices can't be below 0").max(100, "Image prices can be at most $100")).default({}),
+  batchMultiplier: z.coerce.number().min(0, "The batch multiplier is between 0 and 1").max(1, "The batch multiplier is between 0 and 1").default(1),
 });
 /** Adds a new price version for one model (agency override; old usage keeps the price it was charged at). */
 export function setPrice(tx: UserTx, agencyId: string | null, input: z.input<typeof priceInput>) {
@@ -95,7 +96,13 @@ export async function budgetStatus(tx: UserTx, subAccountId: string): Promise<Bu
   return { spend: Number(r!.spend), cap: r!.cap === null ? null : Number(r!.cap), pct: r!.pct === null ? null : Number(r!.pct), warn: r!.warn, blocked: r!.blocked };
 }
 export const setBudget = (tx: UserTx, subAccountId: string, capUsd: number | null) =>
-  guarded(async () => void (await tx.execute(sql`select app.set_ai_budget(${subAccountId}::uuid, ${capUsd === null ? null : z.number().min(0).max(1_000_000).parse(capUsd)}::numeric)`)));
+  guarded(async () => void (await tx.execute(sql`select app.set_ai_budget(${subAccountId}::uuid, ${capUsd === null ? null : z.number({ message: "Enter the cap as a number of US dollars" }).min(0, "The cap can't be below $0").max(1_000_000, "The cap can be at most $1,000,000").parse(capUsd)}::numeric)`)));
+
+/** Every client account's monthly cap in the agency (accounts without one are left out), by client account id. */
+export async function listBudgets(tx: UserTx, agencyId: string) {
+  const rows = await tx.select({ subAccountId: aiBudgets.subAccountId, cap: aiBudgets.monthlyCapUsd }).from(aiBudgets).where(eq(aiBudgets.agencyId, agencyId));
+  return new Map(rows.filter((r) => r.cap !== null).map((r) => [r.subAccountId, Number(r.cap)]));
+}
 
 /** Before a job: throws a clear error once the month's cap is reached. */
 export async function checkBudget(tx: UserTx, subAccountId: string) {
