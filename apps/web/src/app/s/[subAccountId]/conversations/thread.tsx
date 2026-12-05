@@ -15,7 +15,6 @@ import { assignConversationAction, cancelScheduledAction, markReadAction, markUn
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const fileHref = (path: string) => `/api/attachments/${path.split("/").map(encodeURIComponent).join("/")}`;
-const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const SOCIAL_KIND: Record<string, string> = { comment: "comment", dm: "DM", story_reply: "story reply", story_mention: "story mention", comment_reply: "reply", private_reply: "private reply" };
 const channelLabel = (ch: string) => (ch === "whatsapp" ? "WhatsApp" : ch === "whatsapp_qr" ? "WhatsApp (QR)" : ch === "chat" ? "Website chat" : ch === "facebook" ? "Facebook" : ch === "instagram" ? "Instagram" : "Email");
 
@@ -325,7 +324,7 @@ export function Thread({
                   {m.channel === "whatsapp_qr" && qrNumbers.length > 1 && qrPhone(m.messagingChannelId) ? <span title={m.direction === "inbound" ? "Received on this number" : "Sent from this number"}>{qrPhone(m.messagingChannelId)} ·</span> : null}
                   {m.origin === "mailbox" ? <span title="Sent from the connected mailbox (Gmail, Outlook…), not from this app">Sent from mailbox ·</span> : null}
                   {m.sentByName && mine ? <span>{m.sentByName} ·</span> : null}
-                  {TIME.format(new Date(m.createdAt))}
+                  {zoneTime.format(new Date(m.createdAt))}
                   {m.direction === "outbound" ? <StatusIcon status={m.status} /> : null}
                 </p>
                 {m.status === "failed" && m.error ? <p className="mt-1 text-[11px] text-red-100">{m.error}</p> : null}
