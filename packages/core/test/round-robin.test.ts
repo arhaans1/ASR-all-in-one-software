@@ -174,9 +174,10 @@ describe("round-robin calendars", () => {
   });
 
   it("back to one person: bookings no longer overlap on the calendar", async () => {
+    // Not 10:00: the Sunday test above books 10:00 on a day 3-9 days ahead, which can be this one.
     await as(owner, (tx) => saveCalendarTeam(tx, { agencyId, subAccountId }, calendarId, { kind: "single", members: [] }));
     expect(await as(owner, (tx) => listCalendarMembers(tx, calendarId))).toEqual([]);
-    const at = day(8, "10:00");
+    const at = day(8, "18:00");
     await book(at, "Solo One");
     await expect(book(at, "Solo Two")).rejects.toThrow("isn't available");
   });
@@ -184,10 +185,10 @@ describe("round-robin calendars", () => {
   it("a team booking keeps the answers to the booking questions", async () => {
     await as(owner, (tx) => saveCalendarTeam(tx, { agencyId, subAccountId }, calendarId, { kind: "round_robin", members: [{ userId: asha, priority: 1 }] }));
     await as(owner, (tx) => setCalendarBookingQuestions(tx, subAccountId, calendarId, [{ id: "goal", label: "What's your goal?", kind: "text", required: true }]));
-    const at = day(9, "10:00");
+    const at = day(9, "19:00");
     const { appointmentId } = await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: at.toISOString(), name: "Team Q", email: "teamq@example.com", phone: "", notes: "", answers: { goal: "Straighter teeth" } }));
     const [row] = await t.admin.select({ answers: appointments.answers, u: appointments.assignedUserId }).from(appointments).where(eq(appointments.id, appointmentId));
     expect(row).toEqual({ answers: [{ id: "goal", label: "What's your goal?", value: "Straighter teeth" }], u: asha });
-    await expect(visitor((tx) => bookAppointment(tx, calendarId, { startsAt: day(9, "11:00").toISOString(), name: "No Answer", email: "na@example.com", phone: "", notes: "" }))).rejects.toThrow("Please answer: What's your goal?");
+    await expect(visitor((tx) => bookAppointment(tx, calendarId, { startsAt: day(9, "20:00").toISOString(), name: "No Answer", email: "na@example.com", phone: "", notes: "" }))).rejects.toThrow("Please answer: What's your goal?");
   });
 });
