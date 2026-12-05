@@ -1,5 +1,5 @@
 import "server-only";
-import { bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForm, getTeamBusy, memberExternalBusy, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
+import { bookingPrice, countSeats, externalBusy, formatMoney, getBusyTimes, getPublicCalendar, getPublicForms, getTeamBusy, memberExternalBusy, teamMembers, type Busy, type PageContent, type PublicCalendar, type PublicForm } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
@@ -9,10 +9,9 @@ export async function loadPageForms(subAccountId: string, content: PageContent, 
   const ids = new Set([...extraIds, ...content.sections.flatMap((s) => (s.type === "form" && s.formId ? [s.formId] : []))]);
   if (content.popup?.formId) ids.add(content.popup.formId);
   if (ids.size === 0) return {};
-  const forms = await withAnon(getDatabase(), (tx) => Promise.all([...ids].map((id) => getPublicForm(tx, id))));
-  return Object.fromEntries(
-    forms.filter((f): f is PublicForm => f !== null && f.subAccountId === subAccountId).map((f) => [f.id, toClientForm(f)]),
-  );
+  // One query for all of them (the page editor offers every form of the account).
+  const forms = await withAnon(getDatabase(), (tx) => getPublicForms(tx, [...ids]));
+  return Object.fromEntries(forms.filter((f) => f.subAccountId === subAccountId).map((f) => [f.id, toClientForm(f)]));
 }
 
 /** What the visitor's browser gets: no disqualify rules (those are applied on the server). */

@@ -4,7 +4,7 @@
  * first-party cookies set with HTTP headers, and form submissions add the IP and browser from the
  * request. The page address is never changed.
  */
-import { STANDARD_META_EVENTS } from "./meta-event-schema";
+import { STANDARD_META_EVENTS } from "./meta-event-names";
 import { firstKey, TOUCH_KEYS, TOUCH_MAX, trackingField, TRACKING_FIELDS, type TouchKey } from "./tracking-fields";
 
 export type Touch = Partial<Record<TouchKey, string>>;

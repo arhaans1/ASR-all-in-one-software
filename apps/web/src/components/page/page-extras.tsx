@@ -1,7 +1,8 @@
 "use client";
 
 import { videoEmbed } from "@asr/core/course-video";
-import { POPUP_HREF, safeHref, timeLeft, type PagePopup } from "@asr/core/page-schema";
+import { POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
+import type { PagePopup } from "@asr/core/page-schema";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { PlayCircle, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
