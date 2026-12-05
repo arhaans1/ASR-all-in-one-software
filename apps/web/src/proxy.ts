@@ -9,6 +9,34 @@ import { pageVisit, TRACKED_PAGE, withVisitCookies } from "@/lib/tracker";
 
 const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
 
+/**
+ * Exact paths that skip the session check: machine-to-machine endpoints that verify their own caller (a signature,
+ * a secret or a verify token), and public pages. Never add a route here that relies on the signed-in person.
+ */
+const OPEN_PATHS = new Set([
+  // Jobs (CRON_SECRET / the worker's secret).
+  "/api/jobs/tick",
+  "/api/ai/jobs/run",
+  "/api/jobs/test-email",
+  // Amazon SES (SNS-signed) and Supabase's send-email hook (signed).
+  "/api/email/ses-events",
+  "/api/email/inbound",
+  "/api/auth/send-email",
+  // Meta: the social planner's webhook (verify token + X-Hub-Signature-256), and the data deletion and
+  // deauthorize callbacks (Meta's signed_request). /api/social/meta/start and /callback need the session.
+  "/api/social/meta/webhook",
+  "/api/social/meta/data-deletion",
+  "/api/social/meta/deauthorize",
+  // Public files and pages.
+  "/api/geo",
+  "/forms.js",
+  "/chat.js",
+  "/privacy",
+  "/terms",
+  "/data-deletion",
+  "/app.webmanifest",
+]);
+
 // Small per-instance cache so busy pages don't hit the database on every request.
 const domainCache = new Map<string, { value: Awaited<ReturnType<typeof resolveDomain>>; expires: number }>();
 async function lookupDomain(host: string) {
@@ -117,7 +145,7 @@ export async function proxy(request: NextRequest) {
     const visit = pageVisit(request, host);
     return withVisitCookies(NextResponse.next({ request: { headers: visit.headers } }), visit);
   }
-  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|billing-details|doc|certificate|review|rate|chat|api\/chat|api\/webinars|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || p === "/api/jobs/tick" || p === "/api/ai/jobs/run" || p === "/api/jobs/test-email" || p === "/api/email/ses-events" || p === "/api/auth/send-email" || p === "/api/geo" || p === "/forms.js" || p === "/chat.js" || p.startsWith("/api/learn-oauth/") || p === "/privacy" || p === "/terms" || p.startsWith("/api/unsubscribe/") || p === "/app.webmanifest") return NextResponse.next();
+  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|billing-details|doc|certificate|review|rate|chat|api\/chat|api\/webinars|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

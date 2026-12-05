@@ -89,6 +89,8 @@ export type GrantedPage = {
   token: string;
   picture: string | null;
   instagram: { id: string; username: string | null; name: string | null; picture: string | null } | null;
+  /** The app-scoped Facebook user who granted it (Meta's data deletion / deauthorize callbacks name this user). */
+  metaUserId?: string | null;
 };
 
 async function graphGet<T>(url: string, f: Fetch): Promise<T> {
@@ -119,6 +121,9 @@ export async function exchangeSocialCode(code: string, redirectUri: string, deps
   type PageRow = { id: string; name: string; access_token?: string; picture?: { data?: { url?: string } }; instagram_business_account?: { id: string; username?: string; name?: string; profile_picture_url?: string } };
   const pages: GrantedPage[] = [];
   const proof = createHmac("sha256", app.appSecret).update(long.access_token).digest("hex");
+  // Who granted it, so a later data deletion request from Meta can find these accounts. Best effort.
+  const me = await graphGet<{ id?: string }>(`${base}/me?${new URLSearchParams({ fields: "id", access_token: long.access_token, appsecret_proof: proof })}`, f).catch(() => ({ id: undefined }));
+  const metaUserId = me.id && /^\d{1,40}$/.test(me.id) ? me.id : null;
   let next: string | null = `${base}/me/accounts?${new URLSearchParams({
     fields: "id,name,access_token,picture{url},instagram_business_account{id,username,name,profile_picture_url}",
     limit: "100",
@@ -136,6 +141,7 @@ export async function exchangeSocialCode(code: string, redirectUri: string, deps
         token: p.access_token,
         picture: httpsOrNull(p.picture?.data?.url),
         instagram: ig ? { id: ig.id, username: ig.username?.slice(0, 100) ?? null, name: ig.name?.slice(0, 200) ?? null, picture: httpsOrNull(ig.profile_picture_url) } : null,
+        metaUserId,
       });
     }
     next = page.paging?.next?.startsWith("https://graph.facebook.com/") ? page.paging.next : null;
@@ -151,7 +157,7 @@ export async function saveSocialAccounts(tx: UserTx, scope: Scope, pages: Grante
   for (const p of pages) {
     const token = encryptSecret(p.token);
     const rows: (typeof socialAccounts.$inferInsert)[] = [
-      { agencyId: scope.agencyId, subAccountId: scope.subAccountId, platform: "facebook", externalId: p.pageId, pageId: p.pageId, name: p.name, username: null, pictureUrl: p.picture, encryptedToken: token, connectedBy: scope.userId },
+      { agencyId: scope.agencyId, subAccountId: scope.subAccountId, platform: "facebook", externalId: p.pageId, pageId: p.pageId, name: p.name, username: null, pictureUrl: p.picture, encryptedToken: token, connectedBy: scope.userId, metaUserId: p.metaUserId ?? null },
     ];
     if (p.instagram) {
       rows.push({
@@ -165,6 +171,7 @@ export async function saveSocialAccounts(tx: UserTx, scope: Scope, pages: Grante
         pictureUrl: p.instagram.picture,
         encryptedToken: token,
         connectedBy: scope.userId,
+        metaUserId: p.metaUserId ?? null,
       });
     }
     for (const row of rows) {
@@ -173,7 +180,7 @@ export async function saveSocialAccounts(tx: UserTx, scope: Scope, pages: Grante
         .values(row)
         .onConflictDoUpdate({
           target: [socialAccounts.subAccountId, socialAccounts.platform, socialAccounts.externalId],
-          set: { pageId: row.pageId, name: row.name, username: row.username, pictureUrl: row.pictureUrl, encryptedToken: row.encryptedToken, status: "connected", lastError: null, connectedBy: scope.userId },
+          set: { pageId: row.pageId, name: row.name, username: row.username, pictureUrl: row.pictureUrl, encryptedToken: row.encryptedToken, status: "connected", lastError: null, connectedBy: scope.userId, metaUserId: row.metaUserId },
         })
         .catch(mapDbError);
       if (row.platform === "facebook") facebook++;
