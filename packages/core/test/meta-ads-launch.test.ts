@@ -348,7 +348,7 @@ describe("Refresh accounts", () => {
 
   it("re-opens the Facebook Login picker", () => {
     const env = { SOCIAL_META_APP_ID: "777", SOCIAL_META_APP_SECRET: "app-secret", META_ADS_LOGIN_CONFIG_ID: "123456" };
-    expect(new URL(metaAdsAuthorizeUrl("https://app.test/api/meta-ads/callback", "st", env, { refresh: true })).searchParams.get("auth_type")).toBe("rerequest");
+    expect(new URL(metaAdsAuthorizeUrl("https://app.test/api/meta-ads/callback", "st", env, { refresh: true })).searchParams.get("auth_type")).toBe("reauthorize");
     expect(new URL(metaAdsAuthorizeUrl("https://app.test/api/meta-ads/callback", "st", env)).searchParams.get("auth_type")).toBeNull();
   });
 });

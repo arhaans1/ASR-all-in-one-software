@@ -87,7 +87,7 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
     "list_meta_ad_accounts",
     "The client account's linked Meta ad account and every ad account its Meta connection can see (id, name, currency, status). " +
       "refresh=true skips the cache and also returns the linked account's Pages and Instagram accounts, for assets newly added to the business portfolio " +
-      "(with a Facebook Login connection, new assets must first be ticked in Meta Ads → Settings → Refresh accounts).",
+      "(with a Facebook Login connection, new assets must first be ticked in Meta Ads → Settings → Refresh accounts, choosing Edit settings on Facebook).",
     { ...subArg, refresh: z.boolean().default(false) },
     async ({ sub_account_id, refresh }) => {
       const a = await launcher(sub_account_id);
