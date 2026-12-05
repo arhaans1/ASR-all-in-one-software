@@ -81,39 +81,59 @@ export type Workspaces = {
   subAccounts: { id: string; name: string; agencyId: string; agencyName: string }[];
 };
 
-/** Everything the signed-in user can open. Row-level security does the filtering. */
+/** Everything the signed-in user can open. Row-level security does the filtering. One query. */
 export async function getWorkspaces(tx: UserTx, userId: string): Promise<Workspaces> {
-  // Agencies where they work across every client account (an agency-wide membership).
-  const myAgencies = await tx
-    .select({ id: agencies.id, name: agencies.name, slug: agencies.slug, roleKey: roles.key })
-    .from(memberships)
-    .innerJoin(agencies, eq(agencies.id, memberships.agencyId))
-    .innerJoin(roles, eq(roles.id, memberships.roleId))
-    .where(and(eq(memberships.userId, userId), isNull(memberships.subAccountId), eq(memberships.status, "active"), isNull(agencies.deletedAt)))
-    .orderBy(asc(agencies.name));
+  const [row] = await tx.execute<WorkspaceRows>(sql`select ${workspaceColumns(userId)}`);
+  return toWorkspaces(row!);
+}
 
-  const subs = await tx
-    .select({ id: subAccounts.id, name: subAccounts.name, agencyId: subAccounts.agencyId, agencyName: agencies.name })
-    .from(subAccounts)
-    .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
-    .where(and(isNull(subAccounts.deletedAt), isNull(agencies.deletedAt)))
-    .orderBy(asc(agencies.name), asc(subAccounts.name));
+type WorkspaceRows = {
+  my_agencies: { id: string; name: string; slug: string; roleKey: string }[];
+  subs: Workspaces["subAccounts"];
+  visits: { id: string; name: string; slug: string; expiresAt: string }[];
+};
 
-  // Agencies platform staff are visiting right now (a whole-agency support grant or owner visit).
-  const visits = await tx
-    .select({ id: agencies.id, name: agencies.name, slug: agencies.slug, expiresAt: supportGrants.expiresAt })
-    .from(supportGrants)
-    .innerJoin(agencies, eq(agencies.id, supportGrants.agencyId))
-    .where(and(eq(supportGrants.platformUserId, userId), isNull(supportGrants.subAccountId), isNull(supportGrants.revokedAt), gt(supportGrants.expiresAt, sql`now()`), isNull(agencies.deletedAt)))
-    .orderBy(asc(agencies.name));
+/**
+ * Agencies where they work across every client account (an agency-wide membership), the client accounts
+ * they can see, and agencies platform staff are visiting right now (a whole-agency support grant or owner visit).
+ */
+const workspaceColumns = (userId: string) => sql`
+  coalesce((select json_agg(json_build_object('id', a.id, 'name', a.name, 'slug', a.slug, 'roleKey', r.key) order by a.name)
+    from public.memberships m join public.agencies a on a.id = m.agency_id join public.roles r on r.id = m.role_id
+    where m.user_id = ${userId} and m.sub_account_id is null and m.status = 'active' and a.deleted_at is null), '[]'::json) as my_agencies,
+  coalesce((select json_agg(json_build_object('id', s.id, 'name', s.name, 'agencyId', s.agency_id, 'agencyName', a.name) order by a.name, s.name)
+    from public.sub_accounts s join public.agencies a on a.id = s.agency_id
+    where s.deleted_at is null and a.deleted_at is null), '[]'::json) as subs,
+  coalesce((select json_agg(json_build_object('id', a.id, 'name', a.name, 'slug', a.slug, 'expiresAt', g.expires_at) order by a.name)
+    from public.support_grants g join public.agencies a on a.id = g.agency_id
+    where g.platform_user_id = ${userId} and g.sub_account_id is null and g.revoked_at is null and g.expires_at > now() and a.deleted_at is null), '[]'::json) as visits`;
 
-  const list: Workspaces["agencies"] = myAgencies.map(({ roleKey, ...a }) => ({ ...a, role: roleKey === "agency_owner" ? ("owner" as const) : ("staff" as const) }));
-  for (const v of visits) {
+function toWorkspaces(row: WorkspaceRows): Workspaces {
+  const list: Workspaces["agencies"] = row.my_agencies.map(({ roleKey, ...a }) => ({ ...a, role: roleKey === "agency_owner" ? ("owner" as const) : ("staff" as const) }));
+  for (const v of row.visits) {
+    const expiresAt = new Date(v.expiresAt);
     const seen = list.find((a) => a.id === v.id);
-    if (!seen) list.push({ id: v.id, name: v.name, slug: v.slug, role: "support", visitEndsAt: v.expiresAt });
-    else if (seen.role === "support" && seen.visitEndsAt && v.expiresAt > seen.visitEndsAt) seen.visitEndsAt = v.expiresAt;
+    if (!seen) list.push({ id: v.id, name: v.name, slug: v.slug, role: "support", visitEndsAt: expiresAt });
+    else if (seen.role === "support" && seen.visitEndsAt && expiresAt > seen.visitEndsAt) seen.visitEndsAt = expiresAt;
   }
-  return { agencies: list, subAccounts: subs };
+  return { agencies: list, subAccounts: row.subs };
+}
+
+export type ShellData = {
+  workspaces: Workspaces;
+  superAdmin: boolean;
+  profile: { fullName: string | null; email: string | null } | null;
+  prefs: Record<string, unknown>;
+};
+
+/** What the app frame needs (workspace switcher, user menu, theme), in one query. */
+export async function loadShellData(tx: UserTx, userId: string): Promise<ShellData> {
+  const [row] = await tx.execute<WorkspaceRows & { super_admin: boolean; profile: ShellData["profile"]; prefs: Record<string, unknown> | null }>(sql`
+    select ${workspaceColumns(userId)},
+      app.is_platform_admin() as super_admin,
+      (select json_build_object('fullName', p.full_name, 'email', p.email) from public.profiles p where p.id = ${userId}) as profile,
+      (select u.prefs from public.user_preferences u where u.user_id = ${userId}) as prefs`);
+  return { workspaces: toWorkspaces(row!), superAdmin: row!.super_admin === true, profile: row!.profile ?? null, prefs: row!.prefs ?? {} };
 }
 
 export type SubAccountAccess = {
@@ -135,56 +155,58 @@ export type ClientBilling = { pausedAt: Date | null; reason: "payment_failed" | 
 /** Paused now (not just scheduled after a failed payment). */
 export const isPaused = (b: ClientBilling, now = new Date()) => b.pausedAt !== null && b.pausedAt <= now;
 
-/** What this user may do inside one sub-account (from their memberships), or null if they can't open it. */
+/** What this user may do inside one sub-account (from their memberships), or null if they can't open it. One query. */
 export async function getSubAccountAccess(
   tx: UserTx,
   userId: string,
   subAccountId: string,
 ): Promise<SubAccountAccess | null> {
-  const [row] = await tx
-    .select({
-      id: subAccounts.id,
-      name: subAccounts.name,
-      timezone: subAccounts.timezone,
-      kind: subAccounts.kind,
-      billingPausedAt: subAccounts.billingPausedAt,
-      billingPauseReason: subAccounts.billingPauseReason,
-      agencyId: agencies.id,
-      agencyName: agencies.name,
-      branding: agencies.branding,
-    })
-    .from(subAccounts)
-    .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
-    .where(and(eq(subAccounts.id, subAccountId), isNull(subAccounts.deletedAt), isNull(agencies.deletedAt)));
+  const [row] = await tx.execute<{
+    id: string;
+    name: string;
+    timezone: string;
+    kind: string;
+    billing_paused_at: string | null;
+    billing_pause_reason: string | null;
+    agency_id: string;
+    agency_name: string;
+    branding: Record<string, unknown>;
+    mine: { subAccountId: string | null; roleKey: string }[];
+    permissions: string[];
+    features: Record<string, "enabled" | "locked" | "hidden">;
+    platform: boolean;
+  }>(sql`
+    select s.id, s.name, s.timezone, s.kind, s.billing_paused_at, s.billing_pause_reason,
+      a.id as agency_id, a.name as agency_name, a.branding,
+      coalesce((select json_agg(json_build_object('subAccountId', m.sub_account_id, 'roleKey', r.key))
+        from public.memberships m join public.roles r on r.id = m.role_id
+        where m.user_id = ${userId} and m.agency_id = a.id and m.status = 'active'), '[]'::json) as mine,
+      array(select app.my_permissions(s.id)) as permissions,
+      coalesce((select json_object_agg(f.feature_key, f.state) from app.sub_account_feature_states(s.id) f), '{}'::json) as features,
+      app.platform_sub_access(s.id) as platform
+    from public.sub_accounts s join public.agencies a on a.id = s.agency_id
+    where s.id = ${subAccountId} and s.deleted_at is null and a.deleted_at is null`);
   if (!row) return null; // not visible, or archived
 
-  const mine = await tx
-    .select({ subAccountId: memberships.subAccountId, roleKey: roles.key })
-    .from(memberships)
-    .innerJoin(roles, eq(roles.id, memberships.roleId))
-    .where(and(eq(memberships.userId, userId), eq(memberships.agencyId, row.agencyId), eq(memberships.status, "active")));
-  const agencyWide = mine.find((m) => m.subAccountId === null);
-  const here = mine.find((m) => m.subAccountId === subAccountId);
-  const permissions = (await tx.execute<{ key: string }>(sql`select app.my_permissions(${subAccountId}::uuid) as key`)).map((r) => r.key);
-  const features = Object.fromEntries(
-    (await tx.execute<{ feature_key: string; state: "enabled" | "locked" | "hidden" }>(sql`select * from app.sub_account_feature_states(${subAccountId}::uuid)`)).map((r) => [r.feature_key, r.state]),
-  );
+  const agencyWide = row.mine.find((m) => m.subAccountId === null);
+  const here = row.mine.find((m) => m.subAccountId === subAccountId);
+  const { permissions, features } = row;
   const manage = permissions.includes("settings.edit");
 
   let level: SubAccountRoleLevel;
   if (agencyWide) level = agencyWide.roleKey === "agency_owner" ? "agency_owner" : manage ? "agency_staff" : "user";
-  else if ((await tx.execute<{ ok: boolean }>(sql`select app.platform_sub_access(${subAccountId}::uuid) as ok`))[0]?.ok) level = "platform_admin";
+  else if (row.platform) level = "platform_admin";
   else if (here) level = manage ? "admin" : "user";
   else return null;
 
   return {
     subAccount: { id: row.id, name: row.name, timezone: row.timezone, kind: row.kind as "client" | "internal" },
-    agency: { id: row.agencyId, name: row.agencyName, branding: row.branding },
+    agency: { id: row.agency_id, name: row.agency_name, branding: row.branding },
     level,
     modules: MODULES.filter((m) => (level === "platform_admin" ? features[m.key] !== "hidden" && features[m.key] !== "locked" : permissions.includes(`${m.key}.view`))).map((m) => m.key),
     permissions,
     features,
-    billing: { pausedAt: row.billingPausedAt, reason: row.billingPauseReason as ClientBilling["reason"] },
+    billing: { pausedAt: row.billing_paused_at === null ? null : new Date(row.billing_paused_at), reason: row.billing_pause_reason as ClientBilling["reason"] },
   };
 }
 
@@ -200,21 +222,19 @@ export type AgencyAccess = {
   permissions: string[];
 };
 
-/** The user's role in an agency, from their agency-wide membership (platform admins count as owners), or null. */
+/** The user's role in an agency, from their agency-wide membership (platform admins count as owners), or null. One query. */
 export async function getAgencyAccess(tx: UserTx, userId: string, agencyId: string): Promise<AgencyAccess | null> {
-  const [agency] = await tx
-    .select({ id: agencies.id, name: agencies.name, slug: agencies.slug, branding: agencies.branding })
-    .from(agencies)
-    .where(and(eq(agencies.id, agencyId), isNull(agencies.deletedAt)));
-  if (!agency) return null; // not visible, or archived
-  const [member] = await tx
-    .select({ roleKey: roles.key })
-    .from(memberships)
-    .innerJoin(roles, eq(roles.id, memberships.roleId))
-    .where(and(eq(memberships.agencyId, agencyId), eq(memberships.userId, userId), isNull(memberships.subAccountId), eq(memberships.status, "active")));
-  const permissions = (await tx.execute<{ key: string }>(sql`select p.key from public.permissions p where p.level = 'agency' and app.can_agency(${agencyId}::uuid, p.key) order by p.key`)).map((r) => r.key);
-  if (member) return { agency, role: member.roleKey === "agency_owner" ? "owner" : "staff", permissions };
-  if (await isPlatformAdmin(tx)) return { agency, role: "platform_admin", permissions };
+  const [row] = await tx.execute<{ id: string; name: string; slug: string; branding: Record<string, unknown>; role_key: string | null; permissions: string[]; platform_admin: boolean }>(sql`
+    select a.id, a.name, a.slug, a.branding,
+      (select r.key from public.memberships m join public.roles r on r.id = m.role_id
+        where m.agency_id = a.id and m.user_id = ${userId} and m.sub_account_id is null and m.status = 'active' limit 1) as role_key,
+      array(select p.key from public.permissions p where p.level = 'agency' and app.can_agency(a.id, p.key) order by p.key) as permissions,
+      app.is_platform_admin() as platform_admin
+    from public.agencies a where a.id = ${agencyId} and a.deleted_at is null`);
+  if (!row) return null; // not visible, or archived
+  const agency = { id: row.id, name: row.name, slug: row.slug, branding: row.branding };
+  if (row.role_key !== null) return { agency, role: row.role_key === "agency_owner" ? "owner" : "staff", permissions: row.permissions };
+  if (row.platform_admin) return { agency, role: "platform_admin", permissions: row.permissions };
   return null; // e.g. a sub-account user can read the agency's branding but has no agency role
 }
 

@@ -5,7 +5,7 @@ import { hasAgencyVisit, isPlatformOwner } from "@asr/core";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, preloadShellData, requireAgency } from "@/lib/session";
 import { ownerOpenAction } from "@/app/admin/actions";
 import { appMetadata } from "@/lib/pwa";
 
@@ -15,6 +15,7 @@ const ROLE_LABEL = { owner: "Agency owner", staff: "Agency admin", platform_admi
 
 export default async function AgencyLayout({ children, params }: { children: ReactNode; params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
+  preloadShellData(); // the frame's data loads alongside the access check
   const ctx = await requireAgency(agencyId);
   // Platform staff need an open support grant or owner visit; without one the agency's data is hidden by RLS.
   const [visit, owner] =

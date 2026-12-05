@@ -50,24 +50,33 @@ export default async function ContactsPage({
   const canEnroll = can("automations.edit") && visibleModules(ctx.level, ctx.modules).some((m) => m.key === "automations");
   const pageNum = Math.max(1, Number.parseInt(page, 10) || 1);
 
-  const { lists, tags, fields, people, workflows, pipelines } = await asUser(async (tx) => ({
-    lists: await listSmartLists(tx, subAccountId),
-    tags: await listTags(tx, subAccountId),
-    fields: await listCustomFields(tx, subAccountId),
-    people: await listAccountPeople(tx, ctx.agency.id, subAccountId),
-    workflows: canEnroll ? (await listWorkflows(tx, subAccountId)).filter((w) => w.status === "active") : null,
-    pipelines: canDeals ? await listPipelinesWithStages(tx, subAccountId) : [],
-  }));
-  // The open smart list's filters, unless the address has edited ones (`f=`); a search (`q=`) replaces the filters' search.
-  const active = sp.list ? (lists.find((l) => l.id === sp.list) ?? null) : null;
-  const baseFilter: ContactFilter = sp.f !== undefined ? decodeFilter(sp.f) : (active?.filter ?? {});
-  const filter = cleanFilter(sp.q !== undefined ? { ...baseFilter, q: sp.q } : baseFilter);
+  // Everything in one transaction: the smart lists come first because the open list decides which contacts to load.
+  const { lists, tags, fields, people, workflows, pipelines, active, filter, saveFilter, dirty, query, result } = await asUser(async (tx) => {
+    const lists = await listSmartLists(tx, subAccountId);
+    // The open smart list's filters, unless the address has edited ones (`f=`); a search (`q=`) replaces the filters' search.
+    const active = sp.list ? (lists.find((l) => l.id === sp.list) ?? null) : null;
+    const baseFilter: ContactFilter = sp.f !== undefined ? decodeFilter(sp.f) : (active?.filter ?? {});
+    const filter = cleanFilter(sp.q !== undefined ? { ...baseFilter, q: sp.q } : baseFilter);
+    // What "Save as smart list" saves: the filters plus the tag dropdown's tag.
+    const saveFilter = cleanFilter(tag ? { ...filter, tagsAll: [...(filter.tagsAll ?? []), tag] } : filter);
+    const dirty = Boolean(active && encodeFilter(saveFilter) !== encodeFilter(active.filter));
+    const query = { ...filter, ...(tag ? { tag } : {}) };
+    return {
+      lists,
+      tags: await listTags(tx, subAccountId),
+      fields: await listCustomFields(tx, subAccountId),
+      people: await listAccountPeople(tx, ctx.agency.id, subAccountId),
+      workflows: canEnroll ? (await listWorkflows(tx, subAccountId)).filter((w) => w.status === "active") : null,
+      pipelines: canDeals ? await listPipelinesWithStages(tx, subAccountId) : [],
+      active,
+      filter,
+      saveFilter,
+      dirty,
+      query,
+      result: await listContacts(tx, subAccountId, { ...query, limit: PAGE_SIZE, offset: (pageNum - 1) * PAGE_SIZE }),
+    };
+  });
   const q = filter.q ?? "";
-  // What "Save as smart list" saves: the filters plus the tag dropdown's tag.
-  const saveFilter = cleanFilter(tag ? { ...filter, tagsAll: [...(filter.tagsAll ?? []), tag] } : filter);
-  const dirty = Boolean(active && encodeFilter(saveFilter) !== encodeFilter(active.filter));
-  const query = { ...filter, ...(tag ? { tag } : {}) };
-  const result = await asUser((tx) => listContacts(tx, subAccountId, { ...query, limit: PAGE_SIZE, offset: (pageNum - 1) * PAGE_SIZE }));
 
   const base = `/s/${subAccountId}/contacts`;
   const here = contactsHref(base, { list: active?.id, filter, listFilter: active?.filter, tag });

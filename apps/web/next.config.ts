@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   experimental: {
     // Logo (1 MB) and conversation attachment (10 MB) uploads go through server actions.
     serverActions: { bodySizeLimit: "11mb" },
+    // Client router cache: a page visited in the last 30 s opens instantly when you click back to it.
+    // Saving anything still refreshes it (server actions revalidate), so data you change is never stale.
+    staleTimes: { dynamic: 30, static: 180 },
   },
 };
 

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavIcon, NavSection } from "@/components/shell/icons";
 import { TeamAlerts } from "@/components/team-alerts";
-import { asUser, requireSubAccount } from "@/lib/session";
+import { asUser, preloadShellData, requireSubAccount } from "@/lib/session";
 import { appMetadata } from "@/lib/pwa";
 
 export const metadata = appMetadata;
@@ -25,6 +25,7 @@ export default async function SubAccountLayout({
   params: Promise<{ subAccountId: string }>;
 }) {
   const { subAccountId } = await params;
+  preloadShellData(); // the frame's data loads alongside the access check
   const ctx = await requireSubAccount(subAccountId);
   const base = `/s/${subAccountId}`;
   const visible = visibleModules(ctx.level, ctx.modules);
