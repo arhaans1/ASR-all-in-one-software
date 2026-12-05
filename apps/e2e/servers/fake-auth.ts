@@ -2,7 +2,9 @@
  * A stand-in for Supabase Auth (GoTrue) for the end-to-end tests: sign-up, password sign-in, refresh,
  * the current user and sign-out, with HS256 tokens (supabase-js then checks them with GET /auth/v1/user).
  * Users are written to the test database's auth.users (the stub from packages/db/test/supabase-stub.sql),
- * so the app's triggers create their profiles exactly as in production. Never used outside tests.
+ * so the app's triggers create their profiles exactly as in production. It also stands in for Storage
+ * (/storage/v1: upload, public and signed reads, signed uploads, remove), keeping files in memory with no
+ * access rules: storage RLS is tested in packages/db, not here. Never used outside tests.
  */
 import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -17,6 +19,8 @@ export function startFakeAuth(port: number, databaseUrl: string) {
   const sql = postgres(databaseUrl, { max: 2, onnotice: () => {} });
   const passwords = new Map<string, string>(); // email → salt:hash
   const refresh = new Map<string, string>(); // refresh token → user id
+  const files = new Map<string, { type: string; body: Buffer }>(); // "bucket/path" → file
+  const tokens = new Map<string, string>(); // signed read / upload token → "bucket/path"
 
   const sign = (u: User) => {
     const now = Math.floor(Date.now() / 1000);
@@ -84,9 +88,74 @@ export function startFakeAuth(port: number, databaseUrl: string) {
   };
   const fail = (res: ServerResponse, status: number, code: string, msg: string) => send(res, status, { code: status, error_code: code, msg, message: msg, error: code, error_description: msg });
 
+  const readRaw = async (req: IncomingMessage) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    return Buffer.concat(chunks);
+  };
+  /** A file from a multipart body (storage-js sends FormData for Blob/File uploads) or the raw body. */
+  const fileFrom = (req: IncomingMessage, raw: Buffer) => {
+    const type = String(req.headers["content-type"] ?? "application/octet-stream");
+    const boundary = /multipart\/form-data; boundary=(.+)$/.exec(type)?.[1];
+    if (!boundary) return { type, body: raw };
+    const text = raw.toString("latin1");
+    const part = text.split(`--${boundary}`).find((p) => /filename=|name="file"|name=""/.test(p)) ?? "";
+    const head = part.slice(0, part.indexOf("\r\n\r\n"));
+    const body = part.slice(part.indexOf("\r\n\r\n") + 4).replace(/\r\n$/, "");
+    return { type: /content-type: (.+)/i.exec(head)?.[1]?.trim() ?? "application/octet-stream", body: Buffer.from(body, "latin1") };
+  };
+  async function storage(req: IncomingMessage, res: ServerResponse, path: string, url: URL) {
+    const m = (re: RegExp) => re.exec(path)?.[1];
+    const serve = (key: string | undefined) => {
+      const f = key ? files.get(key) : undefined;
+      if (!f) return fail(res, 404, "not_found", "Object not found");
+      res.writeHead(200, { "content-type": f.type, "access-control-allow-origin": "*" });
+      res.end(f.body);
+    };
+    const token = () => randomBytes(12).toString("hex");
+    let key: string | undefined;
+    if (req.method === "GET" && (key = m(/^\/object\/public\/(.+)$/))) return serve(decodeURIComponent(key));
+    if (req.method === "GET" && m(/^\/object\/sign\/(.+)$/)) return serve(tokens.get(url.searchParams.get("token") ?? ""));
+    if (req.method === "POST" && (key = m(/^\/object\/sign\/(.+)$/))) {
+      const t = token();
+      tokens.set(t, decodeURIComponent(key));
+      return send(res, 200, { signedURL: `/object/sign/${key}?token=${t}` });
+    }
+    if (req.method === "POST" && (key = m(/^\/object\/upload\/sign\/(.+)$/))) {
+      const t = token();
+      tokens.set(t, decodeURIComponent(key));
+      return send(res, 200, { url: `/object/upload/sign/${key}?token=${t}`, token: t });
+    }
+    if (req.method === "PUT" && (key = m(/^\/object\/upload\/sign\/(.+)$/))) {
+      const target = tokens.get(url.searchParams.get("token") ?? "");
+      if (!target || target !== decodeURIComponent(key)) return fail(res, 400, "invalid_token", "Invalid upload token");
+      files.set(target, fileFrom(req, await readRaw(req)));
+      return send(res, 200, { Key: target });
+    }
+    if (req.method === "DELETE" && (key = m(/^\/object\/([^/]+)$/))) {
+      const { prefixes = [] } = (await readBody(req)) as { prefixes?: string[] };
+      const gone = prefixes.filter((p) => files.delete(`${key}/${p}`));
+      return send(res, 200, gone.map((name) => ({ name })));
+    }
+    if ((req.method === "POST" || req.method === "PUT") && (key = m(/^\/object\/(.+)$/))) {
+      key = decodeURIComponent(key);
+      if (req.method === "POST" && files.has(key) && req.headers["x-upsert"] !== "true") return fail(res, 409, "Duplicate", "The resource already exists");
+      files.set(key, fileFrom(req, await readRaw(req)));
+      return send(res, 200, { Key: key, Id: randomUUID() });
+    }
+    return fail(res, 404, "not_found", `fake storage: ${req.method} ${path} isn't implemented`);
+  }
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", `http://localhost:${port}`);
+      if (url.pathname.startsWith("/storage/v1/")) {
+        if (req.method === "OPTIONS") {
+          res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,PUT,DELETE", "access-control-allow-headers": "*" });
+          return res.end();
+        }
+        return await storage(req, res, url.pathname.slice("/storage/v1".length), url);
+      }
       const path = url.pathname.replace(/^\/auth\/v1/, "");
       if (req.method === "OPTIONS") return send(res, 204, {});
       if (path === "/health") return send(res, 200, { ok: true });
