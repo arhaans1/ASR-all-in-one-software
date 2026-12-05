@@ -25,6 +25,13 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   const { subAccountId, pageId } = await params;
   const validId = /^[0-9a-f-]{36}$/i.test(pageId);
   const pageLoad = startLoading(validId ? loadPage(subAccountId, pageId) : Promise.resolve(null));
+  // The pickers' forms and calendars load alongside the page (they don't depend on it). Calendars are used only if this
+  // person may see them; row-level security applies to both.
+  const choicesLoad = startLoading(
+    validId
+      ? asUser(async (tx) => ({ formList: await formChoices(tx, subAccountId), calendarList: await calendarChoices(tx, subAccountId) }))
+      : Promise.resolve({ formList: [], calendarList: [] }),
+  );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!validId) notFound();
   const page = await pageLoad();
@@ -60,10 +67,9 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   }
   const canCalendars = canManage(ctx.level) || visibleModules(ctx.level, ctx.modules).some((m) => m.key === "calendars");
   // Pickers need only each form's and calendar's id and name (same rows and order as the full lists).
-  const { formList, calendarList } = await asUser(async (tx) => ({
-    formList: await formChoices(tx, subAccountId),
-    calendarList: canCalendars ? await calendarChoices(tx, subAccountId) : [],
-  }));
+  const choices = await choicesLoad();
+  const formList = choices.formList;
+  const calendarList = canCalendars ? choices.calendarList : [];
   const [forms, calendars] = await Promise.all([
     loadPageForms(subAccountId, page.content, formList.map((f) => f.id)),
     loadPageCalendars(subAccountId, page.content, calendarList.map((c) => c.id)),
