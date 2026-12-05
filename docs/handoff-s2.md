@@ -6,6 +6,11 @@ Short state of the second parallel build session, for whoever picks it up next.
 - Own branches only (`claude/<topic>-<timestamp>`), rebase on `origin/main` before each PR, small PRs,
   squash-merge on green CI (`check` + `e2e`). Draft PR → `.../pulls/N/ccr/ready_for_review` → merge.
 - **Migrations: 0300–0349 only** (the other session uses numbers below 0300). Used: 0300, 0301.
+- **Apply each of this session's migrations to prod (`uizmnieoaojzckutudtt`) as soon as its PR merges**, with
+  Supabase `apply_migration` (name = the file name without `.sql`, the file's SQL as is), then check that it matches the
+  repo: `md5(pg_get_functiondef(...))` and grants on prod against a database freshly migrated from the repo (the e2e
+  server's `asr_e2e` after a restart). Prod records migrations only in Supabase's list; `drizzle.__drizzle_migrations`
+  stopped at 0273, so don't add rows there.
 - **Don't touch WhatsApp code** (the other session owns it: `whatsapp*`, `wa-*`, `apps/worker`, QR numbers).
 - Never buy anything or upgrade a paid plan.
 - Vercel prod deploys are capped until about 16:35 IST on 6 Dec 2026: **batch merges** (each merge to
@@ -116,7 +121,8 @@ the app's start route in hand (`route.fetch({ maxRedirects: 0 })`). Meta Ads and
 `GRAPH_URL` in `packages/core/src/meta-ads.ts`; the mock answers unknown Graph GETs with `{ data: [] }`.
 | #240 | GHL parity: calendars | Collective calendars (docs/CALENDARS.md "Collective calendars"): a time is open only when every member is free; a booking blocks each member on their other team calendars; checked again in the database under the members' locks. Migration **0301** (hand-written, no snapshot) | 35 |
 
-**Migration 0301** (`0301_collective_calendars.sql`): apply on prod **after** 0300 and 0279 (journal `when` order).
+**Migration 0301** (`0301_collective_calendars.sql`): **applied on prod 5 Dec 2026** (after 0279 and 0300); all 8
+functions, their grants and `calendars_kind_check` match the repo (md5 of `pg_get_functiondef`).
 It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`, `reschedule_appointment_public` and
 `calendar_host_connections` with versions that know `collective`, and adds `host_busy`, `collective_busy` and
 `book_collective_appointment` (granted to `anon`, like `book_team_appointment`).
