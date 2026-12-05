@@ -6,10 +6,11 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, cn, Input, Textarea } from "@/components/ui";
 import { deleteTeamNoteAction, markTeamChatReadAction, newTeamNoteAction, postTeamChatAction, saveTeamNoteAction } from "./actions";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Message = { id: string; body: string; createdAt: string; authorUserId: string | null; author: string };
 type Note = { id: string; title: string; content: string; updatedAt: string; updatedBy: string | null };
-const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export function TeamChatThread({ agencyId, subAccountId, me, unread, messages }: { agencyId: string; subAccountId: string; me: string; unread: number; messages: Message[] }) {
   const router = useRouter();
