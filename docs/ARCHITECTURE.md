@@ -116,6 +116,11 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   On 800 contacts this was the difference between 1.2 s and 0.1 s.
 - **Prefer set-based queries for lists.** Menus get `app.my_permissions` and `app.sub_account_feature_states`, which read
   memberships, grants and feature states once instead of calling `app.can` for every key.
+- **The four hot helpers remember their answers for one statement** (migration 0280): `app.can`, `app.has_module`,
+  `app.platform_sub_access` and `app.data_scope` keep each result in the transaction-local setting `app.access_memo`,
+  keyed by statement start and `auth.uid()`, so a 500-row list works each check out once instead of 500 times. The rules
+  themselves live in the `*_uncached` copies: change those, never the wrappers. A write to any table the rules read
+  clears the memo (`_access_memo_reset` triggers). If a new rule reads another table, add the same two triggers to it.
 - **Write `(SELECT auth.uid())` in policies** so it is evaluated once per statement, not once per row.
 - **Check behaviour with the differential test** when rewriting a helper: `packages/core/test/access-functions.test.ts`
   compares the helpers with the 0273 versions in `packages/core/test/access-fns-0273.sql` for every person, place, key and
