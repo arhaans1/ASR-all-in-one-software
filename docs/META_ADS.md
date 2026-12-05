@@ -1,0 +1,182 @@
+# Meta Ads
+
+Two parts, both per client account (the `meta_ads` module):
+
+- **Dashboard** (read only): spend, results and the funnel for the linked ad account (`packages/core/src/meta-ads.ts`,
+  `meta-ads-report.ts`).
+- **Launcher**: GHL-style campaign creation. The person builds a campaign in the app; it's created in the client's ad
+  account through the Marketing API, **paused**, and only starts spending when someone presses **Activate**.
+
+Marketing API version: `META_GRAPH_VERSION` (default `v27.0`). App: ASR Media Pro (`SOCIAL_META_APP_ID` /
+`SOCIAL_META_APP_SECRET`, falling back to `META_APP_ID` / `META_APP_SECRET`). The API itself is free; the ads are billed to
+the client's own ad account by Meta.
+
+## Connecting
+
+`meta_ad_links` holds one row per client account: the linked ad account, an encrypted token (or none, to use the
+agency's), and the Page / Instagram identity ads run as. Three ways to get a token, newest first:
+
+| Source (`token_source`) | How | Lifetime |
+|---|---|---|
+| `facebook_login` | Meta Ads → Settings → **Continue with Facebook** (Facebook Login for Business) | system-user token: never expires; user token: about 60 days (shown, with a reconnect link) |
+| `system_user` | paste a system-user token from the client's own Business Manager | never expires |
+| none | the agency's system-user token (Agency settings → Meta), for ad accounts shared with the agency's business portfolio | never expires |
+
+**Facebook Login for Business** (`/api/meta-ads/start` → Facebook → `/api/meta-ads/callback`, `packages/core/src/meta-ads-auth.ts`):
+
+- Needs a signed-in person with `meta_ads.manage`. The OAuth `state` is signed (key derived from `APP_ENCRYPTION_KEY`),
+  holds the account and person, and expires after 10 minutes; the callback checks it is the same person.
+- With `META_ADS_LOGIN_CONFIG_ID` set, the dialog uses that Login for Business configuration (`config_id`, plus
+  `override_default_response_type=true` so a configuration that issues system-user tokens still returns a code).
+  Without it, the classic permission list: `ads_management`, `ads_read`, `pages_show_list`, `pages_read_engagement`,
+  `instagram_basic`, `business_management`.
+- The code is swapped for a token server side; user tokens are exchanged for long-lived ones (`fb_exchange_token`). The
+  token is encrypted (`APP_ENCRYPTION_KEY`), never logged and never returned. Calls with it carry `appsecret_proof` made
+  with our app secret.
+- The app-scoped Facebook user id is saved in `meta_ad_links.meta_user_id` (writable, never readable by people) so Meta's
+  data deletion / deauthorize callback (`app.social_meta_user_disconnect`, docs/SOCIAL.md "Data deletion") also clears
+  this token, the ad account and the identity.
+- The Meta app's **Valid OAuth Redirect URIs** must include `https://<app domain>/api/meta-ads/callback` (the admin sets
+  this in the Meta developer portal; we don't change the portal from here).
+
+**Refresh accounts** (Settings → Meta connection): ad accounts, Pages and Instagram accounts added to the business
+portfolio later don't appear by themselves.
+
+- Connected with Facebook Login: the button re-opens the Login for Business dialog (`/api/meta-ads/start?refresh=1`,
+  which adds `auth_type=rerequest`) so the person can tick the new assets. The token is renewed on the way back, the
+  linked ad account stays if still visible, and the ad account picker opens with what the token now sees.
+- System-user token (or the agency's, for agency members): it lists the ad accounts again past the 5-minute cache, plus
+  the linked ad account's Pages and Instagram accounts (`refreshMetaAssets`), opens both pickers with them, updates the
+  linked account's name, and warns when the linked account is no longer visible. New assets have to be assigned to the
+  system user in Meta Business Settings first.
+
+**Until App Review approves `ads_management`**, only people with a role on the ASR Media Pro app (and ad accounts in its
+business portfolio) can finish Facebook Login, and only for those ad accounts. The Settings tab says so. The system-user
+token paths work today for ad accounts in our business portfolio.
+
+**Ad identity**: Settings → Ad identity picks the Facebook Page (from the ad account's `promote_pages`) and, optionally,
+an Instagram account (the Page's own, or the ad account's `instagram_accounts`). The builder starts from it and can
+change it per campaign. Ads use `instagram_user_id` (not the old `instagram_actor_id`).
+
+## Launcher
+
+Pages: Meta Ads → **Campaigns** → New campaign (`/s/<sub>/meta-ads/launch/new`), a campaign's page
+(`launch/<id>`) and Edit while it's still a draft (`launch/<id>/edit`).
+
+Who can: the `meta_ads.launch` permission ("Create and activate Meta ad campaigns", sensitive), given to agency owners,
+admins and managers and client owners and admins. Everyone with the module can see the campaign list.
+
+### What the builder sets
+
+All rules live in `packages/core/src/meta-ads-launch-spec.ts` (browser-safe; the builder shows problems as you type,
+and the server checks again before saving and before creating).
+
+- **Campaign**: name, objective (Traffic, Leads, Sales, Engagement, Awareness), special ad categories (credit,
+  employment, housing, social issues / politics, online gambling and gaming) and the countries they apply in.
+  `special_ad_categories` is always sent (empty when none). Housing, employment and credit force ages 18–65, all
+  genders, no demographic targeting and 25 km city radius, as Meta requires.
+- **Budget**: campaign budget (Advantage+ campaign budget) or ad set budget, daily or lifetime (a lifetime budget needs
+  an end date), in the ad account's currency (sent in minor units). Ad set budgets send
+  `is_adset_budget_sharing_enabled=false`.
+- **Ad set**: name, performance goal (per objective), pixel and conversion event for Sales/Leads website goals,
+  start/end, locations (countries, regions, cities with a radius; Meta's location search), age, gender, detailed
+  targeting (interests, behaviours and demographics from the ad account's `targetingsearch`, falling back to
+  `search?type=adinterest`) and Advantage+ audience (`targeting_automation.advantage_audience`, always sent; when on,
+  age from must be 25 or lower and age to is 65+). EU countries ask for "paid for by" and "beneficiary" (`dsa_payor`,
+  `dsa_beneficiary`).
+- **Placements**: Advantage+ (no placement fields: Meta picks) or Manual, a checklist of every position the current API
+  accepts, grouped by platform (`publisher_platforms` plus `facebook_positions`, `instagram_positions`,
+  `threads_positions`, `audience_network_positions`, `messenger_positions`, `whatsapp_positions`) and devices. The
+  builder enforces Meta's pairing rules:
+  - Audience Network needs Facebook Feed; Facebook Stories need Facebook Feed or Instagram Stories; Marketplace,
+    Search, profile feed and notifications need Facebook Feed; Threads needs the Instagram feed.
+  - Sponsored messages must be the only placement; the right column can't be the only placement for a video.
+  - In-stream and rewarded video take video ads only.
+  - WhatsApp Status needs a click-to-WhatsApp ad and marketing messages need WhatsApp onboarding, so both are shown
+    but can't be picked here.
+  - Removed positions (Facebook `video_feeds`, Messenger `story`, `messenger_home`) aren't offered.
+  "Check with Meta" calls `GET /act_<id>/ad_campaign_placement` with the objective, goal, billing event and promoted
+  object and shows the positions Meta won't use plus its recommendations. After the ad set is created, the app reads
+  `targeting{effective_*_positions}` back and shows **Where Meta will show it** on the campaign's page.
+- **Ad**: Page / Instagram identity, name, single image or single video from the media library, primary text,
+  headline, description, call to action, website URL.
+- **URL parameters**: a UTM builder (`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term` plus up to
+  10 more) with Meta's macros (`{{campaign.name}}`, `{{adset.name}}`, `{{ad.name}}`, `{{campaign.id}}`, `{{adset.id}}`,
+  `{{ad.id}}`), written to the creative's `url_tags` (the link itself stays
+  clean). The preview shows the final link.
+- **Advantage+ creative**: a master switch plus a checkbox for every documented
+  `degrees_of_freedom_spec.creative_features_spec` feature that applies to the format. Meta turns several on by default,
+  so every feature that's off is sent as an explicit `OPT_OUT` (and with the master switch off, all of them are).
+  Generative-AI features start off. `product_extensions` opts out with `action_metadata: {type: "MANUAL"}` (v27).
+  Music is `asset_feed_spec.audios`: `[{type: "random"}]` when on, `[]` when off.
+
+### Creating it
+
+`launchMetaCampaign` (`packages/core/src/meta-ads-launch.ts`) runs the steps in order, saving each Meta id in its own
+transaction the moment it exists:
+
+1. **Media**: images are uploaded as bytes to `/act_<id>/adimages` (hash saved); videos are sent to
+   `/act_<id>/advideos` by `file_url` (the media library's public URL) and polled (`status.video_status`). While Meta is
+   still preparing a video the record is `processing`; the campaign's page carries on every 6 seconds.
+2. **Campaign** (`status=PAUSED`), 3. **Ad set** (`PAUSED`, then the effective placements are read), 4. **Creative**
+   (`object_story_spec` link_data or video_data with the thumbnail, `url_tags`, `degrees_of_freedom_spec`,
+   `asset_feed_spec`), 5. **Ad** (`PAUSED`).
+
+Then the record is `paused`. **Activate** sets the ad, ad set and campaign to `ACTIVE` (Meta reviews the ad first);
+**Pause** pauses the campaign.
+
+- **Idempotent retries**: a 5-minute lock stops two runs at once; a retry starts at the first step without an id; before
+  creating, it looks for an object with the same name created since the first attempt (a request that timed out but
+  went through) and adopts it instead of making a duplicate.
+- **Errors**: Meta's own explanation is shown (`error_user_title` / `error_user_msg`, else `message`) with the step,
+  the field Meta blamed (`error_data.blame_field_specs`) and the `fbtrace_id` for Meta support. The record keeps
+  `status=failed`, the step, the error and the detail; **Try again** carries on from that step.
+- Drafts (nothing in Meta yet) can be edited and deleted. Once a campaign exists in Meta its settings are changed in
+  Ads Manager (the page links there); **Duplicate** makes an editable copy.
+
+### Data
+
+- `meta_ad_launches` (agency_id, sub_account_id, composite FK): name, status (`draft`, `launching`, `processing`,
+  `paused`, `active`, `failed`), the builder's payload, step, image hash / video id, campaign / ad set / creative / ad
+  ids, effective placements, error and detail, lock, first attempt, launched / activated times, created_by. RLS: the
+  module reads; `meta_ads.launch` inserts and updates; only rows with no campaign id can be deleted. Audit and
+  updated_at triggers.
+- `meta_ad_links` gained `token_source`, `token_expires_at`, `meta_user_id` (never readable), `page_id`, `page_name`,
+  `instagram_user_id`, `instagram_username`.
+- The media library opens for Meta Ads (`app.media_can`), since creatives come from it.
+
+Migrations: 0270 (tables/columns), 0271 (permission, policies, triggers, data deletion, media access).
+
+## App Review: `ads_management` screencast script
+
+Meta asks for one screencast per permission showing the full flow, with the app in English, captions where the
+UI isn't obvious, and a test ad account. Record at 1080p, about 2–3 minutes, no real client data.
+
+1. **Sign in** to `https://crm.asrmediapro.com` as a test agency user. Caption: "ASR Media Pro is a CRM for agencies
+   and their clients. Clients create and manage Meta ad campaigns from it."
+2. Open a client account → **Meta Ads → Settings**. Show the note about App Review. Click **Continue with Facebook**.
+3. In the Facebook dialog, show the permissions requested (ads_management, ads_read, pages_show_list,
+   pages_read_engagement, instagram_basic, business_management) and pick the test business, ad account and Page.
+   Caption: "We use ads_management to create campaigns, ad sets, creatives and ads in the ad account the user picked,
+   and to pause or activate them."
+4. Back in the app, show the connected state, choose the **ad account** and the **Page / Instagram identity**
+   (pages_show_list, instagram_basic, business_management).
+5. **Campaigns → New campaign**. Fill in: objective Traffic, a daily budget, a location (search), ages, one interest
+   (search), Manual placements (tick a few, show a pairing warning, press **Check with Meta**), pick an image, write
+   the text and link, add UTM parameters with a macro, leave Advantage+ creative off.
+6. Press **Create in Meta (paused)**. Show the steps turning green and the "Where Meta will show it" list. Caption:
+   "Everything is created paused; nothing spends until the user activates it."
+7. Click **Open in Ads Manager** and show the same paused campaign, ad set and ad in Ads Manager.
+8. Back in the app press **Activate**, confirm, then **Pause**. Show the status in Ads Manager changing each time.
+9. Caption to close: "Users can disconnect at any time from Settings, or remove the app in Facebook settings; we then
+   delete the token (data deletion callback)."
+
+For `pages_read_engagement` / `pages_show_list` / `instagram_basic` / `business_management`, reuse steps 2–4 (picking
+the Page and Instagram account the ads run as).
+
+## Not yet
+
+- MCP tools (list ad accounts / Pages, search interests, create a campaign paused, activate): next PR.
+- Carousels, several ads per ad set, lead forms (instant forms), click-to-WhatsApp/Messenger destinations, catalogue
+  (Advantage+ shopping) campaigns.
+- Heavy video uploads go through `file_url` (Meta downloads from the public media URL), so no worker job is needed.

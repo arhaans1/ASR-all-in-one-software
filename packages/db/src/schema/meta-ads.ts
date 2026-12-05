@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
@@ -45,6 +45,17 @@ export const metaAdLinks = pgTable(
      */
     encryptedToken: text("encrypted_token"),
     tokenHint: text("token_hint"),
+    /** How the client's own token was made: pasted system-user token, or Facebook Login for Business. */
+    tokenSource: text("token_source"),
+    /** When a Facebook Login token stops working (null: doesn't expire, or a system-user token). */
+    tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
+    /** The app-scoped Facebook user who connected with Facebook Login (data deletion clears their token). Never readable. */
+    metaUserId: text("meta_user_id"),
+    /** The identity ads run as (docs/META_ADS.md "Launcher"): a Facebook Page, optionally its Instagram account. */
+    pageId: text("page_id"),
+    pageName: text("page_name"),
+    instagramUserId: text("instagram_user_id"),
+    instagramUsername: text("instagram_username"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -54,5 +65,59 @@ export const metaAdLinks = pgTable(
     unique("meta_ad_links_sub_account_key").on(t.subAccountId),
     check("meta_ad_links_account_check", sql`${t.adAccountId} ~ '^act_[0-9]{5,20}$'`),
     check("meta_ad_links_result_type_check", sql`${t.resultType} in ('purchase', 'schedule', 'auto')`),
+    check("meta_ad_links_token_source_check", sql`${t.tokenSource} is null or ${t.tokenSource} in ('system_user', 'facebook_login')`),
+    check("meta_ad_links_meta_user_check", sql`${t.metaUserId} is null or ${t.metaUserId} ~ '^[0-9]{1,40}$'`),
+    check("meta_ad_links_page_check", sql`${t.pageId} is null or ${t.pageId} ~ '^[0-9]{1,30}$'`),
+    check("meta_ad_links_instagram_check", sql`${t.instagramUserId} is null or ${t.instagramUserId} ~ '^[0-9]{1,30}$'`),
+    index("meta_ad_links_meta_user_idx").on(t.metaUserId),
+  ],
+);
+
+/**
+ * A campaign made with the launcher (docs/META_ADS.md "Launcher"): the builder's settings, and the Meta objects created
+ * from them (campaign, ad set, creative and ad, all PAUSED until someone activates them). Each step's Meta id is saved
+ * as soon as it exists, so a retry carries on where it stopped instead of creating duplicates.
+ */
+export const metaAdLaunches = pgTable(
+  "meta_ad_launches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    adAccountId: text("ad_account_id").notNull(),
+    name: text("name").notNull(),
+    /** draft → launching → (processing: a video Meta is still preparing) → paused → active; failed keeps the last error. */
+    status: text("status").notNull().default("draft"),
+    /** The builder's settings (validated by @asr/core metaLaunchInput). */
+    payload: jsonb("payload").notNull(),
+    /** The step that runs next (or failed): media, campaign, adset, creative, ad, done. */
+    step: text("step").notNull().default("media"),
+    imageHash: text("image_hash"),
+    videoId: text("video_id"),
+    campaignId: text("campaign_id"),
+    adsetId: text("adset_id"),
+    creativeId: text("creative_id"),
+    adId: text("ad_id"),
+    /** The positions Meta actually uses (effective_*_positions), read after creating the ad set. */
+    effectivePlacements: jsonb("effective_placements"),
+    error: text("error"),
+    /** Meta's error fields (code, subcode, title, message, fbtrace_id, blame fields); never tokens. */
+    errorDetail: jsonb("error_detail"),
+    /** Set while a request is creating objects, so two clicks can't launch twice (expires after 5 minutes). */
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    /** When the first create request started (a retry adopts objects Meta made after this with the same name). */
+    firstAttemptAt: timestamp("first_attempt_at", { withTimezone: true }),
+    launchedAt: timestamp("launched_at", { withTimezone: true }),
+    activatedAt: timestamp("activated_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "meta_ad_launches_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("meta_ad_launches_sub_idx").on(t.subAccountId, t.createdAt),
+    check("meta_ad_launches_account_check", sql`${t.adAccountId} ~ '^act_[0-9]{5,20}$'`),
+    check("meta_ad_launches_status_check", sql`${t.status} in ('draft', 'launching', 'processing', 'paused', 'active', 'failed')`),
+    check("meta_ad_launches_step_check", sql`${t.step} in ('media', 'campaign', 'adset', 'creative', 'ad', 'done')`),
   ],
 );

@@ -272,7 +272,8 @@ invented. The four standard inclusions get no box and no banner.
 
 - **Where:** `/s/<account>/media`, in the sidebar after Project Studio (or Pages & websites, Broadcasts or
   Automations, whichever comes first). It's open to people with Project Studio, Pages & websites,
-  Conversations or Automations in that account (`app.media_can`); email senders use it for email images
+  Conversations, Automations, Social planner or Meta Ads in that account (`app.media_can`; Meta Ads since
+  `0271`, for ad creatives); email senders use it for email images
   (docs/EMAIL-TEMPLATES.md "Images").
 - **Folders:** Brand, Product Boxes, LMS Banners, Image Ads, Testimonials, Emails, Other.
 - **Each file has:** a name, tags, dimensions, a generated flag, `job_id`, a role and a quality.

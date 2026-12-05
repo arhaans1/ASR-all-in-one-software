@@ -1891,6 +1891,20 @@
       "when": 1796442940272,
       "tag": "0269_social_meta_user",
       "breakpoints": true
+    },
+    {
+      "idx": 270,
+      "version": "7",
+      "when": 1796444992945,
+      "tag": "0270_meta_ads_launcher",
+      "breakpoints": true
+    },
+    {
+      "idx": 271,
+      "version": "7",
+      "when": 1796445006907,
+      "tag": "0271_meta_ads_launcher_fns",
+      "breakpoints": true
     }
   ]
 }

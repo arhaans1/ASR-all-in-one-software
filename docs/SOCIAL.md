@@ -270,7 +270,9 @@ HMAC-SHA256 of the payload with `SOCIAL_META_APP_SECRET`, falling back to `META_
 - Which accounts belong to the person: `social_accounts.meta_user_id`, the app-scoped Facebook user id saved when
   connecting (`GET /me?fields=id` during the code exchange). People can write it but not read it. Accounts connected
   before this was added have none; they're matched after the next reconnect.
-- `app.social_meta_user_disconnect(user_id)` (app_service only) deletes those rows and returns how many.
+- `app.social_meta_user_disconnect(user_id)` (app_service only) deletes those rows, clears the Meta Ads token, ad
+  account and identity that person connected with Facebook Login (`meta_ad_links.meta_user_id`, docs/META_ADS.md), and
+  returns how many.
 - Confirmation codes are stateless: `<time>-<count>-<nonce>-<signature>`, signed with a key derived from
   `APP_ENCRYPTION_KEY`. They hold no personal data, so the status page shows only when the request was handled and how
   many accounts were removed. Deletion happens at once, so every valid code shows "Deletion completed".
