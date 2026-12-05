@@ -55,9 +55,10 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   await dialog.getByRole("button", { name: /Add deal|Create|Save/ }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Implants package")).toBeVisible();
-  const [deal] = await db`select o.id, o.value, o.status, s.name as stage from opportunities o join pipeline_stages s on s.id = o.stage_id where o.contact_id = ${c!.id}`;
+  // The card shows at once; the deal is saved a moment later.
+  const deal = await eventually(async () => (await db`select o.id, o.value, o.status, s.name as stage from opportunities o join pipeline_stages s on s.id = o.stage_id where o.contact_id = ${c!.id}`)[0], "the saved deal");
   expect(deal).toMatchObject({ status: "open", stage: "New lead" });
-  expect(Number(deal!.value)).toBe(45000);
+  expect(Number(deal.value)).toBe(45000);
   await expect(page.getByText(/₹45,000/).first()).toBeVisible();
 
   await page.getByText("Implants package").click();
@@ -65,7 +66,7 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   await dialog.getByLabel("Stage").selectOption({ label: "Proposal sent" });
   await dialog.getByRole("button", { name: /Save/ }).click();
   await expect(dialog).toBeHidden();
-  const [moved] = await db`select s.name as stage from opportunities o join pipeline_stages s on s.id = o.stage_id where o.id = ${deal!.id}`;
+  const [moved] = await db`select s.name as stage from opportunities o join pipeline_stages s on s.id = o.stage_id where o.id = ${deal.id}`;
   expect(moved!.stage).toBe("Proposal sent");
 
   await page.getByText("Implants package").click();
@@ -73,7 +74,7 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   await dialog.getByLabel("Status").selectOption("won");
   await dialog.getByRole("button", { name: /Save/ }).click();
   await expect(dialog).toBeHidden();
-  const [won] = await db`select status from opportunities where id = ${deal!.id}`;
+  const [won] = await db`select status from opportunities where id = ${deal.id}`;
   expect(won!.status).toBe("won");
   // Won deals leave the Open board and show under Won.
   await expect(page.getByText("Implants package")).toBeHidden();
@@ -90,6 +91,6 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   await page.waitForURL(/\/contacts(\?|$)/);
   await eventually(async () => (await db`select id from contacts where id = ${c!.id}`).length === 0, "contact deleted");
   // Her deal goes with her (or loses its contact) rather than blocking the delete.
-  const [d] = await db`select contact_id from opportunities where id = ${deal!.id}`;
+  const [d] = await db`select contact_id from opportunities where id = ${deal.id}`;
   expect(d === undefined || d.contact_id === null).toBe(true);
 });
