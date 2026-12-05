@@ -3,16 +3,22 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  agencyReport,
+  agencySaasRevenue,
   archiveAgency,
   archiveSubAccount,
   createAgency,
+  createProject,
   createSubAccount,
   getAgencyAccess,
   getSubAccountAccess,
   getWorkspaces,
   listAllAgencies,
   listArchivedSubAccounts,
+  listProjects,
   listSubAccounts,
+  listTeamChats,
+  parseRevenueRange,
   restoreAgency,
   restoreSubAccount,
   updateAgency,
@@ -48,8 +54,15 @@ describe("editing and archiving client accounts", () => {
 
   it("an archived account disappears from lists and can't be opened; restore brings it back", async () => {
     await expect(as(u.owner, (tx) => archiveSubAccount(tx, subId, "Bakery"))).rejects.toThrow(UserFacingError);
+    await as(u.owner, (tx) => createProject(tx, { agencyId, subAccountId: subId, userId: u.owner }, { name: "Launch", status: "onboarding", operatorId: null, funnelType: null, driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "" }));
+    expect(await as(u.owner, (tx) => listProjects(tx, { agencyId }))).toHaveLength(1);
     await as(u.owner, (tx) => archiveSubAccount(tx, subId, "Bakery Co"));
+    expect(await as(u.owner, (tx) => listProjects(tx, { agencyId }))).toEqual([]); // agency Projects
     expect(await as(u.owner, (tx) => listSubAccounts(tx, agencyId))).toEqual([]);
+    expect(await as(u.owner, (tx) => agencyReport(tx, agencyId, 30))).toEqual([]); // agency Reports
+    expect(await as(u.owner, (tx) => listTeamChats(tx, agencyId, u.owner))).toEqual([]); // Team chat's client list
+    const saas = await as(u.owner, (tx) => agencySaasRevenue(tx, agencyId, parseRevenueRange({})));
+    expect([saas.clients.total, saas.byPlan.length]).toEqual([0, 0]); // SaaS income
     expect((await as(u.owner, (tx) => getWorkspaces(tx, u.owner))).subAccounts).toEqual([]);
     expect(await as(u.owner, (tx) => getSubAccountAccess(tx, u.owner, subId))).toBeNull();
     expect(await as(u.owner, (tx) => listArchivedSubAccounts(tx, agencyId))).toEqual([expect.objectContaining({ id: subId, name: "Bakery Co" })]);

@@ -32,7 +32,7 @@ export async function agencySaasRevenue(tx: UserTx, agencyId: string, range: Rev
       count(*) filter (where billing_paused_at > ${ts(now)}::timestamptz) as in_grace,
       count(*) filter (where billing_subscription_id is not null) as on_subscription,
       count(*) filter (where status = 'suspended') as suspended
-    from sub_accounts where agency_id = ${agencyId} and kind = 'client'`);
+    from sub_accounts where agency_id = ${agencyId} and kind = 'client' and deleted_at is null`); // archived ones are in the trash
   const [sold] = await tx.execute<Record<string, unknown>>(sql`
     select count(*) filter (where ${inRange("created_at", range.from, range.to)}) as sold,
       count(*) filter (where ${inRange("created_at", range.previous.from, range.previous.to)}) as prev_sold
@@ -40,11 +40,11 @@ export async function agencySaasRevenue(tx: UserTx, agencyId: string, range: Rev
   const byPlan = await tx.execute<{ name: string; accounts: unknown; paused: unknown }>(sql`
     select coalesce(p.name, 'No plan') as name, count(*) as accounts, count(*) filter (where s.billing_paused_at <= ${ts(now)}::timestamptz) as paused
     from sub_accounts s left join plans p on p.id = s.plan_id
-    where s.agency_id = ${agencyId} and s.kind = 'client' group by 1 order by 2 desc, 1 limit 50`);
+    where s.agency_id = ${agencyId} and s.kind = 'client' and s.deleted_at is null group by 1 order by 2 desc, 1 limit 50`);
   const paused = await tx.execute<{ id: string; name: string; reason: string | null; at: string; plan: string | null }>(sql`
     select s.id, s.name, s.billing_pause_reason as reason, s.billing_paused_at as at, p.name as plan
     from sub_accounts s left join plans p on p.id = s.plan_id
-    where s.agency_id = ${agencyId} and s.kind = 'client' and s.billing_paused_at is not null
+    where s.agency_id = ${agencyId} and s.kind = 'client' and s.deleted_at is null and s.billing_paused_at is not null
     order by s.billing_paused_at desc limit 200`);
   const clientsSold = n(sold?.sold);
   return {
