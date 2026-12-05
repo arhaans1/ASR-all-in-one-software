@@ -15,7 +15,7 @@ import {
 } from "@dnd-kit/core";
 import type { BoardDeal, BoardStage, CustomFieldDef, DealStatus } from "@asr/core";
 import { DEAL_CARD_FIELDS } from "@asr/core/deal-card";
-import { ArrowDown, ArrowUp, Building2, CalendarPlus, Clock, Mail, MessageSquare, Phone, Plus, SlidersHorizontal, StickyNote, Tag, Trash2, User } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -24,6 +24,7 @@ import { Avatar, Badge, Button, cn, Field, formatMoney, Label, Select, Textarea 
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
+import { CardIcon } from "./card-icons";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 
 export type ContactOption = { id: string; name: string };
@@ -55,7 +56,7 @@ function DealCardBody({ deal, dragging, card }: { deal: BoardDeal; dragging?: bo
   const line = (icon: ReactNode, text: string | null, title: string) =>
     text ? (
       <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted" title={title}>
-        <span className="shrink-0 text-subtle [&_svg]:size-3.5">{icon}</span>
+        <span className="shrink-0 text-subtle">{icon}</span>
         <span className="truncate">{text}</span>
       </p>
     ) : null;
@@ -86,19 +87,19 @@ function DealCardBody({ deal, dragging, card }: { deal: BoardDeal; dragging?: bo
         {card.fields.map((k) => {
           switch (k) {
             case "company":
-              return <div key={k}>{line(<Building2 />, deal.companyName, "Company")}</div>;
+              return <div key={k}>{line(<CardIcon name="building-2" className="size-3.5" />, deal.companyName, "Company")}</div>;
             case "email":
-              return <div key={k}>{line(<Mail />, deal.contactEmail, "Email")}</div>;
+              return <div key={k}>{line(<CardIcon name="mail" className="size-3.5" />, deal.contactEmail, "Email")}</div>;
             case "phone":
-              return <div key={k}>{line(<Phone />, deal.contactPhone, "Phone")}</div>;
+              return <div key={k}>{line(<CardIcon name="phone" className="size-3.5" />, deal.contactPhone, "Phone")}</div>;
             case "source":
-              return <div key={k}>{line(<Tag />, deal.source, "Source")}</div>;
+              return <div key={k}>{line(<CardIcon name="tag" className="size-3.5" />, deal.source, "Source")}</div>;
             case "owner":
-              return <div key={k}>{line(<User />, deal.ownerName, "Owner")}</div>;
+              return <div key={k}>{line(<CardIcon name="user" className="size-3.5" />, deal.ownerName, "Owner")}</div>;
             case "created":
-              return <div key={k}>{line(<CalendarPlus />, `Created ${DATE.format(new Date(deal.createdAt))}`, "Created on")}</div>;
+              return <div key={k}>{line(<CardIcon name="calendar-plus" className="size-3.5" />, `Created ${DATE.format(new Date(deal.createdAt))}`, "Created on")}</div>;
             case "updated":
-              return <div key={k}>{line(<Clock />, `Updated ${ago(deal.updatedAt)}`, `Updated ${DATE.format(new Date(deal.updatedAt))}`)}</div>;
+              return <div key={k}>{line(<CardIcon name="clock" className="size-3.5" />, `Updated ${ago(deal.updatedAt)}`, `Updated ${DATE.format(new Date(deal.updatedAt))}`)}</div>;
             case "tags":
               return deal.tags.length ? (
                 <div key={k} className="flex flex-wrap gap-1">
@@ -142,7 +143,7 @@ function OpenConversationButton({ subAccountId, contactId, contactName }: { subA
       aria-label={`Open conversation with ${contactName}`}
       className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-brand"
     >
-      <MessageSquare className="size-3.5" />
+      <CardIcon name="message-square" className="size-3.5" />
     </button>
   );
 }
@@ -174,7 +175,7 @@ function DraggableDeal({ deal, onOpen, onNotes, card, access, subAccountId }: { 
           ) : null}
           {access.contacts ? (
             <button type="button" onClick={onNotes} title="Notes" aria-label={`Notes for ${deal.contactName} (${deal.noteCount})`} className="inline-flex items-center gap-1 rounded-md p-1.5 text-xs text-muted hover:bg-surface-muted hover:text-brand">
-              <StickyNote className="size-3.5" />
+              <CardIcon name="sticky-note" className="size-3.5" />
               {deal.noteCount ? <span className="tabular-nums">{deal.noteCount}</span> : null}
             </button>
           ) : null}
