@@ -5,6 +5,7 @@ import {
   deleteCalendar,
   disconnectCalendar,
   pushAppointment,
+  rescheduleAppointment,
   setAppointmentStatus,
   setCalendarStatus,
   updateCalendar,
@@ -12,7 +13,10 @@ import {
   saveCalendarTeam,
   type AppointmentStatus,
   type CalendarInput,
+  UserFacingError,
 } from "@asr/core";
+import { isYmd } from "@asr/core/appointment-view";
+import { zonedTimeToUtc } from "@asr/core/availability";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -65,6 +69,20 @@ export async function setAppointmentStatusAction(subAccountId: string, appointme
     await asUser((tx) => setAppointmentStatus(tx, subAccountId, appointmentId, status));
     // Keep the connected Google / Outlook calendar in step (adds or removes the event).
     await withService(getDatabase(), (tx) => pushAppointment(tx, appointmentId));
+    revalidatePath(base(subAccountId));
+    return null;
+  });
+}
+
+/** The team moves a booking: `date` (YYYY-MM-DD) and `time` (HH:MM) are in the client account's time zone. */
+export async function rescheduleAppointmentAction(subAccountId: string, appointmentId: string, date: string, time: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "calendars");
+    if (!isYmd(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new UserFacingError("Pick a date and time.");
+    const startsAt = zonedTimeToUtc(date, time, ctx.subAccount.timezone);
+    const { moved } = await asUser((tx) => rescheduleAppointment(tx, { subAccountId, userId: ctx.userId }, appointmentId, startsAt));
+    // Move the event in the connected Google / Outlook calendar (and the Zoom meeting) too.
+    if (moved) await withService(getDatabase(), (tx) => pushAppointment(tx, appointmentId, fetch, { moved: true }));
     revalidatePath(base(subAccountId));
     return null;
   });

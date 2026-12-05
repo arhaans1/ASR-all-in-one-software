@@ -22,6 +22,7 @@
     "./document-math": "./src/document-math.ts",
     "./contact-filter": "./src/contact-filter.ts",
     "./availability": "./src/availability.ts",
+    "./appointment-view": "./src/appointment-view.ts",
     "./calendar-notifications": "./src/calendar-notifications.ts",
     "./workflow-schema": "./src/workflow-schema.ts",
     "./meta-event-schema": "./src/meta-event-schema.ts",

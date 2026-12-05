@@ -1,0 +1,289 @@
+"use client";
+
+import type { AppointmentSearchRow } from "@asr/core";
+import { CALENDAR_VIEWS, colorAt, gridDays, minutesInZone, shiftDate, withParams, type CalendarViewParams } from "@asr/core/appointment-view";
+import { ymdInZone } from "@asr/core/availability";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ButtonLink, cn, Select } from "@/components/ui";
+import { AppointmentSheet } from "./appointment-sheet";
+
+const HOUR_PX = 48;
+const WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+type Placed = { a: AppointmentSearchRow; top: number; height: number; col: number; cols: number };
+
+/** Side-by-side columns for appointments that overlap on one day. */
+function layoutDay(list: { a: AppointmentSearchRow; start: number; end: number }[]): Placed[] {
+  const sorted = [...list].sort((x, y) => x.start - y.start || y.end - x.end);
+  const out: Placed[] = [];
+  let cluster: { item: (typeof sorted)[number]; col: number }[] = [];
+  let clusterEnd = -1;
+  const flush = () => {
+    const cols = Math.max(1, ...cluster.map((c) => c.col + 1));
+    for (const c of cluster) out.push({ a: c.item.a, top: (c.item.start / 60) * HOUR_PX, height: Math.max(((c.item.end - c.item.start) / 60) * HOUR_PX, 18), col: c.col, cols });
+    cluster = [];
+  };
+  for (const item of sorted) {
+    if (cluster.length && item.start >= clusterEnd) flush();
+    const colEnds: number[] = [];
+    for (const c of cluster) colEnds[c.col] = Math.max(colEnds[c.col] ?? -1, c.item.end);
+    let col = colEnds.findIndex((end) => end <= item.start);
+    if (col === -1) col = colEnds.length;
+    cluster.push({ item, col });
+    clusterEnd = Math.max(clusterEnd, item.end);
+  }
+  if (cluster.length) flush();
+  return out;
+}
+
+export function CalendarGrid({
+  subAccountId,
+  tz,
+  viewerId,
+  rows,
+  params,
+  calendars,
+  users,
+  truncated,
+}: {
+  subAccountId: string;
+  tz: string;
+  viewerId: string;
+  rows: AppointmentSearchRow[];
+  params: CalendarViewParams;
+  calendars: { id: string; name: string }[];
+  users: { userId: string; name: string }[];
+  truncated: boolean;
+}) {
+  const router = useRouter();
+  const [selected, setSelected] = useState<string | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const base = `/s/${subAccountId}/calendars`;
+  const { view, date, color } = params;
+  const link = (over: Partial<Record<"view" | "date" | "color" | "cal" | "user", string>>) =>
+    withParams(base, { tab: "calendar", view, date, color, cal: params.calendarIds.join(","), user: params.user, ...over });
+
+  const calIndex = useMemo(() => new Map(calendars.map((c, i) => [c.id, i])), [calendars]);
+  const userIndex = useMemo(() => new Map(users.map((u, i) => [u.userId, i])), [users]);
+  const colorOf = (a: AppointmentSearchRow) => (color === "user" ? colorAt(a.assignedUserId ? (userIndex.get(a.assignedUserId) ?? users.length) : -1) : colorAt(calIndex.get(a.calendarId) ?? -1));
+
+  const days = gridDays(view, date);
+  const today = ymdInZone(new Date(), tz);
+  const byDay = useMemo(() => {
+    const m = new Map<string, { a: AppointmentSearchRow; start: number; end: number }[]>();
+    for (const a of rows) {
+      const day = ymdInZone(a.startsAt, tz);
+      const start = minutesInZone(a.startsAt, tz);
+      const end = Math.min(start + Math.max(Math.round((a.endsAt.getTime() - a.startsAt.getTime()) / 60_000), 5), 24 * 60);
+      m.set(day, [...(m.get(day) ?? []), { a, start, end }]);
+    }
+    return m;
+  }, [rows, tz]);
+
+  // Open the day at 8:00, or earlier when something starts before then.
+  useEffect(() => {
+    if (!scroller.current) return;
+    const starts = days.flatMap((d) => (byDay.get(d) ?? []).map((x) => x.start));
+    const first = Math.min(8 * 60, ...starts);
+    scroller.current.scrollTop = Math.max(0, (first / 60 - 0.5) * HOUR_PX);
+  }, [view, date]);
+
+  const fmtTime = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(d);
+  const ymdLabel = (ymd: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", ...opts }).format(new Date(`${ymd}T12:00:00Z`));
+  const title =
+    view === "month"
+      ? ymdLabel(date, { month: "long", year: "numeric" })
+      : view === "week"
+        ? `${ymdLabel(days[0]!, { day: "numeric", month: "short" })} – ${ymdLabel(days[6]!, { day: "numeric", month: "short", year: "numeric" })}`
+        : ymdLabel(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+  const label = (a: AppointmentSearchRow) => a.contactName ?? a.contactEmail ?? a.contactPhone ?? "No contact";
+  const faded = (a: AppointmentSearchRow) => a.status === "cancelled" || a.status === "no_show";
+  const selectedRow = rows.find((r) => r.id === selected) ?? null;
+  const legend = color === "user" ? [...users.map((u, i) => ({ id: u.userId, name: u.name, color: colorAt(i) })), { id: "none", name: "No one assigned", color: colorAt(-1) }] : calendars.map((c, i) => ({ id: c.id, name: c.name, color: colorAt(i) }));
+  const toggleCal = (id: string) => {
+    const set = new Set(params.calendarIds);
+    if (set.has(id)) set.delete(id);
+    else set.add(id);
+    return [...set].join(",");
+  };
+
+  const nowMin = minutesInZone(new Date(), tz);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1">
+          <ButtonLink href={link({ date: shiftDate(view, date, -1) })} variant="secondary" size="icon" aria-label="Previous">
+            <ChevronLeft />
+          </ButtonLink>
+          <ButtonLink href={link({ date: today })} variant="secondary" size="sm">
+            Today
+          </ButtonLink>
+          <ButtonLink href={link({ date: shiftDate(view, date, 1) })} variant="secondary" size="icon" aria-label="Next">
+            <ChevronRight />
+          </ButtonLink>
+          <h2 className="ml-2 text-sm font-semibold text-ink">{title}</h2>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select aria-label="Assigned to" value={params.user} onChange={(e) => router.push(link({ user: e.target.value }))} className="h-8 w-auto py-0 text-xs">
+            <option value="">Everyone</option>
+            {users.map((u) => (
+              <option key={u.userId} value={u.userId}>
+                {u.name}
+              </option>
+            ))}
+            <option value="none">No one assigned</option>
+          </Select>
+          <div className="flex rounded-lg border border-line p-0.5 text-xs" aria-label="Colour by">
+            {(["calendar", "user"] as const).map((c) => (
+              <Link key={c} href={link({ color: c })} aria-current={c === color ? "true" : undefined} className={cn("rounded-md px-2.5 py-1", c === color ? "bg-surface-muted font-medium text-ink" : "text-muted hover:text-ink")}>
+                {c === "calendar" ? "Colour by calendar" : "Colour by user"}
+              </Link>
+            ))}
+          </div>
+          <div className="flex rounded-lg border border-line p-0.5 text-xs" role="tablist" aria-label="View">
+            {CALENDAR_VIEWS.map((v) => (
+              <Link key={v} role="tab" aria-selected={v === view} href={link({ view: v })} className={cn("rounded-md px-2.5 py-1 capitalize", v === view ? "bg-brand text-white" : "text-muted hover:text-ink")}>
+                {v}
+              </Link>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 text-xs" aria-label={color === "user" ? "People" : "Calendars"}>
+        {legend.map((l) =>
+          color === "calendar" ? (
+            <Link
+              key={l.id}
+              href={link({ cal: toggleCal(l.id) })}
+              title={params.calendarIds.includes(l.id) ? "Remove this filter" : "Show only this calendar (add more to compare)"}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1",
+                params.calendarIds.length && !params.calendarIds.includes(l.id) ? "border-line text-muted opacity-60 hover:opacity-100" : "border-line-strong text-ink",
+                params.calendarIds.includes(l.id) && "bg-surface-muted font-medium",
+              )}
+            >
+              <span className="size-2.5 rounded-full" style={{ background: l.color }} />
+              {l.name}
+            </Link>
+          ) : (
+            <span key={l.id} className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-ink">
+              <span className="size-2.5 rounded-full" style={{ background: l.color }} />
+              {l.name}
+            </span>
+          ),
+        )}
+        {params.calendarIds.length && color === "calendar" ? (
+          <Link href={link({ cal: "" })} className="px-1.5 text-brand hover:underline">
+            Show all calendars
+          </Link>
+        ) : null}
+      </div>
+
+      {view === "month" ? (
+        <div className="overflow-x-auto">
+          <div className="grid min-w-[44rem] grid-cols-7 gap-px overflow-hidden rounded-xl border border-line bg-line">
+            {WEEKDAY_NAMES.map((d) => (
+              <div key={d} className="bg-surface-muted px-2 py-1 text-xs font-medium text-muted">
+                {d}
+              </div>
+            ))}
+            {days.map((d) => {
+              const list = (byDay.get(d) ?? []).sort((x, y) => x.start - y.start);
+              const inMonth = d.slice(0, 7) === date.slice(0, 7);
+              return (
+                <div key={d} className={cn("min-h-28 bg-surface p-1", !inMonth && "bg-surface-muted/60")}>
+                  <Link href={link({ view: "day", date: d })} className={cn("mb-1 block text-right text-xs hover:underline", d === today ? "font-bold text-brand" : inMonth ? "text-muted" : "text-muted/60")}>
+                    {Number(d.slice(8))}
+                  </Link>
+                  <div className="space-y-0.5">
+                    {list.slice(0, 3).map(({ a }) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() => setSelected(a.id)}
+                        className={cn("flex w-full items-center gap-1 truncate rounded px-1 py-0.5 text-left text-xs hover:bg-surface-muted", faded(a) && "opacity-60", a.status === "cancelled" && "line-through")}
+                      >
+                        <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(a) }} />
+                        <span className="shrink-0 font-medium text-ink tabular-nums">{fmtTime(a.startsAt)}</span>
+                        <span className="truncate text-muted">{label(a)}</span>
+                      </button>
+                    ))}
+                    {list.length > 3 ? (
+                      <Link href={link({ view: "day", date: d })} className="block px-1 text-xs font-medium text-brand hover:underline">
+                        +{list.length - 3} more
+                      </Link>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+          <div className={view === "week" ? "min-w-[52rem]" : ""}>
+            <div className="grid border-b border-line" style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))` }}>
+              <div />
+              {days.map((d) => (
+                <Link key={d} href={link({ view: "day", date: d })} className={cn("border-l border-line px-2 py-1.5 text-xs hover:bg-surface-muted", d === today ? "font-bold text-brand" : "text-muted")}>
+                  {ymdLabel(d, { weekday: "short", day: "numeric", month: "short" })}
+                </Link>
+              ))}
+            </div>
+            <div ref={scroller} className="max-h-[38rem] overflow-y-auto">
+              <div className="relative grid" style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))`, height: HOUR_PX * 24 }}>
+                <div className="relative">
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <div key={h} className="absolute right-1.5 -translate-y-1/2 text-[10px] text-muted tabular-nums" style={{ top: h * HOUR_PX }}>
+                      {h === 0 ? "" : `${((h + 11) % 12) + 1} ${h < 12 ? "AM" : "PM"}`}
+                    </div>
+                  ))}
+                </div>
+                {days.map((d) => (
+                  <div key={d} className="relative border-l border-line">
+                    {Array.from({ length: 24 }, (_, h) => (
+                      <div key={h} className="absolute inset-x-0 border-t border-line/70" style={{ top: h * HOUR_PX }} />
+                    ))}
+                    {d === today ? <div className="absolute inset-x-0 z-10 border-t-2 border-danger" style={{ top: (nowMin / 60) * HOUR_PX }} aria-hidden /> : null}
+                    {layoutDay(byDay.get(d) ?? []).map((p) => {
+                      const c = colorOf(p.a);
+                      return (
+                        <button
+                          key={p.a.id}
+                          type="button"
+                          onClick={() => setSelected(p.a.id)}
+                          title={`${fmtTime(p.a.startsAt)} – ${fmtTime(p.a.endsAt)} · ${label(p.a)} · ${p.a.calendarName}`}
+                          className={cn("absolute overflow-hidden rounded-md border-l-4 px-1.5 py-0.5 text-left text-xs shadow-xs hover:z-20 hover:shadow-md", faded(p.a) && "opacity-55", p.a.status === "cancelled" && "line-through")}
+                          style={{ top: p.top + 1, height: p.height - 2, left: `calc(${(p.col / p.cols) * 100}% + 2px)`, width: `calc(${100 / p.cols}% - 4px)`, borderLeftColor: c, background: `color-mix(in srgb, ${c} 14%, var(--color-surface, #fff))` }}
+                        >
+                          <span className="block truncate font-medium text-ink">{label(p.a)}</span>
+                          {p.height > 30 ? (
+                            <span className="block truncate text-muted">
+                              {fmtTime(p.a.startsAt)} · {p.a.calendarName}
+                              {p.a.assignedName ? ` · ${p.a.assignedName}` : ""}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <p className="text-xs text-muted">
+        Times are in {tz}. {truncated ? "Showing the first 2,000 appointments in this range; filter by calendar or person to see the rest." : ""}
+      </p>
+      <AppointmentSheet appt={selectedRow} subAccountId={subAccountId} tz={tz} viewerId={viewerId} onClose={() => setSelected(null)} />
+    </div>
+  );
+}
