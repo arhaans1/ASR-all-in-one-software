@@ -3,7 +3,10 @@
 Two parts, both per client account (the `meta_ads` module):
 
 - **Dashboard** (read only): spend, results and the funnel for the linked ad account (`packages/core/src/meta-ads.ts`,
-  `meta-ads-report.ts`).
+  `meta-ads-report.ts`). Every Meta round trip the report waits for adds 0.3-1.5 s, so keep its calls side by side:
+  objects read by id go in one `?ids=` request (`graphByIds`, falling back to one by one when Meta refuses it), and calls
+  that don't depend on each other run in the same `Promise.all`. `packages/core/test/meta-ads-speed.test.ts` counts the
+  round trips on a cold cache (6 for "All results", 7 for Sales or Appointments; it was 15).
 - **Launcher**: GHL-style campaign creation. The person builds a campaign in the app; it's created in the client's ad
   account through the Marketing API, **paused**, and only starts spending when someone presses **Activate**.
 

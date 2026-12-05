@@ -20,8 +20,9 @@ export function TeamChatThread({ agencyId, subAccountId, me, unread, messages }:
     end.current?.scrollIntoView({ block: "end" });
   }, [messages.length]);
   useEffect(() => {
-    if (unread > 0) void markTeamChatReadAction(agencyId, subAccountId);
-  }, [agencyId, subAccountId, unread, messages.length]);
+    // Clears the unread count beside this client (and in the menu) once it's read.
+    if (unread > 0) void markTeamChatReadAction(agencyId, subAccountId).then(() => router.refresh());
+  }, [agencyId, subAccountId, unread, messages.length, router]);
   // New messages from colleagues every 15 s while the tab is visible.
   useEffect(() => {
     const id = setInterval(() => document.visibilityState === "visible" && router.refresh(), 15_000);
@@ -73,18 +74,41 @@ export function TeamNotes({ agencyId, subAccountId, notes }: { agencyId: string;
     setContent(note?.content ?? "");
     setSaved(true);
   }, [note?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveNow = async () => {
+    if (saved || !note) return true;
+    const r = await saveTeamNoteAction(agencyId, subAccountId, note.id, title, content);
+    if (!r.ok) {
+      toast.error(r.error);
+      return false;
+    }
+    setSaved(true);
+    router.refresh(); // the list shows the new title and time
+    return true;
+  };
+  // Leaving for another client (or page) within that second still saves it.
+  const latest = useRef({ id: note?.id, title, content, saved });
+  latest.current = { id: note?.id, title, content, saved };
+  useEffect(
+    () => () => {
+      const l = latest.current;
+      if (!l.saved && l.id) void saveTeamNoteAction(agencyId, subAccountId, l.id, l.title, l.content);
+    },
+    [agencyId, subAccountId],
+  );
   // Autosave a second after typing stops.
   useEffect(() => {
     if (saved || !note) return;
-    const t = setTimeout(async () => {
-      const r = await saveTeamNoteAction(agencyId, subAccountId, note.id, title, content);
-      if (!r.ok) return void toast.error(r.error);
-      setSaved(true);
-    }, 1000);
+    const t = setTimeout(() => void saveNow(), 1000);
     return () => clearTimeout(t);
-  }, [title, content, saved, note, agencyId, subAccountId]);
+  }, [title, content, saved, note, agencyId, subAccountId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Switching notes (or adding one) within that second must not drop what was just typed.
+  const pick = (id: string) =>
+    start(async () => {
+      if (id !== selected && (await saveNow())) setSelected(id);
+    });
   const add = () =>
     start(async () => {
+      if (!(await saveNow())) return;
       const r = await newTeamNoteAction(agencyId, subAccountId);
       if (!r.ok) return void toast.error(r.error);
       setSelected(r.data);
@@ -92,7 +116,7 @@ export function TeamNotes({ agencyId, subAccountId, notes }: { agencyId: string;
     });
   const remove = () =>
     start(async () => {
-      if (!note) return;
+      if (!note || !confirm(`Delete the note “${title || "Untitled note"}”? Your team won't be able to get it back.`)) return;
       const r = await deleteTeamNoteAction(agencyId, subAccountId, note.id);
       if (!r.ok) return void toast.error(r.error);
       setSelected(notes.find((n) => n.id !== note.id)?.id ?? null);
@@ -105,7 +129,7 @@ export function TeamNotes({ agencyId, subAccountId, notes }: { agencyId: string;
         <ul className="space-y-1">
           {notes.map((n) => (
             <li key={n.id}>
-              <button type="button" onClick={() => setSelected(n.id)} className={cn("w-full rounded-md px-2 py-1.5 text-left text-sm", n.id === selected ? "bg-brand-soft text-brand" : "text-ink hover:bg-surface-muted")}>
+              <button type="button" onClick={() => pick(n.id)} className={cn("w-full rounded-md px-2 py-1.5 text-left text-sm", n.id === selected ? "bg-brand-soft text-brand" : "text-ink hover:bg-surface-muted")}>
                 <span className="block truncate">{n.id === selected ? title || "Untitled note" : n.title}</span>
                 <span className="block text-[11px] text-muted">{n.updatedBy ?? ""} · {TIME.format(new Date(n.updatedAt))}</span>
               </button>
