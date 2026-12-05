@@ -108,6 +108,22 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   `withUser` would fail instead of seeing everything. Rotate its password with
   `ALTER ROLE app_server PASSWORD '...'` and update `DATABASE_URL` in Vercel.
 
+#### Performance
+RLS policies call their helpers (`app.has_module`, `app.can`, `app.contact_in_scope`, ...) once per row, so those helpers
+have to be cheap. Keep these rules when adding or changing one (migration 0274):
+- **Write policy helpers in plpgsql**, not `LANGUAGE sql`. A `LANGUAGE sql` function with `SET search_path` is never
+  inlined, and Postgres re-plans every SQL helper it calls on every call. plpgsql keeps its plans for the whole session.
+  On 800 contacts this was the difference between 1.2 s and 0.1 s.
+- **Prefer set-based queries for lists.** Menus get `app.my_permissions` and `app.sub_account_feature_states`, which read
+  memberships, grants and feature states once instead of calling `app.can` for every key.
+- **Write `(SELECT auth.uid())` in policies** so it is evaluated once per statement, not once per row.
+- **Check behaviour with the differential test** when rewriting a helper: `packages/core/test/access-functions.test.ts`
+  compares the helpers with the 0273 versions in `packages/core/test/access-fns-0273.sql` for every person, place, key and
+  record.
+- Pages load their access context in one query (`getSubAccountAccess`, `getAgencyAccess`, `loadShellData`). postgres.js
+  doesn't pipeline statements behind the transaction pooler, so cut the number of statements rather than wrapping them in
+  `Promise.all`.
+
 ### 3. Background jobs and automations: our state, Trigger.dev as the runner
 - GHL-style automations keep thousands of contacts "waiting 2 days" at once. Engines that bill
   per step get expensive at that volume, so **each contact's position in a workflow is stored
