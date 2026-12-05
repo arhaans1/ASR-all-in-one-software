@@ -7,6 +7,7 @@ import {
   assertWithinMeter,
   createAgency,
   createContact,
+  createCustomValue,
   createSubAccount,
   createTask,
   getAgencyUsage,
@@ -87,6 +88,24 @@ describe("plan limits", () => {
 });
 
 describe("activity history", () => {
+  it("pages through entries written in one transaction (same time) without skipping any", async () => {
+    const scope = { agencyId, subAccountId };
+    await as(owner, async (tx) => {
+      for (const n of [1, 2, 3, 4, 5]) await createCustomValue(tx, scope, { name: `Paging ${n}`, value: "x" });
+    });
+    const all = await as(owner, (tx) => listAuditLog(tx, scope, { entityType: "custom_values", limit: 50 }));
+    expect(all).toHaveLength(5);
+    const seen: string[] = [];
+    let before: string | undefined;
+    for (let page = 0; page < 5; page++) {
+      const rows = await as(owner, (tx) => listAuditLog(tx, scope, { entityType: "custom_values", limit: 2, before }));
+      seen.push(...rows.map((r) => r.id));
+      if (rows.length < 2) break;
+      before = rows.at(-1)!.id;
+    }
+    expect(seen).toEqual(all.map((r) => r.id));
+  });
+
   it("shows who changed what, with names, scoped to what the viewer may see", async () => {
     const { rows } = await as(owner, (tx) => listContacts(tx, subAccountId, { q: "Number 1000" }));
     await as(clientAdmin, (tx) => updateContact(tx, subAccountId, rows[0]!.id, { firstName: "Number 1000", phone: "+91 98100 00000" }));
