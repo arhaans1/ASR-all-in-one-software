@@ -1,5 +1,5 @@
 import { reviewComments, reviewLinks, reviewRequests, studioItems, type StudioContent, type UserTx } from "@asr/db";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { UserFacingError } from "./errors";
 import { guarded } from "./permissions";
@@ -146,12 +146,15 @@ export async function getStudioItem(tx: UserTx, subAccountId: string, itemId: st
         .where(eq(reviewComments.reviewRequestId, current.id))
         .orderBy(reviewComments.createdAt)
     : [];
-  const links = current
-    ? await tx
-        .select({ id: reviewLinks.id, expiresAt: reviewLinks.expiresAt, revokedAt: reviewLinks.revokedAt, lastUsedAt: reviewLinks.lastUsedAt, hasPassword: sql<boolean>`${reviewLinks.passwordHash} is not null` })
-        .from(reviewLinks)
-        .where(eq(reviewLinks.reviewRequestId, current.id))
-        .orderBy(desc(reviewLinks.createdAt))
+  // Every version's links, so a link to an older version can still be turned off (it keeps working until it expires).
+  const links = reviews.length
+    ? (
+        await tx
+          .select({ id: reviewLinks.id, reviewRequestId: reviewLinks.reviewRequestId, expiresAt: reviewLinks.expiresAt, revokedAt: reviewLinks.revokedAt, lastUsedAt: reviewLinks.lastUsedAt, hasPassword: sql<boolean>`${reviewLinks.passwordHash} is not null` })
+          .from(reviewLinks)
+          .where(inArray(reviewLinks.reviewRequestId, reviews.map((r) => r.id)))
+          .orderBy(desc(reviewLinks.createdAt))
+      ).map(({ reviewRequestId, ...l }) => ({ ...l, older: reviewRequestId !== current?.id }))
     : [];
   return { item, current, history: reviews.filter((r) => r !== current), comments: comments.map((c) => ({ ...c, author: c.guestName ? `${c.guestName} (guest)` : c.author })), links };
 }
@@ -161,8 +164,13 @@ export const sendForReview = (tx: UserTx, itemId: string, message?: string) =>
 export const createReviewLink = (tx: UserTx, reviewId: string, opts: { password?: string; days?: number } = {}) =>
   guarded(async () => (await tx.execute<{ token: string }>(sql`select app.create_review_link(${reviewId}::uuid, ${opts.password || null}, ${opts.days ?? 14}::int) as token`))[0]!.token);
 export const revokeReviewLink = (tx: UserTx, linkId: string) => guarded(async () => void (await tx.execute(sql`select app.revoke_review_link(${linkId}::uuid)`)));
+/** A general comment has no anchor: send SQL NULL (JSON `null` would fail the anchor check). */
+const anchorJson = (anchor: ReviewAnchor | undefined) => {
+  const a = reviewAnchor.parse(anchor ?? null);
+  return a ? JSON.stringify(a) : null;
+};
 export const reviewComment = (tx: UserTx, reviewId: string, body: string, anchor?: ReviewAnchor) =>
-  guarded(async () => (await tx.execute<{ id: string }>(sql`select app.review_comment(${reviewId}::uuid, ${body}, ${JSON.stringify(reviewAnchor.parse(anchor ?? null))}::jsonb) as id`))[0]!.id);
+  guarded(async () => (await tx.execute<{ id: string }>(sql`select app.review_comment(${reviewId}::uuid, ${body}, ${anchorJson(anchor)}::jsonb) as id`))[0]!.id);
 export const reviewEditCopy = (tx: UserTx, reviewId: string, content: z.input<typeof studioContent>) =>
   guarded(async () => void (await tx.execute(sql`select app.review_edit_copy(${reviewId}::uuid, ${JSON.stringify(studioContent.parse(content))}::jsonb)`)));
 export const reviewDecide = (tx: UserTx, reviewId: string, decision: "approved" | "changes_requested", note?: string) =>
@@ -210,7 +218,7 @@ async function asGuest<T>(tx: UserTx, run: (sp: UserTx) => Promise<T>): Promise<
 export const guestOpenReview = (tx: UserTx, token: string, password: string | null) =>
   asGuest(tx, async (tx) => (await tx.execute<{ r: GuestReview }>(sql`select app.review_guest_open(${token}, ${password}) as r`))[0]!.r);
 export const guestComment = (tx: UserTx, token: string, password: string | null, input: { name: string; body: string; anchor?: ReviewAnchor }) =>
-  asGuest(tx, async (tx) => void (await tx.execute(sql`select app.review_guest_comment(${token}, ${password}, ${input.name}, ${input.body}, ${JSON.stringify(reviewAnchor.parse(input.anchor ?? null))}::jsonb)`)));
+  asGuest(tx, async (tx) => void (await tx.execute(sql`select app.review_guest_comment(${token}, ${password}, ${input.name}, ${input.body}, ${anchorJson(input.anchor)}::jsonb)`)));
 export const guestDecide = (tx: UserTx, token: string, password: string | null, input: { name: string; decision: "approved" | "changes_requested"; note?: string }) =>
   asGuest(tx, async (tx) => void (await tx.execute(sql`select app.review_guest_decide(${token}, ${password}, ${input.name}, ${z.enum(["approved", "changes_requested"]).parse(input.decision)}, ${input.note ?? null})`)));
 

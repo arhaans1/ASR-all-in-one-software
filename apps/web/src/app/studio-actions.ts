@@ -3,6 +3,7 @@
 import {
   createReviewLink,
   createStudioItem,
+  getStudioItem,
   importStudioDocuments,
   guestComment,
   guestDecide,
@@ -63,17 +64,18 @@ export async function sendForReviewAction(
 ): Promise<DataResult<{ reviewId: string; guestUrl: string; inAppUrl: string; emailed: number }>> {
   return runDataAction(async () => {
     const ctx = await requireModule(subAccountId, "project_studio");
-    const { reviewId, token } = await asUser(async (tx) => {
+    const { reviewId, token, title } = await asUser(async (tx) => {
       const reviewId = await sendForReview(tx, itemId, input.message);
-      return { reviewId, token: await createReviewLink(tx, reviewId, { password: input.password }) };
+      const title = (await getStudioItem(tx, subAccountId, itemId))?.item.title ?? "";
+      return { reviewId, token: await createReviewLink(tx, reviewId, { password: input.password }), title };
     });
     const base = await appUrl();
     const guestUrl = `${base}/review/${token}`;
     const inAppUrl = `${base}${path(subAccountId, itemId)}`;
     let emailed = 0;
     for (const to of input.emails.map((e) => e.trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)).slice(0, 10)) {
-      const text = `${ctx.agency.name} sent something for your review in ${ctx.subAccount.name}.${input.message ? `\n\n"${input.message}"` : ""}\n\nReview without signing in: ${guestUrl}${input.password ? "\n(You'll need the password you were given.)" : ""}\n\nOr sign in and open it: ${inAppUrl}\n\nThe review link works for 14 days.`;
-      const sent = await sendPlatformEmail({ to, subject: `Ready for your review: ${ctx.subAccount.name}`, text }).catch((e) => (console.error("review email failed", e), null));
+      const text = `${ctx.agency.name} sent ${title ? `“${title}”` : "something"} for your review in ${ctx.subAccount.name}.${input.message ? `\n\n"${input.message}"` : ""}\n\nReview without signing in: ${guestUrl}${input.password ? "\n(You'll need the password you were given.)" : ""}\n\nOr sign in and open it: ${inAppUrl}\n\nThe review link works for 14 days.`;
+      const sent = await sendPlatformEmail({ to, subject: title ? `Ready for your review: ${title} (${ctx.subAccount.name})` : `Ready for your review: ${ctx.subAccount.name}`, text }).catch((e) => (console.error("review email failed", e), null));
       if (sent) emailed++;
     }
     revalidatePath(path(subAccountId, itemId));
