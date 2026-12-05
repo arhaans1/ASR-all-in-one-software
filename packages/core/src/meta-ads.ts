@@ -173,16 +173,45 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 // ── Small in-memory cache (per server instance) ─────────────────────────────────────────
 
 const cache = new Map<string, { expires: number; value: unknown }>();
-async function cached<T>(key: string, ttlMs: number, fresh: boolean, load: () => Promise<T>): Promise<T> {
+function peek<T>(key: string): T | undefined {
   const hit = cache.get(key);
-  if (!fresh && hit && hit.expires > Date.now()) return hit.value as T;
-  const value = await load();
+  return hit && hit.expires > Date.now() ? (hit.value as T) : undefined;
+}
+function remember<T>(key: string, ttlMs: number, value: T): T {
   if (cache.size > 500) cache.delete(cache.keys().next().value as string);
   cache.set(key, { expires: Date.now() + ttlMs, value });
   return value;
 }
+async function cached<T>(key: string, ttlMs: number, fresh: boolean, load: () => Promise<T>): Promise<T> {
+  const hit = fresh ? undefined : cache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value as T;
+  return remember(key, ttlMs, await load());
+}
+
+/**
+ * Reads several objects in one request (Meta's `?ids=` lookup, 50 per request) instead of one request each.
+ * Null when Meta refuses (one unreadable id fails the whole request); callers then read them one by one, as before.
+ */
+async function graphByIds(client: MetaClient, ids: string[], params: Record<string, unknown>): Promise<Map<string, Row> | null> {
+  const out = new Map<string, Row>();
+  if (ids.length === 0) return out;
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
+  try {
+    for (const body of await Promise.all(chunks.map((chunk) => client.graph("", { ...params, ids: chunk.join(",") })))) {
+      for (const [id, row] of Object.entries(body ?? {})) if (row && typeof row === "object") out.set(id, row as Row);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
 /** For tests. */
-export const clearMetaCache = () => cache.clear();
+export const clearMetaCache = () => {
+  cache.clear();
+  adsetGoals.clear();
+  adsetLists.clear();
+};
 
 // ── Accounts and custom conversions ─────────────────────────────────────────────────────
 
@@ -321,9 +350,13 @@ async function conversionNames(client: MetaClient, accountId: string, ids: strin
     // names are labels only
   }
   const missing = ids.filter((id) => !names.has(id)).slice(0, 20);
+  const key = (id: string) => `${client.ns}:ccname:${id}`;
+  const unknown = missing.filter((id) => peek(key(id)) === undefined);
+  const found = await graphByIds(client, unknown, { fields: "name" });
+  for (const [id, row] of found ?? []) if (unknown.includes(id)) remember(key(id), 60 * 60_000, row);
   await mapLimit(missing, 4, async (id) => {
     try {
-      const row = await cached(`${client.ns}:ccname:${id}`, 60 * 60_000, false, () => client.graph(id, { fields: "name" }));
+      const row = await cached(key(id), 60 * 60_000, false, () => client.graph(id, { fields: "name" }));
       if (row?.name) names.set(id, row.name);
     } catch {
       // shared from elsewhere and not readable
@@ -340,25 +373,53 @@ function rememberAdset(ns: string, id: string, row: Row | null, expires: number)
   adsetGoals.set(`${ns}:${id}`, { expires, goal: row?.optimization_goal ?? null, po: row?.promoted_object ?? null });
 }
 
+const adsetLists = new Map<string, number>();
+
+/** The account's ad sets and what each optimises for. Never throws (null when Meta refuses both forms). */
+async function loadAdsetList(client: MetaClient, accountId: string): Promise<Row[] | null> {
+  const fields = "id,optimization_goal,promoted_object";
+  let rows: Row[] | null = null;
+  try {
+    rows = await client.graphAll(`${accountId}/adsets`, { fields, effective_status: ADSET_STATUSES, limit: 500 });
+  } catch {
+    rows = await client.graphAll(`${accountId}/adsets`, { fields, limit: 500 }).catch(() => null);
+  }
+  // Tried (even if refused): the next report doesn't read it early again for a few hours.
+  if (adsetLists.size > 500) adsetLists.delete(adsetLists.keys().next().value as string);
+  adsetLists.set(`${client.ns}:${accountId}`, Date.now() + 6 * 60 * 60_000);
+  return rows;
+}
+
+/**
+ * Starts reading the ad set list early (alongside the first insights calls) when it hasn't been read in the last few
+ * hours, the case where eventsForAdsets would read it anyway. Null after a recent read; eventsForAdsets still reads it
+ * itself if an ad set is missing.
+ */
+function prefetchAdsetList(client: MetaClient, accountId: string): Promise<Row[] | null> | null {
+  return (adsetLists.get(`${client.ns}:${accountId}`) ?? 0) > Date.now() ? null : loadAdsetList(client, accountId);
+}
+
 /** What each ad set optimises for (kept for a few hours: settings rarely change). */
-async function eventsForAdsets(client: MetaClient, accountId: string, adsetIds: string[]): Promise<Map<string, ResultEvent | null>> {
+async function eventsForAdsets(client: MetaClient, accountId: string, adsetIds: string[], prefetched: Promise<Row[] | null> | null = null): Promise<Map<string, ResultEvent | null>> {
   const now = Date.now();
   const expires = now + 6 * 60 * 60_000;
   const get = (id: string) => adsetGoals.get(`${client.ns}:${id}`);
   let missing = adsetIds.filter((id) => (get(id)?.expires ?? 0) <= now);
   if (missing.length > 0) {
-    const fields = "id,optimization_goal,promoted_object";
-    let rows: Row[] | null = null;
-    try {
-      rows = await client.graphAll(`${accountId}/adsets`, { fields, effective_status: ADSET_STATUSES, limit: 500 });
-    } catch {
-      rows = await client.graphAll(`${accountId}/adsets`, { fields, limit: 500 }).catch(() => null);
-    }
+    const rows = await (prefetched ?? loadAdsetList(client, accountId));
     for (const row of rows ?? []) rememberAdset(client.ns, String(row.id), row, expires);
     missing = missing.filter((id) => (get(id)?.expires ?? 0) <= now);
   }
-  // Deleted ad sets aren't on that list: read them one by one.
-  await mapLimit(missing.slice(0, 60), 6, async (id) => {
+  // Deleted ad sets aren't on that list: read them in one request, or one by one if Meta refuses that.
+  // The custom conversion list (for names) is read at the same time when an ad set already known needs it.
+  const deleted = missing.slice(0, 60);
+  const needsNames = adsetIds.some((id) => get(id)?.po?.custom_conversion_id);
+  const [found] = await Promise.all([
+    graphByIds(client, deleted, { fields: "optimization_goal,promoted_object" }),
+    needsNames ? listCustomConversions(client, accountId).catch(() => null) : null,
+  ]);
+  for (const [id, row] of found ?? []) if (deleted.includes(id)) rememberAdset(client.ns, id, row, expires);
+  await mapLimit(deleted.filter((id) => (get(id)?.expires ?? 0) <= now), 6, async (id) => {
     try {
       rememberAdset(client.ns, id, await client.graph(id, { fields: "optimization_goal,promoted_object" }), expires);
     } catch {
@@ -466,21 +527,44 @@ async function insights(client: MetaClient, config: AdsConfig, q: InsightsQuery)
   });
 }
 
+type Thumb = { thumbnail: string | null; isVideo: boolean; previewUrl: string | null };
+const CREATIVE_FIELDS = { fields: "thumbnail_url,image_url,object_type,video_id", thumbnail_width: 600, thumbnail_height: 600 };
+const thumbOf = (ad: Row | null, creative: Row | null): Thumb => ({
+  thumbnail: creative?.image_url || creative?.thumbnail_url || null,
+  isVideo: Boolean(creative?.video_id) || creative?.object_type === "VIDEO",
+  previewUrl: ad?.preview_shareable_link || null,
+});
+
 async function loadThumbnails(client: MetaClient, adIds: string[]) {
-  const out = new Map<string, { thumbnail: string | null; isVideo: boolean; previewUrl: string | null }>();
-  await mapLimit(adIds, 6, async (id) => {
+  const out = new Map<string, Thumb>();
+  const key = (id: string) => `${client.ns}:thumb:${id}`;
+  const todo: string[] = [];
+  for (const id of adIds) {
+    const hit = peek<Thumb>(key(id));
+    if (hit) out.set(id, hit);
+    else todo.push(id);
+  }
+  // Two requests (the ads, then their creatives) instead of two per ad.
+  const ads = (await graphByIds(client, todo, { fields: "creative{id},preview_shareable_link" })) ?? (await graphByIds(client, todo, { fields: "creative{id}" }));
+  const creativeIds = [...new Set([...(ads?.values() ?? [])].map((ad) => ad.creative?.id).filter(Boolean).map(String))];
+  const creatives = ads ? await graphByIds(client, creativeIds, CREATIVE_FIELDS) : null;
+  const rest: string[] = [];
+  for (const id of todo) {
+    const ad = ads?.get(id);
+    const creativeId = ad?.creative?.id ? String(ad.creative.id) : null;
+    const creative = creativeId ? creatives?.get(creativeId) : null;
+    if (!ad || (creativeId && !creative)) rest.push(id);
+    else out.set(id, remember(key(id), 60 * 60_000, thumbOf(ad, creative ?? null)));
+  }
+  // Whatever that couldn't read: one ad at a time, as before.
+  await mapLimit(rest, 6, async (id) => {
     try {
       out.set(
         id,
-        await cached(`${client.ns}:thumb:${id}`, 60 * 60_000, false, async () => {
+        await cached(key(id), 60 * 60_000, false, async () => {
           const ad = await client.graph(id, { fields: "creative{id},preview_shareable_link" }).catch(() => client.graph(id, { fields: "creative{id}" }));
           const creativeId = ad?.creative?.id;
-          const creative = creativeId ? await client.graph(String(creativeId), { fields: "thumbnail_url,image_url,object_type,video_id", thumbnail_width: 600, thumbnail_height: 600 }) : null;
-          return {
-            thumbnail: creative?.image_url || creative?.thumbnail_url || null,
-            isVideo: Boolean(creative?.video_id) || creative?.object_type === "VIDEO",
-            previewUrl: ad?.preview_shareable_link || null,
-          };
+          return thumbOf(ad, creativeId ? await client.graph(String(creativeId), CREATIVE_FIELDS) : null);
         }),
       );
     } catch {
@@ -527,35 +611,46 @@ export async function buildAdsReport(client: MetaClient, config: AdsConfig, sele
     }
     const step: 1 | 7 = rangeLength(range.since, range.until) > 92 ? 7 : 1;
 
-    // 1. Every ad set that ran, and what each one optimises for
-    const [account, adsetRows, prevAdsetRows, adsetSeries] = await Promise.all([
-      accountInfo(client, config.accountId),
-      insights(client, config, { level: "adset", range, fields: ADSET_FIELDS }),
-      previousRange ? insights(client, config, { level: "adset", range: previousRange, fields: ADSET_FIELDS }) : Promise.resolve([] as Row[]),
-      insights(client, config, { level: "adset", range, fields: ["adset_id", "actions", "action_values"], step, maxPages: 40 }),
-    ]);
-    const allAdsets = [...new Set([...adsetRows, ...prevAdsetRows].map((r) => String(r.adset_id)))];
-    const events = await eventsForAdsets(client, config.accountId, allAdsets);
-
     const scoped = config.mode !== "auto";
     const wanted = selectedKeys(config);
-    const include = (id: string) => !scoped || wanted.has(events.get(id)?.key ?? "");
     const countValue = config.mode !== "schedule";
-    const nowIds = [...new Set(adsetRows.map((r) => String(r.adset_id)).filter(include))];
-    const prevIds = [...new Set(prevAdsetRows.map((r) => String(r.adset_id)).filter(include))];
-    const nothingNow = scoped && nowIds.length === 0;
-    const nothingPrev = scoped && prevIds.length === 0;
-    const scope = (ids: string[]) => (scoped ? ids : undefined);
     const none = Promise.resolve([] as Row[]);
+    // The numbers, for the given ad sets (null: the whole account, no ad set filter).
+    const numbers = (ids: { now: string[]; prev: string[] } | null) => {
+      const nothingNow = ids !== null && ids.now.length === 0;
+      const nothingPrev = ids !== null && ids.prev.length === 0;
+      return Promise.all([
+        nothingNow ? none : insights(client, config, { level: "account", range, fields: METRIC_FIELDS, adsetIds: ids?.now }),
+        !previousRange || nothingPrev ? none : insights(client, config, { level: "account", range: previousRange, fields: METRIC_FIELDS, adsetIds: ids?.prev }),
+        nothingNow ? none : insights(client, config, { level: "account", range, fields: METRIC_FIELDS, step, adsetIds: ids?.now }),
+        detail && !nothingNow ? insights(client, config, { level: "campaign", range, fields: ["campaign_id", "campaign_name", ...METRIC_FIELDS], adsetIds: ids?.now, sort: "spend_descending", limit: 200, maxPages: 2 }) : none,
+        detail && !nothingNow ? insights(client, config, { level: "ad", range, fields: ["ad_id", "ad_name", "adset_id", "adset_name", "campaign_name", ...METRIC_FIELDS], adsetIds: ids?.now, sort: "spend_descending", limit: 100, maxPages: 1 }) : none,
+      ]);
+    };
+
+    // 1. Every ad set that ran, and what each one optimises for. "All results" counts every ad set, so its numbers
+    // don't depend on that and are read at the same time; so is the ad set list (when not read recently).
+    const adsetList = prefetchAdsetList(client, config.accountId);
+    const [[account, adsetRows, prevAdsetRows, adsetSeries], unscoped] = await Promise.all([
+      Promise.all([
+        accountInfo(client, config.accountId),
+        insights(client, config, { level: "adset", range, fields: ADSET_FIELDS }),
+        previousRange ? insights(client, config, { level: "adset", range: previousRange, fields: ADSET_FIELDS }) : Promise.resolve([] as Row[]),
+        insights(client, config, { level: "adset", range, fields: ["adset_id", "actions", "action_values"], step, maxPages: 40 }),
+      ]),
+      scoped ? null : numbers(null),
+    ]);
+    const allAdsets = [...new Set([...adsetRows, ...prevAdsetRows].map((r) => String(r.adset_id)))];
+    const events = await eventsForAdsets(client, config.accountId, allAdsets, adsetList);
+    const include = (id: string) => !scoped || wanted.has(events.get(id)?.key ?? "");
 
     // 2. The numbers for those ad sets
-    const [totalRows, prevRows, seriesRows, campaignRows, adRows] = await Promise.all([
-      nothingNow ? none : insights(client, config, { level: "account", range, fields: METRIC_FIELDS, adsetIds: scope(nowIds) }),
-      !previousRange || nothingPrev ? none : insights(client, config, { level: "account", range: previousRange, fields: METRIC_FIELDS, adsetIds: scope(prevIds) }),
-      nothingNow ? none : insights(client, config, { level: "account", range, fields: METRIC_FIELDS, step, adsetIds: scope(nowIds) }),
-      detail && !nothingNow ? insights(client, config, { level: "campaign", range, fields: ["campaign_id", "campaign_name", ...METRIC_FIELDS], adsetIds: scope(nowIds), sort: "spend_descending", limit: 200, maxPages: 2 }) : none,
-      detail && !nothingNow ? insights(client, config, { level: "ad", range, fields: ["ad_id", "ad_name", "adset_id", "adset_name", "campaign_name", ...METRIC_FIELDS], adsetIds: scope(nowIds), sort: "spend_descending", limit: 100, maxPages: 1 }) : none,
-    ]);
+    const [totalRows, prevRows, seriesRows, campaignRows, adRows] =
+      unscoped ??
+      (await numbers({
+        now: [...new Set(adsetRows.map((r) => String(r.adset_id)).filter(include))],
+        prev: [...new Set(prevAdsetRows.map((r) => String(r.adset_id)).filter(include))],
+      }));
 
     const now = tally(adsetRows, events, include, countValue);
     const prev = tally(prevAdsetRows, events, include, countValue);
