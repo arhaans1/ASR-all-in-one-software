@@ -183,7 +183,9 @@ export default async function EmailServicesPage({ params }: { params: Promise<{ 
                     </ActionForm>
                   ) : null}
                   <ActionForm action={removeDomainAction.bind(null, subAccountId, d.id)}>
-                    <SubmitButton size="sm" variant="ghost" className="text-danger">Remove</SubmitButton>
+                    <SubmitButton size="sm" variant="ghost" className="text-danger" confirm={`Remove ${d.domain}? Built-in emails go out from the shared address again.`}>
+                      Remove
+                    </SubmitButton>
                   </ActionForm>
                 </>
               }

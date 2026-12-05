@@ -173,7 +173,9 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
                     <SubmitButton variant="secondary" size="sm">Check now</SubmitButton>
                   </ActionForm>
                   <ActionForm action={removeAppDomainAction.bind(null, agencyId)}>
-                    <SubmitButton variant="ghost" size="sm">Remove</SubmitButton>
+                    <SubmitButton variant="ghost" size="sm" confirm={`Remove ${appDomain.hostname}? Your team and clients sign in on the usual address again, and links to this one stop working.`}>
+                      Remove
+                    </SubmitButton>
                   </ActionForm>
                 </div>
               </>

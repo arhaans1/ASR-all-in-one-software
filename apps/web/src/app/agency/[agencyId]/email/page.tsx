@@ -62,7 +62,14 @@ export default async function AgencyEmailPage({ params }: { params: Promise<{ ag
                       </ActionForm>
                     )}
                     <ActionForm action={removeAgencyDomainAction.bind(null, agencyId, d.id)}>
-                      <SubmitButton size="sm" variant="ghost" className="text-danger">Remove</SubmitButton>
+                      <SubmitButton
+                        size="sm"
+                        variant="ghost"
+                        className="text-danger"
+                        confirm={d.isDefault ? `Remove ${d.domain}? Your client accounts send from the platform's shared domain again.` : `Remove ${d.domain}?`}
+                      >
+                        Remove
+                      </SubmitButton>
                     </ActionForm>
                   </>
                 ) : null

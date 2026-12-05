@@ -104,6 +104,7 @@ export function SubmitButton({
   variant = "primary",
   size = "md",
   small = false,
+  confirm,
 }: {
   children: ReactNode;
   className?: string;
@@ -111,10 +112,17 @@ export function SubmitButton({
   size?: ButtonSize;
   /** @deprecated use size="sm" */
   small?: boolean;
+  /** Asks this first (for something hard to undo); declining doesn't submit. */
+  confirm?: string;
 }) {
   const pending = useContext(PendingContext);
   return (
-    <button type="submit" disabled={pending} className={buttonClass(variant, small ? "sm" : size, className)}>
+    <button
+      type="submit"
+      disabled={pending}
+      onClick={confirm ? (e) => void (window.confirm(confirm) || e.preventDefault()) : undefined}
+      className={buttonClass(variant, small ? "sm" : size, className)}
+    >
       {pending ? <Loader2 className="animate-spin" /> : null}
       {children}
     </button>
