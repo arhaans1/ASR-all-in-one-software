@@ -141,7 +141,7 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
         <PageHeader title="Meta Ads" description="Facebook and Instagram ad results, read straight from Meta." actions={tabs} />
         {notice ? <p className={cn("mb-4 rounded-lg p-3 text-sm", notice.tone === "success" ? "bg-success/10 text-success" : notice.tone === "danger" ? "bg-danger/10 text-danger" : "bg-warning/10 text-warning")}>{notice.text}</p> : null}
         {admin ? (
-          <MetaSettings subAccountId={subAccountId} link={link} agencyConnected={agencyConnected} agencyMember={agencyMember} loginEnabled={metaAdsLoginEnabled()} />
+          <MetaSettings subAccountId={subAccountId} link={link} agencyConnected={agencyConnected} agencyMember={agencyMember} loginEnabled={metaAdsLoginEnabled()} justConnected={sp.connect === "ok"} />
         ) : (
           <EmptyState icon={Target} title="No ad account linked yet">Your agency will link your Meta ad account here.</EmptyState>
         )}

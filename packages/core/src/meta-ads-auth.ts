@@ -45,7 +45,11 @@ export function verifyMetaAdsState(state: string, now = Date.now()): State | nul
   }
 }
 
-export function metaAdsAuthorizeUrl(redirectUri: string, state: string, env: Record<string, string | undefined> = process.env): string {
+/**
+ * The Facebook Login for Business dialog. `refresh` re-opens it for someone already connected (auth_type=rerequest),
+ * so they can tick ad accounts, Pages and Instagram accounts added to their business portfolio since.
+ */
+export function metaAdsAuthorizeUrl(redirectUri: string, state: string, env: Record<string, string | undefined> = process.env, opts: { refresh?: boolean } = {}): string {
   const app = socialMetaApp(env);
   if (!app) throw new UserFacingError("Facebook Login isn't set up for Meta Ads yet.");
   const configId = env.META_ADS_LOGIN_CONFIG_ID?.trim();
@@ -57,6 +61,7 @@ export function metaAdsAuthorizeUrl(redirectUri: string, state: string, env: Rec
   } else {
     p.set("scope", META_ADS_SCOPES.join(","));
   }
+  if (opts.refresh) p.set("auth_type", "rerequest");
   return `https://www.facebook.com/${graphVersion(env)}/dialog/oauth?${p}`;
 }
 

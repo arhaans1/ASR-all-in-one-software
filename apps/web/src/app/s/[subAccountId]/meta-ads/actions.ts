@@ -6,6 +6,7 @@ import {
   checkPlacementsWithMeta,
   deleteMetaLaunchDraft,
   launchBuilderData,
+  refreshMetaAssets,
   launchMetaCampaign,
   listMedia,
   saveMetaIdentity,
@@ -14,6 +15,7 @@ import {
   searchTargeting,
   setMetaLaunchActive,
   type LaunchBuilderData,
+  type MetaAssetRefresh,
   type LaunchRun,
   type LaunchView,
   type LocationOption,
@@ -72,6 +74,24 @@ export async function adAccountsAction(subAccountId: string): Promise<DataResult
       if (!client) throw new UserFacingError(link?.tokenHint ? "Couldn't use the saved token." : "Connect your own Meta token, or ask your agency to link your ad account.");
       return listAdAccounts(client, true);
     });
+  });
+}
+
+/**
+ * "Refresh accounts" for system-user and agency tokens (Facebook Login re-opens its picker instead): the ad accounts,
+ * Pages and Instagram accounts the connection sees now, skipping the cache.
+ */
+export async function refreshMetaAssetsAction(subAccountId: string): Promise<DataResult<MetaAssetRefresh>> {
+  return runDataAction(async () => {
+    const ctx = await requireAdmin(subAccountId);
+    const r = await asUser(async (tx) => {
+      const link = await getMetaLink(tx, subAccountId);
+      const client = link?.tokenHint ? await metaClientFor(tx, subAccountId) : AGENCY_LEVELS.includes(ctx.level) ? await agencyMetaClient(tx, ctx.agency.id) : null;
+      if (!client) throw new UserFacingError(link?.tokenHint ? "Couldn't use the saved token." : "Connect your own Meta token, or ask your agency to link your ad account.");
+      return refreshMetaAssets(tx, subAccountId, client);
+    });
+    revalidatePath(path(subAccountId));
+    return r;
   });
 }
 

@@ -19,7 +19,9 @@ import {
   getMetaLink,
   launchMetaCampaign,
   launchProblems,
+  listAdAccounts,
   metaAdsAuthorizeUrl,
+  refreshMetaAssets,
   metaClientFor,
   metaLaunchInput,
   placementProblems,
@@ -314,6 +316,40 @@ describe("drafts and launching", () => {
     const client = new MetaClient(TOKEN, null, graph({ [`GET ${act}/targetingsearch`]: { data: [{ id: "6003", name: "Dentistry", type: "interests", path: ["Interests", "Health"], audience_size_upper_bound: 5000000 }] } }));
     expect(await searchTargeting(client, act, "dent")).toEqual([{ id: "6003", name: "Dentistry", type: "interests", path: ["Interests", "Health"], audience: 5000000 }]);
     expect(await searchTargeting(client, act, "d")).toEqual([]);
+  });
+});
+
+describe("Refresh accounts", () => {
+  it("lists ad accounts again past the cache, with the linked account's Pages and Instagram accounts, and updates its name", async () => {
+    const account = (id: string, name: string) => ({ id, name, currency: "INR", account_status: 1 });
+    // Prime the 5-minute cache with what the token saw before.
+    await listAdAccounts(new MetaClient(TOKEN, null, graph({ "GET me/adaccounts": { data: [account(act, "Dr Mehta Ads")] } })));
+    const fresh = graph({
+      "GET me/adaccounts": { data: [account(act, "Dr Mehta Clinic Ads"), account("act_7654321", "New portfolio account")] },
+      [`GET ${act}`]: { name: "Dr Mehta Clinic Ads", currency: "INR", timezone_name: "Asia/Kolkata" },
+      [`GET ${act}/promote_pages`]: { data: [{ id: "111", name: "Dr Mehta", instagram_business_account: { id: "222", username: "drmehta" } }, { id: "333", name: "New Page" }] },
+      [`GET ${act}/instagram_accounts`]: { data: [{ id: "444", username: "newig" }] },
+      [`GET ${act}/adspixels`]: { data: [] },
+    });
+    const r = await as(clientAdmin, (tx) => refreshMetaAssets(tx, subAccountId, new MetaClient(TOKEN, null, fresh)));
+    expect(r.accounts.map((a) => a.id)).toEqual([act, "act_7654321"]);
+    expect(r.linkedVisible).toBe(true);
+    expect(r.pages).toEqual([{ id: "111", name: "Dr Mehta", instagram: { id: "222", username: "drmehta" } }, { id: "333", name: "New Page", instagram: null }]);
+    expect(r.instagram).toEqual([{ id: "444", username: "newig" }]);
+    const [row] = await t.admin.select({ accountName: metaAdLinks.accountName }).from(metaAdLinks).where(eq(metaAdLinks.subAccountId, subAccountId));
+    expect(row!.accountName).toBe("Dr Mehta Clinic Ads");
+
+    // The linked ad account was taken away from the token: say so, and don't look up its Pages.
+    calls = [];
+    const gone = await as(clientAdmin, (tx) => refreshMetaAssets(tx, subAccountId, new MetaClient(TOKEN, null, graph({ "GET me/adaccounts": { data: [account("act_7654321", "New portfolio account")] } }))));
+    expect(gone).toMatchObject({ linkedVisible: false, pages: [], instagram: [] });
+    expect(calls.map((c) => c.path)).toEqual(["me/adaccounts"]);
+  });
+
+  it("re-opens the Facebook Login picker", () => {
+    const env = { SOCIAL_META_APP_ID: "777", SOCIAL_META_APP_SECRET: "app-secret", META_ADS_LOGIN_CONFIG_ID: "123456" };
+    expect(new URL(metaAdsAuthorizeUrl("https://app.test/api/meta-ads/callback", "st", env, { refresh: true })).searchParams.get("auth_type")).toBe("rerequest");
+    expect(new URL(metaAdsAuthorizeUrl("https://app.test/api/meta-ads/callback", "st", env)).searchParams.get("auth_type")).toBeNull();
   });
 });
 

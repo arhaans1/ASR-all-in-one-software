@@ -8,7 +8,7 @@ import { mediaAssets, metaAdLaunches, metaAdLinks, type UserTx } from "@asr/db";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { mediaPublicUrl } from "./ai-gen/images";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { AdsError, getMetaLink, metaClientFor, type MetaClient, type MetaErrorDetail } from "./meta-ads";
+import { AdsError, getMetaLink, listAdAccounts, metaClientFor, type AdAccountSummary, type MetaClient, type MetaErrorDetail } from "./meta-ads";
 import {
   adParams,
   adsetParams,
@@ -533,4 +533,28 @@ export async function saveMetaIdentity(tx: UserTx, subAccountId: string, input: 
     .returning({ id: metaAdLinks.id })
     .catch(denied("Only admins can change the Page ads run as."));
   if (!rows.length) throw new UserFacingError("Link an ad account first.");
+}
+
+export type MetaAssetRefresh = {
+  accounts: AdAccountSummary[];
+  /** Whether the linked ad account is still visible to the connection (null: none linked). */
+  linkedVisible: boolean | null;
+  pages: LaunchIdentity[];
+  instagram: { id: string; username: string | null }[];
+};
+
+/**
+ * "Refresh accounts": lists the ad accounts the connection can see again (skipping the cache), and the Pages and
+ * Instagram accounts of the linked ad account, so assets newly added to the business portfolio show up. The linked
+ * account's name is brought up to date. Reads only; needs an admin's session for the name update (RLS).
+ */
+export async function refreshMetaAssets(tx: UserTx, subAccountId: string, client: MetaClient): Promise<MetaAssetRefresh> {
+  const link = await getMetaLink(tx, subAccountId);
+  const accounts = await listAdAccounts(client, true);
+  const linked = link?.adAccountId ? accounts.find((a) => a.id === link.adAccountId) : undefined;
+  if (link?.adAccountId && linked && linked.name !== link.accountName) {
+    await tx.update(metaAdLinks).set({ accountName: linked.name.slice(0, 200) }).where(and(eq(metaAdLinks.subAccountId, subAccountId), eq(metaAdLinks.adAccountId, link.adAccountId))).catch(denied("Only admins can refresh Meta accounts."));
+  }
+  const data = linked ? await launchBuilderData(client, linked.id) : null;
+  return { accounts, linkedVisible: link?.adAccountId ? !!linked : null, pages: data?.pages ?? [], instagram: data?.instagram ?? [] };
 }

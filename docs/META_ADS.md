@@ -39,6 +39,17 @@ agency's), and the Page / Instagram identity ads run as. Three ways to get a tok
 - The Meta app's **Valid OAuth Redirect URIs** must include `https://<app domain>/api/meta-ads/callback` (the admin sets
   this in the Meta developer portal; we don't change the portal from here).
 
+**Refresh accounts** (Settings → Meta connection): ad accounts, Pages and Instagram accounts added to the business
+portfolio later don't appear by themselves.
+
+- Connected with Facebook Login: the button re-opens the Login for Business dialog (`/api/meta-ads/start?refresh=1`,
+  which adds `auth_type=rerequest`) so the person can tick the new assets. The token is renewed on the way back, the
+  linked ad account stays if still visible, and the ad account picker opens with what the token now sees.
+- System-user token (or the agency's, for agency members): it lists the ad accounts again past the 5-minute cache, plus
+  the linked ad account's Pages and Instagram accounts (`refreshMetaAssets`), opens both pickers with them, updates the
+  linked account's name, and warns when the linked account is no longer visible. New assets have to be assigned to the
+  system user in Meta Business Settings first.
+
 **Until App Review approves `ads_management`**, only people with a role on the ASR Media Pro app (and ad accounts in its
 business portfolio) can finish Facebook Login, and only for those ad accounts. The Settings tab says so. The system-user
 token paths work today for ad accounts in our business portfolio.
