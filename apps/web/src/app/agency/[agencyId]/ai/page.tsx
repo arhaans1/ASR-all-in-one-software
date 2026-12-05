@@ -1,22 +1,26 @@
 import { getRouting, getSpend, listAgencyAiKeys, listPrices, listSubAccounts } from "@asr/core";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgency, startLoading } from "@/lib/session";
 import { AiSettings } from "./ai-settings";
 
 export const metadata = { title: "AI settings" };
 
 export default async function AgencyAiPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
+  // Started while the access check runs (RLS applies).
+  const load = startLoading(
+    asUser(async (tx) => ({
+      keys: await listAgencyAiKeys(tx, agencyId),
+      routing: await getRouting(tx, agencyId),
+      prices: await listPrices(tx, agencyId),
+      spend: await getSpend(tx, { agencyId }),
+      subs: await listSubAccounts(tx, agencyId),
+    })),
+  );
   const ctx = await requireAgency(agencyId);
   if (!(ctx.role === "platform_admin" || ctx.permissions.includes("ai_settings.manage"))) notFound();
-  const data = await asUser(async (tx) => ({
-    keys: await listAgencyAiKeys(tx, agencyId),
-    routing: await getRouting(tx, agencyId),
-    prices: await listPrices(tx, agencyId),
-    spend: await getSpend(tx, { agencyId }),
-    subs: await listSubAccounts(tx, agencyId),
-  }));
+  const data = await load();
   return (
     <>
       <PageHeader

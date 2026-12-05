@@ -3,7 +3,7 @@ import { PenTool } from "lucide-react";
 import Link from "next/link";
 import { BudgetBanner } from "@/components/ai-spend";
 import { Badge, ButtonLink, Card, EmptyState, formatDate, PageHeader } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { DriveDocsImport } from "@/components/drive-import";
 import { Generators } from "./generators";
 import { NewStudioItem } from "./new-item";
@@ -13,21 +13,24 @@ const STATUS = { draft: ["Draft", "neutral"], in_review: ["In review", "warning"
 
 export default async function ProjectStudioPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ funnel?: string }> }) {
   const { subAccountId } = await params;
+  const wanted = (await searchParams).funnel;
+  // Started while the access check runs (RLS applies); the agency's image routing needs the agency, so it follows.
+  const load = startLoading(
+    asUser(async (tx) => {
+      const funnels = await listFunnels(tx, subAccountId).catch(() => []);
+      const funnelId = funnels.find((f) => f.id === wanted)?.id ?? funnels.find((f) => f.type === "cam")?.id ?? null;
+      return {
+        items: (await listStudioItems(tx, subAccountId)).filter((i) => i.itemType !== "cam_brief"),
+        funnels,
+        jobs: await listJobs(tx, subAccountId),
+        cam: { funnelId, ...(await getCamInputs(tx, subAccountId, funnelId)) },
+        budget: await budgetStatus(tx, subAccountId).catch(() => null),
+      };
+    }),
+  );
   const ctx = await requireModule(subAccountId, "project_studio");
   const has = (k: string) => ctx.level === "platform_admin" || ctx.permissions.includes(`project_studio.${k}`);
-  const wanted = (await searchParams).funnel;
-  const { items, funnels, jobs, cam, imageProvider, budget } = await asUser(async (tx) => {
-    const funnels = await listFunnels(tx, subAccountId).catch(() => []);
-    const funnelId = funnels.find((f) => f.id === wanted)?.id ?? funnels.find((f) => f.type === "cam")?.id ?? null;
-    return {
-      items: (await listStudioItems(tx, subAccountId)).filter((i) => i.itemType !== "cam_brief"),
-      funnels,
-      jobs: await listJobs(tx, subAccountId),
-      cam: { funnelId, ...(await getCamInputs(tx, subAccountId, funnelId)) },
-      imageProvider: (await getRouting(tx, ctx.agency.id)).image.provider,
-      budget: await budgetStatus(tx, subAccountId).catch(() => null),
-    };
-  });
+  const [{ items, funnels, jobs, cam, budget }, imageProvider] = await Promise.all([load(), asUser(async (tx) => (await getRouting(tx, ctx.agency.id)).image.provider)]);
   const canEdit = ctx.permissions.includes("project_studio.edit") || ctx.level === "platform_admin";
   const add = canEdit ? <NewStudioItem subAccountId={subAccountId} /> : null;
   const actions = (

@@ -2,7 +2,7 @@ import { getSocialPost, getSocialSettings, listSocialAccounts, SOCIAL_APPROVAL_L
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SocialComposer } from "../composer";
 import { canScheduleSocial } from "../permissions";
 import { fmtCount, InsightStats } from "../insights-view";
@@ -17,14 +17,18 @@ const TARGET_TONE = { pending: "neutral", publishing: "brand", posted: "success"
 export default async function SocialPostPage({ params }: { params: Promise<{ subAccountId: string; postId: string }> }) {
   const { subAccountId, postId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(postId)) notFound();
+  // Started while the access check runs (RLS applies).
+  const load = startLoading(
+    asUser(async (tx) => ({
+      post: await getSocialPost(tx, subAccountId, postId),
+      accounts: await listSocialAccounts(tx, subAccountId),
+      settings: await getSocialSettings(tx, subAccountId),
+    })),
+  );
   const ctx = await requireModule(subAccountId, "social");
   const perms = ctx.level === "platform_admin" ? null : ctx.permissions;
   const can = (k: string) => !perms || perms.includes(k);
-  const { post, accounts, settings } = await asUser(async (tx) => ({
-    post: await getSocialPost(tx, subAccountId, postId),
-    accounts: await listSocialAccounts(tx, subAccountId),
-    settings: await getSocialSettings(tx, subAccountId),
-  }));
+  const { post, accounts, settings } = await load();
   if (!post) notFound();
   const fmt = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: ctx.subAccount.timezone });
   const editable = can("social.create") && ["draft", "pending_approval", "scheduled", "failed"].includes(post.status);
