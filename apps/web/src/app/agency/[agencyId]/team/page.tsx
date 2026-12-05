@@ -5,23 +5,27 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge } from "@/components/team";
 import { Avatar, Field, inputClass, PageHeader, SelectField, table } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgency, startLoading } from "@/lib/session";
 import { inviteAgencyMemberAction, removeAgencyMemberAction, setAgencyRoleAction } from "../../../team-actions";
 
 export const metadata = { title: "Agency team" };
 
 export default async function AgencyTeamPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
+  // Started while the access check runs (RLS applies).
+  const data = startLoading(
+    asUser(async (tx) => ({
+      team: await listAgencyTeam(tx, agencyId),
+      invites: await listPendingInvitations(tx, { agencyId }),
+      staff: await listAgencyStaffAccess(tx, agencyId),
+      roles: (await listRoles(tx, agencyId)).filter((r) => r.level === "agency"),
+      subs: await listSubAccounts(tx, agencyId),
+    })),
+  );
   const ctx = await requireAgency(agencyId);
   const isOwner = ctx.role !== "staff";
   const canManageTeam = ctx.role === "platform_admin" || ctx.permissions.includes("team.manage");
-  const { team, invites, staff, roles, subs } = await asUser(async (tx) => ({
-    team: await listAgencyTeam(tx, agencyId),
-    invites: await listPendingInvitations(tx, { agencyId }),
-    staff: await listAgencyStaffAccess(tx, agencyId),
-    roles: (await listRoles(tx, agencyId)).filter((r) => r.level === "agency"),
-    subs: await listSubAccounts(tx, agencyId),
-  }));
+  const { team, invites, staff, roles, subs } = await data();
   const accessOf = (userId: string) => staff.find((p) => p.userId === userId);
 
   return (

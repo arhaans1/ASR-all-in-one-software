@@ -1,7 +1,7 @@
 import { countSocialApprovals, listSocialAccounts, listSocialPosts } from "@asr/core";
 import { BarChart3, Plus, Settings2 } from "lucide-react";
 import { ButtonLink, PageHeader } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { PlannerCalendar, type PlannerView } from "./planner-calendar";
 
 export const metadata = { title: "Social planner" };
@@ -29,16 +29,20 @@ function rangeFor(view: PlannerView, anchor: Date) {
 export default async function SocialPlannerPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ view?: string; date?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
-  const ctx = await requireModule(subAccountId, "social");
-  const can = (key: string) => ctx.level === "platform_admin" || ctx.permissions.includes(key);
   const view: PlannerView = sp.view === "week" || sp.view === "list" ? sp.view : "month";
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") && !Number.isNaN(Date.parse(`${sp.date}T12:00:00Z`)) ? new Date(`${sp.date}T12:00:00Z`) : new Date();
   const range = rangeFor(view, anchor);
-  const { posts, accounts, approvals } = await asUser(async (tx) => ({
-    posts: await listSocialPosts(tx, subAccountId, { ...range, undated: true }),
-    accounts: await listSocialAccounts(tx, subAccountId),
-    approvals: await countSocialApprovals(tx, subAccountId),
-  }));
+  // Started while the access check runs (RLS applies).
+  const data = startLoading(
+    asUser(async (tx) => ({
+      posts: await listSocialPosts(tx, subAccountId, { ...range, undated: true }),
+      accounts: await listSocialAccounts(tx, subAccountId),
+      approvals: await countSocialApprovals(tx, subAccountId),
+    })),
+  );
+  const ctx = await requireModule(subAccountId, "social");
+  const can = (key: string) => ctx.level === "platform_admin" || ctx.permissions.includes(key);
+  const { posts, accounts, approvals } = await data();
   const base = `/s/${subAccountId}/social`;
   return (
     <div className="space-y-4">

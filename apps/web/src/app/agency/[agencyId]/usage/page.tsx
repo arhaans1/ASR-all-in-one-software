@@ -26,7 +26,7 @@ import { UsageMeter } from "@/components/usage-meter";
 import { Badge, Card, CardBody, CardHeader, formatDate, inputClass, PageHeader } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgency, startLoading } from "@/lib/session";
 import { cancelSubscriptionAction, changePlanAction, resumeEmailAction, saveBillingDetailsAction, setEmailCapAction, subscribeAction } from "./actions";
 import { AgencyBillingFields } from "./billing-fields";
 
@@ -39,17 +39,27 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
   const { billing: returned, month: monthParam } = await searchParams;
   const emailMonth = parseUsageMonth(monthParam);
   const thisMonth = emailMonth.getTime() === startOfUtcMonth().getTime();
+  // Usage is the same for every role: started while the access check runs (RLS applies).
+  const usageLoad = startLoading(
+    asUser(async (tx) => ({
+      usage: await getAgencyUsage(tx, agencyId),
+      email: await emailUsageByAccount(tx, { agencyId }, emailMonth),
+      emailNow: thisMonth ? null : await emailUsageByAccount(tx, { agencyId }),
+    })),
+  );
   const access = await requireAgency(agencyId);
   const canBill = access.role === "owner" || access.role === "platform_admin";
   const canCap = access.permissions.includes("saas_plans.manage");
-  const { usage, subscription, email, emailNow, billingProfile, invoices } = await asUser(async (tx) => ({
-    usage: await getAgencyUsage(tx, agencyId),
-    email: await emailUsageByAccount(tx, { agencyId }, emailMonth),
-    emailNow: thisMonth ? null : await emailUsageByAccount(tx, { agencyId }),
-    subscription: canBill ? await getAgencySubscription(tx, agencyId) : null,
-    billingProfile: canBill ? await getAgencyBillingProfile(tx, agencyId) : null,
-    invoices: canBill ? await listAgencyInvoices(tx, agencyId) : [],
-  }));
+  const [{ usage, email, emailNow }, { subscription, billingProfile, invoices }] = await Promise.all([
+    usageLoad(),
+    canBill
+      ? asUser(async (tx) => ({
+          subscription: await getAgencySubscription(tx, agencyId),
+          billingProfile: await getAgencyBillingProfile(tx, agencyId),
+          invoices: await listAgencyInvoices(tx, agencyId),
+        }))
+      : { subscription: null, billingProfile: null, invoices: [] },
+  ]);
   const billing = billingConfig() !== null;
   const prices = planPriceLabels();
   // Free trials (PLATFORM_PLAN_TRIALS): one per agency.

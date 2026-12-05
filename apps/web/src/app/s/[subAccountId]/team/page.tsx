@@ -1,4 +1,4 @@
-import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountRoles, listSubAccountTeam, MODULES, myRoleRank } from "@asr/core";
+import { canManage, isPlatformOwner, listAgencySuperadminKeys, listPendingInvitations, listRoles, listSubAccountAccess, listSubAccountRoles, listSubAccountTeam, MODULES, myRoleRank, oneByOne } from "@asr/core";
 import { LogInAs } from "@/components/permissions/log-in-as";
 import { MemberPermissions } from "@/components/permissions/member-permissions";
 import { KeyRound, Users } from "lucide-react";
@@ -9,13 +9,23 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge, moduleLabels } from "@/components/team";
 import { Avatar, Badge, Card, EmptyState, Field, PageHeader } from "@/components/ui";
-import { asUser, requireSubAccount } from "@/lib/session";
+import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { inviteSubAccountMemberAction, removeSubAccountMemberAction } from "../../../team-actions";
 
 export const metadata = { title: "Team" };
 
 export default async function SubAccountTeamPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  // The account's own team lists don't depend on the agency: start them while the access check runs (RLS applies).
+  const own = startLoading(
+    asUser((tx) =>
+      oneByOne(
+        () => listSubAccountTeam(tx, subAccountId),
+        () => listSubAccountAccess(tx, subAccountId),
+        () => isPlatformOwner(tx),
+      ),
+    ),
+  );
   const ctx = await requireSubAccount(subAccountId);
   if (!canManage(ctx.level)) {
     // People who may see the team (users.view) get a read-only list.
@@ -23,18 +33,20 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
     return <ReadOnlyTeam subAccountId={subAccountId} name={ctx.subAccount.name} agencyName={ctx.agency.name} me={ctx.userId} />;
   }
 
-  const { team, invites, access, accountRoles, agencyRoles, superadmin, platformOwner, rank } = await asUser(async (tx) => ({
-    team: await listSubAccountTeam(tx, subAccountId),
-    invites: await listPendingInvitations(tx, { agencyId: ctx.agency.id, subAccountId }),
-    access: await listSubAccountAccess(tx, subAccountId),
-    // Client account roles (built in, the agency's, this account's own) for invites and the Permissions sheet;
-    // agency staff roles for assigned agency staff.
-    accountRoles: (await listSubAccountRoles(tx, ctx.agency.id, subAccountId)).filter((r) => r.level === "sub_account"),
-    agencyRoles: (await listRoles(tx, ctx.agency.id)).filter((r) => r.level === "agency"),
-    superadmin: await listAgencySuperadminKeys(tx, ctx.agency.id),
-    platformOwner: await isPlatformOwner(tx),
-    rank: await myRoleRank(tx, ctx.agency.id, subAccountId, ctx.userId),
-  }));
+  const [[team, access, platformOwner], [invites, accountRoles, agencyRoles, superadmin, rank]] = await Promise.all([
+    own(),
+    asUser((tx) =>
+      oneByOne(
+        () => listPendingInvitations(tx, { agencyId: ctx.agency.id, subAccountId }),
+        // Client account roles (built in, the agency's, this account's own) for invites and the Permissions sheet;
+        // agency staff roles for assigned agency staff.
+        async () => (await listSubAccountRoles(tx, ctx.agency.id, subAccountId)).filter((r) => r.level === "sub_account"),
+        async () => (await listRoles(tx, ctx.agency.id)).filter((r) => r.level === "agency"),
+        () => listAgencySuperadminKeys(tx, ctx.agency.id),
+        () => myRoleRank(tx, ctx.agency.id, subAccountId, ctx.userId),
+      ),
+    ),
+  ]);
   const roles = [...accountRoles, ...agencyRoles];
   // Invites offer the roles ranked no higher than the inviter's (the database refuses the rest).
   const inviteRoles = accountRoles.filter((r) => r.rank <= rank);

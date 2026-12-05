@@ -20,6 +20,7 @@ import {
   contactBilling,
   billingDetailsLink,
   contactDocuments,
+  oneByOne,
 } from "@asr/core";
 import { requestOrigin } from "@/lib/actions";
 import { AddTaskButton, TaskList } from "@/components/contact-tasks";
@@ -32,7 +33,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Avatar, Badge, Card, CardBody, CardHeader, Checkbox, formatDate, formatMoney, Textarea } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { OwnerPicker } from "@/components/permissions/owner-picker";
 import { ContactFieldSections } from "@/components/contact-field-sections";
 import { addNoteAction, deleteContactAction, setContactDndAction, updateContactAction, updateContactCustomFieldsAction } from "../actions";
@@ -49,37 +50,59 @@ const STATUS_TONE = { open: "brand", won: "success", lost: "danger", abandoned: 
 
 export default async function ContactPage({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
   const { subAccountId, contactId } = await params;
+  const validId = /^[0-9a-f-]{36}$/i.test(contactId);
+  // The contact's own records don't depend on the role: start them while the access check runs.
+  const core = startLoading(
+    !validId ? Promise.resolve(null) : asUser(async (tx) => {
+      const contact = await getContact(tx, subAccountId, contactId);
+      if (!contact) return null;
+      const [notes, tasks, fields, groups, records, billing] = await oneByOne(
+        () => listNotes(tx, subAccountId, contactId),
+        () => listContactTasks(tx, subAccountId, contactId),
+        () => listCustomFields(tx, subAccountId),
+        () => listCustomFieldGroups(tx, subAccountId),
+        () => contactObjectRecords(tx, subAccountId, contactId),
+        () => contactBilling(tx, subAccountId, contactId),
+      );
+      return { contact, notes, tasks, fields, groups, records, billing };
+    }),
+  );
   const ctx = await requireModule(subAccountId, "contacts");
-  if (!/^[0-9a-f-]{36}$/i.test(contactId)) notFound();
+  if (!validId) notFound();
   const canSeeDeals = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "opportunities");
   const canSeeAppointments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "calendars");
   const canSeeReviews = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "reputation");
   const canSeePayments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "payments");
 
-  const data = await asUser(async (tx) => {
-    const contact = await getContact(tx, subAccountId, contactId);
-    if (!contact) return null;
-    const notes = await listNotes(tx, subAccountId, contactId);
-    const tasks = await listContactTasks(tx, subAccountId, contactId);
-    const deals = canSeeDeals ? await listContactOpportunities(tx, subAccountId, contactId) : [];
-    const [fields, groups] = await Promise.all([listCustomFields(tx, subAccountId), listCustomFieldGroups(tx, subAccountId)]);
-    const appts = canSeeAppointments
-      ? await listAppointments(tx, subAccountId, { contactId, from: new Date(Date.now() - 365 * 86_400_000), to: new Date(Date.now() + 365 * 86_400_000) })
-      : [];
-    // RLS returns history only to managers (agency staff, client admins); others get [].
-    const history = canManage(ctx.level) ? await listAuditLog(tx, { agencyId: ctx.agency.id, entityId: contactId }, { limit: 20 }) : [];
-    const people = await listAccountPeople(tx, ctx.agency.id, subAccountId);
-    // Meta events sent about this contact (admins only, like History).
-    const metaEvents = canManage(ctx.level) ? await listMetaEventLog(tx, subAccountId, { contactId, limit: 10 }) : [];
-    const reviews = canSeeReviews ? await listReviewRequests(tx, subAccountId, { contactId, limit: 5 }) : [];
-    const records = await contactObjectRecords(tx, subAccountId, contactId);
-    const billing = await contactBilling(tx, subAccountId, contactId);
-    const recordChoices = ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit") ? await objectRecordChoices(tx, subAccountId, contactId) : [];
-    const documents = canSeePayments ? await contactDocuments(tx, subAccountId, contactId) : null;
-    return { contact, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices, billing, documents };
-  });
-  if (!data) notFound();
-  const { contact: c, notes, tasks, deals, fields, groups, history, appts, people, metaEvents, reviews, records, recordChoices, billing, documents } = data;
+  // The role-dependent cards, in two more transactions that run alongside (RLS applies to each).
+  const [base, cards, admin] = await Promise.all([
+    core(),
+    asUser((tx) =>
+      oneByOne(
+        () => (canSeeDeals ? listContactOpportunities(tx, subAccountId, contactId) : Promise.resolve([])),
+        () =>
+          canSeeAppointments
+            ? listAppointments(tx, subAccountId, { contactId, from: new Date(Date.now() - 365 * 86_400_000), to: new Date(Date.now() + 365 * 86_400_000) })
+            : Promise.resolve([]),
+        () => (canSeeReviews ? listReviewRequests(tx, subAccountId, { contactId, limit: 5 }) : Promise.resolve([])),
+        () => (canSeePayments ? contactDocuments(tx, subAccountId, contactId) : Promise.resolve(null)),
+      ),
+    ),
+    asUser((tx) =>
+      oneByOne(
+        // RLS returns history only to managers (agency staff, client admins); others get [].
+        () => (canManage(ctx.level) ? listAuditLog(tx, { agencyId: ctx.agency.id, entityId: contactId }, { limit: 20 }) : Promise.resolve([])),
+        () => listAccountPeople(tx, ctx.agency.id, subAccountId),
+        // Meta events sent about this contact (admins only, like History).
+        () => (canManage(ctx.level) ? listMetaEventLog(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
+        () => (ctx.level === "platform_admin" || ctx.permissions.includes("contacts.edit") ? objectRecordChoices(tx, subAccountId, contactId) : Promise.resolve([])),
+      ),
+    ),
+  ]);
+  if (!base) notFound();
+  const { contact: c, notes, tasks, fields, groups, records, billing } = base;
+  const [deals, appts, reviews, documents] = cards;
+  const [history, people, metaEvents, recordChoices] = admin;
   const name = contactDisplayName(c);
   const recordGroups: [string, typeof recordChoices][] = [];
   for (const r of recordChoices) {

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { cancelBroadcastAction } from "../actions";
 import { STATUS } from "../status";
 import { BroadcastEditor } from "./broadcast-editor";
@@ -14,9 +14,9 @@ export const metadata = { title: "Broadcast" };
 
 export default async function BroadcastPage({ params }: { params: Promise<{ subAccountId: string; broadcastId: string }> }) {
   const { subAccountId, broadcastId } = await params;
-  const ctx = await requireModule(subAccountId, "conversations");
-  if (!/^[0-9a-f-]{36}$/i.test(broadcastId)) notFound();
-  const data = await asUser(async (tx) => {
+  const validId = /^[0-9a-f-]{36}$/i.test(broadcastId);
+  // Started while the access check runs (RLS applies).
+  const load = startLoading(validId ? asUser(async (tx) => {
     const b = await getBroadcast(tx, subAccountId, broadcastId);
     if (!b) return null;
     return {
@@ -26,7 +26,10 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
       templates: (await listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => [])).map(templateChoice),
       hasWhatsApp: (await listChannels(tx, subAccountId)).some((c) => c.kind === "whatsapp"),
     };
-  });
+  }) : Promise.resolve(null));
+  const ctx = await requireModule(subAccountId, "conversations");
+  if (!validId) notFound();
+  const data = await load();
   if (!data) notFound();
   const { b } = data;
   const [tone, label] = STATUS[b.status as "draft"] ?? STATUS.draft;
