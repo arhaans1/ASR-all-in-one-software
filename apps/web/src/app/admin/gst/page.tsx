@@ -32,7 +32,7 @@ export default async function PlatformGstPage() {
         <CardBody>
           <ActionForm action={savePlatformTaxAction} className="space-y-4" successMessage="Saved.">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="GSTIN" name="gstin" defaultValue={profile.gstin ?? ""} maxLength={15} hint={profile.gstin ? stateName(profile.gstin.slice(0, 2)) : "15 characters"} autoComplete="off" />
+              <Field label="GSTIN" name="gstin" defaultValue={profile.gstin ?? ""} maxLength={20} hint={profile.gstin ? stateName(profile.gstin.slice(0, 2)) : "15 characters"} autoComplete="off" />
               <Field label="Legal name" name="legalName" defaultValue={profile.legalName ?? ""} maxLength={200} />
             </div>
             <div>
