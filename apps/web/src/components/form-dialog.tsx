@@ -22,12 +22,15 @@ export function FormDialog({
   wide,
   submitVariant = "primary",
   triggerClassName,
+  triggerLabel,
   plusIcon = true,
 }: {
   trigger: ReactNode;
   triggerVariant?: ButtonVariant;
   triggerSize?: ButtonSize;
   triggerClassName?: string;
+  /** The button's accessible name, for icon-only triggers (e.g. a pencil). */
+  triggerLabel?: string;
   /** The "+" on primary triggers (off for buttons that don't create something). */
   plusIcon?: boolean;
   title: string;
@@ -50,7 +53,7 @@ export function FormDialog({
       description={description}
       wide={wide}
       trigger={
-        <button type="button" className={buttonClass(triggerVariant, triggerSize, triggerClassName)}>
+        <button type="button" aria-label={triggerLabel} className={buttonClass(triggerVariant, triggerSize, triggerClassName)}>
           {triggerVariant === "primary" && plusIcon ? <Plus /> : null}
           {trigger}
         </button>

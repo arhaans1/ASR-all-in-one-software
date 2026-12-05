@@ -82,7 +82,7 @@ older than the last applied one, so the other session's migrations must also be 
 0300 has no `meta/_snapshot.json` on purpose (schema unchanged; avoids a second snapshot with the same `prevId`).
 Open question for Arhaan: the agency's own (internal) workspace counts toward the plan's client-account limit
 (usage page and onboarding), so a Free agency can't sell a client plan (its one place is the workspace).
-Ideas for more hunting: instalments (spec 19's mock covers the Razorpay side), a client account sold on a subscription (spec 21 covers a one-time sale), archiving / restoring accounts in the UI.
+Ideas for more hunting: a client account sold on a subscription (spec 21 covers a one-time sale). Instalments (38) and archiving / restoring accounts (36) are covered now.
 Tip: dnd-kit's keyboard reordering in specs needs a short pause between key presses (see spec 17).
 
 ## QA list from Arhaan's manual E2E run on prod (16 items), 2026-12-05
@@ -120,3 +120,7 @@ the app's start route in hand (`route.fetch({ maxRedirects: 0 })`). Meta Ads and
 It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`, `reschedule_appointment_public` and
 `calendar_host_connections` with versions that know `collective`, and adds `host_busy`, `collective_busy` and
 `book_collective_appointment` (granted to `anon`, like `book_team_appointment`).
+
+| PR | Area | Found / fixed | Spec |
+|---|---|---|---|
+| PRNUM | Accounts, Meta datasets, instalments | No `not-found.tsx` anywhere: every `notFound()` (a deleted client account, a wrong link, a booking link of a deleted account) showed Next's bare unbranded 404 with no way back → `app/not-found.tsx` (neutral wording, visitors see it too). The dataset's edit and remove buttons were icon-only with no accessible name → `FormDialog` `triggerLabel`. Graph mock answers Conversions API events (JSON body; `e2e-bad-token-…` is refused like an expired token). Instalments: no bugs | 36, 37, 38 |

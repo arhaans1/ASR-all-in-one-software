@@ -70,7 +70,7 @@ export function MetaDatasetsCard({ subAccountId, datasets, lastEvents = {} }: { 
                       <Activity /> Send test event
                     </SubmitButton>
                   </ActionForm>
-                  <FormDialog trigger={<Pencil className="size-4" />} triggerVariant="ghost" plusIcon={false} title={`Edit ${d.name}`} action={saveMetaDatasetAction.bind(null, subAccountId, d.id)} submitLabel="Save">
+                  <FormDialog trigger={<Pencil className="size-4" />} triggerLabel={`Edit ${d.name}`} triggerVariant="ghost" plusIcon={false} title={`Edit ${d.name}`} action={saveMetaDatasetAction.bind(null, subAccountId, d.id)} submitLabel="Save">
                     <DatasetFields d={d} />
                   </FormDialog>
                   <ActionForm action={setMetaDatasetEnabledAction.bind(null, subAccountId, d.id, !d.enabled)}>
@@ -80,6 +80,7 @@ export function MetaDatasetsCard({ subAccountId, datasets, lastEvents = {} }: { 
                   </ActionForm>
                   <FormDialog
                     trigger={<Trash2 className="size-4" />}
+                    triggerLabel={`Remove ${d.name}`}
                     triggerVariant="ghost"
                     plusIcon={false}
                     title={`Remove ${d.name}?`}
