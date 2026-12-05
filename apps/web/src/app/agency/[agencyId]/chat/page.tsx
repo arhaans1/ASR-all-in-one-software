@@ -4,9 +4,10 @@ import Link from "next/link";
 import { cn, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
 import { TeamChatThread, TeamNotes } from "./panels";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export const metadata = { title: "Team chat" };
-const WHEN = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export default async function TeamChatPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ c?: string; tab?: string }> }) {
   const { agencyId } = await params;

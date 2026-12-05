@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Button, Card, CardBody, CardHeader, Field, Input, Label, Select } from "@/components/ui";
 import { adAccountsAction, customConversionsAction, identityOptionsAction, refreshMetaAssetsAction, removeClientTokenAction, saveClientTokenAction, saveIdentityAction, saveLinkAction, unlinkAction } from "./actions";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Link = {
   adAccountId: string | null;
@@ -90,7 +91,7 @@ export function MetaSettings({ subAccountId, link, agencyConnected, agencyMember
             <>
               <p className="text-ink">
                 {link!.tokenSource === "facebook_login" ? "Connected with Facebook Login" : "Using your own Meta token"} (ending {link!.tokenHint}).
-                {link!.tokenExpiresAt ? <span className="block text-xs text-muted">Works until {new Date(link!.tokenExpiresAt).toLocaleDateString("en-IN", { dateStyle: "medium" })}; refresh before then.</span> : null}
+                {link!.tokenExpiresAt ? <span className="block text-xs text-muted">Works until {new Date(link!.tokenExpiresAt).toLocaleDateString("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" })}; refresh before then.</span> : null}
               </p>
               <RefreshAccounts subAccountId={subAccountId} viaLogin={viaLogin} onRefresh={refresh} pending={pending} />
               {loginEnabled && !viaLogin ? (

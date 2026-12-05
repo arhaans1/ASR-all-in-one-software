@@ -11,10 +11,11 @@ import { setLessonDoneAction } from "../../actions";
 import { LessonComments } from "./lesson-comments";
 import { QuizCard } from "./quiz-card";
 import { plural } from "@/lib/plural";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
-const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
+const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
 
 export default async function CoursePlayer({ params, searchParams }: { params: Promise<{ subAccountId: string; courseId: string }>; searchParams: Promise<{ l?: string; paid?: string }> }) {
   const { subAccountId, courseId } = await params;

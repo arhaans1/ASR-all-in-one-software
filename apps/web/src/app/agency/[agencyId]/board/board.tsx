@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Badge, Button, cn, Input, Label, Select, Textarea } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { addTeamTaskAction, deleteTeamTaskAction, handTeamTaskAction, moveTeamTaskAction, saveTeamTaskAction } from "./actions";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Opt = { id: string; name: string };
 type Task = { id: string; title: string; notes: string; status: string; position: number; dueOn: string | null; subAccountId: string | null; clientName: string | null; createdBy: string | null; createdByName: string | null; completedAt: string | null };
@@ -22,7 +23,7 @@ const COLUMNS: { key: TeamTaskStatus; label: string }[] = [
 ];
 /** Today in the viewer's own time zone (YYYY-MM-DD), not UTC: in India a UTC date is yesterday until 5:30 am. */
 const today = () => new Date().toLocaleDateString("en-CA");
-const DUE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
+const DUE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short" });
 
 export function TeamBoardView({ agencyId, boardUserId, me, canSeeAll, team, clients, tasks: initial, projectWork }: { agencyId: string; boardUserId: string; me: string; canSeeAll: boolean; team: Opt[]; clients: Opt[]; tasks: Task[]; projectWork: ProjectTask[] }) {
   const router = useRouter();

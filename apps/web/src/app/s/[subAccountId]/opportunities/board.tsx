@@ -25,7 +25,7 @@ import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
 import { CardIcon } from "./card-icons";
-import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
+import { SHORT_TIME, zoneTime, DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export type ContactOption = { id: string; name: string };
 
@@ -39,8 +39,8 @@ function ago(d: Date) {
   return DAY_MONTH.format(new Date(d));
 }
 // Made once: a formatter costs 30-70 µs to make, and the board formats a few values per card.
-const DAY_MONTH = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
-const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const DAY_MONTH = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short" });
+const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", year: "numeric" });
 
 type CardCtx = { fields: string[]; dealFields: CustomFieldDef[] };
 

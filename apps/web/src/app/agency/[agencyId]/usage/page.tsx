@@ -29,6 +29,7 @@ import { cn } from "@/components/ui/cn";
 import { asUser, requireAgency, startLoading } from "@/lib/session";
 import { cancelSubscriptionAction, changePlanAction, resumeEmailAction, saveBillingDetailsAction, setEmailCapAction, subscribeAction } from "./actions";
 import { AgencyBillingFields } from "./billing-fields";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export const metadata = { title: "Plan & usage" };
 
@@ -66,7 +67,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
   const trials = canBill && trialEligible(subscription) ? planTrialDays() : {};
   const inTrial = !!subscription?.trialEndsAt && subscription.trialEndsAt.getTime() > Date.now() && subscription.status === "active";
   const subscribed = subscription && (subscription.status === "active" || subscription.status === "past_due");
-  const until = subscription?.currentPeriodEnd ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(subscription.currentPeriodEnd) : null;
+  const until = subscription?.currentPeriodEnd ? new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" }).format(subscription.currentPeriodEnd) : null;
   const plan = planOf(usage.plan);
   const month = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(usage.periodStart);
   const m = (k: keyof typeof usage.metered) => usage.metered[k] ?? 0;
