@@ -189,3 +189,24 @@ export function teamAvailableSlots(cal: AvailabilitySettings, members: TeamMembe
     [...out.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([ymd, day]) => [ymd, [...day.values()].sort((a, b) => a.getTime() - b.getTime())]),
   );
 }
+
+// ── Collective team calendars ───────────────────────────────────────────────────────────
+
+/** Open slots on a collective calendar: a time is open only when every member is free then (all attend). */
+export function collectiveAvailableSlots(cal: AvailabilitySettings, members: TeamMember[], sharedBusy: Busy[], now = new Date(), days?: number): Map<string, Date[]> {
+  if (!members.length) return new Map();
+  // Each member's open times once, then keep the first member's times that everyone else has too.
+  const [first, ...rest] = members.map((m) => availableSlots({ ...cal, weeklyHours: m.weeklyHours }, [...sharedBusy, ...m.busy], now, days));
+  const others = rest.map((byDay) => new Set([...byDay.values()].flat().map((d) => d.getTime())));
+  const out = new Map<string, Date[]>();
+  for (const [ymd, slots] of first!) {
+    const open = slots.filter((s) => others.every((set) => set.has(s.getTime())));
+    if (open.length) out.set(ymd, open);
+  }
+  return out;
+}
+
+/** Whether every member of a collective calendar is free at `start`. */
+export function everyoneFreeAt(cal: AvailabilitySettings, members: TeamMember[], sharedBusy: Busy[], start: Date, now = new Date()): boolean {
+  return members.length > 0 && membersFreeAt(cal, members, sharedBusy, start, now).length === members.length;
+}

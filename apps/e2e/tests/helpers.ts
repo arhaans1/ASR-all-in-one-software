@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 import postgres from "postgres";
 import { APP_URL, CRON_SECRET, e2eDatabaseUrl, MOCK_URL } from "../servers/env";
 
@@ -100,4 +100,25 @@ export async function studentSignIn(page: Page, subAccountId: string, email: str
   }, "the sign-in email");
   await page.goto(link);
   await page.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
+}
+
+/** Invites someone to the client's team and signs them up through the invite link; returns their email. */
+export async function inviteTeammate(page: Page, browser: Browser, subAccountId: string, name: string) {
+  const email = `${unique(name.split(" ")[0]!.toLowerCase())}@e2e.test`;
+  await page.goto(`/s/${subAccountId}/team`);
+  await page.getByRole("button", { name: "Invite" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Email").fill(email);
+  await dialog.getByRole("button", { name: "Create invite link" }).click();
+  const linkIn = async () => (await dialog.locator("input[readonly]").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((t) => /\/invite\/[\w-]{20,}/.test(t)) ?? null;
+  await expect.poll(linkIn).not.toBeNull();
+  const path = new URL((await linkIn())!).pathname;
+  const ctx = await browser.newContext();
+  const them = await ctx.newPage();
+  await signUp(them, name, email);
+  await them.goto(path);
+  await them.getByRole("button", { name: "Accept invitation" }).click();
+  await them.waitForURL(new RegExp(`/s/${subAccountId}`));
+  await ctx.close();
+  return email;
 }

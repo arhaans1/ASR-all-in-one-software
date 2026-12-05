@@ -1968,6 +1968,13 @@
       "when": 1796481894122,
       "tag": "0279_has_module_order",
       "breakpoints": true
+    },
+    {
+      "idx": 281,
+      "version": "7",
+      "when": 1796488821286,
+      "tag": "0301_collective_calendars",
+      "breakpoints": true
     }
   ]
 }

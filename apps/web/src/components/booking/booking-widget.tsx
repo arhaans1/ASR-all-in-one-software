@@ -1,6 +1,6 @@
 "use client";
 
-import { availableSlots, seatsLeft, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
+import { availableSlots, collectiveAvailableSlots, seatsLeft, teamAvailableSlots, type AvailabilitySettings, type WeeklyHours } from "@asr/core/availability";
 import { CalendarCheck, ChevronLeft, Clock, Loader2, MapPin, Users, Video } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { autoEventName, browserTracking, firePixelEvent } from "../../lib/tracker-client";
@@ -17,8 +17,10 @@ export type BookingCalendarData = AvailabilitySettings & {
   status: string;
   /** Booked times as [startISO, endISO] (on a team calendar: times that block everyone). */
   busy: [string, string][];
-  /** Round-robin team calendar: each member's hours and busy times (opaque ids, no names). */
+  /** Team calendar (round robin or collective): each member's hours and busy times (opaque ids, no names). */
   team?: { id: string; weeklyHours: WeeklyHours; busy: [string, string][] }[];
+  /** "collective": a time is open only when every team member is free (all attend). */
+  kind?: string;
   /** Extra questions on the booking form. */
   bookingQuestions?: BookingQuestion[];
   /** Paid bookings: the price shown ("₹500"); the visitor pays on the provider's page before it's confirmed. */
@@ -52,7 +54,9 @@ export function BookingWidget({
   const days = useMemo(() => {
     const toBusy = (list: [string, string][]) => list.map(([s, e]) => ({ start: new Date(s), end: new Date(e) }));
     const busy = toBusy(calendar.busy);
-    if (calendar.team?.length) return [...teamAvailableSlots(calendar, calendar.team.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) })), busy).entries()];
+    const team = calendar.team?.map((m) => ({ id: m.id, weeklyHours: m.weeklyHours, busy: toBusy(m.busy) })) ?? [];
+    if (calendar.kind === "collective") return [...collectiveAvailableSlots(calendar, team, busy).entries()];
+    if (team.length) return [...teamAvailableSlots(calendar, team, busy).entries()];
     return [...availableSlots(calendar, busy).entries()];
   }, [calendar]);
   const [day, setDay] = useState(0);

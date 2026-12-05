@@ -67,7 +67,7 @@ Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "R
 | --- | --- | --- |
 | Booking by staff | Book an appointment for a contact from the calendar or contact, outside availability | Same (docs/CALENDARS.md "Booking for a contact"); clashes refused, confirmation optional |
 | Views | Calendar (day / week / month) and appointment list | Same, with filters and CSV export |
-| Team calendars | Round robin, collective | Round robin (by availability or equally) with lead assignment; collective: not yet |
+| Team calendars | Round robin, collective | Round robin (by availability or equally) with lead assignment; collective: everyone attends, a time is open when all are free (docs/CALENDARS.md "Collective calendars") |
 
 ## Documents, estimates and invoices
 
