@@ -60,9 +60,10 @@ export function ActivityFeed({
   );
 }
 
-/** Parses the `before` search param used for paging. */
-export function parseBefore(value: string | string[] | undefined): Date | undefined {
+/** Parses the `before` search param used for paging: the last entry's id (or a date, from older links). */
+export function parseBefore(value: string | string[] | undefined): Date | string | undefined {
   if (typeof value !== "string") return undefined;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) return value;
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? undefined : d;
 }

@@ -78,7 +78,7 @@ export default async function AgencyActivityPage({ params, searchParams }: { par
           <ActivityFeed
             entries={entries}
             showClient
-            olderHref={entries.length === PAGE && last ? `/agency/${agencyId}/activity?${new URLSearchParams({ ...Object.fromEntries(keep), before: last.at.toISOString() })}` : null}
+            olderHref={entries.length === PAGE && last ? `/agency/${agencyId}/activity?${new URLSearchParams({ ...Object.fromEntries(keep), before: last.id })}` : null}
           />
         </CardBody>
       </Card>

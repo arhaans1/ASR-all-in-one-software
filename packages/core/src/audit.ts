@@ -10,7 +10,7 @@ import {
   supportGrants,
   type UserTx,
 } from "@asr/db";
-import { and, eq, isNotNull, lt, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { descNullsLast } from "./sql-order";
 
@@ -83,7 +83,8 @@ export type AuditFilters = { actorUserId?: string; impersonatorUserId?: string; 
 export async function listAuditLog(
   tx: UserTx,
   scope: { agencyId: string; subAccountId?: string; entityId?: string; /** A contact's History: its own changes and its notes' and tasks'. */ contactId?: string },
-  opts: { limit?: number; before?: Date } & AuditFilters = {},
+  /** before: the last entry shown (its id), for the next page; a date still works for older links. */
+  opts: { limit?: number; before?: Date | string } & AuditFilters = {},
 ): Promise<AuditEntry[]> {
   const where: SQL[] = [eq(auditLog.agencyId, scope.agencyId)];
   if (scope.subAccountId) where.push(eq(auditLog.subAccountId, scope.subAccountId));
@@ -99,7 +100,12 @@ export async function listAuditLog(
       or (${auditLog.entityType} = 'contact_notes' and ${auditLog.entityId} in (select n.id from public.contact_notes n where n.contact_id = ${scope.contactId}))
       or (${auditLog.entityType} = 'contact_tasks' and ${auditLog.entityId} in (select k.id from public.contact_tasks k where k.contact_id = ${scope.contactId})))`);
   }
-  if (opts.before) where.push(lt(auditLog.createdAt, opts.before));
+  if (typeof opts.before === "string") {
+    // Keyset on (created_at, id) at full precision: one transaction logs many rows with the same time, and a
+    // JavaScript date drops the microseconds, so "older than this time" skipped entries at a page's edge.
+    const at = sql`(select b.created_at from public.audit_log b where b.id = ${opts.before}::uuid)`;
+    where.push(sql`${auditLog.createdAt} <= ${at}`, sql`(${auditLog.createdAt}, ${auditLog.id}) < (${at}, ${opts.before}::uuid)`);
+  } else if (opts.before) where.push(lt(auditLog.createdAt, opts.before));
   if (opts.actorUserId) where.push(eq(auditLog.actorUserId, opts.actorUserId));
   if (opts.impersonatorUserId) where.push(eq(auditLog.impersonatorUserId, opts.impersonatorUserId));
   if (opts.impersonatedOnly) where.push(isNotNull(auditLog.impersonatorUserId));
@@ -139,7 +145,7 @@ export async function listAuditLog(
     .leftJoin(target, and(sql`${auditLog.entityType} in ('agency_members', 'sub_account_members')`, eq(target.id, auditLog.entityId)))
     .leftJoin(supportGrants, and(eq(auditLog.entityType, "support_grants"), eq(supportGrants.id, auditLog.entityId)))
     .where(and(...where))
-    .orderBy(descNullsLast(auditLog.createdAt))
+    .orderBy(descNullsLast(auditLog.createdAt), desc(auditLog.id))
     .limit(Math.min(opts.limit ?? 50, 200));
 
   return rows.map((r) => {
