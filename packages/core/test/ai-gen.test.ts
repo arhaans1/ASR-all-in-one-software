@@ -12,6 +12,7 @@ import {
   getRouting,
   getSpend,
   listAgencyAiKeys,
+  listBudgets,
   listPrices,
   metered,
   recordGenUsage,
@@ -127,6 +128,19 @@ describe("budgets", () => {
     // Raising the cap lets jobs run again; no cap means unlimited.
     await as(u.owner, (tx) => setBudget(tx, subA, null));
     expect(await as(u.owner, (tx) => budgetStatus(tx, subA))).toMatchObject({ cap: null, blocked: false });
+  });
+
+  it("caps are listed for the settings page even for an account with no AI use this month, with clear errors for bad caps", async () => {
+    const subC = await as(u.owner, (tx) => createSubAccount(tx, { agencyId, name: "Quiet Studio" }));
+    await as(u.owner, (tx) => setBudget(tx, subC, 25));
+    expect((await as(u.owner, (tx) => getSpend(tx, { agencyId }))).bySubAccount.find((r) => r.sub_account_id === subC)).toBeUndefined();
+    expect((await as(u.owner, (tx) => listBudgets(tx, agencyId))).get(subC)).toBe(25);
+    // What the person sees: the first issue's message (runDataAction).
+    const issue = (p: Promise<unknown>) => p.then(() => null, (e: { issues?: { message: string }[] }) => e.issues?.[0]?.message);
+    expect(await issue(as(u.owner, (tx) => setBudget(tx, subC, -5)))).toBe("The cap can't be below $0");
+    expect(await issue(as(u.owner, (tx) => setRouting(tx, agencyId, "copy", "anthropic", " ")))).toBe("Enter the model's name");
+    await as(u.owner, (tx) => setBudget(tx, subC, null));
+    expect((await as(u.owner, (tx) => listBudgets(tx, agencyId))).has(subC)).toBe(false);
   });
 
   it("only people who may generate can log usage; spend adds up per account, user and model", async () => {

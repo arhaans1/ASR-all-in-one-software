@@ -81,7 +81,9 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                         <SubmitButton size="sm" variant="secondary">Check now</SubmitButton>
                       </ActionForm>
                       <ActionForm action={removeDomainAction.bind(null, subAccountId, d.id)} successMessage="Domain removed.">
-                        <SubmitButton size="sm" variant="ghost" className="text-danger">Remove</SubmitButton>
+                        <SubmitButton size="sm" variant="ghost" className="text-danger" confirm={`Remove ${d.hostname}? Pages on it stop opening at this address.`}>
+                          Remove
+                        </SubmitButton>
                       </ActionForm>
                     </div>
                   </div>
