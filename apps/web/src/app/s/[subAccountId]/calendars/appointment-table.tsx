@@ -25,6 +25,9 @@ export function listQuery(p: ListParams): Record<string, string> {
   };
 }
 
+/** Columns left out on phones (the details panel shows them). */
+const PHONE_HIDDEN = "hidden sm:table-cell";
+
 export function AppointmentTable({
   subAccountId,
   tz,
@@ -56,11 +59,11 @@ export function AppointmentTable({
   const time = new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" });
   const created = new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "numeric", month: "short", year: "numeric" });
 
-  const sortHead = (key: ListSort, label: string) => {
+  const sortHead = (key: ListSort, label: string, className?: string) => {
     const active = params.sort === key;
     const nextDir = active ? (params.dir === "asc" ? "desc" : "asc") : key === "contact" || key === "calendar" ? "asc" : "desc";
     return (
-      <th className={table.th} aria-sort={active ? (params.dir === "asc" ? "ascending" : "descending") : undefined}>
+      <th className={cn(table.th, className)} aria-sort={active ? (params.dir === "asc" ? "ascending" : "descending") : undefined}>
         <Link href={withParams(base, { ...query, sort: key, dir: nextDir })} className="inline-flex items-center gap-1 hover:text-ink">
           {label}
           {active ? params.dir === "asc" ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" /> : null}
@@ -135,11 +138,12 @@ export function AppointmentTable({
             <tr>
               {sortHead("start", "Date & time")}
               {sortHead("contact", "Contact")}
-              {sortHead("calendar", "Calendar")}
-              <th className={table.th}>Assigned to</th>
-              <th className={table.th}>Meeting</th>
+              {/* On a phone: date, contact and status; the rest from wider screens (all in the details panel). */}
+              {sortHead("calendar", "Calendar", PHONE_HIDDEN)}
+              <th className={cn(table.th, PHONE_HIDDEN)}>Assigned to</th>
+              <th className={cn(table.th, PHONE_HIDDEN)}>Meeting</th>
               {sortHead("status", "Status")}
-              {sortHead("created", "Created")}
+              {sortHead("created", "Created", PHONE_HIDDEN)}
             </tr>
           </thead>
           <tbody>
@@ -158,7 +162,7 @@ export function AppointmentTable({
                       {time.format(a.startsAt)} – {time.format(a.endsAt)}
                     </span>
                   </td>
-                  <td className={table.td}>
+                  <td className={cn(table.td, "wrap-anywhere")}>
                     {a.contactId ? (
                       <Link href={`/s/${subAccountId}/contacts/${a.contactId}`} onClick={(e) => e.stopPropagation()} className="font-medium text-ink hover:underline">
                         {a.contactName ?? a.contactEmail ?? a.contactPhone ?? "Contact"}
@@ -168,9 +172,9 @@ export function AppointmentTable({
                     )}
                     {a.contactName && (a.contactEmail || a.contactPhone) ? <span className="block text-xs text-muted">{a.contactEmail ?? a.contactPhone}</span> : null}
                   </td>
-                  <td className={table.td}>{a.calendarName}</td>
-                  <td className={table.td}>{a.assignedName ?? <span className="text-muted">—</span>}</td>
-                  <td className={table.td}>
+                  <td className={cn(table.td, PHONE_HIDDEN)}>{a.calendarName}</td>
+                  <td className={cn(table.td, PHONE_HIDDEN)}>{a.assignedName ?? <span className="text-muted">—</span>}</td>
+                  <td className={cn(table.td, PHONE_HIDDEN)}>
                     {a.meetingUrl ? (
                       <a href={a.meetingUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-brand hover:underline">
                         Join <ExternalLink className="size-3.5" />
@@ -182,7 +186,7 @@ export function AppointmentTable({
                   <td className={table.td}>
                     <StatusBadge status={a.status} />
                   </td>
-                  <td className={cn(table.td, "whitespace-nowrap text-muted")}>{created.format(a.createdAt)}</td>
+                  <td className={cn(table.td, PHONE_HIDDEN, "whitespace-nowrap text-muted")}>{created.format(a.createdAt)}</td>
                 </tr>
               ))
             )}
@@ -192,7 +196,7 @@ export function AppointmentTable({
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
         <span>
-          {total ? `${(params.page - 1) * LIST_PAGE_SIZE + 1}–${Math.min(params.page * LIST_PAGE_SIZE, total)} of ${total.toLocaleString("en-IN")}` : params.page > 1 ? "This page is past the end." : ""} · Times in {tz}
+          {[total ? `${(params.page - 1) * LIST_PAGE_SIZE + 1}–${Math.min(params.page * LIST_PAGE_SIZE, total)} of ${total.toLocaleString("en-IN")}` : params.page > 1 ? "This page is past the end." : "", `Times in ${tz}`].filter(Boolean).join(" · ")}
         </span>
         <div className="flex items-center gap-1">
           {params.page > 1 ? (

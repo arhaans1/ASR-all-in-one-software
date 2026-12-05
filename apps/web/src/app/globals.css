@@ -115,12 +115,33 @@ body {
   }
 }
 
+/* A box that scrolls sideways (a wide table) holds its absolutely positioned bits too: without this, an
+   sr-only "Actions" header sits at its place in the table but outside the scroll box, and on a phone the
+   whole page scrolls sideways. Any position utility (sticky, absolute) still wins. */
+@layer components {
+  .overflow-x-auto,
+  .overflow-auto {
+    position: relative;
+  }
+  /* A select is as wide as its longest option ("WhatsApp API (within 24 hours of …)"); never wider than
+     its box, or it pushes the page sideways on a phone. A max-w-* utility still wins. */
+  select {
+    max-width: 100%;
+  }
+}
+
 /* iPhones zoom the page when a field under 16px is focused; use 16px text in fields on small screens. */
 @media (max-width: 639px) {
   input:not([type="checkbox"], [type="radio"], [type="range"]),
   select,
   textarea {
     font-size: 16px;
+  }
+  /* 16px text doesn't fit a fixed-height select with its vertical padding (the text was cut off at the
+     bottom); the browser centres it once the padding is gone. */
+  select:is(.h-7, .h-8, .h-9, .h-10) {
+    padding-top: 0;
+    padding-bottom: 0;
   }
 }
 

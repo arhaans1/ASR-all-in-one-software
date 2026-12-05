@@ -21,7 +21,7 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
     <>
       <PageHeader
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <a href={`/agency/${agencyId}/ai/spend`} className="inline-flex h-9 items-center rounded-lg border border-line px-3 text-sm font-medium text-ink hover:border-brand">AI spend</a>
             <a href={`/agency/${agencyId}/ai/skills`} className="inline-flex h-9 items-center rounded-lg border border-line px-3 text-sm font-medium text-ink hover:border-brand">AI skills</a>
           </div>

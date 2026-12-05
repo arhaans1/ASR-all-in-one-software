@@ -64,7 +64,7 @@ export function TeamCard({
         title="Who takes these bookings"
         description="One person, or a team that shares bookings round robin. A team member is busy whenever they have a booking on any calendar."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {kind === "round_robin" ? <Badge tone="brand">Round robin · {members.length}</Badge> : null}
             <Button size="sm" onClick={save} disabled={pending || !dirty}>
               {pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save" : "Saved"}

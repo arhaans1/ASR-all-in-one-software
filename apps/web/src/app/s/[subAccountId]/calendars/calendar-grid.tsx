@@ -5,7 +5,7 @@ import { CALENDAR_VIEWS, colorAt, gridDays, minutesInZone, shiftDate, withParams
 import { ymdInZone } from "@asr/core/availability";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ButtonLink, cn, Select } from "@/components/ui";
 import { AppointmentSheet } from "./appointment-sheet";
@@ -65,6 +65,15 @@ export function CalendarGrid({
   const { view, date, color } = params;
   const link = (over: Partial<Record<"view" | "date" | "color" | "cal" | "user", string>>) =>
     withParams(base, { tab: "calendar", view, date, color, cal: params.calendarIds.join(","), user: params.user, ...over });
+
+  // On a phone seven day columns are too narrow to read: open on the day view unless a view was picked.
+  const search = useSearchParams();
+  const pickedView = search.get("view");
+  useEffect(() => {
+    if (!pickedView && window.matchMedia("(max-width: 639px)").matches) router.replace(link({ view: "day" }));
+    // Only when the page opens without a view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedView]);
 
   const calIndex = useMemo(() => new Map(calendars.map((c, i) => [c.id, i])), [calendars]);
   const userIndex = useMemo(() => new Map(users.map((u, i) => [u.userId, i])), [users]);
