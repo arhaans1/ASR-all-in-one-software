@@ -8,8 +8,10 @@
  * - Amazon SES v2 (sending), STS, and SNS signing certificates: every send is recorded. `/__mock/sns-sign`
  *   signs an SNS message with this mock's own certificate, as SNS would (to post a reply to the app).
  * - Resend (platform emails): recorded.
+ * - Facebook's Graph API (social planner): Facebook Login's token swaps, one granted Page ("E2E Clinic", no
+ *   Instagram), webhook subscriptions, and publishing (feed posts, photos, first comments), all recorded.
  *
- * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend.
+ * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph.
  */
 import { execFileSync } from "node:child_process";
 import { createHmac, createSign, randomBytes } from "node:crypto";
@@ -17,6 +19,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { GRAPH_PAGE_ID } from "./env";
 
 type Recorded = { service: string; method: string; path: string; body: unknown; at: number };
 type Sub = { id: string; planId: string; amount: number; currency: string; secret: string; status: "created" | "authenticated" | "active" | "cancelled"; startAt: number | null; payments: string[]; authPayment: string | null };
@@ -131,6 +134,34 @@ export function startMocks(port: number) {
     return json(res, 404, { message: `mock aws: ${host}${path}` });
   }
 
+  /** Facebook's Graph API: just enough for connecting a Page and publishing to it. */
+  function graph(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams, raw: string) {
+    const p = path.replace(/^\/v\d+\.\d+/, "");
+    const params = req.method === "POST" ? new URLSearchParams(raw) : query;
+    if (p === "/oauth/access_token") {
+      if (params.get("client_secret") !== "e2e-social-secret") return json(res, 400, { error: { message: "Error validating client secret.", code: 1 } });
+      return json(res, 200, { access_token: params.get("grant_type") === "fb_exchange_token" ? "e2e-long-user-token" : "e2e-short-user-token", token_type: "bearer" });
+    }
+    if (!params.get("access_token")) return json(res, 400, { error: { message: "An access token is required.", code: 104 } });
+    if (p === "/me") return json(res, 200, { id: "100200300" });
+    if (p === "/me/accounts") {
+      return json(res, 200, { data: [{ id: GRAPH_PAGE_ID, name: "E2E Clinic", access_token: "e2e-page-token", picture: { data: { url: "https://e2e.test/page.png" } } }] });
+    }
+    const m = /^\/([\w-]+)(?:\/(\w+))?$/.exec(p);
+    if (m && req.method === "POST") {
+      const [, id, edge] = m;
+      if (edge === "subscribed_apps") return json(res, 200, { success: true });
+      if (edge === "feed" || edge === "comments") return json(res, 200, { id: `${id}_${randomBytes(5).toString("hex")}` });
+      if (edge === "photos") {
+        const photo = randomBytes(5).toString("hex");
+        return json(res, 200, { id: photo, post_id: `${id}_${photo}` });
+      }
+    }
+    if (m && !m[2] && req.method === "GET" && params.get("fields") === "permalink_url") return json(res, 200, { id: m[1], permalink_url: `https://www.facebook.com/${m[1]}` });
+    if (req.method === "GET") return json(res, 200, { data: [] });
+    return json(res, 400, { error: { message: `mock graph: ${req.method} ${p} isn't implemented`, code: 100 } });
+  }
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", publicUrl);
@@ -144,6 +175,7 @@ export function startMocks(port: number) {
         if (service === "razorpay") return razorpay(req, res, path, raw);
         if (service === "resend") return json(res, 200, { id: `re_${randomBytes(6).toString("hex")}` });
         if (host.endsWith(".amazonaws.com")) return aws(req, res, host, path, raw);
+        if (host === "graph.facebook.com") return graph(req, res, path, url.searchParams, raw);
         return json(res, 400, { error: { message: `mock: ${host} isn't implemented` } });
       }
 
