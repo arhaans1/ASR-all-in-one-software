@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireModule } from "@/lib/session";
+import { listTime } from "@/lib/zone-time";
 import { AutoRefresh, Thread } from "./thread";
 
 export const metadata = { title: "Conversations" };
@@ -17,11 +18,6 @@ const FILTERS = [
   { key: "starred", label: "Starred" },
   { key: "closed", label: "Closed" },
 ] as const;
-
-function when(d: Date) {
-  const sameDay = new Date().toDateString() === d.toDateString();
-  return new Intl.DateTimeFormat("en-IN", sameDay ? { hour: "numeric", minute: "2-digit" } : { day: "numeric", month: "short" }).format(d);
-}
 
 const qrUsable = (ch: { address: string; settings: unknown }) => {
   const status = (ch.settings as { status?: string } | null)?.status;
@@ -41,6 +37,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
   const { c, f = "open", q } = await searchParams;
   const ctx = await requireModule(subAccountId, "conversations");
   const filter = FILTERS.some((x) => x.key === f) ? (f as "open") : "open";
+  const timezone = ctx.subAccount.timezone || "Asia/Kolkata";
   const { list, thread, channels, templates, team, snippets, qrNumbers } = await asUser(async (tx) => ({
     list: await listConversations(tx, subAccountId, { status: filter, q, userId: ctx.userId }),
     thread: c && /^[0-9a-f-]{36}$/i.test(c) ? await getConversation(tx, subAccountId, c) : null,
@@ -95,7 +92,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
                       <span className="truncate">{row.name}</span>
                       {row.starred ? <Star className="size-3 shrink-0 fill-amber-400 text-amber-400" aria-label="Starred" /> : null}
                     </span>
-                    <span className="shrink-0 text-xs text-muted">{when(row.lastMessageAt)}</span>
+                    <span className="shrink-0 text-xs text-muted">{listTime(row.lastMessageAt, timezone)}</span>
                   </div>
                   <div className="mt-0.5 flex items-center gap-2">
                     <span className="truncate text-xs text-muted">{row.lastMessagePreview ?? "No messages yet"}</span>
@@ -109,7 +106,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
         </aside>
         <section className={cn("flex min-w-0 flex-col", !thread && "hidden lg:flex")}>
           {thread ? (
-            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} meId={ctx.userId} timezone={ctx.subAccount.timezone || "Asia/Kolkata"} canManage={canManage(ctx.level)} qrNumbers={qrNumbers} backHref={href({ c: undefined })} />
+            <Thread key={thread.id} subAccountId={subAccountId} conversation={thread} channels={channels} templates={templates} team={team} snippets={snippets} meId={ctx.userId} timezone={timezone} canManage={canManage(ctx.level)} qrNumbers={qrNumbers} backHref={href({ c: undefined })} />
           ) : (
             <div className="m-auto p-8">
               <EmptyState icon={MessagesSquare} title={list.length ? "Pick a conversation" : "No conversations yet"}>
