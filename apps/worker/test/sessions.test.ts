@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { DisconnectReason, initAuthCreds } from "@whiskeysockets/baileys";
 import { describe, expect, it, vi } from "vitest";
 import { dbAuthState } from "../src/auth-state";
-import { fileContent, mediaRef, messageText, openMediaRef, phoneFromJid, SessionManager, type MediaDownloader, type SocketLike } from "../src/sessions";
+import { fileContent, MAX_LINKED_RETRIES, MAX_UNLINKED_RETRIES, mediaRef, messageText, openMediaRef, phoneFromJid, SessionManager, type MediaDownloader, type SocketLike } from "../src/sessions";
 import { workerServer } from "../src/server";
 import type { WorkerStore } from "../src/store";
 
@@ -114,6 +114,49 @@ describe("WhatsApp (QR) sessions", () => {
     expect(kv.size).toBe(0);
     expect(calls.states.at(-1)![1]).toBe("disconnected");
     await expect(m.send(CH, "+919811122233", "x")).rejects.toThrow("isn't linked");
+  });
+
+  it("stops retrying: a never-linked number after a few expired QR batches, a linked one after many drops", async () => {
+    const drop = { connection: "close", lastDisconnect: { error: { output: { statusCode: DisconnectReason.timedOut } } } };
+    // Never linked: every socket shows a QR, then the QR batch expires.
+    {
+      const { store, calls } = memoryStore();
+      const socks: ReturnType<typeof fakeSocket>[] = [];
+      const m = new SessionManager(store, () => {
+        const s = fakeSocket();
+        socks.push(s);
+        setTimeout(() => s.emit("connection.update", { qr: `2@QR${socks.length}` }), 1);
+        setTimeout(() => s.emit("connection.update", drop), 3);
+        return s as unknown as SocketLike;
+      }, () => {}, () => 1);
+      await m.start(CH);
+      await until(() => calls.states.at(-1)?.[1] === "disconnected", 5000);
+      expect(socks).toHaveLength(MAX_UNLINKED_RETRIES + 1);
+      expect(calls.states.at(-1)).toEqual([CH, "disconnected", null, expect.stringContaining("wasn't scanned in time")]);
+      expect(calls.cleared).toBe(1);
+      expect(m.snapshot(CH).status).toBe("disconnected");
+      await new Promise((r) => setTimeout(r, 30));
+      expect(socks).toHaveLength(MAX_UNLINKED_RETRIES + 1); // no more attempts
+    }
+    // Linked before (saved login): keeps trying much longer, then keeps the login for Reconnect.
+    {
+      const { store, calls, kv } = memoryStore();
+      kv.set(`${CH}:creds`, JSON.stringify({ ...initAuthCreds(), me: { id: "919000000002:3@s.whatsapp.net" } }));
+      const socks: ReturnType<typeof fakeSocket>[] = [];
+      const m = new SessionManager(store, () => {
+        const s = fakeSocket();
+        socks.push(s);
+        setTimeout(() => s.emit("connection.update", drop), 2);
+        return s as unknown as SocketLike;
+      }, () => {}, () => 1);
+      await m.start(CH);
+      await until(() => calls.states.at(-1)?.[1] === "disconnected", 10000);
+      expect(socks).toHaveLength(MAX_LINKED_RETRIES + 1);
+      expect(calls.states.at(-1)).toEqual([CH, "disconnected", null, expect.stringContaining("click Reconnect")]);
+      expect(calls.cleared).toBe(0);
+      expect(kv.has(`${CH}:creds`)).toBe(true);
+      expect(calls.states.some((st) => String(st[3]).includes(`attempt ${MAX_LINKED_RETRIES}`))).toBe(true);
+    }
   });
 
   it("keeps the WhatsApp login (credentials and keys) in the store, buffers included", async () => {

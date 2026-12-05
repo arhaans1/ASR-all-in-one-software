@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
-import { completeEmbeddedSignupAction, retryWhatsAppRegistrationAction } from "../actions";
+import { completeEmbeddedSignupAction, retryWhatsAppRegistrationAction, whatsappChannelStateAction } from "../actions";
 
 /**
  * Meta Embedded Signup (docs/WHATSAPP.md): opens Meta's window with ASR's configuration, where the client
@@ -63,7 +63,8 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
-  const [pending, start] = useTransition();
+  const [connecting, setConnecting] = useState(false);
+  const [connected, setConnected] = useState<string | null>(null);
   const code = useRef<string | null>(null);
   const session = useRef<Session | null>(null);
   const finished = useRef(false);
@@ -72,35 +73,88 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
     loadSdk(appId, graphVersion).catch((e: Error) => setError(e.message));
   }, [appId, graphVersion]);
 
+  // After a connect we show what's actually saved, not just what the request answered: the request can answer
+  // slowly, time out or lose its response while the channel was saved (prod, take 3).
+  const mounted = useRef(true);
+  const shown = useRef(false);
+  useEffect(() => () => {
+    mounted.current = false;
+  }, []);
+  const savedChannel = async (): Promise<{ address: string | null; registration: string | null } | null> => {
+    try {
+      const r = await whatsappChannelStateAction(subAccountId);
+      return "data" in r && r.data.connected ? r.data : null;
+    } catch {
+      return null;
+    }
+  };
+  /** Re-check the saved channel every few seconds until it shows up or `ms` passes. */
+  const waitForChannel = async (ms: number, stop: () => boolean) => {
+    const until = Date.now() + ms;
+    while (Date.now() < until && mounted.current && !stop()) {
+      const ch = await savedChannel();
+      if (ch) return ch;
+      await new Promise((r) => window.setTimeout(r, 3_000));
+    }
+    return null;
+  };
+  /** Show Connected now, refresh the page's server data, and reload if the refresh didn't swap this card out. */
+  const showConnected = (address: string | null, registered: boolean, pendingReason?: string | null) => {
+    if (!mounted.current || shown.current) return;
+    shown.current = true;
+    setConnected(address ?? "your number");
+    setError(null);
+    if (registered) toast.success(address ? `WhatsApp ${address} connected.` : "WhatsApp connected.");
+    else toast.warning(`WhatsApp saved, registration pending: ${pendingReason ?? "we'll finish it automatically."}`, { duration: 12_000 });
+    router.refresh();
+    window.setTimeout(() => {
+      if (mounted.current) window.location.reload();
+    }, 5_000);
+  };
+
   // The code (FB.login) and the chosen account + number (message event) can arrive in either order.
   const finish = () => {
     if (finished.current || !code.current || !session.current) return;
     finished.current = true;
     const { info, ...ids } = session.current;
     const input = { code: code.current, ...ids, coexistence, pin, session: info };
-    start(async () => {
-      let r: Awaited<ReturnType<typeof completeEmbeddedSignupAction>>;
+    setConnecting(true);
+    let answered = false;
+    // If the request is slow, start looking for the saved channel while it runs.
+    void (async () => {
+      await new Promise((r) => window.setTimeout(r, 10_000));
+      if (answered) return;
+      const ch = await waitForChannel(110_000, () => answered);
+      if (ch && !answered) {
+        answered = true;
+        setConnecting(false);
+        showConnected(ch.address, ch.registration !== "pending");
+      }
+    })();
+    void (async () => {
+      let r: Awaited<ReturnType<typeof completeEmbeddedSignupAction>> | null = null;
       try {
         r = await completeEmbeddedSignupAction(subAccountId, input);
       } catch (e) {
         // The request itself failed (network, or the server was cut off). The number may still have been saved.
         console.error("WhatsApp connect failed", e);
-        setError("The connection didn't finish answering. If the number shows below after a reload, we'll finish it automatically; otherwise connect again and pick the same WhatsApp Business Account.");
-        finished.current = false;
-        code.current = null;
-        router.refresh();
-        return;
       }
-      if ("error" in r) {
-        setError(r.error);
-        finished.current = false;
-        code.current = null;
-        return;
+      if (answered) return;
+      if (r && "data" in r) {
+        answered = true;
+        setConnecting(false);
+        return showConnected(r.data.address, r.data.registered, r.data.pendingReason);
       }
-      if (r.data.registered) toast.success(`WhatsApp ${r.data.address} connected.`);
-      else toast.warning(`WhatsApp saved, registration pending: ${r.data.pendingReason ?? "we'll finish it automatically."}`, { duration: 12_000 });
-      router.refresh();
-    });
+      // An error or no answer: check what was saved before saying it failed.
+      const ch = await waitForChannel(r ? 4_000 : 30_000, () => answered);
+      if (answered) return;
+      answered = true;
+      setConnecting(false);
+      if (ch) return showConnected(ch.address, ch.registration !== "pending");
+      setError(r && "error" in r ? r.error : "The connection didn't finish answering and no number was saved. Connect again and pick the same WhatsApp Business Account.");
+      finished.current = false;
+      code.current = null;
+    })();
   };
   const finishRef = useRef(finish);
   finishRef.current = finish;
@@ -189,10 +243,14 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
         </details>
       ) : null}
       {error ? <p className="text-danger">{error}</p> : null}
-      <Button type="button" onClick={open} disabled={opening || pending}>
-        {pending ? "Connecting…" : opening ? "Waiting for Facebook…" : "Connect with Facebook"}
-      </Button>
-      {pending ? <p className="text-xs text-muted">Finishing the setup with Meta. This can take up to a minute; keep this page open.</p> : null}
+      {connected ? (
+        <p className="font-medium text-success">Connected: {connected}. Loading the number&apos;s details…</p>
+      ) : (
+        <Button type="button" onClick={open} disabled={opening || connecting}>
+          {connecting ? "Connecting…" : opening ? "Waiting for Facebook…" : "Connect with Facebook"}
+        </Button>
+      )}
+      {connecting ? <p className="text-xs text-muted">Finishing the setup with Meta. This can take up to a minute; keep this page open.</p> : null}
     </div>
   );
 }

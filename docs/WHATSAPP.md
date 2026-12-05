@@ -52,6 +52,12 @@ only; the token never reaches the browser. Each check shows as *Done*, *To do* o
 | Webhook | `settings.lastWebhookAt`, noted by `app.whatsapp_webhook_seen` on every signed webhook (at most every 5 min); otherwise `/{waba}/subscribed_apps` |
 | Live | a real incoming message has arrived (`settings.lastInboundAt`). Meta's API doesn't expose the app mode, and apps in Development mode only get test webhooks |
 
+For an **Embedded Signup** number, ASR is a Tech Provider, not a BSP, so the business token can't read the WABA's
+`owner_business_info` or `primary_funding_id`, and `debug_token` needs an app token. There:
+- **Business**: the name of the business picked in Meta's window (`business_id` from the saved signup session), read with the business token.
+- **Payment**: shown as *Can't tell yet*, with a pointer to WhatsApp Manager → Payment methods. Meta doesn't share it.
+- **Token**: `debug_token` is called with ASR's app token (`META_APP_ID|META_APP_SECRET`), on the server only.
+
 ## Connect with Facebook (Embedded Signup)
 
 ### How it works
@@ -90,6 +96,21 @@ The connect action is not one database transaction. In order, each step logged a
 
 The channels page sets `maxDuration = 60`, because the server action runs there. The card shows an error if
 the request itself fails, and also when Meta's window finished but no sign-in code reached the page.
+
+The card doesn't rely on the action's reply to show the result. If the request takes longer than 10 s, or it fails
+or returns no answer, the card polls `whatsappChannelStateAction` (the saved channel, read as the user) every 3 s. Once
+the channel is saved, the card shows *Connected* and refreshes the page; if the refresh doesn't replace the card, it
+reloads the page after 5 s.
+
+## WhatsApp (QR): reconnect limits
+
+After a drop, the worker reconnects with growing pauses (up to 1 minute), but not forever (`apps/worker/src/sessions.ts`):
+- **A number that was never linked** (no saved login): it stops after 5 drops, each one an expired QR batch. The
+  saved keys are cleared and the line shows "The QR code wasn't scanned in time. Click Scan QR to try again."
+- **A linked number**: it stops after 30 drops in a row, about half an hour. The login is kept, so Reconnect works
+  without a new QR.
+
+These limits take effect once the worker is updated (`deploy/wa-worker/update.sh`).
 
 ### Numbers that can't be registered yet
 
