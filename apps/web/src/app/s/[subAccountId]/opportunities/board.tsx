@@ -35,8 +35,10 @@ function ago(d: Date) {
   if (days <= 0) return "today";
   if (days === 1) return "yesterday";
   if (days < 30) return `${days}d ago`;
-  return new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  return DAY_MONTH.format(new Date(d));
 }
+// Made once: a formatter costs 30-70 µs to make, and the board formats a few values per card.
+const DAY_MONTH = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
 const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 type CardCtx = { fields: string[]; dealFields: CustomFieldDef[] };
