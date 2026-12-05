@@ -12,6 +12,7 @@ import {
 } from "@asr/db";
 import { and, eq, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { descNullsLast } from "./sql-order";
 
 const ENTITY_LABEL: Record<string, string> = {
   agencies: "agency settings",
@@ -133,9 +134,7 @@ export async function listAuditLog(
     .leftJoin(target, and(sql`${auditLog.entityType} in ('agency_members', 'sub_account_members')`, eq(target.id, auditLog.entityId)))
     .leftJoin(supportGrants, and(eq(auditLog.entityType, "support_grants"), eq(supportGrants.id, auditLog.entityId)))
     .where(and(...where))
-    // nulls last matches the audit_log indexes (created_at is never null, so the order is the same): without it
-    // Postgres reads and RLS-checks every row of the agency, then sorts.
-    .orderBy(sql`${auditLog.createdAt} desc nulls last`)
+    .orderBy(descNullsLast(auditLog.createdAt))
     .limit(Math.min(opts.limit ?? 50, 200));
 
   return rows.map((r) => {

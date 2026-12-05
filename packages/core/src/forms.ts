@@ -35,6 +35,7 @@ import { cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues }
 import { isTrackingKey } from "./tracking-fields";
 import { deliverMessage } from "./conversations";
 import { renderTemplate } from "./merge-fields";
+import { descNullsLast } from "./sql-order";
 
 const nameInput = z.string().trim().min(1, "Give the form a name").max(120);
 
@@ -189,7 +190,7 @@ export async function listSubmissions(tx: UserTx, subAccountId: string, formId: 
     .select()
     .from(formSubmissions)
     .where(and(eq(formSubmissions.subAccountId, subAccountId), eq(formSubmissions.formId, formId)))
-    .orderBy(desc(formSubmissions.createdAt))
+    .orderBy(descNullsLast(formSubmissions.createdAt))
     .limit(Math.min(limit, 500));
 }
 

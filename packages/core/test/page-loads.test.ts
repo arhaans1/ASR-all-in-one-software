@@ -1,5 +1,5 @@
-import { agencyMembers, auditLog, coupons, formSubmissions, forms, orders, products, subAccountMembers, withUser, type UserTx } from "@asr/db";
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { agencyMembers, auditLog, contacts, coupons, formSubmissions, forms, orders, products, subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -49,7 +49,9 @@ import {
 //   as the full lists, with only the id and name.
 // - the Opportunities contact picker (contactPickList) returns the same contacts as listContacts did, and the
 //   Custom values preview contact (newestContact) is listContacts' first row.
-// - listAuditLog orders by created_at desc nulls last (to use the index) and returns what desc order did.
+// - listAuditLog orders by created_at desc nulls last (to use the index) and returns what desc order did. The same
+//   descNullsLast order is used for the other NOT NULL columns with such indexes; listContacts' pages are checked here.
+// - app.has_module (migration 0279) asks app.can() first; it answers what the old order did.
 
 let t: TestDb;
 const u = {} as Record<"owner" | "staff" | "clientAdmin" | "clientUser" | "outsider", string>;
@@ -272,6 +274,67 @@ describe("custom values preview and activity log", () => {
         expect((await listAuditLog(tx, { agencyId, subAccountId: sub }, { limit: 5, before })).map((r) => r.at)).toEqual((await old(tx, sub, 5, before)).map((r) => r.at));
       }
       if (who === "owner") expect((await listAuditLog(tx, { agencyId }, { limit: 200 })).length).toBeGreaterThan(20);
+    });
+  });
+});
+
+describe("index-friendly order and has_module", () => {
+  it("descNullsLast refuses a nullable column", async () => {
+    const { descNullsLast } = await import("../src/sql-order");
+    expect(() => descNullsLast(contacts.createdAt)).not.toThrow();
+    expect(() => descNullsLast(contacts.email)).toThrow(/NOT NULL/);
+  });
+
+  it("the columns sorted with descNullsLast are NOT NULL in the database", async () => {
+    const used = [
+      ["agency_invoices", "issued_at"], ["ai_jobs", "created_at"], ["audit_log", "created_at"], ["billing_documents", "created_at"],
+      ["broadcasts", "created_at"], ["community_posts", "created_at"], ["community_posts", "pinned"], ["contact_notes", "created_at"],
+      ["contacts", "created_at"], ["conversations", "last_message_at"], ["credit_notes", "issued_at"], ["email_templates", "updated_at"],
+      ["form_submissions", "created_at"], ["invoices", "issued_at"], ["media_assets", "created_at"], ["meta_event_log", "created_at"],
+      ["orders", "created_at"], ["pages", "updated_at"], ["review_requests", "created_at"], ["studio_items", "updated_at"],
+      ["subscriptions", "created_at"], ["team_notes", "updated_at"], ["team_notifications", "created_at"], ["workflow_events", "created_at"],
+    ];
+    const rows = await t.admin.execute<{ t: string; c: string; nullable: string }>(sql`
+      select table_name as t, column_name as c, is_nullable as nullable from information_schema.columns
+      where table_schema = 'public' and (table_name, column_name) in (${sql.join(used.map(([a, b]) => sql`(${a}, ${b})`), sql`, `)})`);
+    expect(rows.length).toBe(used.length);
+    expect(rows.filter((r) => r.nullable !== "NO")).toEqual([]);
+  });
+
+  it.each(["owner", "staff", "clientAdmin", "clientUser", "outsider"] as const)("contact pages in the old order for %s", async (who) => {
+    for (const sub of [subAccountId, otherSub]) {
+      await as(u[who], async (tx) => {
+        for (const [limit, offset] of [[3, 0], [3, 3], [50, 0]] as const) {
+          const now = (await listContacts(tx, sub, { limit, offset })).rows.map((r) => r.id);
+          // created_at ties get a fixed tiebreak in both, so the pages are comparable.
+          const old = (await tx.select({ id: contacts.id, at: contacts.createdAt }).from(contacts).where(eq(contacts.subAccountId, sub)).orderBy(desc(contacts.createdAt), asc(contacts.id))).map((r) => r);
+          const sortedNow = (await listContacts(tx, sub, { limit: 500 })).rows.map((r) => ({ id: r.id, at: r.createdAt }));
+          expect(sortedNow.map((r) => r.at)).toEqual(old.map((r) => r.at));
+          expect(new Set(sortedNow.map((r) => r.id))).toEqual(new Set(old.map((r) => r.id)));
+          expect(now.length).toBe(Math.max(0, Math.min(limit, old.length - offset)));
+        }
+      });
+    }
+  });
+
+  it.each(["owner", "staff", "clientAdmin", "clientUser", "outsider"] as const)("has_module answers as before for %s", async (who) => {
+    const { MODULES } = await import("../src/modules");
+    // As the database owner with the person's claims: people can't call the inner helpers directly.
+    await t.admin.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('request.jwt.claims', ${JSON.stringify({ sub: u[who], role: "authenticated" })}, true)`);
+      for (const sub of [subAccountId, otherSub]) {
+        for (const m of MODULES) {
+          const [r] = await tx.execute<{ now: boolean; old: boolean }>(sql`
+            select app.has_module(${sub}::uuid, ${m.key}) as now,
+              ((app.platform_sub_access(${sub}::uuid) and app.key_features_enabled(${sub}::uuid, ${m.key} || '.view', ${m.key})) or app.can(${sub}::uuid, ${m.key} || '.view')) as old`);
+          expect({ module: m.key, now: r!.now }).toEqual({ module: m.key, now: r!.old });
+        }
+      }
+      if (who === "clientUser") {
+        const [seen] = await tx.execute<{ c: boolean; p: boolean }>(sql`select app.has_module(${subAccountId}::uuid, 'contacts') as c, app.has_module(${subAccountId}::uuid, 'payments') as p`);
+        expect(seen).toEqual({ c: true, p: false });
+      }
+      if (who === "owner") expect((await tx.execute<{ n: number }>(sql`select count(*)::int as n from unnest(${sql.raw(`array[${MODULES.map((m) => `'${m.key}'`).join(",")}]`)}) k where app.has_module(${subAccountId}::uuid, k)`))[0]!.n).toBeGreaterThan(5);
     });
   });
 });

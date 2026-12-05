@@ -29,6 +29,7 @@ import {
   type ProviderKey,
   type RazorpayLinkCallback,
 } from "./payment-providers";
+import { descNullsLast } from "./sql-order";
 
 export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe" } as const;
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD"] as const;
@@ -537,7 +538,7 @@ export async function listOrders(tx: UserTx, subAccountId: string, opts: { conta
     .select()
     .from(orders)
     .where(and(...where))
-    .orderBy(desc(orders.createdAt))
+    .orderBy(descNullsLast(orders.createdAt))
     .limit(Math.min(opts.limit ?? 100, 500));
 }
 
@@ -1119,7 +1120,7 @@ export async function listSubscriptions(tx: UserTx, subAccountId: string, opts: 
     .select()
     .from(subscriptions)
     .where(and(...where))
-    .orderBy(desc(subscriptions.createdAt))
+    .orderBy(descNullsLast(subscriptions.createdAt))
     .limit(Math.min(opts.limit ?? 100, 500));
 }
 

@@ -4,6 +4,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { GST_STATES } from "./gst-states";
+import { descNullsLast } from "./sql-order";
 
 export { GST_STATES, stateName } from "./gst-states";
 
@@ -178,7 +179,7 @@ export async function listAgencyInvoices(tx: UserTx, agencyId: string, limit = 1
     .select({ id: agencyInvoices.id, number: agencyInvoices.number, issuedAt: agencyInvoices.issuedAt, plan: agencyInvoices.plan, total: agencyInvoices.total, currency: agencyInvoices.currency })
     .from(agencyInvoices)
     .where(eq(agencyInvoices.agencyId, agencyId))
-    .orderBy(desc(agencyInvoices.issuedAt))
+    .orderBy(descNullsLast(agencyInvoices.issuedAt))
     .limit(Math.min(limit, 1000));
 }
 
@@ -201,7 +202,7 @@ export async function listAllAgencyInvoices(tx: UserTx, limit = 500) {
     })
     .from(agencyInvoices)
     .innerJoin(agencies, eq(agencies.id, agencyInvoices.agencyId))
-    .orderBy(desc(agencyInvoices.issuedAt))
+    .orderBy(descNullsLast(agencyInvoices.issuedAt))
     .limit(Math.min(limit, 2000));
 }
 
@@ -241,7 +242,7 @@ export async function listInvoices(tx: UserTx, subAccountId: string, limit = 200
     .select({ id: invoices.id, orderId: invoices.orderId, number: invoices.number, issuedAt: invoices.issuedAt, total: invoices.total, currency: invoices.currency })
     .from(invoices)
     .where(eq(invoices.subAccountId, subAccountId))
-    .orderBy(desc(invoices.issuedAt))
+    .orderBy(descNullsLast(invoices.issuedAt))
     .limit(Math.min(limit, 1000));
 }
 
@@ -289,7 +290,7 @@ export async function listCreditNotes(tx: UserTx, subAccountId: string, limit = 
     })
     .from(creditNotes)
     .where(eq(creditNotes.subAccountId, subAccountId))
-    .orderBy(desc(creditNotes.issuedAt))
+    .orderBy(descNullsLast(creditNotes.issuedAt))
     .limit(Math.min(limit, 1000));
 }
 

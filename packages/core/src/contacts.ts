@@ -1,10 +1,11 @@
 import { contactNotes, contacts, opportunities, profiles, type UserTx } from "@asr/db";
-import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isUniqueViolation, UserFacingError } from "./errors";
 import { cleanFilter, dateCompareKind, isNumberValue, type ContactFilter } from "./contact-filter";
 import { assertWithinLimit } from "./plans";
 import { normalizeStoredPhone } from "./phone";
+import { descNullsLast } from "./sql-order";
 
 const optionalText = (max: number) =>
   z
@@ -148,7 +149,7 @@ export async function listContacts(
   const limit = Math.min(opts.limit ?? 50, 500);
   const offset = Math.max(opts.offset ?? 0, 0);
   const where = contactWhere(subAccountId, opts);
-  const rows = await tx.select().from(contacts).where(where).orderBy(desc(contacts.createdAt)).limit(limit).offset(offset);
+  const rows = await tx.select().from(contacts).where(where).orderBy(descNullsLast(contacts.createdAt)).limit(limit).offset(offset);
   const [total] = await tx.select({ n: count() }).from(contacts).where(where);
   return { rows, total: total?.n ?? 0, limit, offset };
 }
@@ -162,13 +163,13 @@ export async function contactPickList(tx: UserTx, subAccountId: string, limit = 
     .select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, email: contacts.email, phone: contacts.phone })
     .from(contacts)
     .where(contactWhere(subAccountId, {}))
-    .orderBy(desc(contacts.createdAt))
+    .orderBy(descNullsLast(contacts.createdAt))
     .limit(Math.min(limit, 500));
 }
 
 /** The newest contact (the same row as listContacts with limit 1), without the total count. */
 export async function newestContact(tx: UserTx, subAccountId: string) {
-  const [row] = await tx.select().from(contacts).where(contactWhere(subAccountId, {})).orderBy(desc(contacts.createdAt)).limit(1);
+  const [row] = await tx.select().from(contacts).where(contactWhere(subAccountId, {})).orderBy(descNullsLast(contacts.createdAt)).limit(1);
   return row ?? null;
 }
 
@@ -313,7 +314,7 @@ export async function listNotes(tx: UserTx, subAccountId: string, contactId: str
     .from(contactNotes)
     .leftJoin(profiles, eq(profiles.id, contactNotes.authorUserId))
     .where(and(eq(contactNotes.subAccountId, subAccountId), eq(contactNotes.contactId, contactId)))
-    .orderBy(desc(contactNotes.createdAt));
+    .orderBy(descNullsLast(contactNotes.createdAt));
 }
 
 // ── Do not disturb ──────────────────────────────────────────────────────────────────
@@ -395,7 +396,7 @@ export async function bulkDeleteContacts(tx: UserTx, subAccountId: string, ids: 
 
 /** Ids of every contact matching the filters, for "select all matching" (at most BULK_LIMIT, else an error). */
 export async function matchingContactIds(tx: UserTx, subAccountId: string, filter: ContactQuery): Promise<string[]> {
-  const rows = await tx.select({ id: contacts.id }).from(contacts).where(contactWhere(subAccountId, filter)).orderBy(desc(contacts.createdAt)).limit(BULK_LIMIT + 1);
+  const rows = await tx.select({ id: contacts.id }).from(contacts).where(contactWhere(subAccountId, filter)).orderBy(descNullsLast(contacts.createdAt)).limit(BULK_LIMIT + 1);
   if (rows.length > BULK_LIMIT) throw new UserFacingError("That's more than 5,000 contacts. Narrow the filters and try again.");
   return rows.map((r) => r.id);
 }

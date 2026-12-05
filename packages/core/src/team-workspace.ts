@@ -7,6 +7,7 @@ import { profiles, projectPhases, projects, projectTasks, subAccounts, teamChatM
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { descNullsLast } from "./sql-order";
 
 export const TEAM_TASK_STATUSES = { todo: "To do", doing: "Doing", done: "Done" } as const;
 export type TeamTaskStatus = keyof typeof TEAM_TASK_STATUSES;
@@ -198,7 +199,7 @@ export async function listTeamNotes(tx: UserTx, subAccountId: string) {
     })
     .from(teamNotes)
     .where(eq(teamNotes.subAccountId, subAccountId))
-    .orderBy(desc(teamNotes.updatedAt));
+    .orderBy(descNullsLast(teamNotes.updatedAt));
 }
 
 export async function createTeamNote(tx: UserTx, scope: AgencyScope & { subAccountId: string }) {

@@ -1,11 +1,12 @@
 import { mediaAssets, type UserTx } from "@asr/db";
-import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { mediaPublicUrl } from "./ai-gen/images";
 import { MEDIA_FOLDERS, type MediaItem } from "./media-client";
 
 export type { MediaItem };
 import { UserFacingError } from "./errors";
+import { descNullsLast } from "./sql-order";
 
 /**
  * The media library (docs/AI-GENERATORS.md): images per client account in folders, uploaded with
@@ -47,7 +48,7 @@ export async function listMedia(tx: UserTx, subAccountId: string, opts: { folder
   if (kind !== "all") where.push(kind === "video" ? sql`${mediaAssets.mime} like 'video/%'` : sql`${mediaAssets.mime} like 'image/%'`);
   if (opts.folder && (MEDIA_FOLDERS as readonly string[]).includes(opts.folder)) where.push(eq(mediaAssets.folder, opts.folder));
   if (opts.funnelId) where.push(eq(mediaAssets.funnelId, opts.funnelId));
-  const rows = await tx.select().from(mediaAssets).where(and(...where)).orderBy(desc(mediaAssets.createdAt)).limit(500);
+  const rows = await tx.select().from(mediaAssets).where(and(...where)).orderBy(descNullsLast(mediaAssets.createdAt)).limit(500);
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
