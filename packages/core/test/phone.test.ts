@@ -26,8 +26,12 @@ describe("phone numbers", () => {
   it("normalises saved contact numbers without touching ones that already have a country code", () => {
     expect(normalizeStoredPhone("098765 43210")).toBe("+919876543210");
     expect(normalizeStoredPhone("9876543210")).toBe("+919876543210");
-    expect(normalizeStoredPhone("+1 201 555 0123")).toBeNull(); // has a +code: leave as is
-    expect(normalizeStoredPhone("+91 98765 43210")).toBeNull();
+    // Has a +code: digits kept as typed, only the spacing goes.
+    expect(normalizeStoredPhone("+1 201 555 0123")).toBe("+12015550123");
+    expect(normalizeStoredPhone("+91 98765-43210")).toBe("+919876543210");
+    expect(normalizeStoredPhone("+44 (20) 7946.0958")).toBe("+442079460958");
+    expect(normalizeStoredPhone("+919876543210")).toBeNull(); // already clean
+    expect(normalizeStoredPhone("+91 ext 12")).toBeNull(); // not just a number: leave as is
     expect(normalizeStoredPhone("12345")).toBeNull(); // not valid: leave as is
     expect(normalizeStoredPhone(null)).toBeNull();
     expect(normalizeStoredPhone("(201) 555-0123", "US")).toBe("+12015550123");

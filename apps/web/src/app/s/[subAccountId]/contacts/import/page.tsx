@@ -26,7 +26,7 @@ export default async function ImportPage({ params }: { params: Promise<{ subAcco
       <ImportWizard subAccountId={subAccountId} customFields={fields} />
       {canManage(ctx.level) ? (
         <Card className="mt-8">
-          <CardHeader title="Fix phone number formats" description="Numbers saved without a country code (like 98765 43210) are changed to +91 98765 43210 so WhatsApp works. Numbers that already start with + are never changed." />
+          <CardHeader title="Fix phone number formats" description="Numbers saved without a country code (like 98765 43210) are changed to +91 98765 43210 so WhatsApp works. Numbers that already start with + keep their digits; only spaces and dashes are removed." />
           <CardBody className="flex flex-wrap gap-2">
             <ActionForm action={normalizePhonesAction.bind(null, subAccountId)}>
               <input type="hidden" name="mode" value="check" />

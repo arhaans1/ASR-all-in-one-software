@@ -55,12 +55,18 @@ export function normalizePhone(raw: string, country: CountryCode = DEFAULT_COUNT
 }
 
 /**
- * For numbers already saved on contacts: numbers with a +country code are left exactly as they
- * are; others are read as Indian (or `country`) and converted when valid. Returns null to leave it.
+ * For numbers saved on contacts: numbers with a +country code keep their digits exactly, only
+ * spaces, dashes, dots and brackets are removed ("+91 98765 43210" → "+919876543210": one format,
+ * found when searching by the digits); others are read as Indian (or `country`) and converted
+ * when valid. Returns null to leave it.
  */
 export function normalizeStoredPhone(raw: string | null | undefined, country: CountryCode = DEFAULT_COUNTRY): string | null {
   const v = (raw ?? "").trim();
-  if (!v || v.startsWith("+")) return null;
+  if (!v) return null;
+  if (v.startsWith("+")) {
+    const compact = `+${v.slice(1).replace(/[\s\-.()]/g, "")}`;
+    return compact !== v && /^\+\d{6,15}$/.test(compact) ? compact : null;
+  }
   const r = normalizePhone(v, country);
   return r.ok && r.e164 !== v ? r.e164 : null;
 }
