@@ -5,21 +5,25 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { SendingDomainCard } from "@/components/sending-domain-card";
 import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select, SelectField, Textarea } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { addDomainAction, removeDomainAction, saveEmailInboundAction, saveEmailSettingsAction, sendTestEmailAction, verifyDomainAction } from "./actions";
 
 export const metadata = { title: "Email services" };
 
 export default async function EmailServicesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  // Started while the access check runs (RLS applies).
+  const load = startLoading(
+    asUser(async (tx) => ({
+      settings: await getEmailSettings(tx, subAccountId),
+      domains: await listSendingDomains(tx, subAccountId),
+      smtp: (await listChannels(tx, subAccountId)).find((c) => c.kind === "email") ?? null,
+      usage: (await emailUsageByAccount(tx, { subAccountId }))[0],
+    })),
+  );
   const ctx = await requireModule(subAccountId, "conversations");
   if (!canManage(ctx.level)) notFound();
-  const { settings, domains, smtp, usage } = await asUser(async (tx) => ({
-    settings: await getEmailSettings(tx, subAccountId),
-    domains: await listSendingDomains(tx, subAccountId),
-    smtp: (await listChannels(tx, subAccountId)).find((c) => c.kind === "email") ?? null,
-    usage: (await emailUsageByAccount(tx, { subAccountId }))[0],
-  }));
+  const { settings, domains, smtp, usage } = await load();
   const verified = domains.filter((d) => d.status === "verified");
   const builtin = settings.provider === "builtin_ses";
   const ready = builtinEmailReady();

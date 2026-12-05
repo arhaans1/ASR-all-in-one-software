@@ -165,6 +165,12 @@ export async function contactPickList(tx: UserTx, subAccountId: string, limit = 
     .limit(Math.min(limit, 500));
 }
 
+/** The newest contact (the same row as listContacts with limit 1), without the total count. */
+export async function newestContact(tx: UserTx, subAccountId: string) {
+  const [row] = await tx.select().from(contacts).where(contactWhere(subAccountId, {})).orderBy(desc(contacts.createdAt)).limit(1);
+  return row ?? null;
+}
+
 /** Every tag used in the sub-account, with how many contacts have it. */
 export async function listTags(tx: UserTx, subAccountId: string): Promise<{ tag: string; count: number }[]> {
   const rows = await tx.execute<{ tag: string; count: number }>(sql`

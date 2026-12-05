@@ -2,7 +2,7 @@ import { listAgencyMetaLinks, listSubAccounts, metaConnectionStatus } from "@asr
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Card, CardBody, CardHeader, Field, PageHeader, table } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgency, startLoading } from "@/lib/session";
 import { removeAgencyMetaAction, saveAgencyMetaAction } from "./actions";
 import { LinkClientAccount } from "./link-row";
 
@@ -10,13 +10,17 @@ export const metadata = { title: "Meta Ads" };
 
 export default async function AgencyMetaAdsPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
+  // Started while the access check runs (RLS applies).
+  const load = startLoading(
+    asUser(async (tx) => ({
+      status: await metaConnectionStatus(tx, agencyId),
+      subs: await listSubAccounts(tx, agencyId),
+      links: await listAgencyMetaLinks(tx, agencyId),
+    })),
+  );
   const ctx = await requireAgency(agencyId);
   const owner = ctx.role !== "staff";
-  const { status, subs, links } = await asUser(async (tx) => ({
-    status: await metaConnectionStatus(tx, agencyId),
-    subs: await listSubAccounts(tx, agencyId),
-    links: await listAgencyMetaLinks(tx, agencyId),
-  }));
+  const { status, subs, links } = await load();
   const linkFor = (id: string) => links.find((l) => l.subAccountId === id);
   return (
     <>

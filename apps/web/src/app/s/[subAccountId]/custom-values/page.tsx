@@ -1,10 +1,10 @@
-import { availableMergeTags, buildMergeContext, canManage, contactDisplayName, listContacts, listCustomFields, listCustomValues } from "@asr/core";
+import { availableMergeTags, buildMergeContext, canManage, contactDisplayName, listCustomFields, listCustomValues, newestContact } from "@asr/core";
 import { Braces } from "lucide-react";
 import { notFound } from "next/navigation";
 import { CopyText } from "@/components/copy-text";
 import { FormDialog } from "@/components/form-dialog";
 import { Card, EmptyState, Field, Label, PageHeader, Textarea } from "@/components/ui";
-import { asUser, requireSubAccount } from "@/lib/session";
+import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { createCustomValueAction, deleteCustomValueAction, updateCustomValueAction } from "./actions";
 import { TemplatePreview } from "./template-preview";
 
@@ -25,13 +25,17 @@ function ValueFields({ name = "", value = "", folder = "" }: { name?: string; va
 
 export default async function CustomValuesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  // Started while the access check runs (RLS applies).
+  const load = startLoading(
+    asUser(async (tx) => ({
+      values: await listCustomValues(tx, subAccountId),
+      fields: await listCustomFields(tx, subAccountId),
+      sample: await newestContact(tx, subAccountId),
+    })),
+  );
   const ctx = await requireSubAccount(subAccountId);
   if (!canManage(ctx.level)) notFound();
-  const { values, fields, sample } = await asUser(async (tx) => ({
-    values: await listCustomValues(tx, subAccountId),
-    fields: await listCustomFields(tx, subAccountId),
-    sample: (await listContacts(tx, subAccountId, { limit: 1 })).rows[0] ?? null,
-  }));
+  const { values, fields, sample } = await load();
   const groups = new Map<string, typeof values>();
   for (const v of values) groups.set(v.folder ?? "", [...(groups.get(v.folder ?? "") ?? []), v]);
 

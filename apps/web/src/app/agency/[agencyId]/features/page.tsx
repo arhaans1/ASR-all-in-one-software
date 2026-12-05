@@ -1,7 +1,7 @@
 import { agencyEntitlements, isPlatformOwner, listClientPlans, listSnapshots, listSubAccountPlans, saasOverview } from "@asr/core";
 import { PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgency, startLoading } from "@/lib/session";
 import { FeaturesManager } from "./features-manager";
 import { SellClientAccounts } from "./sell-client-accounts";
 
@@ -9,15 +9,19 @@ export const metadata = { title: "Plans & features" };
 
 export default async function FeaturesPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
+  // Started while the access check runs (RLS applies).
+  const load = startLoading(
+    asUser(async (tx) => ({
+      entitlements: await agencyEntitlements(tx, agencyId),
+      plans: await listClientPlans(tx, agencyId),
+      accounts: await listSubAccountPlans(tx, agencyId),
+      platformOwner: await isPlatformOwner(tx),
+      snapshots: (await listSnapshots(tx, agencyId)).map((s) => ({ id: s.id, name: s.name })),
+      saas: await saasOverview(tx, agencyId),
+    })),
+  );
   const ctx = await requireAgency(agencyId);
-  const data = await asUser(async (tx) => ({
-    entitlements: await agencyEntitlements(tx, agencyId),
-    plans: await listClientPlans(tx, agencyId),
-    accounts: await listSubAccountPlans(tx, agencyId),
-    platformOwner: await isPlatformOwner(tx),
-    snapshots: (await listSnapshots(tx, agencyId)).map((s) => ({ id: s.id, name: s.name })),
-    saas: await saasOverview(tx, agencyId),
-  }));
+  const data = await load();
   const { saas, ...plans } = data;
   const canManagePlans = data.platformOwner || ctx.permissions.includes("saas_plans.manage");
   return (

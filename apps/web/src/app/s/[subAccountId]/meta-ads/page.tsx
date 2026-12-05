@@ -21,7 +21,7 @@ import { ExternalLink, Megaphone, Plus, Target } from "lucide-react";
 import Link from "next/link";
 import { DailyBars, StatTile } from "@/components/charts";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, cn, EmptyState, PageHeader, table } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { LAUNCH_STATUS } from "./launch/status";
 import { MetaSettings } from "./settings";
 
@@ -32,6 +32,8 @@ const AGENCY_LEVELS = ["platform_admin", "agency_owner", "agency_staff"];
 export default async function MetaAdsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ range?: string; since?: string; until?: string; tab?: string; connect?: string; msg?: string; accounts?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
+  // The account's Meta link: started while the access check runs (RLS applies).
+  const linkLoad = startLoading(asUser((tx) => getMetaLink(tx, subAccountId)));
   const ctx = await requireModule(subAccountId, "meta_ads");
   const admin = canManage(ctx.level);
   const agencyMember = AGENCY_LEVELS.includes(ctx.level);
@@ -41,8 +43,8 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
   const canLaunch = ctx.level === "platform_admin" || ctx.permissions.includes("meta_ads.launch");
   const showCampaigns = sp.tab === "campaigns";
 
-  const { link, agencyConnected, report, error } = await asUser(async (tx) => {
-    const link = await getMetaLink(tx, subAccountId);
+  const link = await linkLoad();
+  const { agencyConnected, report, error } = await asUser(async (tx) => {
     const agencyConnected = admin ? !!(await metaConnectionStatus(tx, ctx.agency.id).catch(() => null)) : false;
     const config = link ? configFromLink(link) : null;
     if (!config || showSettings || showCampaigns) return { link, agencyConnected, report: null as AdsReport | null, error: null as string | null };

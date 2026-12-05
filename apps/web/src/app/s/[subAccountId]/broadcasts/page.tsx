@@ -3,7 +3,7 @@ import { Megaphone } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, EmptyState, Field, PageHeader, table } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createBroadcastAction } from "./actions";
 import { STATUS } from "./status";
 
@@ -12,8 +12,10 @@ const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: 
 
 export default async function BroadcastsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  // Started while the access check runs (RLS applies).
+  const load = startLoading(asUser((tx) => listBroadcasts(tx, subAccountId)));
   const ctx = await requireModule(subAccountId, "conversations");
-  const list = await asUser((tx) => listBroadcasts(tx, subAccountId));
+  const list = await load();
   const create = canManage(ctx.level) ? (
     <FormDialog trigger="New broadcast" title="New broadcast" description="An email to all your contacts or to contacts with certain tags." action={createBroadcastAction.bind(null, subAccountId)} submitLabel="Create">
       <Field label="Name (only you see this)" name="name" required autoFocus placeholder="e.g. Diwali offer" />

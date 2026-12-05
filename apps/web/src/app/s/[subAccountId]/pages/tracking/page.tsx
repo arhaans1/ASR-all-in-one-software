@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
 import { MetaDatasetsCard, TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { saveSiteTrackingAction } from "./actions";
 
 export const metadata = { title: "Tracking" };
@@ -13,16 +13,20 @@ export const metadata = { title: "Tracking" };
 /** Integrations for published pages: Meta datasets and site-wide head / body code. */
 export default async function TrackingPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  // Started while the access check runs (RLS applies).
+  const load = startLoading(
+    asUser(async (tx) => ({
+      datasets: await listMetaDatasets(tx, subAccountId),
+      site: await getSiteTracking(tx, subAccountId),
+      canCode: await canEditCustomCode(tx, subAccountId),
+      domains: await listDomains(tx, subAccountId),
+      events: await listMetaEventLog(tx, subAccountId, { limit: 30 }),
+      lastEvents: await metaDatasetLastEvents(tx, subAccountId),
+    })),
+  );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!canManage(ctx.level)) notFound();
-  const { datasets, site, canCode, domains, events, lastEvents } = await asUser(async (tx) => ({
-    datasets: await listMetaDatasets(tx, subAccountId),
-    site: await getSiteTracking(tx, subAccountId),
-    canCode: await canEditCustomCode(tx, subAccountId),
-    domains: await listDomains(tx, subAccountId),
-    events: await listMetaEventLog(tx, subAccountId, { limit: 30 }),
-    lastEvents: await metaDatasetLastEvents(tx, subAccountId),
-  }));
+  const { datasets, site, canCode, domains, events, lastEvents } = await load();
   return (
     <>
       <Link href={`/s/${subAccountId}/pages`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">

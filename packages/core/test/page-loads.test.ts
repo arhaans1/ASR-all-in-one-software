@@ -1,5 +1,5 @@
-import { agencyMembers, coupons, formSubmissions, forms, orders, products, subAccountMembers, withUser, type UserTx } from "@asr/db";
-import { desc, eq, sql } from "drizzle-orm";
+import { agencyMembers, auditLog, coupons, formSubmissions, forms, orders, products, subAccountMembers, withUser, type UserTx } from "@asr/db";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -25,6 +25,7 @@ import {
   formChoices,
   listCalendars,
   listCommunities,
+  listAuditLog,
   listContacts,
   listCoupons,
   listCourses,
@@ -33,6 +34,7 @@ import {
   listProducts,
   listStages,
   listWebinars,
+  newestContact,
   pipelineChoices,
   productChoices,
   webinarChoices,
@@ -45,7 +47,9 @@ import {
 //   correlated subqueries; the old versions are copied below as legacy*.
 // - the automation builder's pickers (productChoices, formChoices, ...) return the same rows, in the same order,
 //   as the full lists, with only the id and name.
-// - the Opportunities contact picker (contactPickList) returns the same contacts as listContacts did.
+// - the Opportunities contact picker (contactPickList) returns the same contacts as listContacts did, and the
+//   Custom values preview contact (newestContact) is listContacts' first row.
+// - listAuditLog orders by created_at desc nulls last (to use the index) and returns what desc order did.
 
 let t: TestDb;
 const u = {} as Record<"owner" | "staff" | "clientAdmin" | "clientUser" | "outsider", string>;
@@ -235,5 +239,39 @@ describe("pickers match the full lists", () => {
       expect(picked).toEqual(listed.map(({ id, firstName, lastName, email, phone }) => ({ id, firstName, lastName, email, phone })));
     }
     if (who === "clientUser") expect((await as(u[who], (tx) => contactPickList(tx, subAccountId))).length).toBeGreaterThan(0);
+  });
+});
+
+describe("custom values preview and activity log", () => {
+  it.each(["owner", "staff", "clientAdmin", "clientUser", "outsider"] as const)("newest contact for %s", async (who) => {
+    for (const sub of [subAccountId, otherSub]) {
+      const [newest, listed] = await as(u[who], async (tx) => [await newestContact(tx, sub), (await listContacts(tx, sub, { limit: 1 })).rows[0] ?? null]);
+      expect(newest).toEqual(listed);
+    }
+  });
+
+  it.each(["owner", "staff", "clientAdmin", "clientUser", "outsider"] as const)("activity log order for %s", async (who) => {
+    const old = (tx: UserTx, sub: string | undefined, limit: number, before?: Date) =>
+      tx
+        .select({ id: auditLog.id, at: auditLog.createdAt })
+        .from(auditLog)
+        .where(and(eq(auditLog.agencyId, agencyId), sub ? eq(auditLog.subAccountId, sub) : undefined, before ? lt(auditLog.createdAt, before) : undefined))
+        .orderBy(desc(auditLog.createdAt))
+        .limit(limit);
+    await as(u[who], async (tx) => {
+      for (const sub of [undefined, subAccountId, otherSub]) {
+        const all = await old(tx, sub, 200);
+        const now = await listAuditLog(tx, { agencyId, subAccountId: sub }, { limit: 200 });
+        // Rows written in one transaction share a time, so compare the times in order and the rows as a set
+        // (leaving out the oldest time when the limit cut its rows).
+        expect(now.map((r) => r.at)).toEqual(all.map((r) => r.at));
+        const cut = all.length === 200 ? all.at(-1)!.at.getTime() : -1;
+        const ids = (rows: { id: string; at: Date }[]) => rows.filter((r) => r.at.getTime() !== cut).map((r) => r.id).sort();
+        expect(ids(now)).toEqual(ids(all));
+        const before = all[Math.floor(all.length / 2)]?.at;
+        expect((await listAuditLog(tx, { agencyId, subAccountId: sub }, { limit: 5, before })).map((r) => r.at)).toEqual((await old(tx, sub, 5, before)).map((r) => r.at));
+      }
+      if (who === "owner") expect((await listAuditLog(tx, { agencyId }, { limit: 200 })).length).toBeGreaterThan(20);
+    });
   });
 });
