@@ -7,9 +7,10 @@ import { toast } from "sonner";
 import { extendSupportGrantAction, grantSupportAction, revokeSupportGrantAction } from "@/app/support-actions";
 import { Badge, Button, Card, EmptyState, Input, Label, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Grant = { id: string; platform_user_name: string | null; sub_account_name: string | null; reason: string | null; granted_by_name: string | null; expires_at: string; created_at: string; kind: "grant" | "owner_visit"; status: "active" | "expired" | "revoked" };
-const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
+const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium", timeStyle: "short" });
 const TONE = { active: "success", expired: "neutral", revoked: "danger" } as const;
 
 export function SupportManager({ agencyId, grants, staff, accounts, durations }: { agencyId: string; grants: Grant[]; staff: { id: string; name: string; role: string }[]; accounts: { id: string; name: string }[]; durations: { hours: number; label: string }[] }) {

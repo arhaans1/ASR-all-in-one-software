@@ -9,10 +9,11 @@ import { PortalShell } from "../../../../_ui/shell";
 import { ConfirmSubmit } from "../../../../_ui/confirm-submit";
 import { deleteOwnAction, likeAction, memberCommentAction } from "../../../../actions";
 import { plural } from "@/lib/plural";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
-const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export default async function MemberPost({ params }: { params: Promise<{ subAccountId: string; communityId: string; postId: string }> }) {
   const { subAccountId, communityId, postId } = await params;

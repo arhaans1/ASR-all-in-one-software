@@ -34,7 +34,7 @@ export function ImportWizard({
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const [mapping, setMapping] = useState<Target[]>([]);
   const [onDuplicate, setOnDuplicate] = useState<"skip" | "update">("skip");
-  const [extraTag, setExtraTag] = useState(`import-${new Date().toISOString().slice(0, 10)}`);
+  const [extraTag, setExtraTag] = useState(`import-${new Date().toLocaleDateString("en-CA")}`);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<ImportResult | null>(null);
