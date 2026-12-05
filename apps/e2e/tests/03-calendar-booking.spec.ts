@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, unique } from "./helpers";
+import { db, newWorkspace, unique, openBooking } from "./helpers";
 
 /** "2026-12-07" and "10:30" for an instant in a time zone. */
 const inZone = (at: Date, tz: string) => {
@@ -20,7 +20,7 @@ test("a visitor books; the appointment shows in the Calendar view and Appointmen
   // The public booking page: first open day, second slot, then the visitor's details.
   const visitor = await browser.newPage();
   const email = `${unique("meera")}@gmail.com`;
-  await visitor.goto(`/book/${calendarId}`);
+  await openBooking(visitor, calendarId);
   await expect(visitor.getByRole("heading", { name: "Free consultation" })).toBeVisible();
   await visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ }).nth(1).click();
   await visitor.getByLabel("Your name").fill("Meera Iyer");

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, unique } from "./helpers";
+import { db, newWorkspace, unique, openBooking } from "./helpers";
 
 test("paid booking: the slot is held while the visitor pays on Razorpay, then confirmed; tagged contacts can't book", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Paid");
@@ -47,7 +47,7 @@ test("paid booking: the slot is held while the visitor pays on Razorpay, then co
 
   // The tagged contact is refused.
   const blocked = await browser.newPage();
-  await blocked.goto(`/book/${calendarId}`);
+  await openBooking(blocked, calendarId);
   await blocked.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ }).first().click();
   await blocked.getByLabel("Your name").fill("Ramesh");
   await blocked.getByLabel("Email").fill(blockedEmail.toUpperCase());
@@ -58,7 +58,7 @@ test("paid booking: the slot is held while the visitor pays on Razorpay, then co
   // A visitor picks a time and is sent to pay; the time is held meanwhile.
   const visitor = await browser.newPage();
   const email = `${unique("payer")}@gmail.com`;
-  await visitor.goto(`/book/${calendarId}`);
+  await openBooking(visitor, calendarId);
   const slots = visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ });
   const chosen = (await slots.nth(1).textContent())!.trim();
   await slots.nth(1).click();
@@ -71,7 +71,7 @@ test("paid booking: the slot is held while the visitor pays on Razorpay, then co
   const [held] = await db`select a.id, a.status from appointments a join contacts c on c.id = a.contact_id where a.calendar_id = ${calendarId} and c.email = ${email}`;
   expect(held).toMatchObject({ status: "pending_payment" });
   const other = await browser.newPage();
-  await other.goto(`/book/${calendarId}`);
+  await openBooking(other, calendarId);
   await expect(other.getByRole("button", { name: chosen, exact: true })).toHaveCount(0);
 
   // Paid → booked, with a paid order.

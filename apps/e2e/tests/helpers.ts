@@ -73,3 +73,13 @@ export async function eventually<T>(fn: () => Promise<T | null | undefined | fal
     await new Promise((r) => setTimeout(r, 300));
   }
 }
+
+/**
+ * Opens a booking page once it has hydrated. The server renders times in the calendar's zone and the browser then
+ * switches them to the visitor's own, so a slot label read (or clicked) before that can name a different time.
+ */
+export async function openBooking(page: Page, calendarId: string) {
+  await page.goto(`/book/${calendarId}`);
+  const tz = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  await expect(page.getByText(`(${tz.replace("_", " ")})`, { exact: true })).toBeVisible();
+}
