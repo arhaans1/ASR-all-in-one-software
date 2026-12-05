@@ -139,6 +139,8 @@ describe("forms", () => {
     const { rows } = await as(owner, (tx) => listContacts(tx, subAccountId, { q: "asha" }));
     expect(rows).toHaveLength(1);
     expect(rows[0]!.tags.sort()).toEqual(["consult", "vip"]);
+    // One name field (no last-name field on the form): the full name is split into first and last.
+    expect(rows[0]).toMatchObject({ firstName: "Asha", lastName: "K" });
     await as(owner, (tx) => setFormStatus(tx, subAccountId, formId, "paused"));
     await expect(visitor((tx) => submitForm(tx, formId, { name: "X", email: "x@example.com", insured: "No", ok: "yes" }, {}))).rejects.toThrow("isn't accepting");
   });

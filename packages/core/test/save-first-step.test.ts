@@ -84,7 +84,7 @@ describe("save the lead after the first step", () => {
 
     const { rows } = await as(owner, (tx) => listContacts(tx, subAccountId, { q: "neha" }));
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ firstName: "Neha K", email: "neha@smile-clinic.in", phone: "+919811122233" });
+    expect(rows[0]).toMatchObject({ firstName: "Neha", lastName: "K", email: "neha@smile-clinic.in", phone: "+919811122233" });
     const notes = await t.admin.select().from(contactNotes).where(eq(contactNotes.contactId, rows[0]!.id));
     expect(notes.map((n) => n.body)).toEqual(['Started the form "Application" (first step saved)']);
     const runs = await t.admin.select().from(workflowEnrollments).where(eq(workflowEnrollments.workflowId, workflowId));
