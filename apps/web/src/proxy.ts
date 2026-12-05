@@ -79,11 +79,13 @@ function moved(request: NextRequest, pathname: string) {
   return NextResponse.redirect(url, 308);
 }
 // Two-step sign-in: people without a second factor are remembered briefly, so most requests don't ask
-// the database. People with one are asked every time until their session is at aal2.
+// the database. People with one are asked every time until their session is at aal2. Remembered per
+// session, not per person: a new sign-in right after adding an authenticator must still ask for the code.
 const noFactorCache = new Map<string, number>();
 async function needsSecondStep(claims: UserClaims) {
   if (claims.aal === "aal2") return false;
-  const until = noFactorCache.get(claims.sub);
+  const key = `${claims.sub}:${claims.session_id ?? ""}`;
+  const until = noFactorCache.get(key);
   if (until && until > Date.now()) return false;
   const required = await withUser(getDatabase(), claims, (tx) => mfaRequired(tx)).catch((error) => {
     // A database hiccup shouldn't lock everyone out; pages still need the database to show anything.
@@ -92,7 +94,7 @@ async function needsSecondStep(claims: UserClaims) {
   });
   if (!required) {
     if (noFactorCache.size > 10_000) noFactorCache.clear();
-    noFactorCache.set(claims.sub, Date.now() + 30_000);
+    noFactorCache.set(key, Date.now() + 30_000);
   }
   return required;
 }
