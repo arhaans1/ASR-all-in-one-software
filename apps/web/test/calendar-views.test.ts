@@ -6,7 +6,7 @@ import type { AppointmentSearchRow } from "@asr/core";
 import { parseCalendarViewParams, parseListParams } from "@asr/core/appointment-view";
 
 // The Calendars page's Calendar view and Appointment list, rendered as the server sends them (no database).
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, refresh: () => undefined }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, replace: () => undefined, refresh: () => undefined }), useSearchParams: () => new URLSearchParams("view=week") }));
 vi.mock("@/app/zoom-actions", () => ({ startZoomAction: async () => undefined }));
 vi.mock("../src/app/s/[subAccountId]/calendars/actions", () => ({ setAppointmentStatusAction: async () => ({ ok: true }), rescheduleAppointmentAction: async () => ({ ok: true }) }));
 const { CalendarGrid } = await import("../src/app/s/[subAccountId]/calendars/calendar-grid");
