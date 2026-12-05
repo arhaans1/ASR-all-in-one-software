@@ -64,7 +64,12 @@ export async function createPipeline(
   input: { name: string; stages?: string[] },
 ): Promise<string> {
   const pipelineName = name("pipeline").parse(input.name);
-  const stageNames = z.array(name("stage")).min(1).max(20).parse(input.stages ?? DEFAULT_PIPELINE_STAGES);
+  const stageNames = z
+    .array(name("stage"))
+    .min(1)
+    .max(20)
+    .refine((list) => new Set(list.map((n) => n.toLowerCase())).size === list.length, "Give each stage a different name")
+    .parse(input.stages ?? DEFAULT_PIPELINE_STAGES);
   return guarded(async () => {
     const [p] = await tx.insert(pipelines).values({ ...scope, name: pipelineName }).returning({ id: pipelines.id });
     await tx
@@ -106,6 +111,23 @@ export async function deletePipeline(tx: UserTx, subAccountId: string, pipelineI
   });
 }
 
+/** A pipeline can't have two stages with the same name (ignoring case): the board and "move its deals to" would be ambiguous. */
+async function assertStageNameFree(tx: UserTx, subAccountId: string, pipelineId: string, value: string, exceptStageId?: string) {
+  const [clash] = await tx
+    .select({ id: pipelineStages.id })
+    .from(pipelineStages)
+    .where(
+      and(
+        eq(pipelineStages.subAccountId, subAccountId),
+        eq(pipelineStages.pipelineId, pipelineId),
+        sql`lower(${pipelineStages.name}) = lower(${value})`,
+        exceptStageId ? sql`${pipelineStages.id} <> ${exceptStageId}` : undefined,
+      ),
+    )
+    .limit(1);
+  if (clash) throw new UserFacingError(`This pipeline already has a stage called "${value}".`);
+}
+
 export async function addStage(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string },
@@ -113,6 +135,7 @@ export async function addStage(
   stageName: string,
 ): Promise<string> {
   const value = name("stage").parse(stageName);
+  await assertStageNameFree(tx, scope.subAccountId, pipelineId, value);
   return guarded(async () => {
     const [{ top } = { top: null }] = await tx
       .select({ top: max(pipelineStages.position) })
@@ -128,6 +151,11 @@ export async function addStage(
 
 export async function renameStage(tx: UserTx, subAccountId: string, stageId: string, newName: string) {
   const value = name("stage").parse(newName);
+  const [stage] = await tx
+    .select({ pipelineId: pipelineStages.pipelineId })
+    .from(pipelineStages)
+    .where(and(eq(pipelineStages.subAccountId, subAccountId), eq(pipelineStages.id, stageId)));
+  if (stage) await assertStageNameFree(tx, subAccountId, stage.pipelineId, value, stageId);
   await guarded(async () => {
     const rows = await tx
       .update(pipelineStages)

@@ -93,6 +93,19 @@ describe("stages", () => {
     await expect(as(owner, (tx) => reorderStages(tx, subAccountId, p!.id, reversed.slice(1)))).rejects.toThrow("Refresh");
   });
 
+  it("refuses a second stage with the same name, ignoring case", async () => {
+    const [p] = await as(owner, (tx) => listPipelineSummaries(tx, subAccountId));
+    const stages = await as(owner, (tx) => listStages(tx, subAccountId, p!.id));
+    const taken = stages[0]!.name;
+    await expect(as(owner, (tx) => addStage(tx, scope(), p!.id, ` ${taken.toUpperCase()} `))).rejects.toThrow("already has a stage");
+    await expect(as(owner, (tx) => renameStage(tx, subAccountId, stages[1]!.id, taken.toLowerCase()))).rejects.toThrow("already has a stage");
+    // Renaming a stage to its own name (or a new case of it) is fine.
+    await as(owner, (tx) => renameStage(tx, subAccountId, stages[0]!.id, taken.toUpperCase()));
+    await as(owner, (tx) => renameStage(tx, subAccountId, stages[0]!.id, taken));
+    expect((await as(owner, (tx) => listStages(tx, subAccountId, p!.id))).length).toBe(stages.length);
+    await expect(as(owner, (tx) => createPipeline(tx, scope(), { name: "Dupes", stages: ["A", "a"] }))).rejects.toThrow("different name");
+  });
+
   it("deleting a stage with deals requires somewhere to move them", async () => {
     const [p] = await as(owner, (tx) => listPipelineSummaries(tx, subAccountId));
     const [first, second] = await as(owner, (tx) => listStages(tx, subAccountId, p!.id));
