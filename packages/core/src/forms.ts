@@ -45,10 +45,12 @@ export async function listForms(tx: UserTx, subAccountId: string) {
       name: forms.name,
       status: forms.status,
       updatedAt: forms.updatedAt,
-      submissions: sql<number>`(select count(*)::int from ${formSubmissions} s where s.form_id = forms.id)`,
-      lastSubmissionAt: sql<Date | null>`(select max(s.created_at) from ${formSubmissions} s where s.form_id = forms.id)`,
+      submissions: sql<number>`subs.submissions`,
+      lastSubmissionAt: sql<Date | null>`subs.last_at`,
     })
     .from(forms)
+    // Count and latest submission in one pass (each submission is checked by RLS once, not twice).
+    .leftJoin(sql`lateral (select count(*)::int as submissions, max(s.created_at) as last_at from ${formSubmissions} s where s.form_id = forms.id) subs`, sql`true`)
     .where(eq(forms.subAccountId, subAccountId))
     .orderBy(desc(forms.updatedAt));
 }

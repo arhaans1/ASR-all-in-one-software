@@ -245,10 +245,15 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       downsellDescription: products.downsellDescription,
       courseId: products.courseId,
       communityId: products.communityId,
-      sales: sql<number>`(select count(*)::int from ${orders} o where o.product_id = products.id and o.status = 'paid')`,
-      revenue: sql<number>`(select coalesce(sum(o.amount - o.refunded_amount), 0)::int from ${orders} o where o.product_id = products.id and o.status = 'paid')`,
+      sales: sql<number>`paid.sales`,
+      revenue: sql<number>`paid.revenue`,
     })
     .from(products)
+    // One pass over the product's paid orders for both totals (each order row is checked by RLS once, not twice).
+    .leftJoin(
+      sql`lateral (select count(*)::int as sales, coalesce(sum(o.amount - o.refunded_amount), 0)::int as revenue from ${orders} o where o.product_id = products.id and o.status = 'paid') paid`,
+      sql`true`,
+    )
     .where(eq(products.subAccountId, subAccountId))
     .orderBy(desc(products.createdAt));
 }
@@ -452,10 +457,14 @@ export async function listCoupons(tx: UserTx, subAccountId: string) {
       maxRedemptions: coupons.maxRedemptions,
       expiresAt: coupons.expiresAt,
       status: coupons.status,
-      redemptions: sql<number>`(select count(*)::int from ${orders} o where o.coupon_id = coupons.id and o.status = 'paid')`,
-      discounted: sql<number>`(select coalesce(sum(o.discount), 0)::int from ${orders} o where o.coupon_id = coupons.id and o.status = 'paid')`,
+      redemptions: sql<number>`used.redemptions`,
+      discounted: sql<number>`used.discounted`,
     })
     .from(coupons)
+    .leftJoin(
+      sql`lateral (select count(*)::int as redemptions, coalesce(sum(o.discount), 0)::int as discounted from ${orders} o where o.coupon_id = coupons.id and o.status = 'paid') used`,
+      sql`true`,
+    )
     .where(eq(coupons.subAccountId, subAccountId))
     .orderBy(desc(coupons.createdAt));
 }

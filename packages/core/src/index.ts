@@ -11,6 +11,7 @@ export * from "./opportunities";
 export * from "./team";
 export * from "./branding";
 export * from "./pipelines";
+export * from "./choices";
 export * from "./custom-fields";
 export * from "./custom-field-groups";
 export * from "./contact-import";

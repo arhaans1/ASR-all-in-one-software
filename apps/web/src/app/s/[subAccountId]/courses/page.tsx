@@ -5,15 +5,16 @@ import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, EmptyState, Field, PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCourseAction } from "./actions";
 
 export const metadata = { title: "Courses" };
 
 export default async function CoursesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  const courseList = startLoading(asUser((tx) => listCourses(tx, subAccountId)));
   const ctx = await requireModule(subAccountId, "courses");
-  const list = await asUser((tx) => listCourses(tx, subAccountId));
+  const list = await courseList();
   const create = canManage(ctx.level) ? (
     <FormDialog trigger="New course" title="New course" description="Add modules and lessons next. Videos are embedded from YouTube, Vimeo, Bunny, Loom or Google Drive." action={createCourseAction.bind(null, subAccountId)} submitLabel="Create course">
       <Field label="Course name" name="title" required autoFocus placeholder="e.g. Conceive Naturally in 90 Days" />

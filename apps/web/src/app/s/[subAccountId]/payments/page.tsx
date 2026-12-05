@@ -30,7 +30,7 @@ import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import {
   cancelSubscriptionAction,
   changePlanAction,
@@ -61,25 +61,40 @@ const SUB_TONE = { pending: "neutral", active: "success", past_due: "danger", ca
 
 export default async function PaymentsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  // Products, orders and the rest load while the access check runs (RLS applies), in two transactions
+  // side by side, each sending its queries together.
+  const catalog = startLoading(
+    asUser((tx) => Promise.all([listProducts(tx, subAccountId), listCoupons(tx, subAccountId), myPermissions(tx, subAccountId), getTaxProfile(tx, subAccountId)])),
+  );
+  const history = startLoading(
+    asUser((tx) =>
+      Promise.all([
+        listOrders(tx, subAccountId, { limit: 50 }),
+        listRefunds(tx, subAccountId, { limit: 200 }),
+        listSubscriptions(tx, subAccountId, { limit: 100 }),
+        listInvoices(tx, subAccountId, 500),
+        listCreditNotes(tx, subAccountId, 500),
+      ]),
+    ),
+  );
   const ctx = await requireModule(subAccountId, "payments");
   const manager = canManage(ctx.level);
   const origin = await requestOrigin();
   const sellsPlans = manager && ctx.subAccount.kind === "internal";
-  const { accounts, items, couponList, recent, refundList, subs, perms, courseList, communityList, clientPlans, tax, invoiceList, creditNoteList } = await asUser(async (tx) => ({
-    accounts: manager ? await listPaymentAccounts(tx, subAccountId) : [],
-    items: await listProducts(tx, subAccountId),
-    couponList: await listCoupons(tx, subAccountId),
-    recent: await listOrders(tx, subAccountId, { limit: 50 }),
-    refundList: await listRefunds(tx, subAccountId, { limit: 200 }),
-    subs: await listSubscriptions(tx, subAccountId, { limit: 100 }),
-    perms: await myPermissions(tx, subAccountId),
-    courseList: manager ? await listCourses(tx, subAccountId).catch(() => []) : [],
-    communityList: manager ? await listCommunities(tx, subAccountId).catch(() => []) : [],
-    clientPlans: sellsPlans ? await listClientPlans(tx, ctx.agency.id) : [],
-    tax: await getTaxProfile(tx, subAccountId),
-    invoiceList: await listInvoices(tx, subAccountId, 500),
-    creditNoteList: await listCreditNotes(tx, subAccountId, 500),
-  }));
+  const [[items, couponList, perms, tax], [recent, refundList, subs, invoiceList, creditNoteList], [accounts, courseList, communityList, clientPlans]] = await Promise.all([
+    catalog(),
+    history(),
+    manager
+      ? asUser((tx) =>
+          Promise.all([
+            listPaymentAccounts(tx, subAccountId),
+            listCourses(tx, subAccountId).catch(() => []),
+            listCommunities(tx, subAccountId).catch(() => []),
+            sellsPlans ? listClientPlans(tx, ctx.agency.id) : [],
+          ]),
+        )
+      : ([[], [], [], []] as const),
+  ]);
   // Plans each live subscription can switch to (only those whose product is in a plan group).
   const grouped = new Set(items.filter((p) => p.planGroup).map((p) => p.id));
   const planOptions = new Map<string, PlanOption[]>(

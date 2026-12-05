@@ -7,7 +7,7 @@ import { CopyLink } from "@/components/copy-link";
 import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { PostImageField } from "./post-image-field";
 import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, linkGroupAction, pinAction, productGrantAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 
@@ -17,22 +17,32 @@ const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", 
 export default async function CommunityPage({ params, searchParams }: { params: Promise<{ subAccountId: string; communityId: string }>; searchParams: Promise<{ tab?: string; ch?: string }> }) {
   const { subAccountId, communityId } = await params;
   const { tab = "feed", ch } = await searchParams;
-  const ctx = await requireModule(subAccountId, "community");
-  if (!/^[0-9a-f-]{36}$/i.test(communityId)) notFound();
+  const validId = /^[0-9a-f-]{36}$/i.test(communityId);
   const channelId = ch && /^[0-9a-f-]{36}$/i.test(ch) ? ch : undefined;
-  const data = await asUser(async (tx) => {
-    const c = await getCommunity(tx, subAccountId, communityId);
-    if (!c) return null;
-    return {
-      c,
-      posts: tab === "feed" ? await listPosts(tx, communityId, channelId) : [],
-      members: tab === "members" ? await listMembers(tx, communityId) : [],
-      courses: tab === "settings" && c.kind === "group" ? await listCourses(tx, subAccountId).catch(() => []) : [],
-      grants: tab === "settings" ? await productsForCommunity(tx, subAccountId, communityId) : [],
-      products: tab === "settings" ? await listProducts(tx, subAccountId).catch(() => []) : [],
-      events: tab === "events" ? { upcoming: await listCommunityEvents(tx, communityId), past: await listCommunityEvents(tx, communityId, "past"), tz: await accountTimeZone(tx, subAccountId) } : null,
-    };
-  });
+  // Loads while the access check runs (RLS applies); after the community, the tab's queries go out together.
+  const loaded = startLoading(
+    validId
+      ? asUser(async (tx) => {
+          const c = await getCommunity(tx, subAccountId, communityId);
+          if (!c) return null;
+          const settings = tab === "settings";
+          const [posts, members, courses, grants, products, events] = await Promise.all([
+            tab === "feed" ? listPosts(tx, communityId, channelId) : [],
+            tab === "members" ? listMembers(tx, communityId) : [],
+            settings && c.kind === "group" ? listCourses(tx, subAccountId).catch(() => []) : [],
+            settings ? productsForCommunity(tx, subAccountId, communityId) : [],
+            settings ? listProducts(tx, subAccountId).catch(() => []) : [],
+            tab === "events"
+              ? Promise.all([listCommunityEvents(tx, communityId), listCommunityEvents(tx, communityId, "past"), accountTimeZone(tx, subAccountId)]).then(([upcoming, past, tz]) => ({ upcoming, past, tz }))
+              : null,
+          ]);
+          return { c, posts, members, courses, grants, products, events };
+        })
+      : Promise.resolve(null),
+  );
+  const ctx = await requireModule(subAccountId, "community");
+  if (!validId) notFound();
+  const data = await loaded();
   if (!data) notFound();
   const { c, posts, members, courses, grants, products, events } = data;
   const manager = canManage(ctx.level);

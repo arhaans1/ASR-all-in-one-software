@@ -19,7 +19,9 @@ export default async function AgencyLayout({ children, params }: { children: Rea
   const ctx = await requireAgency(agencyId);
   // Platform staff need an open support grant or owner visit; without one the agency's data is hidden by RLS.
   const [visit, owner] =
-    ctx.role === "platform_admin" ? await asUser(async (tx) => [(await hasAgencyVisit(tx, agencyId)) ? "open" : "none", await isPlatformOwner(tx)] as const) : (["member", false] as const);
+    ctx.role === "platform_admin"
+      ? await asUser((tx) => Promise.all([hasAgencyVisit(tx, agencyId).then((open) => (open ? ("open" as const) : ("none" as const))), isPlatformOwner(tx)]))
+      : (["member", false] as const);
   const base = `/agency/${agencyId}`;
   const sections: NavSection[] = [
     {

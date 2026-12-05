@@ -7,7 +7,7 @@ import { RevenuePlans } from "@/components/revenue-sections";
 import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
 import { ButtonLink, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
-import { asUser, requireSuperAdmin } from "@/lib/session";
+import { asSuperAdmin } from "@/lib/session";
 
 export const metadata = { title: "Platform revenue" };
 export const dynamic = "force-dynamic";
@@ -22,9 +22,8 @@ const PLAN_NAMES: Record<string, string> = { free: "Free", starter: "Starter", p
 
 /** The platform owner's view of ASR's income from agencies. */
 export default async function PlatformRevenuePage({ searchParams }: { searchParams: Promise<{ range?: string; from?: string; to?: string }> }) {
-  await requireSuperAdmin();
   const range = parseRevenueRange(await searchParams);
-  const r = await asUser(async (tx) => ((await isPlatformOwner(tx)) ? platformRevenue(tx, range) : null));
+  const r = await asSuperAdmin(async (tx) => ((await isPlatformOwner(tx)) ? platformRevenue(tx, range) : null));
   if (!r) notFound();
   const t = r.totals;
   const s = r.subscriptions;

@@ -5,7 +5,7 @@ import { AccountMenu } from "@/components/account-menu";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, EmptyState, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgency, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, restoreSubAccountAction, updateSubAccountAction } from "../../account-actions";
 import { onboardClientAction } from "../../actions";
 import { NeedsAttention } from "./attention";
@@ -15,20 +15,20 @@ export const metadata = { title: "Client accounts" };
 
 export default async function AgencyClientsPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
+  // The client list loads while the access check runs (RLS applies).
+  const main = startLoading(asUser((tx) => Promise.all([listSubAccounts(tx, agencyId), listOnboardings(tx, agencyId), listUpgradeRequests(tx, agencyId)])));
   const ctx = await requireAgency(agencyId);
   const canCreate = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.create");
   const canPause = ctx.role === "platform_admin" || ctx.permissions.includes("saas_plans.manage");
   const canEdit = ctx.role !== "staff" || canCreate;
   const canDelete = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.delete");
   const now = new Date();
-  const { subs, archived, plans, snaps, onboardings, requests } = await asUser(async (tx) => ({
-    subs: await listSubAccounts(tx, agencyId),
-    archived: canDelete ? await listArchivedSubAccounts(tx, agencyId) : [],
-    plans: canCreate ? await listClientPlans(tx, agencyId) : [],
-    snaps: canCreate ? await listSnapshots(tx, agencyId) : [],
-    onboardings: await listOnboardings(tx, agencyId),
-    requests: await listUpgradeRequests(tx, agencyId),
-  }));
+  const [[subs, onboardings, requests], [archived, plans, snaps]] = await Promise.all([
+    main(),
+    canDelete || canCreate
+      ? asUser((tx) => Promise.all([canDelete ? listArchivedSubAccounts(tx, agencyId) : [], canCreate ? listClientPlans(tx, agencyId) : [], canCreate ? listSnapshots(tx, agencyId) : []]))
+      : ([[], [], []] as const),
+  ]);
   const pendingOwner = new Map(onboardings.recent.filter((o) => o.invitation_id && !o.invitation_accepted && o.sub_account_id).map((o) => [o.sub_account_id!, o.owner_email]));
 
   const addButton = canCreate ? (

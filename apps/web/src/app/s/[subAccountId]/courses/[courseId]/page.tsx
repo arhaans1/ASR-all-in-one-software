@@ -7,7 +7,7 @@ import { CopyLink } from "@/components/copy-link";
 import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Select, Textarea, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCourseGroupAction } from "../../community/actions";
 import { deleteCommentAction, deleteCourseAction, enrollAction, replyCommentAction, setBundleAction, setEnrollmentAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
@@ -18,21 +18,27 @@ const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
 export default async function CoursePage({ params, searchParams }: { params: Promise<{ subAccountId: string; courseId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { subAccountId, courseId } = await params;
   const tab = (await searchParams).tab ?? "content";
+  const validId = /^[0-9a-f-]{36}$/i.test(courseId);
+  // Loads while the access check runs (RLS applies); after the course, the tab's queries go out together.
+  const loaded = startLoading(
+    validId
+      ? asUser(async (tx) => {
+          const course = await getCourse(tx, subAccountId, courseId);
+          if (!course) return null;
+          const [students, quizResults, comments, commentCount, others] = await Promise.all([
+            tab === "students" ? listStudents(tx, courseId) : [],
+            tab === "quizzes" ? courseQuizResults(tx, courseId) : [],
+            tab === "comments" ? listCourseComments(tx, courseId) : [],
+            countCourseComments(tx, courseId),
+            tab === "settings" || course.bundleCourseIds.length || course.inBundles.length ? listCourses(tx, subAccountId).then((all) => all.filter((c) => c.id !== courseId)) : [],
+          ]);
+          return { course, students, quizResults, comments, commentCount, others };
+        })
+      : Promise.resolve(null),
+  );
   const ctx = await requireModule(subAccountId, "courses");
-  if (!/^[0-9a-f-]{36}$/i.test(courseId)) notFound();
-  const data = await asUser(async (tx) => {
-    const course = await getCourse(tx, subAccountId, courseId);
-    return course
-      ? {
-          course,
-          students: tab === "students" ? await listStudents(tx, courseId) : [],
-          quizResults: tab === "quizzes" ? await courseQuizResults(tx, courseId) : [],
-          comments: tab === "comments" ? await listCourseComments(tx, courseId) : [],
-          commentCount: await countCourseComments(tx, courseId),
-          others: tab === "settings" || course.bundleCourseIds.length || course.inBundles.length ? (await listCourses(tx, subAccountId)).filter((c) => c.id !== courseId) : [],
-        }
-      : null;
-  });
+  if (!validId) notFound();
+  const data = await loaded();
   if (!data) notFound();
   const { course, students, quizResults, comments, commentCount, others } = data;
   const included = course.bundleCourseIds.map((id) => others.find((c) => c.id === id)).filter((c) => c !== undefined);

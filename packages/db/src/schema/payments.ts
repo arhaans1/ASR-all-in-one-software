@@ -277,6 +277,9 @@ export const orders = pgTable(
     check("orders_status_check", sql`${t.status} in ('pending', 'paid', 'failed', 'refunded')`),
     index("orders_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
     index("orders_contact_idx").on(t.contactId),
+    // Per-product and per-coupon sales totals on the Payments page.
+    index("orders_product_idx").on(t.productId),
+    index("orders_coupon_idx").on(t.couponId),
   ],
 );
 

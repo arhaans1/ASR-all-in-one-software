@@ -1947,6 +1947,13 @@
       "when": 1796460277951,
       "tag": "0277_sub_account_roles_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 278,
+      "version": "7",
+      "when": 1796465275907,
+      "tag": "0278_speed_indexes",
+      "breakpoints": true
     }
   ]
 }
