@@ -100,3 +100,19 @@ Notes from the list:
 - Item 9: prod data was right (one WhatsApp conversation, last inbound 11:04Z); the exact label couldn't be reproduced, the stale state was fixed.
 - Item 13: same account, so first touch is by design. **Follow-up (needs a design choice):** the `_asr_t` first-touch cookie is set on the app host with path `/`, so on the shared app domain one visitor's first touch is shared across *all* accounts' `/p/...` pages; the proxy doesn't know the account from the path before the page loads.
 - Item 6: not covered by e2e (no Meta Graph mock; `GRAPH_URL` is hard-coded). **Follow-up:** a Graph mock in `servers/mocks.ts` would let specs cover Meta Ads, datasets and social.
+
+## QA pass on features without e2e specs, 2026-12-05
+| PR | Area | Found / fixed | Spec |
+|---|---|---|---|
+| #233 | Courses, memberships, community | "1 lessons", "1 comments" and the like → `lib/plural.ts`; `studentSignIn` helper (the emailed portal link) | 27, 28 |
+| #234 | Calendars (staff) | No bugs (list search, reschedule, completed, CSV, week view, day off, pause) | 29 |
+| #235 | Conversations (website chat), documents | The chat frame crashed after the first message in newer Chromium (`scrollIntoView()` returns a Promise; an arrow-bodied effect returned it as the cleanup) → block body; labelled chat inputs and the copy-link box | 30, 31 |
+| #236 | Reputation | The rating page kept showing the stars after a rating was saved (redirect to the same URL without `revalidatePath`) | 32 |
+| #237 | Social planner | An agency's approval read "Published by the agency without approval" before anything went out → "Approved by the agency (override)". **Graph mock** in `servers/mocks.ts` (Login's token swaps, one Page, webhooks, feed/photos/comments), so specs can now cover Meta too | 33 |
+| #238 | GHL parity: calendars | Staff book appointments for contacts (Calendars page and the contact's page), docs/CALENDARS.md "Booking for a contact"; GHL-PARITY.md gets a Calendars section | 34 |
+
+Tips: a redirect hop can't be caught with `page.route` (Chromium follows it), so the Facebook Login spec takes
+the app's start route in hand (`route.fetch({ maxRedirects: 0 })`). Meta Ads and datasets have their own
+`GRAPH_URL` in `packages/core/src/meta-ads.ts`; the mock answers unknown Graph GETs with `{ data: [] }`.
+**Next GHL gap:** collective calendars (everyone on the team must be free, all attend); needs a migration
+(0301 is the next free number) and changes to availability, booking, settings, reminders and sync.
