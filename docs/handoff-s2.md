@@ -52,11 +52,20 @@ Known non-bugs: `9876543210` is rejected as a junk number by lead validation (th
 example). A 30-minute block on the calendar grid only shows the name (details in its title / panel).
 
 ## Status log
-- 2026-12-05: handoff written; bug hunt starting (branches `claude/e2e-<area>-<ts>`).
-- 2026-12-05: **#213** contacts + opportunities (specs 07, 08): `+91 98100 22222` was stored with spaces, so
-  forms/bookings (which match `c.phone = <E.164>`) made duplicate contacts → `+` numbers now lose only
-  formatting. Tags keep their case by design (not a bug). Opportunities create / move / won: no bugs.
-- 2026-12-05: **#215** conversations UI (spec 09): search missed full names, spaced phones and older messages.
-  Snippets, notes, send later / cancel, star, assign, close, unread: no bugs.
-- Open PRs wait for one batch merge after the Vercel cap (#212 handoff, #213, #215, …). Next: calendar booking,
-  funnels/forms, payments, onboarding.
+- 2026-12-05: handoff written; bug hunt across the seven areas (branches `claude/e2e-<area>-<ts>`), specs 07–13.
+
+| PR | Area | Found / fixed | Spec |
+|---|---|---|---|
+| #213 | Contacts, opportunities | `+91 98100 22222` was stored with spaces (two formats in one account; digit search and exact-match checks missed it) → `+` numbers lose only formatting; "Fix numbers" cleans old ones | 07, 08 |
+| #215 | Conversations UI | Search missed full names, phones typed with spaces and older messages | 09 |
+| #216 | Calendar booking | A booking's raw phone overwrote the contact's tidy number (also checkout, webinar, chat) → `storedPhone()` | 10 |
+| #217 | Funnels / forms | Long menus ran off the screen: the form builder's "New step" couldn't be reached on a laptop → menus scroll | 11 |
+| #218 | Payments, onboarding | No bugs (bump, coupon, partial refund; team invite with Contacts only) | 12, 13 |
+
+Not bugs (checked): tags keep their case everywhere; forms/bookings match contacts by a digits-only phone key
+(`app.phone_key`), so no duplicates; a module someone can't open is a 404; contact delete is a hard delete.
+
+**Next:** batch-merge #212, #213, #215–#218 after the Vercel cap (about 16:35 IST, 6 Dec), one by one:
+rebase each on `origin/main` and wait for green (#213 and #216 both touch `packages/core/src/phone.ts`, in
+different places). No migrations used (0300–0349 still free). Ideas for more hunting: round-robin booking, paid
+bookings, subscriptions/instalments, client onboarding (sold sub-account), webinar registration.
