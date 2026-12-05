@@ -37,7 +37,7 @@ export default async function StudioItemPage({ params }: { params: Promise<{ sub
         review={data.current ? { id: data.current.id, status: data.current.status, content: data.current.content, message: data.current.message, decidedByGuest: data.current.decidedByGuest, decisionNote: data.current.decisionNote } : null}
         reviewText={data.current ? contentToText(data.current.content) : ""}
         notes={data.comments.map((c) => ({ ...c, at: c.at.toISOString() }))}
-        links={data.links.map((l) => ({ id: l.id, expiresAt: l.expiresAt.toISOString(), revoked: !!l.revokedAt, hasPassword: l.hasPassword, lastUsedAt: l.lastUsedAt?.toISOString() ?? null }))}
+        links={data.links.map((l) => ({ id: l.id, expiresAt: l.expiresAt.toISOString(), revoked: !!l.revokedAt, hasPassword: l.hasPassword, older: l.older, lastUsedAt: l.lastUsedAt?.toISOString() ?? null }))}
         can={{ edit: has("edit"), send: has("send_for_review"), comment: has("comment"), approve: has("approve"), editCopy: has("edit_copy") || has("edit") }}
       />
       {pick ? <NurtureAutomations subAccountId={subAccountId} itemId={itemId} {...pick} /> : null}
