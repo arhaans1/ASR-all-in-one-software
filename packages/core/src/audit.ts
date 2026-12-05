@@ -180,10 +180,26 @@ function ownerVisitSummary(action: string, subAccountId: string | null, changed:
 
 /** People who appear in an agency's activity (as actor or as the real person behind "log in as"), for filters. */
 export async function listAuditPeople(tx: UserTx, agencyId: string) {
-  // The log is read once (row-level security checks each row it reads); joining it to profiles read it once per person.
+  // A skip scan: each step asks the (agency, actor) index for the next person after the last one, so it reads about one
+  // log row per person instead of the whole log (row-level security checked every row it read: 80 ms on 3,000 rows,
+  // growing with the log). RLS still applies to every row read: a row the viewer may not see is skipped like before.
   return tx.execute<{ id: string; name: string }>(sql`
-    with ids as materialized (
-      select distinct u.id from ${auditLog} a cross join lateral (values (a.actor_user_id), (a.impersonator_user_id)) u(id)
-      where a.agency_id = ${agencyId}::uuid and u.id is not null)
-    select p.id, coalesce(p.full_name, p.email) as name from ids join ${profiles} p on p.id = ids.id order by 2, 1 limit 200`);
+    with recursive actors(id) as (
+      (select a.actor_user_id from ${auditLog} a
+        where a.agency_id = ${agencyId}::uuid and a.actor_user_id is not null order by a.actor_user_id limit 1)
+      union all
+      select (select a.actor_user_id from ${auditLog} a
+        where a.agency_id = ${agencyId}::uuid and a.actor_user_id > actors.id order by a.actor_user_id limit 1)
+      from actors where actors.id is not null
+    ), impersonators(id) as (
+      (select a.impersonator_user_id from ${auditLog} a
+        where a.agency_id = ${agencyId}::uuid and a.impersonator_user_id is not null order by a.impersonator_user_id limit 1)
+      union all
+      select (select a.impersonator_user_id from ${auditLog} a
+        where a.agency_id = ${agencyId}::uuid and a.impersonator_user_id > impersonators.id order by a.impersonator_user_id limit 1)
+      from impersonators where impersonators.id is not null
+    )
+    select p.id, coalesce(p.full_name, p.email) as name
+    from (select id from actors union select id from impersonators) ids join ${profiles} p on p.id = ids.id
+    order by 2, 1 limit 200`);
 }
