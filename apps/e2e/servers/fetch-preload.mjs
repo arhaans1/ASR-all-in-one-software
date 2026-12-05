@@ -1,0 +1,26 @@
+/**
+ * Loaded into the app's Node process for the end-to-end tests only (NODE_OPTIONS=--import=…).
+ * Server-side fetch calls to Razorpay, Stripe, Amazon (SES, SNS, S3, STS) and Resend go to the local
+ * mock (servers/mocks.ts) instead; every other outside host is refused, so a test run never reaches a
+ * real (paid) service. Local addresses pass through unchanged.
+ */
+const MOCK = process.env.E2E_MOCK_URL ?? "http://127.0.0.1:4010";
+const MOCKED = [/^api\.razorpay\.com$/, /^api\.stripe\.com$/, /\.amazonaws\.com$/, /^api\.resend\.com$/];
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/;
+const realFetch = globalThis.fetch;
+
+globalThis.fetch = async function e2eFetch(input, init) {
+  const req = input instanceof Request ? input : null;
+  const url = new URL(req ? req.url : String(input instanceof URL ? input.href : input));
+  if (LOCAL.test(url.hostname)) return realFetch(input, init);
+  if (MOCKED.some((r) => r.test(url.hostname))) {
+    const target = `${MOCK}/svc/${url.hostname}${url.pathname}${url.search}`;
+    const method = init?.method ?? req?.method ?? "GET";
+    const headers = new Headers(req?.headers);
+    for (const [k, v] of new Headers(init?.headers ?? {})) headers.set(k, v);
+    let body = init?.body ?? (req && method !== "GET" && method !== "HEAD" ? await req.clone().arrayBuffer() : undefined);
+    return realFetch(target, { method, headers, body, redirect: init?.redirect ?? "follow", signal: init?.signal, ...(body && typeof body === "object" && "getReader" in body ? { duplex: "half" } : {}) });
+  }
+  console.warn(`[e2e] blocked outside request: ${url.origin}${url.pathname}`);
+  return new Response(JSON.stringify({ error: { description: `e2e: ${url.hostname} is not reachable in tests` } }), { status: 503, headers: { "content-type": "application/json" } });
+};

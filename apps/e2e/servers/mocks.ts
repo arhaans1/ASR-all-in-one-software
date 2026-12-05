@@ -1,0 +1,170 @@
+/**
+ * Local stand-ins for the paid outside services the app calls, for the end-to-end tests only. The app's
+ * server-side fetch is routed here by fetch-preload.mjs (`/svc/<host>/<path>`).
+ *
+ * - Razorpay (test mode): key check, payment links, a hosted "payment page" that pays and returns to the
+ *   app's callback with a correctly signed result, payment lookups.
+ * - Amazon SES v2 (sending), STS, and SNS signing certificates: every send is recorded. `/__mock/sns-sign`
+ *   signs an SNS message with this mock's own certificate, as SNS would (to post a reply to the app).
+ * - Resend (platform emails): recorded.
+ *
+ * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend.
+ */
+import { execFileSync } from "node:child_process";
+import { createHmac, createSign, randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+type Recorded = { service: string; method: string; path: string; body: unknown; at: number };
+type Link = { id: string; amount: number; currency: string; callbackUrl: string; referenceId: string; secret: string; status: "created" | "paid"; paymentId: string | null; description: string };
+
+/** A throwaway self-signed certificate for signing SNS messages (made with openssl at start). */
+function snsKeys() {
+  const dir = mkdtempSync(join(tmpdir(), "e2e-sns-"));
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem"), "-days", "2", "-subj", "/CN=sns.e2e.test"], { stdio: "ignore" });
+  return { key: readFileSync(join(dir, "key.pem"), "utf8"), cert: readFileSync(join(dir, "cert.pem"), "utf8") };
+}
+
+export function startMocks(port: number) {
+  const recorded: Recorded[] = [];
+  const links = new Map<string, Link>();
+  const sns = snsKeys();
+  const publicUrl = `http://localhost:${port}`;
+
+  const readRaw = async (req: IncomingMessage) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    return Buffer.concat(chunks).toString("utf8");
+  };
+  const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
+    res.writeHead(status, { "content-type": "application/json", ...headers });
+    res.end(JSON.stringify(body));
+  };
+  const parse = (raw: string) => {
+    try {
+      return JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return raw;
+    }
+  };
+  const basicSecret = (req: IncomingMessage) => {
+    const auth = req.headers.authorization ?? "";
+    const [, secret] = Buffer.from(auth.replace(/^Basic /, ""), "base64").toString().split(":");
+    return secret ?? "";
+  };
+
+  async function razorpay(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
+    const secret = basicSecret(req);
+    if (!secret || secret === "wrong") return json(res, 401, { error: { code: "BAD_REQUEST_ERROR", description: "Authentication failed" } });
+    if (req.method === "GET" && path === "/v1/payment_links") return json(res, 200, { payment_links: [], count: 0 });
+    if (req.method === "POST" && path === "/v1/payment_links") {
+      const b = JSON.parse(raw) as { amount: number; currency: string; callback_url: string; reference_id: string; description: string };
+      const id = `plink_${randomBytes(7).toString("hex")}`;
+      links.set(id, { id, amount: b.amount, currency: b.currency, callbackUrl: b.callback_url, referenceId: b.reference_id, secret, status: "created", paymentId: null, description: b.description });
+      return json(res, 200, { id, short_url: `${publicUrl}/rzp/${id}`, status: "created", amount: b.amount, currency: b.currency, reference_id: b.reference_id });
+    }
+    const link = /^\/v1\/payment_links\/(plink_\w+)$/.exec(path);
+    if (req.method === "GET" && link) {
+      const l = links.get(link[1]!);
+      if (!l) return json(res, 404, { error: { description: "not found" } });
+      return json(res, 200, { id: l.id, status: l.status, amount: l.amount, amount_paid: l.status === "paid" ? l.amount : 0, payments: l.paymentId ? [{ payment_id: l.paymentId, status: "captured", amount: l.amount }] : null });
+    }
+    const pay = /^\/v1\/payments\/(pay_\w+)$/.exec(path);
+    if (req.method === "GET" && pay) {
+      const l = [...links.values()].find((x) => x.paymentId === pay[1]);
+      return json(res, l ? 200 : 404, l ? { id: pay[1], status: "captured", amount: l.amount, currency: l.currency, method: "upi" } : { error: { description: "not found" } });
+    }
+    return json(res, 400, { error: { description: `mock razorpay: ${req.method} ${path} isn't implemented` } });
+  }
+
+  async function aws(req: IncomingMessage, res: ServerResponse, host: string, path: string, raw: string) {
+    if (/^sns\./.test(host) && path.endsWith(".pem")) {
+      res.writeHead(200, { "content-type": "application/x-pem-file" });
+      return res.end(sns.cert);
+    }
+    if (/^sns\./.test(host)) return json(res, 200, {}); // subscription confirmations
+    if (/^sts\./.test(host)) {
+      res.writeHead(200, { "content-type": "text/xml" });
+      return res.end("<GetCallerIdentityResponse><GetCallerIdentityResult><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>");
+    }
+    if (/^email\./.test(host)) {
+      if (req.method === "POST" && path === "/v2/email/outbound-emails") return json(res, 200, { MessageId: `0109e2e-${randomBytes(8).toString("hex")}-000000` });
+      // Identities, tenants, configuration sets: accept everything.
+      return json(res, 200, { IdentityType: "DOMAIN", VerifiedForSendingStatus: true, DkimAttributes: { Status: "SUCCESS", Tokens: ["a", "b", "c"] } });
+    }
+    return json(res, 404, { message: `mock aws: ${host}${path}` });
+  }
+
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? "/", publicUrl);
+      const raw = req.method === "GET" || req.method === "HEAD" ? "" : await readRaw(req);
+      const svc = /^\/svc\/([^/]+)(\/.*)?$/.exec(url.pathname);
+      if (svc) {
+        const host = svc[1]!;
+        const path = svc[2] ?? "/";
+        const service = host === "api.razorpay.com" ? "razorpay" : host === "api.resend.com" ? "resend" : host === "api.stripe.com" ? "stripe" : /^email\./.test(host) ? "ses" : host.split(".")[0]!;
+        recorded.push({ service, method: req.method ?? "GET", path: `${path}${url.search}`, body: parse(raw), at: Date.now() });
+        if (service === "razorpay") return razorpay(req, res, path, raw);
+        if (service === "resend") return json(res, 200, { id: `re_${randomBytes(6).toString("hex")}` });
+        if (host.endsWith(".amazonaws.com")) return aws(req, res, host, path, raw);
+        return json(res, 400, { error: { message: `mock: ${host} isn't implemented` } });
+      }
+
+      // The stand-in for Razorpay's hosted payment page.
+      const page = /^\/rzp\/(plink_\w+)(\/pay)?$/.exec(url.pathname);
+      if (page) {
+        const l = links.get(page[1]!);
+        if (!l) return json(res, 404, { error: "unknown link" });
+        if (!page[2]) {
+          res.writeHead(200, { "content-type": "text/html" });
+          return res.end(
+            `<!doctype html><title>Razorpay test checkout</title><h1>Razorpay (test mode)</h1><p>${l.description}</p><p data-amount>${l.currency} ${(l.amount / 100).toFixed(2)}</p><a href="/rzp/${l.id}/pay">Pay now</a>`,
+          );
+        }
+        l.status = "paid";
+        l.paymentId ??= `pay_${randomBytes(7).toString("hex")}`;
+        const sig = createHmac("sha256", l.secret).update(`${l.id}|${l.referenceId}|paid|${l.paymentId}`).digest("hex");
+        const back = new URL(l.callbackUrl);
+        back.searchParams.set("razorpay_payment_id", l.paymentId);
+        back.searchParams.set("razorpay_payment_link_id", l.id);
+        back.searchParams.set("razorpay_payment_link_reference_id", l.referenceId);
+        back.searchParams.set("razorpay_payment_link_status", "paid");
+        back.searchParams.set("razorpay_signature", sig);
+        res.writeHead(302, { location: back.toString() });
+        return res.end();
+      }
+
+      if (url.pathname === "/__mock/health") return json(res, 200, { ok: true });
+      if (url.pathname === "/__mock/requests") {
+        const service = url.searchParams.get("service");
+        return json(res, 200, recorded.filter((r) => !service || r.service === service));
+      }
+      if (url.pathname === "/__mock/links") return json(res, 200, [...links.values()].map(({ secret: _, ...l }) => l));
+      if (url.pathname === "/__mock/sns-sign" && req.method === "POST") {
+        // Body: { topicArn, message }. Returns a Notification signed like SNS (SignatureVersion 2).
+        const b = JSON.parse(raw) as { topicArn: string; message: string };
+        const m: Record<string, string> = {
+          Type: "Notification",
+          MessageId: crypto.randomUUID(),
+          TopicArn: b.topicArn,
+          Message: b.message,
+          Timestamp: new Date().toISOString(),
+          SignatureVersion: "2",
+          SigningCertURL: "https://sns.ap-south-1.amazonaws.com/SimpleNotificationService-e2e.pem",
+        };
+        const toSign = ["Message", "MessageId", "Timestamp", "TopicArn", "Type"].map((k) => `${k}\n${m[k]}\n`).join("");
+        m.Signature = createSign("RSA-SHA256").update(toSign, "utf8").sign(sns.key, "base64");
+        return json(res, 200, m);
+      }
+      return json(res, 404, { error: `mock: ${url.pathname}` });
+    } catch (error) {
+      console.error("[mocks]", error);
+      return json(res, 500, { error: String(error) });
+    }
+  });
+  server.listen(port);
+  return { close: () => server.close() };
+}
