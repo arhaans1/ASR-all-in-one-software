@@ -11,7 +11,7 @@ import {
   supportGrants,
   type UserTx,
 } from "@asr/db";
-import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isUniqueViolation, UserFacingError } from "./errors";
 import { assertWithinLimit } from "./plans";
@@ -19,11 +19,13 @@ import { MODULES, type SubAccountRoleLevel } from "./modules";
 
 export const createAgencyInput = z.object({
   name: z.string().trim().min(2, "Agency name is too short").max(100),
+  /** Optional: without one, the URL name comes from the agency name (made unique, see `createAgency`). */
   slug: z
     .string()
     .trim()
     .toLowerCase()
-    .regex(/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/, "Use 3–48 lowercase letters, numbers or dashes"),
+    .regex(/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/, "Use 3–48 lowercase letters, numbers or dashes")
+    .optional(),
 });
 
 export const createSubAccountInput = z.object({
@@ -40,15 +42,36 @@ export function slugify(name: string): string {
     .slice(0, 48);
 }
 
-export async function createAgency(tx: UserTx, input: z.input<typeof createAgencyInput>): Promise<string> {
+/** URL names to try for an agency named `name`: "sunrise-agency", then "sunrise-agency-2" … and a random one. */
+export function agencySlugCandidates(name: string): string[] {
+  let base = slugify(name).slice(0, 44).replace(/-+$/, "");
+  if (base.length < 3) base = base ? `agency-${base}` : "agency";
+  const random = Math.random().toString(36).slice(2, 8);
+  return [base, ...Array.from({ length: 8 }, (_, i) => `${base}-${i + 2}`), `${base}-${random}`];
+}
+
+/**
+ * Creates an agency with `create` (the signed-in person's `app.create_agency`, or the admin's). A URL
+ * name the person typed must be free; one made from the agency name gets a number added when it's taken
+ * (two agencies called "Sunrise Agency" both sign up fine). Each try runs in a savepoint, so a taken name
+ * doesn't abort the transaction.
+ */
+async function createWithSlug(tx: UserTx, input: z.input<typeof createAgencyInput>, create: (name: string, slug: string) => SQL): Promise<string> {
   const { name, slug } = createAgencyInput.parse(input);
-  try {
-    const rows = await tx.execute<{ id: string }>(sql`select app.create_agency(${name}, ${slug}) as id`);
-    return rows[0]!.id;
-  } catch (error) {
-    if (isUniqueViolation(error)) throw new UserFacingError("That agency URL name is taken. Try another.");
-    throw error;
+  const candidates = slug ? [slug] : agencySlugCandidates(name);
+  for (const candidate of candidates) {
+    try {
+      const rows = await tx.transaction((sp) => sp.execute<{ id: string }>(create(name, candidate)));
+      return rows[0]!.id;
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+    }
   }
+  throw new UserFacingError("That agency URL name is taken. Try another.");
+}
+
+export async function createAgency(tx: UserTx, input: z.input<typeof createAgencyInput>): Promise<string> {
+  return createWithSlug(tx, input, (name, slug) => sql`select app.create_agency(${name}, ${slug}) as id`);
 }
 
 export const DEFAULT_PIPELINE_STAGES = ["New lead", "Contacted", "Qualified", "Proposal sent", "Negotiation"];
@@ -295,14 +318,7 @@ export async function hasAgencyVisit(tx: UserTx, agencyId: string) {
 
 /** Platform admin: create an agency without joining it (its owner is then invited). */
 export async function adminCreateAgency(tx: UserTx, input: z.input<typeof createAgencyInput>): Promise<string> {
-  const { name, slug } = createAgencyInput.parse(input);
-  try {
-    const rows = await tx.execute<{ id: string }>(sql`select app.admin_create_agency(${name}, ${slug}) as id`);
-    return rows[0]!.id;
-  } catch (error) {
-    if (isUniqueViolation(error)) throw new UserFacingError("That agency URL name is taken. Try another.");
-    throw error;
-  }
+  return createWithSlug(tx, input, (name, slug) => sql`select app.admin_create_agency(${name}, ${slug}) as id`);
 }
 
 /** The signed-in user's own profile (name and email shown in the app). */
