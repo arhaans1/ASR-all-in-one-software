@@ -174,9 +174,27 @@ UI isn't obvious, and a test ad account. Record at 1080p, about 2–3 minutes, n
 For `pages_read_engagement` / `pages_show_list` / `instagram_basic` / `business_management`, reuse steps 2–4 (picking
 the Page and Instagram account the ads run as).
 
+## MCP tools
+
+`apps/web/src/lib/mcp/tools-meta-ads.ts`, for AI tools connected to the app's MCP server. They run as the signed-in
+person (RLS applies) and use the same core functions as the app, so the rules, checks and paused default are the same.
+
+| Tool | Needs | What it does |
+|---|---|---|
+| `list_meta_ad_accounts` | `meta_ads.launch` | the linked ad account (and which kind of token) and every ad account the connection sees; `refresh: true` skips the cache and adds the linked account's Pages and Instagram accounts (Refresh accounts) |
+| `list_meta_pages` | `meta_ads.launch` | Pages, Instagram accounts and pixels the ad account can use, plus the saved ad identity |
+| `search_meta_interests` | `meta_ads.launch` | detailed targeting search (`targetingsearch`) |
+| `search_meta_locations` | `meta_ads.launch` | country / region / city search |
+| `list_meta_campaigns`, `get_meta_campaign` | the module | launcher campaigns, status, Meta ids, errors, live status and review notes |
+| `create_meta_campaign` | `meta_ads.launch` | the builder's payload (`campaign`, `budget`, `adset`, `ad`, optional `identity`); saved, then created in Meta **paused** (`create_in_meta: false` only saves a draft) |
+| `launch_meta_campaign` | `meta_ads.launch` | create a saved draft in Meta, or carry on after a failure / while a video is processing; safe to repeat |
+| `set_meta_campaign_active` | `meta_ads.launch` | activate (starts spending) or pause; marked destructive so clients ask first |
+
+Results include the app link and the Ads Manager link, and a `next` hint (for example "ask the user before
+activating"). Tokens are never returned.
+
 ## Not yet
 
-- MCP tools (list ad accounts / Pages, search interests, create a campaign paused, activate): next PR.
 - Carousels, several ads per ad set, lead forms (instant forms), click-to-WhatsApp/Messenger destinations, catalogue
   (Advantage+ shopping) campaigns.
 - Heavy video uploads go through `file_url` (Meta downloads from the public media URL), so no worker job is needed.

@@ -5,6 +5,7 @@ import { crmTools } from "./tools-crm";
 import { documentTools } from "./tools-documents";
 import { emailTools } from "./tools-email";
 import { engageTools } from "./tools-engage";
+import { metaAdsTools } from "./tools-meta-ads";
 import { moreTools } from "./tools-more";
 import { pageTools } from "./tools-pages";
 import { projectTools } from "./tools-projects";
@@ -46,5 +47,6 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   projectTools(tool, ctx);
   studioTools(tool, ctx);
   whatsappTools(tool, ctx);
+  metaAdsTools(tool, ctx);
   return server;
 }
