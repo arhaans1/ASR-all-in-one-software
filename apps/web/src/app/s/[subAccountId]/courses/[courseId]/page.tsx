@@ -131,7 +131,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                 ) : null}
                 {manager ? (
                   <ActionForm action={replyCommentAction.bind(null, subAccountId, courseId, c.id)} resetOnSuccess className="flex gap-2">
-                    <Input name="body" aria-label="Reply" placeholder="Reply as yourself…" required maxLength={2000} className="h-9" />
+                    <Input name="body" aria-label={`Reply to ${c.author.name}`} placeholder="Reply as yourself…" required maxLength={2000} className="h-9" />
                     <SubmitButton size="sm" variant="secondary">Reply</SubmitButton>
                   </ActionForm>
                 ) : null}
@@ -173,7 +173,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                     <td className={`${table.td} text-muted`}>{s.lastSeenAt ? DATE.format(s.lastSeenAt) : "—"}</td>
                     <td className={`${table.td} text-right`}>
                       <ActionForm action={setEnrollmentAction.bind(null, subAccountId, courseId, s.id, s.status === "active" ? "revoked" : "active")}>
-                        <SubmitButton variant="ghost" size="sm">{s.status === "active" ? "Remove access" : "Restore"}</SubmitButton>
+                        <SubmitButton variant="ghost" size="sm" aria-label={`${s.status === "active" ? "Remove access" : "Restore access"} for ${s.name}`}>{s.status === "active" ? "Remove access" : "Restore"}</SubmitButton>
                       </ActionForm>
                     </td>
                   </tr>
@@ -306,7 +306,7 @@ function CommentLine({ subAccountId, courseId, comment, canEdit, lesson }: { sub
       </div>
       {canEdit ? (
         <ActionForm action={deleteCommentAction.bind(null, subAccountId, courseId, comment.id)}>
-          <SubmitButton variant="ghost" size="sm" aria-label="Remove comment">Remove</SubmitButton>
+          <SubmitButton variant="ghost" size="sm" aria-label={`Remove comment by ${comment.author.name}`}>Remove</SubmitButton>
         </ActionForm>
       ) : null}
     </div>

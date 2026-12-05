@@ -29,7 +29,7 @@ import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table, Textarea } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime, DEFAULT_TIME_ZONE } from "@/lib/zone-time";
@@ -54,6 +54,7 @@ import {
 } from "./actions";
 import { BillingFields } from "./billing-fields";
 import { GstFields } from "./gst-fields";
+import { ProductDialogs, RefundDialog, type ProductChoice } from "./row-dialogs";
 
 export const metadata = { title: "Payments" };
 const STATUS_TONE = { paid: "success", pending: "warning", failed: "danger", refunded: "neutral" } as const;
@@ -123,6 +124,13 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
   const courseTitle = new Map(courseList.map((c) => [c.id, c.title]));
   const communityName = new Map(communityList.map((c) => [c.id, c.name]));
   const communityLabel = (c: (typeof communityList)[number]) => (c.kind === "general" ? `${c.name} (main community)` : c.courseTitle ? `${c.name} (comes with "${c.courseTitle}")` : c.name);
+  // What the per-row dialogs (row-dialogs.tsx) need, made once: every row gets the same lists.
+  const productChoices: ProductChoice[] = items.map((p) => ({ id: p.id, name: p.name, money: formatMoney(p.amount, p.currency), billing: p.billing, currency: p.currency, provider: p.provider, status: p.status }));
+  const choiceOf = new Map(productChoices.map((c) => [c.id, c]));
+  const courseChoices = courseList.map((c) => ({ id: c.id, title: c.title }));
+  const communityChoices = communityList.map((c) => ({ id: c.id, label: communityLabel(c) }));
+  const salesRoles = Object.entries(SALES_ROLES);
+  const gstInfo = { profileHref, registered: tax.complete, rate: tax.gstRate };
   // The latest refund of each order (refunds come newest first).
   const lastRefund = new Map<string, (typeof refundList)[number]>();
   for (const r of refundList) if (!lastRefund.has(r.orderId)) lastRefund.set(r.orderId, r);
@@ -318,123 +326,22 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                   <td className={`${table.td} text-right`}>
                     {manager ? (
                       <div className="flex items-center justify-end gap-1">
-                        {p.billing === "one_time" ? (
-                        <FormDialog
-                          trigger="Order bump"
-                          triggerVariant="ghost"
-                          title={`Order bump for ${p.name}`}
-                          description="A tick-box on the checkout page that adds a second product to the same payment. It must use the same currency and payment provider."
-                          action={setOrderBumpAction.bind(null, subAccountId, p.id)}
-                          submitLabel="Save"
-                        >
-                          <SelectField label="Offer" name="bumpProductId" defaultValue={p.bumpProductId ?? ""}>
-                            <option value="">No order bump</option>
-                            {items
-                              .filter((b) => b.id !== p.id && b.billing === "one_time" && b.currency === p.currency && b.provider === p.provider && (b.status === "active" || b.id === p.bumpProductId))
-                              .map((b) => <option key={b.id} value={b.id}>{b.name} (+{formatMoney(b.amount, b.currency)})</option>)}
-                          </SelectField>
-                          <Field label="Headline" name="headline" defaultValue={p.bumpHeadline ?? ""} maxLength={200} hint="optional" placeholder="Yes! Add the workbook for just ₹199" />
-                          <div>
-                            <Label htmlFor={`bd-${p.id}`} hint="optional">Why they want it</Label>
-                            <Textarea id={`bd-${p.id}`} name="description" defaultValue={p.bumpDescription ?? ""} maxLength={1000} rows={3} placeholder="One or two lines on what it adds." />
-                          </div>
-                        </FormDialog>
-                        ) : null}
-                        {p.billing === "one_time" ? (
-                        <FormDialog
-                          trigger="Upsell"
-                          triggerVariant="ghost"
-                          title={`Upsell and downsell after ${p.name}`}
-                          description="Shown after the payment, before the thank-you page. The upsell first; if they say no, the downsell. With Stripe, yes charges the card they just used (one click); with Razorpay, a checkout opens with their details filled in. Both must be one-time products with the same currency and payment provider."
-                          action={setProductOffersAction.bind(null, subAccountId, p.id)}
-                          submitLabel="Save"
-                        >
-                          {(["upsell", "downsell"] as const).map((step) => {
-                            const current = step === "upsell" ? p.upsellProductId : p.downsellProductId;
-                            return (
-                              <div key={step} className="space-y-3 rounded-lg border border-line p-3">
-                                <SelectField label={step === "upsell" ? "Upsell" : "Downsell (if they say no)"} name={`${step}ProductId`} defaultValue={current ?? ""}>
-                                  <option value="">{step === "upsell" ? "No upsell" : "No downsell"}</option>
-                                  {items
-                                    .filter((b) => b.id !== p.id && b.billing === "one_time" && b.currency === p.currency && b.provider === p.provider && (b.status === "active" || b.id === current))
-                                    .map((b) => <option key={b.id} value={b.id}>{b.name} ({formatMoney(b.amount, b.currency)})</option>)}
-                                </SelectField>
-                                <Field
-                                  label="Headline"
-                                  name={`${step}Headline`}
-                                  defaultValue={(step === "upsell" ? p.upsellHeadline : p.downsellHeadline) ?? ""}
-                                  maxLength={200}
-                                  hint="optional"
-                                  placeholder={step === "upsell" ? "Wait! Get the VIP recordings for just ₹999" : "Not ready for VIP? Get the replay for ₹299"}
-                                />
-                                <div>
-                                  <Label htmlFor={`${step}-${p.id}`} hint="optional, else the product's description">Why they want it</Label>
-                                  <Textarea id={`${step}-${p.id}`} name={`${step}Description`} defaultValue={(step === "upsell" ? p.upsellDescription : p.downsellDescription) ?? ""} maxLength={2000} rows={3} />
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </FormDialog>
-                        ) : null}
-                        {courseList.length || communityList.length ? (
-                          <FormDialog
-                            trigger="Access"
-                            triggerVariant="ghost"
-                            title={`What ${p.name} gives`}
-                            description="Buying it gives the course (which brings its group) and/or a community or group. Cancelling, refunds with access removal and subscriptions ending take it away. Changes apply to new buyers; people who already bought keep what they have."
-                            action={setProductAccessAction.bind(null, subAccountId, p.id)}
-                            submitLabel="Save"
-                          >
-                            <SelectField label="Course" name="courseId" defaultValue={p.courseId ?? ""}>
-                              <option value="">No course</option>
-                              {courseList.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-                            </SelectField>
-                            <SelectField label="Community or group" name="communityId" defaultValue={p.communityId ?? ""}>
-                              <option value="">None (a course brings its own group)</option>
-                              {communityList.map((c) => <option key={c.id} value={c.id}>{communityLabel(c)}</option>)}
-                            </SelectField>
-                          </FormDialog>
-                        ) : null}
-                        <FormDialog
-                          trigger="GST"
-                          triggerVariant="ghost"
-                          title={`GST for ${p.name}`}
-                          description="Invoices are issued automatically when a GST product is paid, using the details in Settings."
-                          action={setProductGstAction.bind(null, subAccountId, p.id)}
-                          submitLabel="Save"
-                        >
-                          <GstFields profileHref={profileHref} registered={tax.complete} rate={tax.gstRate} defaults={{ gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac }} />
-                          {p.billing !== "one_time" ? <p className="text-xs text-muted">Changing GST on a subscription applies to new buyers. Existing subscriptions keep charging what they started with.</p> : null}
-                        </FormDialog>
-                        <FormDialog
-                          trigger="Sales role"
-                          triggerVariant="ghost"
-                          title={`Sales role for ${p.name}`}
-                          description="Used by the Revenue page to split sales into L1 offers, courses, upsells and order bumps. Leave it on automatic to work it out from your funnels and order bumps."
-                          action={setProductSalesRoleAction.bind(null, subAccountId, p.id)}
-                          submitLabel="Save"
-                        >
-                          <SelectField label="Role" name="salesRole" defaultValue={p.salesRole ?? ""}>
-                            <option value="">Automatic</option>
-                            {Object.entries(SALES_ROLES).map(([k, v]) => (
-                              <option key={k} value={k}>
-                                {v}
-                              </option>
-                            ))}
-                          </SelectField>
-                        </FormDialog>
-                        {p.billing === "subscription" ? (
-                          <FormDialog
-                            trigger="Plan group"
-                            triggerVariant="ghost"
-                            title={`Plan group for ${p.name}`}
-                            description="Subscriptions with the same plan group (same provider and currency) can be switched between: a pricier plan straight away, with the provider charging the difference; a cheaper one from the next renewal."
-                            action={setPlanGroupAction.bind(null, subAccountId, p.id)}
-                            submitLabel="Save"
-                          >
-                            <Field label="Plan group" name="planGroup" defaultValue={p.planGroup ?? ""} maxLength={60} placeholder="e.g. Membership" hint="empty: none" />
-                          </FormDialog>
-                        ) : null}
+                        <ProductDialogs
+                          p={{ ...choiceOf.get(p.id)!, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup }}
+                          products={productChoices}
+                          courses={courseChoices}
+                          communities={communityChoices}
+                          salesRoles={salesRoles}
+                          gst={gstInfo}
+                          actions={{
+                            bump: setOrderBumpAction.bind(null, subAccountId, p.id),
+                            offers: setProductOffersAction.bind(null, subAccountId, p.id),
+                            access: setProductAccessAction.bind(null, subAccountId, p.id),
+                            gst: setProductGstAction.bind(null, subAccountId, p.id),
+                            salesRole: setProductSalesRoleAction.bind(null, subAccountId, p.id),
+                            planGroup: setPlanGroupAction.bind(null, subAccountId, p.id),
+                          }}
+                        />
                         <ActionForm action={setProductStatusAction.bind(null, subAccountId, p.id, p.status === "active" ? "archived" : "active")}>
                           <SubmitButton variant="ghost" size="sm">{p.status === "active" ? "Archive" : "Restore"}</SubmitButton>
                         </ActionForm>
@@ -678,28 +585,13 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                         })
                       : null}
                     {canRefund && o.status === "paid" && o.refundedAmount < o.amount ? (
-                      <FormDialog
-                        trigger="Refund"
-                        triggerVariant="ghost"
-                        title={`Refund ${o.customer.name || o.customer.email || "this order"}`}
-                        description={`Money goes back through ${PAYMENT_PROVIDERS[o.provider as "razorpay"] ?? o.provider} to how they paid, usually in 5–7 working days. This can't be undone.`}
+                      <RefundDialog
+                        who={o.customer.name || o.customer.email || "this order"}
+                        provider={PAYMENT_PROVIDERS[o.provider as "razorpay"] ?? o.provider}
+                        left={o.amount - o.refundedAmount}
+                        leftMoney={formatMoney(o.amount - o.refundedAmount, o.currency)}
                         action={refundOrderAction.bind(null, subAccountId, o.id)}
-                        submitLabel="Refund"
-                        submitVariant="danger"
-                      >
-                        <Field
-                          label="Amount"
-                          name="amount"
-                          type="number"
-                          min={0.01}
-                          max={(o.amount - o.refundedAmount) / 100}
-                          step="0.01"
-                          placeholder={String((o.amount - o.refundedAmount) / 100)}
-                          hint={`empty = all ${formatMoney(o.amount - o.refundedAmount, o.currency)}`}
-                        />
-                        <Field label="Reason" name="reason" maxLength={500} hint="optional, saved on the contact" />
-                        <Checkbox name="revokeAccess" label="Also remove the course and community access this order gave (full refunds only)" />
-                      </FormDialog>
+                      />
                     ) : null}
                   </td>
                 </tr>
