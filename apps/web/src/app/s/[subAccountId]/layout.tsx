@@ -52,7 +52,7 @@ export default async function SubAccountLayout({
         ...(m.key === mediaAfter ? [{ href: `${base}/media`, label: "Media library", icon: "media" as NavIcon }] : []),
       ]),
     },
-  ];
+  ].filter((section) => section.items.length > 0); // someone with no modules yet sees no empty "CRM" heading
   // Modules the plan has locked: listed with an upgrade prompt (hidden ones aren't listed at all).
   const locked = MODULES.filter((m) => m.available && ctx.features[m.key] === "locked");
   if (locked.length) {

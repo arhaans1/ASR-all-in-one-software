@@ -154,7 +154,7 @@ export async function listUpgradeRequests(tx: UserTx, agencyId: string) {
     join public.sub_accounts s on s.id = r.sub_account_id
     join public.features f on f.key = r.feature_key
     left join public.profiles pr on pr.id = r.requested_by
-    where r.agency_id = ${agencyId}::uuid and r.resolved_at is null order by r.created_at desc`);
+    where r.agency_id = ${agencyId}::uuid and r.resolved_at is null and s.deleted_at is null order by r.created_at desc`);
 }
 export async function hasRequestedUpgrade(tx: UserTx, subAccountId: string, feature: string) {
   const [r] = await tx.execute<{ ok: boolean }>(sql`
