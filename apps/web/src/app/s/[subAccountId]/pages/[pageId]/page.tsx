@@ -38,7 +38,7 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
       <span className="text-sm text-muted">/{page.slug}</span>
     </div>
   );
-  const inSync = page.publishedContent !== null && JSON.stringify(page.publishedContent) === JSON.stringify(page.content);
+  const inSync = page.liveInSync;
   const liveUrl = `${await requestOrigin()}/p/${subAccountId}/${page.slug}`;
   if (page.content.html !== undefined) {
     return (

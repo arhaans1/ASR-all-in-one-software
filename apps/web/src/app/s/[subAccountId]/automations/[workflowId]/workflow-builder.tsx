@@ -207,8 +207,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   };
   const refSelect = (label: string, value: string | null, items: Opt[], set: (v: string | null) => void, any: string) => (
     <div>
-      <Label>{label}</Label>
-      <Select value={value ?? ""} disabled={!canEdit} onChange={(e) => { set(e.target.value || null); touch(); }}>
+      <Label htmlFor={`trigger-ref-${label.toLowerCase()}`}>{label}</Label>
+      <Select id={`trigger-ref-${label.toLowerCase()}`} value={value ?? ""} disabled={!canEdit} onChange={(e) => { set(e.target.value || null); touch(); }}>
         <option value="">{any}</option>
         {items.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
       </Select>
