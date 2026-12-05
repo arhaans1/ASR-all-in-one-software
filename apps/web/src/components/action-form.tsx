@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, startTransition, useActionState, useContext, useEffect, useRef, type ReactNode } from "react";
+import { createContext, startTransition, useActionState, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { ActionState } from "@/lib/actions";
@@ -34,8 +34,25 @@ export const useActionFormState = () => useContext(StateContext);
 export function ActionForm({ action, children, className, resetOnSuccess, successMessage, onSuccess }: Props) {
   // Toast as soon as the server answers, not after the page redraws: the form may not exist then
   // (e.g. "add the first field" replaces the empty state that contained this form).
+  // Locked from the click until the action returns: a fast double click arrives before React re-renders
+  // (so `pending` is still false), and an action that redirects (e.g. "Create" → the new workflow) never
+  // returns, so the form stays locked while the next page loads instead of allowing a second create.
+  const busy = useRef(false);
+  const [locked, setLocked] = useState(false);
   const [state, formAction, pending] = useActionState(async (prev: ActionState, data: FormData) => {
-    const result = await action(prev, data);
+    let result: ActionState;
+    try {
+      result = await action(prev, data);
+    } catch (error) {
+      // A redirect means the next page is on its way: stay locked. Anything else (e.g. offline): unlock.
+      if (!String((error as { digest?: unknown })?.digest ?? "").startsWith("NEXT_REDIRECT")) {
+        busy.current = false;
+        setLocked(false);
+      }
+      throw error;
+    }
+    busy.current = false;
+    setLocked(false);
     const message = result?.message ?? successMessage;
     if (result?.ok && message && !result.link) toast.success(message);
     return result;
@@ -56,12 +73,14 @@ export function ActionForm({ action, children, className, resetOnSuccess, succes
       className={className}
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending) return;
+        if (pending || busy.current) return;
+        busy.current = true;
+        setLocked(true);
         const data = new FormData(event.currentTarget);
         startTransition(() => formAction(data));
       }}
     >
-      <PendingContext.Provider value={pending}>
+      <PendingContext.Provider value={pending || locked}>
         <StateContext.Provider value={state}>{children}</StateContext.Provider>
       </PendingContext.Provider>
       {state?.error ? (

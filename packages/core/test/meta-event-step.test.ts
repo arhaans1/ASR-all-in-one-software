@@ -450,7 +450,9 @@ describe("the runner", () => {
 
   it("needs a dataset to turn on: the step's, or the funnel's when the workflow belongs to one", async () => {
     const wf = await as((tx) => createWorkflow(tx, scope(), "Funnel default"));
-    await as((tx) => saveWorkflow(tx, subAccountId, wf, { name: "Funnel default", trigger: { type: "tag_added", tag: "fun" }, steps: [metaStep({ datasetId: "" })] }));
+    // Saving is allowed, but says straight away what "Turn on" will refuse.
+    const saved = await as((tx) => saveWorkflow(tx, subAccountId, wf, { name: "Funnel default", trigger: { type: "tag_added", tag: "fun" }, steps: [metaStep({ datasetId: "" })] }));
+    expect(saved.warning).toContain("isn't part of a funnel");
     await expect(as((tx) => setWorkflowStatus(tx, subAccountId, wf, "active"))).rejects.toThrow("isn't part of a funnel");
     await expect(as((tx) => saveWorkflow(tx, subAccountId, wf, { name: "x", trigger: { type: "tag_added", tag: "fun" }, steps: [metaStep({ datasetId: crypto.randomUUID() })] }))).rejects.toThrow("doesn't exist any more");
 
@@ -459,6 +461,7 @@ describe("the runner", () => {
     await expect(as((tx) => setWorkflowStatus(tx, subAccountId, wf, "active"))).rejects.toThrow("has no Meta dataset");
     const funnelDs = await as((tx) => saveMetaDataset(tx, scope(), { name: "Funnel pixel", pixelId: "444444444444", token: TOKEN }));
     await as((tx) => saveFunnelTracking(tx, subAccountId, f.id, { metaDatasetId: funnelDs }));
+    expect((await as((tx) => saveWorkflow(tx, subAccountId, wf, { name: "Funnel default", trigger: { type: "tag_added", tag: "fun" }, steps: [metaStep({ datasetId: "" })] }))).warning).toBeNull();
     await as((tx) => setWorkflowStatus(tx, subAccountId, wf, "active"));
 
     const c = await lead("fun@example.com", TRACKED);

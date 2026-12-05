@@ -124,11 +124,16 @@ export function cleanStepDesigns(steps: WorkflowStep[]): WorkflowStep[] {
   });
 }
 
-export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId: string, input: z.input<typeof workflowInput>) {
+/**
+ * Saves a workflow. `warning` is what would stop it being turned on (today: a "Send Meta event" step
+ * with no dataset to send to), so the builder can say so at save time, not only at "Turn on".
+ */
+export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId: string, input: z.input<typeof workflowInput>): Promise<{ warning: string | null }> {
   const d = workflowInput.parse(input);
   const problem = await metaStepProblem(tx, subAccountId, workflowId, d.steps, false);
   if (problem) throw new UserFacingError(problem);
   await tx.update(workflows).set({ name: d.name, trigger: withTriggerRefs(d.trigger, triggerRefs(d.trigger)), steps: cleanStepDesigns(d.steps), exitOn: d.exitOn }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
+  return { warning: await metaStepProblem(tx, subAccountId, workflowId, d.steps, true) };
 }
 
 export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workflowId: string, status: "active" | "paused" | "draft") {
