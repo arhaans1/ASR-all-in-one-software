@@ -208,7 +208,8 @@ is faked.
 | Lead magnet | Opt-in page with popup, delivery page (resource and next step) | W1 delivery and 7-day nurture (WhatsApp on days 0, 2, 5; stops on booking or payment; tags nurture complete), W2 trigger link clicked (Engaged, notify team) | Optional tripwire: a low-priced product's checkout link as the next step |
 
 Forms with `redirectSetting` (paid webinar and CAM: the checkout) follow that setting whenever the
-settings are saved. Until it's set, they go to the next page. Links to the funnel's own pages, such
+settings are saved. Until it's set, they go to the next page. Booking sections on the funnel's pages follow the settings' **Booking calendar** the same way, live
+pages included; a booking section someone pointed at another calendar keeps it. Links to the funnel's own pages, such
 as the booking page in call recovery messages, are written into the messages as full addresses.
 
 ## Tracking (Meta Pixel, Conversions API, head / body code)

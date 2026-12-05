@@ -388,10 +388,40 @@ export async function saveFunnelSettings(tx: UserTx, scope: Scope, funnelId: str
     // A new product or calendar re-points the automations' triggers (step ids stay the same, so this is safe while published).
     const repointed = prev.offerProductId !== next.offerProductId || prev.calendarId !== next.calendarId;
     if (template && (structural || repointed || assets.webinarId !== f.assets?.webinarId)) await rebuildWorkflows(tx, scope.subAccountId, funnelId, template, f.name, next, assets);
+    if (prev.calendarId !== next.calendarId) await repointBookingSections(tx, scope.subAccountId, funnelId, prev.calendarId || null, next.calendarId || null);
     await syncFormRedirects(tx, funnelId, template, next, assets.forms ?? {});
     await writeCustomValues(tx, scope, f.name, next, assets.webinarId);
   } catch (error) {
     rethrow(error);
+  }
+}
+
+/**
+ * The funnel's booking pages show the booking calendar picked in its settings: booking sections that showed the
+ * previous one (or none yet, as the template makes them) switch to the new one, live pages included. A section
+ * someone pointed at another calendar in the page editor keeps it.
+ */
+async function repointBookingSections(tx: UserTx, subAccountId: string, funnelId: string, from: string | null, to: string | null) {
+  const rows = await tx
+    .select({ id: pages.id, content: pages.content, publishedContent: pages.publishedContent })
+    .from(funnelSteps)
+    .innerJoin(pages, eq(pages.id, funnelSteps.pageId))
+    .where(and(eq(funnelSteps.subAccountId, subAccountId), eq(funnelSteps.funnelId, funnelId)));
+  const swap = (c: Record<string, unknown> | null) => {
+    const sections = (c as { sections?: { type?: string; calendarId?: string | null }[] } | null)?.sections;
+    if (!c || !Array.isArray(sections)) return null;
+    let changed = false;
+    const next = sections.map((s) => {
+      if (s?.type !== "booking" || (s.calendarId ?? null) !== from) return s;
+      changed = true;
+      return { ...s, calendarId: to };
+    });
+    return changed ? { ...c, sections: next } : null;
+  };
+  for (const r of rows) {
+    const content = swap(r.content);
+    const published = swap(r.publishedContent);
+    if (content || published) await tx.update(pages).set({ ...(content ? { content } : {}), ...(published ? { publishedContent: published } : {}) }).where(eq(pages.id, r.id));
   }
 }
 
