@@ -84,3 +84,19 @@ Open question for Arhaan: the agency's own (internal) workspace counts toward th
 (usage page and onboarding), so a Free agency can't sell a client plan (its one place is the workspace).
 Ideas for more hunting: instalments (spec 19's mock covers the Razorpay side), a client account sold on a subscription (spec 21 covers a one-time sale), archiving / restoring accounts in the UI.
 Tip: dnd-kit's keyboard reordering in specs needs a short pause between key presses (see spec 17).
+
+## QA list from Arhaan's manual E2E run on prod (16 items), 2026-12-05
+| PR | Items | Fix | Spec |
+|---|---|---|---|
+| #225 | 1, 2, 3, 16 | Duplicate-phone warning, E.164 storage on edit; contacts search as you type; History shows notes and tasks; template placeholder custom-field groups hidden | 22 |
+| #226 | 4, 11 | Times in the account's time zone everywhere (`lib/zone-time.ts`, the server runs in UTC); workflow log with seconds, finished waits read "waited" | 23 |
+| #227 | 5, 7 | Add deal shows instantly (optimistic card); board no longer clipped (`data-wide` lifts the page width cap); dnd live region gives deal/stage names | 24 |
+| #228 | 10, 15 | "Send Meta event" with no dataset warns on its card and on save; `ActionForm` locks on submit (no double Create) | 25 |
+| #229 | 6, 8, 9 | /meta-ads streams the dashboard (Suspense; Meta calls outside the DB transaction); no "₹0.01" axis label on empty charts; WhatsApp 24-hour window re-checked every minute and template mode follows it | unit |
+| #231 | 12, 13, 14 | Full name form field; web address at page creation; draft Preview (`/preview/<account>/<page>`); custom code sections get the page's font and padding | 26 |
+| #232 | (e2e) | Booking specs waited for hydration (slot labels flip from the calendar's zone to the visitor's) | 03, 10, 14, 16 |
+
+Notes from the list:
+- Item 9: prod data was right (one WhatsApp conversation, last inbound 11:04Z); the exact label couldn't be reproduced, the stale state was fixed.
+- Item 13: same account, so first touch is by design. **Follow-up (needs a design choice):** the `_asr_t` first-touch cookie is set on the app host with path `/`, so on the shared app domain one visitor's first touch is shared across *all* accounts' `/p/...` pages; the proxy doesn't know the account from the path before the page loads.
+- Item 6: not covered by e2e (no Meta Graph mock; `GRAPH_URL` is hard-coded). **Follow-up:** a Graph mock in `servers/mocks.ts` would let specs cover Meta Ads, datasets and social.
