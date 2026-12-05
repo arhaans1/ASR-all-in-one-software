@@ -19,7 +19,8 @@ const toast = (page: Page, text: string | RegExp) => expect(page.locator("[data-
 
 test("Two-step sign-in: turn it on with an authenticator code, sign in with the code, then remove it", async ({ page, browser }) => {
   const { email, subAccountId } = await newWorkspace(page, "TwoStep");
-  const [{ id: userId }] = await db<{ id: string }[]>`select id from profiles where email = lower(${email})`;
+  const [me] = await db<{ id: string }[]>`select id from profiles where email = lower(${email})`;
+  const userId = me!.id;
 
   await page.goto("/account/security");
   await expect(page.getByRole("heading", { name: "Two-step sign-in" })).toBeVisible();
