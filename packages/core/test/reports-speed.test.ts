@@ -31,8 +31,11 @@ const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.adm
 const n = (v: unknown) => Number(v ?? 0);
 
 async function legacyClientReport(tx: UserTx, subAccountId: string, days: ReportDays): Promise<ClientReport> {
-  const since = sql`now() - make_interval(days => ${days})`;
-  const prevSince = sql`now() - make_interval(days => ${days * 2})`;
+  // The window since: N calendar days in the account's time zone (was a rolling N × 24 hours, in India time).
+  const tz = sql`coalesce((select nullif(timezone, '') from sub_accounts where id = ${subAccountId}), 'Asia/Kolkata')`;
+  const firstDay = sql`((now() at time zone ${tz})::date - (${days} - 1))`;
+  const since = sql`(${firstDay}::timestamp at time zone ${tz})`;
+  const prevSince = sql`((${firstDay} - ${days}::int)::timestamp at time zone ${tz})`;
   const [k] = await tx.execute<Record<string, unknown>>(sql`
     select
       (select count(*) from contacts where sub_account_id = ${subAccountId} and created_at >= ${since}) as new_contacts,
@@ -54,7 +57,6 @@ async function legacyClientReport(tx: UserTx, subAccountId: string, days: Report
     select currency, sum(amount) as amount from orders
     where sub_account_id = ${subAccountId} and status = 'paid' and paid_at >= ${since}
     group by currency order by sum(amount) desc limit 1`);
-  const tz = "Asia/Kolkata";
   // One grouped pass over the window, then joined to the days (a subquery per day made RLS check every row 30-90 times).
   const series = (table: "contacts" | "orders") => {
     const at = table === "contacts" ? sql`o.created_at` : sql`o.paid_at`;
