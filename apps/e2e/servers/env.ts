@@ -8,6 +8,8 @@ export const AUTH_URL = `http://localhost:${AUTH_PORT}`;
 export const CRON_SECRET = "e2e-cron-secret";
 export const INBOUND_TOPIC = "arn:aws:sns:ap-south-1:123456789012:ses-inbound-e2e";
 export const INBOUND_DOMAIN = "reply.e2e.test";
+/** The Facebook Page every e2e Facebook Login grants (servers/mocks.ts). */
+export const GRAPH_PAGE_ID = "111222333";
 
 /** The test database (created fresh by servers/start.ts). */
 export function e2eDatabaseUrl() {
@@ -47,5 +49,8 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     AWS_SES_INBOUND_TOPIC_ARN: INBOUND_TOPIC,
     RESEND_API_KEY: "re_e2e",
     EMAIL_FROM: "ASR <noreply@e2e.test>",
+    // The social planner's Facebook app (Graph calls go to the mock; the login dialog is stubbed by the tests).
+    SOCIAL_META_APP_ID: "e2e-social-app",
+    SOCIAL_META_APP_SECRET: "e2e-social-secret",
   };
 }

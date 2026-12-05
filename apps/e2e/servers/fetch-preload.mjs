@@ -1,11 +1,11 @@
 /**
  * Loaded into the app's Node process for the end-to-end tests only (NODE_OPTIONS=--import=…).
- * Server-side fetch calls to Razorpay, Stripe, Amazon (SES, SNS, S3, STS) and Resend go to the local
+ * Server-side fetch calls to Razorpay, Stripe, Amazon (SES, SNS, S3, STS), Resend and Facebook's Graph API go to the local
  * mock (servers/mocks.ts) instead; every other outside host is refused, so a test run never reaches a
  * real (paid) service. Local addresses pass through unchanged.
  */
 const MOCK = process.env.E2E_MOCK_URL ?? "http://127.0.0.1:4010";
-const MOCKED = [/^api\.razorpay\.com$/, /^api\.stripe\.com$/, /\.amazonaws\.com$/, /^api\.resend\.com$/];
+const MOCKED = [/^api\.razorpay\.com$/, /^api\.stripe\.com$/, /\.amazonaws\.com$/, /^api\.resend\.com$/, /^graph\.facebook\.com$/];
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|::1)$/;
 const realFetch = globalThis.fetch;
 

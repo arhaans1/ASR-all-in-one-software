@@ -20,7 +20,7 @@ export const SOCIAL_APPROVAL_LABELS: Record<string, string> = {
   pending: "Waiting for approval",
   approved: "Approved",
   rejected: "Changes requested",
-  overridden: "Published by the agency without approval",
+  overridden: "Approved by the agency (override)",
 };
 
 export const SOCIAL_FORMATS = ["post", "reel"] as const;
