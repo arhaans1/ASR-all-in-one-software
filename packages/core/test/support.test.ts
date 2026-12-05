@@ -92,6 +92,8 @@ describe("support grants", () => {
 
     const list = await as(u.owner, (tx) => listSupportGrants(tx, agencyId));
     expect(list.map((g) => g.status).sort()).toEqual(["active", "revoked"]);
+    // Staff aren't in the agency, so their profiles are hidden from it: the names still show.
+    for (const g of list) expect(g.platform_user_name).toMatch(/support/i);
     await as(u.owner, (tx) => revokeSupportGrant(tx, whole));
     expect(await contactCount(u.support)).toBe(0);
   });
