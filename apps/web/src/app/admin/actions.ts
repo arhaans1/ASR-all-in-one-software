@@ -1,6 +1,6 @@
 "use server";
 
-import { adminCreateAgency, archiveAgency, INVITE_VALID_DAYS, restoreAgency, updateAgency, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, slugify } from "@asr/core";
+import { adminCreateAgency, archiveAgency, INVITE_VALID_DAYS, restoreAgency, updateAgency, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -12,7 +12,7 @@ export async function createAgencyWithOwnerAction(_: ActionState, form: FormData
   return runAction(async () => {
     await requireSuperAdmin();
     const name = formText(form, "name");
-    const slug = formText(form, "slug") || slugify(name);
+    const slug = formText(form, "slug") || undefined;
     const token = await asUser(async (tx, user) => {
       const agencyId = await adminCreateAgency(tx, { name, slug });
       const invite = await inviteToAgency(tx, { agencyId, userId: user.sub }, { email: formText(form, "ownerEmail"), role: "owner" });

@@ -1,6 +1,6 @@
 "use server";
 
-import { agencyEmailBrand, createAgency, createSubAccount, INVITE_VALID_DAYS, invitationEmail, onboardClient, sendPlatformEmail, slugify, UserFacingError } from "@asr/core";
+import { agencyEmailBrand, createAgency, createSubAccount, INVITE_VALID_DAYS, invitationEmail, onboardClient, sendPlatformEmail, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -12,7 +12,7 @@ export async function createAgencyAction(_: ActionState, form: FormData): Promis
   const result = await runAction(async () => {
     if (!agencySignupAllowed()) throw new UserFacingError("New agencies are created by the platform admin.");
     const name = formText(form, "name");
-    const slug = formText(form, "slug") || slugify(name);
+    const slug = formText(form, "slug") || undefined;
     agencyId = await asUser((tx) => createAgency(tx, { name, slug }));
   });
   if (result?.ok) redirect(`/agency/${agencyId}`);
