@@ -52,7 +52,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
                   label="GSTIN"
                   name="gstin"
                   defaultValue={profile.gstin ?? ""}
-                  maxLength={15}
+                  maxLength={20}
                   placeholder="27ABCDE1234F1Z5"
                   hint={profile.gstin ? stateName(profile.gstin.slice(0, 2)) : "15 characters"}
                   autoComplete="off"

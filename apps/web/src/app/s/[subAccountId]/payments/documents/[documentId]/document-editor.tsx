@@ -116,7 +116,7 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
           <Field label="Company / billing name" name="clientCompany" maxLength={200} defaultValue={doc.client.companyName ?? ""} />
           <Field label="Email" name="clientEmail" type="email" maxLength={200} defaultValue={doc.client.email ?? ""} />
           <Field label="Phone" name="clientPhone" type="tel" maxLength={40} defaultValue={doc.client.phone ?? ""} />
-          <Field label="GSTIN" name="clientGstin" maxLength={15} defaultValue={doc.client.gstin ?? ""} hint="optional" />
+          <Field label="GSTIN" name="clientGstin" maxLength={20} defaultValue={doc.client.gstin ?? ""} hint="optional" />
           <Field label="PAN" name="clientPan" maxLength={10} defaultValue={doc.client.pan ?? ""} hint="optional" />
           <div className="sm:col-span-2">
             <Label htmlFor="clientAddress">Billing address</Label>
