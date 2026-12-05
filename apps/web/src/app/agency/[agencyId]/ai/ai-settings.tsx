@@ -10,6 +10,7 @@ import { removeAiKeyAction, saveAiKeyAction, setBudgetAction, setPriceAction, se
 
 type Price = { provider: string; model: string; version: number; overridden: boolean; input: number; output: number; cacheRead: number; cacheWrite: number; perImage: Record<string, number>; batch: number };
 const PROVIDER_LABEL: Record<GenProvider, string> = { anthropic: "Anthropic (Claude)", openai: "OpenAI", xai: "xAI (Grok)", openrouter: "OpenRouter (your own key)" };
+const PRICE_FIELD = { input: "input per M tokens", output: "output per M tokens", cacheRead: "cache read per M tokens", cacheWrite: "cache write per M tokens", low: "low-quality image", medium: "medium-quality image", high: "high-quality image", batch: "batch multiplier" } as const;
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
 export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agencyId: string; keys: { provider: string; keyHint: string }[]; routing: Record<JobType, { provider: GenProvider; model: string; custom: boolean }>; prices: Price[]; accounts: { id: string; name: string; spend: number; cap: number | null }[] }) {
@@ -31,7 +32,9 @@ export function AiSettings({ agencyId, keys, routing, prices, accounts }: { agen
         </div>
         <ul className="divide-y divide-line">
           {GEN_PROVIDERS.map((p) => (
-            <KeyRow key={p} label={PROVIDER_LABEL[p]} hint={keys.find((k) => k.provider === p)?.keyHint} busy={busy} onSave={(k) => run(() => saveAiKeyAction(agencyId, p, k), "Key saved.")} onRemove={() => run(() => removeAiKeyAction(agencyId, p), "Key removed.")} />
+            <KeyRow key={p} label={PROVIDER_LABEL[p]} hint={keys.find((k) => k.provider === p)?.keyHint} busy={busy} onSave={(k) => run(() => saveAiKeyAction(agencyId, p, k), "Key saved.")} onRemove={() => {
+              if (confirm(`Remove your ${PROVIDER_LABEL[p]} key? AI jobs that use it stop until you add a key again.`)) run(() => removeAiKeyAction(agencyId, p), "Key removed.");
+            }} />
           ))}
         </ul>
       </Card>
@@ -138,7 +141,7 @@ function RoutingRow({ label, value, fallback, busy, onSave }: { label: string; v
           ))}
         </Select>
         <Input aria-label={`${label} model`} className="h-8 w-56" value={model} onChange={(e) => setModel(e.target.value)} />
-        <Button size="sm" variant="secondary" disabled={busy} onClick={() => onSave(provider, model)}>
+        <Button size="sm" variant="secondary" aria-label={`Save ${label} model`} disabled={busy} onClick={() => onSave(provider, model)}>
           <Save />
         </Button>
       </span>
@@ -158,7 +161,7 @@ function BudgetRow({ account, busy, onSave }: { account: { id: string; name: str
       <td className={table.td}>
         <span className="flex items-center gap-2">
           <Input aria-label={`Cap for ${account.name}`} type="number" min={0} step="1" className="h-8 w-28" value={cap} onChange={(e) => setCap(e.target.value)} placeholder="No cap" />
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => onSave(cap.trim() === "" ? null : Number(cap))}>
+          <Button size="sm" variant="secondary" aria-label={`Save cap for ${account.name}`} disabled={busy} onClick={() => onSave(cap.trim() === "" ? null : Number(cap))}>
             <Save />
           </Button>
         </span>
@@ -169,7 +172,7 @@ function BudgetRow({ account, busy, onSave }: { account: { id: string; name: str
 
 function PriceRow({ price, busy, onSave }: { price: Price; busy: boolean; onSave: (v: { provider: GenProvider; model: string; inputPerMtok: number; outputPerMtok: number; cacheReadPerMtok: number; cacheWritePerMtok: number; perImage: Record<string, number>; batchMultiplier: number }) => void }) {
   const [v, setV] = useState({ input: price.input, output: price.output, cacheRead: price.cacheRead, cacheWrite: price.cacheWrite, low: price.perImage.low ?? 0, medium: price.perImage.medium ?? 0, high: price.perImage.high ?? 0, batch: price.batch });
-  const num = (k: keyof typeof v) => <Input aria-label={k} type="number" min={0} step="0.001" className="h-8 w-20" value={v[k]} onChange={(e) => setV({ ...v, [k]: Number(e.target.value) })} />;
+  const num = (k: keyof typeof v) => <Input aria-label={`${price.model}: ${PRICE_FIELD[k]}`} type="number" min={0} step="0.001" className="h-8 w-20" value={v[k]} onChange={(e) => setV({ ...v, [k]: Number(e.target.value) })} />;
   const image = Object.keys(price.perImage).length > 0;
   return (
     <tr className={table.row}>
@@ -181,7 +184,7 @@ function PriceRow({ price, busy, onSave }: { price: Price; busy: boolean; onSave
       <td className={table.td}>{image ? <span className="flex gap-1">{num("low")}{num("medium")}{num("high")}</span> : "—"}</td>
       <td className={table.td}>{num("batch")}</td>
       <td className={table.td}>
-        <Button size="sm" variant="secondary" disabled={busy} onClick={() => onSave({ provider: price.provider as GenProvider, model: price.model, inputPerMtok: v.input, outputPerMtok: v.output, cacheReadPerMtok: v.cacheRead, cacheWritePerMtok: v.cacheWrite, perImage: image ? { low: v.low, medium: v.medium, high: v.high } : {}, batchMultiplier: v.batch })}>
+        <Button size="sm" variant="secondary" aria-label={`Save price for ${price.model}`} disabled={busy} onClick={() => onSave({ provider: price.provider as GenProvider, model: price.model, inputPerMtok: v.input, outputPerMtok: v.output, cacheReadPerMtok: v.cacheRead, cacheWritePerMtok: v.cacheWrite, perImage: image ? { low: v.low, medium: v.medium, high: v.high } : {}, batchMultiplier: v.batch })}>
           <Save />
         </Button>
       </td>

@@ -1,4 +1,4 @@
-import { getRouting, getSpend, listAgencyAiKeys, listPrices, listSubAccounts } from "@asr/core";
+import { getRouting, getSpend, listAgencyAiKeys, listBudgets, listPrices, listSubAccounts } from "@asr/core";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireAgency, startLoading } from "@/lib/session";
@@ -16,6 +16,7 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
       prices: await listPrices(tx, agencyId),
       spend: await getSpend(tx, { agencyId }),
       subs: await listSubAccounts(tx, agencyId),
+      caps: await listBudgets(tx, agencyId),
     })),
   );
   const ctx = await requireAgency(agencyId);
@@ -40,7 +41,8 @@ export default async function AgencyAiPage({ params }: { params: Promise<{ agenc
         prices={data.prices.map((p) => ({ provider: p.provider, model: p.model, version: p.version, overridden: p.overridden, input: Number(p.input_per_mtok), output: Number(p.output_per_mtok), cacheRead: Number(p.cache_read_per_mtok), cacheWrite: Number(p.cache_write_per_mtok), perImage: p.per_image, batch: Number(p.batch_multiplier) }))}
         accounts={data.subs.map((s) => {
           const row = data.spend.bySubAccount.find((r) => r.sub_account_id === s.id);
-          return { id: s.id, name: s.name, spend: row?.cost ?? 0, cap: row?.cap ?? null };
+          // The cap comes from the budgets themselves: an account with no AI use this month still shows its cap.
+          return { id: s.id, name: s.name, spend: row?.cost ?? 0, cap: data.caps.get(s.id) ?? null };
         })}
       />
     </>
