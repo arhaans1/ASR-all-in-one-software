@@ -1,0 +1,34 @@
+import { defineConfig, devices } from "@playwright/test";
+import { APP_URL } from "./servers/env";
+
+/**
+ * End-to-end tests of the money flows against a production build of the web app, with a fresh local
+ * database, a fake Supabase Auth and mocks for every paid outside service (see servers/). Build first:
+ * `pnpm --filter @asr/e2e e2e:build`, then `pnpm --filter @asr/e2e e2e` (see README.md).
+ */
+export default defineConfig({
+  testDir: "./tests",
+  // The flows share one database and server (each signs up its own agency); run them one at a time.
+  workers: 1,
+  fullyParallel: false,
+  timeout: 90_000,
+  expect: { timeout: 15_000 },
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  use: {
+    baseURL: APP_URL,
+    // Traces only for a retried test (CI), to see why it failed without recording every run.
+    trace: process.env.CI ? "on-first-retry" : "off",
+    screenshot: "only-on-failure",
+    ...devices["Desktop Chrome"],
+    ...(process.env.PW_CHROMIUM_PATH ? { launchOptions: { executablePath: process.env.PW_CHROMIUM_PATH } } : {}),
+  },
+  webServer: {
+    command: "pnpm exec tsx servers/start.ts",
+    url: `${APP_URL}/api/health`,
+    timeout: 180_000,
+    reuseExistingServer: !process.env.CI,
+    stdout: "pipe",
+    stderr: "pipe",
+  },
+});

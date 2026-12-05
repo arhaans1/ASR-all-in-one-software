@@ -1,0 +1,51 @@
+/** Ports and settings shared by the end-to-end servers and tests. */
+export const APP_PORT = Number(process.env.E2E_APP_PORT ?? 3100);
+export const AUTH_PORT = Number(process.env.E2E_AUTH_PORT ?? 54321);
+export const MOCK_PORT = Number(process.env.E2E_MOCK_PORT ?? 4010);
+export const APP_URL = `http://localhost:${APP_PORT}`;
+export const MOCK_URL = `http://localhost:${MOCK_PORT}`;
+export const AUTH_URL = `http://localhost:${AUTH_PORT}`;
+export const CRON_SECRET = "e2e-cron-secret";
+export const INBOUND_TOPIC = "arn:aws:sns:ap-south-1:123456789012:ses-inbound-e2e";
+export const INBOUND_DOMAIN = "reply.e2e.test";
+
+/** The test database (created fresh by servers/start.ts). */
+export function e2eDatabaseUrl() {
+  const base = new URL(process.env.TEST_DATABASE_URL ?? "postgres://postgres@localhost:54329/postgres");
+  base.pathname = "/asr_e2e";
+  return base.toString();
+}
+
+/** Settings the web app is built with (NEXT_PUBLIC_*, inlined at build time). */
+export const buildEnv = {
+  NEXT_PUBLIC_SUPABASE_URL: AUTH_URL,
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_e2e",
+  NEXT_TELEMETRY_DISABLED: "1",
+};
+
+/** Everything the app process needs at run time. No real keys: outside calls go to servers/mocks.ts. */
+export function runtimeEnv(preloadPath: string): Record<string, string> {
+  return {
+    ...buildEnv,
+    NODE_ENV: "production",
+    PORT: String(APP_PORT),
+    DATABASE_URL: e2eDatabaseUrl(),
+    APP_URL,
+    APP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+    CRON_SECRET,
+    ALLOW_AGENCY_SIGNUP: "true",
+    E2E_MOCK_URL: `http://127.0.0.1:${MOCK_PORT}`,
+    NODE_OPTIONS: `--import=${preloadPath}`,
+    // Built-in email through the SES mock; replies through the SNS mock.
+    AWS_SES_ACCESS_KEY_ID: "AKIAE2EEXAMPLE",
+    AWS_SES_SECRET_ACCESS_KEY: "e2e-secret",
+    AWS_SES_REGION: "ap-south-1",
+    AWS_SES_CONFIGURATION_SET: "asr-e2e",
+    AWS_SES_ACCOUNT_ID: "123456789012",
+    EMAIL_SHARED_DOMAIN: "mail.e2e.test",
+    SES_INBOUND_DOMAIN: INBOUND_DOMAIN,
+    AWS_SES_INBOUND_TOPIC_ARN: INBOUND_TOPIC,
+    RESEND_API_KEY: "re_e2e",
+    EMAIL_FROM: "ASR <noreply@e2e.test>",
+  };
+}

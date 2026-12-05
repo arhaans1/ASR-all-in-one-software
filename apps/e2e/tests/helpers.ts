@@ -1,0 +1,75 @@
+import { expect, type Page } from "@playwright/test";
+import postgres from "postgres";
+import { APP_URL, CRON_SECRET, e2eDatabaseUrl, MOCK_URL } from "../servers/env";
+
+/** Superuser access to the test database, for checking what the app stored (never for arranging app state). */
+export const db = postgres(e2eDatabaseUrl(), { max: 2, onnotice: () => {} });
+
+export const unique = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
+
+/** Signs up through the login page (the fake Supabase Auth returns a session straight away). */
+export async function signUp(page: Page, name: string, email: string, password = "e2e-password-1") {
+  await page.goto("/login?mode=signup");
+  await page.getByLabel("Your name").fill(name);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
+}
+
+/** Creates an agency from the home page; returns its id. */
+export async function createAgency(page: Page, name: string) {
+  await page.getByLabel("Agency name").fill(name);
+  await page.getByRole("button", { name: "Create agency" }).click();
+  await page.waitForURL(/\/agency\/[0-9a-f-]{36}/);
+  return /\/agency\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+}
+
+/** Creates a client account from the agency page; returns its id. */
+export async function createClientAccount(page: Page, agencyId: string, name: string) {
+  await page.goto(`/agency/${agencyId}`);
+  await page.getByRole("button", { name: "New client account" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Business name").fill(name);
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await page.waitForURL(/\/s\/[0-9a-f-]{36}/);
+  return /\/s\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+}
+
+/** A new person with an agency and one client account, ready to use. */
+export async function newWorkspace(page: Page, label: string) {
+  const email = `${unique(label)}@e2e.test`;
+  await signUp(page, `${label} Owner`, email);
+  const agencyId = await createAgency(page, `${label} Agency ${email.slice(label.length + 1, label.length + 7)}`);
+  const subAccountId = await createClientAccount(page, agencyId, `${label} Clinic`);
+  return { email, agencyId, subAccountId };
+}
+
+/** Runs the background jobs once, as Supabase's pg_cron would every minute. */
+export async function tick() {
+  const res = await fetch(`${APP_URL}/api/jobs/tick`, { method: "POST", headers: { authorization: `Bearer ${CRON_SECRET}` } });
+  expect(res.status, await res.clone().text()).toBeLessThan(300);
+  return res.json().catch(() => null);
+}
+
+/** What the app sent to a mocked outside service. */
+export async function sentTo(service: "ses" | "razorpay" | "resend") {
+  const res = await fetch(`${MOCK_URL}/__mock/requests?service=${service}`);
+  return (await res.json()) as { method: string; path: string; body: Record<string, unknown>; at: number }[];
+}
+
+export async function mock<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${MOCK_URL}${path}`, body === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return (await res.json()) as T;
+}
+
+/** Polls until `fn` returns something truthy (for work the app finishes after the response). */
+export async function eventually<T>(fn: () => Promise<T | null | undefined | false>, what: string, timeoutMs = 20_000): Promise<T> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}

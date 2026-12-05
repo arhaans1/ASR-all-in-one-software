@@ -14,3 +14,7 @@ next-env.d.ts
 # local test database
 .pgdata/
 .DS_Store
+
+# Playwright end-to-end output
+test-results/
+playwright-report/

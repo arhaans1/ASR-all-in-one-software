@@ -1,0 +1,19 @@
+{
+  "name": "@asr/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e:build": "tsx servers/build.ts",
+    "e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@asr/db": "workspace:*",
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.10.0",
+    "postgres": "3.4.9",
+    "tsx": "^4.19.0",
+    "typescript": "5.9.3"
+  }
+}
