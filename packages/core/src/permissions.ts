@@ -24,14 +24,40 @@ export async function guarded<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-export type RoleSummary = { id: string; key: string | null; name: string; level: string; isSystem: boolean; rank: number; clonedFrom: string | null; members: number; permissions: string[] };
+export type RoleSummary = {
+  id: string;
+  key: string | null;
+  name: string;
+  level: string;
+  isSystem: boolean;
+  rank: number;
+  clonedFrom: string | null;
+  dataScope: DataScope | null;
+  pushDefault: boolean;
+  members: number;
+  permissions: string[];
+};
 
-/** System roles and this agency's custom roles, with their permissions and how many hold each. */
+const roleColumns = {
+  id: roles.id,
+  key: roles.key,
+  name: roles.name,
+  level: roles.level,
+  isSystem: roles.isSystem,
+  rank: roles.rank,
+  clonedFrom: roles.clonedFrom,
+  dataScope: sql<DataScope | null>`${roles.dataScope}`,
+  pushDefault: roles.pushDefault,
+  subAccountId: roles.subAccountId,
+  pushedFrom: roles.pushedFrom,
+};
+
+/** System roles and this agency's custom roles (not client accounts' own), with their permissions and how many hold each. */
 export async function listRoles(tx: UserTx, agencyId: string): Promise<RoleSummary[]> {
   const rows = await tx
-    .select({ id: roles.id, key: roles.key, name: roles.name, level: roles.level, isSystem: roles.isSystem, rank: roles.rank, clonedFrom: roles.clonedFrom })
+    .select(roleColumns)
     .from(roles)
-    .where(and(or(isNull(roles.agencyId), eq(roles.agencyId, agencyId)), sql`${roles.level} <> 'platform'`))
+    .where(and(or(isNull(roles.agencyId), eq(roles.agencyId, agencyId)), isNull(roles.subAccountId), sql`${roles.level} <> 'platform'`))
     .orderBy(sql`${roles.isSystem} desc`, sql`${roles.rank} desc`, asc(roles.name));
   if (rows.length === 0) return [];
   const perms = await tx.select().from(rolePermissions).where(inArray(rolePermissions.roleId, rows.map((r) => r.id)));
@@ -40,21 +66,80 @@ export async function listRoles(tx: UserTx, agencyId: string): Promise<RoleSumma
     .from(memberships)
     .where(and(eq(memberships.agencyId, agencyId), inArray(memberships.roleId, rows.map((r) => r.id))))
     .groupBy(memberships.roleId);
-  return rows.map((r) => ({
+  return rows.map(({ subAccountId: _s, pushedFrom: _p, ...r }) => ({
     ...r,
     permissions: perms.filter((p) => p.roleId === r.id).map((p) => p.permissionKey),
     members: counts.find((c) => c.roleId === r.id)?.n ?? 0,
   }));
 }
 
+export type AccountRole = RoleSummary & {
+  /** system: built in; agency: one of the agency's custom roles; account: this client account's own. */
+  place: "system" | "agency" | "account";
+  /** For an account role copied from an agency role (app.set_role_default). */
+  pushedFrom: string | null;
+};
+
+/**
+ * The roles that can be used in a client account: system roles, the agency's custom roles and this account's own
+ * roles, with their permissions and how many people hold each here. An agency client role this account has its own
+ * copy of is left out (the copy stands in for it).
+ */
+export async function listSubAccountRoles(tx: UserTx, agencyId: string, subAccountId: string): Promise<AccountRole[]> {
+  const rows = await tx
+    .select(roleColumns)
+    .from(roles)
+    .where(and(or(isNull(roles.agencyId), and(eq(roles.agencyId, agencyId), or(isNull(roles.subAccountId), eq(roles.subAccountId, subAccountId)))), sql`${roles.level} <> 'platform'`))
+    .orderBy(sql`${roles.isSystem} desc`, sql`${roles.subAccountId} is null desc`, sql`${roles.rank} desc`, asc(roles.name));
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id);
+  const perms = await tx.select().from(rolePermissions).where(inArray(rolePermissions.roleId, ids));
+  const counts = await tx
+    .select({ roleId: memberships.roleId, n: sql<number>`count(*)::int` })
+    .from(memberships)
+    .where(and(eq(memberships.subAccountId, subAccountId), inArray(memberships.roleId, ids)))
+    .groupBy(memberships.roleId);
+  const copied = new Set(rows.filter((r) => r.subAccountId && r.pushedFrom).map((r) => r.pushedFrom));
+  return rows
+    .filter((r) => !copied.has(r.id))
+    .map(({ subAccountId: sub, ...r }) => ({
+      ...r,
+      place: r.isSystem ? ("system" as const) : sub ? ("account" as const) : ("agency" as const),
+      permissions: perms.filter((p) => p.roleId === r.id).map((p) => p.permissionKey),
+      members: counts.find((c) => c.roleId === r.id)?.n ?? 0,
+    }));
+}
+
 const roleName = z.string().trim().min(1, "Name the role").max(60);
+const scopeOrNull = z.enum(["all", "team", "assigned"]).nullable().default(null);
+
+export const subAccountRoleInput = z.object({ name: roleName, cloneFrom: z.uuid("Pick a role to start from"), dataScope: scopeOrNull });
+/** A client account's own role, cloned from another; it gets only the keys you hold and never ranks above you. */
+export const createSubAccountRole = (tx: UserTx, subAccountId: string, input: z.input<typeof subAccountRoleInput>) => {
+  const d = subAccountRoleInput.parse(input);
+  return guarded(async () => (await tx.execute<{ id: string }>(sql`select app.create_sub_account_role(${subAccountId}::uuid, ${d.name}, ${d.cloneFrom}::uuid, ${d.dataScope}) as id`))[0]!.id);
+};
+
+export const roleInput = z.object({ name: roleName, dataScope: scopeOrNull, permissions: z.array(z.string().max(80)).max(500) });
+/** Save a custom role's name, records setting and full set of keys; applies to everyone holding it. Returns how many do. */
+export const saveRole = (tx: UserTx, roleId: string, input: z.input<typeof roleInput>) => {
+  const d = roleInput.parse(input);
+  const keys = sql`array[${sql.join(d.permissions.length ? d.permissions.map((k) => sql`${k}`) : [sql`null`], sql`, `)}]::text[]`;
+  return guarded(async () => (await tx.execute<{ n: number }>(sql`select app.save_role(${roleId}::uuid, ${d.name}, ${d.dataScope}, array_remove(${keys}, null)) as n`))[0]!.n);
+};
+
+/** Agency: copy one of its client roles into every client account (and new ones from now on), or stop adding it to new ones. */
+export const setRoleDefault = (tx: UserTx, roleId: string, on: boolean, overwrite = false) =>
+  guarded(async () => (await tx.execute<{ r: { created: number; updated: number } }>(sql`select app.set_role_default(${roleId}::uuid, ${on}, ${overwrite}) as r`))[0]!.r);
 
 export const createRole = (tx: UserTx, agencyId: string, name: string, cloneFrom: string) =>
   guarded(async () => (await tx.execute<{ id: string }>(sql`select app.create_role(${agencyId}::uuid, ${roleName.parse(name)}, ${cloneFrom}::uuid) as id`))[0]!.id);
 export const renameRole = (tx: UserTx, roleId: string, name: string) => guarded(async () => void (await tx.execute(sql`select app.update_role(${roleId}::uuid, ${roleName.parse(name)})`)));
 export const setRolePermission = (tx: UserTx, roleId: string, key: string, on: boolean) =>
   guarded(async () => void (await tx.execute(sql`select app.set_role_permission(${roleId}::uuid, ${key}, ${on})`)));
-export const deleteRole = (tx: UserTx, roleId: string) => guarded(async () => void (await tx.execute(sql`select app.delete_role(${roleId}::uuid)`)));
+/** Delete a custom role; anyone holding it (and pending invitations) moves to the replacement. */
+export const deleteRole = (tx: UserTx, roleId: string, replacementId: string | null = null) =>
+  guarded(async () => void (await tx.execute(sql`select app.delete_role(${roleId}::uuid, ${replacementId}::uuid)`)));
 
 export type MemberAccess = {
   membershipId: string;
@@ -157,6 +242,17 @@ export async function listAgencySuperadminKeys(tx: UserTx, agencyId: string) {
 export const setAgencySuperadminKey = (tx: UserTx, agencyId: string, key: string, on: boolean) =>
   guarded(async () => void (await tx.execute(sql`select app.set_agency_superadmin_key(${agencyId}::uuid, ${key}, ${on})`)));
 export const isPlatformOwner = async (tx: UserTx) => (await tx.execute<{ ok: boolean }>(sql`select app.is_platform_owner() as ok`))[0]?.ok === true;
+
+/** The signed-in user's highest role rank in a client account (agency-wide roles count): roles above it can't be given or edited. */
+export async function myRoleRank(tx: UserTx, agencyId: string, subAccountId: string, userId: string): Promise<number> {
+  if (await isPlatformOwner(tx)) return 100000;
+  const [row] = await tx
+    .select({ rank: sql<number | null>`max(${roles.rank})::int` })
+    .from(memberships)
+    .innerJoin(roles, eq(roles.id, memberships.roleId))
+    .where(and(eq(memberships.userId, userId), eq(memberships.agencyId, agencyId), eq(memberships.status, "active"), or(isNull(memberships.subAccountId), eq(memberships.subAccountId, subAccountId))));
+  return row?.rank ?? 0;
+}
 
 /** The signed-in user's permission keys in a client account. */
 export async function myPermissions(tx: UserTx, subAccountId: string): Promise<string[]> {

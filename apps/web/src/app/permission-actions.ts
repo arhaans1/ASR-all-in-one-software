@@ -10,6 +10,7 @@ import {
   setPlanSnapshot,
   copyMembershipPermissions,
   createRole,
+  createSubAccountRole,
   deleteClientPlan,
   saveClientPlan,
   setAgencyFeature,
@@ -23,7 +24,9 @@ import {
   setContactOwner,
   setMembership,
   setMembershipOverride,
+  setRoleDefault,
   setRolePermission,
+  saveRole,
 } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { runDataAction, type DataResult } from "@/lib/actions";
@@ -91,11 +94,51 @@ export async function setRolePermissionAction(agencyId: string, roleId: string, 
   });
 }
 
-export async function deleteRoleAction(agencyId: string, roleId: string): Promise<DataResult<null>> {
+export async function deleteRoleAction(agencyId: string, roleId: string, replacementId: string | null = null): Promise<DataResult<null>> {
   return runDataAction(async () => {
     await requireAgency(agencyId);
-    await asUser((tx) => deleteRole(tx, roleId));
+    await asUser((tx) => deleteRole(tx, roleId, replacementId));
     revalidatePath(`/agency/${agencyId}/roles`);
+    return null;
+  });
+}
+
+/** Agency: copy a client role into every client account (and new ones), or stop adding it to new ones. */
+export async function setRoleDefaultAction(agencyId: string, roleId: string, on: boolean, overwrite: boolean): Promise<DataResult<{ created: number; updated: number }>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    const r = await asUser((tx) => setRoleDefault(tx, roleId, on, overwrite));
+    revalidatePath(`/agency/${agencyId}/roles`);
+    return r;
+  });
+}
+
+// ── A client account's own roles (Team → Roles) ───────────────────────────────────────────
+
+export async function createSubAccountRoleAction(subAccountId: string, input: { name: string; cloneFrom: string; dataScope: "all" | "team" | "assigned" | null }): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    await requireSubAccount(subAccountId);
+    const id = await asUser((tx) => createSubAccountRole(tx, subAccountId, input));
+    revalidatePath(`/s/${subAccountId}/team`, "layout");
+    return id;
+  });
+}
+
+/** Save a role's name, records setting and permissions; returns how many people hold it (all of them get the change). */
+export async function saveSubAccountRoleAction(subAccountId: string, roleId: string, input: { name: string; dataScope: "all" | "team" | "assigned" | null; permissions: string[] }): Promise<DataResult<number>> {
+  return runDataAction(async () => {
+    await requireSubAccount(subAccountId);
+    const n = await asUser((tx) => saveRole(tx, roleId, input));
+    revalidatePath(`/s/${subAccountId}/team`, "layout");
+    return n;
+  });
+}
+
+export async function deleteSubAccountRoleAction(subAccountId: string, roleId: string, replacementId: string | null): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireSubAccount(subAccountId);
+    await asUser((tx) => deleteRole(tx, roleId, replacementId));
+    revalidatePath(`/s/${subAccountId}/team`, "layout");
     return null;
   });
 }

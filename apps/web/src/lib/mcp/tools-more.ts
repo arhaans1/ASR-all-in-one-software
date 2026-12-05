@@ -1,6 +1,17 @@
 import "server-only";
 import {
   AdsError,
+  agencyAppOrigin,
+  agencyEmailBrand,
+  canManage,
+  createSubAccountRole,
+  INVITE_VALID_DAYS,
+  invitationEmail,
+  inviteToSubAccount,
+  listSubAccountRoles,
+  MODULE_KEYS,
+  saveRole,
+  sendPlatformEmail,
   buildAdsReport,
   clientReport,
   configFromLink,
@@ -125,6 +136,80 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
     const a = await ctx.account(sub_account_id);
     return ctx.as((tx) => listSubAccountTeam(tx, a.scope.subAccountId));
   }, { readOnly: true });
+
+  // ── Staff roles (Team → Roles) ──
+  tool(
+    "list_roles",
+    "Roles that can be given in this client account: built in (system), the agency's custom roles, and this account's own role templates, " +
+      "each with its permission keys, records setting (data_scope) and how many people hold it here. Use a role id with invite_team_member.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const roles = await ctx.as((tx) => listSubAccountRoles(tx, a.scope.agencyId, a.scope.subAccountId));
+      return roles
+        .filter((r) => r.level === "sub_account")
+        .map((r) => ({ id: r.id, name: r.name, place: r.place, dataScope: r.dataScope, members: r.members, permissions: r.permissions }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_role",
+    "Create a role template in this client account (admins), e.g. \"Sales closer\" with contacts, opportunities and conversations. " +
+      "It starts as a copy of clone_from (a role id from list_roles); pass permissions to set its keys exactly (e.g. contacts.view, contacts.edit, opportunities.view; " +
+      "a module's other keys need its \"<module>.view\"). It never gets permissions you don't have yourself.",
+    {
+      ...subArg,
+      name: z.string().min(1).max(60),
+      clone_from: z.uuid().describe("Role id from list_roles to start from"),
+      data_scope: z.enum(["all", "team", "assigned"]).optional().describe("Records holders see; default: the source role's"),
+      permissions: z.array(z.string().max(80)).max(500).optional().describe("Full list of permission keys; default: the source role's (those you hold)"),
+    },
+    async ({ sub_account_id, name, clone_from, data_scope, permissions }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as(async (tx) => {
+        const id = await createSubAccountRole(tx, a.scope.subAccountId, { name, cloneFrom: clone_from, dataScope: data_scope ?? null });
+        if (permissions) {
+          const created = (await listSubAccountRoles(tx, a.scope.agencyId, a.scope.subAccountId)).find((r) => r.id === id);
+          await saveRole(tx, id, { name, dataScope: created?.dataScope ?? data_scope ?? null, permissions });
+        }
+        const role = (await listSubAccountRoles(tx, a.scope.agencyId, a.scope.subAccountId)).find((r) => r.id === id);
+        return { id, name: role?.name ?? name, dataScope: role?.dataScope ?? null, permissions: role?.permissions ?? [] };
+      });
+    },
+  );
+
+  tool(
+    "invite_team_member",
+    "Invite someone to this client account's team (admins). Pass role_id from list_roles: it sets their permissions and records setting; " +
+      "modules can add or leave out modules for this person (default: exactly the role's). Emails them an invitation and returns the link too.",
+    {
+      ...subArg,
+      email: z.email(),
+      role_id: z.uuid().describe("Role id from list_roles"),
+      data_scope: z.enum(["all", "team", "assigned"]).optional().describe("Default: the role's records setting, else all"),
+      modules: z.array(z.enum(MODULE_KEYS)).optional().describe("Modules they can open; default: the role's"),
+    },
+    async ({ sub_account_id, email, role_id, data_scope, modules }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can invite people to this team.");
+      const { token, scope } = await ctx.as(async (tx) => {
+        const role = (await listSubAccountRoles(tx, a.scope.agencyId, a.scope.subAccountId)).find((r) => r.id === role_id && r.level === "sub_account");
+        if (!role) throw new UserFacingError("Pick a role from list_roles.");
+        const dataScope = data_scope ?? role.dataScope ?? "all";
+        const inv = await inviteToSubAccount(tx, a.scope, { email, role: "user", roleId: role_id, dataScope, modules });
+        return { token: inv.token, scope: dataScope };
+      });
+      const link = `${agencyAppOrigin(a.agency.branding) ?? ctx.origin}/invite/${token}`;
+      let emailed = false;
+      try {
+        emailed = !!(await sendPlatformEmail(invitationEmail({ to: email.trim().toLowerCase(), link, teamName: a.subAccount.name, invitedBy: null, validDays: INVITE_VALID_DAYS, brand: agencyEmailBrand(a.agency.name, a.agency.branding) })));
+      } catch (error) {
+        console.error("invite email failed", error);
+      }
+      return { invited: email, roleId: role_id, dataScope: scope, emailed, link, expiresInDays: INVITE_VALID_DAYS };
+    },
+  );
 
   tool(
     "get_report",

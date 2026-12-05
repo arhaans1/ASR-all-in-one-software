@@ -1,4 +1,4 @@
-import { agencyMembers, invitations, profiles, subAccountMembers, type UserTx } from "@asr/db";
+import { agencyMembers, invitations, profiles, rolePermissions, roles, subAccountMembers, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -30,11 +30,21 @@ export const subAccountInviteInput = z.object({
   email,
   role: z.enum(["admin", "user"]),
   modules,
+  /** A role from listSubAccountRoles. Picking one fills the modules (still tweakable) and the records setting. */
+  roleId: z.uuid().nullish(),
+  dataScope: z.enum(["all", "team", "assigned"]).nullish(),
 });
+
+/** Modules (invite ticks) a role opens: its "<module>.view" keys. */
+export const roleModules = (permissionKeys: string[]) => MODULE_KEYS.filter((m) => permissionKeys.includes(`${m}.view`));
 
 export type CreatedInvite = { id: string; token: string };
 
 function rethrowInviteError(error: unknown): never {
+  const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+  if ((cause?.code === "42501" || cause?.code === "22023") && cause.message && cause.message !== "not allowed" && !/row-level security/.test(cause.message)) {
+    throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+  }
   if (isPermissionDenied(error)) throw new UserFacingError("You don't have permission to invite people here.");
   throw error;
 }
@@ -74,6 +84,21 @@ export async function inviteToSubAccount(
 ): Promise<CreatedInvite> {
   const data = subAccountInviteInput.parse(input);
   await assertWithinLimit(tx, scope.agencyId, "seats");
+  // With a role, the legacy team role follows it (Account admin = admin) and the modules are the tweaks applied on
+  // accept; app.check_invitation_role refuses a role that doesn't fit here or is above the inviter.
+  let role = data.role;
+  let picked: string | null = null;
+  if (data.roleId) {
+    const [r] = await tx.select({ id: roles.id, key: roles.key, level: roles.level }).from(roles).where(eq(roles.id, data.roleId));
+    if (!r || r.level !== "sub_account") throw new UserFacingError("Pick a role for this client account.");
+    picked = r.id;
+    role = r.key === "sub_admin" || r.key === "sub_owner" ? "admin" : "user";
+    // No modules given (e.g. from MCP): exactly the role's.
+    if (input.modules === undefined) {
+      const keys = await tx.select({ key: rolePermissions.permissionKey }).from(rolePermissions).where(eq(rolePermissions.roleId, r.id));
+      data.modules = roleModules(keys.map((k) => k.key)) as typeof data.modules;
+    }
+  }
   const token = newToken();
   try {
     const [row] = await tx
@@ -82,8 +107,10 @@ export async function inviteToSubAccount(
         agencyId: scope.agencyId,
         subAccountId: scope.subAccountId,
         email: data.email,
-        subAccountRole: data.role,
-        modules: data.role === "admin" ? [] : data.modules,
+        subAccountRole: role,
+        modules: picked ? data.modules : role === "admin" ? [] : data.modules,
+        roleId: picked,
+        dataScope: picked ? (data.dataScope ?? null) : null,
         tokenHash: hashToken(token),
         invitedBy: scope.userId,
         expiresAt: expiry(),
