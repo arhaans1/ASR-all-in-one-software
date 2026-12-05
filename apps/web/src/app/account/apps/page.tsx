@@ -8,10 +8,12 @@ import { Card, CardBody, CardHeader, EmptyState, PageHeader } from "@/components
 import { appUrl } from "@/lib/app-url";
 import { asUser, requireUser } from "@/lib/session";
 import { disconnectAppAction } from "./actions";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export const metadata = { title: "Connected AI apps" };
 
-const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+// The server runs in UTC: show India time (this personal page has no account time zone).
+const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: DEFAULT_TIME_ZONE });
 
 export default async function ConnectedAppsPage() {
   await requireUser();
@@ -33,7 +35,7 @@ export default async function ConnectedAppsPage() {
                     <p className="text-xs text-muted">Connected {DATE.format(new Date(a.created_at))}{a.last_used_at ? ` · last used ${DATE.format(new Date(a.last_used_at))}` : ""}</p>
                   </div>
                   <ActionForm action={disconnectAppAction.bind(null, a.id)}>
-                    <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
+                    <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect<span className="sr-only"> {a.client_name}</span></SubmitButton>
                   </ActionForm>
                 </CardBody>
               </Card>
