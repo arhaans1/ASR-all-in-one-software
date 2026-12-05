@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace } from "./helpers";
+import { db, newWorkspace, eventually } from "./helpers";
 
 test("opportunities: edit the pipeline (rename, add, reorder, delete a stage with a deal) and mark a deal lost with a reason", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "Pipes");
@@ -23,7 +23,8 @@ test("opportunities: edit the pipeline (rename, add, reorder, delete a stage wit
   await dialog.getByLabel("Value (₹)").fill("60000");
   await dialog.getByRole("button", { name: /Add deal|Create|Save/ }).click();
   await expect(dialog).toBeHidden();
-  const [deal] = await db`select id from opportunities where sub_account_id = ${subAccountId} and title = 'Braces for Kiran'`;
+  // The card shows at once; the deal is saved a moment later.
+  const deal = await eventually(async () => (await db`select id from opportunities where sub_account_id = ${subAccountId} and title = 'Braces for Kiran'`)[0], "the saved deal");
 
   await page.getByRole("button", { name: "Edit pipeline" }).click();
   dialog = page.getByRole("dialog");
@@ -57,7 +58,7 @@ test("opportunities: edit the pipeline (rename, add, reorder, delete a stage wit
   await dialog.getByLabel("Move its deals to").selectOption({ label: "Called back" });
   await dialog.getByRole("button", { name: "Delete stage" }).click();
   await expect.poll(stagesNow).not.toContain(first);
-  const [moved] = await db`select s.name from opportunities o join pipeline_stages s on s.id = o.stage_id where o.id = ${deal!.id}`;
+  const [moved] = await db`select s.name from opportunities o join pipeline_stages s on s.id = o.stage_id where o.id = ${deal.id}`;
   expect(moved!.name).toBe("Called back");
   expect(second).not.toBe("Called back");
   await page.keyboard.press("Escape");
@@ -70,7 +71,7 @@ test("opportunities: edit the pipeline (rename, add, reorder, delete a stage wit
   await dialog.getByLabel("Why was it lost?").fill("Went with another clinic");
   await dialog.getByRole("button", { name: /Save/ }).click();
   await expect(dialog).toBeHidden();
-  await expect.poll(async () => (await db`select status, lost_reason from opportunities where id = ${deal!.id}`)[0]).toMatchObject({ status: "lost", lost_reason: "Went with another clinic" });
+  await expect.poll(async () => (await db`select status, lost_reason from opportunities where id = ${deal.id}`)[0]).toMatchObject({ status: "lost", lost_reason: "Went with another clinic" });
   await expect(page.getByText("Braces for Kiran")).toBeHidden();
   await page.getByRole("link", { name: "Lost" }).click();
   await expect(page.getByText("Braces for Kiran")).toBeVisible();

@@ -9,6 +9,7 @@ import {
   useDroppable,
   useSensor,
   useSensors,
+  type Announcements,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
@@ -123,12 +124,18 @@ function DealCardBody({ deal, dragging, card }: { deal: BoardDeal; dragging?: bo
 
 type Access = { conversations: boolean; contacts: boolean };
 
+/** Id prefix of a deal shown before the server has saved it. */
+const PENDING = "pending:";
+
 function DraggableDeal({ deal, onOpen, onNotes, card, access, subAccountId }: { deal: BoardDeal; onOpen: () => void; onNotes: () => void; card: CardCtx; access: Access; subAccountId: string }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: deal.id, data: { stageId: deal.stageId } });
+  // A deal just added shows straight away; it can be opened or moved once the server has saved it.
+  const saving = deal.id.startsWith(PENDING);
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: deal.id, data: { stageId: deal.stageId }, disabled: saving });
   return (
     <div
       ref={setNodeRef}
-      className={cn("rounded-lg border border-line bg-surface shadow-xs transition hover:border-line-strong hover:shadow-sm", isDragging && "opacity-30")}
+      aria-busy={saving || undefined}
+      className={cn("rounded-lg border border-line bg-surface shadow-xs transition hover:border-line-strong hover:shadow-sm", isDragging && "opacity-30", saving && "pointer-events-none opacity-60")}
     >
       <button
         type="button"
@@ -466,6 +473,67 @@ export function Board({
 
   const canAdd = contacts.length > 0;
 
+  // Add deal: the card appears at once; the server's copy replaces it when the board reloads.
+  function addDeal(form: FormData) {
+    const stageId = String(form.get("stageId") || addTo || columns[0]?.id || "");
+    const contactId = String(form.get("contactId") ?? "");
+    const value = Number(form.get("value")) || 0;
+    const now = new Date();
+    const temp: BoardDeal = {
+      id: `${PENDING}${now.getTime()}`,
+      stageId,
+      title: String(form.get("title") ?? "").trim(),
+      value,
+      currency: String(form.get("currency") || "INR"),
+      status: "open",
+      lostReason: null,
+      customFields: {},
+      contactId,
+      contactName: contacts.find((c) => c.id === contactId)?.name ?? "",
+      contactEmail: null,
+      contactPhone: null,
+      companyName: null,
+      tags: [],
+      source: null,
+      ownerName: null,
+      noteCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const place = (cols: BoardStage[], add: boolean) =>
+      cols.map((c) =>
+        c.id !== stageId
+          ? c
+          : add
+            ? { ...c, opportunities: [temp, ...c.opportunities], total: c.total + value }
+            : { ...c, opportunities: c.opportunities.filter((d) => d.id !== temp.id), total: c.total - value },
+      );
+    setColumns((cols) => place(cols, true));
+    setAddTo(null);
+    startTransition(async () => {
+      const result = await createOpportunityAction(subAccountId, undefined, form);
+      if (result?.ok) toast.success(result.message ?? "Deal added.");
+      else {
+        setColumns((cols) => place(cols, false));
+        toast.error(result?.error ?? "Couldn't add the deal.");
+      }
+    });
+  }
+
+  // What screen readers hear while dragging: names, not ids.
+  const dealName = (id: string | number) => columns.flatMap((c) => c.opportunities).find((d) => d.id === id)?.title ?? "Deal";
+  const stageName = (id: string | number | undefined) => columns.find((c) => c.id === id)?.name ?? "";
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${dealName(active.id)}.`,
+    onDragOver: ({ active, over }) => (over ? `${dealName(active.id)} is over ${stageName(over.id)}.` : `${dealName(active.id)} is not over a stage.`),
+    onDragEnd: ({ active, over }) => (over ? `${dealName(active.id)} moved to ${stageName(over.id)}.` : `${dealName(active.id)} was not moved.`),
+    onDragCancel: ({ active }) => `Moving ${dealName(active.id)} was cancelled.`,
+  };
+  const accessibility = {
+    announcements,
+    screenReaderInstructions: { draggable: "To move a deal, press space, use the arrow keys to choose a stage, then press space again. Press escape to cancel." },
+  };
+
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -481,8 +549,9 @@ export function Board({
           ) : null}
         </div>
       </div>
-      <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
-        <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+      <DndContext accessibility={accessibility} sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
+        {/* data-wide lets the page use the full width (app-shell), so every stage fits on wide screens. */}
+        <div data-wide className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
           {columns.map((stage) => (
             <Column key={stage.id} stage={stage} onOpen={setSelected} onNotes={setNotesFor} onAdd={() => setAddTo(stage.id)} canAdd={canAdd} card={card} access={access} subAccountId={subAccountId} />
           ))}
@@ -533,13 +602,19 @@ export function Board({
         title="New deal"
         description="Every deal belongs to a contact."
       >
-        <ActionForm action={createOpportunityAction.bind(null, subAccountId)} className="space-y-4" onSuccess={() => setAddTo(null)}>
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            addDeal(new FormData(event.currentTarget));
+          }}
+        >
           <input type="hidden" name="pipelineId" value={pipelineId} />
           <DealFields contacts={contacts} stages={columns} defaultStageId={addTo ?? undefined} dealFields={dealFields} />
           <div className="flex justify-end gap-2 pt-2">
-            <SubmitButton>Add deal</SubmitButton>
+            <Button type="submit">Add deal</Button>
           </div>
-        </ActionForm>
+        </form>
       </Dialog>
     </>
   );

@@ -1,0 +1,53 @@
+import { expect, test } from "@playwright/test";
+import { db, newWorkspace } from "./helpers";
+
+test("opportunities: Add deal shows the card at once, every stage fits on a wide screen, drag announcements use names", async ({ page }) => {
+  const { subAccountId } = await newWorkspace(page, "Deals");
+  await page.goto(`/s/${subAccountId}/contacts`);
+  await page.getByRole("button", { name: "Add contact" }).first().click();
+  const contactDialog = page.getByRole("dialog");
+  await contactDialog.getByLabel("First name").fill("Anita");
+  await contactDialog.getByRole("button", { name: "Add contact" }).click();
+  await expect(contactDialog).toBeHidden();
+
+  // Wide screen: the board uses the full width, so the last stage isn't cut off.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(`/s/${subAccountId}/opportunities`);
+  const last = page.getByRole("region", { name: "Negotiation" });
+  const box = (await last.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(1920);
+
+  // A slow server (prod took 5-6 s): the card still appears straight away, then is saved.
+  await page.route("**/opportunities**", async (route) => {
+    if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 4000));
+    await route.continue();
+  });
+  for (const title of ["Braces", "Implants package"]) {
+    await page.getByRole("button", { name: "Add deal" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Deal name").fill(title);
+    await dialog.getByLabel("Contact").selectOption({ label: "Anita" });
+    await dialog.getByLabel("Value (₹)").fill("1200");
+    await dialog.getByRole("button", { name: "Add deal" }).click();
+    await expect(dialog).toBeHidden({ timeout: 1000 });
+    await expect(page.getByRole("region", { name: "New lead" }).getByText(title)).toBeVisible({ timeout: 1000 });
+  }
+  await expect(page.getByRole("region", { name: "New lead" })).toContainText("₹2,400");
+  await expect.poll(async () => (await db`select title from opportunities where sub_account_id = ${subAccountId} order by title`).map((r) => r.title), { timeout: 15_000 }).toEqual(["Braces", "Implants package"]);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.reload();
+  await expect(page.getByRole("region", { name: "New lead" }).getByText("Braces")).toBeVisible();
+
+  // Drag a deal: screen readers hear the deal and stage names, not ids.
+  const card = page.getByRole("button", { name: /^Braces,/ });
+  const a = (await card.boundingBox())!;
+  const b = (await page.getByRole("region", { name: "Proposal sent" }).boundingBox())!;
+  await page.mouse.move(a.x + 20, a.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 60, a.y + 30, { steps: 5 });
+  await page.mouse.move(b.x + 60, b.y + 100, { steps: 10 });
+  await page.mouse.up();
+  await expect(page.getByRole("region", { name: "Proposal sent" }).getByText("Braces")).toBeVisible();
+  await expect(page.locator("[id^=DndLiveRegion]")).toHaveText("Braces moved to Proposal sent.");
+  await expect.poll(async () => (await db`select s.name from opportunities o join pipeline_stages s on s.id = o.stage_id where o.sub_account_id = ${subAccountId} and o.title = 'Braces'`)[0]?.name).toBe("Proposal sent");
+});
