@@ -76,6 +76,13 @@ export function startMocks(port: number) {
       const l = [...links.values()].find((x) => x.paymentId === pay[1]);
       return json(res, l ? 200 : 404, l ? { id: pay[1], status: "captured", amount: l.amount, currency: l.currency, method: "upi" } : { error: { description: "not found" } });
     }
+    const refund = /^\/v1\/payments\/(pay_\w+)\/refund$/.exec(path);
+    if (req.method === "POST" && refund) {
+      const l = [...links.values()].find((x) => x.paymentId === refund[1]);
+      if (!l) return json(res, 400, { error: { description: "The id provided does not exist" } });
+      const b = JSON.parse(raw) as { amount?: number; notes?: Record<string, string> };
+      return json(res, 200, { id: `rfnd_${randomBytes(7).toString("hex")}`, entity: "refund", payment_id: refund[1], amount: b.amount ?? l.amount, currency: l.currency, notes: b.notes ?? {}, status: "processed" });
+    }
     return json(res, 400, { error: { description: `mock razorpay: ${req.method} ${path} isn't implemented` } });
   }
 
