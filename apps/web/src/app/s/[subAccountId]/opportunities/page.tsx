@@ -1,4 +1,4 @@
-import { canManage, contactDisplayName, contactPickList, getBoard, getPreferences, listCustomFields, listPipelineSummaries, parseDealCard, visibleModules, type DealStatus } from "@asr/core";
+import { canManage, contactDisplayName, contactPickList, getBoard, getPreferences, listCustomFields, listPipelineSummaries, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { KanbanSquare, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, cn, EmptyState, formatMoney, PageHeader } from "@/components/ui";
@@ -25,20 +25,20 @@ export default async function OpportunitiesPage({
   const { subAccountId } = await params;
   const { pipeline: pipelineParam, status: statusParam } = await searchParams;
   const status = (STATUSES.find((s) => s.key === statusParam)?.key ?? "open") as DealStatus;
-  // The board loads while the access check runs (RLS applies); its queries go out together.
+  // The board loads while the access check runs (RLS applies).
   const boardData = startLoading(
     asUser(async (tx, user) => {
-      const [pipelines, dealFields, prefs] = await Promise.all([
-        listPipelineSummaries(tx, subAccountId),
-        listCustomFields(tx, subAccountId, "opportunity"),
-        getPreferences(tx, user.sub),
-      ]);
+      const [pipelines, dealFields, prefs] = await oneByOne(
+        () => listPipelineSummaries(tx, subAccountId),
+        () => listCustomFields(tx, subAccountId, "opportunity"),
+        () => getPreferences(tx, user.sub),
+      );
       const pipeline = pipelines.find((p) => p.id === pipelineParam) ?? pipelines[0];
       if (!pipeline) return null;
-      const [board, openBoard] = await Promise.all([
-        getBoard(tx, subAccountId, pipeline.id, status),
-        status === "open" ? null : getBoard(tx, subAccountId, pipeline.id, "open"),
-      ]);
+      const [board, openBoard] = await oneByOne(
+        () => getBoard(tx, subAccountId, pipeline.id, status),
+        () => status === "open" ? null : getBoard(tx, subAccountId, pipeline.id, "open"),
+      );
       return { pipelines, pipeline, board, openBoard: openBoard ?? board, dealFields, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
     }),
   );

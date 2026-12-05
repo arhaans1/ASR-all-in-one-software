@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, FUNNEL_KINDS, getFunnel, listCalendars, listDomains, listMetaDatasets, listProducts } from "@asr/core";
+import { canEditCustomCode, canManage, FUNNEL_KINDS, getFunnel, listCalendars, listDomains, listMetaDatasets, listProducts, oneByOne } from "@asr/core";
 import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -331,7 +331,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
 /** The funnel's Meta dataset (else the site's) and head / body code for all its pages. */
 async function FunnelTracking({ subAccountId, funnelId, admin, initial }: { subAccountId: string; funnelId: string; admin: boolean; initial: { metaDatasetId: string; headCode: string; bodyCode: string; autoEvents?: AutoMetaSettings } }) {
   const [datasets, canCode, domains] = await asUser((tx) =>
-    Promise.all([listMetaDatasets(tx, subAccountId), canEditCustomCode(tx, subAccountId), admin ? listDomains(tx, subAccountId).catch(() => []) : []]),
+    oneByOne(() => listMetaDatasets(tx, subAccountId), () => canEditCustomCode(tx, subAccountId), () => admin ? listDomains(tx, subAccountId).catch(() => []) : []),
   );
   return (
     <div className="max-w-3xl space-y-6">

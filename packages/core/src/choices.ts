@@ -1,5 +1,6 @@
 import { calendars, communities, courses, forms, pipelineStages, pipelines, products, webinars, type UserTx } from "@asr/db";
 import { asc, desc, eq, sql } from "drizzle-orm";
+import { oneByOne } from "./one-by-one";
 
 /*
  * Light lists for pickers (the automation builder's dropdowns): the same rows, in the same order,
@@ -38,13 +39,12 @@ export async function webinarChoices(tx: UserTx, subAccountId: string) {
 
 /** Pipelines (oldest first) with their stages in board order: two queries instead of one per pipeline. */
 export async function pipelineChoices(tx: UserTx, subAccountId: string) {
-  const [list, stages] = await Promise.all([
-    tx.select({ id: pipelines.id, name: pipelines.name }).from(pipelines).where(eq(pipelines.subAccountId, subAccountId)).orderBy(asc(pipelines.createdAt)),
-    tx
+  const [list, stages] = await oneByOne(
+    () => tx.select({ id: pipelines.id, name: pipelines.name }).from(pipelines).where(eq(pipelines.subAccountId, subAccountId)).orderBy(asc(pipelines.createdAt)),
+    () => tx
       .select({ id: pipelineStages.id, name: pipelineStages.name, pipelineId: pipelineStages.pipelineId })
       .from(pipelineStages)
       .where(eq(pipelineStages.subAccountId, subAccountId))
-      .orderBy(asc(pipelineStages.position), asc(pipelineStages.createdAt)),
-  ]);
+      .orderBy(asc(pipelineStages.position), asc(pipelineStages.createdAt)));
   return list.map((p) => ({ ...p, stages: stages.filter((s) => s.pipelineId === p.id).map((s) => ({ id: s.id, name: s.name })) }));
 }

@@ -14,8 +14,7 @@ export const metadata = { title: "ASR GST invoices" };
 export default async function PlatformGstPage() {
   const data = await asSuperAdmin(async (tx) => {
     if (!(await isPlatformOwner(tx))) return null;
-    const [profile, invoices] = await Promise.all([getPlatformTaxProfile(tx), listAllAgencyInvoices(tx)]);
-    return { profile, invoices };
+    return { profile: await getPlatformTaxProfile(tx), invoices: await listAllAgencyInvoices(tx) };
   });
   if (!data) notFound();
   const { profile, invoices } = data;

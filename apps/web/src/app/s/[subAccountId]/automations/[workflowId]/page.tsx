@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listCustomFields, listMetaDatasets, listSocialAccounts, listSocialPostChoices, listTemplates, listTriggerLinks, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowFunnelDataset, workflowProgress } from "@asr/core";
+import { calendarChoices, canManage, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listCustomFields, listMetaDatasets, listSocialAccounts, listSocialPostChoices, listTemplates, listTriggerLinks, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,23 +11,23 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
   const { subAccountId, workflowId } = await params;
   const validId = /^[0-9a-f-]{36}$/i.test(workflowId);
   // Everything loads while the access check runs (RLS applies), in two transactions side by side,
-  // each sending its queries together. The pickers only need ids and names (packages/core/src/choices.ts).
+  // the pickers in one and the workflow in the other. The pickers only need ids and names (packages/core/src/choices.ts).
   const workflow = startLoading(
     validId
       ? asUser(async (tx) => {
           const wf = await getWorkflow(tx, subAccountId, workflowId);
           if (!wf) return null;
-          const [progress, funnel, fields, links, templates, channels, datasets, socialAccounts, socialPosts] = await Promise.all([
-            workflowProgress(tx, workflowId),
-            workflowFunnelDataset(tx, subAccountId, workflowId),
-            listCustomFields(tx, subAccountId).catch(() => []),
-            listTriggerLinks(tx, subAccountId).catch(() => []),
-            listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => []),
-            listChannels(tx, subAccountId).catch(() => []),
-            listMetaDatasets(tx, subAccountId).catch(() => []),
-            listSocialAccounts(tx, subAccountId).catch(() => []),
-            listSocialPostChoices(tx, subAccountId).catch(() => []),
-          ]);
+          const [progress, funnel, fields, links, templates, channels, datasets, socialAccounts, socialPosts] = await oneByOne(
+            () => workflowProgress(tx, workflowId),
+            () => workflowFunnelDataset(tx, subAccountId, workflowId),
+            () => listCustomFields(tx, subAccountId).catch(() => []),
+            () => listTriggerLinks(tx, subAccountId).catch(() => []),
+            () => listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => []),
+            () => listChannels(tx, subAccountId).catch(() => []),
+            () => listMetaDatasets(tx, subAccountId).catch(() => []),
+            () => listSocialAccounts(tx, subAccountId).catch(() => []),
+            () => listSocialPostChoices(tx, subAccountId).catch(() => []),
+          );
           return { wf, progress, funnel, fields, links, templates: templates.map(templateChoice), channels, datasets, socialAccounts, socialPosts };
         })
       : Promise.resolve(null),
@@ -35,15 +35,15 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
   const pickers = startLoading(
     validId
       ? asUser((tx) =>
-          Promise.all([
-            formChoices(tx, subAccountId).catch(() => []),
-            calendarChoices(tx, subAccountId).catch(() => []),
-            productChoices(tx, subAccountId).catch(() => []),
-            courseChoices(tx, subAccountId).catch(() => []),
-            communityChoices(tx, subAccountId).catch(() => []),
-            webinarChoices(tx, subAccountId).catch(() => []),
-            pipelineChoices(tx, subAccountId).catch(() => []),
-          ]),
+          oneByOne(
+            () => formChoices(tx, subAccountId).catch(() => []),
+            () => calendarChoices(tx, subAccountId).catch(() => []),
+            () => productChoices(tx, subAccountId).catch(() => []),
+            () => courseChoices(tx, subAccountId).catch(() => []),
+            () => communityChoices(tx, subAccountId).catch(() => []),
+            () => webinarChoices(tx, subAccountId).catch(() => []),
+            () => pipelineChoices(tx, subAccountId).catch(() => []),
+          ),
         )
       : Promise.resolve(null),
   );

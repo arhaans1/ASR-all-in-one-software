@@ -1,4 +1,4 @@
-import { answerText, getForm, isSignatureValue, listSubmissions } from "@asr/core";
+import { answerText, getForm, isSignatureValue, listSubmissions, oneByOne } from "@asr/core";
 import { ArrowLeft, Inbox } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -13,11 +13,11 @@ const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: 
 export default async function SubmissionsPage({ params }: { params: Promise<{ subAccountId: string; formId: string }> }) {
   const { subAccountId, formId } = await params;
   const validId = /^[0-9a-f-]{36}$/i.test(formId);
-  // The form and its submissions load together while the access check runs (RLS applies).
+  // The form and its submissions load while the access check runs (RLS applies).
   const loaded = startLoading(
     validId
       ? asUser(async (tx) => {
-          const [form, rows] = await Promise.all([getForm(tx, subAccountId, formId), listSubmissions(tx, subAccountId, formId, 200)]);
+          const [form, rows] = await oneByOne(() => getForm(tx, subAccountId, formId), () => listSubmissions(tx, subAccountId, formId, 200));
           return form ? { form, rows } : null;
         })
       : Promise.resolve(null),

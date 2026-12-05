@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavSection } from "@/components/shell/icons";
-import { hasAgencyVisit, isPlatformOwner } from "@asr/core";
+import { hasAgencyVisit, isPlatformOwner, oneByOne } from "@asr/core";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";
@@ -20,7 +20,7 @@ export default async function AgencyLayout({ children, params }: { children: Rea
   // Platform staff need an open support grant or owner visit; without one the agency's data is hidden by RLS.
   const [visit, owner] =
     ctx.role === "platform_admin"
-      ? await asUser((tx) => Promise.all([hasAgencyVisit(tx, agencyId).then((open) => (open ? ("open" as const) : ("none" as const))), isPlatformOwner(tx)]))
+      ? await asUser((tx) => oneByOne(() => hasAgencyVisit(tx, agencyId).then((open) => (open ? ("open" as const) : ("none" as const))), () => isPlatformOwner(tx)))
       : (["member", false] as const);
   const base = `/agency/${agencyId}`;
   const sections: NavSection[] = [

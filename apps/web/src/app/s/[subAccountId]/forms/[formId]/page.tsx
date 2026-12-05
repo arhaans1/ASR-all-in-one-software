@@ -1,4 +1,4 @@
-import { getForm, listCustomFields, listHostCandidates } from "@asr/core";
+import { getForm, listCustomFields, listHostCandidates, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -12,7 +12,7 @@ export default async function FormBuilderPage({ params }: { params: Promise<{ su
   const { subAccountId, formId } = await params;
   const loaded = startLoading(
     asUser((tx) =>
-      Promise.all([getForm(tx, subAccountId, formId), listCustomFields(tx, subAccountId, "contact").catch(() => []), listHostCandidates(tx, subAccountId).catch(() => [])]),
+      oneByOne(() => getForm(tx, subAccountId, formId), () => listCustomFields(tx, subAccountId, "contact").catch(() => []), () => listHostCandidates(tx, subAccountId).catch(() => [])),
     ),
   );
   const ctx = await requireModule(subAccountId, "funnels");

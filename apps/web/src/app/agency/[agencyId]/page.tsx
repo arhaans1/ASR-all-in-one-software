@@ -1,4 +1,4 @@
-import { listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests, PAUSE_REASONS } from "@asr/core";
+import { listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests, PAUSE_REASONS, oneByOne } from "@asr/core";
 import { ArrowUpRight, Building2 } from "lucide-react";
 import Link from "next/link";
 import { AccountMenu } from "@/components/account-menu";
@@ -16,7 +16,7 @@ export const metadata = { title: "Client accounts" };
 export default async function AgencyClientsPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
   // The client list loads while the access check runs (RLS applies).
-  const main = startLoading(asUser((tx) => Promise.all([listSubAccounts(tx, agencyId), listOnboardings(tx, agencyId), listUpgradeRequests(tx, agencyId)])));
+  const main = startLoading(asUser((tx) => oneByOne(() => listSubAccounts(tx, agencyId), () => listOnboardings(tx, agencyId), () => listUpgradeRequests(tx, agencyId))));
   const ctx = await requireAgency(agencyId);
   const canCreate = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.create");
   const canPause = ctx.role === "platform_admin" || ctx.permissions.includes("saas_plans.manage");
@@ -26,7 +26,7 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
   const [[subs, onboardings, requests], [archived, plans, snaps]] = await Promise.all([
     main(),
     canDelete || canCreate
-      ? asUser((tx) => Promise.all([canDelete ? listArchivedSubAccounts(tx, agencyId) : [], canCreate ? listClientPlans(tx, agencyId) : [], canCreate ? listSnapshots(tx, agencyId) : []]))
+      ? asUser((tx) => oneByOne(() => canDelete ? listArchivedSubAccounts(tx, agencyId) : [], () => canCreate ? listClientPlans(tx, agencyId) : [], () => canCreate ? listSnapshots(tx, agencyId) : []))
       : ([[], [], []] as const),
   ]);
   const pendingOwner = new Map(onboardings.recent.filter((o) => o.invitation_id && !o.invitation_accepted && o.sub_account_id).map((o) => [o.sub_account_id!, o.owner_email]));

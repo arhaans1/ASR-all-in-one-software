@@ -22,6 +22,7 @@ import {
   SUBSCRIPTION_STATUSES,
   subscriptionPlanOptions,
   type PlanOption,
+  oneByOne,
 } from "@asr/core";
 import { CreditCard, TicketPercent } from "lucide-react";
 import Link from "next/link";
@@ -62,19 +63,19 @@ const SUB_TONE = { pending: "neutral", active: "success", past_due: "danger", ca
 export default async function PaymentsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   // Products, orders and the rest load while the access check runs (RLS applies), in two transactions
-  // side by side, each sending its queries together.
+  // side by side.
   const catalog = startLoading(
-    asUser((tx) => Promise.all([listProducts(tx, subAccountId), listCoupons(tx, subAccountId), myPermissions(tx, subAccountId), getTaxProfile(tx, subAccountId)])),
+    asUser((tx) => oneByOne(() => listProducts(tx, subAccountId), () => listCoupons(tx, subAccountId), () => myPermissions(tx, subAccountId), () => getTaxProfile(tx, subAccountId))),
   );
   const history = startLoading(
     asUser((tx) =>
-      Promise.all([
-        listOrders(tx, subAccountId, { limit: 50 }),
-        listRefunds(tx, subAccountId, { limit: 200 }),
-        listSubscriptions(tx, subAccountId, { limit: 100 }),
-        listInvoices(tx, subAccountId, 500),
-        listCreditNotes(tx, subAccountId, 500),
-      ]),
+      oneByOne(
+        () => listOrders(tx, subAccountId, { limit: 50 }),
+        () => listRefunds(tx, subAccountId, { limit: 200 }),
+        () => listSubscriptions(tx, subAccountId, { limit: 100 }),
+        () => listInvoices(tx, subAccountId, 500),
+        () => listCreditNotes(tx, subAccountId, 500),
+      ),
     ),
   );
   const ctx = await requireModule(subAccountId, "payments");
@@ -86,12 +87,12 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
     history(),
     manager
       ? asUser((tx) =>
-          Promise.all([
-            listPaymentAccounts(tx, subAccountId),
-            listCourses(tx, subAccountId).catch(() => []),
-            listCommunities(tx, subAccountId).catch(() => []),
-            sellsPlans ? listClientPlans(tx, ctx.agency.id) : [],
-          ]),
+          oneByOne(
+            () => listPaymentAccounts(tx, subAccountId),
+            () => listCourses(tx, subAccountId).catch(() => []),
+            () => listCommunities(tx, subAccountId).catch(() => []),
+            () => sellsPlans ? listClientPlans(tx, ctx.agency.id) : [],
+          ),
         )
       : ([[], [], [], []] as const),
   ]);

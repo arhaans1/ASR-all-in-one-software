@@ -1,4 +1,4 @@
-import { accountTimeZone, canManage, eventInputValue, getCommunity, listCommunityEvents, listCourses, listMembers, listPosts, listProducts, productsForCommunity, type CommunityEvent } from "@asr/core";
+import { accountTimeZone, canManage, eventInputValue, getCommunity, listCommunityEvents, listCourses, listMembers, listPosts, listProducts, productsForCommunity, type CommunityEvent, oneByOne } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,23 +19,23 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   const { tab = "feed", ch } = await searchParams;
   const validId = /^[0-9a-f-]{36}$/i.test(communityId);
   const channelId = ch && /^[0-9a-f-]{36}$/i.test(ch) ? ch : undefined;
-  // Loads while the access check runs (RLS applies); after the community, the tab's queries go out together.
+  // Loads while the access check runs (RLS applies); after the community, the tab's queries run one by one.
   const loaded = startLoading(
     validId
       ? asUser(async (tx) => {
           const c = await getCommunity(tx, subAccountId, communityId);
           if (!c) return null;
           const settings = tab === "settings";
-          const [posts, members, courses, grants, products, events] = await Promise.all([
-            tab === "feed" ? listPosts(tx, communityId, channelId) : [],
-            tab === "members" ? listMembers(tx, communityId) : [],
-            settings && c.kind === "group" ? listCourses(tx, subAccountId).catch(() => []) : [],
-            settings ? productsForCommunity(tx, subAccountId, communityId) : [],
-            settings ? listProducts(tx, subAccountId).catch(() => []) : [],
-            tab === "events"
-              ? Promise.all([listCommunityEvents(tx, communityId), listCommunityEvents(tx, communityId, "past"), accountTimeZone(tx, subAccountId)]).then(([upcoming, past, tz]) => ({ upcoming, past, tz }))
+          const [posts, members, courses, grants, products, events] = await oneByOne(
+            () => tab === "feed" ? listPosts(tx, communityId, channelId) : [],
+            () => tab === "members" ? listMembers(tx, communityId) : [],
+            () => settings && c.kind === "group" ? listCourses(tx, subAccountId).catch(() => []) : [],
+            () => settings ? productsForCommunity(tx, subAccountId, communityId) : [],
+            () => settings ? listProducts(tx, subAccountId).catch(() => []) : [],
+            () => tab === "events"
+              ? oneByOne(() => listCommunityEvents(tx, communityId), () => listCommunityEvents(tx, communityId, "past"), () => accountTimeZone(tx, subAccountId)).then(([upcoming, past, tz]) => ({ upcoming, past, tz }))
               : null,
-          ]);
+          );
           return { c, posts, members, courses, grants, products, events };
         })
       : Promise.resolve(null),

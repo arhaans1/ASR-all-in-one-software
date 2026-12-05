@@ -1,4 +1,4 @@
-import { canManage, countCourseComments, courseQuizResults, formatCertificateCode, getCourse, listCourseComments, listCourses, listStudents, storedQuiz } from "@asr/core";
+import { canManage, countCourseComments, courseQuizResults, formatCertificateCode, getCourse, listCourseComments, listCourses, listStudents, storedQuiz, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,19 +19,19 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   const { subAccountId, courseId } = await params;
   const tab = (await searchParams).tab ?? "content";
   const validId = /^[0-9a-f-]{36}$/i.test(courseId);
-  // Loads while the access check runs (RLS applies); after the course, the tab's queries go out together.
+  // Loads while the access check runs (RLS applies); after the course, the tab's queries run one by one.
   const loaded = startLoading(
     validId
       ? asUser(async (tx) => {
           const course = await getCourse(tx, subAccountId, courseId);
           if (!course) return null;
-          const [students, quizResults, comments, commentCount, others] = await Promise.all([
-            tab === "students" ? listStudents(tx, courseId) : [],
-            tab === "quizzes" ? courseQuizResults(tx, courseId) : [],
-            tab === "comments" ? listCourseComments(tx, courseId) : [],
-            countCourseComments(tx, courseId),
-            tab === "settings" || course.bundleCourseIds.length || course.inBundles.length ? listCourses(tx, subAccountId).then((all) => all.filter((c) => c.id !== courseId)) : [],
-          ]);
+          const [students, quizResults, comments, commentCount, others] = await oneByOne(
+            () => tab === "students" ? listStudents(tx, courseId) : [],
+            () => tab === "quizzes" ? courseQuizResults(tx, courseId) : [],
+            () => tab === "comments" ? listCourseComments(tx, courseId) : [],
+            () => countCourseComments(tx, courseId),
+            () => tab === "settings" || course.bundleCourseIds.length || course.inBundles.length ? listCourses(tx, subAccountId).then((all) => all.filter((c) => c.id !== courseId)) : [],
+          );
           return { course, students, quizResults, comments, commentCount, others };
         })
       : Promise.resolve(null),

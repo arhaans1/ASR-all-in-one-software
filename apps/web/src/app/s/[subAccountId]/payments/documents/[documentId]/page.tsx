@@ -1,4 +1,4 @@
-import { documentLink, documentProductChoices, documentRecurring, formatMoney, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument } from "@asr/core";
+import { documentLink, documentProductChoices, documentRecurring, formatMoney, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne } from "@asr/core";
 import { CONVERTS_TO, everyLabel, KIND_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
 import type { DocumentSeller } from "@asr/db";
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -25,7 +25,7 @@ const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0,
 export default async function DocumentPage({ params }: { params: Promise<{ subAccountId: string; documentId: string }> }) {
   const { subAccountId, documentId } = await params;
   const loaded = startLoading(
-    asUser((tx) => Promise.all([getDocument(tx, subAccountId, documentId), getBillingSettings(tx, subAccountId), documentRecurring(tx, subAccountId, documentId)])),
+    asUser((tx) => oneByOne(() => getDocument(tx, subAccountId, documentId), () => getBillingSettings(tx, subAccountId), () => documentRecurring(tx, subAccountId, documentId))),
   );
   const ctx = await requireModule(subAccountId, "payments");
   const canManage = ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage");

@@ -1,4 +1,4 @@
-import { getAgencyAccess, getTaxProfile, myPermissions, stateName } from "@asr/core";
+import { getAgencyAccess, getTaxProfile, myPermissions, stateName, oneByOne } from "@asr/core";
 import { notFound } from "next/navigation";
 import { SubAccountFields } from "@/components/account-menu";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -12,7 +12,7 @@ export const metadata = { title: "Settings" };
 
 export default async function BusinessProfilePage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
-  const own = startLoading(asUser((tx) => Promise.all([getTaxProfile(tx, subAccountId), myPermissions(tx, subAccountId)])));
+  const own = startLoading(asUser((tx) => oneByOne(() => getTaxProfile(tx, subAccountId), () => myPermissions(tx, subAccountId))));
   const ctx = await requireSubAccount(subAccountId);
   const [[profile, perms], agency] = await Promise.all([own(), asUser((tx) => getAgencyAccess(tx, ctx.userId, ctx.agency.id))]);
   const canEdit = perms.includes("settings.edit") || ctx.level === "platform_admin";

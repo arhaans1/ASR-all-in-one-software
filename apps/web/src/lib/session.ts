@@ -130,21 +130,12 @@ export function startLoading<T>(load: Promise<T>): () => Promise<T> {
 }
 
 /**
- * Super-admin pages: the admin check and the page's data in one transaction (one trip to the
- * database instead of two); anyone else gets a 404 and the data is thrown away.
+ * Super-admin pages: the admin check and the page's data in one transaction (one transaction instead
+ * of two); anyone else gets a 404 and the page's queries don't run.
  */
 export async function asSuperAdmin<T>(fn: (tx: UserTx, user: UserClaims) => Promise<T>): Promise<T> {
-  const [admin, result] = await asUser((tx, user) =>
-    Promise.all([
-      isPlatformAdmin(tx),
-      fn(tx, user).then(
-        (value) => ({ ok: true as const, value }),
-        (error: unknown) => ({ ok: false as const, error }),
-      ),
-    ]),
-  );
-  if (!admin) notFound();
-  if (!result.ok) throw result.error;
+  const result = await asUser(async (tx, user) => ((await isPlatformAdmin(tx)) ? { value: await fn(tx, user) } : null));
+  if (!result) notFound();
   return result.value;
 }
 

@@ -127,7 +127,9 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   `requireAgency`. RLS applies to the early load and nothing renders before the check passes, so the page no longer waits
   for the check and then for its data. Work that writes, or that the check decides (a manager-only list), stays after it.
 - **Heavy independent queries go in separate `asUser` calls** in one `Promise.all`: each transaction has its own
-  connection (the pool holds 5), so they run side by side in the database, which statements inside one transaction don't.
+  connection (the pool holds 5), so they run side by side in the database. Inside one transaction run queries one by one
+  (`oneByOne` from `@asr/core`, or plain `await`s): `Promise.all` there was measured slower (the /admin pages took 100-140 ms
+  instead of 65-70 ms), as statements sent together on one connection wait on TCP delayed acks.
 - **Totals per row in one pass.** A list with several totals over the same child rows (sales and revenue per product)
   uses one `left join lateral (...)` instead of one subquery per total, because RLS checks each child row every time it
   is read. Index the foreign key those totals use (`orders_product_idx`, migration 0278).

@@ -17,9 +17,8 @@ export default async function AdminAgencyPage({ params }: { params: Promise<{ ag
   const { agencyId } = await params;
   const data = await asSuperAdmin(async (tx) => {
     if (!(await isPlatformOwner(tx))) return null;
-    const [all, subs] = await Promise.all([listAllAgencies(tx), ownerAgencySubAccounts(tx, agencyId)]);
-    const agency = all.find((a) => a.id === agencyId);
-    return agency ? { agency, subs } : null;
+    const agency = (await listAllAgencies(tx)).find((a) => a.id === agencyId);
+    return agency ? { agency, subs: await ownerAgencySubAccounts(tx, agencyId) } : null;
   });
   if (!data) notFound();
   const { agency, subs } = data;

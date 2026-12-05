@@ -14,8 +14,8 @@ import { archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, own
 export const metadata = { title: "Super admin" };
 
 export default async function AdminPage() {
-  // The super-admin check and the page's data in one transaction, the queries sent together.
-  const [all, grants, owner, emailUse] = await asSuperAdmin((tx) => Promise.all([listAllAgencies(tx), mySupportGrants(tx), isPlatformOwner(tx), platformEmailUsage(tx)]));
+  // The super-admin check and the page's data in one transaction.
+  const [all, grants, owner, emailUse] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx)] as const);
   const agencies = all.filter((a) => !a.deletedAt);
   const deleted = all.filter((a) => a.deletedAt);
   const openNow = new Set(grants.filter((g) => !g.sub_account_id).map((g) => g.agency_id));
