@@ -7,6 +7,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { requirePortal } from "../../../../_ui/load";
 import { PortalShell } from "../../../../_ui/shell";
 import { deleteOwnAction, likeAction, memberCommentAction } from "../../../../actions";
+import { plural } from "@/lib/plural";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
@@ -38,7 +39,7 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
           </div>
         </article>
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold">{post.comments.length} comments</h2>
+          <h2 className="text-sm font-semibold">{plural(post.comments.length, "comment")}</h2>
           {post.comments.map((c) => (
             <div key={c.id} className="rounded-xl bg-white px-4 py-3 shadow-sm ring-1 ring-black/5">
               <p className="flex items-center gap-2 text-xs text-black/50"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author.team)}<span>{TIME.format(new Date(c.created_at))}</span>

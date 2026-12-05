@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { likeAction, memberPostAction } from "../actions";
 import { MemberImageField } from "./image-field";
+import { plural } from "@/lib/plural";
 
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -82,7 +83,7 @@ export function Feed({ sub, feed, base, channel, color }: { sub: string; feed: C
                 <Heart className={`size-4 ${p.liked ? "fill-current" : ""}`} /> {p.like_count}
               </button>
             </form>
-            <Link href={postUrl(p.id)} className="inline-flex items-center gap-1 hover:text-black">
+            <Link href={postUrl(p.id)} aria-label={plural(p.comment_count, "comment")} className="inline-flex items-center gap-1 hover:text-black">
               <MessageCircle className="size-4" /> {p.comment_count}
             </Link>
           </div>
