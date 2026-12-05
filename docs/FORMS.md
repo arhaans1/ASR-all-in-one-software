@@ -250,7 +250,7 @@ Agency settings → **Email checking on forms**:
 
 ## Matching submissions to contacts
 - A submission updates the contact with the same email (any letter case).
-- With no email match, it updates the contact with the same phone number. Numbers are compared by their digits (the last 10, or the whole number when shorter), so `+91 98765 43210`, `098765-43210` and `9876543210` match. When several contacts match, the one with the exact same text wins, then the oldest.
+- With no email match, it updates the contact with the same phone number, unless that contact has another email (two people sharing a phone, such as family members, stay two contacts; contacts without an email, like imported or WhatsApp ones, still match). Numbers are compared by their digits (the last 10, or the whole number when shorter), so `+91 98765 43210`, `098765-43210` and `9876543210` match. When several contacts match, the one with the exact same text wins, then the oldest.
 - Otherwise it creates a new contact.
 - Bookings, checkouts, webinar registrations and inbound messages use the same rule (`app.match_contact`).
 
