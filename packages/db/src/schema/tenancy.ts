@@ -220,6 +220,9 @@ export const auditLog = pgTable(
   (t) => [
     index("audit_log_agency_idx").on(t.agencyId, t.createdAt.desc()),
     index("audit_log_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
+    // The activity page's people filter walks these one person at a time (listAuditPeople).
+    index("audit_log_agency_actor_idx").on(t.agencyId, t.actorUserId).where(sql`actor_user_id is not null`),
+    index("audit_log_agency_impersonator_idx").on(t.agencyId, t.impersonatorUserId).where(sql`impersonator_user_id is not null`),
   ],
 );
 
