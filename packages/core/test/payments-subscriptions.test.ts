@@ -374,7 +374,7 @@ describe("Razorpay thank-you redirect", () => {
       callback_url: `https://app.test/api/pay/razorpay/callback/${subId}`,
       redirect: true,
       name: "Fitness Co",
-      prefill: { name: "Vik", email: "vik@buyer.test", contact: "9876543210" },
+      prefill: { name: "Vik", email: "vik@buyer.test", contact: "+919876543210" },
     });
 
     // Not yet paid: no thank-you redirect.

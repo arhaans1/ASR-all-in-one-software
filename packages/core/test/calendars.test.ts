@@ -86,6 +86,24 @@ describe("calendars", () => {
     await expect(as(owner, (tx) => setAppointmentStatus(tx, subAccountId, list[0]!.id, "booked"))).rejects.toThrow("taken");
   });
 
+  it("a booking saves the phone in one format and doesn't replace an existing contact's tidy number", async () => {
+    const { createContact, bookingInput, checkoutInput, registrationInput, chatStartInput } = await import("../src");
+    const asha = await as(owner, (tx) => createContact(tx, { agencyId, subAccountId, userId: owner }, { firstName: "Asha", phone: "+919845055555" }));
+    const cal = (await visitor((tx) => getPublicCalendar(tx, calendarId)))!;
+    const slot = [...availableSlots(cal, await visitor((tx) => getBusyTimes(tx, calendarId, new Date(), new Date(Date.now() + 40 * 86_400_000)))).values()].flat()[7]!;
+    await visitor((tx) => bookAppointment(tx, calendarId, { startsAt: slot.toISOString(), name: "Asha Rao", email: "asha@example.com", phone: "98450 55555", notes: "" }));
+    const [row] = await t.admin.$client`select id, phone, email from contacts where sub_account_id = ${subAccountId} and phone like '%9845055555'`;
+    expect(row).toMatchObject({ id: asha.id, phone: "+919845055555", email: "asha@example.com" });
+    // The same for the other public pages that take a phone.
+    expect(bookingInput.parse({ startsAt: slot.toISOString(), name: "A", email: "a@example.com", phone: "098450-55555", notes: "" }).phone).toBe("+919845055555");
+    expect(checkoutInput.parse({ name: "A", email: "a@example.com", phone: "098450 55555" }).phone).toBe("+919845055555");
+    expect(registrationInput.parse({ name: "A", email: "a@example.com", phone: "98450 55555", sessionAt: slot.toISOString() }).phone).toBe("+919845055555");
+    expect(chatStartInput.parse({ name: "A", phone: "98450 55555", message: "Hi" }).phone).toBe("+919845055555");
+    // Not a valid number: kept as typed (as before), empty stays empty.
+    expect(checkoutInput.parse({ name: "A", email: "a@example.com", phone: "1234567" }).phone).toBe("1234567");
+    expect(checkoutInput.parse({ name: "A", email: "a@example.com", phone: "" }).phone).toBe("");
+  });
+
   it("date-specific hours: set, shown to visitors, enforced when booking, and removed", async () => {
     const today = ymdInZone(new Date(), "Asia/Kolkata");
     const evening = addDays(today, 2);

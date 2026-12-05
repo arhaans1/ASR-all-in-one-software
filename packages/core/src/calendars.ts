@@ -4,6 +4,7 @@ import { z } from "zod";
 import { countSeats, DEFAULT_WEEKLY_HOURS, isSlotOpen, membersFreeAt, WEEKDAYS, type AvailabilitySettings, type Busy, type DateHours, type TeamMember, type WeeklyHours } from "./availability";
 import { calendarNotifications } from "./calendar-notifications";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { storedPhone } from "./phone";
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
 const rangesSchema = z.array(z.object({ start: hhmm, end: hhmm })).max(4);
@@ -418,7 +419,7 @@ export const bookingInput = z.object({
   startsAt: z.iso.datetime({ offset: true }),
   name: z.string().trim().min(1, "Enter your name").max(120),
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")),
-  phone: z.string().trim().max(40).refine((v) => v === "" || v.replace(/\D/g, "").length >= 7, "Enter a valid phone number"),
+  phone: z.string().trim().max(40).refine((v) => v === "" || v.replace(/\D/g, "").length >= 7, "Enter a valid phone number").transform(storedPhone),
   notes: z.string().trim().max(2000),
   /** Answers to the calendar's booking questions, by question id. */
   answers: z.record(z.string().max(20), z.string().max(4000)).default({}),

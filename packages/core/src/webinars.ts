@@ -6,6 +6,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { deliverMessage } from "./conversations";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { storedPhone } from "./phone";
 import type { TransportFactory } from "./messaging-providers";
 import { safeHref } from "./page-schema";
 import { fillReminder, interactionsInput, parseInteractions, parseReminderSettings, parseRoomSettings, REMINDER_KINDS, roomSettings, type Interaction, type PollMoment, type ReminderKey, type RoomSettings } from "./webinar-interactions";
@@ -228,7 +229,7 @@ export function verifyRoomToken(token: string): string | null {
 export const registrationInput = z.object({
   name: z.string().trim().min(1, "Enter your name").max(120),
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")),
-  phone: z.string().trim().max(40),
+  phone: z.string().trim().max(40).transform(storedPhone),
   sessionAt: z.iso.datetime({ offset: true }),
   password: z.string().max(100).default(""),
   timezone: z.string().max(60).default(""),
