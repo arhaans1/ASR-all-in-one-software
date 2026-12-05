@@ -5,7 +5,7 @@ export const metadata = { title: "Privacy policy", description: "How ASR Media P
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy policy" updated="4 December 2026">
+    <LegalPage title="Privacy policy" updated="5 December 2026">
       <p>
         ASR All-in-One (“the app”, at crm.asrmediapro.com) is a customer relationship management platform operated by ASR Media Pro, Mumbai, India (“we”, “us”). This policy explains what we collect, how we use it,
         and the choices you have. Contact: <a href="mailto:asrmediapro@gmail.com">asrmediapro@gmail.com</a>.
@@ -76,6 +76,13 @@ export default function PrivacyPage() {
           myaccount.google.com/permissions
         </a>
         ; we then stop using the access and delete the tokens.
+      </p>
+
+      <h2>Facebook and Instagram data</h2>
+      <p>
+        When a business connects Facebook Pages or Instagram professional accounts (Social planner), the app stores the Page access tokens (encrypted) and your app-scoped Facebook user id, and uses them only
+        to publish the posts the business schedules, receive and answer comments and messages on those accounts, and show post and follower insights. We don’t sell this data or use it for advertising.
+        To remove it, remove the app in your Facebook settings or disconnect the account in the app; see <a href="/data-deletion">Data deletion</a> for the steps and the status of a request.
       </p>
 
       <h2>How we use information</h2>

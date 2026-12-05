@@ -20,6 +20,7 @@ publishing. Stage 2 adds comments and DMs in Conversations, workflow triggers an
 | `packages/db/migrations/0267_social_engagement.sql`, `0268_social_engagement_fns.sql` | stage 2: `social_identities`, `social_comments`, `messages.social`, insights / followers / webhook columns, `workflow_enrollments.context`; RLS and the server functions below |
 | `packages/core/src/social-engage.ts` | stage 2: webhook check and parsing, recording comments and DMs, sending replies / private replies / DMs, the outbox, webhook subscriptions, insights and follower counts, the inbox and insights views |
 | `apps/web/src/app/api/social/meta/webhook` | Meta's webhook (GET check, POST signed deliveries) |
+| `apps/web/src/app/api/social/meta/data-deletion`, `deauthorize`, `apps/web/src/app/data-deletion`, `packages/core/src/social-privacy.ts`, migration `0269_social_meta_user.sql` | Meta's data deletion and deauthorize callbacks and the public status page (see "Data deletion and deauthorize") |
 | `apps/web/src/app/s/[subAccountId]/social/insights` | the insights overview |
 
 ## Meta app
@@ -248,6 +249,38 @@ and message reactions / reads are not used.)
 `app.social_route`, `app.social_identity_name`, `app.social_record_inbound`, `app.social_send_context`,
 `app.social_send_result`, `app.social_outbox_due`, `app.workflow_social_queue`, `app.social_account_tokens`,
 `app.social_webhooks_result`, `app.social_insights_due`, `app.social_insights_save`, `app.social_followers_due`,
-`app.social_followers_save`. People only read `social_identities` and `social_comments` (Conversations module and the
+`app.social_followers_save`, and `app.social_meta_user_disconnect` (Meta's data deletion / deauthorize callbacks). People only read `social_identities` and `social_comments` (Conversations module and the
 contact in their scope); the insights, follower and webhook columns are set by the server only (reset on insert,
 no update grant).
+
+## Data deletion and deauthorize (Meta app settings)
+
+Meta requires a data deletion callback and lets apps register a deauthorize callback. Both are public endpoints (no
+session; the proxy lets them through) that check Meta's `signed_request` (`<signature>.<payload>`, base64url,
+HMAC-SHA256 of the payload with `SOCIAL_META_APP_SECRET`, falling back to `META_APP_SECRET`) in
+`packages/core/src/social-privacy.ts`:
+
+| Meta app setting | URL | What happens |
+|---|---|---|
+| Facebook Login → Settings → **Deauthorize callback URL** | `https://<app domain>/api/social/meta/deauthorize` | the person removed the app: every Page / Instagram account they connected (in any client account) is disconnected, which deletes its sealed token, its queued posts and its comment / DM links |
+| Facebook Login → Settings → **Data Deletion Request URL** (or App settings → Basic → User data deletion) | `https://<app domain>/api/social/meta/data-deletion` | the same, then answers `{ url, confirmation_code }`; Meta shows both to the person |
+| App settings → Basic → **Privacy Policy URL** | `https://<app domain>/privacy` | includes a "Facebook and Instagram data" section |
+| (for reviewers / people) | `https://<app domain>/data-deletion` | public instructions; `?code=…` shows the status of a request |
+
+- Which accounts belong to the person: `social_accounts.meta_user_id`, the app-scoped Facebook user id saved when
+  connecting (`GET /me?fields=id` during the code exchange). People can write it but not read it. Accounts connected
+  before this was added have none; they're matched after the next reconnect.
+- `app.social_meta_user_disconnect(user_id)` (app_service only) deletes those rows and returns how many.
+- Confirmation codes are stateless: `<time>-<count>-<nonce>-<signature>`, signed with a key derived from
+  `APP_ENCRYPTION_KEY`. They hold no personal data, so the status page shows only when the request was handled and how
+  many accounts were removed. Deletion happens at once, so every valid code shows "Deletion completed".
+- Comments and messages already received stay in the business's Conversations (the business controls that data); the
+  page tells people to email for anything else.
+
+### Public machine-to-machine routes
+
+The proxy (`apps/web/src/proxy.ts`, `OPEN_PATHS` and the prefix checks) skips the session check for routes that verify
+their own caller: Meta's webhook and callbacks above, payment and billing webhooks, WhatsApp channels, Amazon SES events
+and inbound replies (`/api/email/inbound`, SNS-signed), Supabase's send-email hook, and the jobs (`CRON_SECRET`).
+`/api/social/meta/start` and `/api/social/meta/callback` need the signed-in person and stay behind sign-in.
+`apps/web/test/proxy-open-routes.test.ts` checks both lists.

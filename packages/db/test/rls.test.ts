@@ -3385,6 +3385,7 @@ describe("social planner (docs/SOCIAL.md)", () => {
       sql`select app.social_insights_save(${z}::uuid, '{}'::jsonb, false)`,
       sql`select * from app.social_followers_due(10, null)`,
       sql`select app.social_followers_save(${z}::uuid, 1)`,
+      sql`select app.social_meta_user_disconnect('1')`,
     ]) {
       expect(await pgError(as(ids.ownerA, (tx) => tx.execute(q)))).toBe("42501");
       expect(await pgError(withAnon(t.admin, (tx) => tx.execute(q)))).toBe("42501");

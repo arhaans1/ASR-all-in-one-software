@@ -55,6 +55,11 @@ export const socialAccounts = pgTable(
     status: text("status").notNull().default("connected"),
     lastError: text("last_error"),
     connectedBy: uuid("connected_by").references(() => profiles.id, { onDelete: "set null" }),
+    /**
+     * The (app-scoped) Facebook user who connected it. Meta's data deletion and deauthorize callbacks name this user;
+     * their accounts are then disconnected (app.social_meta_user_disconnect). Not readable by signed-in people.
+     */
+    metaUserId: text("meta_user_id"),
     /** Followers (Page followers or Instagram followers), refreshed with the insights. */
     followersCount: integer("followers_count"),
     followersAt: timestamp("followers_at", { withTimezone: true }),
@@ -75,6 +80,8 @@ export const socialAccounts = pgTable(
     check("social_accounts_picture_check", sql`${t.pictureUrl} is null or (${t.pictureUrl} ~ '^https://' and length(${t.pictureUrl}) <= 2000)`),
     check("social_accounts_error_check", sql`${t.lastError} is null or char_length(${t.lastError}) <= 500`),
     check("social_accounts_webhooks_check", sql`(${t.webhooksStatus} is null or ${t.webhooksStatus} in ('on', 'error')) and (${t.webhooksError} is null or char_length(${t.webhooksError}) <= 500)`),
+    check("social_accounts_meta_user_check", sql`${t.metaUserId} is null or ${t.metaUserId} ~ '^[0-9]{1,40}$'`),
+    index("social_accounts_meta_user_idx").on(t.metaUserId),
     check("social_accounts_followers_check", sql`${t.followersCount} is null or ${t.followersCount} >= 0`),
   ],
 );

@@ -1,6 +1,6 @@
 import { agencyMembers, mediaAssets, membershipOverrides, memberships, roles, socialAccounts, socialPosts, socialPostTargets, subAccountMembers, teamNotifications, withService, withUser, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -12,8 +12,11 @@ import {
   deleteSocialPost,
   exchangeSocialCode,
   getSocialPost,
+  handleMetaDataDeletion,
+  handleMetaDeauthorize,
   listSocialAccounts,
   listSocialPosts,
+  parseMetaSignedRequest,
   publishSocialPostNow,
   removeSocialAccount,
   rescheduleSocialPost,
@@ -21,12 +24,16 @@ import {
   runSocialPublishing,
   saveSocialAccounts,
   saveSocialSettings,
+  signDeletionCode,
+  signedRequestFromBody,
   signSocialState,
   socialAuthorizeUrl,
   socialMetaApp,
+  socialMetaAppSecret,
   socialPostKind,
   socialPostProblems,
   updateSocialPost,
+  verifyDeletionCode,
   verifySocialState,
 } from "../src";
 
@@ -126,6 +133,7 @@ describe("connecting Facebook Pages and Instagram", () => {
       app: APP,
       fetch: graph({
         "GET oauth/access_token": (c: Call) => ({ body: { access_token: c.params.grant_type === "fb_exchange_token" ? "long-user-token" : "short-user-token" } }),
+        "GET me": { id: "10203040" },
         "GET me/accounts": {
           data: [
             { id: "111", name: "Smile Dental", access_token: "page-token-111", picture: { data: { url: "https://cdn.fb.test/p.jpg" } }, instagram_business_account: { id: "1781", username: "smiledental", profile_picture_url: "https://cdn.fb.test/ig.jpg" } },
@@ -135,10 +143,10 @@ describe("connecting Facebook Pages and Instagram", () => {
         },
       }),
     });
-    expect(calls.map((c) => c.path)).toEqual(["oauth/access_token", "oauth/access_token", "me/accounts"]);
-    expect(calls[2]!.params.access_token).toBe("long-user-token");
-    expect(calls[2]!.params.appsecret_proof).toMatch(/^[0-9a-f]{64}$/);
-    expect(pages.map((p) => [p.pageId, p.instagram?.id ?? null])).toEqual([["111", "1781"], ["222", null]]);
+    expect(calls.map((c) => c.path)).toEqual(["oauth/access_token", "oauth/access_token", "me", "me/accounts"]);
+    expect(calls[3]!.params.access_token).toBe("long-user-token");
+    expect(calls[3]!.params.appsecret_proof).toMatch(/^[0-9a-f]{64}$/);
+    expect(pages.map((p) => [p.pageId, p.instagram?.id ?? null, p.metaUserId])).toEqual([["111", "1781", "10203040"], ["222", null, "10203040"]]);
 
     // Only people with social.manage connect accounts.
     expect(await errorOf(as(u.writer, (tx) => saveSocialAccounts(tx, scope(u.writer), pages)))).toMatch(/row-level security|permission/i);
@@ -160,6 +168,9 @@ describe("connecting Facebook Pages and Instagram", () => {
     const [raw] = await t.admin.select().from(socialAccounts).where(eq(socialAccounts.id, fbPage));
     expect(raw!.encryptedToken).not.toContain("page-token-111");
     expect(decryptSecret(raw!.encryptedToken)).toBe("page-token-111");
+    // The Facebook user who connected it is kept for Meta's data deletion callback, but people can't read it.
+    expect(raw!.metaUserId).toBe("10203040");
+    expect(await errorOf(as(u.owner, (tx) => tx.select({ m: socialAccounts.metaUserId }).from(socialAccounts)))).toMatch(/permission/i);
     // Other accounts see none of it.
     expect(await as(u.other, (tx) => listSocialAccounts(tx, subAccountId))).toEqual([]);
   });
@@ -431,5 +442,71 @@ describe("publishing", () => {
     expect(await errorOf(as(u.writer, (tx) => removeSocialAccount(tx, subAccountId, fbPage2)))).toMatch(/can't remove/);
     await as(u.owner, (tx) => removeSocialAccount(tx, subAccountId, fbPage2));
     expect((await as(u.owner, (tx) => getSocialPost(tx, subAccountId, other)))!.targets).toEqual([]);
+  });
+});
+
+describe("Meta data deletion and deauthorize callbacks", () => {
+  const SECRET = "meta-app-secret";
+  const signed = (payload: object, secret = SECRET) => {
+    const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+    return `${createHmac("sha256", secret).update(body).digest("base64url")}.${body}`;
+  };
+
+  it("checks Meta's signed_request", () => {
+    expect(socialMetaAppSecret({})).toBeNull();
+    expect(socialMetaAppSecret({ META_APP_SECRET: "a" })).toBe("a");
+    expect(socialMetaAppSecret({ SOCIAL_META_APP_SECRET: "b", META_APP_SECRET: "a" })).toBe("b");
+    const good = signed({ algorithm: "HMAC-SHA256", user_id: "10203040", issued_at: 1796000000 });
+    expect(parseMetaSignedRequest(good, SECRET)).toEqual({ userId: "10203040", issuedAt: 1796000000 });
+    expect(parseMetaSignedRequest(signed({ algorithm: "HMAC-SHA256", user_id: 55 }), SECRET)).toMatchObject({ userId: "55" });
+    expect(parseMetaSignedRequest(good, "another-secret")).toBeNull();
+    expect(parseMetaSignedRequest(good.split(".")[0] + "." + Buffer.from('{"algorithm":"HMAC-SHA256","user_id":"999"}').toString("base64url"), SECRET)).toBeNull();
+    expect(parseMetaSignedRequest(signed({ algorithm: "none", user_id: "1" }), SECRET)).toBeNull();
+    expect(parseMetaSignedRequest(signed({ algorithm: "HMAC-SHA256", user_id: "abc" }), SECRET)).toBeNull();
+    expect(parseMetaSignedRequest(signed({ algorithm: "HMAC-SHA256", user_id: "1" }), null)).toBeNull();
+    expect(parseMetaSignedRequest("nonsense", SECRET)).toBeNull();
+    expect(parseMetaSignedRequest(null, SECRET)).toBeNull();
+    expect(signedRequestFromBody(`signed_request=${encodeURIComponent(good)}`, "application/x-www-form-urlencoded")).toBe(good);
+    expect(signedRequestFromBody(JSON.stringify({ signed_request: good }), "application/json")).toBe(good);
+    expect(signedRequestFromBody("{bad", "application/json")).toBeNull();
+  });
+
+  it("confirmation codes are signed and carry only the time and the count", () => {
+    const at = Date.UTC(2026, 11, 5, 6, 30);
+    const code = signDeletionCode(3, at);
+    expect(code).toMatch(/^[0-9a-z-]+$/);
+    expect(verifyDeletionCode(code)).toEqual({ at: new Date(at), accounts: 3 });
+    expect(verifyDeletionCode(code.replace(/.$/, (c) => (c === "0" ? "1" : "0")))).toBeNull();
+    expect(verifyDeletionCode(code.replace(/^[0-9a-z]+-3-/, (m) => m.replace("-3-", "-9-")))).toBeNull();
+    expect(verifyDeletionCode("../../etc")).toBeNull();
+    expect(verifyDeletionCode(null)).toBeNull();
+  });
+
+  it("a deletion request disconnects that Facebook user's accounts (and only theirs); deauthorize does the same", async () => {
+    const [mine] = await t.admin
+      .insert(socialAccounts)
+      .values({ agencyId, subAccountId, platform: "facebook", externalId: "777", pageId: "777", name: "Gone", encryptedToken: "sealed", metaUserId: "555000" })
+      .returning({ id: socialAccounts.id });
+    const [theirs] = await t.admin
+      .insert(socialAccounts)
+      .values({ agencyId, subAccountId, platform: "facebook", externalId: "778", pageId: "778", name: "Stays", encryptedToken: "sealed", metaUserId: "555001" })
+      .returning({ id: socialAccounts.id });
+    // Not valid: nothing happens.
+    expect(await handleMetaDataDeletion(run, signed({ algorithm: "HMAC-SHA256", user_id: "555000" }, "wrong"), "https://crm.test", { secret: SECRET })).toBeNull();
+    expect(await t.admin.select({ id: socialAccounts.id }).from(socialAccounts).where(eq(socialAccounts.id, mine!.id))).toHaveLength(1);
+
+    const r = await handleMetaDataDeletion(run, signed({ algorithm: "HMAC-SHA256", user_id: "555000" }), "https://crm.test", { secret: SECRET });
+    expect(r!.url).toBe(`https://crm.test/data-deletion?code=${r!.confirmation_code}`);
+    expect(verifyDeletionCode(r!.confirmation_code)).toMatchObject({ accounts: 1 });
+    expect(await t.admin.select({ id: socialAccounts.id }).from(socialAccounts).where(eq(socialAccounts.id, mine!.id))).toHaveLength(0);
+    expect(await t.admin.select({ id: socialAccounts.id }).from(socialAccounts).where(eq(socialAccounts.id, theirs!.id))).toHaveLength(1);
+    // Asking again is fine (nothing left).
+    expect(verifyDeletionCode((await handleMetaDataDeletion(run, signed({ algorithm: "HMAC-SHA256", user_id: "555000" }), "https://crm.test", { secret: SECRET }))!.confirmation_code)).toMatchObject({ accounts: 0 });
+
+    expect(await handleMetaDeauthorize(run, "x.y", { secret: SECRET })).toEqual({ ok: false, removed: 0 });
+    expect(await handleMetaDeauthorize(run, signed({ algorithm: "HMAC-SHA256", user_id: "555001" }), { secret: SECRET })).toEqual({ ok: true, removed: 1 });
+    expect(await t.admin.select({ id: socialAccounts.id }).from(socialAccounts).where(eq(socialAccounts.id, theirs!.id))).toHaveLength(0);
+    // Only the server can run it.
+    expect(await errorOf(as(u.owner, (tx) => tx.execute(sql`select app.social_meta_user_disconnect('555000')`)))).toMatch(/permission/i);
   });
 });
