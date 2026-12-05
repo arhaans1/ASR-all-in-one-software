@@ -62,16 +62,21 @@ export async function clientReport(tx: UserTx, subAccountId: string, days: Repor
     where sub_account_id = ${subAccountId} and status = 'paid' and paid_at >= ${since}
     group by currency order by sum(amount) desc limit 1`);
   const tz = "Asia/Kolkata";
-  const series = (table: "contacts" | "orders") =>
-    tx.execute<{ day: string; value: unknown }>(sql`
-      with d as (select generate_series((now() at time zone ${tz})::date - (${days} - 1), (now() at time zone ${tz})::date, interval '1 day')::date as day)
-      select to_char(d.day, 'YYYY-MM-DD') as day, coalesce((
-        select ${table === "contacts" ? sql`count(*)` : sql`sum(o.amount)`}
+  // One grouped pass over the window, then joined to the days (a subquery per day made RLS check every row 30-90 times).
+  const series = (table: "contacts" | "orders") => {
+    const at = table === "contacts" ? sql`o.created_at` : sql`o.paid_at`;
+    return tx.execute<{ day: string; value: unknown }>(sql`
+      with d as (select generate_series((now() at time zone ${tz})::date - (${days} - 1), (now() at time zone ${tz})::date, interval '1 day')::date as day),
+      x as (
+        select (${at} at time zone ${tz})::date as day, ${table === "contacts" ? sql`count(*)` : sql`sum(o.amount)`} as value
         from ${table === "contacts" ? sql`contacts o` : sql`orders o`}
         where o.sub_account_id = ${subAccountId}
-          and ${table === "contacts" ? sql`(o.created_at at time zone ${tz})::date` : sql`o.status = 'paid' and (o.paid_at at time zone ${tz})::date`} = d.day
-      ), 0) as value
-      from d order by d.day`);
+          ${table === "orders" ? sql`and o.status = 'paid'` : sql``}
+          and ${at} >= (((now() at time zone ${tz})::date - (${days} - 1))::timestamp at time zone ${tz})
+        group by 1)
+      select to_char(d.day, 'YYYY-MM-DD') as day, coalesce(x.value, 0) as value
+      from d left join x on x.day = d.day order by d.day`);
+  };
   const [leads, rev] = await Promise.all([series("contacts"), series("orders")]);
   const sources = await tx.execute<{ source: string; count: unknown }>(sql`
     select coalesce(nullif(trim(source), ''), 'Added by the team') as source, count(*) as count
