@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { requirePortal } from "../../../../_ui/load";
 import { PortalShell } from "../../../../_ui/shell";
+import { ConfirmSubmit } from "../../../../_ui/confirm-submit";
 import { deleteOwnAction, likeAction, memberCommentAction } from "../../../../actions";
 import { plural } from "@/lib/plural";
 
@@ -35,7 +36,7 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
           ) : null}
           <div className="mt-3 flex items-center gap-4 text-sm text-black/60">
             <form action={likeAction.bind(null, subAccountId, communityId, post.id)}><button aria-label={post.liked ? "Unlike" : "Like"} className={`inline-flex items-center gap-1 ${post.liked ? "text-rose-600" : ""}`}><Heart className={`size-4 ${post.liked ? "fill-current" : ""}`} /> {post.like_count}</button></form>
-            {post.mine ? <form action={deleteOwnAction.bind(null, subAccountId, communityId, "post", post.id, post.id)}><button className="text-xs text-red-600 hover:underline">Delete my post</button></form> : null}
+            {post.mine ? <form action={deleteOwnAction.bind(null, subAccountId, communityId, "post", post.id, post.id)}><ConfirmSubmit message="Delete your post? Its comments go with it." className="text-xs text-red-600 hover:underline">Delete my post</ConfirmSubmit></form> : null}
           </div>
         </article>
         <section className="space-y-3">
@@ -43,7 +44,7 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
           {post.comments.map((c) => (
             <div key={c.id} className="rounded-xl bg-white px-4 py-3 shadow-sm ring-1 ring-black/5">
               <p className="flex items-center gap-2 text-xs text-black/50"><span className="font-semibold text-black">{c.author.name}</span>{badge(c.author.team)}<span>{TIME.format(new Date(c.created_at))}</span>
-                {c.mine ? <form action={deleteOwnAction.bind(null, subAccountId, communityId, "comment", c.id, post.id)} className="ml-auto"><button className="text-red-600 hover:underline">Delete</button></form> : null}
+                {c.mine ? <form action={deleteOwnAction.bind(null, subAccountId, communityId, "comment", c.id, post.id)} className="ml-auto"><ConfirmSubmit message="Delete your comment?" className="text-red-600 hover:underline">Delete</ConfirmSubmit></form> : null}
               </p>
               <p className="mt-1 text-[15px] whitespace-pre-wrap">{c.body}</p>
             </div>
