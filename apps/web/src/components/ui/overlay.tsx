@@ -120,7 +120,9 @@ export function DropdownMenu({
         <Menu.Content
           align={align}
           sideOffset={6}
-          className={cn("z-50 min-w-48 rounded-xl border border-line bg-surface p-1 shadow-lg animate-in", className)}
+          collisionPadding={8}
+          // A long menu (e.g. a form's "Add field") scrolls instead of running off the screen.
+          className={cn("z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-lg animate-in", className)}
         >
           {children}
         </Menu.Content>
