@@ -16,7 +16,7 @@ export function CompanyFields({ company, autoFocus }: { company?: Company; autoF
       </div>
       <Field label="Billing address" name="address" maxLength={500} defaultValue={company?.address ?? ""} />
       <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="GSTIN" name="gstin" maxLength={15} placeholder="Optional" defaultValue={company?.gstin ?? ""} />
+        <Field label="GSTIN" name="gstin" maxLength={20} placeholder="Optional" defaultValue={company?.gstin ?? ""} />
         <Field label="PAN" name="pan" maxLength={10} placeholder="Optional" defaultValue={company?.pan ?? ""} />
         <SelectField label="State" name="stateCode" defaultValue={company?.stateCode ?? ""}>
           <option value="">—</option>

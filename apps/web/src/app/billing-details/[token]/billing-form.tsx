@@ -30,7 +30,7 @@ export function BillingForm({ token, values }: { token: string; values: Values }
     <form action={action} className="space-y-4">
       {row("companyName", "Company or billing name", { required: true, maxLength: 200, autoComplete: "organization" })}
       <div className="grid gap-4 sm:grid-cols-2">
-        {row("gstin", "GSTIN (if registered)", { maxLength: 15, autoCapitalize: "characters", placeholder: "22AAAAA0000A1Z5" })}
+        {row("gstin", "GSTIN (if registered)", { maxLength: 20, autoCapitalize: "characters", placeholder: "22AAAAA0000A1Z5" })}
         {row("pan", "PAN (optional)", { maxLength: 10, autoCapitalize: "characters", placeholder: "ABCDE1234F" })}
       </div>
       <div>
