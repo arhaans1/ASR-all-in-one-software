@@ -21,6 +21,7 @@ import {
   reviewDecide,
   runAiJobs,
   saveAgencyAiKey,
+  serverMediaStorage,
   sendForReview,
   setAgencySuperadminKey,
   sizeFor,
@@ -156,6 +157,34 @@ describe("sizes, fitting and the inventory", () => {
     expect(ads.map((i) => `${i.key} ${i.w}x${i.h}`)).toEqual(["ad:1:1x1 1080x1080", "ad:1:4x5 1080x1350", "ad:1:9x16 1080x1920"]);
     expect(ads[1]!.refs[0]).toBe("ad:1:1x1"); // recomposed from the accepted square, not cropped
     expect(parseBatchOutput('{"custom_id":"a","response":{"status_code":200,"body":{"data":[{"b64_json":"QQ=="}]}}}\n{"custom_id":"b","response":{"status_code":400}}')).toEqual(new Map([["a", "QQ=="], ["b", null]]));
+  });
+});
+
+describe("skill assets in Storage", () => {
+  it("are read from the ai-skills bucket by their key inside it (the stored folder starts with the bucket's name)", async () => {
+    const urls: string[] = [];
+    const bodies: unknown[] = [];
+    const f = (async (url: string | URL, init?: RequestInit) => {
+      urls.push(String(url));
+      if (String(url).endsWith("/object/list/ai-skills")) {
+        const { prefix } = JSON.parse(String(init!.body)) as { prefix: string };
+        bodies.push(prefix);
+        const rows = prefix === "cam-digital-product-mockup-creator/v1/" ? [{ name: "assets", id: null }] : prefix === "cam-digital-product-mockup-creator/v1/assets/" ? [{ name: "layout.png", id: "1" }] : [];
+        return new Response(JSON.stringify(rows), { status: 200 });
+      }
+      if (String(url).includes("/object/sign/")) return new Response(JSON.stringify({ signedURL: "/object/sign/x?token=t" }), { status: 200 });
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    }) as typeof fetch;
+    const storage = serverMediaStorage({ NEXT_PUBLIC_SUPABASE_URL: "https://proj.supabase.co", SUPABASE_SECRET_KEY: "sb_secret_test" }, f);
+    const files = await storage.skillAssets("ai-skills/cam-digital-product-mockup-creator/v1/");
+    expect(bodies).toEqual(["cam-digital-product-mockup-creator/v1/", "cam-digital-product-mockup-creator/v1/assets/"]);
+    expect(files).toEqual(["ai-skills/cam-digital-product-mockup-creator/v1/assets/layout.png"]);
+    await storage.skillAsset(files[0]!);
+    await storage.signSkillAsset(files[0]!);
+    expect(urls.slice(-2)).toEqual([
+      "https://proj.supabase.co/storage/v1/object/ai-skills/cam-digital-product-mockup-creator/v1/assets/layout.png",
+      "https://proj.supabase.co/storage/v1/object/sign/ai-skills/cam-digital-product-mockup-creator/v1/assets/layout.png",
+    ]);
   });
 });
 

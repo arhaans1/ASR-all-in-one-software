@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import { z } from "zod";
+import { UserFacingError } from "../errors";
 import { guarded } from "../permissions";
 
 /**
@@ -46,6 +47,8 @@ export const skillInput = z.object({
   systemPrompt: z.string().min(20).max(400_000),
   references: z.array(z.object({ path: z.string().max(300), content: z.string().max(500_000) })).max(50).default([]),
   dependsOn: z.array(z.string()).max(10).default([]),
+  /** Where the skill's binary assets (layout references) are, as ai-skills/{slug}/…/. Omitted: the new version's own folder. */
+  storagePrefix: z.string().max(300).nullish(),
 });
 
 /** Saves a new version (agencyId null: the platform default, platform owner only). Old versions stay. */
@@ -53,7 +56,7 @@ export function saveSkillVersion(tx: UserTx, agencyId: string | null, input: z.i
   const d = skillInput.parse(input);
   return guarded(async () =>
     (await tx.execute<{ id: string }>(sql`select app.save_ai_skill(${agencyId}::uuid, ${d.slug}, ${d.title}, ${d.kind}, ${d.jobType}, ${d.systemPrompt}, ${JSON.stringify(d.references)}::jsonb,
-      ${`{${d.dependsOn.join(",")}}`}::text[], null) as id`))[0]!.id,
+      ${`{${d.dependsOn.join(",")}}`}::text[], ${d.storagePrefix ?? null}) as id`))[0]!.id,
   );
 }
 
@@ -86,9 +89,14 @@ export function readSkillFolder(dir: string) {
   return { slug, title: def.title, kind: def.kind, jobType: def.jobType, dependsOn: def.dependsOn, systemPrompt: fm ? raw.slice(fm[0].length) : raw, references, assets, description: meta.description ?? "" };
 }
 
-/** Owner edit from the app: a new agency version with a new prompt; reference files and dependencies carry over. */
+/**
+ * Owner edit from the app: a new agency version with a new prompt; reference files, dependencies and the
+ * asset folder (layout images uploaded with the version it was edited from) carry over.
+ */
 export async function editSkillPrompt(tx: UserTx, agencyId: string, skillId: string, systemPrompt: string) {
   const s = await getSkill(tx, skillId);
-  if (!s) throw new Error("Skill not found");
-  return saveSkillVersion(tx, agencyId, { slug: s.slug, title: s.title, kind: s.kind as "copy", jobType: s.jobType as "copy", systemPrompt, references: s.references, dependsOn: s.dependsOn });
+  if (!s) throw new UserFacingError("That skill isn't available.");
+  if (systemPrompt.trim().length < 20) throw new UserFacingError("The prompt needs at least 20 characters.");
+  if (systemPrompt.length > 400_000) throw new UserFacingError("The prompt is too long (400,000 characters at most).");
+  return saveSkillVersion(tx, agencyId, { slug: s.slug, title: s.title, kind: s.kind as "copy", jobType: s.jobType as "copy", systemPrompt, references: s.references, dependsOn: s.dependsOn, storagePrefix: s.storagePrefix });
 }

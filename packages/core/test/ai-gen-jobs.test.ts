@@ -17,6 +17,7 @@ import {
   getStudioItem,
   getJob,
   instantiateFunnelTemplate,
+  editSkillPrompt,
   listSkills,
   patchCamInputs,
   readSkillFolder,
@@ -125,6 +126,18 @@ describe("skills", () => {
     expect(mine).toMatchObject({ overridden: true, version: 2 });
     expect(await as(u.staff, (tx) => tx.select().from(aiSkills).where(and(eq(aiSkills.agencyId, agencyId), eq(aiSkills.slug, "cam-sales-page-copywriting"))))).toHaveLength(2);
     expect(await errorOf(as(u.staff, (tx) => tx.insert(aiSkills).values({ slug: "x-skill", title: "x", kind: "copy", jobType: "copy", systemPrompt: "x".repeat(30) })))).toMatch(/permission denied/i);
+  });
+
+  it("an owner's edit keeps the asset folder (layout images) of the version it came from; a short prompt gets a reason", async () => {
+    const [platform] = await t.admin.insert(aiSkills).values({ slug: "cam-digital-product-mockup-creator", title: "Mockups", kind: "image", jobType: "image", systemPrompt: "You are the mockup skill. Follow the layout reference.", storagePrefix: "ai-skills/cam-digital-product-mockup-creator/v1/" }).returning();
+    expect(await errorOf(as(u.owner, (tx) => editSkillPrompt(tx, agencyId, platform!.id, "  too short  ")))).toBe("The prompt needs at least 20 characters.");
+    expect(await errorOf(as(u.staff, (tx) => editSkillPrompt(tx, agencyId, platform!.id, "Agency mockup prompt, with our own look.")))).toMatch(/only the agency owner/i);
+    const id = await as(u.owner, (tx) => editSkillPrompt(tx, agencyId, platform!.id, "Agency mockup prompt, with our own look."));
+    const [mine] = await t.admin.select().from(aiSkills).where(eq(aiSkills.id, id));
+    expect(mine).toMatchObject({ agencyId, version: 1, kind: "image", systemPrompt: "Agency mockup prompt, with our own look.", storagePrefix: "ai-skills/cam-digital-product-mockup-creator/v1/" });
+    // Edited again: still the same folder.
+    const id2 = await as(u.owner, (tx) => editSkillPrompt(tx, agencyId, id, "Agency mockup prompt, version two of it."));
+    expect((await t.admin.select().from(aiSkills).where(eq(aiSkills.id, id2)))[0]).toMatchObject({ version: 2, storagePrefix: "ai-skills/cam-digital-product-mockup-creator/v1/" });
   });
 
   it("the import script reads SKILL.md, text references and assets", () => {

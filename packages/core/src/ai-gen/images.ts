@@ -237,6 +237,8 @@ export function serverMediaStorage(env: Record<string, string | undefined> = pro
   };
   const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
   const auth = () => ({ apikey: key, authorization: `Bearer ${key}` });
+  /** Skill paths are stored as ai-skills/{slug}/v{n}/…; inside the ai-skills bucket the key has no bucket name. */
+  const skillKey = (p: string) => p.replace(/^\/*ai-skills\//, "");
   return {
     async put(path, data, mime) {
       need();
@@ -252,7 +254,7 @@ export function serverMediaStorage(env: Record<string, string | undefined> = pro
     publicUrl: (p) => mediaPublicUrl(p, base),
     async skillAssets(prefix) {
       need();
-      const res = await f(`${base}/storage/v1/object/list/ai-skills`, { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ prefix, limit: 200 }) });
+      const res = await f(`${base}/storage/v1/object/list/ai-skills`, { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ prefix: skillKey(prefix), limit: 200 }) });
       if (!res.ok) return [];
       const rows = (await res.json()) as { name: string; id: string | null }[];
       const files = rows.filter((r) => r.id).map((r) => `${prefix.replace(/\/$/, "")}/${r.name}`);
@@ -262,13 +264,13 @@ export function serverMediaStorage(env: Record<string, string | undefined> = pro
     },
     async skillAsset(p) {
       need();
-      const res = await f(`${base}/storage/v1/object/ai-skills/${enc(p)}`, { headers: auth() });
+      const res = await f(`${base}/storage/v1/object/ai-skills/${enc(skillKey(p))}`, { headers: auth() });
       if (!res.ok) throw new Error(`Couldn't read skill file ${p}`);
       return Buffer.from(await res.arrayBuffer());
     },
     async signSkillAsset(p) {
       need();
-      const res = await f(`${base}/storage/v1/object/sign/ai-skills/${enc(p)}`, { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ expiresIn: 60 * 60 * 48 }) });
+      const res = await f(`${base}/storage/v1/object/sign/ai-skills/${enc(skillKey(p))}`, { method: "POST", headers: { ...auth(), "content-type": "application/json" }, body: JSON.stringify({ expiresIn: 60 * 60 * 48 }) });
       if (!res.ok) throw new Error(`Couldn't sign skill file ${p}`);
       return `${base}/storage/v1${((await res.json()) as { signedURL: string }).signedURL}`;
     },

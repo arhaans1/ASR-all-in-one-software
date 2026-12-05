@@ -89,13 +89,17 @@ A skill is a system prompt plus text reference files, versioned.
 
 - **Defaults and overrides:** the platform's defaults have no agency. An agency's own versions
   override them, and only its owner edits them (`ai_skills.manage`, owner-only). Agency → AI settings →
-  **AI skills** saves a new version; reference files and dependencies carry over.
+  **AI skills** saves a new version; reference files, dependencies and the asset folder (layout images)
+  carry over from the version it was edited from.
 - **Old versions stay**, so jobs are reproducible: a job records the skill version it used.
 - **Dependencies:** `depends_on` pulls other skills' text in. Both copy skills use
   `cam-persuasion-playbook`.
 - **Cached prefix:** the skill body and the reference files (and its dependencies') are sent as the
   cached prefix on every call.
-- **Binary assets** (layout references and the like) live in Storage at `ai-skills/{slug}/v{n}/...`.
+- **Binary assets** (layout references and the like) live in the private `ai-skills` bucket at
+  `{slug}/v{n}/...` (an agency's own imports at `{slug}/agency-{agency id}/v{n}/...`, so they never overwrite
+  the platform's). `storage_prefix` records the folder as `ai-skills/{slug}/v{n}/`; the runner drops the
+  leading bucket name when it lists and reads the files.
 
 ### Importing a skill version
 
