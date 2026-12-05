@@ -66,8 +66,8 @@ export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: Use
  */
 export async function withAnon<T>(db: Database, fn: (tx: UserTx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"anon"}', true)`);
-    await tx.execute(sql`set local role anon`);
+    // One statement, as in withUser (set_config('role', ..., true) is SET LOCAL ROLE).
+    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"anon"}', true), set_config('role', 'anon', true)`);
     return fn(tx);
   });
 }
@@ -79,8 +79,8 @@ export async function withAnon<T>(db: Database, fn: (tx: UserTx) => Promise<T>):
  */
 export async function withService<T>(db: Database, fn: (tx: UserTx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"service"}', true)`);
-    await tx.execute(sql`set local role app_service`);
+    // One statement, as in withUser. Assuming app_service is still checked the same way: only logins granted it can.
+    await tx.execute(sql`select set_config('request.jwt.claims', '{"role":"service"}', true), set_config('role', 'app_service', true)`);
     return fn(tx);
   });
 }
