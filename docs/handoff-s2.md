@@ -82,7 +82,7 @@ older than the last applied one, so the other session's migrations must also be 
 0300 has no `meta/_snapshot.json` on purpose (schema unchanged; avoids a second snapshot with the same `prevId`).
 Open question for Arhaan: the agency's own (internal) workspace counts toward the plan's client-account limit
 (usage page and onboarding), so a Free agency can't sell a client plan (its one place is the workspace).
-Ideas for more hunting: a client account sold on a subscription (spec 21 covers a one-time sale). Instalments (38) and archiving / restoring accounts (36) are covered now.
+The handoff's earlier hunting ideas are covered now: archiving / restoring accounts (36), instalments (38), a client account sold on a subscription (39).
 Tip: dnd-kit's keyboard reordering in specs needs a short pause between key presses (see spec 17).
 
 ## QA list from Arhaan's manual E2E run on prod (16 items), 2026-12-05
@@ -123,4 +123,4 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 
 | PR | Area | Found / fixed | Spec |
 |---|---|---|---|
-| #241 | Accounts, Meta datasets, instalments | No `not-found.tsx` anywhere: every `notFound()` (a deleted client account, a wrong link, a booking link of a deleted account) showed Next's bare unbranded 404 with no way back → `app/not-found.tsx` (neutral wording, visitors see it too). The dataset's edit and remove buttons were icon-only with no accessible name → `FormDialog` `triggerLabel`. Graph mock answers Conversions API events (JSON body; `e2e-bad-token-…` is refused like an expired token). Instalments: no bugs | 36, 37, 38 |
+| #241 | Accounts, Meta datasets, instalments | No `not-found.tsx` anywhere: every `notFound()` (a deleted client account, a wrong link, a booking link of a deleted account) showed Next's bare unbranded 404 with no way back → `app/not-found.tsx` (neutral wording, visitors see it too). The dataset's edit and remove buttons were icon-only with no accessible name → `FormDialog` `triggerLabel`. Graph mock answers Conversions API events (JSON body; `e2e-bad-token-…` is refused like an expired token). Instalments and client accounts sold on a subscription (failed payment → grace warning → cleared; cancelled → paused; subscribing again relinks the same account): no bugs | 36–39 |
