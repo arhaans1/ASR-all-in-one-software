@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  archiveSubAccount,
   captureSnapshot,
   connectPaymentAccount,
   deleteSnapshot,
@@ -270,6 +271,16 @@ describe("agency account limits", () => {
       expect(r!.n).toBe(plan.subAccounts);
     }
     await t.admin.update(agencies).set({ plan: "unlimited" }).where(eq(agencies.id, agencyId));
+  });
+
+  it("archived client accounts don't count: on Free, archiving the only account frees its place", async () => {
+    const own = await as(u.owner, (tx) => createAgency(tx, { name: "Solo", slug: "solo-limit" }));
+    await t.admin.update(agencies).set({ plan: "free" }).where(eq(agencies.id, own));
+    const first = await as(u.owner, (tx) => onboardClient(tx, own, { name: "First Clinic" }));
+    expect(first.status).toBe("created");
+    expect(await errorOf(as(u.owner, (tx) => onboardClient(tx, own, { name: "Second Clinic" })))).toMatch(/allows 1 client accounts/i);
+    await as(u.owner, (tx) => archiveSubAccount(tx, first.subAccountId!, "First Clinic"));
+    expect(await as(u.owner, (tx) => onboardClient(tx, own, { name: "Second Clinic" }))).toMatchObject({ status: "created" });
   });
 });
 
