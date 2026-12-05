@@ -1,0 +1,71 @@
+# Handoff: build session 2 (S2)
+
+Short state of the second parallel build session, for whoever picks it up next.
+
+## Rules this session works under
+- Own branches only (`claude/<topic>-<timestamp>`), rebase on `origin/main` before each PR, small PRs,
+  squash-merge on green CI (`check` + `e2e`). Draft PR → `.../pulls/N/ccr/ready_for_review` → merge.
+- **Migrations: 0300–0349 only** (the other session uses numbers below 0300). None used yet.
+- **Don't touch WhatsApp code** (the other session owns it: `whatsapp*`, `wa-*`, `apps/worker`, QR numbers).
+- Never buy anything or upgrade a paid plan.
+- Vercel prod deploys are capped until about 16:35 IST on 6 Dec 2026: **batch merges** (each merge to
+  main deploys).
+- Follow `CLAUDE.md` (RLS via `withUser`, logic in `packages/core`, `runAction`, checks before commit).
+
+## Done (merged)
+| PR | What |
+|---|---|
+| #202 | Calendars: Calendar view (month / week / day) and Appointment list |
+| #203 | Forms: opt-in popup clicks no longer miss (status shown inside the field); one Name field → first + last name |
+| #204 | Conversations: Email offered with built-in email (`canSendEmail`), booking notifications card too |
+| #205 | Agencies: same name as another agency no longer blocks sign-up (slug gets `-2`, `-3` …) |
+| #206 | Mobile pass: no sideways scrolling (scroll boxes `position: relative`, `select { max-width: 100% }`), select text no longer clipped, wrapping headers, thread header, phone day view, phone appointment list |
+| #208 | `apps/e2e`: Playwright end-to-end suite + CI job `e2e` (see `apps/e2e/README.md`) |
+
+## The e2e suite (`apps/e2e`)
+- Production build of `apps/web` + fresh DB `asr_e2e` + fake Supabase Auth (`servers/fake-auth.ts`) +
+  mocks for Razorpay / SES / STS / SNS / Resend (`servers/mocks.ts`); `servers/fetch-preload.mjs` routes
+  outside calls to the mocks and blocks everything else.
+- Run locally:
+  `bash scripts/test-db.sh start && export TEST_DATABASE_URL=postgres://postgres@localhost:54329/postgres`,
+  then `pnpm --filter @asr/e2e e2e:build` (again after app changes) and `pnpm --filter @asr/e2e e2e`.
+  Chromium: `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` in the cloud container.
+- Specs 01–05 are the money flows, 06 checks phone width on pages using 02–05's data.
+- Helpers (`tests/helpers.ts`): `newWorkspace`, `db` (read-only checks), `tick()` (jobs tick),
+  `sentTo("ses" | "razorpay" | "resend")`, `mock()` (e.g. `/__mock/sns-sign`), `eventually()`.
+- Tips: a long-running server on :3100 is reused locally (`reuseExistingServer`); restarting resets the DB.
+  Don't run `prettier --write` on app files (the repo isn't formatted with it; it reflows whole files).
+  Run `pnpm --filter @asr/web exec vitest run` when touching components (web tests mock `next/navigation`).
+
+## Next steps (current task)
+Hunt bugs with the e2e suite across the main flows and fix what fails, **one PR per area, each fix with a
+test** (unit/RLS test in `packages/*/test` and/or a new e2e spec):
+1. Sign-up / onboarding (invites, team member joins, client onboarding)
+2. Contacts (create / edit / import CSV / tags / smart lists / notes / tasks)
+3. Conversations UI (excluding WhatsApp code): notes, send later, snippets, assign, star/unread, close
+4. Calendar booking (paid bookings via Razorpay, round robin, booking manage link: reschedule / cancel)
+5. Opportunities (create deal, move stage, won/lost, pipeline edit)
+6. Funnels / forms (form builder → public form, multi-step, disqualify, webinar/booking templates)
+7. Payments (coupons, order bump, subscriptions, refunds, invoices list)
+
+Known non-bugs: `9876543210` is rejected as a junk number by lead validation (the placeholder shows it as an
+example). A 30-minute block on the calendar grid only shows the name (details in its title / panel).
+
+## Status log
+- 2026-12-05: handoff written; bug hunt across the seven areas (branches `claude/e2e-<area>-<ts>`), specs 07–13.
+
+| PR | Area | Found / fixed | Spec |
+|---|---|---|---|
+| #213 | Contacts, opportunities | `+91 98100 22222` was stored with spaces (two formats in one account; digit search and exact-match checks missed it) → `+` numbers lose only formatting; "Fix numbers" cleans old ones | 07, 08 |
+| #215 | Conversations UI | Search missed full names, phones typed with spaces and older messages | 09 |
+| #216 | Calendar booking | A booking's raw phone overwrote the contact's tidy number (also checkout, webinar, chat) → `storedPhone()` | 10 |
+| #217 | Funnels / forms | Long menus ran off the screen: the form builder's "New step" couldn't be reached on a laptop → menus scroll | 11 |
+| #218 | Payments, onboarding | No bugs (bump, coupon, partial refund; team invite with Contacts only) | 12, 13 |
+
+Not bugs (checked): tags keep their case everywhere; forms/bookings match contacts by a digits-only phone key
+(`app.phone_key`), so no duplicates; a module someone can't open is a 404; contact delete is a hard delete.
+
+**Next:** batch-merge #212, #213, #215–#218 after the Vercel cap (about 16:35 IST, 6 Dec), one by one:
+rebase each on `origin/main` and wait for green (#213 and #216 both touch `packages/core/src/phone.ts`, in
+different places). No migrations used (0300–0349 still free). Ideas for more hunting: round-robin booking, paid
+bookings, subscriptions/instalments, client onboarding (sold sub-account), webinar registration.
