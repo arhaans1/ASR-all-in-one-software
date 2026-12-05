@@ -26,6 +26,7 @@ import {
   listCalendars,
   listCommunities,
   listAuditLog,
+  listAuditPeople,
   listContacts,
   listCoupons,
   listCourses,
@@ -275,6 +276,29 @@ describe("custom values preview and activity log", () => {
       }
       if (who === "owner") expect((await listAuditLog(tx, { agencyId }, { limit: 200 })).length).toBeGreaterThan(20);
     });
+  });
+});
+
+describe("activity filter people", () => {
+  it("lists the same people as the old one-row-per-person join, for everyone", async () => {
+    // "Log in as" rows (the real person behind them is listed too), and a row with no actor.
+    await t.admin.insert(auditLog).values([
+      { agencyId, subAccountId, actorUserId: u.clientUser, impersonatorUserId: u.staff, action: "update", entityType: "contacts" },
+      { agencyId, subAccountId: otherSub, actorUserId: null, action: "insert", entityType: "contacts" },
+    ]);
+    const old = (tx: UserTx) =>
+      tx.execute<{ id: string; name: string }>(sql`
+        select distinct p.id, coalesce(p.full_name, p.email) as name
+        from audit_log a join profiles p on p.id in (a.actor_user_id, a.impersonator_user_id)
+        where a.agency_id = ${agencyId}::uuid order by 2 limit 200`);
+    const byName = (rows: { id: string; name: string }[]) => [...rows].map((r) => ({ id: r.id, name: r.name })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    let seen = 0;
+    for (const who of ["owner", "staff", "clientAdmin", "clientUser", "outsider"] as const) {
+      const [before, after] = await as(u[who], async (tx) => [[...(await old(tx))], [...(await listAuditPeople(tx, agencyId))]]);
+      expect(after.map((r) => ({ id: r.id, name: r.name })), who).toEqual(byName(before));
+      seen += after.length;
+    }
+    expect(seen).toBeGreaterThan(2);
   });
 });
 

@@ -15,13 +15,14 @@ if (dsn) {
     dsn,
     environment: process.env.NEXT_PUBLIC_VERCEL_ENV ?? process.env.NODE_ENV,
     tracesSampleRate: process.env.NODE_ENV === "development" ? 1.0 : 0.1,
-    integrations: inApp ? [Sentry.replayIntegration({ maskAllText: true, blockAllMedia: true })] : [],
     replaysSessionSampleRate: inApp && !production ? 0.1 : 0,
     replaysOnErrorSampleRate: inApp ? 1.0 : 0,
     ...privacyOptions,
     // Noise from browser extensions and flaky networks.
     ignoreErrors: ["ResizeObserver loop", "Non-Error promise rejection captured", "NetworkError when attempting to fetch resource", "Failed to fetch", "Load failed"],
   });
+  // Replay is about a third of the SDK: it loads as its own file, so public pages never download it.
+  if (inApp) import("./lib/sentry-replay").then((m) => Sentry.addIntegration(m.sentryReplay())).catch(() => undefined);
 }
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

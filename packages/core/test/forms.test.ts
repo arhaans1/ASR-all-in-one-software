@@ -12,6 +12,7 @@ import {
   getContact,
   getForm,
   getPublicForm,
+  getPublicForms,
   listContacts,
   listForms,
   listNotes,
@@ -187,6 +188,25 @@ describe("forms", () => {
 });
 
 void subAccountMembers;
+
+describe("several public forms in one query", () => {
+  it("returns what one getPublicForm per id did, in order, once each, leaving out unknown and malformed ids", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    const a = await as(owner, (tx) => createForm(tx, scope, "Batch A"));
+    const b = await as(owner, (tx) => createForm(tx, scope, "Batch B"));
+    const paused = await as(owner, (tx) => createForm(tx, scope, "Batch paused"));
+    for (const id of [a, b]) await as(owner, (tx) => setFormStatus(tx, subAccountId, id, "active"));
+    await as(owner, (tx) => setFormStatus(tx, subAccountId, paused, "paused"));
+    const ids = [b, "not-an-id", paused, a, "00000000-0000-4000-8000-000000000000", b];
+    const one = (await Promise.all([...new Set(ids)].map((id) => visitor((tx) => getPublicForm(tx, id))))).filter((f) => f !== null);
+    const batch = await visitor((tx) => getPublicForms(tx, ids));
+    expect(batch.map((f) => f.id)).toEqual([b, paused, a]);
+    // updatedAt on a public form is the time it was read, so it's left out of the comparison.
+    const same = (fs: typeof batch) => fs.map(({ updatedAt: _, ...f }) => f);
+    expect(same(batch)).toEqual(same(one));
+    expect(await visitor((tx) => getPublicForms(tx, []))).toEqual([]);
+  });
+});
 
 describe("multi-step forms and team notifications", () => {
   it("splits a form into steps at each break (show-if still applies) and checks each step's required fields", () => {

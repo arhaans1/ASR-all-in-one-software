@@ -1,27 +1,33 @@
-import { canManage, getPage, listCalendars, listForms, siteFormPath, visibleModules } from "@asr/core";
+import { calendarChoices, canManage, formChoices, getPage, siteFormPath, visibleModules } from "@asr/core";
 import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { asUser, requireModule } from "@/lib/session";
+import { cache } from "react";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { requestOrigin } from "@/lib/actions";
 import { HtmlPageEditor } from "./html-page-editor";
 import { PageEditor } from "./page-editor";
 
 export const maxDuration = 300; // AI rewrites run as server actions on this page
 
+// The title (generateMetadata) and the editor share one load of the page.
+const loadPage = cache((subAccountId: string, pageId: string) => asUser((tx) => getPage(tx, subAccountId, pageId)));
+
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string; pageId: string }> }) {
   const { subAccountId, pageId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(pageId)) return {};
-  const page = await asUser((tx) => getPage(tx, subAccountId, pageId)).catch(() => null);
+  const page = await loadPage(subAccountId, pageId).catch(() => null);
   return { title: page ? `Edit ${page.title}` : "Page" };
 }
 
 export default async function EditPage({ params }: { params: Promise<{ subAccountId: string; pageId: string }> }) {
   const { subAccountId, pageId } = await params;
+  const validId = /^[0-9a-f-]{36}$/i.test(pageId);
+  const pageLoad = startLoading(validId ? loadPage(subAccountId, pageId) : Promise.resolve(null));
   const ctx = await requireModule(subAccountId, "funnels");
-  if (!/^[0-9a-f-]{36}$/i.test(pageId)) notFound();
-  const page = await asUser((tx) => getPage(tx, subAccountId, pageId));
+  if (!validId) notFound();
+  const page = await pageLoad();
   if (!page) notFound();
   const header = (
     <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -53,9 +59,10 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
     );
   }
   const canCalendars = canManage(ctx.level) || visibleModules(ctx.level, ctx.modules).some((m) => m.key === "calendars");
+  // Pickers need only each form's and calendar's id and name (same rows and order as the full lists).
   const { formList, calendarList } = await asUser(async (tx) => ({
-    formList: await listForms(tx, subAccountId),
-    calendarList: canCalendars ? await listCalendars(tx, subAccountId) : [],
+    formList: await formChoices(tx, subAccountId),
+    calendarList: canCalendars ? await calendarChoices(tx, subAccountId) : [],
   }));
   const [forms, calendars] = await Promise.all([
     loadPageForms(subAccountId, page.content, formList.map((f) => f.id)),

@@ -13,7 +13,8 @@ export default async function AgencyActivityPage({ params, searchParams }: { par
   const f = await searchParams;
   const before = parseBefore(f.before);
   const action = f.action === "insert" || f.action === "update" || f.action === "delete" ? f.action : undefined;
-  // Started while the access check runs (RLS applies).
+  // Started while the access check runs (RLS applies); the people filter reads the whole log, so it loads alongside.
+  const loadPeople = startLoading(asUser((tx) => listAuditPeople(tx, agencyId)));
   const load = startLoading(
     asUser(async (tx) => ({
       entries: await listAuditLog(tx, { agencyId, subAccountId: uuid(f.sub) }, {
@@ -24,12 +25,11 @@ export default async function AgencyActivityPage({ params, searchParams }: { par
         impersonatedOnly: f.via === "1",
         action,
       }),
-      people: await listAuditPeople(tx, agencyId),
       subs: await listSubAccounts(tx, agencyId),
     })),
   );
   await requireAgency(agencyId);
-  const { entries, people, subs } = await load();
+  const [{ entries, subs }, people] = await Promise.all([load(), loadPeople()]);
   const last = entries.at(-1);
   const keep = new URLSearchParams(Object.entries({ actor: f.actor, impersonator: f.impersonator, sub: f.sub, action, via: f.via }).filter((e): e is [string, string] => !!e[1]));
   return (

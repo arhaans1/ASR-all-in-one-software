@@ -204,21 +204,19 @@ export type PublicForm = FormRecord & {
 };
 
 /** For visitors (withAnon). Null if the form doesn't exist; paused forms are returned with status "paused". */
-export async function getPublicForm(tx: UserTx, formId: string): Promise<PublicForm | null> {
-  if (!/^[0-9a-f-]{36}$/i.test(formId)) return null;
-  const rows = await tx.execute<{
-    id: string;
-    sub_account_id: string;
-    name: string;
-    fields: unknown;
-    settings: Record<string, unknown>;
-    status: string;
-    business_name: string;
-    branding: PublicForm["branding"];
-    custom_defs: PublicForm["customDefs"];
-  }>(sql`select * from app.get_public_form(${formId})`);
-  const r = rows[0];
-  if (!r) return null;
+type PublicFormRow = {
+  id: string;
+  sub_account_id: string;
+  name: string;
+  fields: unknown;
+  settings: Record<string, unknown>;
+  status: string;
+  business_name: string;
+  branding: PublicForm["branding"];
+  custom_defs: PublicForm["customDefs"];
+};
+
+function toPublicForm(r: PublicFormRow): PublicForm {
   const record = toRecord({ id: r.id, name: r.name, status: r.status, fields: r.fields as Record<string, unknown>[], settings: r.settings, updatedAt: new Date() } as typeof forms.$inferSelect);
   return {
     ...record,
@@ -229,6 +227,22 @@ export async function getPublicForm(tx: UserTx, formId: string): Promise<PublicF
     branding: r.branding ?? {},
     customDefs: r.custom_defs ?? [],
   };
+}
+
+export async function getPublicForm(tx: UserTx, formId: string): Promise<PublicForm | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(formId)) return null;
+  const rows = await tx.execute<PublicFormRow>(sql`select * from app.get_public_form(${formId})`);
+  return rows[0] ? toPublicForm(rows[0]) : null;
+}
+
+/** Several public forms in one query (the same function per id); ids that aren't a live form are left out. */
+export async function getPublicForms(tx: UserTx, formIds: string[]): Promise<PublicForm[]> {
+  const ids = [...new Set(formIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  if (ids.length === 0) return [];
+  const rows = await tx.execute<PublicFormRow>(sql`
+    select f.* from unnest(array[${sql.join(ids.map((id) => sql`${id}`), sql`, `)}]::uuid[]) with ordinality as i(id, ord)
+    cross join lateral app.get_public_form(i.id) f order by i.ord`);
+  return rows.map(toPublicForm);
 }
 
 export class FormValidationError extends UserFacingError {

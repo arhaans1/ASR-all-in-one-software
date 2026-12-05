@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
+
+export { buttonEventOf, cleanButtonEvents, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
+export type { ButtonEvent, ButtonEvents } from "./page-links";
 
 /**
  * Pages are a list of typed sections that our components render (no drag-and-drop canvas).
@@ -203,50 +207,10 @@ export type AiPage = z.infer<typeof aiPageSchema>;
 /** What an AI model returns when rewriting or adding one section. */
 export const aiSectionSchema = z.object({ section: aiSectionUnion });
 
-/**
- * "Track click as Meta event" on a section's buttons: button key ("ctaLabel", "secondaryCtaLabel",
- * "plans.0.ctaLabel") → event name. A click fires window.asrTracking.event(name), which goes to the
- * Pixel and, through the page's signed token, to the Conversions API with the same event id.
- */
-/** A button's click event: the event name, or the name with a value and currency (e.g. AddToCart worth 1999 INR). */
-export type ButtonEvent = string | { name: string; value?: number; currency?: string };
-export type ButtonEvents = Record<string, ButtonEvent>;
-const EVENT_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
-/** The name, value and currency of a stored button event (either form), or null when it isn't valid. */
-export function buttonEventOf(v: unknown): { name: string; value?: number; currency?: string } | null {
-  if (typeof v === "string") return EVENT_NAME_RE.test(v.trim()) ? { name: v.trim() } : null;
-  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-  const o = v as Record<string, unknown>;
-  const name = typeof o.name === "string" ? o.name.trim() : "";
-  if (!EVENT_NAME_RE.test(name)) return null;
-  const out: { name: string; value?: number; currency?: string } = { name };
-  const value = typeof o.value === "number" ? o.value : typeof o.value === "string" && o.value.trim() ? Number(o.value.replace(/[,₹\s]/g, "")) : NaN;
-  if (Number.isFinite(value) && value >= 0 && value < 1e9) {
-    out.value = Math.round(value * 100) / 100;
-    const currency = typeof o.currency === "string" ? o.currency.trim().toUpperCase() : "";
-    out.currency = /^[A-Z]{3}$/.test(currency) ? currency : "INR";
-  }
-  return out;
-}
-/** Invalid keys or names are dropped (never fail a save); at most 20 per section. A name alone is stored as a plain string. */
-export function cleanButtonEvents(raw: unknown): ButtonEvents | undefined {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const out: ButtonEvents = {};
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (Object.keys(out).length >= 20) break;
-    if (!/^[A-Za-z0-9_.]{1,40}$/.test(k)) continue;
-    const e = buttonEventOf(v);
-    if (e) out[k] = e.value === undefined ? e.name : e;
-  }
-  return Object.keys(out).length ? out : undefined;
-}
 export const buttonEventsSchema = z.unknown().transform(cleanButtonEvents);
 
 /** A stored section: the same fields plus a stable id for editing (and its buttons' Meta events, if any). */
 export type StoredSection = Section & { id: string; events?: ButtonEvents };
-
-/** The link that opens a page's popup form from any button. */
-export const POPUP_HREF = "#popup";
 
 /** A page's popup form: buttons linking to "#popup" open it (a dialog on desktop, a bottom sheet on phones). */
 export const popupSchema = z.object({
@@ -291,33 +255,6 @@ export function parsePageContent(value: unknown): PageContent {
   return pageContentSchema.parse(value) as PageContent;
 }
 
-export const HEX_COLOR = /^#[0-9a-f]{6}$/i;
-
-/** Only links that can't run script: http(s), mailto, tel, in-page anchors and relative paths. */
-export function safeHref(value: string | null | undefined): string | null {
-  const v = (value ?? "").trim();
-  if (!v) return null;
-  if (v.startsWith("#") || (v.startsWith("/") && !v.startsWith("//"))) return v;
-  if (/^(mailto:|tel:)/i.test(v)) return v;
-  try {
-    const u = new URL(v);
-    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
-export function safeImageUrl(value: string | null | undefined): string | null {
-  const v = (value ?? "").trim();
-  if (!v) return null;
-  try {
-    const u = new URL(v);
-    return u.protocol === "https:" ? u.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
 /** A blank section of a type, for "add section" without AI. */
 export function blankSection(type: SectionType): Section {
   switch (type) {
@@ -354,12 +291,4 @@ export function blankSection(type: SectionType): Section {
     case "code":
       return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }
-}
-
-/** Days, hours, minutes and seconds left until a date-time (all 0 once passed; null if unreadable). */
-export function timeLeft(endsAt: string, now = Date.now()): { days: number; hours: number; minutes: number; seconds: number; done: boolean } | null {
-  const t = Date.parse(endsAt.trim());
-  if (!endsAt.trim() || Number.isNaN(t)) return null;
-  const left = Math.max(0, Math.floor((t - now) / 1000));
-  return { days: Math.floor(left / 86_400), hours: Math.floor((left % 86_400) / 3600), minutes: Math.floor((left % 3600) / 60), seconds: left % 60, done: left === 0 };
 }
