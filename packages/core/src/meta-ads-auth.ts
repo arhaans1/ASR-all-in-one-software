@@ -46,8 +46,10 @@ export function verifyMetaAdsState(state: string, now = Date.now()): State | nul
 }
 
 /**
- * The Facebook Login for Business dialog. `refresh` re-opens it for someone already connected (auth_type=rerequest),
- * so they can tick ad accounts, Pages and Instagram accounts added to their business portfolio since.
+ * The Facebook Login for Business dialog. `refresh` re-opens it for someone already connected with auth_type=reauthorize
+ * (rerequest only showed "continue with your previous settings?", whose Continue skips the asset picker), so they can tick
+ * ad accounts, Pages and Instagram accounts added to their business portfolio since. If Facebook still shows that screen,
+ * its Edit settings button opens the picker; the settings page says so next to the button.
  */
 export function metaAdsAuthorizeUrl(redirectUri: string, state: string, env: Record<string, string | undefined> = process.env, opts: { refresh?: boolean } = {}): string {
   const app = socialMetaApp(env);
@@ -61,7 +63,7 @@ export function metaAdsAuthorizeUrl(redirectUri: string, state: string, env: Rec
   } else {
     p.set("scope", META_ADS_SCOPES.join(","));
   }
-  if (opts.refresh) p.set("auth_type", "rerequest");
+  if (opts.refresh) p.set("auth_type", "reauthorize");
   return `https://www.facebook.com/${graphVersion(env)}/dialog/oauth?${p}`;
 }
 

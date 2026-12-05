@@ -223,11 +223,15 @@ function RefreshAccounts({ subAccountId, viaLogin, onRefresh, pending }: { subAc
           {pending ? <Loader2 className="animate-spin" /> : <RefreshCw />} Refresh accounts
         </Button>
       )}
-      <p className="text-xs text-muted">
-        {viaLogin
-          ? "Opens Facebook so you can tick ad accounts, Pages and Instagram accounts added to your business portfolio since you connected (and renews the connection)."
-          : "Lists the ad accounts, Pages and Instagram accounts this token can use again. Added something new? Assign it to the system user in Meta Business Settings first."}
-      </p>
+      {viaLogin ? (
+        <p className="text-xs text-muted">
+          On Facebook, click <span className="font-medium text-ink">Edit settings</span> to add new Pages, businesses or ad accounts. This also renews the connection.
+        </p>
+      ) : (
+        <p className="text-xs text-muted">
+          Lists the ad accounts, Pages and Instagram accounts this token can use again. Added something new? Assign it to the system user in Meta Business Settings first.
+        </p>
+      )}
     </div>
   );
 }
