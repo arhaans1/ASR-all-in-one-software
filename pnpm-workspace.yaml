@@ -8,3 +8,7 @@ minimumReleaseAge: 10080
 onlyBuiltDependencies:
   - esbuild
   - sharp
+
+# Local fixes to dependencies, applied by pnpm while installing (the worker's Dockerfile copies patches/ too).
+patchedDependencies:
+  postgres@3.4.9: patches/postgres@3.4.9.patch

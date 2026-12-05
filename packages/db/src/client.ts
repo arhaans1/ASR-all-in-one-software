@@ -19,7 +19,8 @@ export type UserClaims = {
 
 export function createDatabase(url: string, options: { max?: number } = {}): Database {
   const client = postgres(url, {
-    // Supabase's transaction pooler (port 6543) does not support prepared statements.
+    // Supabase's transaction pooler (port 6543) does not support prepared statements. patches/postgres@3.4.9.patch
+    // remembers each query's parameter types instead, so a repeated query takes one round trip (docs/ARCHITECTURE.md).
     prepare: false,
     max: options.max ?? 5,
   });
