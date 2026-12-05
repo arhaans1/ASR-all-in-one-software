@@ -7,11 +7,33 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Button, Card, CardBody, CardHeader, Field, Input, Label, Select } from "@/components/ui";
-import { adAccountsAction, customConversionsAction, removeClientTokenAction, saveClientTokenAction, saveLinkAction, unlinkAction } from "./actions";
+import { adAccountsAction, customConversionsAction, identityOptionsAction, removeClientTokenAction, saveClientTokenAction, saveIdentityAction, saveLinkAction, unlinkAction } from "./actions";
 
-type Link = { adAccountId: string | null; accountName: string | null; resultType: string; resultEvents: string[]; campaignFilter: string | null; tokenHint: string | null } | null;
+type Link = {
+  adAccountId: string | null;
+  accountName: string | null;
+  resultType: string;
+  resultEvents: string[];
+  campaignFilter: string | null;
+  tokenHint: string | null;
+  tokenSource?: string | null;
+  tokenExpiresAt?: Date | null;
+  pageId?: string | null;
+  pageName?: string | null;
+  instagramUserId?: string | null;
+  instagramUsername?: string | null;
+} | null;
 
-export function MetaSettings({ subAccountId, link, agencyConnected, agencyMember }: { subAccountId: string; link: Link; agencyConnected: boolean; agencyMember: boolean }) {
+/** Until Meta approves ads_management in App Review, Facebook Login only works for people with a role on the app. */
+function AppReviewNote() {
+  return (
+    <p className="rounded-md bg-warning/10 p-2 text-xs text-warning">
+      Until Meta approves our app for ads_management (App Review), only people with a role on the ASR Media Pro app, and ad accounts in its business portfolio, can connect this way. Everyone else: use a system user token below, or ask your agency.
+    </p>
+  );
+}
+
+export function MetaSettings({ subAccountId, link, agencyConnected, agencyMember, loginEnabled = false }: { subAccountId: string; link: Link; agencyConnected: boolean; agencyMember: boolean; loginEnabled?: boolean }) {
   const [accounts, setAccounts] = useState<AdAccountSummary[] | null>(null);
   const [conversions, setConversions] = useState<CustomConversion[]>([]);
   const [accountId, setAccountId] = useState(link?.adAccountId ?? "");
@@ -42,11 +64,19 @@ export function MetaSettings({ subAccountId, link, agencyConnected, agencyMember
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <Card>
-        <CardHeader title="Meta connection" description="Read-only: the dashboard only reads ad results. Nothing is ever changed in your ad account." />
+        <CardHeader title="Meta connection" description="The dashboard only reads ad results. Campaigns are created only when someone launches one from Campaigns (paused until they activate it)." />
         <CardBody className="space-y-3 text-sm">
           {ownToken ? (
             <>
-              <p className="text-ink">Using your own Meta token (ending {link!.tokenHint}).</p>
+              <p className="text-ink">
+                {link!.tokenSource === "facebook_login" ? "Connected with Facebook Login" : "Using your own Meta token"} (ending {link!.tokenHint}).
+                {link!.tokenExpiresAt ? <span className="block text-xs text-muted">Works until {new Date(link!.tokenExpiresAt).toLocaleDateString("en-IN", { dateStyle: "medium" })}; reconnect before then.</span> : null}
+              </p>
+              {loginEnabled ? (
+                <a href={`/api/meta-ads/start?sub=${subAccountId}`} className="inline-block text-xs text-brand hover:underline">
+                  Reconnect with Facebook
+                </a>
+              ) : null}
               <ActionForm action={removeClientTokenAction.bind(null, subAccountId)}>
                 <SubmitButton variant="ghost" size="sm" className="text-danger">{agencyConnected ? "Disconnect (use the agency's connection)" : "Disconnect"}</SubmitButton>
               </ActionForm>
@@ -54,10 +84,19 @@ export function MetaSettings({ subAccountId, link, agencyConnected, agencyMember
           ) : (
             <>
               <p className="text-muted">{agencyConnected ? "Using your agency's Meta connection." : "Your agency hasn't connected Meta yet."} You can connect your own instead:</p>
+              {loginEnabled ? (
+                <div className="space-y-2 rounded-lg border border-line p-3">
+                  <a href={`/api/meta-ads/start?sub=${subAccountId}`} className="inline-flex items-center gap-2 rounded-md bg-[#1877F2] px-3 py-1.5 text-sm font-medium text-white hover:opacity-90">
+                    Continue with Facebook
+                  </a>
+                  <p className="text-xs text-muted">Pick your business, ad account, Page and Instagram account. Needed to create campaigns: ads_management, pages and Instagram access.</p>
+                  <AppReviewNote />
+                </div>
+              ) : null}
               <ActionForm action={saveClientTokenAction.bind(null, subAccountId)} className="space-y-2">
-                <Field label="System user access token" name="token" type="password" required autoComplete="off" hint="ads_read permission" />
+                <Field label="System user access token" name="token" type="password" required autoComplete="off" hint="ads_read; ads_management to launch" />
                 <p className="text-xs text-muted">
-                  Meta Business Settings → System users → Add (Employee) → Assign assets: your ad account (View performance) → Generate new token with the ads_read permission. Free; nothing is billed through us.
+                  Meta Business Settings → System users → Add → Assign assets: your ad account and Page (full control to create campaigns, View performance for the dashboard only) → Generate new token with ads_read, plus ads_management, pages_show_list and pages_read_engagement to create campaigns. Free; nothing is billed through us.
                 </p>
                 <SubmitButton size="sm">Check and connect</SubmitButton>
               </ActionForm>
@@ -141,6 +180,83 @@ export function MetaSettings({ subAccountId, link, agencyConnected, agencyMember
           ) : null}
         </CardBody>
       </Card>
+      {link?.adAccountId ? <IdentityCard subAccountId={subAccountId} link={link} /> : null}
     </div>
+  );
+}
+
+type Options = { pages: { id: string; name: string; instagram: { id: string; username: string | null } | null }[]; instagram: { id: string; username: string | null }[] };
+
+/** The Facebook Page (and Instagram account) new campaigns run as; each campaign can still pick another. */
+function IdentityCard({ subAccountId, link }: { subAccountId: string; link: NonNullable<Link> }) {
+  const [options, setOptions] = useState<Options | null>(null);
+  const [pageId, setPageId] = useState(link.pageId ?? "");
+  const [igId, setIgId] = useState(link.instagramUserId ?? "");
+  const [pending, start] = useTransition();
+  const page = options?.pages.find((p) => p.id === pageId);
+  const igChoices = options ? [...(page?.instagram ? [page.instagram] : []), ...options.instagram.filter((a) => a.id !== page?.instagram?.id)] : [];
+  const load = () =>
+    start(async () => {
+      const r = await identityOptionsAction(subAccountId);
+      if (!r.ok) return void toast.error(r.error);
+      setOptions(r.data);
+    });
+  const save = () =>
+    start(async () => {
+      const ig = igChoices.find((a) => a.id === igId);
+      const r = await saveIdentityAction(subAccountId, { pageId, pageName: page?.name ?? link.pageName ?? "", instagramUserId: igId || null, instagramUsername: ig?.username ?? null });
+      if (!r.ok) return void toast.error(r.error);
+      toast.success("Saved. New campaigns run as this Page.");
+      setOptions(null);
+    });
+  return (
+    <Card>
+      <CardHeader title="Ad identity" description="The Facebook Page (and Instagram account) your campaigns run as." />
+      <CardBody className="space-y-3 text-sm">
+        {link.pageId ? (
+          <p className="text-ink">
+            {link.pageName ?? link.pageId}
+            {link.instagramUsername ? <span className="text-muted"> · Instagram @{link.instagramUsername}</span> : link.instagramUserId ? <span className="text-muted"> · Instagram account</span> : null}
+          </p>
+        ) : (
+          <p className="text-muted">Not chosen yet.</p>
+        )}
+        {options === null ? (
+          <Button variant="secondary" size="sm" onClick={load} disabled={pending}>
+            {pending ? <Loader2 className="animate-spin" /> : <RefreshCw />} {link.pageId ? "Change" : "Choose Page"}
+          </Button>
+        ) : (
+          <>
+            <div>
+              <Label htmlFor="meta-page">Facebook Page</Label>
+              <Select id="meta-page" value={pageId} onChange={(e) => (setPageId(e.target.value), setIgId(options.pages.find((p) => p.id === e.target.value)?.instagram?.id ?? ""))}>
+                <option value="">Choose…</option>
+                {options.pages.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+              {!options.pages.length ? <p className="mt-1 text-xs text-warning">Meta shows no Pages for this ad account. Assign the Page to the token in Meta Business Settings.</p> : null}
+            </div>
+            <div>
+              <Label htmlFor="meta-ig" hint="optional">Instagram account</Label>
+              <Select id="meta-ig" value={igId} onChange={(e) => setIgId(e.target.value)}>
+                <option value="">Use the Page (no Instagram account)</option>
+                {igChoices.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.username ? `@${a.username}` : a.id}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={save} disabled={pending || !pageId}>Save</Button>
+              <Button size="sm" variant="ghost" onClick={() => setOptions(null)}>Cancel</Button>
+            </div>
+          </>
+        )}
+      </CardBody>
+    </Card>
   );
 }

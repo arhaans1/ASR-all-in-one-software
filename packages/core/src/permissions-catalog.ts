@@ -111,6 +111,7 @@ export const PERMISSIONS: PermissionDef[] = [
   sub("social", "manage", "Connect Facebook and Instagram accounts", { sensitive: true }),
   sub("meta_ads", "view", "Open Meta Ads"),
   sub("meta_ads", "manage", "Connect and change Meta Ads", { sensitive: true }),
+  sub("meta_ads", "launch", "Create and activate Meta ad campaigns", { sensitive: true }),
   sub("onboarding", "view", "Open client onboarding"),
   sub("onboarding", "manage", "Manage client onboarding"),
   sub("projects", "view", "Open projects"),

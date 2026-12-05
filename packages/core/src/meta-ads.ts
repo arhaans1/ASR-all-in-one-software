@@ -24,16 +24,47 @@ import {
   type ResultType,
 } from "./meta-ads-metrics";
 
-const GRAPH_URL = `https://graph.facebook.com/${process.env.META_GRAPH_VERSION || "v26.0"}`;
+const GRAPH_URL = `https://graph.facebook.com/${process.env.META_GRAPH_VERSION || "v27.0"}`;
 const MAX_PAGES = 10;
+
+/** Meta's error fields (never a token): shown on a failed launch so people can see exactly what Meta said. */
+export type MetaErrorDetail = {
+  code: number | null;
+  subcode: number | null;
+  type: string | null;
+  title: string | null;
+  userMessage: string | null;
+  message: string | null;
+  fbtraceId: string | null;
+  transient: boolean;
+  blame: unknown;
+  status: number;
+};
 
 export class AdsError extends UserFacingError {
   constructor(
     public code: AdsErrorCode,
     message: string,
+    public detail: MetaErrorDetail | null = null,
   ) {
     super(message);
   }
+}
+
+const clip = (v: unknown, n: number) => (typeof v === "string" && v ? v.slice(0, n) : null);
+export function metaErrorDetail(error: Row | undefined, status: number): MetaErrorDetail {
+  return {
+    code: Number.isFinite(Number(error?.code)) ? Number(error?.code) : null,
+    subcode: Number.isFinite(Number(error?.error_subcode)) ? Number(error?.error_subcode) : null,
+    type: clip(error?.type, 100),
+    title: clip(error?.error_user_title, 300),
+    userMessage: clip(error?.error_user_msg, 2000),
+    message: clip(error?.message, 2000),
+    fbtraceId: clip(error?.fbtrace_id, 100),
+    transient: error?.is_transient === true,
+    blame: error?.error_data?.blame_field_specs ?? null,
+    status,
+  };
 }
 
 /** "act_123", "123" or " act_123 " → "act_123". Anything else → null. */
@@ -51,11 +82,13 @@ type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-exp
 function toAdsError(error: Row | undefined, status: number): AdsError {
   const code = Number(error?.code);
   const sub = Number(error?.error_subcode);
-  if (code === 190 || code === 102) return new AdsError("token", "Meta rejected the access token. Generate a new system user token and save it in Agency settings → Meta Ads.");
-  if ([4, 17, 32, 613].includes(code) || (code >= 80000 && code <= 80014)) return new AdsError("rate_limited", "Meta is limiting requests right now. Try again in a few minutes.");
+  const detail = metaErrorDetail(error, status);
+  if (code === 190 || code === 102) return new AdsError("token", "Meta rejected the access token. Generate a new system user token and save it in Agency settings → Meta Ads.", detail);
+  if ([4, 17, 32, 613].includes(code) || (code >= 80000 && code <= 80014)) return new AdsError("rate_limited", "Meta is limiting requests right now. Try again in a few minutes.", detail);
   if (code === 10 || code === 294 || code === 272 || (code >= 200 && code < 300) || (code === 100 && sub === 33))
-    return new AdsError("no_access", "The system user can't read this ad account. In Meta Business Settings, assign the ad account to the system user, then try again.");
-  return new AdsError("meta_error", error?.message ? `Meta: ${error.message}` : `Meta returned an error (${status}).`);
+    return new AdsError("no_access", "The system user can't read this ad account. In Meta Business Settings, assign the ad account to the system user, then try again.", detail);
+  const said = detail.userMessage ? `${detail.title ? `${detail.title}: ` : ""}${detail.userMessage}` : detail.message;
+  return new AdsError("meta_error", said ? `Meta: ${said}` : `Meta returned an error (${status}).`, detail);
 }
 
 export class MetaClient {
@@ -69,11 +102,22 @@ export class MetaClient {
     this.ns = createHash("sha256").update(token).digest("hex").slice(0, 16);
   }
 
-  private async request(url: URL): Promise<Row> {
-    if (this.appSecret && !url.searchParams.has("appsecret_proof")) url.searchParams.set("appsecret_proof", createHmac("sha256", this.appSecret).update(this.token).digest("hex"));
+  private proof() {
+    return this.appSecret ? createHmac("sha256", this.appSecret).update(this.token).digest("hex") : null;
+  }
+
+  private async request(url: URL, init: { method?: "GET" | "POST"; body?: URLSearchParams; timeoutMs?: number } = {}): Promise<Row> {
+    const proof = this.proof();
+    if (proof && !url.searchParams.has("appsecret_proof") && !init.body) url.searchParams.set("appsecret_proof", proof);
+    if (proof && init.body && !init.body.has("appsecret_proof")) init.body.set("appsecret_proof", proof);
     let res: Response;
     try {
-      res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${this.token}` }, signal: AbortSignal.timeout(30_000) });
+      res = await this.fetchImpl(url, {
+        method: init.method ?? "GET",
+        headers: { Authorization: `Bearer ${this.token}`, ...(init.body ? { "content-type": "application/x-www-form-urlencoded" } : {}) },
+        ...(init.body ? { body: init.body } : {}),
+        signal: AbortSignal.timeout(init.timeoutMs ?? 30_000),
+      });
     } catch {
       throw new AdsError("meta_error", "Couldn't reach Meta. Try again in a minute.");
     }
@@ -89,6 +133,16 @@ export class MetaClient {
       url.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
     }
     return this.request(url);
+  }
+
+  /** A write (create or update): parameters go in a form body; objects and arrays are sent as JSON. */
+  post(path: string, params: Record<string, unknown> = {}, timeoutMs = 60_000): Promise<Row> {
+    const body = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v === undefined || v === null) continue;
+      body.set(k, typeof v === "string" ? v : JSON.stringify(v));
+    }
+    return this.request(new URL(`${GRAPH_URL}/${path.replace(/^\//, "")}`), { method: "POST", body, timeoutMs });
   }
 
   async graphAll(path: string, params: Record<string, unknown> = {}, maxPages = MAX_PAGES): Promise<Row[]> {
@@ -675,7 +729,13 @@ export async function metaClientFor(tx: UserTx, subAccountId: string, fetchImpl:
   const rows = await tx.execute<{ encrypted_token: string; encrypted_app_secret: string | null; source: string }>(sql`select * from app.get_meta_credentials(${subAccountId}::uuid)`);
   const row = rows[0];
   if (!row) return null;
-  return new MetaClient(decryptSecret(row.encrypted_token), row.encrypted_app_secret ? decryptSecret(row.encrypted_app_secret) : null, fetchImpl);
+  let appSecret = row.encrypted_app_secret ? decryptSecret(row.encrypted_app_secret) : null;
+  if (row.source === "client") {
+    // A token from our own Facebook Login is proven with our app's secret (needed when the app requires it).
+    const [link] = await tx.select({ tokenSource: metaAdLinks.tokenSource }).from(metaAdLinks).where(eq(metaAdLinks.subAccountId, subAccountId));
+    if (link?.tokenSource === "facebook_login") appSecret = process.env.SOCIAL_META_APP_SECRET || process.env.META_APP_SECRET || null;
+  }
+  return new MetaClient(decryptSecret(row.encrypted_token), appSecret, fetchImpl);
 }
 
 /** The agency's own Meta client (agency members), to list ad accounts when linking clients. */
@@ -696,9 +756,33 @@ const linkColumns = {
   resultEvents: metaAdLinks.resultEvents,
   campaignFilter: metaAdLinks.campaignFilter,
   tokenHint: metaAdLinks.tokenHint,
+  tokenSource: metaAdLinks.tokenSource,
+  tokenExpiresAt: metaAdLinks.tokenExpiresAt,
+  pageId: metaAdLinks.pageId,
+  pageName: metaAdLinks.pageName,
+  instagramUserId: metaAdLinks.instagramUserId,
+  instagramUsername: metaAdLinks.instagramUsername,
   updatedAt: metaAdLinks.updatedAt,
 };
-export type MetaLink = { id: string; agencyId: string; subAccountId: string; adAccountId: string | null; accountName: string | null; resultType: string; resultEvents: string[]; campaignFilter: string | null; tokenHint: string | null; updatedAt: Date };
+export type MetaLink = {
+  id: string;
+  agencyId: string;
+  subAccountId: string;
+  adAccountId: string | null;
+  accountName: string | null;
+  resultType: string;
+  resultEvents: string[];
+  campaignFilter: string | null;
+  tokenHint: string | null;
+  /** system_user (pasted) or facebook_login; null with no own token. */
+  tokenSource: string | null;
+  tokenExpiresAt: Date | null;
+  pageId: string | null;
+  pageName: string | null;
+  instagramUserId: string | null;
+  instagramUsername: string | null;
+  updatedAt: Date;
+};
 
 export async function getMetaLink(tx: UserTx, subAccountId: string): Promise<MetaLink | null> {
   const [row] = await tx.select(linkColumns).from(metaAdLinks).where(eq(metaAdLinks.subAccountId, subAccountId));
@@ -742,7 +826,7 @@ export async function saveMetaLink(tx: UserTx, scope: { agencyId: string; subAcc
 export async function saveClientMetaToken(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, token: string, fetchImpl: Fetch = fetch) {
   const v = metaConnectionInput.shape.token.parse(token);
   const accounts = await listAdAccounts(new MetaClient(v, null, fetchImpl), true);
-  const values = { encryptedToken: encryptSecret(v), tokenHint: v.slice(-4) };
+  const values = { encryptedToken: encryptSecret(v), tokenHint: v.slice(-4), tokenSource: "system_user", tokenExpiresAt: null, metaUserId: null };
   await tx
     .insert(metaAdLinks)
     .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, createdBy: scope.userId, ...values })
@@ -755,7 +839,7 @@ export async function saveClientMetaToken(tx: UserTx, scope: { agencyId: string;
 export async function removeClientMetaToken(tx: UserTx, subAccountId: string) {
   await tx
     .update(metaAdLinks)
-    .set({ encryptedToken: null, tokenHint: null, adAccountId: null, accountName: null })
+    .set({ encryptedToken: null, tokenHint: null, tokenSource: null, tokenExpiresAt: null, metaUserId: null, adAccountId: null, accountName: null, pageId: null, pageName: null, instagramUserId: null, instagramUsername: null })
     .where(eq(metaAdLinks.subAccountId, subAccountId))
     .catch(denied("Only admins can change the Meta connection."));
 }

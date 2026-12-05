@@ -1841,6 +1841,30 @@ describe("meta ads", () => {
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.get_agency_meta_credentials(${ids.agencyA})`)))).toBe("42501");
     expect((await as(ids.ownerA, (tx) => tx.execute<{ encrypted_token: string }>(sql`select * from app.get_agency_meta_credentials(${ids.agencyA})`)))[0]!.encrypted_token).toBe("v1.agency");
   });
+
+  it("launch records: meta_ads.launch writes, the module reads, launched campaigns can't be deleted; the Facebook user is never readable", async () => {
+    const { metaAdLaunches, subAccountMembers } = await import("../src/schema");
+    const row = { agencyId: ids.agencyA, subAccountId: ids.subA1, adAccountId: "act_12345", name: "Spring", payload: {} };
+    // A plain member with the module can read but not create; the account's admin can.
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "meta_ads"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(metaAdLaunches).values(row)))).toBe("42501");
+    const [launch] = await as(ids.clientAdmin, (tx) => tx.insert(metaAdLaunches).values(row).returning());
+    expect(await as(ids.clientUser, (tx) => tx.select({ id: metaAdLaunches.id }).from(metaAdLaunches))).toEqual([{ id: launch!.id }]);
+    expect(await as(ids.clientUser, (tx) => tx.update(metaAdLaunches).set({ status: "active" }).where(eq(metaAdLaunches.id, launch!.id)).returning({ id: metaAdLaunches.id }))).toEqual([]);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(metaAdLaunches))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(metaAdLaunches))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(metaAdLaunches).values(row)))).toBe("42501");
+    // Once it's in Meta, the record stays.
+    await as(ids.clientAdmin, (tx) => tx.update(metaAdLaunches).set({ campaignId: "c1" }).where(eq(metaAdLaunches.id, launch!.id)));
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(metaAdLaunches).where(eq(metaAdLaunches.id, launch!.id)).returning({ id: metaAdLaunches.id }))).toEqual([]);
+    await as(ids.clientAdmin, (tx) => tx.update(metaAdLaunches).set({ campaignId: null }).where(eq(metaAdLaunches.id, launch!.id)));
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(metaAdLaunches).where(eq(metaAdLaunches.id, launch!.id)).returning({ id: metaAdLaunches.id }))).toHaveLength(1);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdLaunches).values({ ...row, status: "bogus" })))).toBe("23514");
+    // The Page identity is readable; the Facebook user who connected is not.
+    await as(ids.clientAdmin, (tx) => tx.execute(sql`select page_id, page_name, instagram_user_id, token_source, token_expires_at from meta_ad_links`));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select meta_user_id from meta_ad_links`)))).toBe("42501");
+  });
 });
 
 describe("oauth (MCP connector)", () => {
