@@ -12,9 +12,10 @@ import { createCourseGroupAction } from "../../community/actions";
 import { deleteCommentAction, deleteCourseAction, enrollAction, replyCommentAction, setBundleAction, setEnrollmentAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
 import { plural } from "@/lib/plural";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export const metadata = { title: "Course" };
-const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
+const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
 
 export default async function CoursePage({ params, searchParams }: { params: Promise<{ subAccountId: string; courseId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { subAccountId, courseId } = await params;
