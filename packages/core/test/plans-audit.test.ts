@@ -3,10 +3,12 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  addNote,
   assertWithinMeter,
   createAgency,
   createContact,
   createSubAccount,
+  createTask,
   getAgencyUsage,
   importContacts,
   inviteToAgency,
@@ -99,6 +101,12 @@ describe("activity history", () => {
     });
     const forContact = await as(clientAdmin, (tx) => listAuditLog(tx, { agencyId, entityId: rows[0]!.id }));
     expect(forContact.map((e) => e.summary)).toEqual(["updated contact", "added contact"]);
+    // The contact's History (contactId) also shows its notes and tasks.
+    const scope = { agencyId, subAccountId, userId: clientAdmin };
+    await as(clientAdmin, (tx) => addNote(tx, scope, rows[0]!.id, { body: "Called, will visit Monday" }));
+    await as(clientAdmin, (tx) => createTask(tx, scope, rows[0]!.id, { title: "Send the brochure" }));
+    const history = await as(clientAdmin, (tx) => listAuditLog(tx, { agencyId, contactId: rows[0]!.id }));
+    expect(history.map((e) => e.summary)).toEqual(["added task", "added note", "updated contact", "added contact"]);
     // The client admin's view is limited to their client account.
     const clientView = await as(clientAdmin, (tx) => listAuditLog(tx, { agencyId }, { limit: 200 }));
     expect(clientView.every((e) => e.subAccountId === subAccountId)).toBe(true);

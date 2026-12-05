@@ -213,9 +213,21 @@ export async function createContact(
   scope: { agencyId: string; subAccountId: string; userId: string },
   input: ContactInput,
   custom?: CustomFieldChanges,
+  opts: { allowDuplicatePhone?: boolean } = {},
 ) {
   const data = contactInput.parse(input);
   await assertWithinLimit(tx, scope.agencyId, "contacts");
+  if (data.phone && !opts.allowDuplicatePhone) {
+    // Same number in another format (+91 98337 78712, 098337 78712…): matched like forms and bookings do (app.phone_key).
+    const [same] = await tx
+      .select({ firstName: contacts.firstName, lastName: contacts.lastName, email: contacts.email, phone: contacts.phone })
+      .from(contacts)
+      .where(and(eq(contacts.subAccountId, scope.subAccountId), sql`app.phone_key(${contacts.phone}) = app.phone_key(${data.phone})`))
+      .limit(1);
+    if (same) {
+      throw new UserFacingError(`${contactDisplayName(same)} already has this phone number (${same.phone}). Open their contact, or tick "Add anyway" to add a second contact with it.`, "duplicate_phone");
+    }
+  }
   try {
     const [row] = await tx
       .insert(contacts)

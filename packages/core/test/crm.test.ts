@@ -7,6 +7,7 @@ import {
   createContact,
   createOpportunity,
   createSubAccount,
+  deleteContact,
   getBoard,
   getSubAccountAccess,
   getWorkspaces,
@@ -93,6 +94,12 @@ describe("contacts", () => {
       "already exists",
     );
     await expect(as(owner, (tx) => createContact(tx, scope(), { source: "ads" }))).rejects.toThrow();
+    // The same phone in another format is caught (forms and bookings match it the same way), unless added anyway.
+    const dup = await as(owner, (tx) => createContact(tx, scope(), { firstName: "Copy", phone: "098100 00001" })).catch((e: { code?: string; message: string }) => e);
+    expect(dup).toMatchObject({ code: "duplicate_phone", message: expect.stringContaining("Priya Sharma already has this phone number") });
+    const twin = await as(owner, (tx) => createContact(tx, scope(), { firstName: "Twin", phone: "+919810000001" }, undefined, { allowDuplicatePhone: true }));
+    expect(twin.phone).toBe("+919810000001");
+    await as(owner, (tx) => deleteContact(tx, subAccountId, twin.id));
 
     const byName = await as(owner, (tx) => listContacts(tx, subAccountId, { q: "pri sha" }));
     expect(byName.rows.map((r) => r.email)).toEqual(["priya@example.com"]);

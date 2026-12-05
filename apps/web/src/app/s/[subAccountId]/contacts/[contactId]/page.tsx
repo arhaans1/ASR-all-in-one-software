@@ -91,7 +91,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     asUser((tx) =>
       oneByOne(
         // RLS returns history only to managers (agency staff, client admins); others get [].
-        () => (canManage(ctx.level) ? listAuditLog(tx, { agencyId: ctx.agency.id, entityId: contactId }, { limit: 20 }) : Promise.resolve([])),
+        () => (canManage(ctx.level) ? listAuditLog(tx, { agencyId: ctx.agency.id, contactId }, { limit: 20 }) : Promise.resolve([])),
         () => listAccountPeople(tx, ctx.agency.id, subAccountId),
         // Meta events sent about this contact (admins only, like History).
         () => (canManage(ctx.level) ? listMetaEventLog(tx, subAccountId, { contactId, limit: 10 }) : Promise.resolve([])),
@@ -372,7 +372,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
 
           {canManage(ctx.level) ? (
             <Card>
-              <CardHeader title="History" description="Changes to this contact." />
+              <CardHeader title="History" description="Changes to this contact, its notes and tasks." />
               <CardBody>
                 <ActivityFeed entries={history} compact />
                 {metaEvents.length ? (

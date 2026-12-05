@@ -20,6 +20,7 @@ const ENTITY_LABEL: Record<string, string> = {
   sub_account_members: "team member",
   contacts: "contact",
   contact_notes: "note",
+  contact_tasks: "task",
   pipelines: "pipeline",
   pipeline_stages: "pipeline stage",
   opportunities: "deal",
@@ -80,12 +81,18 @@ export type AuditFilters = { actorUserId?: string; impersonatorUserId?: string; 
  */
 export async function listAuditLog(
   tx: UserTx,
-  scope: { agencyId: string; subAccountId?: string; entityId?: string },
+  scope: { agencyId: string; subAccountId?: string; entityId?: string; /** A contact's History: its own changes and its notes' and tasks'. */ contactId?: string },
   opts: { limit?: number; before?: Date } & AuditFilters = {},
 ): Promise<AuditEntry[]> {
   const where: SQL[] = [eq(auditLog.agencyId, scope.agencyId)];
   if (scope.subAccountId) where.push(eq(auditLog.subAccountId, scope.subAccountId));
   if (scope.entityId) where.push(eq(auditLog.entityId, scope.entityId));
+  if (scope.contactId) {
+    // Notes and tasks are logged under their own ids; a deleted one no longer has a contact to match.
+    where.push(sql`(${auditLog.entityId} = ${scope.contactId}
+      or (${auditLog.entityType} = 'contact_notes' and ${auditLog.entityId} in (select n.id from public.contact_notes n where n.contact_id = ${scope.contactId}))
+      or (${auditLog.entityType} = 'contact_tasks' and ${auditLog.entityId} in (select k.id from public.contact_tasks k where k.contact_id = ${scope.contactId})))`);
+  }
   if (opts.before) where.push(lt(auditLog.createdAt, opts.before));
   if (opts.actorUserId) where.push(eq(auditLog.actorUserId, opts.actorUserId));
   if (opts.impersonatorUserId) where.push(eq(auditLog.impersonatorUserId, opts.impersonatorUserId));

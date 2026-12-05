@@ -20,6 +20,10 @@ type Props = {
 };
 
 const PendingContext = createContext(false);
+const StateContext = createContext<ActionState>(undefined);
+
+/** The form's last result, for fields that appear only after a particular error (e.g. "Add anyway"). */
+export const useActionFormState = () => useContext(StateContext);
 
 /**
  * A form wired to a server action. Errors show inline under the form; success shows a toast.
@@ -57,7 +61,9 @@ export function ActionForm({ action, children, className, resetOnSuccess, succes
         startTransition(() => formAction(data));
       }}
     >
-      <PendingContext.Provider value={pending}>{children}</PendingContext.Provider>
+      <PendingContext.Provider value={pending}>
+        <StateContext.Provider value={state}>{children}</StateContext.Provider>
+      </PendingContext.Provider>
       {state?.error ? (
         <p role="alert" className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
           {state.error}

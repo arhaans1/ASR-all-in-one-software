@@ -81,7 +81,9 @@ export async function createContactAction(subAccountId: string, _: ActionState, 
   return runAction(async () => {
     const ctx = await requireModule(subAccountId, "contacts");
     await withDefs(subAccountId, (tx, defs) =>
-      createContact(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactFromForm(form), customFromForm(defs, form)),
+      createContact(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactFromForm(form), customFromForm(defs, form), {
+        allowDuplicatePhone: form.get("allowDuplicate") === "on",
+      }),
     );
     revalidatePath(listPath(subAccountId));
   });
