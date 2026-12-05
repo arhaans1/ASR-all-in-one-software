@@ -74,5 +74,5 @@ Not bugs (checked): tags keep their case everywhere; forms/bookings match contac
 deploy cap, CI `check` + `e2e` were green).
 
 **Next:** merge #220–#223 together in the next batch. No migrations used (0300–0349 still free).
-Ideas for more hunting: instalments and free trials (spec 19's mock covers the Razorpay side), client onboarding (sold sub-account), smart lists, booking manage link (reschedule / cancel).
+Ideas for more hunting: instalments and free trials (spec 19's mock covers the Razorpay side), client onboarding (a client account sold on a subscription).
 Tip: dnd-kit's keyboard reordering in specs needs a short pause between key presses (see spec 17).
