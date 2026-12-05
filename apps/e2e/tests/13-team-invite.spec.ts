@@ -38,7 +38,7 @@ test("team: invite someone to a client account with Contacts only; they sign up,
   await expect(nav.getByRole("link", { name: "Contacts" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Payments" })).toHaveCount(0);
   await staff.goto(`/s/${subAccountId}/payments`);
-  await expect(staff.getByRole("heading", { name: "This page could not be found." })).toBeVisible();
+  await expect(staff.getByRole("heading", { name: "Page not found" })).toBeVisible();
   await staff.goto(`/s/${subAccountId}/contacts`);
   await expect(staff.getByRole("heading", { name: "Contacts" })).toBeVisible();
 

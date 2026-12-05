@@ -134,10 +134,12 @@ export function startMocks(port: number) {
     return json(res, 404, { message: `mock aws: ${host}${path}` });
   }
 
-  /** Facebook's Graph API: just enough for connecting a Page and publishing to it. */
+  /** Facebook's Graph API: just enough for connecting a Page, publishing to it, and Conversions API events. */
   function graph(req: IncomingMessage, res: ServerResponse, path: string, query: URLSearchParams, raw: string) {
     const p = path.replace(/^\/v\d+\.\d+/, "");
-    const params = req.method === "POST" ? new URLSearchParams(raw) : query;
+    // Login and publishing post form bodies; the Conversions API posts JSON (the token inside it).
+    const body = req.method === "POST" && raw.trimStart().startsWith("{") ? (JSON.parse(raw) as Record<string, unknown>) : null;
+    const params = body ? new URLSearchParams(typeof body.access_token === "string" ? { access_token: body.access_token } : {}) : req.method === "POST" ? new URLSearchParams(raw) : query;
     if (p === "/oauth/access_token") {
       if (params.get("client_secret") !== "e2e-social-secret") return json(res, 400, { error: { message: "Error validating client secret.", code: 1 } });
       return json(res, 200, { access_token: params.get("grant_type") === "fb_exchange_token" ? "e2e-long-user-token" : "e2e-short-user-token", token_type: "bearer" });
@@ -151,6 +153,11 @@ export function startMocks(port: number) {
     if (m && req.method === "POST") {
       const [, id, edge] = m;
       if (edge === "subscribed_apps") return json(res, 200, { success: true });
+      if (edge === "events") {
+        // Conversions API. "e2e-bad-token-0123456789" is refused the way Meta refuses an expired or revoked token.
+        if (params.get("access_token") === "e2e-bad-token-0123456789") return json(res, 400, { error: { message: "Error validating access token: Session has expired. e2e-bad-token-0123456789", code: 190, fbtrace_id: "e2eTrace" } });
+        return json(res, 200, { events_received: Array.isArray(body?.data) ? body.data.length : 0, messages: [], fbtrace_id: "e2eTrace" });
+      }
       if (edge === "feed" || edge === "comments") return json(res, 200, { id: `${id}_${randomBytes(5).toString("hex")}` });
       if (edge === "photos") {
         const photo = randomBytes(5).toString("hex");
