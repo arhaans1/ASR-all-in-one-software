@@ -16,6 +16,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     fields: await listCustomFields(tx, subAccountId),
   }));
 
+  // Days in the account's time zone (the server runs in UTC).
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: ctx.subAccount.timezone || "Asia/Kolkata" });
   const header = ["First name", "Last name", "Email", "Phone", "Company", "Tags", "Source", ...fields.map((f) => f.label), "Added"];
   const body = rows.map((c) => [
     c.firstName,
@@ -26,11 +28,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     c.tags.join(", "),
     c.source,
     ...fields.map((f) => formatCustomValue(f, c.customFields[f.key])),
-    c.createdAt.toISOString().slice(0, 10),
+    day.format(c.createdAt),
   ]);
 
   const slug = ctx.subAccount.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "contacts";
-  const date = new Date().toISOString().slice(0, 10);
+  const date = day.format(new Date());
   // Byte-order mark so Excel reads Indian names and ₹ correctly.
   return new Response(`\uFEFF${toCsv([header, ...body])}`, {
     headers: {
