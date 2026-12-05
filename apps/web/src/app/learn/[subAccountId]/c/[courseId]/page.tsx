@@ -10,6 +10,7 @@ import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { setLessonDoneAction } from "../../actions";
 import { LessonComments } from "./lesson-comments";
 import { QuizCard } from "./quiz-card";
+import { plural } from "@/lib/plural";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false } };
@@ -39,7 +40,7 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
               <p className="mt-2 text-xs text-black/50">{included.length ? `Bundle of ${included.length} courses` : `${info.lessons} ${info.lessons === 1 ? "lesson" : "lessons"}`}{info.group_id ? " · comes with its discussion group" : ""}</p>
               {included.length ? (
                 <ul className="mt-3 space-y-1 text-sm">
-                  {included.map((c) => <li key={c.id} className="flex items-center gap-2"><Library className="size-4 shrink-0" style={{ color }} />{c.title}<span className="text-black/45">· {c.lessons} lessons</span></li>)}
+                  {included.map((c) => <li key={c.id} className="flex items-center gap-2"><Library className="size-4 shrink-0" style={{ color }} />{c.title}<span className="text-black/45">· {plural(c.lessons, "lesson")}</span></li>)}
                 </ul>
               ) : null}
             </div>

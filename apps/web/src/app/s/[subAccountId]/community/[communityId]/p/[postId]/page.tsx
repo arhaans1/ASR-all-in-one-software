@@ -7,6 +7,7 @@ import { Badge, Card, CardBody, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { deleteCommentAction, deletePostAction, removePostImageAction, teamCommentAction } from "../../../actions";
+import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Post" };
 
@@ -27,7 +28,7 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
       <Link href={`/s/${subAccountId}/community/${communityId}`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Feed</Link>
       <Card>
         <CardBody className="space-y-2">
-          <p className="text-xs text-muted">{zoneTime(post.createdAt, ctx.subAccount.timezone, SHORT_TIME)} · {post.likeCount} likes</p>
+          <p className="text-xs text-muted">{zoneTime(post.createdAt, ctx.subAccount.timezone, SHORT_TIME)} · {plural(post.likeCount, "like")}</p>
           {post.title ? <p className="text-lg font-semibold text-ink">{post.title}</p> : null}
           <p className="text-sm whitespace-pre-wrap text-ink">{post.body}</p>
           {post.imageUrl ? (
@@ -42,7 +43,7 @@ export default async function StaffPost({ params }: { params: Promise<{ subAccou
           ) : null}
         </CardBody>
       </Card>
-      <h2 className="mt-6 mb-3 text-sm font-semibold text-ink">{comments.length} comments</h2>
+      <h2 className="mt-6 mb-3 text-sm font-semibold text-ink">{plural(comments.length, "comment")}</h2>
       <ul className="space-y-3">
         {comments.map((c) => (
           <li key={c.id} className="rounded-xl border border-line bg-surface px-4 py-3">

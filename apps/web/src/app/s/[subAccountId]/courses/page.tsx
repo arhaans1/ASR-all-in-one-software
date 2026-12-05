@@ -7,6 +7,7 @@ import { Badge, Card, EmptyState, Field, PageHeader } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCourseAction } from "./actions";
+import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Courses" };
 
@@ -41,7 +42,7 @@ export default async function CoursesPage({ params }: { params: Promise<{ subAcc
                   <p className="font-medium text-ink group-hover:underline">{c.title}</p>
                   {c.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Draft</Badge>}
                 </div>
-                <p className="mt-1 text-xs text-muted">{c.bundleCourses ? `Bundle · ${c.bundleCourses} courses` : `${c.lessons} lessons`} · {c.students} students</p>
+                <p className="mt-1 text-xs text-muted">{c.bundleCourses ? `Bundle · ${plural(c.bundleCourses, "course")}` : plural(c.lessons, "lesson")} · {plural(c.students, "student")}</p>
               </div>
             </Link>
           ))}
