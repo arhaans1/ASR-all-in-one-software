@@ -15,13 +15,21 @@ const credentials = z.object({
 
 
 export async function signIn(_: ActionState, form: FormData): Promise<ActionState> {
+  let needsCode = false;
   const result = await runAction(async () => {
     const { email, password } = credentials.parse({ email: formText(form, "email"), password: formText(form, "password") });
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw new UserFacingError("Wrong email or password.");
+    // People with an authenticator app go straight to the code page (read from the new session, no extra
+    // request). The proxy would send them there anyway, but after an action's redirect the address bar
+    // would still show the page they asked for.
+    const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    needsCode = data?.nextLevel === "aal2" && data.currentLevel !== "aal2";
   });
-  if (result?.ok) redirect(safeNext(formText(form, "next")));
+  const next = safeNext(formText(form, "next"));
+  if (result?.ok && needsCode) redirect(`/auth/mfa${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`);
+  if (result?.ok) redirect(next);
   return result;
 }
 
