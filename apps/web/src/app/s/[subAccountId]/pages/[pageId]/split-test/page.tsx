@@ -22,6 +22,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, PageHeader, SelectField, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { endAbTestAction, startAbTestAction, updateAbTestAction } from "./actions";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export const metadata = { title: "A/B test" };
 
@@ -133,7 +134,7 @@ export default async function SplitTestPage({ params }: { params: Promise<{ subA
                       <tr key={t.id} className={table.row}>
                         <td className={table.td}>{t.variantTitle}</td>
                         <td className={table.td}>
-                          {t.startedAt.toLocaleDateString("en-IN")} to {t.endedAt?.toLocaleDateString("en-IN") ?? "-"}
+                          {t.startedAt.toLocaleDateString("en-IN", { timeZone: DEFAULT_TIME_ZONE })} to {t.endedAt?.toLocaleDateString("en-IN", { timeZone: DEFAULT_TIME_ZONE }) ?? "-"}
                         </td>
                         <td className={table.td}>{goalLabel(t.goal)}</td>
                         <td className={table.td}>{rate("a")}</td>
@@ -181,7 +182,7 @@ function RunningTest({ subAccountId, pageId, test, results, published }: { subAc
             Running test <Badge tone="brand">Goal: {goalLabel(test.goal)}</Badge>
           </span>
         }
-        description={`Started ${test.startedAt.toLocaleDateString("en-IN")}. ${100 - test.splitPercent}% of new visitors see A, ${test.splitPercent}% see B.`}
+        description={`Started ${test.startedAt.toLocaleDateString("en-IN", { timeZone: DEFAULT_TIME_ZONE })}. ${100 - test.splitPercent}% of new visitors see A, ${test.splitPercent}% see B.`}
         actions={
           <div className="flex flex-wrap gap-2">
             <FormDialog trigger="Change" triggerVariant="secondary" plusIcon={false} title="Change the test" description="Visitors already split keep their version." action={updateAbTestAction.bind(null, subAccountId, pageId, test.id)} submitLabel="Save">

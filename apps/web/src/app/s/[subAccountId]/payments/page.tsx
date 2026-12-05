@@ -32,7 +32,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
-import { zoneTime } from "@/lib/zone-time";
+import { zoneTime, DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 import {
   cancelSubscriptionAction,
   changePlanAction,
@@ -57,7 +57,7 @@ import { GstFields } from "./gst-fields";
 
 export const metadata = { title: "Payments" };
 const STATUS_TONE = { paid: "success", pending: "warning", failed: "danger", refunded: "neutral" } as const;
-const DAY = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
+const DAY = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
 const SUB_TONE = { pending: "neutral", active: "success", past_due: "danger", cancelled: "neutral", completed: "success" } as const;
 
 export default async function PaymentsPage({ params }: { params: Promise<{ subAccountId: string }> }) {

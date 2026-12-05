@@ -17,10 +17,11 @@ import {
 import { ReviewDocument, type ReviewNote } from "@/components/studio/review-document";
 import { Badge, Button, Card, Input, Label, Textarea } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Review = { id: string; status: string; content: StudioContent; message: string | null; decidedByGuest: string | null; decisionNote: string | null };
 type LinkRow = { id: string; expiresAt: string; revoked: boolean; hasPassword: boolean; older: boolean; lastUsedAt: string | null };
-const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
+const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
 const REVIEW_STATUS: Record<string, string> = { in_review: "In review", approved: "Approved", changes_requested: "Changes requested", cancelled: "Replaced by a newer version" };
 
 export function StudioItemView(p: {

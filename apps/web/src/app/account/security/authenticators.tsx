@@ -6,9 +6,10 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Input, Label } from "@/components/ui";
 import { confirmAuthenticatorAction, removeAuthenticatorAction, startAuthenticatorAction } from "./actions";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Factor = { id: string; name: string; createdAt: string };
-const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", year: "numeric" });
 
 /** The person's authenticator apps: add one (scan, then confirm a code) or remove one. */
 export function Authenticators({ factors }: { factors: Factor[] }) {

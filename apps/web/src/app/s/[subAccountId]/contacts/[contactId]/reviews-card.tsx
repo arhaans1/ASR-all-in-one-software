@@ -4,8 +4,9 @@ import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Card, CardBody, CardHeader, Select } from "@/components/ui";
 import { sendReviewRequestAction } from "../../reputation/actions";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
-const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", year: "numeric" });
 
 /** A contact's review requests, and "Ask for a review" (Reputation module). */
 export function ReviewsCard({ subAccountId, contactId, reviews, canSend, hasEmail, hasPhone }: { subAccountId: string; contactId: string; reviews: ReviewRequestRow[]; canSend: boolean; hasEmail: boolean; hasPhone: boolean }) {

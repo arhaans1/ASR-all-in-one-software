@@ -4,9 +4,10 @@ import Link from "next/link";
 import { ButtonLink, Card, CardBody, EmptyState, PageHeader, table } from "@/components/ui";
 import { asUser } from "@/lib/session";
 import { requireEmailSender } from "./access";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export const metadata = { title: "Email templates" };
-const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
+const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
 
 export default async function EmailTemplatesPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;

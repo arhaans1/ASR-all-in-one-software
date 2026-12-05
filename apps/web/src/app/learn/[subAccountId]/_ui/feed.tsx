@@ -5,8 +5,9 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { likeAction, memberPostAction } from "../actions";
 import { MemberImageField } from "./image-field";
 import { plural } from "@/lib/plural";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
-const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /**
  * A community or group feed: channel filter, the post box and the posts. `base` is the page the
