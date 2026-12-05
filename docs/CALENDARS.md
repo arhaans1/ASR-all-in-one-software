@@ -220,3 +220,39 @@ Changes to the contact and deal also show in the audit log, as any edit does.
   - `packages/core/test/round-robin-leads.test.ts`.
   - "round robin lead assignment" in `packages/db/test/rls.test.ts`, which checks that a rep with
     scope "assigned" sees the contact, deal and conversation.
+
+## Collective calendars
+
+A meeting with the whole team, for example a treatment-planning call with the doctor and the
+coordinator (calendar → Settings → **Who takes these bookings** → **Collective**). It needs at least
+two team members.
+
+**Which times are offered**
+- A time is offered only when every member is free and within their own hours (each member's own
+  hours, or the calendar's).
+- The calendar's own bookings and connected calendar block it, as on a one-person calendar.
+- Each member's other bookings block it: their round robin bookings, bookings on other collective
+  calendars they're on, and their own connected Google or Outlook calendar (Account → Your calendar).
+- A collective booking makes every member busy on their other team calendars too, so a round robin
+  calendar won't give one of them another booking at that time.
+
+**Bookings**
+- Who attends is the calendar's team: `appointments.assigned_user_id` stays empty, and there's no
+  lead assignment (that's for round robin).
+- Visitors' reschedule links offer only times the whole team is free.
+- The database checks it again under the calendar's lock and the members' locks, so two pages open at
+  once can't both book a member (`app.book_collective_appointment`, `app.collective_busy`;
+  `app.reschedule_appointment_public` answers `taken`).
+
+**Limits for now**
+- A booking the team adds by hand ("Booking for a contact") isn't checked against members' other
+  bookings. It's the team's choice, as with times outside the hours.
+- The event goes to the calendar's own connected calendar, or its host's (the calendar's owner).
+  Members aren't sent invitations, and reminders name the calendar's owner as the host.
+
+**Database**
+- `calendars.kind` takes `collective` (migration `0301_collective_calendars.sql`).
+- `app.host_busy(user, from, to, except)` is whether a person has a booking then: one assigned to them
+  or one on a collective calendar they're on. Round robin's `pick_calendar_member` and
+  `calendar_team_busy` use it too.
+- Tests: `packages/core/test/collective-calendars.test.ts`.

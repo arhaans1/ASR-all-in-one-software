@@ -9,7 +9,7 @@
 import type { UserTx } from "@asr/db";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { isSlotOpen, leaveOut, membersFreeAt, type Busy, type TeamMember } from "./availability";
+import { everyoneFreeAt, isSlotOpen, leaveOut, membersFreeAt, type Busy, type TeamMember } from "./availability";
 import { fillBooking, formatBookingTime, notificationsOn, parseNotifications, type CalendarNotifications, type NotificationTemplate } from "./calendar-notifications";
 import { pgUuidArray, type PublicCalendar } from "./calendars";
 import { deliverMessage, type QueuedMessage } from "./conversations";
@@ -216,6 +216,8 @@ export async function rescheduleManagedAppointment(
   if (calendar.kind === "round_robin") {
     members = membersFreeAt(calendar, team.map((m) => ({ ...m, busy: notOwn(m.busy) })), notOwn(busy), start);
     if (!members.length) throw new UserFacingError("That time isn't available any more. Please pick another.");
+  } else if (calendar.kind === "collective") {
+    if (!everyoneFreeAt(calendar, team.map((m) => ({ ...m, busy: notOwn(m.busy) })), notOwn(busy), start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
   } else {
     const left = leaveOut(calendar, busy, { start: own.startsAt, end: own.endsAt });
     if (!isSlotOpen(left.cal, left.busy, start)) throw new UserFacingError("That time isn't available any more. Please pick another.");

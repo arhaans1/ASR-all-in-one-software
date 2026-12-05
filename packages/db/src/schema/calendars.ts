@@ -86,7 +86,7 @@ export const calendars = pgTable(
     }).onDelete("cascade"),
     unique("calendars_id_sub_account_key").on(t.id, t.subAccountId),
     check("calendars_status_check", sql`${t.status} in ('active', 'paused')`),
-    check("calendars_kind_check", sql`${t.kind} in ('single', 'round_robin')`),
+    check("calendars_kind_check", sql`${t.kind} in ('single', 'round_robin', 'collective')`),
     check("calendars_distribution_check", sql`${t.distribution} in ('availability', 'equal')`),
     check("calendars_seats_check", sql`${t.seatsPerSlot} between 1 and 500 and (${t.seatsPerSlot} = 1 or ${t.kind} = 'single')`),
     check("calendars_assign_lead_check", sql`${t.assignLead} in ('always', 'if_unowned', 'off')`),
