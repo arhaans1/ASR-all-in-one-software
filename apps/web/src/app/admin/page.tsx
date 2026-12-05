@@ -1,4 +1,4 @@
-import { isPlatformOwner, listAllAgencies, mySupportGrants, planOf, platformEmailUsage, PLAN_KEYS, PLANS } from "@asr/core";
+import { isPlatformOwner, listAllAgencies, mySupportGrants, planOf, platformEmailUsage, PLAN_KEYS, PLANS, RESTORE_DAYS } from "@asr/core";
 import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
@@ -7,13 +7,17 @@ import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
 import { Badge, Card, Field, formatDate, inputClass, PageHeader, table } from "@/components/ui";
 import { asUser, requireSuperAdmin } from "@/lib/session";
-import { createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, sendTestEmailAction, setAgencyPlanAction } from "./actions";
+import { BrandColorField } from "@/components/brand-color-field";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, updateAgencyAction } from "./actions";
 
 export const metadata = { title: "Super admin" };
 
 export default async function AdminPage() {
   await requireSuperAdmin();
-  const [agencies, grants, owner, emailUse] = await asUser(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx)] as const);
+  const [all, grants, owner, emailUse] = await asUser(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx)] as const);
+  const agencies = all.filter((a) => !a.deletedAt);
+  const deleted = all.filter((a) => a.deletedAt);
   const openNow = new Set(grants.filter((g) => !g.sub_account_id).map((g) => g.agency_id));
   const totals = {
     agencies: agencies.length,
@@ -118,6 +122,9 @@ export default async function AdminPage() {
               <th className={table.th}>Team</th>
               <th className={table.th} title="Built-in (Amazon SES) emails sent this month, against the plan's allowance">Emails this month</th>
               <th className={table.th}>Created</th>
+              <th className={table.th}>
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -170,11 +177,71 @@ export default async function AdminPage() {
                   })()}
                 </td>
                 <td className={`${table.td} text-muted`}>{formatDate(a.createdAt)}</td>
+                <td className={`${table.td} text-right`}>
+                  <div className="flex justify-end gap-1">
+                    <FormDialog
+                      trigger="Edit"
+                      triggerVariant="ghost"
+                      triggerSize="sm"
+                      plusIcon={false}
+                      title={`Edit ${a.name}`}
+                      description={`Its URL name (${a.slug}) stays the same.`}
+                      action={updateAgencyAction.bind(null, a.id)}
+                      submitLabel="Save"
+                    >
+                      <Field label="Agency name" name="name" defaultValue={a.name} required minLength={2} maxLength={100} />
+                      <Field label="Logo URL" name="logoUrl" type="url" defaultValue={a.branding.logoUrl ?? ""} placeholder="https://…/logo.png" hint="optional, https://" />
+                      <BrandColorField defaultValue={a.branding.primaryColor ?? ""} />
+                    </FormDialog>
+                    <ConfirmDialog
+                      trigger="Delete"
+                      triggerClassName="text-danger hover:text-danger"
+                      title={`Delete ${a.name}?`}
+                      description="Its people can't sign in, its client accounts are hidden, their pages and forms stop working and nothing more is sent. You can restore it here for 30 days; after that it's deleted for good with everything in it."
+                      action={archiveAgencyAction.bind(null, a.id)}
+                      confirmLabel="Delete agency"
+                      typeToConfirm={a.name}
+                    >
+                      <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-ink">Deleting doesn&apos;t cancel the agency&apos;s plan billing: cancel its subscription separately.</p>
+                    </ConfirmDialog>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {deleted.length ? (
+        <Card className="mt-8">
+          <div className="border-b border-line px-5 py-3">
+            <p className="text-sm font-semibold text-ink">Deleted agencies</p>
+            <p className="text-xs text-muted">Nobody can sign in to these. Restore one within 30 days; after that it&apos;s deleted for good.</p>
+          </div>
+          <ul className="divide-y divide-line">
+            {deleted.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-ink">
+                    {a.name} <span className="text-xs font-normal text-muted">{a.slug}</span>
+                  </p>
+                  <p className="text-xs text-muted">
+                    Deleted {formatDate(a.deletedAt!)} · removed for good on {formatDate(new Date(a.deletedAt!.getTime() + RESTORE_DAYS * 86_400_000))}
+                  </p>
+                </div>
+                <ConfirmDialog
+                  trigger="Restore"
+                  triggerVariant="secondary"
+                  danger={false}
+                  title={`Restore ${a.name}?`}
+                  description="Its people can sign in again and its client accounts come back (any deleted on their own stay deleted)."
+                  action={restoreAgencyAction.bind(null, a.id)}
+                  confirmLabel="Restore"
+                />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
     </AppShell>
   );
 }

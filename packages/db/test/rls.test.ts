@@ -3419,3 +3419,119 @@ describe("social planner (docs/SOCIAL.md)", () => {
     await t.admin.delete(contacts).where(eq(contacts.id, contact!.id));
   });
 });
+
+describe("editing, archiving, restoring and purging agencies and client accounts", () => {
+  it("client accounts: settings.edit renames, sub_accounts.delete archives (typed name), archived accounts lock everyone out until restored, then the purge deletes them", async () => {
+    const { platformAdmins, memberships, plans, products } = await import("../src/schema");
+    const owner = await t.createUser("arch-owner@example.com");
+    const member = await t.createUser("arch-member@example.com");
+    const agency = await as(owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Arch Agency', 'arch-agency') as id`))[0]!.id);
+    const [x, y] = await as(owner, async (tx) =>
+      (await tx.insert(subAccounts).values([{ agencyId: agency, name: "Shop X" }, { agencyId: agency, name: "Shop Y" }]).returning({ id: subAccounts.id })).map((r) => r.id),
+    );
+    await as(owner, (tx) => tx.insert(subAccountMembers).values({ subAccountId: x!, agencyId: agency, userId: member, role: "user", modules: ["contacts"] }));
+    await t.admin.insert(contacts).values({ agencyId: agency, subAccountId: x!, firstName: "Gone" });
+    const can = (u: string, sub: string, key: string) => as(u, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.can(${sub}::uuid, ${key}) as ok`))[0]!.ok);
+    expect(await can(member, x!, "contacts.view")).toBe(true);
+
+    // Edit: name and time zone need settings.edit; the kind needs sub_accounts.create at the agency.
+    expect(await pgError(as(member, (tx) => tx.execute(sql`select app.update_sub_account(${x}::uuid, 'Renamed', 'Asia/Kolkata', null)`)))).toBe("42501");
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.update_sub_account(${x}::uuid, 'Shop X', 'Mars/Base', null)`)))).toBe("22023");
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.update_sub_account(${x}::uuid, 'X', 'Asia/Kolkata', null)`)))).toBe("22023");
+    await as(owner, (tx) => tx.execute(sql`select app.update_sub_account(${y}::uuid, 'Shop Y', 'Asia/Dubai', 'internal')`));
+    expect((await t.admin.select().from(subAccounts).where(eq(subAccounts.id, y!)))[0]).toMatchObject({ timezone: "Asia/Dubai", kind: "internal" });
+
+    // Archive: needs sub_accounts.delete and the exact name.
+    expect(await pgError(as(member, (tx) => tx.execute(sql`select app.archive_sub_account(${x}::uuid, 'Shop X')`)))).toBe("42501");
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.archive_sub_account(${x}::uuid, 'shop x!')`)))).toBe("22023");
+    await as(owner, (tx) => tx.execute(sql`select app.archive_sub_account(${x}::uuid, ' Shop X ')`));
+    expect(await can(member, x!, "contacts.view")).toBe(false);
+    expect(await can(owner, x!, "contacts.view")).toBe(false);
+    expect(await as(member, (tx) => tx.select().from(subAccounts))).toEqual([]);
+    expect(await as(member, (tx) => tx.select().from(contacts))).toEqual([]);
+    expect((await t.admin.select().from(memberships).where(eq(memberships.subAccountId, x!))).map((m) => m.status)).toEqual(["archived"]);
+    // Nobody joins (or is switched back on) while it's archived.
+    const late = await t.createUser("arch-late@example.com");
+    expect(await pgError(as(owner, (tx) => tx.insert(subAccountMembers).values({ subAccountId: x!, agencyId: agency, userId: late, role: "user", modules: [] })))).toBe("42501");
+    expect(await pgError(t.admin.insert(subAccountMembers).values({ subAccountId: x!, agencyId: agency, userId: late, role: "user", modules: [] }))).toBe("22023");
+    expect(await pgError(t.admin.update(memberships).set({ status: "active" }).where(eq(memberships.subAccountId, x!)))).toBe("22023");
+    // Its public things stop.
+    const [form] = await t.admin.insert(forms).values({ agencyId: agency, subAccountId: x!, name: "Lead form" }).returning();
+    expect(await withAnon(t.admin, (tx) => tx.execute(sql`select * from app.get_public_form(${form!.id}::uuid)`))).toHaveLength(0);
+    // The agency sees it among the archived ones; the member doesn't.
+    expect(await as(owner, (tx) => tx.execute(sql`select * from app.archived_sub_accounts(${agency}::uuid)`))).toEqual([expect.objectContaining({ id: x, name: "Shop X" })]);
+    expect(await as(member, (tx) => tx.execute(sql`select * from app.archived_sub_accounts(${agency}::uuid)`))).toEqual([]);
+
+    // Restore brings everyone back.
+    expect(await pgError(as(member, (tx) => tx.execute(sql`select app.restore_sub_account(${x}::uuid)`)))).toBe("42501");
+    await as(owner, (tx) => tx.execute(sql`select app.restore_sub_account(${x}::uuid)`));
+    expect(await can(member, x!, "contacts.view")).toBe(true);
+    expect(await withAnon(t.admin, (tx) => tx.execute(sql`select * from app.get_public_form(${form!.id}::uuid)`))).toHaveLength(1);
+
+    // An internal workspace selling client plans can't be deleted, nor become a client account.
+    const [plan] = await t.admin.insert(plans).values({ agencyId: agency, level: "sub_account", name: "Basic" }).returning();
+    await t.admin.insert(products).values({ agencyId: agency, subAccountId: y!, name: "Basic plan", amount: 99900, saasPlanId: plan!.id });
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.archive_sub_account(${y}::uuid, 'Shop Y')`)))).toBe("22023");
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.update_sub_account(${y}::uuid, 'Shop Y', 'Asia/Dubai', 'client')`)))).toBe("22023");
+
+    // After 30 days it can't be restored and the purge deletes it with everything in it.
+    await as(owner, (tx) => tx.execute(sql`select app.archive_sub_account(${x}::uuid, 'Shop X')`));
+    await t.admin.update(subAccounts).set({ deletedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(subAccounts.id, x!));
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.restore_sub_account(${x}::uuid)`)))).toBe("22023");
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.purge_archived()`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.purge_archived()`)))).toBe("42501");
+    const purged = await withService(t.admin, async (tx) => (await tx.execute<{ n: number }>(sql`select app.purge_archived() as n`))[0]!.n);
+    expect(purged).toBeGreaterThanOrEqual(1);
+    expect(await t.admin.select().from(subAccounts).where(eq(subAccounts.id, x!))).toEqual([]);
+    expect(await t.admin.select().from(contacts).where(eq(contacts.subAccountId, x!))).toEqual([]);
+    expect(await t.admin.select().from(auditLog).where(eq(auditLog.subAccountId, x!))).toEqual([]);
+    expect(await t.admin.select().from(auditLog).where(and(eq(auditLog.entityId, x!), eq(auditLog.action, "purge")))).toHaveLength(1);
+    void platformAdmins;
+  });
+
+  it("agencies: only platform admins edit (slug stays), archive (typed name) and restore; an archived agency's people can't open anything", async () => {
+    const { platformAdmins, memberships } = await import("../src/schema");
+    const boss = await t.createUser("arch-boss@example.com");
+    await t.admin.insert(platformAdmins).values({ userId: boss, role: "admin" });
+    const owner = await t.createUser("arch-agency-owner@example.com");
+    const agency = await as(owner, async (tx) => (await tx.execute<{ id: string }>(sql`select app.create_agency('Doomed Agency', 'doomed-agency') as id`))[0]!.id);
+    const [sub] = await as(owner, (tx) => tx.insert(subAccounts).values({ agencyId: agency, name: "Doomed Client" }).returning({ id: subAccounts.id }));
+    const canAgency = () => as(owner, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.can_agency(${agency}::uuid, 'sub_accounts.view') as ok`))[0]!.ok);
+    expect(await canAgency()).toBe(true);
+
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.update_agency(${agency}::uuid, 'Mine', null, null)`)))).toBe("42501");
+    expect(await pgError(as(boss, (tx) => tx.execute(sql`select app.update_agency(${agency}::uuid, 'Doomed Agency', null, 'blue')`)))).toBe("22023");
+    expect(await pgError(as(boss, (tx) => tx.execute(sql`select app.update_agency(${agency}::uuid, 'Doomed Agency', 'http://x.test/l.png', null)`)))).toBe("22023");
+    await t.admin.update(agencies).set({ branding: { appDomain: "app.doomed.test", logoUrl: "https://old.test/l.png" } }).where(eq(agencies.id, agency));
+    await as(boss, (tx) => tx.execute(sql`select app.update_agency(${agency}::uuid, 'Doomed Co', '', '#AA0000')`));
+    expect((await t.admin.select().from(agencies).where(eq(agencies.id, agency)))[0]).toMatchObject({ name: "Doomed Co", slug: "doomed-agency", branding: { appDomain: "app.doomed.test", primaryColor: "#aa0000" } });
+
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.archive_agency(${agency}::uuid, 'Doomed Co')`)))).toBe("42501");
+    expect(await pgError(as(boss, (tx) => tx.execute(sql`select app.archive_agency(${agency}::uuid, 'Doomed Agency')`)))).toBe("22023");
+    await as(boss, (tx) => tx.execute(sql`select app.archive_agency(${agency}::uuid, 'Doomed Co')`));
+    expect(await canAgency()).toBe(false);
+    expect(await as(owner, (tx) => tx.select().from(agencies))).toEqual([]);
+    expect(await as(owner, (tx) => tx.select().from(subAccounts))).toEqual([]);
+    expect(new Set((await t.admin.select().from(memberships).where(eq(memberships.agencyId, agency))).map((m) => m.status))).toEqual(new Set(["archived"]));
+    const listed = await as(boss, (tx) => tx.execute<{ id: string; deleted_at: string | null }>(sql`select * from app.platform_agencies()`));
+    expect(listed.find((a) => a.id === agency)?.deleted_at).toBeTruthy();
+    // A client account can't be restored on its own while its agency is archived.
+    await t.admin.update(subAccounts).set({ deletedAt: new Date() }).where(eq(subAccounts.id, sub!.id));
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.restore_sub_account(${sub!.id}::uuid)`)))).toBe("42501");
+    await t.admin.update(subAccounts).set({ deletedAt: null }).where(eq(subAccounts.id, sub!.id));
+
+    expect(await pgError(as(owner, (tx) => tx.execute(sql`select app.restore_agency(${agency}::uuid)`)))).toBe("42501");
+    await as(boss, (tx) => tx.execute(sql`select app.restore_agency(${agency}::uuid)`));
+    expect(await canAgency()).toBe(true);
+    expect(await as(owner, (tx) => tx.select({ id: subAccounts.id }).from(subAccounts))).toEqual([{ id: sub!.id }]);
+
+    // Archived over 30 days: the purge deletes the agency and everything under it.
+    await as(boss, (tx) => tx.execute(sql`select app.archive_agency(${agency}::uuid, 'Doomed Co')`));
+    await t.admin.update(agencies).set({ deletedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(agencies.id, agency));
+    expect(await pgError(as(boss, (tx) => tx.execute(sql`select app.restore_agency(${agency}::uuid)`)))).toBe("22023");
+    await withService(t.admin, (tx) => tx.execute(sql`select app.purge_archived()`));
+    expect(await t.admin.select().from(agencies).where(eq(agencies.id, agency))).toEqual([]);
+    expect(await t.admin.select().from(subAccounts).where(eq(subAccounts.agencyId, agency))).toEqual([]);
+    expect(await t.admin.select().from(memberships).where(eq(memberships.agencyId, agency))).toEqual([]);
+  });
+});

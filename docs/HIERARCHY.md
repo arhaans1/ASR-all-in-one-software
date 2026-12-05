@@ -479,6 +479,39 @@ changes, through `app.review_guest_open`, `app.review_guest_comment` and `app.re
 **Notifying reviewers:** "Send for review" emails reviewers a sign-in link and the no-login link.
 WhatsApp is a share link (wa.me) for now.
 
+## Deleting an agency or client account
+
+Deleting never removes data straight away. It archives the place, which can be restored for 30 days
+(`RESTORE_DAYS` in `packages/core/src/account-lifecycle.ts`). After that the jobs tick deletes it for good.
+
+- **Who can do it.** An agency can be edited, archived and restored only by a platform admin, from `/admin`
+  (`app.update_agency`, `app.archive_agency`, `app.restore_agency`). Its URL name (slug) never changes.
+  A client account (sub-account) is archived and restored by anyone with `sub_accounts.delete` at the agency,
+  or by the platform owner during an owner visit (`app.can_agency_on`). They do this from the card's "…" menu,
+  from the account's Settings, or with the MCP tools `delete_client_account` / `restore_client_account`.
+  Name and time zone need `settings.edit` in the account. Changing its kind (client ↔ internal) also needs
+  `sub_accounts.create` (`app.update_sub_account`).
+- **Typed-name confirm.** Both archive functions compare the typed text with the exact name. The UI asks for it,
+  and so does the database.
+- **Blocks.** An internal workspace that sells client plans (`app.workspace_sells_plans`: an active product with a
+  SaaS plan, or live client accounts paid for by its products) can't be archived or switched to `client`.
+  A client account with a SaaS subscription can't be switched to `internal`. Archiving does not cancel
+  any billing subscription; the dialogs say so.
+- **What archiving does.** It sets `deleted_at` / `deleted_by`, switches the place's `memberships` to
+  `archived` and revokes its support grants. A trigger on `memberships` then refuses any active membership in
+  an archived place. `app.can` and `app.platform_access` treat the place as gone, so RLS hides all of its rows.
+  Lists in `packages/core` filter on `deleted_at`. Public reads such as published pages, forms, checkout,
+  calendars, webinars, custom domains and the chat widget return nothing. Senders such as broadcasts,
+  automations, "send later" messages and `message_dnd` stop. Someone left with only archived access sees
+  "This account was closed" after signing in.
+- **Restoring** is possible within 30 days. It switches the archived memberships back to active. A client account
+  can't be restored while its agency is archived, and it counts against the plan's client account limit.
+  Archived client accounts are listed with `app.archived_sub_accounts` (on the agency page and through MCP
+  `list_deleted_client_accounts`). Archived agencies are listed on `/admin`.
+- **Purge.** `app.purge_archived()` (`app_service` only) runs from the jobs tick every 15 minutes, a few places
+  at a time. It deletes each sub-account or agency archived more than 30 days ago, with cascading deletes and
+  its audit rows, and writes one `purge` audit row. Files in Storage are not removed yet.
+
 ## Tables
 
 | Table | Purpose |

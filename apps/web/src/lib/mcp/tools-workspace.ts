@@ -1,5 +1,22 @@
 import "server-only";
-import { agencyReport, createSubAccount, getAgencyAccess, getWorkspaces, isPlatformAdmin, listAgencyTeam, listAllAgencies, listSubAccounts, MODULES, reportDays, UserFacingError, visibleModules } from "@asr/core";
+import {
+  agencyReport,
+  archiveSubAccount,
+  createSubAccount,
+  getAgencyAccess,
+  getWorkspaces,
+  isPlatformAdmin,
+  listAgencyTeam,
+  listAllAgencies,
+  listArchivedSubAccounts,
+  listSubAccounts,
+  MODULES,
+  reportDays,
+  restoreSubAccount,
+  updateSubAccount,
+  UserFacingError,
+  visibleModules,
+} from "@asr/core";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
@@ -61,6 +78,71 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
       await agency(agency_id);
       const id = await ctx.as((tx) => createSubAccount(tx, { agencyId: agency_id, name, timezone }));
       return { id, url: `${ctx.origin}/s/${id}` };
+    },
+  );
+
+  /** A live client account of this agency (agency scope only: old single-account keys never reach these tools). */
+  const clientOf = async (agencyId: string, subAccountId: string) => {
+    const sub = (await ctx.as((tx) => listSubAccounts(tx, agencyId))).find((s) => s.id === subAccountId);
+    if (!sub) throw new UserFacingError("That client account isn't in this agency (or it was deleted).");
+    return sub;
+  };
+
+  tool(
+    "update_client_account",
+    "Rename a client account, change its time zone (IANA name, e.g. Asia/Kolkata) or its kind (client = a client business, internal = the agency's own workspace). " +
+      "Name and time zone need settings permission in the account; the kind needs 'Create client accounts' at the agency. Fields you leave out stay as they are.",
+    {
+      agency_id: z.uuid(),
+      sub_account_id: z.uuid(),
+      name: z.string().min(2).max(100).optional(),
+      timezone: z.string().min(1).max(64).optional(),
+      kind: z.enum(["client", "internal"]).optional(),
+    },
+    async ({ agency_id, sub_account_id, name, timezone, kind }) => {
+      await agency(agency_id);
+      const sub = await clientOf(agency_id, sub_account_id);
+      await ctx.as((tx) => updateSubAccount(tx, sub.id, { name: name ?? sub.name, timezone: timezone ?? sub.timezone, kind }));
+      const after = await clientOf(agency_id, sub_account_id);
+      return { id: after.id, name: after.name, timezone: after.timezone, kind: after.kind };
+    },
+  );
+
+  tool(
+    "delete_client_account",
+    "Delete (archive) a client account: nobody can open it, its pages, forms and booking links stop and nothing more is sent. It can be restored for 30 days " +
+      "(restore_client_account), then it's removed for good. Needs 'Delete client accounts' at the agency. Pass the account's exact name as confirm_name. " +
+      "Always ask the user before calling this. An internal workspace that sells client plans can't be deleted.",
+    { agency_id: z.uuid(), sub_account_id: z.uuid(), confirm_name: z.string().min(1).max(100) },
+    async ({ agency_id, sub_account_id, confirm_name }) => {
+      await agency(agency_id);
+      await clientOf(agency_id, sub_account_id);
+      await ctx.as((tx) => archiveSubAccount(tx, sub_account_id, confirm_name));
+      const archived = (await ctx.as((tx) => listArchivedSubAccounts(tx, agency_id))).find((a) => a.id === sub_account_id);
+      return { archived: true, id: sub_account_id, restorableUntil: archived?.purgeAt ?? null };
+    },
+    { destructive: true },
+  );
+
+  tool(
+    "list_deleted_client_accounts",
+    "Client accounts of an agency that were deleted (archived) and can still be restored, with the date each is removed for good.",
+    { agency_id: z.uuid() },
+    async ({ agency_id }) => {
+      await agency(agency_id);
+      return ctx.as((tx) => listArchivedSubAccounts(tx, agency_id));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "restore_client_account",
+    "Bring back a deleted (archived) client account within 30 days of deleting it. Needs 'Delete client accounts' at the agency; plan limits apply.",
+    { agency_id: z.uuid(), sub_account_id: z.uuid() },
+    async ({ agency_id, sub_account_id }) => {
+      await agency(agency_id);
+      await ctx.as((tx) => restoreSubAccount(tx, agency_id, sub_account_id));
+      return { restored: true, id: sub_account_id, url: `${ctx.origin}/s/${sub_account_id}` };
     },
   );
 

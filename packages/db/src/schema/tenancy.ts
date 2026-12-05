@@ -40,6 +40,9 @@ export const agencies = pgTable("agencies", {
   plan: text("plan").notNull().default("free"),
   /** SaaS mode: days a client account keeps working after its plan's payment fails, before it's paused. */
   clientGraceDays: integer("client_grace_days").notNull().default(7),
+  /** Archived by a platform admin (app.archive_agency): hidden and nobody can sign in; restorable for 30 days, then purged. */
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  deletedBy: uuid("deleted_by"),
   ...timestamps,
 }, (t) => [check("agencies_client_grace_days_check", sql`${t.clientGraceDays} between 0 and 60`)]);
 
@@ -99,6 +102,9 @@ export const subAccounts = pgTable(
     /** SaaS mode: when the account is (or will be) paused for its client's people; agency staff keep access. */
     billingPausedAt: timestamp("billing_paused_at", { withTimezone: true }),
     billingPauseReason: text("billing_pause_reason"),
+    /** Archived (app.archive_sub_account): hidden and nobody can sign in; restorable for 30 days, then purged. */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: uuid("deleted_by"),
     ...timestamps,
   },
   (t) => [

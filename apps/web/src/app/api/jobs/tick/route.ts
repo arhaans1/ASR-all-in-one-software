@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, runAppointmentReminders, runBookingHolds, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runDocumentEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders } from "@asr/core";
+import { pruneMetaEventLog, purgeArchived, runAppointmentReminders, runBookingHolds, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runDocumentEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -76,7 +76,9 @@ async function tick(request: Request) {
   const socialOutbox = await runSocialOutbox(run).catch((error) => (console.error("social outbox failed", error instanceof Error ? error.message : "error"), null));
   // Post insights and follower counts that are due (a few per minute; the worker does the same once updated).
   const socialInsights = Date.now() - started < 50_000 ? await runSocialInsights(run, { limit: 5 }).catch((error) => (console.error("social insights failed", error instanceof Error ? error.message : "error"), null)) : null;
-  return Response.json({ ...total, scheduled, inboundMedia, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, holdsReleased, metaAuto, metaLogPruned, socialOutbox, socialInsights });
+  // Agencies and client accounts deleted (archived) more than 30 days ago are removed for good, every 15 minutes.
+  const purged = new Date().getUTCMinutes() % 15 === 7 ? await purgeArchived(run).catch((error) => (console.error("purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
+  return Response.json({ ...total, purged, scheduled, inboundMedia, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, holdsReleased, metaAuto, metaLogPruned, socialOutbox, socialInsights });
 }
 
 export const GET = tick;

@@ -84,7 +84,7 @@ export const memberships = pgTable(
     foreignKey({ name: "memberships_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("memberships_user_place_key").on(t.userId, t.agencyId, t.subAccountId).nullsNotDistinct(),
     check("memberships_scope_check", sql`${t.dataScope} in ('all', 'team', 'assigned')`),
-    check("memberships_status_check", sql`${t.status} in ('active', 'suspended')`),
+    check("memberships_status_check", sql`${t.status} in ('active', 'suspended', 'archived')`),
     index("memberships_user_idx").on(t.userId),
     index("memberships_sub_account_idx").on(t.subAccountId),
     index("memberships_agency_idx").on(t.agencyId),

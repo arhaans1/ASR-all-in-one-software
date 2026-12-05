@@ -383,7 +383,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                           trigger="GST"
                           triggerVariant="ghost"
                           title={`GST for ${p.name}`}
-                          description="Invoices are issued automatically when a GST product is paid, using the details in Business profile."
+                          description="Invoices are issued automatically when a GST product is paid, using the details in Settings."
                           action={setProductGstAction.bind(null, subAccountId, p.id)}
                           submitLabel="Save"
                         >

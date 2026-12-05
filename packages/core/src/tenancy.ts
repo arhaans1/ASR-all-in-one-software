@@ -89,13 +89,14 @@ export async function getWorkspaces(tx: UserTx, userId: string): Promise<Workspa
     .from(memberships)
     .innerJoin(agencies, eq(agencies.id, memberships.agencyId))
     .innerJoin(roles, eq(roles.id, memberships.roleId))
-    .where(and(eq(memberships.userId, userId), isNull(memberships.subAccountId), eq(memberships.status, "active")))
+    .where(and(eq(memberships.userId, userId), isNull(memberships.subAccountId), eq(memberships.status, "active"), isNull(agencies.deletedAt)))
     .orderBy(asc(agencies.name));
 
   const subs = await tx
     .select({ id: subAccounts.id, name: subAccounts.name, agencyId: subAccounts.agencyId, agencyName: agencies.name })
     .from(subAccounts)
     .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
+    .where(and(isNull(subAccounts.deletedAt), isNull(agencies.deletedAt)))
     .orderBy(asc(agencies.name), asc(subAccounts.name));
 
   // Agencies platform staff are visiting right now (a whole-agency support grant or owner visit).
@@ -103,7 +104,7 @@ export async function getWorkspaces(tx: UserTx, userId: string): Promise<Workspa
     .select({ id: agencies.id, name: agencies.name, slug: agencies.slug, expiresAt: supportGrants.expiresAt })
     .from(supportGrants)
     .innerJoin(agencies, eq(agencies.id, supportGrants.agencyId))
-    .where(and(eq(supportGrants.platformUserId, userId), isNull(supportGrants.subAccountId), isNull(supportGrants.revokedAt), gt(supportGrants.expiresAt, sql`now()`)))
+    .where(and(eq(supportGrants.platformUserId, userId), isNull(supportGrants.subAccountId), isNull(supportGrants.revokedAt), gt(supportGrants.expiresAt, sql`now()`), isNull(agencies.deletedAt)))
     .orderBy(asc(agencies.name));
 
   const list: Workspaces["agencies"] = myAgencies.map(({ roleKey, ...a }) => ({ ...a, role: roleKey === "agency_owner" ? ("owner" as const) : ("staff" as const) }));
@@ -154,8 +155,8 @@ export async function getSubAccountAccess(
     })
     .from(subAccounts)
     .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
-    .where(eq(subAccounts.id, subAccountId));
-  if (!row) return null;
+    .where(and(eq(subAccounts.id, subAccountId), isNull(subAccounts.deletedAt), isNull(agencies.deletedAt)));
+  if (!row) return null; // not visible, or archived
 
   const mine = await tx
     .select({ subAccountId: memberships.subAccountId, roleKey: roles.key })
@@ -204,8 +205,8 @@ export async function getAgencyAccess(tx: UserTx, userId: string, agencyId: stri
   const [agency] = await tx
     .select({ id: agencies.id, name: agencies.name, slug: agencies.slug, branding: agencies.branding })
     .from(agencies)
-    .where(eq(agencies.id, agencyId));
-  if (!agency) return null;
+    .where(and(eq(agencies.id, agencyId), isNull(agencies.deletedAt)));
+  if (!agency) return null; // not visible, or archived
   const [member] = await tx
     .select({ roleKey: roles.key })
     .from(memberships)
@@ -223,20 +224,41 @@ export async function listSubAccounts(tx: UserTx, agencyId: string) {
       id: subAccounts.id,
       name: subAccounts.name,
       kind: subAccounts.kind,
+      timezone: subAccounts.timezone,
       createdAt: subAccounts.createdAt,
       billingPausedAt: subAccounts.billingPausedAt,
       billingPauseReason: subAccounts.billingPauseReason,
       billingSubscriptionId: subAccounts.billingSubscriptionId,
     })
     .from(subAccounts)
-    .where(eq(subAccounts.agencyId, agencyId))
+    .where(and(eq(subAccounts.agencyId, agencyId), isNull(subAccounts.deletedAt)))
     .orderBy(asc(subAccounts.name));
 }
 
-/** Platform admin: every agency with its size. RLS returns nothing for anyone else. */
+/** Platform admin: every agency with its size, archived ones last (with when they were deleted). */
 export async function listAllAgencies(tx: UserTx) {
-  const rows = await tx.execute<{ id: string; name: string; slug: string; plan: string; created_at: string; sub_accounts: number; members: number }>(sql`select * from app.platform_agencies()`);
-  return rows.map((r) => ({ id: r.id, name: r.name, slug: r.slug, plan: r.plan, createdAt: new Date(r.created_at), subAccounts: r.sub_accounts, members: r.members }));
+  const rows = await tx.execute<{
+    id: string;
+    name: string;
+    slug: string;
+    plan: string;
+    created_at: string;
+    sub_accounts: number;
+    members: number;
+    deleted_at: string | null;
+    branding: { logoUrl?: string; primaryColor?: string };
+  }>(sql`select * from app.platform_agencies()`);
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    slug: r.slug,
+    plan: r.plan,
+    createdAt: new Date(r.created_at),
+    subAccounts: r.sub_accounts,
+    members: r.members,
+    deletedAt: r.deleted_at ? new Date(r.deleted_at) : null,
+    branding: r.branding ?? {},
+  }));
 }
 
 /** Platform owner: one agency's client accounts (names only) and whether a visit covers each. */

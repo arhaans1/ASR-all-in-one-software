@@ -1,10 +1,12 @@
-import { listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests, PAUSE_REASONS } from "@asr/core";
+import { listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests, PAUSE_REASONS } from "@asr/core";
 import { ArrowUpRight, Building2 } from "lucide-react";
 import Link from "next/link";
-import { ActionForm, SubmitButton } from "@/components/action-form";
+import { AccountMenu } from "@/components/account-menu";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, EmptyState, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
+import { Badge, Card, EmptyState, Field, formatDate, PageHeader, SelectField } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
+import { archiveSubAccountAction, restoreSubAccountAction, updateSubAccountAction } from "../../account-actions";
 import { onboardClientAction } from "../../actions";
 import { NeedsAttention } from "./attention";
 import { setClientPausedAction } from "./features/actions";
@@ -16,9 +18,12 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
   const ctx = await requireAgency(agencyId);
   const canCreate = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.create");
   const canPause = ctx.role === "platform_admin" || ctx.permissions.includes("saas_plans.manage");
+  const canEdit = ctx.role !== "staff" || canCreate;
+  const canDelete = ctx.role === "platform_admin" || ctx.permissions.includes("sub_accounts.delete");
   const now = new Date();
-  const { subs, plans, snaps, onboardings, requests } = await asUser(async (tx) => ({
+  const { subs, archived, plans, snaps, onboardings, requests } = await asUser(async (tx) => ({
     subs: await listSubAccounts(tx, agencyId),
+    archived: canDelete ? await listArchivedSubAccounts(tx, agencyId) : [],
     plans: canCreate ? await listClientPlans(tx, agencyId) : [],
     snaps: canCreate ? await listSnapshots(tx, agencyId) : [],
     onboardings: await listOnboardings(tx, agencyId),
@@ -104,18 +109,58 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
                     {s.billingPausedAt && !paused ? <Badge tone="warning">Payment failed: pauses {formatDate(s.billingPausedAt)}</Badge> : null}
                   </div>
                 </Link>
-                {canPause && s.kind === "client" ? (
-                  <ActionForm action={setClientPausedAction.bind(null, agencyId, s.id, !paused)} successMessage={paused ? "Account resumed" : "Account paused"} className="border-t border-line px-5 py-2.5">
-                    <SubmitButton variant="ghost" size="sm">
-                      {paused ? "Resume account" : s.billingPausedAt ? "Pause now" : "Pause account"}
-                    </SubmitButton>
-                  </ActionForm>
-                ) : null}
+                <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-2">
+                  <span className="text-xs text-muted">{s.kind === "internal" ? "Our own workspace" : "Client business"}</span>
+                  <AccountMenu
+                    account={{ id: s.id, name: s.name, timezone: s.timezone, kind: s.kind as "client" | "internal" }}
+                    canEdit={canEdit}
+                    canChangeKind={canCreate}
+                    editAction={updateSubAccountAction.bind(null, agencyId, s.id)}
+                    deleteAction={canDelete ? archiveSubAccountAction.bind(null, agencyId, s.id, "stay") : undefined}
+                    deleteNote={
+                      s.kind === "internal"
+                        ? "This is your own workspace. If it sells client plans, it can't be deleted until those plan products are archived and their subscriptions have ended."
+                        : s.billingSubscriptionId
+                          ? "This account is paid for by a client plan subscription. Deleting it doesn't cancel the subscription: cancel it in your workspace's Payments first."
+                          : undefined
+                    }
+                    pause={canPause && s.kind === "client" ? { paused, scheduled: !!s.billingPausedAt, action: setClientPausedAction.bind(null, agencyId, s.id, !paused) } : undefined}
+                  />
+                </div>
               </div>
             );
           })}
         </div>
       )}
+      {archived.length ? (
+        <Card className="mt-8">
+          <div className="border-b border-line px-5 py-3">
+            <p className="text-sm font-semibold text-ink">Deleted client accounts</p>
+            <p className="text-xs text-muted">Hidden and closed to everyone. Restore one within 30 days; after that it&apos;s deleted for good.</p>
+          </div>
+          <ul className="divide-y divide-line">
+            {archived.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-ink">{a.name}</p>
+                  <p className="text-xs text-muted">
+                    Deleted {formatDate(a.deletedAt)} · removed for good on {formatDate(a.purgeAt)}
+                  </p>
+                </div>
+                <ConfirmDialog
+                  trigger="Restore"
+                  triggerVariant="secondary"
+                  danger={false}
+                  title={`Restore ${a.name}?`}
+                  description="Its team can sign in again and its pages, forms and booking links work again."
+                  action={restoreSubAccountAction.bind(null, agencyId, a.id)}
+                  confirmLabel="Restore"
+                />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
     </>
   );
 }

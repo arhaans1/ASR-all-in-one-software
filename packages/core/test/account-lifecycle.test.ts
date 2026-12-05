@@ -1,0 +1,76 @@
+import { agencies, platformAdmins, withUser, type UserTx } from "@asr/db";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "../../db/test/helpers";
+import {
+  archiveAgency,
+  archiveSubAccount,
+  createAgency,
+  createSubAccount,
+  getAgencyAccess,
+  getSubAccountAccess,
+  getWorkspaces,
+  listAllAgencies,
+  listArchivedSubAccounts,
+  listSubAccounts,
+  restoreAgency,
+  restoreSubAccount,
+  updateAgency,
+  updateSubAccount,
+  UserFacingError,
+} from "../src";
+
+let t: TestDb;
+const u = {} as Record<"boss" | "owner", string>;
+let agencyId: string;
+let subId: string;
+const as = <T>(userId: string, fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: userId }, fn);
+
+beforeAll(async () => {
+  t = await createTestDb();
+  u.boss = await t.createUser("boss@example.com");
+  u.owner = await t.createUser("owner@example.com");
+  await t.admin.insert(platformAdmins).values({ userId: u.boss });
+  agencyId = await as(u.owner, (tx) => createAgency(tx, { name: "Studio", slug: "studio" }));
+  subId = await as(u.owner, (tx) => createSubAccount(tx, { agencyId, name: "Bakery" }));
+});
+
+afterAll(async () => {
+  await t?.cleanup();
+});
+
+describe("editing and archiving client accounts", () => {
+  it("renames and moves the time zone; friendly errors for bad input", async () => {
+    await as(u.owner, (tx) => updateSubAccount(tx, subId, { name: "Bakery Co", timezone: "Europe/London" }));
+    expect(await as(u.owner, (tx) => getSubAccountAccess(tx, u.owner, subId))).toMatchObject({ subAccount: { name: "Bakery Co", timezone: "Europe/London", kind: "client" } });
+    await expect(as(u.owner, (tx) => updateSubAccount(tx, subId, { name: "Bakery Co", timezone: "Nowhere/City" }))).rejects.toThrow(/time zone/);
+  });
+
+  it("an archived account disappears from lists and can't be opened; restore brings it back", async () => {
+    await expect(as(u.owner, (tx) => archiveSubAccount(tx, subId, "Bakery"))).rejects.toThrow(UserFacingError);
+    await as(u.owner, (tx) => archiveSubAccount(tx, subId, "Bakery Co"));
+    expect(await as(u.owner, (tx) => listSubAccounts(tx, agencyId))).toEqual([]);
+    expect((await as(u.owner, (tx) => getWorkspaces(tx, u.owner))).subAccounts).toEqual([]);
+    expect(await as(u.owner, (tx) => getSubAccountAccess(tx, u.owner, subId))).toBeNull();
+    expect(await as(u.owner, (tx) => listArchivedSubAccounts(tx, agencyId))).toEqual([expect.objectContaining({ id: subId, name: "Bakery Co" })]);
+    await as(u.owner, (tx) => restoreSubAccount(tx, agencyId, subId));
+    expect((await as(u.owner, (tx) => listSubAccounts(tx, agencyId))).map((s) => s.id)).toEqual([subId]);
+  });
+});
+
+describe("editing and archiving agencies", () => {
+  it("platform admins edit name and branding but never the slug; archived agencies are listed for them and closed to everyone else", async () => {
+    await expect(as(u.boss, (tx) => updateAgency(tx, agencyId, { name: "Studio", primaryColor: "red" }))).rejects.toThrow(/colour/);
+    await expect(as(u.owner, (tx) => updateAgency(tx, agencyId, { name: "Mine" }))).rejects.toThrow(UserFacingError);
+    await as(u.boss, (tx) => updateAgency(tx, agencyId, { name: "Studio Nine", logoUrl: "https://cdn.example.com/l.png", primaryColor: "#112233" }));
+    const [a] = await t.admin.select().from(agencies).where(eq(agencies.id, agencyId));
+    expect(a).toMatchObject({ name: "Studio Nine", slug: "studio", branding: { logoUrl: "https://cdn.example.com/l.png", primaryColor: "#112233" } });
+
+    await as(u.boss, (tx) => archiveAgency(tx, agencyId, "Studio Nine"));
+    expect(await as(u.owner, (tx) => getAgencyAccess(tx, u.owner, agencyId))).toBeNull();
+    expect(await as(u.owner, (tx) => getWorkspaces(tx, u.owner))).toEqual({ agencies: [], subAccounts: [] });
+    expect((await as(u.boss, (tx) => listAllAgencies(tx))).find((x) => x.id === agencyId)?.deletedAt).toBeInstanceOf(Date);
+    await as(u.boss, (tx) => restoreAgency(tx, agencyId));
+    expect(await as(u.owner, (tx) => getAgencyAccess(tx, u.owner, agencyId))).toMatchObject({ role: "owner" });
+  });
+});

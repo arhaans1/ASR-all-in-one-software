@@ -1,6 +1,6 @@
 "use server";
 
-import { adminCreateAgency, INVITE_VALID_DAYS, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, slugify } from "@asr/core";
+import { adminCreateAgency, archiveAgency, INVITE_VALID_DAYS, restoreAgency, updateAgency, UserFacingError, invitationEmail, inviteToAgency, ownerClose, ownerOpen, savePlatformTaxProfile, sendPlatformEmail, setAgencyPlan, slugify } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, type ActionState } from "@/lib/actions";
@@ -35,6 +35,36 @@ export async function setAgencyPlanAction(agencyId: string, _: ActionState, form
     await requireSuperAdmin();
     await asUser((tx) => setAgencyPlan(tx, agencyId, formText(form, "plan")));
     revalidatePath("/admin");
+  });
+}
+
+/** Super admin: an agency's name and branding (logo, colour). The URL name stays. */
+export async function updateAgencyAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    await asUser((tx) => updateAgency(tx, agencyId, { name: formText(form, "name"), logoUrl: formText(form, "logoUrl"), primaryColor: formText(form, "primaryColor") }));
+    revalidatePath("/admin");
+    revalidatePath(`/agency/${agencyId}`, "layout");
+    return { message: "Agency saved." };
+  });
+}
+
+/** Super admin: archive an agency (typed name). Restorable for 30 days, then purged. */
+export async function archiveAgencyAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    await asUser((tx) => archiveAgency(tx, agencyId, formText(form, "confirm")));
+    revalidatePath("/admin");
+    return { message: "Agency deleted. You can restore it for 30 days." };
+  });
+}
+
+export async function restoreAgencyAction(agencyId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSuperAdmin();
+    await asUser((tx) => restoreAgency(tx, agencyId));
+    revalidatePath("/admin");
+    return { message: "Agency restored." };
   });
 }
 

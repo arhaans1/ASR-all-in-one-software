@@ -1,0 +1,165 @@
+"use client";
+
+import { MoreHorizontal, Pause, Pencil, Play, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import type { ActionState } from "@/lib/actions";
+import { ActionForm, SubmitButton } from "./action-form";
+import { buttonClass } from "./ui/button";
+import { Field, SelectField } from "./ui";
+import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator } from "./ui/overlay";
+
+type Action = (state: ActionState, form: FormData) => Promise<ActionState>;
+export type AccountSummary = { id: string; name: string; timezone: string; kind: "client" | "internal" };
+
+/** IANA time zones the browser knows, plus the account's own (the database checks the name again). */
+function useTimezones(current: string) {
+  return useMemo(() => {
+    let zones: string[] = [];
+    try {
+      zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
+    } catch {
+      zones = [];
+    }
+    return Array.from(new Set([current, "Asia/Kolkata", ...zones])).sort();
+  }, [current]);
+}
+
+/** Name, time zone and (for agency staff who can create client accounts) the kind. */
+export function SubAccountFields({ account, canChangeKind, idPrefix = "acct" }: { account: AccountSummary; canChangeKind: boolean; idPrefix?: string }) {
+  const zones = useTimezones(account.timezone);
+  const listId = `${idPrefix}-${account.id}-zones`;
+  return (
+    <>
+      <Field label="Name" name="name" id={`${idPrefix}-${account.id}-name`} defaultValue={account.name} required minLength={2} maxLength={100} />
+      <Field
+        label="Time zone"
+        name="timezone"
+        id={`${idPrefix}-${account.id}-tz`}
+        defaultValue={account.timezone}
+        required
+        list={listId}
+        autoComplete="off"
+        hint="e.g. Asia/Kolkata"
+      />
+      <datalist id={listId}>
+        {zones.map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
+      {canChangeKind ? (
+        <SelectField label="Kind" name="kind" id={`${idPrefix}-${account.id}-kind`} defaultValue={account.kind}>
+          <option value="client">Client business</option>
+          <option value="internal">Our own workspace</option>
+        </SelectField>
+      ) : null}
+    </>
+  );
+}
+
+/** The "…" menu on a client account card: Edit, Pause / Resume (SaaS mode) and Delete, each in its own dialog. */
+export function AccountMenu({
+  account,
+  canEdit,
+  canChangeKind,
+  editAction,
+  deleteAction,
+  deleteNote,
+  pause,
+}: {
+  account: AccountSummary;
+  canEdit: boolean;
+  canChangeKind: boolean;
+  editAction: Action;
+  /** Absent when they can't delete client accounts. */
+  deleteAction?: Action;
+  deleteNote?: string;
+  /** SaaS mode, client accounts only. */
+  pause?: { paused: boolean; scheduled: boolean; action: Action };
+}) {
+  const [open, setOpen] = useState<"edit" | "pause" | "delete" | null>(null);
+  const close = () => setOpen(null);
+  if (!canEdit && !deleteAction && !pause) return null;
+  const onOpenChange = (o: boolean) => (o ? undefined : close());
+  return (
+    <>
+      <DropdownMenu
+        trigger={
+          <button type="button" className={buttonClass("ghost", "icon")} aria-label={`Actions for ${account.name}`}>
+            <MoreHorizontal />
+          </button>
+        }
+      >
+        {canEdit ? (
+          <DropdownItem onSelect={() => setOpen("edit")}>
+            <Pencil /> Edit
+          </DropdownItem>
+        ) : null}
+        {pause ? (
+          <DropdownItem onSelect={() => setOpen("pause")}>
+            {pause.paused ? <Play /> : <Pause />} {pause.paused ? "Resume account" : pause.scheduled ? "Pause now" : "Pause account"}
+          </DropdownItem>
+        ) : null}
+        {deleteAction ? (
+          <>
+            <DropdownSeparator />
+            <DropdownItem danger onSelect={() => setOpen("delete")}>
+              <Trash2 /> Delete
+            </DropdownItem>
+          </>
+        ) : null}
+      </DropdownMenu>
+
+      {canEdit ? (
+        <Dialog open={open === "edit"} onOpenChange={onOpenChange} title={`Edit ${account.name}`}>
+          <ActionForm action={editAction} className="space-y-4" onSuccess={close}>
+            <SubAccountFields account={account} canChangeKind={canChangeKind} idPrefix="card" />
+            <DialogButtons onCancel={close} label="Save" />
+          </ActionForm>
+        </Dialog>
+      ) : null}
+
+      {pause ? (
+        <Dialog
+          open={open === "pause"}
+          onOpenChange={onOpenChange}
+          title={pause.paused ? `Resume ${account.name}?` : `Pause ${account.name}?`}
+          description={
+            pause.paused
+              ? "Its client's team can sign in and use the account again."
+              : "Its client's team can't open the account until you resume it. Your agency team keeps access, and nothing is deleted."
+          }
+        >
+          <ActionForm action={pause.action} className="space-y-4" onSuccess={close} successMessage={pause.paused ? "Account resumed" : "Account paused"}>
+            <DialogButtons onCancel={close} label={pause.paused ? "Resume" : "Pause"} danger={!pause.paused} />
+          </ActionForm>
+        </Dialog>
+      ) : null}
+
+      {deleteAction ? (
+        <Dialog
+          open={open === "delete"}
+          onOpenChange={onOpenChange}
+          title={`Delete ${account.name}?`}
+          description="Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it. You can restore it for 30 days; after that it's deleted for good with all its contacts and data."
+        >
+          <ActionForm action={deleteAction} className="space-y-4" onSuccess={close}>
+            {deleteNote ? <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-ink">{deleteNote}</p> : null}
+            <Field label={`Type “${account.name}” to confirm`} name="confirm" id={`del-${account.id}`} required autoComplete="off" spellCheck={false} placeholder={account.name} />
+            <DialogButtons onCancel={close} label="Delete account" danger />
+          </ActionForm>
+        </Dialog>
+      ) : null}
+    </>
+  );
+}
+
+function DialogButtons({ onCancel, label, danger }: { onCancel: () => void; label: string; danger?: boolean }) {
+  return (
+    <div className="flex justify-end gap-2 pt-2">
+      <button type="button" className={buttonClass("secondary")} onClick={onCancel}>
+        Cancel
+      </button>
+      <SubmitButton variant={danger ? "danger" : "primary"}>{label}</SubmitButton>
+    </div>
+  );
+}
