@@ -1,4 +1,5 @@
-import { canManage, getConversation, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
+import { canManage, canSendEmail, getConversation, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
+import type { UserTx } from "@asr/db";
 import { MessageSquareText, MessagesSquare, Settings2, Star, TextQuote } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
@@ -27,6 +28,14 @@ const qrUsable = (ch: { address: string; settings: unknown }) => {
   return status === "connected" || (status === "connecting" && ch.address.startsWith("+"));
 };
 
+/** The "Send as" choices: connected channels, plus email when built-in email is on (it has no channel row). */
+async function sendableChannels(tx: UserTx, subAccountId: string): Promise<string[]> {
+  const all = await listChannels(tx, subAccountId);
+  const kinds: string[] = all.filter((ch) => ch.kind !== "whatsapp_qr" || qrUsable(ch)).map((ch) => ch.kind);
+  const email = await canSendEmail(tx, subAccountId, all);
+  return email ? [...new Set([...kinds, "email"])] : kinds.filter((k) => k !== "email");
+}
+
 export default async function ConversationsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ c?: string; f?: string; q?: string }> }) {
   const { subAccountId } = await params;
   const { c, f = "open", q } = await searchParams;
@@ -36,7 +45,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
     list: await listConversations(tx, subAccountId, { status: filter, q, userId: ctx.userId }),
     thread: c && /^[0-9a-f-]{36}$/i.test(c) ? await getConversation(tx, subAccountId, c) : null,
     // A QR channel counts once a phone has been linked (it may be reconnecting).
-    channels: (await listChannels(tx, subAccountId)).filter((ch) => ch.kind !== "whatsapp_qr" || qrUsable(ch)).map((ch) => ch.kind),
+    channels: await sendableChannels(tx, subAccountId),
     templates: c ? (await listTemplates(tx, subAccountId, { approvedOnly: true })).map(templateChoice) : [],
     team: c ? (await listHostCandidates(tx, subAccountId)).map((m) => ({ userId: m.userId, name: m.name })) : [],
     snippets: c ? (await listSnippets(tx, subAccountId)).map((s) => ({ id: s.id, name: s.name })) : [],
