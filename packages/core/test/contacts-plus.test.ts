@@ -174,6 +174,12 @@ describe("tags and bulk actions", () => {
     expect((await as(member, (tx) => listContacts(tx, subAccountId, { tag: "newsletter" }))).total).toBe(2);
     expect(await as(member, (tx) => bulkRemoveTag(tx, subAccountId, ids, "newsletter"))).toBe(2);
     expect((await as(member, (tx) => listContacts(tx, subAccountId, { tag: "newsletter" }))).total).toBe(0);
+    // Tags ignore case: "Newsletter" doesn't add a second copy of "newsletter", and removing "NEWSLETTER" removes it.
+    await as(member, (tx) => bulkAddTag(tx, subAccountId, ids, "newsletter"));
+    expect(await as(member, (tx) => bulkAddTag(tx, subAccountId, ids, "Newsletter"))).toBe(0);
+    expect(await as(member, (tx) => bulkRemoveTag(tx, subAccountId, ids, "NEWSLETTER"))).toBe(2);
+    const after = await as(member, (tx) => listContacts(tx, subAccountId, { tag: "imported" }));
+    expect(after.rows.every((r) => !r.tags.some((x) => x.toLowerCase() === "newsletter"))).toBe(true);
     await expect(as(member, (tx) => bulkAddTag(tx, subAccountId, [], "x"))).rejects.toThrow();
   });
 

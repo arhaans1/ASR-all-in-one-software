@@ -66,6 +66,11 @@ describe("contact filters", () => {
     expect(await names({ tagsAny: ["cold", "webinar"] })).toEqual(["Asha", "Bala", "Chitra", "Esha"]);
     expect(await names({ tagsNone: ["webinar"] })).toEqual(["Chitra", "Dev"]);
     expect(await names({ tagsAll: ["vip"], tag: "cold" })).toEqual(["Chitra"]);
+    // Tags ignore case, as automations and broadcasts do.
+    expect(await names({ tagsAll: ["VIP", "Webinar"] })).toEqual(["Asha"]);
+    expect(await names({ tagsAny: ["COLD"] })).toEqual(["Chitra"]);
+    expect(await names({ tagsNone: ["WEBINAR"] })).toEqual(["Chitra", "Dev"]);
+    expect(await names({ tag: "Vip" })).toEqual(["Asha", "Chitra"]);
     expect(await names({ source: "FACEBOOK ADS" })).toEqual(["Asha", "Bala"]);
     expect(await names({ has: ["email", "phone"] })).toEqual(["Asha"]);
     expect(await names({ missing: ["email"] })).toEqual(["Chitra"]);

@@ -11,7 +11,7 @@ The contacts list (`/s/<account>/contacts`) searches, filters and acts on contac
 | Filter | Matches |
 | --- | --- |
 | Search | name, company (full-text prefix), email or phone (contains) |
-| Has all / any / none of these tags | up to 20 tags each |
+| Has all / any / none of these tags | up to 20 tags each, ignoring case (as automations and broadcasts) |
 | Added in the last N days, added from / until | India days (Asia/Kolkata) |
 | Source | the contact's source, ignoring case |
 | Owner | a person on the account's team, or "No owner" |
