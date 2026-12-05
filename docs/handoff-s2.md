@@ -64,7 +64,7 @@ example). A 30-minute block on the calendar grid only shows the name (details in
 | #219 | Calendar booking (paid) | "You're booked!" could show before the visitor paid (a checkout URL that isn't http(s)) → error instead | 14 |
 | #220 | Opportunities | A second stage with the same name (e.g. another "Negotiation") was accepted → refused, ignoring case | 17 |
 | #222 | Contacts (smart lists) | Tag filters / smart lists / bulk tag add-remove matched case exactly, unlike automations and broadcasts → ignore case | 18 |
-| #223 | Payments (subscriptions) | No bugs (first charge via Checkout's signed callback, renewal webhook delivered twice → recorded once, cancel at period end). Mock now has Razorpay plans / subscriptions and a Checkout stand-in | 19 |
+| #223 | Payments (subscriptions, free trials) | No bugs (first charge via Checkout's signed callback, renewal webhook delivered twice → recorded once, cancel at period end; 7-day trial → charge at the end, one trial per buyer). Mock now has Razorpay plans / subscriptions and a Checkout stand-in | 19, 20 |
 | #221 | Webinars, calendar booking | No bugs (registration tags the contact, registering again doesn't duplicate; round robin gives the same time to the free person, refuses a third) | 15, 16 |
 
 Not bugs (checked): tags keep their case everywhere; forms/bookings match contacts by a digits-only phone key
