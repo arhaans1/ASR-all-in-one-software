@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "./cn";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cn("rounded-xl border border-line bg-surface shadow-xs", className)}>{children}</div>;
@@ -138,8 +139,8 @@ export function formatMoney(value: number, currency: string) {
 }
 
 const dateFormats = {
-  medium: new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }),
-  short: new Intl.DateTimeFormat("en-IN", { dateStyle: "short" }),
+  medium: new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" }),
+  short: new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "short" }),
 };
 
 export function formatDate(d: Date, style: "medium" | "short" = "medium") {

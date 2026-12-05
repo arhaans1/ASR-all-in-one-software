@@ -4,6 +4,7 @@ import Link from "next/link";
 import { DailyBars, RankedBars, StatTile } from "./charts";
 import { Badge, Card, CardHeader, table } from "./ui";
 import { UsageMeter } from "./usage-meter";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 /** AI spend (docs/AI-GENERATORS.md, PR D): month-to-date vs cap, by account, project, person, model and job. */
 type Spend = Awaited<ReturnType<typeof getSpend>>;
@@ -161,7 +162,7 @@ export function SpendDashboard({
                       <Link href={jobHref(j.sub_account_id, j.job_id)} className="font-medium text-ink hover:underline">
                         {JOB_KIND_LABELS[j.kind as JobKind] ?? j.kind}
                       </Link>{" "}
-                      <span className="text-xs text-muted">{new Date(j.created_at).toLocaleDateString("en-IN")}</span>
+                      <span className="text-xs text-muted">{new Date(j.created_at).toLocaleDateString("en-IN", { timeZone: DEFAULT_TIME_ZONE })}</span>
                     </td>
                     {showAccounts ? <td className={table.td}>{j.account}</td> : null}
                     <td className={table.td}>

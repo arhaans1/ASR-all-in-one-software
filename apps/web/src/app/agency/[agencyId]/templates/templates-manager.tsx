@@ -7,9 +7,10 @@ import { toast } from "sonner";
 import { captureSnapshotAction, deleteSnapshotAction } from "@/app/permission-actions";
 import { Badge, Button, Card, Checkbox, EmptyState, Input, Label, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Snapshot = { id: string; name: string; description: string | null; source_name: string | null; counts: Record<string, number>; created_at: string; plans: number };
-const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
+const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
 const LABELS: Record<string, string> = {
   custom_field_definitions: "fields",
   custom_values: "values",
