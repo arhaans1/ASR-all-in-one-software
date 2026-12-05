@@ -4,7 +4,7 @@ import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardHeader, EmptyState, Field, PageHeader } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCommunityAction, moderateAction } from "./actions";
 
 const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -13,14 +13,19 @@ export const metadata = { title: "Community" };
 
 export default async function CommunityList({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  // Recent activity loads while the access check runs (RLS applies), next to the list below.
+  const recent = startLoading(asUser((tx) => recentCommunityActivity(tx, subAccountId, 15)));
   const ctx = await requireModule(subAccountId, "community");
   const manager = canManage(ctx.level);
   const moderator = manager || ctx.permissions.includes("community.moderate");
-  const { list, activity } = await asUser(async (tx) => {
-    // The main community (the portal's Community tab) is made the first time an admin opens this page.
-    if (manager) await ensureGeneralCommunity(tx, { agencyId: ctx.agency.id, subAccountId });
-    return { list: await listCommunities(tx, subAccountId), activity: await recentCommunityActivity(tx, subAccountId, 15) };
-  });
+  const [list, activity] = await Promise.all([
+    asUser(async (tx) => {
+      // The main community (the portal's Community tab) is made the first time an admin opens this page.
+      if (manager) await ensureGeneralCommunity(tx, { agencyId: ctx.agency.id, subAccountId });
+      return listCommunities(tx, subAccountId);
+    }),
+    recent(),
+  ]);
   const create = manager ? (
     <FormDialog trigger="New group" title="New group" description="A discussion group in your community. Starts with Announcements (team only), General and Wins channels. Each course gets its own group automatically." action={createCommunityAction.bind(null, subAccountId)} submitLabel="Create">
       <Field label="Name" name="name" required autoFocus placeholder="e.g. Conceive Naturally Circle" />

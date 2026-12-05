@@ -6,7 +6,7 @@ import { buttonClass } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
 import { Badge, Card, Field, formatDate, inputClass, PageHeader, table } from "@/components/ui";
-import { asUser, requireSuperAdmin } from "@/lib/session";
+import { asSuperAdmin } from "@/lib/session";
 import { BrandColorField } from "@/components/brand-color-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, updateAgencyAction } from "./actions";
@@ -14,8 +14,8 @@ import { archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, own
 export const metadata = { title: "Super admin" };
 
 export default async function AdminPage() {
-  await requireSuperAdmin();
-  const [all, grants, owner, emailUse] = await asUser(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx)] as const);
+  // The super-admin check and the page's data in one transaction.
+  const [all, grants, owner, emailUse] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx)] as const);
   const agencies = all.filter((a) => !a.deletedAt);
   const deleted = all.filter((a) => a.deletedAt);
   const openNow = new Set(grants.filter((g) => !g.sub_account_id).map((g) => g.agency_id));

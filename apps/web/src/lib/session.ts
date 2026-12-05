@@ -118,6 +118,27 @@ export function preloadShellData(): void {
   getShellData().catch(() => undefined);
 }
 
+/**
+ * Start a page's data load now, while its access check runs, and await it after the check:
+ * `const data = startLoading(asUser(...)); const ctx = await requireModule(...); ... await data()`.
+ * Row-level security applies to the early load as well, and nothing is shown before the check passes;
+ * a failed load surfaces only when awaited, so the check's 404 or redirect still wins.
+ */
+export function startLoading<T>(load: Promise<T>): () => Promise<T> {
+  load.catch(() => undefined);
+  return () => load;
+}
+
+/**
+ * Super-admin pages: the admin check and the page's data in one transaction (one transaction instead
+ * of two); anyone else gets a 404 and the page's queries don't run.
+ */
+export async function asSuperAdmin<T>(fn: (tx: UserTx, user: UserClaims) => Promise<T>): Promise<T> {
+  const result = await asUser(async (tx, user) => ((await isPlatformAdmin(tx)) ? { value: await fn(tx, user) } : null));
+  if (!result) notFound();
+  return result.value;
+}
+
 export const isSuperAdmin = cache(async (): Promise<boolean> => asUser((tx) => isPlatformAdmin(tx)));
 
 export async function requireSuperAdmin(): Promise<void> {

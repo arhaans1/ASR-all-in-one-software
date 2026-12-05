@@ -1,4 +1,5 @@
-import { canEditCustomCode, canManage, FUNNEL_KINDS, getFunnel, listCalendars, listDomains, listMetaDatasets, listProducts } from "@asr/core";
+import { cache } from "react";
+import { canEditCustomCode, canManage, FUNNEL_KINDS, getFunnel, listCalendars, listDomains, listMetaDatasets, listProducts, oneByOne } from "@asr/core";
 import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,7 +9,7 @@ import { cn } from "@/components/ui/cn";
 import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
 import { Dialog } from "@/components/ui/overlay";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { MetaDatasetsCard, TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";
 import { saveFunnelTrackingAction } from "../../pages/tracking/actions";
 import { deleteFunnelAction } from "../actions";
@@ -24,10 +25,13 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
+/** The funnel, loaded once per request for both the title and the page. */
+const loadFunnel = cache((subAccountId: string, funnelId: string) => asUser((tx) => getFunnel(tx, subAccountId, funnelId)));
+
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string; funnelId: string }> }) {
   const { subAccountId, funnelId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(funnelId)) return {};
-  const f = await asUser((tx) => getFunnel(tx, subAccountId, funnelId)).catch(() => null);
+  const f = await loadFunnel(subAccountId, funnelId).catch(() => null);
   return { title: f ? f.name : "Funnel" };
 }
 
@@ -35,15 +39,18 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   const { subAccountId, funnelId } = await params;
   const q = await searchParams;
   const tab: Tab = TABS.some(([k]) => k === q.tab) ? (q.tab as Tab) : "overview";
+  const validId = /^[0-9a-f-]{36}$/i.test(funnelId);
+  // The funnel, calendars and products load while the access check runs (RLS applies).
+  const funnel = startLoading(validId ? loadFunnel(subAccountId, funnelId) : Promise.resolve(null));
+  const lists = startLoading(
+    Promise.all([asUser((tx) => listCalendars(tx, subAccountId)).catch(() => []), asUser((tx) => listProducts(tx, subAccountId)).catch(() => [])]),
+  );
   const ctx = await requireModule(subAccountId, "funnels");
-  if (!/^[0-9a-f-]{36}$/i.test(funnelId)) notFound();
-  const f = await asUser((tx) => getFunnel(tx, subAccountId, funnelId));
+  if (!validId) notFound();
+  const f = await funnel();
   if (!f) notFound();
   const admin = canManage(ctx.level);
-  const [calendars, products] = await Promise.all([
-    asUser((tx) => listCalendars(tx, subAccountId)).catch(() => []),
-    asUser((tx) => listProducts(tx, subAccountId)).catch(() => []),
-  ]);
+  const [calendars, products] = await lists();
   const origin = await requestOrigin();
   const base = `/s/${subAccountId}`;
   const webinarType = f.type === "free_webinar" || f.type === "paid_webinar";
@@ -323,11 +330,9 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
 
 /** The funnel's Meta dataset (else the site's) and head / body code for all its pages. */
 async function FunnelTracking({ subAccountId, funnelId, admin, initial }: { subAccountId: string; funnelId: string; admin: boolean; initial: { metaDatasetId: string; headCode: string; bodyCode: string; autoEvents?: AutoMetaSettings } }) {
-  const { datasets, canCode, domains } = await asUser(async (tx) => ({
-    datasets: await listMetaDatasets(tx, subAccountId),
-    canCode: await canEditCustomCode(tx, subAccountId),
-    domains: admin ? await listDomains(tx, subAccountId).catch(() => []) : [],
-  }));
+  const [datasets, canCode, domains] = await asUser((tx) =>
+    oneByOne(() => listMetaDatasets(tx, subAccountId), () => canEditCustomCode(tx, subAccountId), () => admin ? listDomains(tx, subAccountId).catch(() => []) : []),
+  );
   return (
     <div className="max-w-3xl space-y-6">
       <TrackingDomainNote subAccountId={subAccountId} hasDomain={domains.some((d) => d.status === "active")} />

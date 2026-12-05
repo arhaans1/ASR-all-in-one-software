@@ -3,15 +3,16 @@ import { ClipboardList } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, formatDate, PageHeader, table } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createFormAction } from "./actions";
 
 export const metadata = { title: "Forms" };
 
 export default async function FormsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  const formList = startLoading(asUser((tx) => listForms(tx, subAccountId)));
   await requireModule(subAccountId, "funnels");
-  const list = await asUser((tx) => listForms(tx, subAccountId));
+  const list = await formList();
   const create = (
     <FormDialog trigger="New form" title="New form" description="Starts with name, email, phone and a message. Change anything after." action={createFormAction.bind(null, subAccountId)} submitLabel="Create form">
       <Field label="Form name" name="name" required autoFocus placeholder="e.g. Free consultation request" />

@@ -6,7 +6,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
 import { Badge, EmptyState, formatDate, PageHeader, table } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button";
-import { asUser, requireSuperAdmin } from "@/lib/session";
+import { asSuperAdmin } from "@/lib/session";
 import { Building2 } from "lucide-react";
 import { ownerOpenAction } from "../../actions";
 
@@ -15,8 +15,7 @@ export const metadata = { title: "Agency · Super admin" };
 /** Platform owner: one agency's client accounts, each with Open (a logged 4-hour owner visit to just that account). */
 export default async function AdminAgencyPage({ params }: { params: Promise<{ agencyId: string }> }) {
   const { agencyId } = await params;
-  await requireSuperAdmin();
-  const data = await asUser(async (tx) => {
+  const data = await asSuperAdmin(async (tx) => {
     if (!(await isPlatformOwner(tx))) return null;
     const agency = (await listAllAgencies(tx)).find((a) => a.id === agencyId);
     return agency ? { agency, subs: await ownerAgencySubAccounts(tx, agencyId) } : null;

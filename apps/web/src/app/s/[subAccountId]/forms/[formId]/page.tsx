@@ -1,22 +1,23 @@
-import { getForm, listCustomFields, listHostCandidates } from "@asr/core";
+import { getForm, listCustomFields, listHostCandidates, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { FormBuilder } from "./form-builder";
 
 export const metadata = { title: "Edit form" };
 
 export default async function FormBuilderPage({ params }: { params: Promise<{ subAccountId: string; formId: string }> }) {
   const { subAccountId, formId } = await params;
+  const loaded = startLoading(
+    asUser((tx) =>
+      oneByOne(() => getForm(tx, subAccountId, formId), () => listCustomFields(tx, subAccountId, "contact").catch(() => []), () => listHostCandidates(tx, subAccountId).catch(() => [])),
+    ),
+  );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!/^[0-9a-f-]{36}$/i.test(formId)) notFound();
-  const { form, defs, team } = await asUser(async (tx) => ({
-    form: await getForm(tx, subAccountId, formId),
-    defs: await listCustomFields(tx, subAccountId, "contact").catch(() => []),
-    team: await listHostCandidates(tx, subAccountId).catch(() => []),
-  }));
+  const [form, defs, team] = await loaded();
   if (!form) notFound();
   return (
     <>

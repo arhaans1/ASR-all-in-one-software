@@ -1,8 +1,8 @@
-import { canManage, contactDisplayName, getBoard, getPreferences, listContacts, listCustomFields, listPipelineSummaries, parseDealCard, visibleModules, type DealStatus } from "@asr/core";
+import { canManage, contactDisplayName, contactPickList, getBoard, getPreferences, listCustomFields, listPipelineSummaries, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { KanbanSquare, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, cn, EmptyState, formatMoney, PageHeader } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { Board } from "./board";
 import { PipelineEditor, PipelineSwitcher } from "./pipeline-editor";
 
@@ -24,26 +24,33 @@ export default async function OpportunitiesPage({
 }) {
   const { subAccountId } = await params;
   const { pipeline: pipelineParam, status: statusParam } = await searchParams;
+  const status = (STATUSES.find((s) => s.key === statusParam)?.key ?? "open") as DealStatus;
+  // The board loads while the access check runs (RLS applies).
+  const boardData = startLoading(
+    asUser(async (tx, user) => {
+      const [pipelines, dealFields, prefs] = await oneByOne(
+        () => listPipelineSummaries(tx, subAccountId),
+        () => listCustomFields(tx, subAccountId, "opportunity"),
+        () => getPreferences(tx, user.sub),
+      );
+      const pipeline = pipelines.find((p) => p.id === pipelineParam) ?? pipelines[0];
+      if (!pipeline) return null;
+      const [board, openBoard] = await oneByOne(
+        () => getBoard(tx, subAccountId, pipeline.id, status),
+        () => status === "open" ? null : getBoard(tx, subAccountId, pipeline.id, "open"),
+      );
+      return { pipelines, pipeline, board, openBoard: openBoard ?? board, dealFields, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
+    }),
+  );
   const ctx = await requireModule(subAccountId, "opportunities");
   const manager = canManage(ctx.level);
   const visible = visibleModules(ctx.level, ctx.modules);
   const canReadContacts = visible.some((m) => m.key === "contacts");
   const canConverse = visible.some((m) => m.key === "conversations");
-  const status = (STATUSES.find((s) => s.key === statusParam)?.key ?? "open") as DealStatus;
 
-  const data = await asUser(async (tx) => {
-    const pipelines = await listPipelineSummaries(tx, subAccountId);
-    const pipeline = pipelines.find((p) => p.id === pipelineParam) ?? pipelines[0];
-    if (!pipeline) return null;
-    const [board, openBoard] = await Promise.all([
-      getBoard(tx, subAccountId, pipeline.id, status),
-      status === "open" ? null : getBoard(tx, subAccountId, pipeline.id, "open"),
-    ]);
-    const contacts = canReadContacts ? (await listContacts(tx, subAccountId, { limit: 500 })).rows : [];
-    const dealFields = await listCustomFields(tx, subAccountId, "opportunity");
-    const prefs = await getPreferences(tx, ctx.userId);
-    return { pipelines, pipeline, board, openBoard: openBoard ?? board, contacts, dealFields, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
-  });
+  // The contact picker is checked row by row by RLS, so it runs in its own transaction alongside the board.
+  const [loaded, pickList] = await Promise.all([boardData(), canReadContacts ? asUser((tx) => contactPickList(tx, subAccountId, 500)) : []]);
+  const data = loaded ? { ...loaded, contacts: pickList } : null;
 
   if (!data) {
     return <EmptyState icon={KanbanSquare} title="No pipelines yet">An admin can create one.</EmptyState>;

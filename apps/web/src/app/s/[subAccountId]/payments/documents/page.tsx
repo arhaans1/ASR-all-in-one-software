@@ -4,7 +4,7 @@ import { ArrowLeft, FileText, Search, Settings } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, Input, PageHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { NewDocumentButton } from "./new-document";
 import { StatusBadge } from "./status-badge";
 
@@ -18,11 +18,15 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
   const sp = await searchParams;
   const kind = DOCUMENT_KINDS.includes(sp.kind as DocumentKind) ? (sp.kind as DocumentKind) : undefined;
   const q = sp.q ?? "";
+  const documents = startLoading(asUser((tx) => listDocuments(tx, subAccountId, { kind, q })));
   const ctx = await requireModule(subAccountId, "payments");
   const canManage = ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage");
-  const [rows, contacts, products] = await asUser((tx) =>
-    Promise.all([listDocuments(tx, subAccountId, { kind, q }), canManage ? documentContactChoices(tx, subAccountId) : [], canManage ? documentProductChoices(tx, subAccountId) : []]),
-  );
+  // The contact picker is checked row by row by RLS, so it gets its own transaction next to the list.
+  const [rows, contacts, products] = await Promise.all([
+    documents(),
+    canManage ? asUser((tx) => documentContactChoices(tx, subAccountId)) : [],
+    canManage ? asUser((tx) => documentProductChoices(tx, subAccountId)) : [],
+  ]);
   const base = `/s/${subAccountId}/payments/documents`;
   const newButton = canManage ? <NewDocumentButton subAccountId={subAccountId} kind={kind} contacts={contacts} products={products} contactId={sp.contact} /> : null;
   const tab = (k: DocumentKind | undefined, label: string) => (

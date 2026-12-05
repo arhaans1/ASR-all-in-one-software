@@ -152,6 +152,19 @@ export async function listContacts(
   return { rows, total: total?.n ?? 0, limit, offset };
 }
 
+/**
+ * The newest contacts for a picker (same rows and order as listContacts with this limit), with only the
+ * name fields and no total count, which would check every contact against RLS a second time.
+ */
+export async function contactPickList(tx: UserTx, subAccountId: string, limit = 500) {
+  return tx
+    .select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, email: contacts.email, phone: contacts.phone })
+    .from(contacts)
+    .where(contactWhere(subAccountId, {}))
+    .orderBy(desc(contacts.createdAt))
+    .limit(Math.min(limit, 500));
+}
+
 /** Every tag used in the sub-account, with how many contacts have it. */
 export async function listTags(tx: UserTx, subAccountId: string): Promise<{ tag: string; count: number }[]> {
   const rows = await tx.execute<{ tag: string; count: number }>(sql`

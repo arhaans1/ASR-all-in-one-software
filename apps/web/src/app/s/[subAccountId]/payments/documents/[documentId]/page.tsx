@@ -1,4 +1,4 @@
-import { documentLink, documentProductChoices, documentRecurring, formatMoney, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument } from "@asr/core";
+import { documentLink, documentProductChoices, documentRecurring, formatMoney, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne } from "@asr/core";
 import { CONVERTS_TO, everyLabel, KIND_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
 import type { DocumentSeller } from "@asr/db";
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -10,7 +10,7 @@ import { CopyLink } from "@/components/copy-link";
 import { FormDialog } from "@/components/form-dialog";
 import { Card, CardBody, CardHeader, Field, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { publishDocumentAction, recordPaymentAction, sendDocumentAction, updateDocumentAction } from "../actions";
 import { StatusBadge } from "../status-badge";
 import { ClearPaymentButton, ConvertButton, DeleteButton, RefreshClientButton, VoidButton } from "./document-buttons";
@@ -24,16 +24,12 @@ const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0,
 
 export default async function DocumentPage({ params }: { params: Promise<{ subAccountId: string; documentId: string }> }) {
   const { subAccountId, documentId } = await params;
+  const loaded = startLoading(
+    asUser((tx) => oneByOne(() => getDocument(tx, subAccountId, documentId), () => getBillingSettings(tx, subAccountId), () => documentRecurring(tx, subAccountId, documentId))),
+  );
   const ctx = await requireModule(subAccountId, "payments");
   const canManage = ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage");
-  const [doc, products, settings, rec] = await asUser((tx) =>
-    Promise.all([
-      getDocument(tx, subAccountId, documentId),
-      canManage ? documentProductChoices(tx, subAccountId) : [],
-      getBillingSettings(tx, subAccountId),
-      documentRecurring(tx, subAccountId, documentId),
-    ]),
-  );
+  const [[doc, settings, rec], products] = await Promise.all([loaded(), canManage ? asUser((tx) => documentProductChoices(tx, subAccountId)) : []]);
   if (!doc) notFound();
   const base = `/s/${subAccountId}/payments/documents`;
   const kind = doc.kind as DocumentKind;

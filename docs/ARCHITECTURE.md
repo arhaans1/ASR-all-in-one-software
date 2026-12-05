@@ -123,6 +123,19 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
 - Pages load their access context in one query (`getSubAccountAccess`, `getAgencyAccess`, `loadShellData`). postgres.js
   doesn't pipeline statements behind the transaction pooler, so cut the number of statements rather than wrapping them in
   `Promise.all`.
+- **Start a page's data before its access check** with `startLoading(asUser(...))` and await it after `requireModule` /
+  `requireAgency`. RLS applies to the early load and nothing renders before the check passes, so the page no longer waits
+  for the check and then for its data. Work that writes, or that the check decides (a manager-only list), stays after it.
+- **Heavy independent queries go in separate `asUser` calls** in one `Promise.all`: each transaction has its own
+  connection (the pool holds 5), so they run side by side in the database. Inside one transaction run queries one by one
+  (`oneByOne` from `@asr/core`, or plain `await`s): `Promise.all` there was measured slower (the /admin pages took 100-140 ms
+  instead of 65-70 ms), as statements sent together on one connection wait on TCP delayed acks.
+- **Totals per row in one pass.** A list with several totals over the same child rows (sales and revenue per product)
+  uses one `left join lateral (...)` instead of one subquery per total, because RLS checks each child row every time it
+  is read. Index the foreign key those totals use (`orders_product_idx`, migration 0278).
+- **Pickers don't need totals.** Dropdowns use the light lists in `packages/core/src/choices.ts` (same rows and order as the
+  full lists, id and name only); `packages/core/test/page-loads.test.ts` checks they match for every kind of person.
+- **Super-admin pages** use `asSuperAdmin(fn)`: the admin check and the page's queries in one transaction, 404 otherwise.
 
 ### 3. Background jobs and automations: our state, Trigger.dev as the runner
 - GHL-style automations keep thousands of contacts "waiting 2 days" at once. Engines that bill

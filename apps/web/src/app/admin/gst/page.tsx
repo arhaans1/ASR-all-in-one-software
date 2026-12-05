@@ -5,15 +5,17 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
 import { Badge, Card, CardBody, CardHeader, Field, formatDate, Label, PageHeader, table, Textarea } from "@/components/ui";
-import { asUser, requireSuperAdmin } from "@/lib/session";
+import { asSuperAdmin } from "@/lib/session";
 import { savePlatformTaxAction } from "../actions";
 
 export const metadata = { title: "ASR GST invoices" };
 
 /** The platform owner's GST details for invoices to agencies, and every invoice issued so far. */
 export default async function PlatformGstPage() {
-  await requireSuperAdmin();
-  const data = await asUser(async (tx) => ((await isPlatformOwner(tx)) ? { profile: await getPlatformTaxProfile(tx), invoices: await listAllAgencyInvoices(tx) } : null));
+  const data = await asSuperAdmin(async (tx) => {
+    if (!(await isPlatformOwner(tx))) return null;
+    return { profile: await getPlatformTaxProfile(tx), invoices: await listAllAgencyInvoices(tx) };
+  });
   if (!data) notFound();
   const { profile, invoices } = data;
 

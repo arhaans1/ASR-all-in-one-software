@@ -1,10 +1,10 @@
-import { getAgencyAccess, getTaxProfile, myPermissions, stateName } from "@asr/core";
+import { getAgencyAccess, getTaxProfile, myPermissions, stateName, oneByOne } from "@asr/core";
 import { notFound } from "next/navigation";
 import { SubAccountFields } from "@/components/account-menu";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Textarea } from "@/components/ui";
-import { asUser, requireSubAccount } from "@/lib/session";
+import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, updateSubAccountAction } from "../../../account-actions";
 import { saveTaxProfileAction } from "./actions";
 
@@ -12,12 +12,9 @@ export const metadata = { title: "Settings" };
 
 export default async function BusinessProfilePage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  const own = startLoading(asUser((tx) => oneByOne(() => getTaxProfile(tx, subAccountId), () => myPermissions(tx, subAccountId))));
   const ctx = await requireSubAccount(subAccountId);
-  const { profile, perms, agency } = await asUser(async (tx) => ({
-    profile: await getTaxProfile(tx, subAccountId),
-    perms: await myPermissions(tx, subAccountId),
-    agency: await getAgencyAccess(tx, ctx.userId, ctx.agency.id),
-  }));
+  const [[profile, perms], agency] = await Promise.all([own(), asUser((tx) => getAgencyAccess(tx, ctx.userId, ctx.agency.id))]);
   const canEdit = perms.includes("settings.edit") || ctx.level === "platform_admin";
   if (!canEdit && !perms.includes("settings.view") && !perms.includes("payments.view")) notFound();
   const canChangeKind = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.create");

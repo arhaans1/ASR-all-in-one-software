@@ -82,6 +82,8 @@ export const courseLessons = pgTable(
     foreignKey({ name: "course_lessons_module_fk", columns: [t.moduleId, t.courseId], foreignColumns: [courseModules.id, courseModules.courseId] }).onDelete("cascade"),
     unique("course_lessons_id_sub_account_key").on(t.id, t.subAccountId),
     index("course_lessons_module_idx").on(t.moduleId, t.position),
+    // Lesson counts on the Courses list.
+    index("course_lessons_course_idx").on(t.courseId),
   ],
 );
 

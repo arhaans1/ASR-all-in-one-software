@@ -2,15 +2,16 @@ import { canManage, FUNNEL_KINDS, FUNNEL_TEMPLATES, isFunnelKind, listFunnels, n
 import { Filter } from "lucide-react";
 import Link from "next/link";
 import { Badge, EmptyState, formatDate, PageHeader, table } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { CreateFunnel } from "./create-funnel";
 
 export const metadata = { title: "Funnels" };
 
 export default async function FunnelsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  const funnels = startLoading(asUser((tx) => listFunnels(tx, subAccountId)));
   const ctx = await requireModule(subAccountId, "funnels");
-  const list = await asUser((tx) => listFunnels(tx, subAccountId));
+  const list = await funnels();
   const admin = canManage(ctx.level);
   const available = Object.keys(FUNNEL_TEMPLATES) as FunnelKind[];
   const scaffolds = available.filter((k) => !FUNNEL_TEMPLATES[k]?.ready);

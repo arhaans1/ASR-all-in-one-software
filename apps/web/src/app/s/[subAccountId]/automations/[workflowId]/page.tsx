@@ -1,43 +1,71 @@
-import { canManage, getWorkflow, listAccountPeople, listCustomFields, listTriggerLinks, listCalendars, listChannels, listTemplates, templateChoice, listCommunities, listWebinars, listCourses, listForms, listPipelineSummaries, listProducts, listStages, listMetaDatasets, listSocialAccounts, listSocialPostChoices, workflowFunnelDataset, workflowProgress } from "@asr/core";
+import { calendarChoices, canManage, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listCustomFields, listMetaDatasets, listSocialAccounts, listSocialPostChoices, listTemplates, listTriggerLinks, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { WorkflowBuilder } from "./workflow-builder";
 
 export const metadata = { title: "Workflow" };
 
 export default async function WorkflowPage({ params }: { params: Promise<{ subAccountId: string; workflowId: string }> }) {
   const { subAccountId, workflowId } = await params;
+  const validId = /^[0-9a-f-]{36}$/i.test(workflowId);
+  // Everything loads while the access check runs (RLS applies), in two transactions side by side,
+  // the pickers in one and the workflow in the other. The pickers only need ids and names (packages/core/src/choices.ts).
+  const workflow = startLoading(
+    validId
+      ? asUser(async (tx) => {
+          const wf = await getWorkflow(tx, subAccountId, workflowId);
+          if (!wf) return null;
+          const [progress, funnel, fields, links, templates, channels, datasets, socialAccounts, socialPosts] = await oneByOne(
+            () => workflowProgress(tx, workflowId),
+            () => workflowFunnelDataset(tx, subAccountId, workflowId),
+            () => listCustomFields(tx, subAccountId).catch(() => []),
+            () => listTriggerLinks(tx, subAccountId).catch(() => []),
+            () => listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => []),
+            () => listChannels(tx, subAccountId).catch(() => []),
+            () => listMetaDatasets(tx, subAccountId).catch(() => []),
+            () => listSocialAccounts(tx, subAccountId).catch(() => []),
+            () => listSocialPostChoices(tx, subAccountId).catch(() => []),
+          );
+          return { wf, progress, funnel, fields, links, templates: templates.map(templateChoice), channels, datasets, socialAccounts, socialPosts };
+        })
+      : Promise.resolve(null),
+  );
+  const pickers = startLoading(
+    validId
+      ? asUser((tx) =>
+          oneByOne(
+            () => formChoices(tx, subAccountId).catch(() => []),
+            () => calendarChoices(tx, subAccountId).catch(() => []),
+            () => productChoices(tx, subAccountId).catch(() => []),
+            () => courseChoices(tx, subAccountId).catch(() => []),
+            () => communityChoices(tx, subAccountId).catch(() => []),
+            () => webinarChoices(tx, subAccountId).catch(() => []),
+            () => pipelineChoices(tx, subAccountId).catch(() => []),
+          ),
+        )
+      : Promise.resolve(null),
+  );
   const ctx = await requireModule(subAccountId, "automations");
-  if (!/^[0-9a-f-]{36}$/i.test(workflowId)) notFound();
-  const data = await asUser(async (tx) => {
-    const wf = await getWorkflow(tx, subAccountId, workflowId);
-    if (!wf) return null;
-    const pipelines = await listPipelineSummaries(tx, subAccountId).catch(() => []);
-    const fields = await listCustomFields(tx, subAccountId).catch(() => []);
-    return {
-      wf,
-      progress: await workflowProgress(tx, workflowId),
-      forms: await listForms(tx, subAccountId).catch(() => []),
-      calendars: await listCalendars(tx, subAccountId).catch(() => []),
-      products: await listProducts(tx, subAccountId).catch(() => []),
-      courses: await listCourses(tx, subAccountId).catch(() => []),
-      communities: await listCommunities(tx, subAccountId).catch(() => []),
-      webinars: await listWebinars(tx, subAccountId).catch(() => []),
-      channels: await listChannels(tx, subAccountId).catch(() => []),
-      templates: (await listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => [])).map(templateChoice),
-      links: await listTriggerLinks(tx, subAccountId).catch(() => []),
-      dateFields: fields.filter((f) => f.type === "date"),
-      contactFields: fields.filter((f) => !f.readOnly),
-      people: await listAccountPeople(tx, ctx.agency.id, subAccountId).catch(() => []),
-      datasets: await listMetaDatasets(tx, subAccountId).catch(() => []),
-      funnel: await workflowFunnelDataset(tx, subAccountId, workflowId),
-      socialAccounts: await listSocialAccounts(tx, subAccountId).catch(() => []),
-      socialPosts: await listSocialPostChoices(tx, subAccountId).catch(() => []),
-      pipelines: await Promise.all(pipelines.map(async (p) => ({ id: p.id, name: p.name, stages: await listStages(tx, subAccountId, p.id) }))),
-    };
-  });
+  if (!validId) notFound();
+  const [main, lists, people] = await Promise.all([workflow(), pickers(), asUser((tx) => listAccountPeople(tx, ctx.agency.id, subAccountId)).catch(() => [])]);
+  const [forms, calendars, products, courses, communities, webinars, pipelines] = lists ?? [[], [], [], [], [], [], []];
+  const data = main
+    ? {
+        ...main,
+        forms,
+        calendars,
+        products,
+        courses,
+        communities,
+        webinars,
+        pipelines,
+        people,
+        dateFields: main.fields.filter((f) => f.type === "date"),
+        contactFields: main.fields.filter((f) => !f.readOnly),
+      }
+    : null;
   if (!data) notFound();
   return (
     <>

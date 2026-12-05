@@ -3,7 +3,7 @@ import { Workflow } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, PageHeader, table } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createWorkflowAction } from "./actions";
 
 export const metadata = { title: "Automations" };
@@ -12,8 +12,9 @@ const STATUS = { active: ["success", "On"], paused: ["warning", "Paused"], draft
 export default async function AutomationsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ created?: string }> }) {
   const { subAccountId } = await params;
   const { created } = await searchParams;
+  const workflows = startLoading(asUser((tx) => listWorkflows(tx, subAccountId)));
   const ctx = await requireModule(subAccountId, "automations");
-  const list = await asUser((tx) => listWorkflows(tx, subAccountId));
+  const list = await workflows();
   const create = canManage(ctx.level) ? (
     <FormDialog trigger="New workflow" title="New workflow" description="Pick a trigger and add steps on the next screen." action={createWorkflowAction.bind(null, subAccountId)} submitLabel="Create">
       <Field label="Name" name="name" required autoFocus placeholder="e.g. New lead follow-up" />

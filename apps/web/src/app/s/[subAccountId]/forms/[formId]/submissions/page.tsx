@@ -1,23 +1,30 @@
-import { answerText, getForm, isSignatureValue, listSubmissions } from "@asr/core";
+import { answerText, getForm, isSignatureValue, listSubmissions, oneByOne } from "@asr/core";
 import { ArrowLeft, Inbox } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
 import { SignatureImage } from "@/components/forms/signature-image";
 import { TrackingSnapshot, trackingSource } from "@/components/tracking-snapshot";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 
 export const metadata = { title: "Submissions" };
 const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
 export default async function SubmissionsPage({ params }: { params: Promise<{ subAccountId: string; formId: string }> }) {
   const { subAccountId, formId } = await params;
+  const validId = /^[0-9a-f-]{36}$/i.test(formId);
+  // The form and its submissions load while the access check runs (RLS applies).
+  const loaded = startLoading(
+    validId
+      ? asUser(async (tx) => {
+          const [form, rows] = await oneByOne(() => getForm(tx, subAccountId, formId), () => listSubmissions(tx, subAccountId, formId, 200));
+          return form ? { form, rows } : null;
+        })
+      : Promise.resolve(null),
+  );
   await requireModule(subAccountId, "funnels");
-  if (!/^[0-9a-f-]{36}$/i.test(formId)) notFound();
-  const data = await asUser(async (tx) => {
-    const form = await getForm(tx, subAccountId, formId);
-    return form ? { form, rows: await listSubmissions(tx, subAccountId, formId, 200) } : null;
-  });
+  if (!validId) notFound();
+  const data = await loaded();
   if (!data) notFound();
   const { form, rows } = data;
   const labels = [...new Set(rows.flatMap((r) => r.answers.map((a) => a.label)))].slice(0, 6);
