@@ -169,8 +169,10 @@ function ownerVisitSummary(action: string, subAccountId: string | null, changed:
 
 /** People who appear in an agency's activity (as actor or as the real person behind "log in as"), for filters. */
 export async function listAuditPeople(tx: UserTx, agencyId: string) {
+  // The log is read once (row-level security checks each row it reads); joining it to profiles read it once per person.
   return tx.execute<{ id: string; name: string }>(sql`
-    select distinct p.id, coalesce(p.full_name, p.email) as name
-    from ${auditLog} a join ${profiles} p on p.id in (a.actor_user_id, a.impersonator_user_id)
-    where a.agency_id = ${agencyId}::uuid order by 2 limit 200`);
+    with ids as materialized (
+      select distinct u.id from ${auditLog} a cross join lateral (values (a.actor_user_id), (a.impersonator_user_id)) u(id)
+      where a.agency_id = ${agencyId}::uuid and u.id is not null)
+    select p.id, coalesce(p.full_name, p.email) as name from ids join ${profiles} p on p.id = ids.id order by 2, 1 limit 200`);
 }

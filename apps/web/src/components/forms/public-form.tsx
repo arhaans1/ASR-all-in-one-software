@@ -1,6 +1,7 @@
 "use client";
 
-import { formSteps, missingInStep, safeFormCss, type FormField, type FormLayout, type FormValues } from "@asr/core/form-schema";
+import { formSteps, missingInStep, safeFormCss, type FormValues } from "@asr/core/form-steps";
+import type { FormField, FormLayout } from "@asr/core/form-schema";
 import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
 import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";

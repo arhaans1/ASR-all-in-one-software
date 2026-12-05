@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  bookAppointmentForContact,
   createCalendar,
   deleteCalendar,
   disconnectCalendar,
@@ -112,5 +113,34 @@ export async function saveCalendarTeamAction(subAccountId: string, calendarId: s
     await asUser((tx) => saveCalendarTeam(tx, { agencyId: ctx.agency.id, subAccountId }, calendarId, data as never));
     revalidatePath(`${base(subAccountId)}/${calendarId}`);
     return null;
+  });
+}
+
+/**
+ * The team books an appointment for a contact: `date` (YYYY-MM-DD) and `time` (HH:MM) in the client account's time
+ * zone. Needs "Book and move appointments" (calendars.book).
+ */
+export async function bookAppointmentAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "calendars");
+    if (ctx.level !== "platform_admin" && !ctx.permissions.includes("calendars.book")) throw new UserFacingError("You don't have permission to book appointments.");
+    const date = formText(form, "date");
+    const time = formText(form, "time");
+    if (!isYmd(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new UserFacingError("Pick a date and time.");
+    const { appointmentId, calendarName } = await asUser((tx) =>
+      bookAppointmentForContact(tx, { subAccountId, userId: ctx.userId }, {
+        calendarId: formText(form, "calendarId"),
+        contactId: formText(form, "contactId"),
+        startsAt: zonedTimeToUtc(date, time, ctx.subAccount.timezone),
+        hostUserId: formText(form, "hostUserId") || null,
+        notes: formText(form, "notes"),
+        sendConfirmation: form.get("sendConfirmation") === "on",
+      }),
+    );
+    // Add it to the connected Google / Outlook calendar (and make the Meet or Zoom link when the calendar asks for one).
+    await withService(getDatabase(), (tx) => pushAppointment(tx, appointmentId)).catch((e) => console.error("calendar sync failed", e instanceof Error ? e.message : "error"));
+    revalidatePath(base(subAccountId));
+    revalidatePath(`/s/${subAccountId}/contacts/${formText(form, "contactId")}`);
+    return { message: `Booked "${calendarName}".` };
   });
 }

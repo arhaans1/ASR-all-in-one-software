@@ -7,6 +7,8 @@ import {
   listCustomFieldGroups,
   getContact,
   listAppointments,
+  listHostCandidates,
+  teamBookingCalendars,
   listAuditLog,
   listContactOpportunities,
   listCustomFields,
@@ -29,6 +31,7 @@ import { zoneTime } from "@/lib/zone-time";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
 import { openConversationAction } from "../../conversations/actions";
 import { AppointmentList } from "@/components/appointment-list";
+import { BookAppointmentButton } from "../../calendars/book-appointment";
 import { ArrowLeft, Boxes, Building, KanbanSquare, Mail, MessageSquareText, Phone, Trash2, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -74,6 +77,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
   const canSeeAppointments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "calendars");
   const canSeeReviews = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "reputation");
   const canSeePayments = visibleModules(ctx.level, ctx.modules).some((m) => m.key === "payments");
+  const canBook = canSeeAppointments && (ctx.level === "platform_admin" || ctx.permissions.includes("calendars.book"));
 
   // The role-dependent cards, in two more transactions that run alongside (RLS applies to each).
   const [base, cards, admin] = await Promise.all([
@@ -87,6 +91,8 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
             : Promise.resolve([]),
         () => (canSeeReviews ? listReviewRequests(tx, subAccountId, { contactId, limit: 5 }) : Promise.resolve([])),
         () => (canSeePayments ? contactDocuments(tx, subAccountId, contactId) : Promise.resolve(null)),
+        () => (canBook ? teamBookingCalendars(tx, subAccountId) : Promise.resolve([])),
+        () => (canBook ? listHostCandidates(tx, subAccountId) : Promise.resolve([])),
       ),
     ),
     asUser((tx) =>
@@ -102,7 +108,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
   ]);
   if (!base) notFound();
   const { contact: c, notes, tasks, fields, groups, records, billing } = base;
-  const [deals, appts, reviews, documents] = cards;
+  const [deals, appts, reviews, documents, bookingCalendars, bookingHosts] = cards;
   const [history, people, metaEvents, recordChoices] = admin;
   const name = contactDisplayName(c);
   const recordGroups: [string, typeof recordChoices][] = [];
@@ -305,11 +311,26 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
             </Card>
           ) : null}
 
-          {appts.length ? (
+          {appts.length || bookingCalendars.length ? (
             <Card>
-              <CardHeader title="Appointments" />
+              <CardHeader
+                title="Appointments"
+                actions={
+                  bookingCalendars.length ? (
+                    <BookAppointmentButton
+                      subAccountId={subAccountId}
+                      calendars={bookingCalendars}
+                      hosts={bookingHosts.map((h) => ({ userId: h.userId, name: h.name }))}
+                      contactId={contactId}
+                      today={new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())}
+                      tz={tz}
+                      triggerVariant="secondary"
+                    />
+                  ) : null
+                }
+              />
               <CardBody>
-                <AppointmentList rows={appts} subAccountId={subAccountId} showContact={false} viewerId={ctx.userId} />
+                {appts.length ? <AppointmentList rows={appts} subAccountId={subAccountId} showContact={false} viewerId={ctx.userId} /> : <p className="text-sm text-muted">No appointments yet.</p>}
               </CardBody>
             </Card>
           ) : null}

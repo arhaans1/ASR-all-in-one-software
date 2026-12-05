@@ -1,8 +1,8 @@
-import { clientReport, formatMoney, reportDays } from "@asr/core";
+import { clientReportParallel, formatMoney, reportDays } from "@asr/core";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { RangeTabs } from "@/components/range-tabs";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 
 export const metadata = { title: "Reporting" };
 const num = (v: number) => v.toLocaleString("en-IN");
@@ -10,8 +10,10 @@ const num = (v: number) => v.toLocaleString("en-IN");
 export default async function ReportingPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ days?: string }> }) {
   const { subAccountId } = await params;
   const days = reportDays((await searchParams).days);
+  // The report's two halves load side by side, and alongside the access check (which still decides first).
+  const report = startLoading(clientReportParallel(asUser, subAccountId, days));
   await requireModule(subAccountId, "reporting");
-  const r = await asUser((tx) => clientReport(tx, subAccountId, days));
+  const r = await report();
   const currency = r.kpis.revenue?.currency ?? "INR";
   const money = (v: number) => formatMoney(v, currency);
   const k = r.kpis;

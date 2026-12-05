@@ -37,80 +37,107 @@ export type ClientReport = {
 
 const n = (v: unknown) => Number(v ?? 0);
 
-export async function clientReport(tx: UserTx, subAccountId: string, days: ReportDays): Promise<ClientReport> {
+/** Runs work in its own transaction as the signed-in person (row-level security applies), e.g. `asUser`. */
+export type ReportRunner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
+
+function reportSql(subAccountId: string, days: ReportDays) {
   const since = sql`now() - make_interval(days => ${days})`;
   const prevSince = sql`now() - make_interval(days => ${days * 2})`;
-  const [k] = await tx.execute<Record<string, unknown>>(sql`
-    select
-      (select count(*) from contacts where sub_account_id = ${subAccountId} and created_at >= ${since}) as new_contacts,
-      (select count(*) from contacts where sub_account_id = ${subAccountId} and created_at >= ${prevSince} and created_at < ${since}) as prev_contacts,
-      (select count(*) from form_submissions where sub_account_id = ${subAccountId} and created_at >= ${since}) as form_submissions,
-      (select count(*) from appointments where sub_account_id = ${subAccountId} and created_at >= ${since} and status <> 'cancelled') as appts,
-      (select count(*) from appointments where sub_account_id = ${subAccountId} and starts_at >= ${since} and starts_at < now() and status = 'completed') as appts_completed,
-      (select count(*) from appointments where sub_account_id = ${subAccountId} and starts_at >= ${since} and starts_at < now() and status = 'no_show') as no_shows,
-      (select count(*) from orders where sub_account_id = ${subAccountId} and status = 'paid' and paid_at >= ${since}) as orders_paid,
-      (select count(*) from orders where sub_account_id = ${subAccountId} and status = 'paid' and paid_at >= ${prevSince} and paid_at < ${since}) as prev_orders,
-      (select coalesce(sum(amount), 0) from orders where sub_account_id = ${subAccountId} and status = 'paid' and paid_at >= ${prevSince} and paid_at < ${since}) as prev_revenue,
-      (select count(*) from webinar_registrations where sub_account_id = ${subAccountId} and registered_at >= ${since}) as web_regs,
-      (select count(*) from webinar_registrations where sub_account_id = ${subAccountId} and attended_at >= ${since}) as web_attended,
-      (select count(*) from webinar_registrations where sub_account_id = ${subAccountId} and offer_clicked_at >= ${since}) as web_clicks,
-      (select count(*) from messages where sub_account_id = ${subAccountId} and direction = 'outbound' and status in ('sent', 'delivered', 'read') and created_at >= ${since}) as msgs_sent,
-      (select count(*) from messages where sub_account_id = ${subAccountId} and direction = 'inbound' and created_at >= ${since}) as msgs_received,
-      (select count(*) from workflow_events where sub_account_id = ${subAccountId} and kind in ('completed', 'goal') and created_at >= ${since}) as automations_completed`);
-  const revenue = await tx.execute<{ currency: string; amount: unknown }>(sql`
-    select currency, sum(amount) as amount from orders
-    where sub_account_id = ${subAccountId} and status = 'paid' and paid_at >= ${since}
-    group by currency order by sum(amount) desc limit 1`);
   const tz = "Asia/Kolkata";
-  // One grouped pass over the window, then joined to the days (a subquery per day made RLS check every row 30-90 times).
-  const series = (table: "contacts" | "orders") => {
-    const at = table === "contacts" ? sql`o.created_at` : sql`o.paid_at`;
-    return tx.execute<{ day: string; value: unknown }>(sql`
-      with d as (select generate_series((now() at time zone ${tz})::date - (${days} - 1), (now() at time zone ${tz})::date, interval '1 day')::date as day),
-      x as (
-        select (${at} at time zone ${tz})::date as day, ${table === "contacts" ? sql`count(*)` : sql`sum(o.amount)`} as value
-        from ${table === "contacts" ? sql`contacts o` : sql`orders o`}
-        where o.sub_account_id = ${subAccountId}
-          ${table === "orders" ? sql`and o.status = 'paid'` : sql``}
-          and ${at} >= (((now() at time zone ${tz})::date - (${days} - 1))::timestamp at time zone ${tz})
-        group by 1)
-      select to_char(d.day, 'YYYY-MM-DD') as day, coalesce(x.value, 0) as value
-      from d left join x on x.day = d.day order by d.day`);
-  };
-  const [leads, rev] = await Promise.all([series("contacts"), series("orders")]);
-  const sources = await tx.execute<{ source: string; count: unknown }>(sql`
-    select coalesce(nullif(trim(source), ''), 'Added by the team') as source, count(*) as count
-    from contacts where sub_account_id = ${subAccountId} and created_at >= ${since}
-    group by 1 order by 2 desc limit 8`);
-  const stageRows = await tx.execute<{ pipeline: string; stage: string; deals: unknown; value: unknown }>(sql`
-    with p as (select id, name from pipelines where sub_account_id = ${subAccountId} order by created_at limit 1)
-    select p.name as pipeline, s.name as stage,
-      (select count(*) from opportunities o where o.stage_id = s.id and o.status = 'open') as deals,
-      (select coalesce(sum(o.value), 0) from opportunities o where o.stage_id = s.id and o.status = 'open') as value
-    from p join pipeline_stages s on s.pipeline_id = p.id order by s.position`);
+  const firstDay = sql`((now() at time zone ${tz})::date - (${days} - 1))`;
+  // Each table is read once: row-level security checks every row a query reads, so the old separate counts over
+  // the same rows (four over contacts, three over orders, ...) paid for that check each time. The report is two
+  // statements of about the same cost, so the page can run them side by side (clientReportParallel).
+  const leadsAndSales = sql`
+    with c as materialized (
+      select created_at, source from contacts where sub_account_id = ${subAccountId} and created_at >= ${prevSince}),
+    o as materialized (
+      select paid_at, amount, currency from orders where sub_account_id = ${subAccountId} and status = 'paid' and paid_at >= ${prevSince}),
+    d as (select generate_series(${firstDay}, (now() at time zone ${tz})::date, interval '1 day')::date as day)
+    select
+      (select count(*) from c where created_at >= ${since}) as new_contacts,
+      (select count(*) from c where created_at < ${since}) as prev_contacts,
+      (select count(*) from form_submissions where sub_account_id = ${subAccountId} and created_at >= ${since}) as form_submissions,
+      (select count(*) from o where paid_at >= ${since}) as orders_paid,
+      (select count(*) from o where paid_at < ${since}) as prev_orders,
+      (select coalesce(sum(amount), 0) from o where paid_at < ${since}) as prev_revenue,
+      (select json_build_object('currency', currency, 'amount', sum(amount)) from o where paid_at >= ${since}
+        group by currency order by sum(amount) desc limit 1) as revenue,
+      (select count(*) from workflow_events where sub_account_id = ${subAccountId} and kind in ('completed', 'goal') and created_at >= ${since}) as automations_completed,
+      (select json_agg(json_build_object('day', to_char(d.day, 'YYYY-MM-DD'), 'value', coalesce(x.value, 0)) order by d.day)
+        from d left join (select (created_at at time zone ${tz})::date as day, count(*) as value from c
+          where created_at >= (${firstDay}::timestamp at time zone ${tz}) group by 1) x on x.day = d.day) as leads,
+      (select json_agg(json_build_object('day', to_char(d.day, 'YYYY-MM-DD'), 'value', coalesce(x.value, 0)) order by d.day)
+        from d left join (select (paid_at at time zone ${tz})::date as day, sum(amount) as value from o
+          where paid_at >= (${firstDay}::timestamp at time zone ${tz}) group by 1) x on x.day = d.day) as rev,
+      (select coalesce(json_agg(json_build_object('source', s.source, 'count', s.count) order by s.count desc, s.source), '[]')
+        from (select coalesce(nullif(trim(source), ''), 'Added by the team') as source, count(*) as count from c
+          where created_at >= ${since} group by 1 order by 2 desc, 1 limit 8) s) as sources,
+      (select coalesce(json_agg(json_build_object('pipeline', p.name, 'stage', st.name, 'deals', v.deals, 'value', v.value) order by st.position), '[]')
+        from (select id, name from pipelines where sub_account_id = ${subAccountId} order by created_at limit 1) p
+        join pipeline_stages st on st.pipeline_id = p.id
+        cross join lateral (select count(*) as deals, coalesce(sum(op.value), 0) as value from opportunities op
+          where op.stage_id = st.id and op.status = 'open') v) as stages`;
+  const activity = sql`
+    select ap.appts, ap.appts_completed, ap.no_shows, wr.web_regs, wr.web_attended, wr.web_clicks, ms.msgs_sent, ms.msgs_received
+    from
+      (select count(*) filter (where created_at >= ${since} and status <> 'cancelled') as appts,
+        count(*) filter (where starts_at >= ${since} and starts_at < now() and status = 'completed') as appts_completed,
+        count(*) filter (where starts_at >= ${since} and starts_at < now() and status = 'no_show') as no_shows
+        from appointments where sub_account_id = ${subAccountId} and (created_at >= ${since} or starts_at >= ${since})) ap,
+      (select count(*) filter (where registered_at >= ${since}) as web_regs,
+        count(*) filter (where attended_at >= ${since}) as web_attended,
+        count(*) filter (where offer_clicked_at >= ${since}) as web_clicks
+        from webinar_registrations where sub_account_id = ${subAccountId}
+          and (registered_at >= ${since} or attended_at >= ${since} or offer_clicked_at >= ${since})) wr,
+      (select count(*) filter (where direction = 'outbound' and status in ('sent', 'delivered', 'read')) as msgs_sent,
+        count(*) filter (where direction = 'inbound') as msgs_received
+        from messages where sub_account_id = ${subAccountId} and created_at >= ${since}) ms`;
+  return { leadsAndSales, activity };
+}
+
+type Row = Record<string, unknown>;
+
+function toClientReport(days: ReportDays, k: Row): ClientReport {
+  const revenue = k.revenue as { currency: string; amount: unknown } | null;
+  const stages = k.stages as { pipeline: string; stage: string; deals: unknown; value: unknown }[];
   return {
     days,
     kpis: {
-      newContacts: n(k!.new_contacts),
-      formSubmissions: n(k!.form_submissions),
-      appointmentsBooked: n(k!.appts),
-      appointmentsCompleted: n(k!.appts_completed),
-      noShows: n(k!.no_shows),
-      ordersPaid: n(k!.orders_paid),
-      revenue: revenue[0] ? { amount: n(revenue[0].amount), currency: revenue[0].currency } : null,
-      webinarRegistrations: n(k!.web_regs),
-      webinarAttended: n(k!.web_attended),
-      webinarOfferClicks: n(k!.web_clicks),
-      messagesSent: n(k!.msgs_sent),
-      messagesReceived: n(k!.msgs_received),
-      automationsCompleted: n(k!.automations_completed),
+      newContacts: n(k.new_contacts),
+      formSubmissions: n(k.form_submissions),
+      appointmentsBooked: n(k.appts),
+      appointmentsCompleted: n(k.appts_completed),
+      noShows: n(k.no_shows),
+      ordersPaid: n(k.orders_paid),
+      revenue: revenue ? { amount: n(revenue.amount), currency: revenue.currency } : null,
+      webinarRegistrations: n(k.web_regs),
+      webinarAttended: n(k.web_attended),
+      webinarOfferClicks: n(k.web_clicks),
+      messagesSent: n(k.msgs_sent),
+      messagesReceived: n(k.msgs_received),
+      automationsCompleted: n(k.automations_completed),
     },
-    previous: { newContacts: n(k!.prev_contacts), ordersPaid: n(k!.prev_orders), revenue: n(k!.prev_revenue) },
-    leadsByDay: leads.map((r) => ({ day: r.day, value: n(r.value) })),
-    revenueByDay: rev.map((r) => ({ day: r.day, value: n(r.value) })),
-    sources: sources.map((r) => ({ source: r.source, count: n(r.count) })),
-    pipeline: stageRows.length ? { pipeline: stageRows[0]!.pipeline, stages: stageRows.map((r) => ({ stage: r.stage, deals: n(r.deals), value: n(r.value) })) } : null,
+    previous: { newContacts: n(k.prev_contacts), ordersPaid: n(k.prev_orders), revenue: n(k.prev_revenue) },
+    leadsByDay: (k.leads as { day: string; value: unknown }[]).map((x) => ({ day: x.day, value: n(x.value) })),
+    revenueByDay: (k.rev as { day: string; value: unknown }[]).map((x) => ({ day: x.day, value: n(x.value) })),
+    sources: (k.sources as { source: string; count: unknown }[]).map((x) => ({ source: x.source, count: n(x.count) })),
+    pipeline: stages.length ? { pipeline: stages[0]!.pipeline, stages: stages.map((x) => ({ stage: x.stage, deals: n(x.deals), value: n(x.value) })) } : null,
   };
+}
+
+export async function clientReport(tx: UserTx, subAccountId: string, days: ReportDays): Promise<ClientReport> {
+  const q = reportSql(subAccountId, days);
+  const [a] = await tx.execute<Row>(q.leadsAndSales);
+  const [b] = await tx.execute<Row>(q.activity);
+  return toClientReport(days, { ...a, ...b });
+}
+
+/** The same report, its two halves in two transactions at once (each as the signed-in person, with RLS). */
+export async function clientReportParallel(run: ReportRunner, subAccountId: string, days: ReportDays): Promise<ClientReport> {
+  const q = reportSql(subAccountId, days);
+  const [[a], [b]] = await Promise.all([run((tx) => tx.execute<Row>(q.leadsAndSales)), run((tx) => tx.execute<Row>(q.activity))]);
+  return toClientReport(days, { ...a, ...b });
 }
 
 export type AgencyReportRow = { subAccountId: string; name: string; newContacts: number; appointments: number; ordersPaid: number; revenue: number; webinarRegistrations: number };
