@@ -202,12 +202,13 @@ export function Thread({
 
   return (
     <>
-      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+      {/* On a phone the assignee and Close wrap onto a second line instead of squeezing the name. */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3">
         <Link href={backHref} className="text-muted hover:text-ink lg:hidden" aria-label="Back to conversations">
           <ArrowLeft className="size-5" />
         </Link>
-        <div className="min-w-0 flex-1">
-          <Link href={`/s/${subAccountId}/contacts/${c.contactId}`} className="font-semibold text-ink hover:underline">{c.name}</Link>
+        <div className="min-w-0 flex-1 basis-40">
+          <Link href={`/s/${subAccountId}/contacts/${c.contactId}`} className="block truncate font-semibold text-ink hover:underline">{c.name}</Link>
           <p className="truncate text-xs text-muted">{[c.phone, c.email].filter(Boolean).join(" · ") || "No phone or email"}</p>
         </div>
         <button

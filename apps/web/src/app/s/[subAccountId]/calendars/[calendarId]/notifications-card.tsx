@@ -52,7 +52,7 @@ export function NotificationsCard({
         title="Booking messages"
         description="Confirm bookings and remind people before they start. Sent from your own email and WhatsApp, with a link to cancel or reschedule."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {on ? <Badge tone="success">On</Badge> : <Badge>Off</Badge>}
             <Button size="sm" onClick={save} disabled={pending || !dirty}>
               {pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save" : "Saved"}

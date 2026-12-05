@@ -78,7 +78,7 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
           title="Meta Ads"
           description={`Campaigns made here for ${link.accountName ?? link.adAccountId}. They're created paused; nothing spends until someone activates it.`}
           actions={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {tabs}
               {canLaunch ? (
                 <ButtonLink href={`${base}/launch/new`} size="sm">

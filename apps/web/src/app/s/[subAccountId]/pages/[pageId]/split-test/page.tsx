@@ -183,7 +183,7 @@ function RunningTest({ subAccountId, pageId, test, results, published }: { subAc
         }
         description={`Started ${test.startedAt.toLocaleDateString("en-IN")}. ${100 - test.splitPercent}% of new visitors see A, ${test.splitPercent}% see B.`}
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <FormDialog trigger="Change" triggerVariant="secondary" plusIcon={false} title="Change the test" description="Visitors already split keep their version." action={updateAbTestAction.bind(null, subAccountId, pageId, test.id)} submitLabel="Save">
               <Field label="Share of visitors who see B (%)" name="splitPercent" type="number" min={1} max={99} defaultValue={String(test.splitPercent)} />
               <SelectField label="Goal" name="goal" defaultValue={test.goal}>

@@ -18,7 +18,7 @@ export default async function SnippetsPage({ params }: { params: Promise<{ subAc
         title="Snippets"
         description="Saved replies for questions you answer often. In a conversation, click Snippets to drop one in: merge fields like {{contact.first_name}} are filled for that person, and you can edit it before sending."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <ButtonLink href={`/s/${subAccountId}/conversations`} variant="ghost">
               <ArrowLeft /> Conversations
             </ButtonLink>

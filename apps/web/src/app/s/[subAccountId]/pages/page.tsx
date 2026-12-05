@@ -66,7 +66,7 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
         title="Pages"
         description="Landing pages and websites. Write them with AI, then click any text to edit it."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {keys !== null ? (
               <>
                 <ButtonLink href={`/s/${subAccountId}/pages/domains`} variant="secondary">
