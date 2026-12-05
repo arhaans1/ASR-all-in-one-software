@@ -10,6 +10,7 @@ import { asSuperAdmin } from "@/lib/session";
 import { BrandColorField } from "@/components/brand-color-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, updateAgencyAction } from "./actions";
+import { DEFAULT_TIME_ZONE, SHORT_TIME, zoneTime } from "@/lib/zone-time";
 
 export const metadata = { title: "Super admin" };
 
@@ -87,7 +88,7 @@ export default async function AdminPage() {
                 </Link>
                 <span className="flex items-center gap-2 text-xs text-muted">
                   {g.kind === "owner_visit" ? <Badge tone="neutral">Owner visit</Badge> : null}
-                  until {formatDate(new Date(g.expires_at))}
+                  until {zoneTime(g.expires_at, DEFAULT_TIME_ZONE, SHORT_TIME)}
                   {g.reason && g.kind !== "owner_visit" ? ` · ${g.reason}` : ""}
                   {g.kind === "owner_visit" ? (
                     <ActionForm action={ownerCloseAction.bind(null, g.id)} successMessage="Visit ended.">
