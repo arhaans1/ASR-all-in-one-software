@@ -3,7 +3,8 @@
  * server-side fetch is routed here by fetch-preload.mjs (`/svc/<host>/<path>`).
  *
  * - Razorpay (test mode): key check, payment links, a hosted "payment page" that pays and returns to the
- *   app's callback with a correctly signed result, payment lookups.
+ *   app's callback with a correctly signed result, payment lookups, plans and subscriptions (with
+ *   `/rzp-sub/<id>/pay`, which stands in for Razorpay Checkout and posts the signed result to the callback).
  * - Amazon SES v2 (sending), STS, and SNS signing certificates: every send is recorded. `/__mock/sns-sign`
  *   signs an SNS message with this mock's own certificate, as SNS would (to post a reply to the app).
  * - Resend (platform emails): recorded.
@@ -18,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 type Recorded = { service: string; method: string; path: string; body: unknown; at: number };
+type Sub = { id: string; planId: string; amount: number; currency: string; secret: string; status: "created" | "active" | "cancelled"; startAt: number | null; payments: string[] };
 type Link = { id: string; amount: number; currency: string; callbackUrl: string; referenceId: string; secret: string; status: "created" | "paid"; paymentId: string | null; description: string };
 
 /** A throwaway self-signed certificate for signing SNS messages (made with openssl at start). */
@@ -30,6 +32,8 @@ function snsKeys() {
 export function startMocks(port: number) {
   const recorded: Recorded[] = [];
   const links = new Map<string, Link>();
+  const plans = new Map<string, { amount: number; currency: string }>();
+  const subs = new Map<string, Sub>();
   const sns = snsKeys();
   const publicUrl = `http://localhost:${port}`;
 
@@ -71,8 +75,31 @@ export function startMocks(port: number) {
       if (!l) return json(res, 404, { error: { description: "not found" } });
       return json(res, 200, { id: l.id, status: l.status, amount: l.amount, amount_paid: l.status === "paid" ? l.amount : 0, payments: l.paymentId ? [{ payment_id: l.paymentId, status: "captured", amount: l.amount }] : null });
     }
+    if (req.method === "POST" && path === "/v1/plans") {
+      const b = JSON.parse(raw) as { item: { amount: number; currency: string } };
+      const id = `plan_${randomBytes(7).toString("hex")}`;
+      plans.set(id, { amount: b.item.amount, currency: b.item.currency });
+      return json(res, 200, { id, entity: "plan", item: b.item });
+    }
+    if (req.method === "POST" && path === "/v1/subscriptions") {
+      const b = JSON.parse(raw) as { plan_id: string; start_at?: number };
+      const plan = plans.get(b.plan_id);
+      if (!plan) return json(res, 400, { error: { description: "The id provided does not exist" } });
+      const id = `sub_${randomBytes(7).toString("hex")}`;
+      subs.set(id, { id, planId: b.plan_id, amount: plan.amount, currency: plan.currency, secret, status: "created", startAt: b.start_at ?? null, payments: [] });
+      return json(res, 200, { id, entity: "subscription", plan_id: b.plan_id, status: "created", short_url: `${publicUrl}/rzp-sub/${id}` });
+    }
+    const subPath = /^\/v1\/subscriptions\/(sub_\w+)(\/cancel)?$/.exec(path);
+    if (subPath) {
+      const sub = subs.get(subPath[1]!);
+      if (!sub) return json(res, 400, { error: { description: "The id provided does not exist" } });
+      if (req.method === "POST" && subPath[2]) sub.status = "cancelled";
+      return json(res, 200, { id: sub.id, entity: "subscription", plan_id: sub.planId, status: sub.status, start_at: sub.startAt, paid_count: sub.payments.length });
+    }
     const pay = /^\/v1\/payments\/(pay_\w+)$/.exec(path);
     if (req.method === "GET" && pay) {
+      const sub = [...subs.values()].find((x) => x.payments.includes(pay[1]!));
+      if (sub) return json(res, 200, { id: pay[1], status: "captured", amount: sub.amount, currency: sub.currency, method: "upi" });
       const l = [...links.values()].find((x) => x.paymentId === pay[1]);
       return json(res, l ? 200 : 404, l ? { id: pay[1], status: "captured", amount: l.amount, currency: l.currency, method: "upi" } : { error: { description: "not found" } });
     }
@@ -142,6 +169,24 @@ export function startMocks(port: number) {
         back.searchParams.set("razorpay_signature", sig);
         res.writeHead(302, { location: back.toString() });
         return res.end();
+      }
+
+      // The stand-in for Razorpay Checkout on a subscription (tests serve a checkout.js that comes here):
+      // pays the first charge and posts the signed result to the app's callback, as Checkout does.
+      const subPage = /^\/rzp-sub\/(sub_\w+)\/pay$/.exec(url.pathname);
+      if (subPage) {
+        const sub = subs.get(subPage[1]!);
+        const callback = url.searchParams.get("callback") ?? "";
+        if (!sub || !/^http:\/\/localhost:\d+\//.test(callback)) return json(res, 404, { error: "unknown subscription" });
+        const paymentId = `pay_${randomBytes(7).toString("hex")}`;
+        sub.payments.push(paymentId);
+        sub.status = "active";
+        const sig = createHmac("sha256", sub.secret).update(`${paymentId}|${sub.id}`).digest("hex");
+        const field = (k: string, v: string) => `<input type="hidden" name="${k}" value="${v}">`;
+        res.writeHead(200, { "content-type": "text/html" });
+        return res.end(
+          `<!doctype html><title>Razorpay test checkout</title><form method="post" action="${callback.replace(/"/g, "&quot;")}">${field("razorpay_payment_id", paymentId)}${field("razorpay_subscription_id", sub.id)}${field("razorpay_signature", sig)}</form><script>document.forms[0].submit()</script>`,
+        );
       }
 
       if (url.pathname === "/__mock/health") return json(res, 200, { ok: true });
