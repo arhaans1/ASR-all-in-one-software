@@ -15,6 +15,9 @@ import { WhatsAppGuideBody, WhatsAppGuideCard, WhatsAppGuideLive } from "./whats
 import { setWabaAction } from "../templates/actions";
 
 export const metadata = { title: "Channels" };
+// Connecting WhatsApp with Facebook runs as a server action on this page: the code swap and up to three Meta
+// calls (10 s, 10 s, 20 s timeouts). Vercel's default limit could cut it off before it answers.
+export const maxDuration = 60;
 
 export default async function ChannelsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
