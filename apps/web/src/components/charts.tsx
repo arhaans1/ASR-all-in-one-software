@@ -6,7 +6,9 @@ import { cn } from "./ui/cn";
  * hover tooltip per bar (bigger hit area than the bar).
  */
 export function DailyBars({ points, format, label, xLabel, every }: { points: { day: string; value: number }[]; format: (v: number) => string; label: string; xLabel?: (key: string) => string; every?: number }) {
-  const max = Math.max(1, ...points.map((p) => p.value));
+  const top = Math.max(0, ...points.map((p) => p.value));
+  // Bars scale to the highest day; with nothing to show there's no scale (not "₹0.01": amounts are paise).
+  const max = top || 1;
   const total = points.reduce((s, p) => s + p.value, 0);
   const fmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
   const dayFmt = { format: (d: Date) => fmt.format(d) };
@@ -16,7 +18,7 @@ export function DailyBars({ points, format, label, xLabel, every }: { points: { 
     <figure>
       <div className="relative h-40" role="img" aria-label={`${label}: ${format(total)} in total`}>
         <div className="absolute inset-x-0 top-0 border-t border-dashed border-line" aria-hidden />
-        <span className="absolute -top-2.5 right-0 bg-surface pl-1 text-[11px] text-muted tabular-nums" aria-hidden>{format(max)}</span>
+        {top > 0 ? <span className="absolute -top-2.5 right-0 bg-surface pl-1 text-[11px] text-muted tabular-nums" aria-hidden>{format(top)}</span> : null}
         <div className="absolute inset-0 flex items-end gap-[2px] border-b border-line">
           {points.map((p) => (
             <div key={p.day} className="group relative flex h-full flex-1 items-end justify-center">

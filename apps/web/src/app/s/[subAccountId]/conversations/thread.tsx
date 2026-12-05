@@ -70,7 +70,13 @@ export function Thread({
   qrNumbers?: { id: string; label: string; phone: string | null; linked: boolean }[];
 }) {
   const router = useRouter();
-  const whatsappOpen = !!c.lastInboundWhatsappAt && Date.now() - new Date(c.lastInboundWhatsappAt).getTime() < 24 * 3_600_000;
+  // Re-checked every minute and whenever the thread refreshes (a reply opens the window, 24 hours close it).
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const whatsappOpen = !!c.lastInboundWhatsappAt && now - new Date(c.lastInboundWhatsappAt).getTime() < 24 * 3_600_000;
   /** Facebook / Instagram DMs are "dm:<social account id>" (only within 24 hours of the contact's last DM). */
   type Send = "email" | "whatsapp" | "whatsapp_qr" | "note" | "chat" | `dm:${string}`;
   const lastChannel = c.messages.filter((m) => m.channel !== "note").at(-1)?.channel;
@@ -99,7 +105,10 @@ export function Thread({
   const stickyQr = qrNumbers.find((n) => n.id === c.whatsappQrChannelId);
   const [body, setBody] = useState("");
   const [subject, setSubject] = useState("");
-  const [useTemplate, setUseTemplate] = useState(!whatsappOpen);
+  // null until the person ticks or unticks it: then it follows the window, so a reply that arrives while the
+  // thread is open switches the composer to free-form instead of staying on "template needed".
+  const [templateChoice, setUseTemplate] = useState<boolean | null>(null);
+  const useTemplate = templateChoice ?? !whatsappOpen;
   const [tpl, setTpl] = useState<TemplateValue>(emptyTemplateValue);
   const templateMode = channel === "whatsapp" && (useTemplate || !whatsappOpen);
   const chosen = templates.find((t) => t.name === tpl.name && t.language === tpl.language) ?? null;
