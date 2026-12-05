@@ -81,9 +81,10 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - The proxy enforces it on every signed-in, non-public request: when the session is password-level
   (`aal` claim not `aal2`), it asks the database `app.mfa_required()` (reads `auth.mfa_factors` for the
   caller, so an edited session cookie can't hide a factor) and sends people who have one to `/auth/mfa`
-  (keeping `next`, e.g. an AI app's OAuth consent); API routes answer 401. People without a factor are
-  remembered for 30 seconds per server instance, so most requests don't ask. `/auth/*` and `/login` stay
-  open (code page, sign-out, links).
+  (keeping `next`, e.g. an AI app's OAuth consent); API routes answer 401. Sessions of people without a factor
+  are remembered for 30 seconds per server instance, so most requests don't ask (per session, so a new
+  sign-in right after adding an authenticator still asks). Password sign-in goes straight to the code page
+  when the new session needs one. `/auth/*` and `/login` stay open (code page, sign-out, links).
 - The code page confirms with `challengeAndVerify`; the session becomes `aal2`. A password reset that
   Supabase refuses at `aal1` sends the person to the code page first.
 - Not covered: the MCP endpoint and webhooks (their own keys and tokens), and Supabase's own APIs with a
