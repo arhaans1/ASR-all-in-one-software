@@ -61,6 +61,14 @@ Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "R
 | Inbox tools | Assign, snippets, scheduled messages, star, mark unread | Assign, snippets, send later, star, mark unread, files (docs/CONVERSATIONS.md) |
 | Chat widget | Bubble on any site, name / email / phone, replies in the inbox | Same (docs/CONVERSATIONS.md "Website chat widget"); no files on the public side |
 
+## Calendars
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Booking by staff | Book an appointment for a contact from the calendar or contact, outside availability | Same (docs/CALENDARS.md "Booking for a contact"); clashes refused, confirmation optional |
+| Views | Calendar (day / week / month) and appointment list | Same, with filters and CSV export |
+| Team calendars | Round robin, collective | Round robin (by availability or equally) with lead assignment; collective: not yet |
+
 ## Documents, estimates and invoices
 
 | | GoHighLevel | ASR All-in-One |
