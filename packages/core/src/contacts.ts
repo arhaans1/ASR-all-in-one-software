@@ -102,10 +102,11 @@ export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
       sql`(${tsq ? sql`${contacts.search} @@ to_tsquery('simple', ${tsq}) or ` : sql``}${contacts.email} ilike ${like} or ${contacts.phone} ilike ${like})`,
     );
   }
+  // Tags match ignoring case, as automations ("has the tag") and broadcasts do.
   const all = [...(opts.tagsAll ?? []), ...(opts.tag ? [opts.tag] : [])];
-  if (all.length) filters.push(sql`${contacts.tags} @> ${textArray(all)}`);
-  if (opts.tagsAny?.length) filters.push(sql`${contacts.tags} && ${textArray(opts.tagsAny)}`);
-  if (opts.tagsNone?.length) filters.push(sql`not (${contacts.tags} && ${textArray(opts.tagsNone)})`);
+  if (all.length) filters.push(sql`${lowered(textArray(all))} <@ ${lowered(contacts.tags)}`);
+  if (opts.tagsAny?.length) filters.push(sql`${lowered(contacts.tags)} && ${lowered(textArray(opts.tagsAny))}`);
+  if (opts.tagsNone?.length) filters.push(sql`not (${lowered(contacts.tags)} && ${lowered(textArray(opts.tagsNone))})`);
   if (opts.source) filters.push(sql`lower(${contacts.source}) = lower(${opts.source})`);
   if (opts.createdFrom) filters.push(sql`${contacts.createdAt} >= ${istDay(opts.createdFrom)}`);
   if (opts.createdTo) filters.push(sql`${contacts.createdAt} < ${istDay(opts.createdTo, 1)}`);
@@ -194,6 +195,11 @@ export async function getContact(tx: UserTx, subAccountId: string, contactId: st
 export function textArray(items: string[]): SQL {
   return items.length ? sql`array[${sql.join(items.map((i) => sql`${i}`), sql`, `)}]::text[]` : sql`'{}'::text[]`;
 }
+
+/** A text array with every item lower-cased (tags compare ignoring case). */
+const lowered = (arr: SQL | typeof contacts.tags) => sql`array(select lower(x) from unnest(${arr}) x)`;
+/** The contact has this tag, ignoring case. */
+const hasTag = (t: string) => sql`exists (select 1 from unnest(${contacts.tags}) x where lower(x) = lower(${t}))`;
 
 export type CustomFieldChanges = { set: Record<string, unknown>; clear: string[] };
 
@@ -349,7 +355,8 @@ export async function bulkAddTag(tx: UserTx, subAccountId: string, ids: string[]
   const rows = await tx
     .update(contacts)
     .set({ tags: sql`array_append(${contacts.tags}, ${t}::text)` })
-    .where(and(eq(contacts.subAccountId, subAccountId), inArray(contacts.id, list), sql`not (${contacts.tags} @> array[${t}]::text[])`))
+    // Already tagged in another case ("VIP" vs "vip"): left as it is rather than given a second copy.
+    .where(and(eq(contacts.subAccountId, subAccountId), inArray(contacts.id, list), sql`not ${hasTag(t)}`))
     .returning({ id: contacts.id });
   return rows.length;
 }
@@ -359,8 +366,8 @@ export async function bulkRemoveTag(tx: UserTx, subAccountId: string, ids: strin
   const t = tagName.parse(tag);
   const rows = await tx
     .update(contacts)
-    .set({ tags: sql`array_remove(${contacts.tags}, ${t}::text)` })
-    .where(and(eq(contacts.subAccountId, subAccountId), inArray(contacts.id, list), sql`${contacts.tags} @> array[${t}]::text[]`))
+    .set({ tags: sql`array(select x from unnest(${contacts.tags}) x where lower(x) <> lower(${t}))` })
+    .where(and(eq(contacts.subAccountId, subAccountId), inArray(contacts.id, list), hasTag(t)))
     .returning({ id: contacts.id });
   return rows.length;
 }
