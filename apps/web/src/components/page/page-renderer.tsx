@@ -99,6 +99,8 @@ function Img({ src, alt, className }: { src: string | null; alt: string; classNa
 const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
 
 /** Forms that "form" sections on this page may show (only the page's own client's forms). */
+/** The page's look, for custom code sections (their frame doesn't inherit the page's styles). */
+const PageThemeContext = createContext<{ dark: boolean; serif: boolean }>({ dark: false, serif: false });
 const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; color: string }>({ forms: {}, calendars: {}, color: "#4f46e5" });
 
 function BookingBlock({ calendarId }: { calendarId: string | null }) {
@@ -132,6 +134,7 @@ const h2 = "text-3xl font-bold tracking-tight sm:text-4xl";
 
 function SectionBody({ s }: { s: StoredSection }) {
   const editing = useEditing();
+  const theme = useContext(PageThemeContext);
   switch (s.type) {
     case "hero": {
       const center = s.align === "center";
@@ -352,7 +355,7 @@ function SectionBody({ s }: { s: StoredSection }) {
         </section>
       );
     case "code":
-      return <CodeBlock html={s.html} editing={editing} />;
+      return <CodeBlock html={s.html} editing={editing} theme={theme} />;
     case "cta":
       return (
         <section className="py-20">
@@ -393,6 +396,7 @@ export function PageRenderer({
     "--p-text": dark && onColor(p) === "#ffffff" ? "#ffffff" : p,
   } as CSSProperties;
   return (
+    <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif" }}>
     <FormsContext.Provider value={{ forms, calendars, color: p }}>
     <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined}>
     <div
@@ -425,5 +429,6 @@ export function PageRenderer({
     </div>
     </PopupProvider>
     </FormsContext.Provider>
+    </PageThemeContext.Provider>
   );
 }

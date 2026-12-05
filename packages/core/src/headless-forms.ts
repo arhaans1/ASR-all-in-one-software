@@ -38,6 +38,7 @@ export function headlessNames(f: FormField): string[] {
   if (f.kind === "email" || f.kind === "phone" || f.kind === "first_name" || f.kind === "last_name") {
     for (const [alias, as] of Object.entries(CONTACT_KEYS)) if (as === f.kind) out.push(alias);
   }
+  if (f.kind === "full_name") for (const [alias, as] of Object.entries(CONTACT_KEYS)) if (as === "name") out.push(alias);
   if (f.kind === "company") out.push(...COMPANY);
   if (f.kind === "consent") out.push("consent", "agree", "terms");
   if (f.customFieldKey) out.push(normName(f.customFieldKey));

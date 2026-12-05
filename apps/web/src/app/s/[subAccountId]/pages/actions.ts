@@ -72,14 +72,14 @@ export async function createPageAction(subAccountId: string, _: ActionState, for
     const mode = formText(form, "mode");
     if (mode === "blank") {
       const created = await asUser((tx) =>
-        createPage(tx, scope, { title: formText(form, "title") || "Untitled page", content: emptyPage(scope.brandColor) }),
+        createPage(tx, scope, { title: formText(form, "title") || "Untitled page", slug: formText(form, "slug") || undefined, content: emptyPage(scope.brandColor) }),
       );
       pageId = created.id;
       return;
     }
     const prompt = aiPromptInput.parse(formText(form, "prompt"));
     const generated = await withAi(subAccountId, "page", (ai, brand) => generatePage(ai, brand, prompt));
-    const created = await asUser((tx) => createPage(tx, scope, { title: formText(form, "title") || generated.title, content: generated.content }));
+    const created = await asUser((tx) => createPage(tx, scope, { title: formText(form, "title") || generated.title, slug: formText(form, "slug") || undefined, content: generated.content }));
     pageId = created.id;
   });
   if (state?.error) return state;

@@ -2,7 +2,7 @@
 
 import { blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
-  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Globe, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Code2, Sparkles, Trash2, FlaskConical } from "lucide-react";
+  ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, Globe, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Code2, Sparkles, Trash2, FlaskConical } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
@@ -186,6 +186,23 @@ export function PageEditor({
           <option value="serif">Classic font</option>
         </Select>
         <div className="ml-auto flex items-center gap-2">
+          <a
+            href={`/preview/${subAccountId}/${pageId}`}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => {
+              if (save === "saved") return;
+              // Save the last edits first, so the preview shows them (the tab opens now, before the await, so it isn't blocked).
+              e.preventDefault();
+              const tab = window.open("about:blank", "_blank");
+              void flush().then(() => {
+                if (tab) tab.location.href = `/preview/${subAccountId}/${pageId}`;
+              });
+            }}
+            className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"
+          >
+            <Eye className="size-3.5" /> Preview
+          </a>
           {live.at ? (
             <a href={liveUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
               View live <ExternalLink className="size-3.5" />

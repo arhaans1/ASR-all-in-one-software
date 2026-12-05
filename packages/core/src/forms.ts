@@ -290,6 +290,13 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
         }
         break;
       }
+      case "full_name": {
+        // One box for the whole name: "Priya Sharma" is first "Priya", last "Sharma".
+        const [first, ...rest] = str.split(/\s+/);
+        if (first) contact.first_name = first;
+        if (rest.length) contact.last_name = rest.join(" ");
+        break;
+      }
       case "first_name":
         contact.first_name = str;
         break;
