@@ -66,6 +66,11 @@ export async function createCustomValue(
 export async function updateCustomValue(tx: UserTx, subAccountId: string, id: string, input: z.input<typeof customValueInput>) {
   const data = customValueInput.parse(input);
   try {
+    // The same rule as adding one: two values with one name would look alike in the merge tag picker.
+    const existing = await listCustomValues(tx, subAccountId);
+    if (existing.some((v) => v.id !== id && v.name.toLowerCase() === data.name.toLowerCase())) {
+      throw new UserFacingError("A custom value with that name already exists.");
+    }
     const rows = await tx
       .update(customValues)
       .set({ name: data.name, value: data.value, folder: data.folder ?? null })
