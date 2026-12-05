@@ -50,6 +50,7 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   await expect(client.getByRole("heading", { name: "Funnel build" })).toBeVisible();
   await expect(client.getByText("You're seeing what the client sees.")).toHaveCount(0);
   await expect(client.getByText("2 waiting on you")).toBeVisible();
+  await expect(client.getByText("Our team is working on it.", { exact: false })).toBeVisible(); // not "Thank you for working with us." at 0%
   const steps = client.locator("#steps");
   await expect(client.getByText("Write the sales page")).toHaveCount(0); // the team's tasks show only as phase progress
 
