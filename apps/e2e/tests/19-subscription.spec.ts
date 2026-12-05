@@ -47,7 +47,7 @@ test("subscription: the buyer pays the first month through Razorpay Checkout (si
 
   // Razorpay saw a monthly plan for ₹999 and a subscription on it.
   const rzp = await sentTo("razorpay");
-  const plan = rzp.find((r) => r.method === "POST" && r.path === "/v1/plans")!.body as { period: string; interval: number; item: { amount: number } };
+  const plan = rzp.findLast((r) => r.method === "POST" && r.path === "/v1/plans")!.body as { period: string; interval: number; item: { amount: number } };
   expect(plan).toMatchObject({ period: "monthly", interval: 1, item: { amount: 99900 } });
 
   // The signed callback recorded the first charge: subscription active, one paid order, buyer tagged.
