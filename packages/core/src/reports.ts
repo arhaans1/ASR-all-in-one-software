@@ -155,7 +155,7 @@ export async function agencyReport(tx: UserTx, agencyId: string, days: ReportDay
       (select count(*) from orders o where o.sub_account_id = s.id and o.status = 'paid' and ${between("o.paid_at")}) as orders_paid,
       (select coalesce(sum(o.amount), 0) from orders o where o.sub_account_id = s.id and o.status = 'paid' and ${between("o.paid_at")}) as revenue,
       (select count(*) from webinar_registrations w where w.sub_account_id = s.id and ${between("w.registered_at")}) as webinar_regs
-    from sub_accounts s where s.agency_id = ${agencyId} order by s.name`);
+    from sub_accounts s where s.agency_id = ${agencyId} and s.deleted_at is null order by s.name`); // not archived ones (in the trash)
   return rows.map((r) => ({
     subAccountId: r.id as string,
     name: r.name as string,

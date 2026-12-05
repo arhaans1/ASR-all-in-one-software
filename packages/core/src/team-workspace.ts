@@ -4,7 +4,7 @@
  * row-level security keeps boards private to their owner and the agency owners.
  */
 import { profiles, projectPhases, projects, projectTasks, subAccounts, teamChatMessages, teamChatReads, teamNotes, teamTasks, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { descNullsLast } from "./sql-order";
@@ -65,7 +65,7 @@ export async function getTeamBoard(tx: UserTx, agencyId: string, boardUserId: st
     .innerJoin(projects, eq(projects.id, projectTasks.projectId))
     .innerJoin(projectPhases, eq(projectPhases.id, projectTasks.phaseId))
     .innerJoin(subAccounts, eq(subAccounts.id, projectTasks.subAccountId))
-    .where(and(eq(projectTasks.agencyId, agencyId), eq(projectTasks.assigneeId, boardUserId), eq(projectTasks.done, false)))
+    .where(and(eq(projectTasks.agencyId, agencyId), eq(projectTasks.assigneeId, boardUserId), eq(projectTasks.done, false), isNull(subAccounts.deletedAt)))
     .orderBy(asc(projects.name), asc(projectTasks.position))
     .catch(() => []);
 
@@ -140,7 +140,7 @@ export async function listTeamChats(tx: UserTx, agencyId: string, userId: string
         and m.created_at > coalesce((select r.last_read_at from ${teamChatReads} r where r.user_id = ${userId}::uuid and r.sub_account_id = sub_accounts.id), '-infinity'))`,
     })
     .from(subAccounts)
-    .where(eq(subAccounts.agencyId, agencyId))
+    .where(and(eq(subAccounts.agencyId, agencyId), isNull(subAccounts.deletedAt))) // not archived ones
     .orderBy(sql`(select max(m.created_at) from team_chat_messages m where m.sub_account_id = sub_accounts.id) desc nulls last`, asc(subAccounts.name));
 }
 

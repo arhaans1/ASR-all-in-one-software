@@ -1,5 +1,5 @@
 import { projectNotes, projectPhases, projects, projectTasks, projectUpdateReads, profiles, subAccounts, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { safeHref } from "./page-schema";
@@ -58,7 +58,8 @@ export async function listProjects(tx: UserTx, where: { subAccountId: string } |
     .from(projects)
     .innerJoin(subAccounts, eq(subAccounts.id, projects.subAccountId))
     .leftJoin(profiles, eq(profiles.id, projects.operatorId))
-    .where("subAccountId" in where ? eq(projects.subAccountId, where.subAccountId) : eq(projects.agencyId, where.agencyId))
+    // Across the agency: not the projects of archived client accounts (in the trash).
+    .where("subAccountId" in where ? eq(projects.subAccountId, where.subAccountId) : and(eq(projects.agencyId, where.agencyId), isNull(subAccounts.deletedAt)))
     .orderBy(asc(subAccounts.name), asc(projects.createdAt));
   const boards = await boardFor(tx, rows.map((r) => r.id));
   return rows.map((r) => {
