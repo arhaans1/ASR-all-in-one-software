@@ -4,6 +4,7 @@ import {
   getSubAccountAccess,
   isModuleKey,
   isPlatformAdmin,
+  loadShellData,
   resolveImpersonation,
   visibleModules,
   type ImpersonationState,
@@ -102,6 +103,20 @@ export const requireAgency = cache(async (agencyId: string): Promise<AgencyAcces
   if (!access) notFound();
   return { ...access, userId: user.sub };
 });
+
+/**
+ * The app frame's data (workspace switcher, user menu, theme), once per request. Layouts call
+ * {@link preloadShellData} first so it loads at the same time as their own access check.
+ */
+export const getShellData = cache(async () => {
+  const user = await requireUser();
+  return { user, ...(await asUser((tx) => loadShellData(tx, user.sub))) };
+});
+
+/** Start loading the app frame's data now (errors surface where it's used). */
+export function preloadShellData(): void {
+  getShellData().catch(() => undefined);
+}
 
 export const isSuperAdmin = cache(async (): Promise<boolean> => asUser((tx) => isPlatformAdmin(tx)));
 

@@ -1,7 +1,7 @@
-import { getMyProfile, getPreferences, getWorkspaces, resolveBranding } from "@asr/core";
+import { resolveBranding } from "@asr/core";
 import { parseTheme } from "@/lib/theme";
 import type { CSSProperties, ReactNode } from "react";
-import { asUser, isSuperAdmin, requireUser } from "@/lib/session";
+import { getShellData } from "@/lib/session";
 import type { NavSection } from "./icons";
 import { UserMenu, WorkspaceSwitcher } from "./menus";
 import { ThemeSync } from "./theme-menu";
@@ -24,13 +24,8 @@ export async function AppShell({
   currentHref?: string;
   branding?: Record<string, unknown> | null;
 }) {
-  const user = await requireUser();
-  const [workspaces, superAdmin, profile, prefs] = await Promise.all([
-    asUser((tx) => getWorkspaces(tx, user.sub)),
-    isSuperAdmin(),
-    asUser((tx) => getMyProfile(tx, user.sub)),
-    asUser((tx) => getPreferences(tx, user.sub)).catch(() => ({}) as Record<string, unknown>),
-  ]);
+  // Workspaces, super admin, profile and saved theme: one query in one transaction (cached per request).
+  const { user, workspaces, superAdmin, profile, prefs } = await getShellData();
   const brand = resolveBranding(branding);
   const style = brand.primaryColor ? ({ "--brand": brand.primaryColor } as CSSProperties) : undefined;
   const name = profile?.fullName ?? "";

@@ -49,10 +49,10 @@ export function getDatabase(): Database {
 export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: UserTx) => Promise<T>): Promise<T> {
   if (!claims.sub) throw new Error("withUser: claims.sub is required");
   return db.transaction(async (tx) => {
+    // One statement (one round trip fewer): set_config('role', ..., true) is the same as SET LOCAL ROLE.
     await tx.execute(
-      sql`select set_config('request.jwt.claims', ${JSON.stringify({ ...claims, role: "authenticated" })}, true)`,
+      sql`select set_config('request.jwt.claims', ${JSON.stringify({ ...claims, role: "authenticated" })}, true), set_config('role', 'authenticated', true)`,
     );
-    await tx.execute(sql`set local role authenticated`);
     // An impersonated request only runs while its session is live (checked in the database).
     if (claims.imp) await tx.execute(sql`select app.assert_impersonation()`);
     return fn(tx);
