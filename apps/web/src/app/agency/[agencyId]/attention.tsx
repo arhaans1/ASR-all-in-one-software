@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, ArrowUpCircle, Check } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "sonner";
@@ -57,7 +58,10 @@ export function NeedsAttention({ agencyId, flags, requests }: { agencyId: string
                 </span>
                 <span className="block text-muted">
                   {r.requested_by_name ? `${r.requested_by_name} · ` : ""}
-                  {DATE.format(new Date(r.created_at))} · change it in Plans &amp; features
+                  {DATE.format(new Date(r.created_at))} · change it in{" "}
+                  <Link href={`/agency/${agencyId}/features`} className="text-brand hover:underline">
+                    Plans &amp; features
+                  </Link>
                 </span>
               </span>
             </span>

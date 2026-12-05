@@ -259,6 +259,13 @@ describe("request upgrade", () => {
     await as(u.owner, (tx) => resolveUpgradeRequest(tx, id));
     expect(await as(u.owner, (tx) => listUpgradeRequests(tx, agencyId))).toEqual([]);
     expect(await errorOf(as(u.member, (tx) => tx.insert(upgradeRequests).values({ agencyId, subAccountId: templateSub, featureKey: "meta_ads" })))).toMatch(/permission denied/i);
+    // A request from a client account in the trash doesn't stay on the agency dashboard.
+    await as(u.member, (tx) => requestUpgrade(tx, templateSub, "meta_ads"));
+    expect(await as(u.owner, (tx) => listUpgradeRequests(tx, agencyId))).toHaveLength(1);
+    await t.admin.update(subAccounts).set({ deletedAt: new Date() }).where(eq(subAccounts.id, templateSub));
+    expect(await as(u.owner, (tx) => listUpgradeRequests(tx, agencyId))).toEqual([]);
+    await t.admin.update(subAccounts).set({ deletedAt: null }).where(eq(subAccounts.id, templateSub));
+    await t.admin.update(upgradeRequests).set({ resolvedAt: new Date() }).where(eq(upgradeRequests.subAccountId, templateSub));
   });
 });
 
