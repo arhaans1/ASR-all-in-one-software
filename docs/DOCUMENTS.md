@@ -43,6 +43,8 @@ Each document is a **GST bill** or a **non-GST bill**:
 
 - **GST**: each line has a rate (0 to 40%). When the place of supply is the seller's state, tax is split into CGST and
   SGST. When the states differ, it's IGST. The place of supply defaults to the client's state, then the seller's own.
+  That default follows the client's state when it changes later (in the editor or `update_document`); only a state
+  someone picks under **Place of supply** stays fixed.
   Both GSTINs are shown, along with HSN/SAC per line. The seller (legal name, GSTIN, address, state) is copied from the
   Business profile on Payments while the document is a draft, and then kept as it was. Sending a GST document with
   lines needs the GSTIN to be on the Business profile.

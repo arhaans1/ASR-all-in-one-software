@@ -63,7 +63,12 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
   const [rows, setRows] = useState<Row[]>(() => doc.lines.map((l) => row(l)));
   const [gstMode, setGstMode] = useState(doc.gstMode);
   const [clientState, setClientState] = useState(doc.client.stateCode ?? "");
-  const [pos, setPos] = useState(doc.placeOfSupply ?? "");
+  // The database fills in a place of supply when none was picked (the client's state, else ours). That default shows as
+  // "The client's state", so it follows the State below; only a different state someone picked stays fixed.
+  const [pos, setPos] = useState(() => {
+    const p = doc.placeOfSupply ?? "";
+    return p && p !== (doc.client.stateCode || doc.sellerState) ? p : "";
+  });
   const gst = gstMode === "gst";
 
   const lines: LineInput[] = rows
