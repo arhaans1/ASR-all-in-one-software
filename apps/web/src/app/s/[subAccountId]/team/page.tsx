@@ -3,9 +3,9 @@ import { LogInAs } from "@/components/permissions/log-in-as";
 import { MemberPermissions } from "@/components/permissions/member-permissions";
 import { Users } from "lucide-react";
 import { notFound } from "next/navigation";
-import { ActionForm, SubmitButton } from "@/components/action-form";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
-import { ModuleCheckboxes, PendingInvites } from "@/components/team";
+import { ModuleCheckboxes, PendingInvites, RoleBadge, moduleLabels } from "@/components/team";
 import { Avatar, Badge, Card, EmptyState, Field, PageHeader, SelectField } from "@/components/ui";
 import { asUser, requireSubAccount } from "@/lib/session";
 import { inviteSubAccountMemberAction, removeSubAccountMemberAction } from "../../../team-actions";
@@ -15,7 +15,11 @@ export const metadata = { title: "Team" };
 export default async function SubAccountTeamPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireSubAccount(subAccountId);
-  if (!canManage(ctx.level)) notFound();
+  if (!canManage(ctx.level)) {
+    // People who may see the team (users.view) get a read-only list.
+    if (!ctx.permissions.includes("users.view")) notFound();
+    return <ReadOnlyTeam subAccountId={subAccountId} name={ctx.subAccount.name} agencyName={ctx.agency.name} me={ctx.userId} />;
+  }
 
   const { team, invites, access, roles, superadmin, platformOwner } = await asUser(async (tx) => ({
     team: await listSubAccountTeam(tx, subAccountId),
@@ -91,11 +95,18 @@ export default async function SubAccountTeamPage({ params }: { params: Promise<{
                     <AccessSummary access={access.find((a) => a.userId === m.userId)} />
                     {permissionsFor(m.userId)}
                     {ctx.permissions.includes("users.impersonate") && m.userId !== ctx.userId ? <LogInAs subAccountId={subAccountId} userId={m.userId} name={m.name ?? m.email ?? "them"} /> : null}
-                    <ActionForm action={removeSubAccountMemberAction.bind(null, subAccountId, m.userId)} successMessage="Removed from the team.">
-                      <SubmitButton variant="ghost" size="sm">
-                        Remove
-                      </SubmitButton>
-                    </ActionForm>
+                    {m.userId !== ctx.userId ? (
+                      <ConfirmDialog
+                        trigger="Remove"
+                        title={`Remove ${m.name ?? m.email ?? "this person"}?`}
+                        description={`They lose access to ${ctx.subAccount.name} straight away. You can invite them again later.`}
+                        action={removeSubAccountMemberAction.bind(null, subAccountId, m.userId)}
+                        confirmLabel="Remove"
+                        successMessage="Removed from the team."
+                      />
+                    ) : (
+                      <span className="text-xs text-muted">You</span>
+                    )}
                   </div>
                 </div>
               </li>
@@ -141,5 +152,43 @@ function AccessSummary({ access }: { access: { roleName: string; dataScope: stri
       {access.dataScope !== "all" ? <Badge>{access.dataScope === "assigned" ? "Assigned records only" : "Team records only"}</Badge> : null}
       {access.overrides.length ? <span className="text-muted">{access.overrides.length} exception{access.overrides.length === 1 ? "" : "s"}</span> : null}
     </span>
+  );
+}
+
+/** The team as a non-admin with "See the team" sees it: names, emails and roles, nothing to change. */
+async function ReadOnlyTeam({ subAccountId, name, agencyName, me }: { subAccountId: string; name: string; agencyName: string; me: string }) {
+  const team = await asUser((tx) => listSubAccountTeam(tx, subAccountId));
+  return (
+    <>
+      <PageHeader title="Team" description={`People at ${name} who can sign in. ${agencyName}'s agency team always has access. Only admins can change the team.`} />
+      {team.length === 0 ? (
+        <EmptyState icon={Users} title="No team members yet">
+          An admin can invite people here.
+        </EmptyState>
+      ) : (
+        <Card>
+          <ul className="divide-y divide-line">
+            {team.map((m) => (
+              <li key={m.userId} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <Avatar name={m.name ?? m.email ?? "?"} />
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-ink">
+                      {m.name ?? m.email}
+                      {m.userId === me ? <span className="ml-1.5 text-xs font-normal text-muted">(you)</span> : null}
+                    </p>
+                    <p className="truncate text-xs text-muted">{m.email}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                  <RoleBadge role={m.role} />
+                  {m.role === "user" && m.modules.length ? <span>{moduleLabels(m.modules).join(", ")}</span> : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </>
   );
 }

@@ -5,6 +5,7 @@ import {
   canManage,
   INVITE_VALID_DAYS,
   invitationEmail,
+  invitationForResend,
   inviteToAgency,
   inviteToSubAccount,
   removeAgencyMember,
@@ -128,8 +129,8 @@ export async function updateSubAccountMemberAction(
 
 export async function removeSubAccountMemberAction(subAccountId: string, userId: string, _: ActionState): Promise<ActionState> {
   return runAction(async () => {
-    await requireSubAccountManager(subAccountId);
-    await asUser((tx) => removeSubAccountMember(tx, subAccountId, userId));
+    const ctx = await requireSubAccountManager(subAccountId);
+    await asUser((tx) => removeSubAccountMember(tx, subAccountId, userId, ctx.userId));
     revalidatePath(`/s/${subAccountId}/team`);
   });
 }
@@ -142,6 +143,19 @@ export async function renewInvitationAction(invitationId: string, path: string, 
     const token = await asUser((tx) => renewInvitation(tx, invitationId));
     revalidatePath(path);
     return { link: await inviteLink(token), message: "New link created; the old one no longer works." };
+  });
+}
+
+/** Renews the link and emails it again (the fresh link is shown too, so it can still be copied). */
+export async function resendInvitationAction(invitationId: string, path: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const { token, invite } = await asUser(async (tx) => {
+      const invite = await invitationForResend(tx, invitationId);
+      return { invite, token: await renewInvitation(tx, invitationId) };
+    });
+    revalidatePath(path);
+    const link = await inviteLink(token, invite.agency.branding);
+    return { link, message: await sendInvite(invite.email, link, invite.teamName, invite.agency) };
   });
 }
 

@@ -107,6 +107,19 @@ export async function renewInvitation(tx: UserTx, invitationId: string): Promise
   return token;
 }
 
+/** Who a pending invitation is for and where to, to email a fresh link (RLS: people who manage that team). */
+export async function invitationForResend(tx: UserTx, invitationId: string) {
+  const rows = await tx.execute<{ email: string; agency_id: string; agency_name: string; branding: Record<string, unknown> | null; sub_account_name: string | null }>(sql`
+    select i.email, i.agency_id, a.name as agency_name, a.branding, s.name as sub_account_name
+    from public.invitations i
+    join public.agencies a on a.id = i.agency_id
+    left join public.sub_accounts s on s.id = i.sub_account_id
+    where i.id = ${invitationId}::uuid and i.accepted_at is null and i.revoked_at is null`);
+  const r = rows[0];
+  if (!r) throw new UserFacingError("That invitation can't be resent.");
+  return { email: r.email, agency: { id: r.agency_id, name: r.agency_name, branding: r.branding ?? {} }, teamName: r.sub_account_name ?? r.agency_name };
+}
+
 export async function revokeInvitation(tx: UserTx, invitationId: string): Promise<void> {
   await tx
     .update(invitations)
@@ -288,7 +301,19 @@ export async function updateSubAccountMember(
   if (rows.length === 0) throw new UserFacingError("You can't change this person's access.");
 }
 
-export async function removeSubAccountMember(tx: UserTx, subAccountId: string, userId: string) {
+/** Refuses when `userId` is the account's only admin (team admins, role "admin"). */
+async function keepAnAdmin(tx: UserTx, subAccountId: string, userId: string, message: string) {
+  const admins = await tx
+    .select({ userId: subAccountMembers.userId })
+    .from(subAccountMembers)
+    .where(and(eq(subAccountMembers.subAccountId, subAccountId), eq(subAccountMembers.role, "admin")));
+  if (admins.length === 1 && admins[0]!.userId === userId) throw new UserFacingError(message);
+}
+
+/** Removes someone from a client account's team. Not yourself, and not the last admin. */
+export async function removeSubAccountMember(tx: UserTx, subAccountId: string, userId: string, actorId: string) {
+  if (userId === actorId) throw new UserFacingError("You can't remove yourself. Ask another admin to do it.");
+  await keepAnAdmin(tx, subAccountId, userId, "This is the account's only admin. Make someone else an admin before removing them.");
   const rows = await tx
     .delete(subAccountMembers)
     .where(and(eq(subAccountMembers.subAccountId, subAccountId), eq(subAccountMembers.userId, userId)))

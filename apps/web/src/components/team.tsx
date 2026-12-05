@@ -1,7 +1,8 @@
 import { MODULES } from "@asr/core";
 import { Clock } from "lucide-react";
-import { renewInvitationAction, revokeInvitationAction } from "@/app/team-actions";
+import { renewInvitationAction, resendInvitationAction, revokeInvitationAction } from "@/app/team-actions";
 import { ActionForm, SubmitButton } from "./action-form";
+import { ConfirmDialog } from "./confirm-dialog";
 import { Badge, Checkbox, formatDate } from "./ui";
 
 type PendingInvite = {
@@ -53,16 +54,25 @@ export function PendingInvites({ invites, path, canManage }: { invites: PendingI
             </div>
             {canManage ? (
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-start">
-                <ActionForm action={renewInvitationAction.bind(null, i.id, path)} className="sm:max-w-sm">
+                <ActionForm action={resendInvitationAction.bind(null, i.id, path)} className="sm:max-w-sm">
                   <SubmitButton variant="secondary" size="sm">
-                    New link
+                    Resend
                   </SubmitButton>
                 </ActionForm>
-                <ActionForm action={revokeInvitationAction.bind(null, i.id, path)} successMessage="Invitation cancelled.">
-                  <SubmitButton variant="ghost" size="sm" className="text-danger hover:text-danger">
-                    Cancel invite
+                <ActionForm action={renewInvitationAction.bind(null, i.id, path)} className="sm:max-w-sm">
+                  <SubmitButton variant="ghost" size="sm">
+                    Copy new link
                   </SubmitButton>
                 </ActionForm>
+                <ConfirmDialog
+                  trigger="Cancel invite"
+                  triggerClassName="text-danger hover:text-danger"
+                  title="Cancel this invitation?"
+                  description={`${i.email}'s link stops working. You can invite them again later.`}
+                  action={revokeInvitationAction.bind(null, i.id, path)}
+                  confirmLabel="Cancel invite"
+                  successMessage="Invitation cancelled."
+                />
               </div>
             ) : null}
           </li>

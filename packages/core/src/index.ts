@@ -1,6 +1,7 @@
 export * from "./errors";
 export * from "./modules";
 export * from "./tenancy";
+export * from "./account-lifecycle";
 export * from "./contacts";
 export * from "./contact-tasks";
 export * from "./companies";

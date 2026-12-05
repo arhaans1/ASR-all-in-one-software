@@ -362,7 +362,7 @@ For client accounts registered for GST. Decisions from Arhaan: details live on t
 Business profile, products opt in, invoices are numbered per account and financial year, and
 buyers are never asked for their state or GSTIN (these are B2C digital sales).
 
-**Business profile** (`/s/<id>/profile`, Manage → Business profile; `tax_profiles`, people with
+**Business profile** (`/s/<id>/profile`, Manage → Settings; `tax_profiles`, people with
 `settings.edit` change it, settings or payments users read it):
 
 | Field | Notes |

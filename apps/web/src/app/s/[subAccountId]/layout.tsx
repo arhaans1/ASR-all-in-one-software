@@ -60,12 +60,15 @@ export default async function SubAccountLayout({
       items: locked.map((m) => ({ href: `${base}/upgrade?feature=${m.key}`, label: `${m.label} (locked)`, icon: "usage" as NavIcon })),
     });
   }
+  if (!canManage(ctx.level) && ctx.permissions.includes("users.view")) {
+    sections.push({ label: "Manage", items: [{ href: `${base}/team`, label: "Team", icon: "team" }] });
+  }
   if (canManage(ctx.level)) {
     sections.push({
       label: "Manage",
       items: [
         { href: `${base}/team`, label: "Team", icon: "team" },
-        { href: `${base}/profile`, label: "Business profile", icon: "settings" },
+        { href: `${base}/profile`, label: "Settings", icon: "settings" },
         { href: `${base}/custom-values`, label: "Custom values", icon: "values" },
         { href: `${base}/activity`, label: "Activity", icon: "activity" },
       ],

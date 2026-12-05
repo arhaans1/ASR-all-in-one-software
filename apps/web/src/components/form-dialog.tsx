@@ -4,13 +4,14 @@ import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { ActionState } from "@/lib/actions";
 import { ActionForm, SubmitButton } from "./action-form";
-import { buttonClass, type ButtonVariant } from "./ui/button";
+import { buttonClass, type ButtonSize, type ButtonVariant } from "./ui/button";
 import { Dialog, Sheet } from "./ui/overlay";
 
 /** A button that opens a dialog containing a server-action form; closes on success. */
 export function FormDialog({
   trigger,
   triggerVariant = "primary",
+  triggerSize = "md",
   title,
   description,
   action,
@@ -25,6 +26,7 @@ export function FormDialog({
 }: {
   trigger: ReactNode;
   triggerVariant?: ButtonVariant;
+  triggerSize?: ButtonSize;
   triggerClassName?: string;
   /** The "+" on primary triggers (off for buttons that don't create something). */
   plusIcon?: boolean;
@@ -48,7 +50,7 @@ export function FormDialog({
       description={description}
       wide={wide}
       trigger={
-        <button type="button" className={triggerClassName ? `${buttonClass(triggerVariant)} ${triggerClassName}` : buttonClass(triggerVariant)}>
+        <button type="button" className={buttonClass(triggerVariant, triggerSize, triggerClassName)}>
           {triggerVariant === "primary" && plusIcon ? <Plus /> : null}
           {trigger}
         </button>

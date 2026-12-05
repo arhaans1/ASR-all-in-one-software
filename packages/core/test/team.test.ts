@@ -1,4 +1,4 @@
-import { platformAdmins, supportGrants, withUser, type UserTx } from "@asr/db";
+import { platformAdmins, subAccountMembers, supportGrants, withUser, type UserTx } from "@asr/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -87,7 +87,7 @@ describe("client team", () => {
 
   it("a plain user cannot change the team", async () => {
     await as(u.owner, (tx) => updateSubAccountMember(tx, subAccountId, u.client, { role: "user", modules: ["contacts"] }));
-    await expect(as(u.client, (tx) => removeSubAccountMember(tx, subAccountId, u.client))).rejects.toThrow(UserFacingError);
+    await expect(as(u.client, (tx) => removeSubAccountMember(tx, subAccountId, u.owner, u.client))).rejects.toThrow(UserFacingError);
     await expect(
       as(u.client, (tx) =>
         inviteToSubAccount(tx, { agencyId, subAccountId, userId: u.client }, { email: "y@example.com", role: "admin", modules: [] }),
@@ -95,8 +95,18 @@ describe("client team", () => {
     ).rejects.toThrow("permission");
   });
 
+  it("nobody removes themselves, and the only admin stays until there's another", async () => {
+    const second = await t.createUser("second-admin@example.com");
+    await as(u.owner, (tx) => updateSubAccountMember(tx, subAccountId, u.client, { role: "admin", modules: [] }));
+    await expect(as(u.client, (tx) => removeSubAccountMember(tx, subAccountId, u.client, u.client))).rejects.toThrow("yourself");
+    await expect(as(u.owner, (tx) => removeSubAccountMember(tx, subAccountId, u.client, u.owner))).rejects.toThrow("only admin");
+    await t.admin.insert(subAccountMembers).values({ subAccountId, agencyId, userId: second, role: "admin" });
+    await as(u.client, (tx) => removeSubAccountMember(tx, subAccountId, second, u.client));
+    await as(u.owner, (tx) => updateSubAccountMember(tx, subAccountId, u.client, { role: "user", modules: ["contacts"] }));
+  });
+
   it("removing someone takes away their access", async () => {
-    await as(u.owner, (tx) => removeSubAccountMember(tx, subAccountId, u.client));
+    await as(u.owner, (tx) => removeSubAccountMember(tx, subAccountId, u.client, u.owner));
     expect(await as(u.client, (tx) => getSubAccountAccess(tx, u.client, subAccountId))).toBeNull();
   });
 });

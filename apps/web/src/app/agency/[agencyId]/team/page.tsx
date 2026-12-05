@@ -1,6 +1,7 @@
 import { listAgencyStaffAccess, listAgencyTeam, listPendingInvitations, listRoles, listSubAccounts } from "@asr/core";
 import { StaffAccess } from "@/components/permissions/staff-access";
 import { ActionForm, AutoSubmitSelect, SubmitButton } from "@/components/action-form";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormDialog } from "@/components/form-dialog";
 import { PendingInvites, RoleBadge } from "@/components/team";
 import { Avatar, Field, inputClass, PageHeader, SelectField, table } from "@/components/ui";
@@ -103,11 +104,15 @@ export default async function AgencyTeamPage({ params }: { params: Promise<{ age
                 </td>
                 {isOwner ? (
                   <td className={`${table.td} text-right`}>
-                    <ActionForm action={removeAgencyMemberAction.bind(null, agencyId, m.userId)} successMessage="Removed from the agency.">
-                      <SubmitButton variant="ghost" size="sm" className="text-danger hover:text-danger">
-                        Remove
-                      </SubmitButton>
-                    </ActionForm>
+                    <ConfirmDialog
+                      trigger="Remove"
+                      triggerClassName="text-danger hover:text-danger"
+                      title={`Remove ${m.name ?? m.email ?? "this person"} from ${ctx.agency.name}?`}
+                      description="They lose access to the agency and every client account it covers straight away. You can invite them again later."
+                      action={removeAgencyMemberAction.bind(null, agencyId, m.userId)}
+                      confirmLabel="Remove"
+                      successMessage="Removed from the agency."
+                    />
                   </td>
                 ) : null}
               </tr>

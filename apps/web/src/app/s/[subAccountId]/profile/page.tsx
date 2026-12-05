@@ -1,22 +1,46 @@
-import { getTaxProfile, myPermissions, stateName } from "@asr/core";
+import { getAgencyAccess, getTaxProfile, myPermissions, stateName } from "@asr/core";
 import { notFound } from "next/navigation";
+import { SubAccountFields } from "@/components/account-menu";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Textarea } from "@/components/ui";
 import { asUser, requireSubAccount } from "@/lib/session";
+import { archiveSubAccountAction, updateSubAccountAction } from "../../../account-actions";
 import { saveTaxProfileAction } from "./actions";
 
-export const metadata = { title: "Business profile" };
+export const metadata = { title: "Settings" };
 
 export default async function BusinessProfilePage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireSubAccount(subAccountId);
-  const { profile, perms } = await asUser(async (tx) => ({ profile: await getTaxProfile(tx, subAccountId), perms: await myPermissions(tx, subAccountId) }));
-  const canEdit = perms.includes("settings.edit");
+  const { profile, perms, agency } = await asUser(async (tx) => ({
+    profile: await getTaxProfile(tx, subAccountId),
+    perms: await myPermissions(tx, subAccountId),
+    agency: await getAgencyAccess(tx, ctx.userId, ctx.agency.id),
+  }));
+  const canEdit = perms.includes("settings.edit") || ctx.level === "platform_admin";
   if (!canEdit && !perms.includes("settings.view") && !perms.includes("payments.view")) notFound();
+  const canChangeKind = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.create");
+  const canDelete = agency?.role === "platform_admin" || !!agency?.permissions.includes("sub_accounts.delete");
 
   return (
     <div className="max-w-3xl space-y-6">
-      <PageHeader title="Business profile" description={`${ctx.subAccount.name}'s registered business details. GST invoices are issued from these.`} />
+      <PageHeader title="Settings" description={`${ctx.subAccount.name}'s account settings and registered business details. GST invoices are issued from these.`} />
+      <Card>
+        <CardHeader title="Account" description="The account's name and the time zone its calendars, reports and scheduled sends use." />
+        <CardBody>
+          <ActionForm action={updateSubAccountAction.bind(null, ctx.agency.id, subAccountId)} className="space-y-4">
+            <fieldset disabled={!canEdit} className="grid gap-4 sm:grid-cols-2">
+              <SubAccountFields account={ctx.subAccount} canChangeKind={canChangeKind} idPrefix="settings" />
+            </fieldset>
+            {canEdit ? (
+              <div className="flex justify-end">
+                <SubmitButton>Save</SubmitButton>
+              </div>
+            ) : null}
+          </ActionForm>
+        </CardBody>
+      </Card>
       <Card>
         <CardHeader
           title="GST and invoices"
@@ -64,6 +88,25 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
           </ActionForm>
         </CardBody>
       </Card>
+      {canDelete ? (
+        <Card className="border-danger/30">
+          <CardHeader
+            title="Delete this account"
+            description="Nobody can open it, its pages, forms and booking links stop working and nothing more is sent from it. You can restore it from the agency's client accounts for 30 days; after that it's deleted for good with all its data."
+            actions={
+              <ConfirmDialog
+                trigger="Delete account"
+                triggerVariant="danger"
+                title={`Delete ${ctx.subAccount.name}?`}
+                description="You can restore it for 30 days from the agency's client accounts."
+                action={archiveSubAccountAction.bind(null, ctx.agency.id, subAccountId, "agency")}
+                confirmLabel="Delete account"
+                typeToConfirm={ctx.subAccount.name}
+              />
+            }
+          />
+        </Card>
+      ) : null}
     </div>
   );
 }

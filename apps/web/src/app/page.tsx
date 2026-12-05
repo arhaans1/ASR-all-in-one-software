@@ -1,4 +1,4 @@
-import { getMyProfile, getWorkspaces } from "@asr/core";
+import { getMyProfile, getWorkspaces, hasArchivedAccess } from "@asr/core";
 import { ArrowUpRight, Building2, Inbox, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -35,6 +35,8 @@ export default async function HomePage() {
     asUser((tx) => getMyProfile(tx, user.sub)),
   ]);
   const hasAnything = ws.agencies.length > 0 || ws.subAccounts.length > 0;
+  // Everything they belonged to was deleted (archived): say so instead of offering to set up an agency.
+  const closed = !hasAnything && !superAdmin && (await asUser((tx) => hasArchivedAccess(tx, user.sub)));
   const firstName = (profile?.fullName ?? "").split(" ")[0];
 
   return (
@@ -79,7 +81,12 @@ export default async function HomePage() {
         </section>
       ) : null}
 
-      {!hasAnything && !superAdmin ? (
+      {closed ? (
+        <EmptyState icon={Inbox} title="This account was closed">
+          The agency or client account you used to sign in to was deleted, so there&apos;s nothing to open right now. If that&apos;s a mistake, ask your agency (or
+          platform support) to restore it within 30 days.
+        </EmptyState>
+      ) : !hasAnything && !superAdmin ? (
         agencySignupAllowed() ? (
           <Card className="max-w-md">
             <CardBody>
