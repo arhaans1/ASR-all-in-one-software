@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { storedPhone } from "./phone";
 
 /**
  * Website chat widget (docs/CONVERSATIONS.md "Chat widget"). A visitor starts a chat on the client's website (name,
@@ -32,7 +33,7 @@ export const chatStartInput = z
   .object({
     name: z.string().trim().min(1, "Enter your name").max(100),
     email: z.string().trim().max(200).default(""),
-    phone: z.string().trim().max(40).default(""),
+    phone: z.string().trim().max(40).default("").transform(storedPhone),
     message: z.string().trim().min(1, "Write a message").max(2000, "Keep it under 2,000 characters"),
   })
   .refine((v) => v.email || v.phone, { message: "Enter your email or phone number", path: ["email"] })

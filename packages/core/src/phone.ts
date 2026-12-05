@@ -70,3 +70,12 @@ export function normalizeStoredPhone(raw: string | null | undefined, country: Co
   const r = normalizePhone(v, country);
   return r.ok && r.e164 !== v ? r.e164 : null;
 }
+
+/**
+ * A phone number someone typed on a public page (booking, checkout, webinar, chat) as it is saved on
+ * their contact: in one format (see normalizeStoredPhone), else exactly as typed. Saving it raw would
+ * replace the contact's tidy number with "98450 55555".
+ */
+export function storedPhone(raw: string): string {
+  return raw ? (normalizeStoredPhone(raw) ?? raw) : raw;
+}

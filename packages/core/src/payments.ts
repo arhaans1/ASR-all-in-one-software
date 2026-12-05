@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { storedPhone } from "./phone";
 import { productHasOffers } from "./offers";
 import { safeHref } from "./page-schema";
 import {
@@ -657,7 +658,7 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
 export const checkoutInput = z.object({
   name: z.string().trim().min(1, "Enter your name").max(120),
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")),
-  phone: z.string().trim().max(40).refine((v) => v === "" || v.replace(/\D/g, "").length >= 7, "Enter a valid phone number"),
+  phone: z.string().trim().max(40).refine((v) => v === "" || v.replace(/\D/g, "").length >= 7, "Enter a valid phone number").transform(storedPhone),
 });
 
 export const quoteInput = z.object({
