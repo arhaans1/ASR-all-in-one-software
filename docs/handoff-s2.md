@@ -82,5 +82,5 @@ older than the last applied one, so the other session's migrations must also be 
 0300 has no `meta/_snapshot.json` on purpose (schema unchanged; avoids a second snapshot with the same `prevId`).
 Open question for Arhaan: the agency's own (internal) workspace counts toward the plan's client-account limit
 (usage page and onboarding), so a Free agency can't sell a client plan (its one place is the workspace).
-Ideas for more hunting: instalments and free trials (spec 19's mock covers the Razorpay side), client onboarding (a client account sold on a subscription).
+Ideas for more hunting: instalments (spec 19's mock covers the Razorpay side), a client account sold on a subscription (spec 21 covers a one-time sale), archiving / restoring accounts in the UI.
 Tip: dnd-kit's keyboard reordering in specs needs a short pause between key presses (see spec 17).
