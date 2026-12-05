@@ -106,7 +106,7 @@ describe("import", () => {
         tx,
         scope(),
         [
-          { line: 2, fullName: "Rahul Kumar Verma", email: "RAHUL@example.com", phone: "+91 98100 00002", tags: "lead; webinar", custom: { budget: "25,000", lead_stage: "warm" } },
+          { line: 2, fullName: "Rahul Kumar Verma", email: "RAHUL@example.com", phone: "+919810000002", tags: "lead; webinar", custom: { budget: "25,000", lead_stage: "warm" } },
           { line: 3, firstName: "Anita", companyName: "Anita Foods", email: "anita@example.com" },
           { line: 4, firstName: "Bad", email: "not-an-email" },
           { line: 5, firstName: "Badder", custom: { lead_stage: "Frozen" } },
@@ -145,7 +145,7 @@ describe("import", () => {
     const { rows } = await as(owner, (tx) => listContacts(tx, subAccountId, { q: "rahul" }));
     expect(rows[0]).toMatchObject({
       firstName: "Rahul",
-      phone: "+91 98100 00002",
+      phone: "+919810000002",
       companyName: "Verma & Sons",
       tags: ["imported", "lead", "vip", "webinar"],
       customFields: { budget: 25000, lead_stage: "Hot" },

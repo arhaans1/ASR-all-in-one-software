@@ -449,7 +449,7 @@ export async function normalizeContactPhones(tx: UserTx, subAccountId: string, o
   const rows = await tx
     .select({ id: contacts.id, phone: contacts.phone })
     .from(contacts)
-    .where(and(eq(contacts.subAccountId, subAccountId), sql`${contacts.phone} is not null and ${contacts.phone} not like '+%'`));
+    .where(and(eq(contacts.subAccountId, subAccountId), sql`${contacts.phone} is not null and ${contacts.phone} !~ '^[+][0-9]+$'`));
   const changes = rows.flatMap((r) => {
     const next = normalizeStoredPhone(r.phone, opts.country);
     return next ? [{ id: r.id, from: r.phone!, to: next }] : [];

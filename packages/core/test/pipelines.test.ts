@@ -154,7 +154,7 @@ describe("deal cards", () => {
     await as(owner, (tx) => addNote(tx, { ...scope(), userId: owner }, c.id, { body: "Call after 6pm" }));
     await as(owner, (tx) => addNote(tx, { ...scope(), userId: owner }, contactId, { body: "A note on someone else" })); // must not count
     const deal = (await as(member, (tx) => getBoard(tx, subAccountId, p!.id))).flatMap((s) => s.opportunities).find((d) => d.title === "Implants")!;
-    expect(deal).toMatchObject({ contactName: "Rohan", contactPhone: "+91 98000 11111", companyName: "Rohan Dental", tags: ["vip"], source: "Website", ownerName: "owner", noteCount: 2 });
+    expect(deal).toMatchObject({ contactName: "Rohan", contactPhone: "+919800011111", companyName: "Rohan Dental", tags: ["vip"], source: "Website", ownerName: "owner", noteCount: 2 });
     expect(deal.createdAt).toBeInstanceOf(Date);
 
     // Without the Contacts module the note count is 0 (notes stay private to contact access).

@@ -163,7 +163,7 @@ describe("forms", () => {
     expect(subs.flatMap((x) => x.answers.filter((a: { label: string }) => a.label === "Phone").map((a: { value: string }) => a.value)).sort()).toEqual(["+12015550123", "+919876543210"]);
   });
 
-  it("one-off clean-up: old numbers without a country code become +91…, others are left alone", async () => {
+  it("one-off clean-up: old numbers without a country code become +91…, spaced +numbers lose the spaces, others are left alone", async () => {
     const scope = { agencyId, subAccountId, userId: owner };
     const { contacts } = await import("@asr/db");
     const ids = await Promise.all(
@@ -174,12 +174,15 @@ describe("forms", () => {
       }),
     );
     const dry = await as(owner, (tx) => normalizeContactPhones(tx, subAccountId, { apply: false }));
-    expect(dry).toMatchObject({ changed: 1, sample: [{ from: "098765 11111", to: "+919876511111" }] });
+    expect(dry).toMatchObject({ changed: 2 });
+    expect(dry.sample).toEqual(expect.arrayContaining([expect.objectContaining({ from: "098765 11111", to: "+919876511111" }), expect.objectContaining({ from: "+1 201 555 0199", to: "+12015550199" })]));
     await as(owner, (tx) => normalizeContactPhones(tx, subAccountId, { apply: true }));
     const after = await Promise.all(ids.map(async (id) => (await as(owner, (tx) => getContact(tx, subAccountId, id)))!.phone));
-    expect(after).toEqual(["+919876511111", "+1 201 555 0199", "12345"]);
+    expect(after).toEqual(["+919876511111", "+12015550199", "12345"]);
     // New contacts typed without a code are saved as +91 too.
     expect((await as(owner, (tx) => createContact(tx, scope, { firstName: "New", phone: "98765 22222" }))).phone).toBe("+919876522222");
+    // …and typed with the code and spaces, without the spaces (forms and bookings match on the number).
+    expect((await as(owner, (tx) => createContact(tx, scope, { firstName: "Spaced", phone: "+91 98765 33333" }))).phone).toBe("+919876533333");
   });
 });
 
