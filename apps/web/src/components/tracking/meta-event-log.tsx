@@ -1,8 +1,8 @@
 import type { MetaEventLogEntry } from "@asr/core";
 import Link from "next/link";
 import { Badge } from "@/components/ui";
+import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 
-const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const TONE = { sent: "success", failed: "danger", skipped: "warning" } as const;
 const SOURCE: Record<string, string> = { workflow: "automation", auto: "automatic", browser_relay: "browser" };
 
@@ -10,7 +10,7 @@ const SOURCE: Record<string, string> = { workflow: "automation", auto: "automati
  * Conversions API events we sent, skipped or failed, from every source (automatic, automation,
  * browser relay; no customer data: only which kinds of information matched). `datasets` names the dataset per line; `subAccountId` links contacts.
  */
-export function MetaEventLogList({ entries, datasets, subAccountId, showContact = true }: { entries: MetaEventLogEntry[]; datasets?: Record<string, string>; subAccountId: string; showContact?: boolean }) {
+export function MetaEventLogList({ entries, datasets, subAccountId, showContact = true, timeZone }: { timeZone?: string | null; entries: MetaEventLogEntry[]; datasets?: Record<string, string>; subAccountId: string; showContact?: boolean }) {
   if (!entries.length) return <p className="text-sm text-muted">No events yet. Automatic events (form submits, bookings, payments, webinar sign-ups), automations with a “Send Meta event” step and page events from window.asrTracking.event show up here.</p>;
   return (
     <ul className="divide-y divide-line text-sm">
@@ -27,7 +27,7 @@ export function MetaEventLogList({ entries, datasets, subAccountId, showContact 
             </p>
             {e.error ? <p className="mt-0.5 text-xs text-muted">{e.error}</p> : null}
             <p className="mt-0.5 text-xs text-muted">
-              <time dateTime={e.createdAt.toISOString()}>{TIME.format(e.createdAt)}</time>
+              <time dateTime={e.createdAt.toISOString()}>{zoneTime(e.createdAt, timeZone, SHORT_TIME)}</time>
               {e.eventId ? ` · event id ${e.eventId.length > 48 ? `${e.eventId.slice(0, 48)}…` : e.eventId}` : ""}
               {e.fbtraceId ? ` · fbtrace ${e.fbtraceId}` : ""}
               {showContact && e.contactId ? (

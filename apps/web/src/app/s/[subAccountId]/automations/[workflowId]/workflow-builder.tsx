@@ -13,6 +13,8 @@ import { TemplatePicker } from "@/components/whatsapp/template-picker";
 import { EmailDesigner } from "@/components/email-designer";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-event-step";
+import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-activity";
+import { zoneTime } from "@/lib/zone-time";
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 
 type Opt = { id: string; name: string };
@@ -42,10 +44,9 @@ function updateDeep(steps: WorkflowStep[], id: string, patch: Partial<WorkflowSt
     return s;
   });
 }
-const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const KIND_TONE: Record<string, "success" | "warning" | "danger" | "neutral" | "brand"> = { goal: "success", stopped: "neutral", completed: "success", failed: "danger", send_failed: "warning", skipped: "warning", waiting: "brand", cancelled: "neutral" };
 
-export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options }: { subAccountId: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }; canEdit: boolean; progress: Progress; options: Options }) {
+export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options, timeZone }: { subAccountId: string; timeZone: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }; canEdit: boolean; progress: Progress; options: Options }) {
   const [name, setName] = useState(workflow.name);
   const [trigger, setTrigger] = useState<WorkflowTrigger>(workflow.trigger);
   const [steps, setSteps] = useState<WorkflowStep[]>(workflow.steps);
@@ -84,6 +85,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   };
   // Who is waiting after each Wait step (positions in the saved workflow's program).
   const positions = programPositions(workflow.steps);
+  const waitsOver = finishedWaits(progress.recent);
   const waitingAfter = (id: string) => {
     const pos = positions.get(id);
     return pos === undefined ? 0 : (progress.perStep[pos + 1] ?? 0);
@@ -422,20 +424,24 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
           <CardHeader title="Activity" description={`${progress.totals.active ?? 0} in progress · ${progress.totals.completed ?? 0} completed${progress.totals.failed ? ` · ${progress.totals.failed} failed` : ""}`} />
           <ul className="max-h-[560px] divide-y divide-line overflow-y-auto">
             {progress.recent.length === 0 ? <li className="px-5 py-6 text-sm text-muted">Nothing yet. Turn the workflow on, and contacts appear here as they go through it.</li> : null}
-            {progress.recent.map((r) => (
+            {progress.recent.map((r) => {
+              const waited = waitsOver.has(r.id);
+              const detail = r.detail ? localizeUntil(r.detail, timeZone) : "";
+              return (
               <li key={r.id} className="px-5 py-2.5 text-sm">
                 <div className="flex items-center justify-between gap-2">
                   <a href={`/s/${subAccountId}/contacts/${r.contactId}`} className="truncate font-medium text-ink hover:underline">{r.contactName}</a>
-                  <Badge tone={KIND_TONE[r.kind] ?? "neutral"}>{r.kind.replace("_", " ")}</Badge>
+                  <Badge tone={waited ? "neutral" : (KIND_TONE[r.kind] ?? "neutral")}>{waited ? "waited" : r.kind.replace("_", " ")}</Badge>
                 </div>
-                <p className="truncate text-xs text-muted" title={r.detail ?? ""}>{r.detail} · {TIME.format(new Date(r.createdAt))}</p>
-                {canEdit && r.kind === "waiting" ? (
+                <p className="truncate text-xs text-muted" title={detail}>{detail} · <time dateTime={r.createdAt}>{zoneTime(r.createdAt, timeZone, ACTIVITY_TIME)}</time></p>
+                {canEdit && r.kind === "waiting" && !waited ? (
                   <ActionForm action={cancelEnrollmentAction.bind(null, subAccountId, workflow.id, r.enrollmentId)}>
                     <SubmitButton variant="ghost" size="sm" className="-ml-2 h-6 text-xs text-muted">Stop for this contact</SubmitButton>
                   </ActionForm>
                 ) : null}
               </li>
-            ))}
+              );
+            })}
           </ul>
         </Card>
       </div>

@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { zoneTime } from "@/lib/zone-time";
 import { cancelBroadcastAction } from "../actions";
 import { STATUS } from "../status";
 import { BroadcastEditor } from "./broadcast-editor";
@@ -59,7 +60,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
         </Card>
         <div className="space-y-6">
           <Card>
-            <CardHeader title="Delivery" description={b.status === "scheduled" && b.scheduledAt ? `Scheduled for ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(b.scheduledAt)}` : b.status === "sending" ? "Sending in batches every minute." : undefined} />
+            <CardHeader title="Delivery" description={b.status === "scheduled" && b.scheduledAt ? `Scheduled for ${zoneTime(b.scheduledAt, ctx.subAccount.timezone)}` : b.status === "sending" ? "Sending in batches every minute." : undefined} />
             <CardBody className="space-y-3 text-sm">
               <div className="h-2 overflow-hidden rounded-full bg-surface-muted"><div className="h-full bg-brand" style={{ width: `${pct}%` }} /></div>
               <p className="text-ink">{b.sentCount} sent · {b.failedCount} failed · {b.recipients} recipients</p>

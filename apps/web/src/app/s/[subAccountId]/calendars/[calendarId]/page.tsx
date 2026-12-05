@@ -117,7 +117,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
         templates={templates}
         channels={{ email, whatsappQr: channels.some((c) => c.kind === "whatsapp_qr"), whatsappApi: channels.some((c) => c.kind === "whatsapp") }}
       />
-      <CalendarSyncCard subAccountId={subAccountId} calendarId={cal.id} connection={connection} available={available} notice={sync ? NOTICES[sync] : undefined} />
+      <CalendarSyncCard subAccountId={subAccountId} calendarId={cal.id} connection={connection} available={available} notice={sync ? NOTICES[sync] : undefined} timeZone={ctx.subAccount.timezone} />
       <Card className="mt-6">
         <CardHeader title="Appointments" description="Next 90 days on this calendar." />
         <CardBody>{upcoming.length ? <AppointmentList rows={upcoming} subAccountId={subAccountId} viewerId={ctx.userId} /> : <p className="text-sm text-muted">Nothing booked yet.</p>}</CardBody>

@@ -8,11 +8,11 @@ import { Badge, Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Sel
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { PostImageField } from "./post-image-field";
 import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, linkGroupAction, pinAction, productGrantAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 
 export const metadata = { title: "Community" };
-const TIME = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 export default async function CommunityPage({ params, searchParams }: { params: Promise<{ subAccountId: string; communityId: string }>; searchParams: Promise<{ tab?: string; ch?: string }> }) {
   const { subAccountId, communityId } = await params;
@@ -101,7 +101,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <span className="font-medium text-ink">{p.authorName}</span>
                     {p.authorIsTeam ? <Badge tone="brand">Team</Badge> : null}
                     <span>in # {chName[p.channelId]}</span>
-                    <span>· {TIME.format(p.createdAt)}</span>
+                    <span>· {zoneTime(p.createdAt, ctx.subAccount.timezone, SHORT_TIME)}</span>
                     {p.pinned ? <span className="ml-auto inline-flex items-center gap-1 text-brand"><Pin className="size-3" /> Pinned</span> : null}
                   </div>
                   {p.title ? <p className="font-semibold text-ink">{p.title}</p> : null}
@@ -171,7 +171,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   <tr key={m.id} className={table.row}>
                     <td className={table.td}><Link href={`/s/${subAccountId}/contacts/${m.contactId}`} className="font-medium text-ink hover:underline">{m.name}</Link><p className="text-xs text-muted">{m.email} · {m.source}{m.status === "removed" ? " · removed" : ""}</p></td>
                     <td className={table.td}>{m.posts}</td>
-                    <td className={`${table.td} text-muted`}>{TIME.format(m.joinedAt)}</td>
+                    <td className={`${table.td} text-muted`}>{zoneTime(m.joinedAt, ctx.subAccount.timezone, SHORT_TIME)}</td>
                     <td className={`${table.td} text-right`}>
                       <ActionForm action={setMemberAction.bind(null, subAccountId, communityId, m.id, m.status === "active" ? "removed" : "active")}><SubmitButton variant="ghost" size="sm">{m.status === "active" ? "Remove" : "Restore"}</SubmitButton></ActionForm>
                     </td>

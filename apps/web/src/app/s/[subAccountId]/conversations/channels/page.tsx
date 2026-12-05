@@ -8,6 +8,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Field, Label, PageHeader, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
+import { zoneTime } from "@/lib/zone-time";
 import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, saveChatWidgetAction } from "../actions";
 import { QrNumbersCard } from "./qr-numbers";
 import { RetryWhatsAppRegistration, WhatsAppEmbeddedSignup } from "./whatsapp-embedded";
@@ -102,7 +103,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
             {imap?.lastError ? <p className="text-danger">Last problem: {imap.lastError}</p> : null}
             {imap ? (
               <p className="text-muted">
-                Checked every few minutes{imapSync.lastSyncAt ? ` (last ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(imapSync.lastSyncAt))})` : ""}. {imapSync.createContacts ? "New senders become contacts." : "Only emails from existing contacts are added."}{" "}
+                Checked every few minutes{imapSync.lastSyncAt ? ` (last ${zoneTime(imapSync.lastSyncAt, ctx.subAccount.timezone)})` : ""}. {imapSync.createContacts ? "New senders become contacts." : "Only emails from existing contacts are added."}{" "}
                 {imapSync.sentPath ? `Replies you send from the mailbox (${imapSync.sentPath}) show as “Sent from mailbox”.` : "Replies you send from the mailbox show once its Sent folder is found."} Nothing in your mailbox is changed; emails stay unread.
               </p>
             ) : (

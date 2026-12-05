@@ -32,6 +32,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { zoneTime } from "@/lib/zone-time";
 import {
   cancelSubscriptionAction,
   changePlanAction,
@@ -55,7 +56,6 @@ import { BillingFields } from "./billing-fields";
 import { GstFields } from "./gst-fields";
 
 export const metadata = { title: "Payments" };
-const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 const STATUS_TONE = { paid: "success", pending: "warning", failed: "danger", refunded: "neutral" } as const;
 const DAY = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
 const SUB_TONE = { pending: "neutral", active: "success", past_due: "danger", cancelled: "neutral", completed: "success" } as const;
@@ -623,7 +623,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
             <tbody>
               {recent.map((o) => (
                 <tr key={o.id} className={table.row}>
-                  <td className={`${table.td} whitespace-nowrap text-muted`}>{TIME.format(o.createdAt)}</td>
+                  <td className={`${table.td} whitespace-nowrap text-muted`}>{zoneTime(o.createdAt, ctx.subAccount.timezone)}</td>
                   <td className={table.td}>
                     {o.contactId ? (
                       <Link href={`/s/${subAccountId}/contacts/${o.contactId}`} className="font-medium text-ink hover:underline">{o.customer.name || o.customer.email}</Link>

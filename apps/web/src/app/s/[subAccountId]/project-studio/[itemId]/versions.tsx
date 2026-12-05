@@ -6,11 +6,11 @@ import { useTransition } from "react";
 import { toast } from "sonner";
 import { restoreVersionAction } from "@/app/generator-actions";
 import { Button, Card } from "@/components/ui";
+import { zoneTime } from "@/lib/zone-time";
 
-const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
 /** Version history with restore (editors). Every change keeps the previous version. */
-export function Versions({ subAccountId, itemId, versions, canRestore }: { subAccountId: string; itemId: string; versions: { version: number; title: string; created_at: string; author: string | null }[]; canRestore: boolean }) {
+export function Versions({ subAccountId, itemId, versions, canRestore, timeZone }: { timeZone?: string | null; subAccountId: string; itemId: string; versions: { version: number; title: string; created_at: string; author: string | null }[]; canRestore: boolean }) {
   const [busy, start] = useTransition();
   const router = useRouter();
   if (!versions.length) return null;
@@ -23,7 +23,7 @@ export function Versions({ subAccountId, itemId, versions, canRestore }: { subAc
         {versions.map((v) => (
           <li key={v.version} className="flex items-center justify-between gap-2">
             <span className="text-muted">
-              v{v.version} · {v.title} · {TIME.format(new Date(v.created_at))}
+              v{v.version} · {v.title} · {zoneTime(v.created_at, timeZone)}
               {v.author ? ` · replaced by ${v.author}` : ""}
             </span>
             {canRestore ? (

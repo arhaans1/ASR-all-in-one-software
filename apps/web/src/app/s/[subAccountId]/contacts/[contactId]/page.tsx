@@ -25,6 +25,7 @@ import {
 import { requestOrigin } from "@/lib/actions";
 import { AddTaskButton, TaskList } from "@/components/contact-tasks";
 import { ActivityFeed } from "@/components/activity-feed";
+import { zoneTime } from "@/lib/zone-time";
 import { MetaEventLogList } from "@/components/tracking/meta-event-log";
 import { openConversationAction } from "../../conversations/actions";
 import { AppointmentList } from "@/components/appointment-list";
@@ -359,7 +360,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
                         </span>
                         <p className="text-xs text-muted">
                           <span className="font-medium text-ink">{author}</span> ·{" "}
-                          {n.createdAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+                          {zoneTime(n.createdAt, ctx.subAccount.timezone)}
                         </p>
                         <p className="mt-1 text-sm whitespace-pre-wrap text-ink">{n.body}</p>
                       </li>
@@ -374,11 +375,11 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
             <Card>
               <CardHeader title="History" description="Changes to this contact, its notes and tasks." />
               <CardBody>
-                <ActivityFeed entries={history} compact />
+                <ActivityFeed entries={history} compact timeZone={ctx.subAccount.timezone} />
                 {metaEvents.length ? (
                   <div className="mt-5 border-t border-line pt-4">
                     <p className="mb-1 text-xs font-medium tracking-wide text-muted uppercase">Meta events</p>
-                    <MetaEventLogList entries={metaEvents} subAccountId={subAccountId} showContact={false} />
+                    <MetaEventLogList entries={metaEvents} subAccountId={subAccountId} showContact={false} timeZone={ctx.subAccount.timezone} />
                   </div>
                 ) : null}
               </CardBody>

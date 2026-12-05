@@ -3,12 +3,12 @@ import { CalendarSync } from "lucide-react";
 import { disconnectCalendarSyncAction } from "@/app/s/[subAccountId]/calendars/actions";
 import { ActionForm, SubmitButton } from "./action-form";
 import { Badge, ButtonLink, Card, CardBody, CardHeader } from "./ui";
+import { zoneTime } from "@/lib/zone-time";
 
 type Conn = Awaited<ReturnType<typeof getCalendarConnection>>;
-const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 
 /** Connect a booking calendar to Google / Outlook. */
-export function CalendarSyncCard({ subAccountId, calendarId, connection, available, notice }: { subAccountId: string; calendarId: string; connection: Conn; available: SyncProvider[]; notice?: string }) {
+export function CalendarSyncCard({ subAccountId, calendarId, connection, available, notice, timeZone }: { timeZone?: string | null; subAccountId: string; calendarId: string; connection: Conn; available: SyncProvider[]; notice?: string }) {
   return (
     <Card className="mt-6">
       <CardHeader
@@ -24,7 +24,7 @@ export function CalendarSyncCard({ subAccountId, calendarId, connection, availab
               <CalendarSync className="mr-1.5 inline size-4 text-muted" />
               {SYNC_PROVIDERS[connection.provider as SyncProvider]} · <span className="font-medium">{connection.accountEmail}</span>
             </p>
-            <p className="text-muted">{connection.lastSyncedAt ? `Last synced ${TIME.format(connection.lastSyncedAt)}` : "Not synced yet."}</p>
+            <p className="text-muted">{connection.lastSyncedAt ? `Last synced ${zoneTime(connection.lastSyncedAt, timeZone)}` : "Not synced yet."}</p>
             {connection.lastError ? <p className="text-danger">Last problem: {connection.lastError.replace(/\.+$/, "")}. If it keeps happening, disconnect and connect again.</p> : null}
             <ActionForm action={disconnectCalendarSyncAction.bind(null, subAccountId, calendarId)}>
               <SubmitButton variant="secondary" size="sm">Disconnect</SubmitButton>
