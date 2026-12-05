@@ -172,7 +172,9 @@ A per-form toggle in the builder: **Lead quality → Validate emails and phone n
     allows 30 checks per IP per form in 10 minutes and runs `checkFormField`.
   - The error shows under the field, with a red border. An email that passes every check (including
     the server's) gets a green border and a small "Verified email" tick; a valid phone gets "Valid number".
-    Editing the field clears the tick until it's checked again.
+    Editing the field clears the tick until it's checked again. "Checking…" (a spinner) and the tick sit
+    inside the field, at its right edge, so nothing below moves as the visitor leaves the field: a line
+    appearing under it would push the consent box or Submit down mid-click and the click would miss.
 - **While a check is running or has failed:** Next and Submit stay disabled.
 - **Clicking Next or Submit on an unchecked field:** the field is checked first.
 - **On submit:** the server runs every check again (`checkLeads` in `submitForm`), so a script
@@ -251,6 +253,9 @@ Agency settings → **Email checking on forms**:
 - With no email match, it updates the contact with the same phone number. Numbers are compared by their digits (the last 10, or the whole number when shorter), so `+91 98765 43210`, `098765-43210` and `9876543210` match. When several contacts match, the one with the exact same text wins, then the oldest.
 - Otherwise it creates a new contact.
 - Bookings, checkouts, webinar registrations and inbound messages use the same rule (`app.match_contact`).
+
+A form with one name field and no **Last name** field (the popup / funnel opt-in's "Name") takes full
+names: "Priya Sharma" is saved as first name "Priya", last name "Sharma", as website (HTML) forms do.
 
 ## Tracking (native tracker)
 Every form, popup and website-page form saves where the lead came from. Nothing to set up per form:

@@ -346,6 +346,15 @@ export function validateSubmission(form: PublicForm, raw: FormValues) {
     if (def) errors[customFieldIds[def.key]!] = message.slice(def.label.length + 1).trim();
   }
   if (Object.keys(errors).length) throw new FormValidationError(errors);
+  // A form with one name field (the popup / funnel opt-in's "Name") gets full names: "Priya Sharma" is
+  // first "Priya", last "Sharma", as website forms already do, so "Hi {{contact.first_name}}" reads right.
+  if (contact.first_name && !contact.last_name && !form.fields.some((f) => f.kind === "last_name")) {
+    const [first, ...rest] = contact.first_name.split(/\s+/);
+    if (rest.length) {
+      contact.first_name = first!;
+      contact.last_name = rest.join(" ");
+    }
+  }
   return { contact, custom: { ...answerValues, ...parsed.set }, answers, fieldIds, disqualified: isDisqualified(form.fields, form.settings.disqualify, raw, form.settings.layout) };
 }
 

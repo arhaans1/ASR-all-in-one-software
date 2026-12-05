@@ -342,12 +342,6 @@ function FieldInput({
     <p id={`${id}-err`} className="asr-field-error mt-1 text-sm text-red-600">
       {error}
     </p>
-  ) : checking ? (
-    <p className="mt-1 flex items-center gap-1.5 text-sm opacity-60" role="status">
-      <Loader2 className="size-3.5 animate-spin" /> Checking…
-    </p>
-  ) : verified ? (
-    <VerifiedNote id={`${id}-ok`} text="Verified email" />
   ) : null;
   const common = { id, "aria-invalid": error ? true : undefined, "aria-describedby": error ? `${id}-err` : verified ? `${id}-ok` : undefined, required: f.required };
 
@@ -437,17 +431,20 @@ function FieldInput({
           ))}
         </select>
       ) : (
-        <input
-          {...common}
-          type={kind === "email" ? "email" : kind === "phone" ? "tel" : kind === "date" ? "date" : kind === "time" ? "time" : kind === "datetime" ? "datetime-local" : "text"}
-          inputMode={kind === "number" ? "decimal" : kind === "phone" ? "tel" : undefined}
-          autoComplete={(AUTOCOMPLETE as Record<string, string>)[f.kind]}
-          value={str}
-          placeholder={f.placeholder ?? undefined}
-          onChange={(e) => onChange(e.target.value)}
-          onBlur={kind === "email" || kind === "phone" ? onBlur : undefined}
-          className={stateCls(inputCls, !!error, verified)}
-        />
+        <div className="relative">
+          <input
+            {...common}
+            type={kind === "email" ? "email" : kind === "phone" ? "tel" : kind === "date" ? "date" : kind === "time" ? "time" : kind === "datetime" ? "datetime-local" : "text"}
+            inputMode={kind === "number" ? "decimal" : kind === "phone" ? "tel" : undefined}
+            autoComplete={(AUTOCOMPLETE as Record<string, string>)[f.kind]}
+            value={str}
+            placeholder={f.placeholder ?? undefined}
+            onChange={(e) => onChange(e.target.value)}
+            onBlur={kind === "email" || kind === "phone" ? onBlur : undefined}
+            className={stateCls(cn(inputCls, (kind === "email" || kind === "phone") && "pr-10"), !!error, verified)}
+          />
+          {kind === "email" || kind === "phone" ? <FieldStatus id={id} checking={checking && !error} verified={verified && !error} text={kind === "email" ? "Verified email" : "Valid number"} /> : null}
+        </div>
       )}
       {err}
     </div>
@@ -522,11 +519,26 @@ function stateCls(base: string, invalid: boolean, verified: boolean) {
   return cn(base, invalid && "border-red-500 focus:border-red-500 focus:ring-red-500/25", !invalid && verified && "border-green-600 focus:border-green-600 focus:ring-green-600/25");
 }
 
-function VerifiedNote({ id, text }: { id: string; text: string }) {
+/**
+ * "Checking…" and the verified tick, shown inside the field (right edge) rather than as a new line under it:
+ * they appear as the person leaves the field, often on the mousedown of the next checkbox or button, and a
+ * line pushing that control down would make the click miss it.
+ */
+function FieldStatus({ id, checking, verified, text }: { id: string; checking: boolean; verified: boolean; text: string }) {
   return (
-    <p id={id} className="mt-1 flex items-center gap-1 text-xs font-medium text-green-700" role="status">
-      <CheckCircle2 className="size-3.5" aria-hidden /> {text}
-    </p>
+    <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center" role="status">
+      {checking ? (
+        <>
+          <Loader2 className="size-4 animate-spin opacity-50" aria-hidden />
+          <span className="sr-only">Checking…</span>
+        </>
+      ) : verified ? (
+        <span id={`${id}-ok`} className="flex items-center text-green-700" title={text}>
+          <CheckCircle2 className="size-4" aria-hidden />
+          <span className="sr-only">{text}</span>
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -588,37 +600,38 @@ function PhoneField({
             </option>
           )}
         </select>
-        <input
-          id={id}
-          name={f.id}
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel-national"
-          required={f.required}
-          aria-invalid={!!message}
-          aria-describedby={message ? `${id}-err` : verified ? `${id}-ok` : undefined}
-          value={value}
-          placeholder={f.placeholder ?? (country === "IN" ? "98765 43210" : `Number without ${dial}`)}
-          onChange={(e) => {
-            onChange(e.target.value);
-            if (hint) setHint(null);
-          }}
-          onBlur={() => {
-            if (!value.trim()) return;
-            const r = normalizePhone(value, country);
-            setHint(r.ok ? null : r.error);
-            if (r.ok && r.country !== country) onCountry(r.country);
-            onBlur?.();
-          }}
-          className={stateCls(inputCls, !!message, verified && !message)}
-        />
+        <div className="relative min-w-0 flex-1">
+          <input
+            id={id}
+            name={f.id}
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel-national"
+            required={f.required}
+            aria-invalid={!!message}
+            aria-describedby={message ? `${id}-err` : verified ? `${id}-ok` : undefined}
+            value={value}
+            placeholder={f.placeholder ?? (country === "IN" ? "98765 43210" : `Number without ${dial}`)}
+            onChange={(e) => {
+              onChange(e.target.value);
+              if (hint) setHint(null);
+            }}
+            onBlur={() => {
+              if (!value.trim()) return;
+              const r = normalizePhone(value, country);
+              setHint(r.ok ? null : r.error);
+              if (r.ok && r.country !== country) onCountry(r.country);
+              onBlur?.();
+            }}
+            className={stateCls(cn(inputCls, "pr-10"), !!message, verified && !message)}
+          />
+          <FieldStatus id={id} checking={false} verified={verified && !message} text="Valid number" />
+        </div>
       </div>
       {message ? (
         <p id={`${id}-err`} className="asr-field-error mt-1 text-sm text-red-600">
           {message}
         </p>
-      ) : verified ? (
-        <VerifiedNote id={`${id}-ok`} text="Valid number" />
       ) : null}
     </div>
   );
