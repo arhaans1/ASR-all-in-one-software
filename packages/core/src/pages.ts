@@ -1,5 +1,5 @@
 import { pages, type UserTx } from "@asr/db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
@@ -52,7 +52,11 @@ export async function listPages(tx: UserTx, subAccountId: string) {
 
 export async function getPage(tx: UserTx, subAccountId: string, pageId: string) {
   const [row] = await tx
-    .select()
+    .select({
+      ...getTableColumns(pages),
+      // Compared in the database: jsonb equality ignores key order, which parsing the content changes.
+      liveInSync: sql<boolean>`coalesce(${pages.publishedContent} = ${pages.content}, false)`,
+    })
     .from(pages)
     .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)));
   if (!row) return null;

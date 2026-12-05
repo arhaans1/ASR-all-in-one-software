@@ -113,15 +113,16 @@ describe("companies", () => {
   it("adds companies from the names typed on contacts", async () => {
     await contact("Farah", "Beta Ltd");
     await contact("Gita", "beta ltd");
-    await contact("Hari", "Gamma");
+    await contact("Hari", "gamma");
+    await contact("Hema", "Gamma"); // typed later, but with capitals: this spelling names the company
     await contact("Indu", "  ");
     const r = await as(owner, (tx) => createCompaniesFromContacts(tx, scope()));
-    // Acme Inc (4 contacts kept the name after the delete), Beta Ltd (2), Gamma (1).
-    expect(r).toEqual({ companies: 3, contacts: 7 });
+    // Acme Inc (4 contacts kept the name after the delete), Beta Ltd (2), Gamma (2).
+    expect(r).toEqual({ companies: 3, contacts: 8 });
     expect((await as(owner, (tx) => listCompanies(tx, subAccountId))).map((c) => [c.name, c.contacts])).toEqual([
       ["Acme Inc", 4],
       ["Beta Ltd", 2],
-      ["Gamma", 1],
+      ["Gamma", 2],
     ]);
     expect(await as(owner, (tx) => createCompaniesFromContacts(tx, scope()))).toEqual({ companies: 0, contacts: 0 });
   });

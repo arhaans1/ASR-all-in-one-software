@@ -139,12 +139,15 @@ describe("AI page building", () => {
     const live = await visit();
     expect(live).toMatchObject({ businessName: "Smile Dental", title: "Teeth whitening offer" });
     expect(live!.content.sections.map((s) => s.type)).toEqual(["hero", "cta", "faq"]);
+    // The editor shows "Live", not "Update live page", right after publishing.
+    expect((await as(builder, (tx) => getPage(tx, subAccountId, page.id)))!.liveInSync).toBe(true);
 
     // Draft edits don't change the live page until published again.
     await as(builder, (tx) => savePageContent(tx, subAccountId, page.id, generated.content));
     expect((await visit())!.content.sections).toHaveLength(3);
     const list = await as(builder, (tx) => listPages(tx, subAccountId));
     expect(list.find((p) => p.id === page.id)).toMatchObject({ hasUnpublishedChanges: true });
+    expect((await as(builder, (tx) => getPage(tx, subAccountId, page.id)))!.liveInSync).toBe(false);
     await as(builder, (tx) => unpublishPage(tx, subAccountId, page.id));
     expect(await visit()).toBeNull();
     expect((await as(owner, (tx) => getPage(tx, subAccountId, page.id)))!.content.sections).toHaveLength(2);

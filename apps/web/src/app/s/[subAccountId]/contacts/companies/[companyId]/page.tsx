@@ -86,7 +86,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ subAcc
               </div>
             ) : null}
             {company.description ? <p className="border-t border-line pt-3 whitespace-pre-line text-muted">{company.description}</p> : null}
-            {!website && !company.phone && !company.email && !company.address && !company.description ? <p className="text-muted">No details yet.</p> : null}
+            {!website && !company.phone && !company.email && !company.address && !company.description && !company.gstin && !company.pan && !company.stateCode ? <p className="text-muted">No details yet.</p> : null}
           </dl>
         </Card>
 
