@@ -83,3 +83,21 @@ export async function openBooking(page: Page, calendarId: string) {
   const tz = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
   await expect(page.getByText(`(${tz.replace("_", " ")})`, { exact: true })).toBeVisible();
 }
+
+/** The student asks for a sign-in link on the portal and opens it from the (mock) email. */
+export async function studentSignIn(page: Page, subAccountId: string, email: string) {
+  await page.goto(`/learn/${subAccountId}`);
+  const before = (await sentTo("ses")).length;
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  const link = await eventually(async () => {
+    const mails = (await sentTo("ses")).slice(before).map((r) => JSON.stringify(r.body));
+    for (const m of mails) {
+      const found = new RegExp(`https?:[^"\\s]*?/learn/${subAccountId}/access/[A-Za-z0-9._~-]+`).exec(m.replace(/\\\//g, "/"));
+      if (found && m.includes(email)) return found[0];
+    }
+    return null;
+  }, "the sign-in email");
+  await page.goto(link);
+  await page.waitForURL(new RegExp(`/learn/${subAccountId}/?$`));
+}

@@ -11,6 +11,7 @@ import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { PostImageField } from "./post-image-field";
 import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, linkGroupAction, pinAction, productGrantAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
+import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
 
@@ -112,7 +113,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   ) : null}
                   <div className="flex items-center gap-4 pt-1 text-xs text-muted">
                     <span className="inline-flex items-center gap-1"><Heart className="size-3.5" /> {p.likeCount}</span>
-                    <Link href={`${base}/p/${p.id}`} className="inline-flex items-center gap-1 hover:text-ink"><MessageCircle className="size-3.5" /> {p.commentCount} comments</Link>
+                    <Link href={`${base}/p/${p.id}`} className="inline-flex items-center gap-1 hover:text-ink"><MessageCircle className="size-3.5" /> {plural(p.commentCount, "comment")}</Link>
                     {p.broadcastId ? <span className="inline-flex items-center gap-1" title="Emailed to members"><Mail className="size-3.5" /> Emailed</span> : null}
                     {moderator ? (
                       <div className="ml-auto flex items-center gap-1">

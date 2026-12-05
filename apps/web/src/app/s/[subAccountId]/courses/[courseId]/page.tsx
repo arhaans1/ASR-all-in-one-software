@@ -11,6 +11,7 @@ import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCourseGroupAction } from "../../community/actions";
 import { deleteCommentAction, deleteCourseAction, enrollAction, replyCommentAction, setBundleAction, setEnrollmentAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
+import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Course" };
 const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
@@ -51,7 +52,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   return (
     <>
       <Link href={`/s/${subAccountId}/courses`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Courses</Link>
-      <PageHeader title={course.title} description={course.bundleCourseIds.length ? `Bundle · ${course.bundleCourseIds.length} courses${totalLessons ? ` · plus ${totalLessons} lessons of its own` : ""}` : `${course.modules.length} modules · ${totalLessons} lessons`} actions={course.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Draft — students can't see it yet</Badge>} />
+      <PageHeader title={course.title} description={course.bundleCourseIds.length ? `Bundle · ${plural(course.bundleCourseIds.length, "course")}${totalLessons ? ` · plus ${plural(totalLessons, "lesson")} of its own` : ""}` : `${plural(course.modules.length, "module")} · ${plural(totalLessons, "lesson")}`} actions={course.status === "published" ? <Badge tone="success">Published</Badge> : <Badge>Draft — students can't see it yet</Badge>} />
       <nav className="mb-6 flex gap-1 border-b border-line">
         {tabs.map(([key, label]) => (
           <Link key={key} href={`${base}?tab=${key}`} className={cn("-mb-px border-b-2 px-3 py-2 text-sm", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>{label}</Link>
@@ -66,7 +67,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
               {included.map((c) => (
                 <li key={c.id}>
                   <Link href={`/s/${subAccountId}/courses/${c.id}`} className="font-medium text-brand hover:underline">{c.title}</Link>
-                  <span className="text-muted"> · {c.lessons} lessons{c.status === "published" ? "" : " · Draft, hidden from students"}</span>
+                  <span className="text-muted"> · {plural(c.lessons, "lesson")}{c.status === "published" ? "" : " · Draft, hidden from students"}</span>
                 </li>
               ))}
             </ol>
@@ -248,7 +249,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                     {others.filter((c) => c.bundleCourses === 0).map((c) => (
                       <label key={c.id} className="flex items-start gap-2 text-sm">
                         <input type="checkbox" name="courseIds" value={c.id} defaultChecked={course.bundleCourseIds.includes(c.id)} className="mt-0.5 size-4" />
-                        <span>{c.title}<span className="block text-xs text-muted">{c.lessons} lessons{c.status === "published" ? "" : " · Draft, hidden from students until you publish it"}</span></span>
+                        <span>{c.title}<span className="block text-xs text-muted">{plural(c.lessons, "lesson")}{c.status === "published" ? "" : " · Draft, hidden from students until you publish it"}</span></span>
                       </label>
                     ))}
                   </div>
