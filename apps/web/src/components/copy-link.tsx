@@ -3,13 +3,13 @@
 import { useState } from "react";
 
 /** Shows a link with a copy button (used for invite links, which are only shown once). */
-export function CopyLink({ url, note }: { url: string; note?: string }) {
+export function CopyLink({ url, note, label = "Link to copy" }: { url: string; note?: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="mt-3 rounded-md border border-line bg-canvas p-3 text-sm">
       {note ? <p className="mb-2 text-muted">{note}</p> : null}
       <div className="flex gap-2">
-        <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="min-w-0 flex-1 rounded border border-line bg-surface px-2 py-1 text-xs" />
+        <input readOnly aria-label={label} value={url} onFocus={(e) => e.currentTarget.select()} className="min-w-0 flex-1 rounded border border-line bg-surface px-2 py-1 text-xs" />
         <button
           type="button"
           onClick={async () => {

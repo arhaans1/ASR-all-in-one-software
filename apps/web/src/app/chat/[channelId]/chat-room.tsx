@@ -59,7 +59,10 @@ export function ChatRoom({ channelId, widget }: { channelId: string; widget: Wid
     return () => clearInterval(t);
   }, [token, last, poll]);
 
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages.length]);
+  // A block body: newer browsers return a Promise from scrollIntoView, and React would call it as the cleanup.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [messages.length]);
 
   async function start(form: FormData) {
     setBusy(true);
@@ -116,11 +119,11 @@ export function ChatRoom({ channelId, widget }: { channelId: string; widget: Wid
           }}
         >
           {widget.greeting ? <p className="rounded-xl bg-black/5 px-3 py-2 text-sm whitespace-pre-line">{widget.greeting}</p> : null}
-          <input name="name" required maxLength={100} placeholder="Your name" autoComplete="name" className={input} />
-          <input name="email" type="email" maxLength={200} placeholder={widget.askPhone ? "Email (or phone)" : "Email"} autoComplete="email" required={!widget.askPhone} className={input} />
-          {widget.askPhone ? <input name="phone" type="tel" maxLength={40} placeholder="Phone with country code, e.g. +91 98765 43210" autoComplete="tel" className={input} /> : null}
+          <input name="name" required maxLength={100} aria-label="Your name" placeholder="Your name" autoComplete="name" className={input} />
+          <input name="email" type="email" maxLength={200} aria-label={widget.askPhone ? "Email (or phone)" : "Email"} placeholder={widget.askPhone ? "Email (or phone)" : "Email"} autoComplete="email" required={!widget.askPhone} className={input} />
+          {widget.askPhone ? <input name="phone" type="tel" maxLength={40} aria-label="Phone" placeholder="Phone with country code, e.g. +91 98765 43210" autoComplete="tel" className={input} /> : null}
           <input name="company" tabIndex={-1} autoComplete="off" aria-hidden className="hidden" />
-          <textarea name="message" required maxLength={2000} rows={4} placeholder="How can we help?" className={input} />
+          <textarea name="message" required maxLength={2000} rows={4} aria-label="Message" placeholder="How can we help?" className={input} />
           {error ? <p className="text-sm text-red-600">{error}</p> : null}
           <button type="submit" disabled={busy} className="mt-auto inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60" style={{ background: widget.color }}>
             {busy ? <Loader2 className="size-4 animate-spin" /> : null} Start chat
@@ -128,7 +131,7 @@ export function ChatRoom({ channelId, widget }: { channelId: string; widget: Wid
         </form>
       ) : (
         <>
-          <div className="flex-1 space-y-2 overflow-y-auto p-4">
+          <div role="log" aria-live="polite" aria-label="Chat messages" className="flex-1 space-y-2 overflow-y-auto p-4">
             {widget.greeting ? <p className="max-w-[85%] rounded-2xl rounded-bl-sm bg-black/5 px-3 py-2 text-sm whitespace-pre-line">{widget.greeting}</p> : null}
             {messages.map((m) => (
               <div key={m.id} className={m.direction === "inbound" ? "flex justify-end" : "flex justify-start"}>
