@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 type Recorded = { service: string; method: string; path: string; body: unknown; at: number };
-type Sub = { id: string; planId: string; amount: number; currency: string; secret: string; status: "created" | "active" | "cancelled"; startAt: number | null; payments: string[] };
+type Sub = { id: string; planId: string; amount: number; currency: string; secret: string; status: "created" | "authenticated" | "active" | "cancelled"; startAt: number | null; payments: string[]; authPayment: string | null };
 type Link = { id: string; amount: number; currency: string; callbackUrl: string; referenceId: string; secret: string; status: "created" | "paid"; paymentId: string | null; description: string };
 
 /** A throwaway self-signed certificate for signing SNS messages (made with openssl at start). */
@@ -86,7 +86,7 @@ export function startMocks(port: number) {
       const plan = plans.get(b.plan_id);
       if (!plan) return json(res, 400, { error: { description: "The id provided does not exist" } });
       const id = `sub_${randomBytes(7).toString("hex")}`;
-      subs.set(id, { id, planId: b.plan_id, amount: plan.amount, currency: plan.currency, secret, status: "created", startAt: b.start_at ?? null, payments: [] });
+      subs.set(id, { id, planId: b.plan_id, amount: plan.amount, currency: plan.currency, secret, status: "created", startAt: b.start_at ?? null, payments: [], authPayment: null });
       return json(res, 200, { id, entity: "subscription", plan_id: b.plan_id, status: "created", short_url: `${publicUrl}/rzp-sub/${id}` });
     }
     const subPath = /^\/v1\/subscriptions\/(sub_\w+)(\/cancel)?$/.exec(path);
@@ -179,8 +179,14 @@ export function startMocks(port: number) {
         const callback = url.searchParams.get("callback") ?? "";
         if (!sub || !/^http:\/\/localhost:\d+\//.test(callback)) return json(res, 404, { error: "unknown subscription" });
         const paymentId = `pay_${randomBytes(7).toString("hex")}`;
-        sub.payments.push(paymentId);
-        sub.status = "active";
+        if (sub.startAt && sub.startAt * 1000 > Date.now()) {
+          // A free trial: only the card or mandate is checked (a small refunded amount); the first charge is at start_at.
+          sub.authPayment = paymentId;
+          sub.status = "authenticated";
+        } else {
+          sub.payments.push(paymentId);
+          sub.status = "active";
+        }
         const sig = createHmac("sha256", sub.secret).update(`${paymentId}|${sub.id}`).digest("hex");
         const field = (k: string, v: string) => `<input type="hidden" name="${k}" value="${v}">`;
         res.writeHead(200, { "content-type": "text/html" });

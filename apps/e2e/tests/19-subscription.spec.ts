@@ -64,7 +64,7 @@ test("subscription: the buyer pays the first month through Razorpay Checkout (si
     event: "subscription.charged",
     payload: {
       subscription: { entity: { id: s!.provider_subscription_id, notes: { subscription_id: s!.id }, current_end: nextEnd } },
-      payment: { entity: { id: "pay_renewal2", amount: 99900, status: "captured" } },
+      payment: { entity: { id: unique("pay_renewal").replace(/-/g, ""), amount: 99900, status: "captured" } },
     },
   });
   const signature = createHmac("sha256", "e2e_webhook_secret").update(renewal).digest("hex");
