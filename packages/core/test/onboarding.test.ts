@@ -162,7 +162,7 @@ describe("manual onboarding", () => {
     expect(await errorOf(as(u.member, (tx) => onboardClient(tx, agencyId, { name: "Sneaky" })))).toMatch(/permission/);
     await t.admin.update(agencies).set({ plan: "pro" }).where(eq(agencies.id, agencyId));
     await t.admin.update(agencies).set({ plan: "free" }).where(eq(agencies.id, agencyId));
-    expect(await errorOf(as(u.owner, (tx) => onboardClient(tx, agencyId, { name: "One too many" })))).toMatch(/allows 1 client accounts/i);
+    expect(await errorOf(as(u.owner, (tx) => onboardClient(tx, agencyId, { name: "One too many" })))).toMatch(/allows 1 client account\./i);
     await t.admin.update(agencies).set({ plan: "unlimited" }).where(eq(agencies.id, agencyId));
   });
 });
@@ -278,7 +278,7 @@ describe("agency account limits", () => {
     await t.admin.update(agencies).set({ plan: "free" }).where(eq(agencies.id, own));
     const first = await as(u.owner, (tx) => onboardClient(tx, own, { name: "First Clinic" }));
     expect(first.status).toBe("created");
-    expect(await errorOf(as(u.owner, (tx) => onboardClient(tx, own, { name: "Second Clinic" })))).toMatch(/allows 1 client accounts/i);
+    expect(await errorOf(as(u.owner, (tx) => onboardClient(tx, own, { name: "Second Clinic" })))).toMatch(/allows 1 client account\./i);
     await as(u.owner, (tx) => archiveSubAccount(tx, first.subAccountId!, "First Clinic"));
     expect(await as(u.owner, (tx) => onboardClient(tx, own, { name: "Second Clinic" }))).toMatchObject({ status: "created" });
   });

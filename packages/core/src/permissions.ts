@@ -17,7 +17,7 @@ export async function guarded<T>(run: () => Promise<T>): Promise<T> {
   } catch (error) {
     const cause = (error as { cause?: { code?: string; message?: string } }).cause;
     if (cause?.code === "42501" || cause?.code === "22023" || cause?.code === "23503" || cause?.code === "P0002") {
-      const msg = cause.message && cause.message !== "not allowed" ? cause.message : "You don't have permission to do that.";
+      const msg = (cause.message && cause.message !== "not allowed" ? cause.message : "You don't have permission to do that.").replace(/\b1 client accounts\b/, "1 client account");
       throw new UserFacingError(msg.charAt(0).toUpperCase() + msg.slice(1) + (msg.endsWith(".") ? "" : "."));
     }
     throw error;
