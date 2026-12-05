@@ -49,7 +49,7 @@ export const formSpecSettingsSchema = z
   .partial();
 export type FormSpecSettings = z.input<typeof formSpecSettingsSchema>;
 
-const PREFERRED: Partial<Record<FieldKind, string>> = { first_name: "first_name", last_name: "last_name", email: "email", phone: "phone", company: "company", consent: "consent" };
+const PREFERRED: Partial<Record<FieldKind, string>> = { full_name: "full_name", first_name: "first_name", last_name: "last_name", email: "email", phone: "phone", company: "company", consent: "consent" };
 
 /**
  * Turns the described fields into form fields: checks custom field keys against the account's contact

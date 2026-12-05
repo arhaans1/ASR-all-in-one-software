@@ -15,8 +15,19 @@ type Tracking = Record<string, string>;
  * event goes to the page, which has the Pixel) and the forms script in frame mode, so custom forms and pop-up buttons
  * work. A small script reports the height so the section fits its content.
  */
-export function codeDocument(html: string, opts: { origin: string; tracking: Tracking | null; live: boolean }): string {
-  const head: string[] = ['<meta charset="utf-8">', '<meta name="viewport" content="width=device-width, initial-scale=1">', '<base target="_top">', "<style>html,body{margin:0}</style>"];
+export type CodeTheme = { dark: boolean; serif: boolean };
+
+/**
+ * The frame's starting styles: the page's font and text colour, some breathing room and images that fit, instead
+ * of the browser's bare defaults (Times, no padding). They come first, so the account's own CSS overrides them.
+ */
+export function codeBaseStyle(theme: CodeTheme = { dark: false, serif: false }) {
+  const font = theme.serif ? 'ui-serif,Georgia,Cambria,"Times New Roman",serif' : 'ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif';
+  return `html,body{margin:0}body{padding:32px 16px;font-family:${font};line-height:1.6;color:${theme.dark ? "#ffffff" : "#0b0b10"};-webkit-font-smoothing:antialiased}img,video{max-width:100%;height:auto}`;
+}
+
+export function codeDocument(html: string, opts: { origin: string; tracking: Tracking | null; live: boolean; theme?: CodeTheme }): string {
+  const head: string[] = ['<meta charset="utf-8">', '<meta name="viewport" content="width=device-width, initial-scale=1">', '<base target="_top">', `<style>${codeBaseStyle(opts.theme)}</style>`];
   if (opts.live) {
     const data: Tracking = {};
     for (const [k, v] of Object.entries(opts.tracking ?? {})) if (k !== "event_id" && typeof v === "string") data[k] = v;
@@ -34,10 +45,12 @@ export function codeDocument(html: string, opts: { origin: string; tracking: Tra
 }
 
 /** A custom code section (docs/CUSTOM-PAGES.md): sandboxed, as tall as its content. */
-export function CodeBlock({ html, editing }: { html: string; editing: boolean }) {
+export function CodeBlock({ html, editing, theme }: { html: string; editing: boolean; theme?: CodeTheme }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(160);
   const [doc, setDoc] = useState<string | null>(null);
+  const dark = theme?.dark ?? false;
+  const serif = theme?.serif ?? false;
 
   useEffect(() => {
     let tracking: Tracking | null = null;
@@ -47,8 +60,8 @@ export function CodeBlock({ html, editing }: { html: string; editing: boolean })
     } catch {
       tracking = null;
     }
-    setDoc(codeDocument(html, { origin: window.location.origin, tracking, live: !editing }));
-  }, [html, editing]);
+    setDoc(codeDocument(html, { origin: window.location.origin, tracking, live: !editing, theme: { dark, serif } }));
+  }, [html, editing, dark, serif]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {

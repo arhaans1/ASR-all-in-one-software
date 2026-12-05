@@ -4,12 +4,13 @@ import type { CustomFieldType } from "./field-types";
 
 /** Browser-safe form definitions: field kinds, settings and show/hide logic. */
 
-export const CONTACT_FIELD_KINDS = ["first_name", "last_name", "email", "phone", "company"] as const;
+export const CONTACT_FIELD_KINDS = ["full_name", "first_name", "last_name", "email", "phone", "company"] as const;
 export const QUESTION_KINDS = ["text", "textarea", "select", "radio", "checkboxes", "date", "number", "rating", "consent", "signature"] as const;
 export const FIELD_KINDS = [...CONTACT_FIELD_KINDS, "custom", ...QUESTION_KINDS, "hidden", "heading", "page_break"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 
 export const FIELD_KIND_LABELS: Record<FieldKind, string> = {
+  full_name: "Full name",
   first_name: "First name",
   last_name: "Last name",
   email: "Email",

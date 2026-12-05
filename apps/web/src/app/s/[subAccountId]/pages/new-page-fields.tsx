@@ -63,6 +63,15 @@ export function NewPageFields({ hasAiKey }: { hasAiKey: boolean }) {
         )
       ) : null}
       <Field label="Page name" hint={mode === "ai" ? "optional" : undefined} name="title" required={mode === "blank"} placeholder="e.g. Whitening offer" />
+      <Field
+        label="Web address"
+        hint="optional (made from the name)"
+        name="slug"
+        placeholder="e.g. whitening-offer"
+        pattern="[a-z0-9]([a-z0-9\-]{0,62}[a-z0-9])?"
+        title="Lowercase letters, numbers and dashes"
+        maxLength={64}
+      />
     </>
   );
 }

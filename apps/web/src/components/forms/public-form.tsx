@@ -286,7 +286,7 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
   );
 }
 
-const AUTOCOMPLETE = { first_name: "given-name", last_name: "family-name", email: "email", phone: "tel", company: "organization" };
+const AUTOCOMPLETE = { full_name: "name", first_name: "given-name", last_name: "family-name", email: "email", phone: "tel", company: "organization" };
 
 function FieldInput({
   field: f,
