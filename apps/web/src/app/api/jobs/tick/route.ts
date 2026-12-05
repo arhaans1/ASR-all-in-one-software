@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, purgeArchived, runAppointmentReminders, runBookingHolds, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runDocumentEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders } from "@asr/core";
+import { pruneMetaEventLog, purgeArchived, runAppointmentReminders, runBookingHolds, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runDocumentEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -73,12 +73,13 @@ async function tick(request: Request) {
   const metaAuto = await runMetaAutoEvents(run).catch((error) => (console.error("meta auto events failed", error instanceof Error ? error.message : "error"), null));
   const metaLogPruned = await pruneMetaEventLog(run).catch((error) => (console.error("meta log prune failed", error), 0));
   // Facebook / Instagram replies and DMs that Meta was too busy for (rate limits), tried again (docs/SOCIAL.md).
+  const waRegistrations = await runWhatsAppRegistrations(run).catch((error) => (console.error("whatsapp registrations failed", error instanceof Error ? error.message : "error"), null));
   const socialOutbox = await runSocialOutbox(run).catch((error) => (console.error("social outbox failed", error instanceof Error ? error.message : "error"), null));
   // Post insights and follower counts that are due (a few per minute; the worker does the same once updated).
   const socialInsights = Date.now() - started < 50_000 ? await runSocialInsights(run, { limit: 5 }).catch((error) => (console.error("social insights failed", error instanceof Error ? error.message : "error"), null)) : null;
   // Agencies and client accounts deleted (archived) more than 30 days ago are removed for good, every 15 minutes.
   const purged = new Date().getUTCMinutes() % 15 === 7 ? await purgeArchived(run).catch((error) => (console.error("purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
-  return Response.json({ ...total, purged, scheduled, inboundMedia, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, holdsReleased, metaAuto, metaLogPruned, socialOutbox, socialInsights });
+  return Response.json({ ...total, purged, scheduled, inboundMedia, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, holdsReleased, metaAuto, metaLogPruned, waRegistrations, socialOutbox, socialInsights });
 }
 
 export const GET = tick;

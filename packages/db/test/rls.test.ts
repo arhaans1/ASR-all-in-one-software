@@ -1995,6 +1995,11 @@ describe("built-in email (SES)", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.whatsapp_webhook_seen(${nil}::uuid, true)`)))).toBe("42501");
     expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.whatsapp_embedded_channels('123', null)`)))).toBe("42501");
     expect(await service((tx) => tx.execute(sql`select * from app.whatsapp_embedded_channels('123', null)`))).toHaveLength(0);
+    // Registering numbers later (Embedded Signup numbers whose /register failed at connect): server only.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.whatsapp_set_registration(${nil}::uuid, '{}'::jsonb, null, null)`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select * from app.whatsapp_registrations_due(5)`)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select * from app.whatsapp_registrations_due(5)`)))).toBe("42501");
+    expect(await service((tx) => tx.execute(sql`select * from app.whatsapp_registrations_due(5)`))).toHaveLength(0);
     await as(ids.clientAdmin, (tx) => tx.update(emailSettings).set({ inboundReplies: false, inboundForwardTo: "desk@a1.in", inboundCreateContacts: true }).where(eq(emailSettings.subAccountId, ids.subA1)));
     expect(await as(ids.ownerB, (tx) => tx.update(emailSettings).set({ inboundForwardTo: "evil@b.in" }).where(eq(emailSettings.subAccountId, ids.subA1)).returning())).toEqual([]);
     expect((await service((tx) => tx.execute(sql`select inbound_replies from app.email_reply_target(${ids.subA1}, 'x@y.in')`)))[0]).toMatchObject({ inbound_replies: false });

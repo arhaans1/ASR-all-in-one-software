@@ -60,19 +60,41 @@ only; the token never reaches the browser. Each check shows as *Done*, *To do* o
    - `config_id = META_ES_CONFIG_ID`
    - `response_type: "code"` and `override_default_response_type: true`
    - `extras: { setup: {}, sessionInfoVersion: "3" }`, plus `featureType: "whatsapp_business_app_onboarding"` when the client ticks "keep using the WhatsApp Business app" (coexistence).
-2. Meta's window posts a `WA_EMBEDDED_SIGNUP` message (`FINISH…`) with `waba_id` and `phone_number_id`. `FB.login` returns a one-time `code`. The page sends both to `completeEmbeddedSignupAction`; admins only.
+2. Meta's window posts a `WA_EMBEDDED_SIGNUP` message (`FINISH…`) with `waba_id` and usually `phone_number_id` (`FINISH_ONLY_WABA` and some virtual-number flows have none). `FB.login` returns a one-time `code`. The page sends both, plus the message's plain fields (event, ids, step names) as `session` for support, to `completeEmbeddedSignupAction`; admins only.
 3. On the server (`completeEmbeddedSignup`):
    1. **Exchange the code**: `GET /oauth/access_token` with `META_APP_ID` and `META_APP_SECRET`. This gives a business token.
    2. **Subscribe** ASR's app to the client's WABA: `POST /{waba}/subscribed_apps`. That makes the WABA's webhooks come to ASR's app webhook.
    3. **Register** the number for the Cloud API: `POST /{phone}/register` with `{messaging_product: "whatsapp", pin}`.
       - The PIN is the one the client typed if the number already has two-step verification. Otherwise a new random 6-digit PIN is set and stored encrypted.
       - Coexistence numbers are skipped: they stay registered on the WhatsApp Business app.
-   4. **Check** the number (`display_phone_number`).
-   5. **Save** the channel as the signed-in admin (RLS):
-      - settings: `{phoneNumberId, wabaId, mode: "embedded", coexistence, connectedAt}`;
+   - Before registering, the number is read (`display_phone_number`, `name_status`). Without a `phone_number_id` it's looked up with `GET /{waba}/phone_numbers` (a number not yet on the Cloud API first).
+   4. **Save** the channel as the signed-in admin (RLS), whether or not steps 2 and 3 worked:
+      - settings: `{phoneNumberId, wabaId, mode: "embedded", coexistence, connectedAt, subscribed, registration: "done" | "pending", registrationError, registrationErrorDetail, registrationTries, registrationNextAt, nameStatus, signupSession}`;
       - encrypted secret: `{accessToken, pin}`;
       - no verify token.
    - A number already connected to another account here is refused (`embeddedNumberTaken`, with `app.whatsapp_embedded_channels`).
+   - Only a failed code swap (or that refusal) stops the connect. Once Meta gave a token it is kept.
+
+### Numbers that can't be registered yet
+
+A Meta virtual number whose display name is still in review ("Use a display name with a virtual number instead")
+answers `/register` with `(#100) Invalid parameter`. Such a number (or any failed subscribe or register) is saved as
+**Pending registration**:
+
+- Meta's full error is logged (`whatsapp embedded register failed`: code, `error_subcode`, `error_data`,
+  `fbtrace_id`, never the token) and kept in `registrationErrorDetail`; the popup's session info is logged with
+  `whatsapp embedded signup`.
+- The card shows the reason, the next automatic try and **Retry registration** (with an optional PIN, for a number
+  that already had two-step verification).
+- Sending from the number fails with a clear message until it's registered.
+- It's tried again (`retryEmbeddedRegistration`, which only runs the missing steps):
+  - on Meta's **phone_number_name_update** and **account_update** webhooks for the WABA (a rejected display name is
+    shown instead of retried);
+  - by the jobs tick (`runWhatsAppRegistrations`, `app.whatsapp_registrations_due`) after 15 min, 1 h, 3 h, 6 h,
+    then every 12 h (60 tries at most);
+  - with the Retry registration button.
+- Reconnecting with Facebook is offered under the card, with a reminder to pick the existing WABA: Meta allows only
+  2 virtual numbers per business, and each new WABA uses one.
 4. **Webhook** `/api/channels/whatsapp` (`handleWhatsAppAppWebhook`):
    - checks `X-Hub-Signature-256` with `META_APP_SECRET`;
    - splits the payload by change and routes each with `app.whatsapp_embedded_channels`: messages and receipts by `value.metadata.phone_number_id`, template reviews (`message_template_status_update`, no phone number) by the WABA id in `entry.id`;
@@ -118,7 +140,7 @@ and App Review (5 Dec 2026). The full list, for reference:
 5. **Webhook**: App → WhatsApp → Configuration:
    - Callback URL: `https://crm.asrmediapro.com/api/channels/whatsapp`.
    - Verify token: the value of `META_WEBHOOK_VERIFY_TOKEN`. Set the env var in Vercel and deploy *before* clicking Verify.
-   - Subscribe to the fields **messages** and **message_template_status_update**.
+   - Subscribe to the fields **messages**, **message_template_status_update**, **phone_number_name_update** and **account_update** (the last two finish pending registrations as soon as Meta approves a display name).
 6. **App settings → Basic**:
    - App icon and category.
    - Privacy policy URL `https://crm.asrmediapro.com/privacy`.
@@ -155,6 +177,11 @@ Migration `0226_whatsapp_onboarding_fns.sql` adds two functions. Both are `SECUR
 - `app.whatsapp_embedded_channels(phone_number_id, waba_id)`: the Embedded Signup channels an app-level webhook is for.
 - `app.whatsapp_webhook_seen(channel_id, inbound)`: notes `lastWebhookAt` / `lastInboundAt` in the channel's settings for the guide.
 
+Migration `0275_whatsapp_registration.sql` adds two more, also `app_service` only:
+
+- `app.whatsapp_set_registration(channel_id, settings, address, encrypted_secret)`: saves a pending number's progress.
+- `app.whatsapp_registrations_due(limit)`: pending numbers due for another automatic try.
+
 ## Tests
 
 - `packages/core/test/whatsapp-onboarding.test.ts`, with a mocked Meta; no real credentials:
@@ -165,4 +192,8 @@ Migration `0226_whatsapp_onboarding_fns.sql` adds two functions. Both are `SECUR
   - app webhook routing and signature;
   - live checks for both routes;
   - releasing the WABA on disconnect.
-- `packages/db/test/rls.test.ts`: both functions refuse users and anon.
+- `packages/core/test/whatsapp-registration.test.ts`: the virtual-number case (saved pending with the token and
+  Meta's full error, logged without the token), Retry registration (tries, PIN mismatch, success), the
+  `phone_numbers` lookup and a failed subscribe, the display name webhook (rejected, approved), the tick's back-off,
+  and the helpers refusing users.
+- `packages/db/test/rls.test.ts`: the four functions refuse users and anon.
