@@ -111,7 +111,12 @@ export function BookingWidget({
         body: JSON.stringify({ startsAt: slot.toISOString(), name: fd.get("name"), email: fd.get("email"), phone: fd.get("phone") ?? "", notes: fd.get("notes") ?? "", answers, hp: fd.get("company_website") ?? "", tracking }),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string; manageUrl?: string; meetingUrl?: string; checkoutUrl?: string };
-      if (res.ok && typeof body.checkoutUrl === "string" && body.checkoutUrl.startsWith("https://")) {
+      // A paid calendar: never show "You're booked!" before they've paid.
+      if (res.ok && typeof body.checkoutUrl === "string") {
+        if (!/^https?:\/\//.test(body.checkoutUrl)) {
+          setError("Couldn't open the payment page. Please try again.");
+          return;
+        }
         firePixelEvent(autoEventName("Schedule"), tracking.event_id);
         window.location.href = body.checkoutUrl; // the slot is held while they pay
         return;
