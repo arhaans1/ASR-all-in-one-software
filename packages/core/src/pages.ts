@@ -1,5 +1,5 @@
 import { pages, type UserTx } from "@asr/db";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
@@ -14,6 +14,7 @@ import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { appOrigin } from "./trigger-links";
 import { webinarJoinPath } from "./webinars";
 import { renderTemplate, type MergeContext } from "./merge-fields";
+import { descNullsLast } from "./sql-order";
 
 export const withIds = (sections: Section[]): StoredSection[] => sections.map((s) => ({ ...s, id: randomUUID().slice(0, 8) }));
 
@@ -46,7 +47,7 @@ export async function listPages(tx: UserTx, subAccountId: string) {
     })
     .from(pages)
     .where(eq(pages.subAccountId, subAccountId))
-    .orderBy(desc(pages.updatedAt));
+    .orderBy(descNullsLast(pages.updatedAt));
 }
 
 export async function getPage(tx: UserTx, subAccountId: string, pageId: string) {

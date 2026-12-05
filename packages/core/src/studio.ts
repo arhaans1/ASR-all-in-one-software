@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { UserFacingError } from "./errors";
 import { guarded } from "./permissions";
+import { descNullsLast } from "./sql-order";
 
 /**
  * Hierarchy phase 6: Project Studio rails. Items (documents for now) are drafted by staff, sent
@@ -41,7 +42,7 @@ export async function listStudioItems(tx: UserTx, subAccountId: string) {
     .select({ id: studioItems.id, title: studioItems.title, status: studioItems.status, itemType: studioItems.itemType, updatedAt: studioItems.updatedAt, approvedReviewId: studioItems.approvedReviewId })
     .from(studioItems)
     .where(eq(studioItems.subAccountId, subAccountId))
-    .orderBy(desc(studioItems.updatedAt));
+    .orderBy(descNullsLast(studioItems.updatedAt));
 }
 
 export async function createStudioItem(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, title: string) {
@@ -128,7 +129,7 @@ export async function updateStudioItem(tx: UserTx, itemId: string, input: { titl
 export async function getStudioItem(tx: UserTx, subAccountId: string, itemId: string) {
   const [item] = await tx.select().from(studioItems).where(and(eq(studioItems.subAccountId, subAccountId), eq(studioItems.id, itemId)));
   if (!item) return null;
-  const reviews = await tx.select().from(reviewRequests).where(and(eq(reviewRequests.itemType, item.itemType), eq(reviewRequests.itemId, item.id))).orderBy(desc(reviewRequests.createdAt));
+  const reviews = await tx.select().from(reviewRequests).where(and(eq(reviewRequests.itemType, item.itemType), eq(reviewRequests.itemId, item.id))).orderBy(descNullsLast(reviewRequests.createdAt));
   const current = reviews.find((r) => r.status !== "cancelled") ?? null;
   const comments = current
     ? await tx

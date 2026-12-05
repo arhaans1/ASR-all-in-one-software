@@ -27,6 +27,7 @@ import type { EmailDesign } from "./email-design";
 import { attachmentListInput, type MailAttachment, type MediaLink, type MessageAttachment } from "./attachments";
 import { builtinEmailReady, deliverEmail, getEmailSettings, setEmailProvider, type EmailDeps } from "./email-service";
 import { deliverSocialMessage, socialCommentForReply, socialDmTarget, socialTextLimit, socialThreadState } from "./social-engage";
+import { descNullsLast } from "./sql-order";
 
 export type ChannelKind = "email" | "whatsapp" | "whatsapp_qr" | "imap" | "chat";
 type Scope = { agencyId: string; subAccountId: string; userId: string };
@@ -200,7 +201,7 @@ export async function listConversations(tx: UserTx, subAccountId: string, opts: 
     .from(conversations)
     .innerJoin(contacts, eq(contacts.id, conversations.contactId))
     .where(and(...where))
-    .orderBy(desc(conversations.lastMessageAt))
+    .orderBy(descNullsLast(conversations.lastMessageAt))
     .limit(100);
 }
 

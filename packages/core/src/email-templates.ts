@@ -1,9 +1,10 @@
 import { emailTemplates, type UserTx } from "@asr/db";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { emailDesignSchema, STARTER_EMAIL_TEMPLATES, type EmailDesign } from "./email-design";
 import { cleanDesign } from "./email-html";
 import { UserFacingError } from "./errors";
+import { descNullsLast } from "./sql-order";
 
 /**
  * The email template library (docs/EMAIL-TEMPLATES.md): saved designs (subject + blocks) that broadcasts and automation
@@ -32,7 +33,7 @@ export async function listEmailTemplates(tx: UserTx, subAccountId: string): Prom
     .select({ id: emailTemplates.id, name: emailTemplates.name, subject: emailTemplates.subject, design: emailTemplates.design, updatedAt: emailTemplates.updatedAt })
     .from(emailTemplates)
     .where(eq(emailTemplates.subAccountId, subAccountId))
-    .orderBy(desc(emailTemplates.updatedAt))
+    .orderBy(descNullsLast(emailTemplates.updatedAt))
     .limit(200);
   return rows.map((r) => ({ ...r, design: parseDesign(r.design) }));
 }

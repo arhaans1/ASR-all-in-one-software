@@ -10,6 +10,7 @@ import { messagingChannels, profiles, teamNotifications, type UserTx } from "@as
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { descNullsLast } from "./sql-order";
 
 type Fetch = typeof fetch;
 export type QrStatus = "connecting" | "qr" | "connected" | "disconnected";
@@ -238,7 +239,7 @@ export async function listTeamNotifications(tx: UserTx, subAccountId: string, us
     .select({ id: teamNotifications.id, kind: teamNotifications.kind, title: teamNotifications.title, body: teamNotifications.body, link: teamNotifications.link, createdAt: teamNotifications.createdAt })
     .from(teamNotifications)
     .where(and(eq(teamNotifications.subAccountId, subAccountId), eq(teamNotifications.userId, userId), isNull(teamNotifications.readAt)))
-    .orderBy(desc(teamNotifications.createdAt))
+    .orderBy(descNullsLast(teamNotifications.createdAt))
     .limit(10);
 }
 

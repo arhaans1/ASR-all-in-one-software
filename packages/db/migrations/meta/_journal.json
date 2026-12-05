@@ -1961,6 +1961,13 @@
       "when": 1796477119573,
       "tag": "0300_onboarding_limit_archived",
       "breakpoints": true
+    },
+    {
+      "idx": 280,
+      "version": "7",
+      "when": 1796481894122,
+      "tag": "0279_has_module_order",
+      "breakpoints": true
     }
   ]
 }

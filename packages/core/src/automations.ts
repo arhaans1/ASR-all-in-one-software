@@ -23,6 +23,7 @@ import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
 import { roomToken, webinarJoinPath } from "./webinars";
 import { runMetaEventStep } from "./meta-events";
 import { DEFAULT_REVIEW_MESSAGE, DEFAULT_REVIEW_SUBJECT, newReviewToken, reviewLinkPath, reviewMessage } from "./reputation";
+import { descNullsLast } from "./sql-order";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
@@ -175,7 +176,7 @@ export async function workflowProgress(tx: UserTx, workflowId: string) {
     .from(workflowEvents)
     .leftJoin(contacts, eq(contacts.id, workflowEvents.contactId))
     .where(eq(workflowEvents.workflowId, workflowId))
-    .orderBy(desc(workflowEvents.createdAt))
+    .orderBy(descNullsLast(workflowEvents.createdAt))
     .limit(50);
   return { perStep: Object.fromEntries(perStep.map((r) => [r.step, r.count])) as Record<number, number>, totals: Object.fromEntries(totals.map((r) => [r.status, r.count])) as Record<string, number>, recent };
 }

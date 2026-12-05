@@ -1,5 +1,5 @@
 import { billingDocuments, billingSettings, contacts, products, subAccounts, subscriptions, taxProfiles, type DocumentClient, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { contactBilling } from "./billing-details";
@@ -22,6 +22,7 @@ import { isValidGstin } from "./gst";
 import { createCheckout, createRazorpayPlan, createRecurringCheckout, ProviderError, type BillingInterval, type ProviderKey } from "./payment-providers";
 import { formatMoney } from "./payments";
 import { appOrigin } from "./trigger-links";
+import { descNullsLast } from "./sql-order";
 
 /**
  * Proposals, estimates (sales orders), contracts and invoices (docs/DOCUMENTS.md), like GoHighLevel's documents and
@@ -211,7 +212,7 @@ export async function listDocuments(tx: UserTx, subAccountId: string, opts: { ki
     })
     .from(billingDocuments)
     .where(and(...where))
-    .orderBy(desc(billingDocuments.createdAt))
+    .orderBy(descNullsLast(billingDocuments.createdAt))
     .limit(Math.min(opts.limit ?? 200, 500));
 }
 
@@ -555,7 +556,7 @@ export async function documentContactChoices(tx: UserTx, subAccountId: string) {
     .select({ id: contacts.id, firstName: contacts.firstName, lastName: contacts.lastName, email: contacts.email, phone: contacts.phone, companyName: contacts.companyName })
     .from(contacts)
     .where(eq(contacts.subAccountId, subAccountId))
-    .orderBy(desc(contacts.createdAt))
+    .orderBy(descNullsLast(contacts.createdAt))
     .limit(1000);
   return rows.map((r) => ({ id: r.id, name: contactDisplayName(r), detail: [r.companyName, r.email ?? r.phone].filter(Boolean).join(" · ") }));
 }
@@ -825,7 +826,7 @@ export async function documentRecurring(tx: UserTx, subAccountId: string, docume
     .select({ id: subscriptions.id, status: subscriptions.status, paidCount: subscriptions.paidCount, currentPeriodEnd: subscriptions.currentPeriodEnd })
     .from(subscriptions)
     .where(and(eq(subscriptions.subAccountId, subAccountId), eq(subscriptions.documentId, documentId), sql`${subscriptions.status} <> 'pending'`))
-    .orderBy(desc(subscriptions.createdAt))
+    .orderBy(descNullsLast(subscriptions.createdAt))
     .limit(1);
   return { recurring: r?.recurring ?? null, subscription: sub ?? null };
 }

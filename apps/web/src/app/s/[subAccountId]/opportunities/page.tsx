@@ -42,14 +42,17 @@ export default async function OpportunitiesPage({
       return { pipelines, pipeline, board, openBoard: openBoard ?? board, dealFields, cardFields: parseDealCard(prefs.dealCard, dealFields.map((f) => f.key)) };
     }),
   );
+  // The contact picker is checked row by row by RLS, so it loads in its own transaction alongside the board and the
+  // access check; it is used only when the person can open Contacts.
+  const pickLoad = startLoading(asUser((tx) => contactPickList(tx, subAccountId, 500)));
   const ctx = await requireModule(subAccountId, "opportunities");
   const manager = canManage(ctx.level);
   const visible = visibleModules(ctx.level, ctx.modules);
   const canReadContacts = visible.some((m) => m.key === "contacts");
   const canConverse = visible.some((m) => m.key === "conversations");
 
-  // The contact picker is checked row by row by RLS, so it runs in its own transaction alongside the board.
-  const [loaded, pickList] = await Promise.all([boardData(), canReadContacts ? asUser((tx) => contactPickList(tx, subAccountId, 500)) : []]);
+  const [loaded, picked] = await Promise.all([boardData(), pickLoad()]);
+  const pickList = canReadContacts ? picked : [];
   const data = loaded ? { ...loaded, contacts: pickList } : null;
 
   if (!data) {

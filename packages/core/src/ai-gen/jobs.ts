@@ -1,5 +1,5 @@
 import { aiJobs, type UserTx } from "@asr/db";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { decryptSecret } from "../ai";
 import { UserFacingError } from "../errors";
@@ -34,6 +34,7 @@ import { assembleNurture, NURTURE_PART_LABELS, NURTURE_PARTS, NURTURE_SHAPES, nu
 import { ImageJobStop, isImageKind, MEDIA_FOLDER_LABELS, mediaPublicUrl, openAiBatchClient, runImageJob, serverMediaStorage, sizeFor, type BatchClient, type FunnelAsset, type ImageItem, type ImageKind, type MediaStorage } from "./images";
 import { generateImage, generateText, type ImageRequest, type ImageResult, type TextRequest, type TextResult, type Usage } from "./providers";
 import OpenAI from "openai";
+import { descNullsLast } from "../sql-order";
 
 export type JobKind = "sales_copy" | "ad_copy" | "page_build" | "nurture" | ImageKind;
 export const JOB_KIND_LABELS: Record<JobKind, string> = {
@@ -70,7 +71,7 @@ export async function listJobs(tx: UserTx, subAccountId: string) {
     .select({ id: aiJobs.id, kind: aiJobs.kind, status: aiJobs.status, costUsd: aiJobs.costUsd, itemId: aiJobs.itemId, funnelId: aiJobs.funnelId, error: aiJobs.error, createdAt: aiJobs.createdAt, output: aiJobs.output })
     .from(aiJobs)
     .where(eq(aiJobs.subAccountId, subAccountId))
-    .orderBy(desc(aiJobs.createdAt))
+    .orderBy(descNullsLast(aiJobs.createdAt))
     .limit(50);
 }
 export async function getJob(tx: UserTx, subAccountId: string, jobId: string) {

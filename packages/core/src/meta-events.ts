@@ -1,10 +1,11 @@
 import { metaEventLog, type UserTx } from "@asr/db";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { buildCapiEvent, type CapiIdentity, sendCapiEvent, workflowEventId } from "./meta-capi";
 import { getMetaDatasetSecret } from "./meta-datasets";
 import { isValidMetaEventName, type MetaActionSource } from "./meta-event-schema";
 import { isValidEventId } from "./tracking";
 import { metaActionSource, type SimpleStep } from "./workflow-schema";
+import { descNullsLast } from "./sql-order";
 
 /**
  * The "Send Meta event" workflow step (docs/FUNNELS.md "Meta events") and the delivery log.
@@ -86,7 +87,7 @@ export async function listMetaEventLog(tx: UserTx, subAccountId: string, filter:
     .select()
     .from(metaEventLog)
     .where(and(...where))
-    .orderBy(desc(metaEventLog.createdAt))
+    .orderBy(descNullsLast(metaEventLog.createdAt))
     .limit(Math.min(Math.max(filter.limit ?? 25, 1), 100));
   return rows.map((r) => ({
     id: r.id,

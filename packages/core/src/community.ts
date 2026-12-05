@@ -5,6 +5,7 @@ import { assertSendingReady } from "./broadcasts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import type { TransportFactory } from "./messaging-providers";
+import { descNullsLast } from "./sql-order";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 const denied = (error: unknown): never => {
@@ -169,7 +170,7 @@ export async function listPosts(tx: UserTx, communityId: string, channelId?: str
     })
     .from(communityPosts)
     .where(and(eq(communityPosts.communityId, communityId), channelId ? eq(communityPosts.channelId, channelId) : undefined))
-    .orderBy(desc(communityPosts.pinned), desc(communityPosts.createdAt))
+    .orderBy(descNullsLast(communityPosts.pinned), descNullsLast(communityPosts.createdAt))
     .limit(100);
 }
 
@@ -248,7 +249,7 @@ export async function recentCommunityActivity(tx: UserTx, subAccountId: string, 
     .from(communityPosts)
     .innerJoin(communities, eq(communities.id, communityPosts.communityId))
     .where(eq(communityPosts.subAccountId, subAccountId))
-    .orderBy(desc(communityPosts.createdAt))
+    .orderBy(descNullsLast(communityPosts.createdAt))
     .limit(limit);
   const comments = await tx
     .select({ id: communityComments.id, postId: communityComments.postId, communityId: communityPosts.communityId, community: communities.name, body: communityComments.body, createdAt: communityComments.createdAt, team: sql<boolean>`${communityComments.authorUserId} is not null`, author: author(communityComments.authorContactId, communityComments.authorUserId) })

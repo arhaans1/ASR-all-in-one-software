@@ -1,5 +1,5 @@
 import { broadcastRecipients, broadcasts, contacts, messagingChannels, type UserTx } from "@asr/db";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray } from "./contacts";
 import { deliverMessage, type QueuedMessage } from "./conversations";
@@ -11,6 +11,7 @@ import { renderTemplate, type MergeContext } from "./merge-fields";
 import { appOrigin, fillTriggerLinks, hasTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 import { planOf, queueLimit } from "./plans";
+import { descNullsLast } from "./sql-order";
 
 // ── Managing broadcasts (RLS) ───────────────────────────────────────────────────────────
 
@@ -40,7 +41,7 @@ export async function listBroadcasts(tx: UserTx, subAccountId: string) {
     .select({ id: broadcasts.id, name: broadcasts.name, status: broadcasts.status, recipients: broadcasts.recipients, sentCount: broadcasts.sentCount, failedCount: broadcasts.failedCount, scheduledAt: broadcasts.scheduledAt, startedAt: broadcasts.startedAt, createdAt: broadcasts.createdAt })
     .from(broadcasts)
     .where(eq(broadcasts.subAccountId, subAccountId))
-    .orderBy(desc(broadcasts.createdAt));
+    .orderBy(descNullsLast(broadcasts.createdAt));
 }
 
 export async function getBroadcast(tx: UserTx, subAccountId: string, id: string) {

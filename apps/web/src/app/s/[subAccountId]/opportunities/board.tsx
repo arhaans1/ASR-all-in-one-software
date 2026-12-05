@@ -127,6 +127,24 @@ type Access = { conversations: boolean; contacts: boolean };
 /** Id prefix of a deal shown before the server has saved it. */
 const PENDING = "pending:";
 
+// Calls the action directly instead of a <form> per card: a server-action form renders three hidden inputs with the
+// action and its arguments on every card, a fifth of the board's HTML. The action opens (or starts) the conversation
+// and redirects to it, as the form did.
+function OpenConversationButton({ subAccountId, contactId, contactName }: { subAccountId: string; contactId: string; contactName: string }) {
+  const [, start] = useTransition();
+  return (
+    <button
+      type="button"
+      onClick={() => start(() => openConversationAction(subAccountId, contactId))}
+      title="Open conversation"
+      aria-label={`Open conversation with ${contactName}`}
+      className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-brand"
+    >
+      <MessageSquare className="size-3.5" />
+    </button>
+  );
+}
+
 function DraggableDeal({ deal, onOpen, onNotes, card, access, subAccountId }: { deal: BoardDeal; onOpen: () => void; onNotes: () => void; card: CardCtx; access: Access; subAccountId: string }) {
   // A deal just added shows straight away; it can be opened or moved once the server has saved it.
   const saving = deal.id.startsWith(PENDING);
@@ -150,11 +168,7 @@ function DraggableDeal({ deal, onOpen, onNotes, card, access, subAccountId }: { 
       {access.conversations || access.contacts ? (
         <div className="flex items-center gap-1 border-t border-line px-2 py-1">
           {access.conversations ? (
-            <form action={openConversationAction.bind(null, subAccountId, deal.contactId)}>
-              <button type="submit" title="Open conversation" aria-label={`Open conversation with ${deal.contactName}`} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-brand">
-                <MessageSquare className="size-3.5" />
-              </button>
-            </form>
+            <OpenConversationButton subAccountId={subAccountId} contactId={deal.contactId} contactName={deal.contactName} />
           ) : null}
           {access.contacts ? (
             <button type="button" onClick={onNotes} title="Notes" aria-label={`Notes for ${deal.contactName} (${deal.noteCount})`} className="inline-flex items-center gap-1 rounded-md p-1.5 text-xs text-muted hover:bg-surface-muted hover:text-brand">
