@@ -75,8 +75,12 @@ test("client onboarding: the client sees what's waiting on them, ticks it off (a
   await expect(page.getByLabel("Done: Send us your logo")).not.toBeChecked();
   for (const name of ["Send us your logo", "Share your testimonials"]) {
     const head = steps.getByRole("button", { name: new RegExp(name) });
-    if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
-    await steps.getByRole("button", { name: "Mark as done" }).click();
+    // Opening a step closes the others; the page refreshes after each tick, so retry until it's open.
+    await expect(async () => {
+      if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
+      await expect(head).toHaveAttribute("aria-expanded", "true", { timeout: 1000 });
+    }).toPass();
+    await steps.locator("div.rounded-xl").filter({ hasText: name }).getByRole("button", { name: "Mark as done" }).click();
     await expect(steps.getByRole("button", { name: new RegExp(name) })).toHaveCount(0);
   }
   await expect(client.getByText("Nothing waiting on you")).toBeVisible();
