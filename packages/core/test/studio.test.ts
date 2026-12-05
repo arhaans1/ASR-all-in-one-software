@@ -87,6 +87,8 @@ describe("review", () => {
 
     await as(u.reviewer, (tx) => reviewComment(tx, reviewId, "Shorter headline?", { type: "text", block: 0, start: 10, end: 35, quote: "Smile brighter in 30 days" }));
     await as(u.reviewer, (tx) => reviewComment(tx, reviewId, "Use a brighter photo", { type: "region", block: 2, x: 10, y: 20, w: 30, h: 15 }));
+    // A general comment (nothing selected) has no anchor.
+    await as(u.reviewer, (tx) => reviewComment(tx, reviewId, "Overall looks good"));
     expect(await errorOf(as(u.reviewer, (tx) => reviewEditCopy(tx, reviewId, textToContent("My own copy"))))).toMatch(/comment, but not change the copy/);
     expect(await errorOf(as(u.member, (tx) => reviewComment(tx, reviewId, "hi")))).toMatch(/permission/);
 
@@ -110,6 +112,7 @@ describe("review", () => {
     expect(open).toMatchObject({ ok: true, value: { title: "Landing page copy", status: "in_review", account: "Smile Dental" } });
     expect(open.ok && open.value.comments.map((c) => c.body)).toContain("Shorter headline?");
     expect(await guest((tx) => guestComment(tx, token, "smile123", { name: "Dr Mehta", body: "Love it", anchor: { type: "text", block: 1, start: 0, end: 4, quote: "Book" } }))).toEqual({ ok: true, value: undefined });
+    expect(await guest((tx) => guestComment(tx, token, "smile123", { name: "Dr Mehta", body: "One general note" }))).toEqual({ ok: true, value: undefined });
     // Staff see guest comments in Project Studio.
     expect((await as(u.owner, (tx) => getStudioItem(tx, subA, itemId)))!.comments.map((c) => c.author)).toContain("Dr Mehta (guest)");
 
@@ -159,6 +162,13 @@ describe("review", () => {
     expect(await as(u.member, (tx) => approvedContent(tx, "doc", itemId))).toBeNull();
     // The first guest link belonged to the closed round.
     expect(await errorOf(as(u.owner, (tx) => createReviewLink(tx, reviewId)))).toMatch(/closed/);
+    // Links to the earlier round are still listed (marked older), so the team can turn them off.
+    const listed = view!.links;
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed.every((l) => l.older)).toBe(true);
+    const live = listed.find((l) => !l.revokedAt)!;
+    await as(u.owner, (tx) => revokeReviewLink(tx, live.id));
+    expect((await as(u.owner, (tx) => getStudioItem(tx, subA, itemId)))!.links.find((l) => l.id === live.id)!.revokedAt).not.toBeNull();
   });
 });
 
