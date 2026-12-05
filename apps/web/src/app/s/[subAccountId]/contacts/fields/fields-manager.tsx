@@ -127,10 +127,10 @@ export function FieldsManager({
                     <p className="mt-0.5 truncate text-xs text-muted">{f.meta}</p>
                   </div>
                   <div className="flex items-center gap-1">
-                    <Button size="icon" variant="ghost" aria-label="Move up" disabled={pending || i === 0} onClick={() => run(() => moveCustomFieldAction(subAccountId, object, f.id, "up"))}>
+                    <Button size="icon" variant="ghost" aria-label={`Move ${f.label} up`} disabled={pending || i === 0} onClick={() => run(() => moveCustomFieldAction(subAccountId, object, f.id, "up"))}>
                       <ArrowUp className="size-4" />
                     </Button>
-                    <Button size="icon" variant="ghost" aria-label="Move down" disabled={pending || i === s.fields.length - 1} onClick={() => run(() => moveCustomFieldAction(subAccountId, object, f.id, "down"))}>
+                    <Button size="icon" variant="ghost" aria-label={`Move ${f.label} down`} disabled={pending || i === s.fields.length - 1} onClick={() => run(() => moveCustomFieldAction(subAccountId, object, f.id, "down"))}>
                       <ArrowDown className="size-4" />
                     </Button>
                     {f.actions}
