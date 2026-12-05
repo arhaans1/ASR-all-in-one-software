@@ -1,6 +1,6 @@
 import { subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
 import { createHmac, randomBytes } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   completeEmbeddedSignup,
@@ -195,6 +195,31 @@ describe("WhatsApp onboarding", () => {
     expect(by.webhook!.status).toBe("done");
     expect(by.live!.status).toBe("done");
     expect(JSON.stringify(checks)).not.toContain(BIZ_TOKEN);
+  });
+
+  it("live checks re-subscribe ASR's app when Meta lost the subscription (no messages would arrive)", async () => {
+    calls.length = 0;
+    let posted = false;
+    const unsubscribed = (async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/subscribed_apps") && (init?.method ?? "GET") === "GET") {
+        calls.push({ method: "GET", url, body: null, auth: new Headers(init?.headers).get("authorization") });
+        return Response.json({ data: posted ? [{ whatsapp_business_api_data: { id: env.META_APP_ID } }] : [{ whatsapp_business_api_data: { id: "999000111", name: "Some other app" } }] });
+      }
+      if (u.pathname.endsWith("/subscribed_apps") && init?.method === "POST") posted = true;
+      return fakeMeta(url, init);
+    }) as unknown as typeof fetch;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const by = Object.fromEntries((await server((tx) => whatsappSetupChecks(tx, subA, unsubscribed, env))).map((c) => [c.step, c]));
+    const post = calls.find((c) => c.method === "POST" && c.url.includes("/700800900/subscribed_apps"));
+    expect(post!.auth).toBe(`Bearer ${BIZ_TOKEN}`);
+    expect(by.webhook).toMatchObject({ status: "done", detail: expect.stringContaining("subscribed again now") });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(BIZ_TOKEN);
+    // Subscribed now: the next check makes no POST.
+    calls.length = 0;
+    await server((tx) => whatsappSetupChecks(tx, subA, unsubscribed, env));
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    warn.mockRestore();
   });
 
   it("disconnecting releases the business account's webhooks", async () => {

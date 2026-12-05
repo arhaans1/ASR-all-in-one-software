@@ -136,8 +136,8 @@ describe("WhatsApp Embedded Signup: numbers that can't be registered yet", () =>
     expect(r.registered).toBe(false);
     let wa = (await waChannel())!;
     expect(wa.settings).toMatchObject({ registration: "pending", registrationTries: 2 });
-    // Already subscribed: not subscribed again.
-    expect(meta.calls.some((c) => c.path.endsWith("/subscribed_apps"))).toBe(false);
+    // The button subscribes ASR's app again even when saved as subscribed (the subscription may be gone on Meta's side).
+    expect(meta.calls.some((c) => c.method === "POST" && c.path.endsWith("/subscribed_apps"))).toBe(true);
 
     // A wrong PIN: Meta says so, and the PIN typed in the button is saved for next time.
     meta.register = "pin";
