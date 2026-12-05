@@ -1,5 +1,5 @@
 import { agencies, platformAdmins, subAccountMembers, withUser, type UserTx } from "@asr/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
@@ -107,6 +107,18 @@ describe("activity history", () => {
     await as(clientAdmin, (tx) => createTask(tx, scope, rows[0]!.id, { title: "Send the brochure" }));
     const history = await as(clientAdmin, (tx) => listAuditLog(tx, { agencyId, contactId: rows[0]!.id }));
     expect(history.map((e) => e.summary)).toEqual(["added task", "added note", "updated contact", "added contact"]);
+    // Another contact's note stays out; a deleted note drops out (its rows no longer point at this contact).
+    const other = (await as(owner, (tx) => listContacts(tx, subAccountId, { q: "p1@example.com" }))).rows[0]!;
+    await as(clientAdmin, (tx) => addNote(tx, scope, other.id, { body: "Someone else" }));
+    expect((await as(clientAdmin, (tx) => listAuditLog(tx, { agencyId, contactId: rows[0]!.id }))).map((e) => e.summary)).toEqual(
+      history.map((e) => e.summary),
+    );
+    await t.admin.execute(sql`delete from contact_notes where contact_id = ${rows[0]!.id}`);
+    expect((await as(clientAdmin, (tx) => listAuditLog(tx, { agencyId, contactId: rows[0]!.id }))).map((e) => e.summary)).toEqual([
+      "added task",
+      "updated contact",
+      "added contact",
+    ]);
     // The client admin's view is limited to their client account.
     const clientView = await as(clientAdmin, (tx) => listAuditLog(tx, { agencyId }, { limit: 200 }));
     expect(clientView.every((e) => e.subAccountId === subAccountId)).toBe(true);
