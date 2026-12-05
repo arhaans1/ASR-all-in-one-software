@@ -7,10 +7,11 @@ import { useTransition } from "react";
 import { toast } from "sonner";
 import { resolveOnboardingAction, resolveUpgradeRequestAction } from "@/app/permission-actions";
 import { Button, Card } from "@/components/ui";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Flag = { id: string; status: string; source: string; owner_email: string | null; owner_name: string | null; note: string | null; created_at: string };
 type Request = { id: string; sub_account_id: string; sub_account_name: string; feature_label: string; requested_by_name: string | null; created_at: string };
-const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" });
+const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
 
 /** Checkouts that didn't create an account (duplicate owner, plan full) and clients asking for locked features. */
 export function NeedsAttention({ agencyId, flags, requests }: { agencyId: string; flags: Flag[]; requests: Request[] }) {

@@ -2,12 +2,13 @@
 
 import { Loader2, Send, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Widget = { title: string; greeting: string; color: string; askPhone: boolean; business: string };
 type Message = { id: string; direction: "inbound" | "outbound"; body: string; createdAt: string; sender: string | null; cursor: string };
 
 const POLL_MS = 4000;
-const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
+const time = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, hour: "numeric", minute: "2-digit" });
 
 /** The visitor's side of the website chat: a short form to start, then the conversation (asks for new messages every few seconds). */
 export function ChatRoom({ channelId, widget }: { channelId: string; widget: Widget }) {

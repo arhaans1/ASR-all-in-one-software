@@ -4,10 +4,11 @@ import { Search } from "lucide-react";
 import { requirePortal } from "../_ui/load";
 import { Avatar } from "../_ui/level";
 import { PortalShell } from "../_ui/shell";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Members", robots: { index: false } };
-const MONTH = new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" });
+const MONTH = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, month: "short", year: "numeric" });
 
 /** Members tab: everyone in the community, most active first, with their level and bio. */
 export default async function Members({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ q?: string }> }) {

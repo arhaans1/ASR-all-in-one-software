@@ -23,7 +23,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return all;
   });
   const slug = ctx.subAccount.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "appointments";
-  const date = new Date().toISOString().slice(0, 10);
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
   // Byte-order mark so Excel reads Indian names correctly.
   return new Response(`﻿${toCsv(appointmentsCsvRows(rows, tz))}`, {
     headers: {
