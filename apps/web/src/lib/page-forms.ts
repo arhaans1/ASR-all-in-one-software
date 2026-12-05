@@ -29,6 +29,8 @@ export async function loadBookingCalendar(calendarId: string): Promise<(PublicCa
     const end = until(cal.maxDaysAhead);
     // A team calendar's bookings only block the member they went to; a one-person calendar's block it all.
     if (cal.kind === "round_robin") return { cal, busy: [], team: teamMembers(cal, await getTeamBusy(tx, cal.id, new Date(), end)) };
+    // A collective calendar's bookings block it all, and each member's other bookings block them (all attend).
+    if (cal.kind === "collective") return { cal, busy: await getBusyTimes(tx, cal.id, new Date(), end), team: teamMembers(cal, await getTeamBusy(tx, cal.id, new Date(), end)) };
     return { cal, busy: await getBusyTimes(tx, cal.id, new Date(), end), team: [] };
   });
   if (!loaded) return null;

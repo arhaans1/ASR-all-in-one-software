@@ -1,7 +1,7 @@
 import { agencyMembers, appointments, type BookingAnswer, type BookingQuestion, calendarMembers, calendars, contacts, products, profiles, subAccountMembers, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, eq, gte, lt, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { countSeats, DEFAULT_WEEKLY_HOURS, isSlotOpen, membersFreeAt, WEEKDAYS, type AvailabilitySettings, type Busy, type DateHours, type TeamMember, type WeeklyHours } from "./availability";
+import { countSeats, DEFAULT_WEEKLY_HOURS, everyoneFreeAt, isSlotOpen, membersFreeAt, WEEKDAYS, type AvailabilitySettings, type Busy, type DateHours, type TeamMember, type WeeklyHours } from "./availability";
 import { calendarNotifications } from "./calendar-notifications";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { storedPhone } from "./phone";
@@ -344,8 +344,8 @@ export async function setAppointmentStatus(tx: UserTx, subAccountId: string, app
 
 export type PublicCalendar = AvailabilitySettings & {
   id: string;
-  /** "round_robin": shared out among `members` (opaque ids and hours only). */
-  kind: "single" | "round_robin";
+  /** "round_robin": shared out among `members`; "collective": all `members` attend (opaque ids and hours only). */
+  kind: "single" | "round_robin" | "collective";
   members: { id: string; weeklyHours: WeeklyHours }[];
   /** Extra questions on the booking form. */
   bookingQuestions: BookingQuestion[];
@@ -388,7 +388,7 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     status: r.status as string,
     businessName: r.business_name as string,
     branding: (r.branding as PublicCalendar["branding"]) ?? {},
-    kind: r.kind === "round_robin" ? "round_robin" : "single",
+    kind: r.kind === "round_robin" || r.kind === "collective" ? r.kind : "single",
     members: Array.isArray(r.members) ? (r.members as { id: string; weeklyHours: WeeklyHours | null }[]).map((m) => ({ id: m.id, weeklyHours: m.weeklyHours ?? {} })) : [],
   };
 }
@@ -442,6 +442,12 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     for (const [id, list] of memberBusy) booked.set(id, [...(booked.get(id) ?? []), ...list]);
     freeMembers = membersFreeAt(cal, teamMembers(cal, booked), extraBusy, start);
     if (!freeMembers.length) throw new UserFacingError("That time isn't available any more. Please pick another.");
+  } else if (cal.kind === "collective") {
+    // Everyone attends: the calendar's own bookings and each member's (their own calendars too) must leave it free.
+    const booked = await getTeamBusy(tx, calendarId, from, to);
+    for (const [id, list] of memberBusy) booked.set(id, [...(booked.get(id) ?? []), ...list]);
+    const busy = await getBusyTimes(tx, calendarId, from, to);
+    if (!everyoneFreeAt(cal, teamMembers(cal, booked), [...busy, ...extraBusy], start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
   } else {
     const busy = await getBusyTimes(tx, calendarId, from, to);
     if (!isSlotOpen({ ...cal, taken: countSeats(cal, busy) }, [...busy, ...extraBusy], start)) throw new UserFacingError("That time isn't available any more. Please pick another.");
@@ -453,7 +459,9 @@ export async function bookAppointment(tx: UserTx, calendarId: string, input: z.i
     const [row] = await tx.execute<{ id: string }>(
       freeMembers
         ? sql`select app.book_team_appointment(${calendarId}, ${start.toISOString()}::timestamptz, ${contact}::jsonb, ${data.notes}, ${pgUuidArray(freeMembers)}) as id`
-        : sql`select app.book_appointment(${calendarId}, ${start.toISOString()}::timestamptz, ${contact}::jsonb, ${data.notes}) as id`,
+        : cal.kind === "collective"
+          ? sql`select app.book_collective_appointment(${calendarId}, ${start.toISOString()}::timestamptz, ${contact}::jsonb, ${data.notes}) as id`
+          : sql`select app.book_appointment(${calendarId}, ${start.toISOString()}::timestamptz, ${contact}::jsonb, ${data.notes}) as id`,
     );
     appointmentId = row!.id;
   } catch (error) {
@@ -475,7 +483,8 @@ export { pgUuidArray };
 // ── Round-robin team ────────────────────────────────────────────────────────────────────
 
 export const calendarTeamInput = z.object({
-  kind: z.enum(["single", "round_robin"]),
+  /** "collective": everyone on the team attends each booking (a time is open when all are free). */
+  kind: z.enum(["single", "round_robin", "collective"]),
   /** One-person calendar: whose calendar it is (their own Google calendar and Meet links are used). */
   ownerUserId: z.uuid().nullable().optional(),
   distribution: z.enum(["availability", "equal"]).default("availability"),
@@ -494,6 +503,7 @@ export const calendarTeamInput = z.object({
     .max(50),
 }).superRefine((v, ctx) => {
   if (v.kind === "round_robin" && v.members.length === 0) ctx.addIssue({ code: "custom", message: "Add at least one team member for round robin" });
+  if (v.kind === "collective" && v.members.length < 2) ctx.addIssue({ code: "custom", message: "Add at least two team members for a collective calendar" });
   if (new Set(v.members.map((m) => m.userId)).size !== v.members.length) ctx.addIssue({ code: "custom", message: "Each person can be added once" });
 });
 
