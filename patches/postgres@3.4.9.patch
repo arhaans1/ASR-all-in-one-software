@@ -1,0 +1,159 @@
+diff --git a/cf/src/connection.js b/cf/src/connection.js
+index 8e79170aeb13efe8c3c77ccede0cd3a115b5e1b5..d945f2e438e968f77729d2ece3003a1e0c765f06 100644
+--- a/cf/src/connection.js
++++ b/cf/src/connection.js
+@@ -223,6 +223,17 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     ])
+   }
+ 
++  // asr patch: the parameter types the server reported, by client-side types + query text (see build()).
++  function knownTypes(key) {
++    return options.shared.paramTypes ? options.shared.paramTypes.get(key) : undefined
++  }
++
++  function rememberTypes(key, types) {
++    const cache = options.shared.paramTypes || (options.shared.paramTypes = new Map())
++    cache.size >= 5000 && cache.clear()
++    cache.set(key, types.slice())
++  }
++
+   function build(q) {
+     const parameters = []
+         , types = []
+@@ -237,7 +248,13 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     q.onlyDescribe && (delete statements[q.signature])
+     q.parameters = q.parameters || parameters
+     q.prepared = q.prepare && q.signature in statements
+-    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared)
++    // asr patch: without prepared statements (transaction pooler), every query with parameters waited for a Describe
++    // round trip to learn its parameter types. The server's answer is remembered per query text (per client), and
++    // later runs send those same types in Parse, so they need one round trip. Still unnamed statements.
++    q.typesKey = !q.prepare && !q.onlyDescribe && parameters.length ? types + string : null
++    q.knownTypes = q.typesKey ? knownTypes(q.typesKey) : null
++    q.knownTypes && q.knownTypes.forEach((t, i) => types[i] = types[i] || t)
++    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared && !q.knownTypes)
+     q.statement = q.prepared
+       ? statements[q.signature]
+       : { string, types, name: q.prepare ? statementId + statementCount++ : '' }
+@@ -537,6 +554,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   function ReadyForQuery(x) {
+     if (query) {
+       if (errorResponse) {
++        query.knownTypes && options.shared.paramTypes && options.shared.paramTypes.delete(query.typesKey)
+         query.retried
+           ? errored(query.retried)
+           : query.prepared && retryRoutines.has(errorResponse.routine)
+@@ -632,6 +650,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       !query.statement.types[i] && (query.statement.types[i] = x.readUInt32BE(7 + i * 4))
+ 
+     query.prepare && (statements[query.signature] = query.statement)
++    query.describeFirst && query.typesKey && rememberTypes(query.typesKey, query.statement.types)
+     query.describeFirst && !query.onlyDescribe && (write(prepared(query)), query.describeFirst = false)
+   }
+ 
+diff --git a/cjs/src/connection.js b/cjs/src/connection.js
+index 07f6716702ac888215c86ad6e0071aaf55ae519c..22568720c548a3e2213940919f9f768afe3c0c9e 100644
+--- a/cjs/src/connection.js
++++ b/cjs/src/connection.js
+@@ -221,6 +221,17 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     ])
+   }
+ 
++  // asr patch: the parameter types the server reported, by client-side types + query text (see build()).
++  function knownTypes(key) {
++    return options.shared.paramTypes ? options.shared.paramTypes.get(key) : undefined
++  }
++
++  function rememberTypes(key, types) {
++    const cache = options.shared.paramTypes || (options.shared.paramTypes = new Map())
++    cache.size >= 5000 && cache.clear()
++    cache.set(key, types.slice())
++  }
++
+   function build(q) {
+     const parameters = []
+         , types = []
+@@ -235,7 +246,13 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     q.onlyDescribe && (delete statements[q.signature])
+     q.parameters = q.parameters || parameters
+     q.prepared = q.prepare && q.signature in statements
+-    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared)
++    // asr patch: without prepared statements (transaction pooler), every query with parameters waited for a Describe
++    // round trip to learn its parameter types. The server's answer is remembered per query text (per client), and
++    // later runs send those same types in Parse, so they need one round trip. Still unnamed statements.
++    q.typesKey = !q.prepare && !q.onlyDescribe && parameters.length ? types + string : null
++    q.knownTypes = q.typesKey ? knownTypes(q.typesKey) : null
++    q.knownTypes && q.knownTypes.forEach((t, i) => types[i] = types[i] || t)
++    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared && !q.knownTypes)
+     q.statement = q.prepared
+       ? statements[q.signature]
+       : { string, types, name: q.prepare ? statementId + statementCount++ : '' }
+@@ -535,6 +552,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   function ReadyForQuery(x) {
+     if (query) {
+       if (errorResponse) {
++        query.knownTypes && options.shared.paramTypes && options.shared.paramTypes.delete(query.typesKey)
+         query.retried
+           ? errored(query.retried)
+           : query.prepared && retryRoutines.has(errorResponse.routine)
+@@ -630,6 +648,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       !query.statement.types[i] && (query.statement.types[i] = x.readUInt32BE(7 + i * 4))
+ 
+     query.prepare && (statements[query.signature] = query.statement)
++    query.describeFirst && query.typesKey && rememberTypes(query.typesKey, query.statement.types)
+     query.describeFirst && !query.onlyDescribe && (write(prepared(query)), query.describeFirst = false)
+   }
+ 
+diff --git a/src/connection.js b/src/connection.js
+index 1b1cccde43b4570d5d071d6ffaab2669b3c2065a..696d6d204edebcc8214b348cea0b2f51b77bd296 100644
+--- a/src/connection.js
++++ b/src/connection.js
+@@ -221,6 +221,17 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     ])
+   }
+ 
++  // asr patch: the parameter types the server reported, by client-side types + query text (see build()).
++  function knownTypes(key) {
++    return options.shared.paramTypes ? options.shared.paramTypes.get(key) : undefined
++  }
++
++  function rememberTypes(key, types) {
++    const cache = options.shared.paramTypes || (options.shared.paramTypes = new Map())
++    cache.size >= 5000 && cache.clear()
++    cache.set(key, types.slice())
++  }
++
+   function build(q) {
+     const parameters = []
+         , types = []
+@@ -235,7 +246,13 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     q.onlyDescribe && (delete statements[q.signature])
+     q.parameters = q.parameters || parameters
+     q.prepared = q.prepare && q.signature in statements
+-    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared)
++    // asr patch: without prepared statements (transaction pooler), every query with parameters waited for a Describe
++    // round trip to learn its parameter types. The server's answer is remembered per query text (per client), and
++    // later runs send those same types in Parse, so they need one round trip. Still unnamed statements.
++    q.typesKey = !q.prepare && !q.onlyDescribe && parameters.length ? types + string : null
++    q.knownTypes = q.typesKey ? knownTypes(q.typesKey) : null
++    q.knownTypes && q.knownTypes.forEach((t, i) => types[i] = types[i] || t)
++    q.describeFirst = q.onlyDescribe || (parameters.length && !q.prepared && !q.knownTypes)
+     q.statement = q.prepared
+       ? statements[q.signature]
+       : { string, types, name: q.prepare ? statementId + statementCount++ : '' }
+@@ -535,6 +552,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   function ReadyForQuery(x) {
+     if (query) {
+       if (errorResponse) {
++        query.knownTypes && options.shared.paramTypes && options.shared.paramTypes.delete(query.typesKey)
+         query.retried
+           ? errored(query.retried)
+           : query.prepared && retryRoutines.has(errorResponse.routine)
+@@ -630,6 +648,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       !query.statement.types[i] && (query.statement.types[i] = x.readUInt32BE(7 + i * 4))
+ 
+     query.prepare && (statements[query.signature] = query.statement)
++    query.describeFirst && query.typesKey && rememberTypes(query.typesKey, query.statement.types)
+     query.describeFirst && !query.onlyDescribe && (write(prepared(query)), query.describeFirst = false)
+   }
+ 
