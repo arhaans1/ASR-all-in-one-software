@@ -166,8 +166,23 @@ export async function listConversations(tx: UserTx, subAccountId: string, opts: 
   } else if (opts.status === "unassigned") where.push(eq(conversations.status, "open"), isNull(conversations.assignedUserId));
   else if (opts.status) where.push(eq(conversations.status, opts.status));
   if (opts.q?.trim()) {
-    const like = `%${opts.q.trim().replace(/[%_\\]/g, "\\$&")}%`;
-    where.push(or(ilike(contacts.firstName, like), ilike(contacts.lastName, like), ilike(contacts.email, like), ilike(contacts.phone, like), ilike(conversations.lastMessagePreview, like))!);
+    const q = opts.q.trim().replace(/\s+/g, " ");
+    const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
+    // "98450 77777" or "+91-98450-77777" finds +919845077777.
+    const digits = q.replace(/[\s\-().+]/g, "");
+    const byPhone = /^\d{4,15}$/.test(digits) ? sql`regexp_replace(coalesce(${contacts.phone}, ''), '[^0-9]', '', 'g') like ${`%${digits}%`}` : sql`false`;
+    where.push(
+      or(
+        // "Kavya Iyer": first and last name together.
+        sql`concat_ws(' ', ${contacts.firstName}, ${contacts.lastName}) ilike ${like}`,
+        ilike(contacts.email, like),
+        ilike(contacts.phone, like),
+        byPhone,
+        ilike(conversations.lastMessagePreview, like),
+        // Any message in the thread, not only the latest (scheduled-then-cancelled ones aside).
+        sql`exists (select 1 from ${messages} m where m.conversation_id = ${conversations.id} and m.sub_account_id = ${conversations.subAccountId} and m.status is distinct from 'cancelled' and (m.body ilike ${like} or m.subject ilike ${like}))`,
+      )!,
+    );
   }
   return tx
     .select({
