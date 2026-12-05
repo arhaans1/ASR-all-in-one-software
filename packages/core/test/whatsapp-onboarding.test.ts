@@ -113,8 +113,8 @@ describe("WhatsApp onboarding", () => {
     oauthFails = false;
     calls.length = 0;
 
-    expect(await as(owner, (tx) => completeEmbeddedSignup(tx, scope, input, { numberTaken, fetch: fakeMeta, env }))).toEqual({ address: "+91 90000 33333" });
-    const [exchange, subscribe, register] = calls;
+    expect(await as(owner, (tx) => completeEmbeddedSignup(tx, scope, input, { numberTaken, fetch: fakeMeta, env }))).toEqual({ address: "+91 90000 33333", registered: true, pendingReason: null });
+    const [exchange, subscribe, , register] = calls;
     expect(new URL(exchange!.url).searchParams.get("client_id")).toBe("111222333444");
     expect(new URL(exchange!.url).searchParams.get("code")).toBe("fb-one-time-code-1");
     expect(subscribe).toMatchObject({ method: "POST", auth: `Bearer ${BIZ_TOKEN}` });
