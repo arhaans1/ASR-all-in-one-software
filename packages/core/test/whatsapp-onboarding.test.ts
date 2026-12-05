@@ -51,7 +51,18 @@ const fakeMeta = (async (url: string, init?: RequestInit) => {
   if (u.searchParams.get("fields")?.includes("display_phone_number")) {
     return Response.json({ display_phone_number: "+91 90000 33333", verified_name: "Smile Dental", code_verification_status: "VERIFIED", name_status: "APPROVED" });
   }
-  if (u.searchParams.get("fields")?.includes("owner_business_info")) return Response.json({ name: "Smile WABA", owner_business_info: { name: "Smile Dental Pvt Ltd", id: "42" } });
+  // Like Meta for a Tech Provider: BSP-only fields and debug_token refuse the business token.
+  const bizToken = auth === `Bearer ${BIZ_TOKEN}`;
+  if (u.searchParams.get("fields")?.includes("owner_business_info")) {
+    if (bizToken) return Response.json({ error: { message: "This action requires that the Business that owns this App is a Business Solution Provider for WhatsApp" } }, { status: 400 });
+    return Response.json({ name: "Smile WABA", owner_business_info: { name: "Smile Dental Pvt Ltd", id: "42" } });
+  }
+  if (u.pathname.endsWith("/178164081134500") && u.searchParams.get("fields") === "name") return Response.json({ name: "Smile Dental Pvt Ltd", id: "178164081134500" });
+  if (u.pathname.endsWith("/700800900") && u.searchParams.get("fields") === "name") return Response.json({ name: "Smile WABA", id: "700800900" });
+  if (u.pathname.endsWith("/debug_token") && bizToken) return Response.json({ error: { message: "(#100) You must provide an app access token, or a user access token that is an owner or developer of the app" } }, { status: 400 });
+  if (u.pathname.endsWith("/debug_token") && auth === `Bearer ${env.META_APP_ID}|${env.META_APP_SECRET}`) {
+    return Response.json({ data: { app_id: env.META_APP_ID, application: "ASR", is_valid: true, expires_at: 0, scopes: ["whatsapp_business_messaging", "whatsapp_business_management"] } });
+  }
   if (u.pathname.endsWith("/debug_token")) {
     return Response.json({ data: { app_id: "999000111", application: "Smile app", is_valid: true, expires_at: 0, scopes: ["whatsapp_business_messaging", "whatsapp_business_management"] } });
   }
@@ -100,7 +111,7 @@ describe("WhatsApp onboarding", () => {
 
   it("connects a number with Embedded Signup: code swap, subscribe, register with a PIN, saved encrypted", async () => {
     const scope = { agencyId, subAccountId: subA, userId: owner };
-    const input = { code: "fb-one-time-code-1", wabaId: "700800900", phoneNumberId: "300400500" };
+    const input = { code: "fb-one-time-code-1", wabaId: "700800900", phoneNumberId: "300400500", session: { event: "FINISH", business_id: "178164081134500" } };
     const db = (user: string) => ({ asUser: <T,>(fn: (tx: UserTx) => Promise<T>) => as(user, fn), service: server });
 
     // Switched off: nothing is called.
@@ -164,14 +175,22 @@ describe("WhatsApp onboarding", () => {
     await expect(as(owner, (tx) => tx.execute(`select * from app.whatsapp_embedded_channels('300400500', null)` as never))).rejects.toThrow();
   });
 
-  it("live checks for an Embedded Signup number", async () => {
-    const checks = await server((tx) => whatsappSetupChecks(tx, subA, fakeMeta));
+  it("live checks for an Embedded Signup number: no BSP-only calls, debug_token with ASR's app token", async () => {
+    calls.length = 0;
+    const checks = await server((tx) => whatsappSetupChecks(tx, subA, fakeMeta, env));
     const by = Object.fromEntries(checks.map((c) => [c.step, c]));
     expect(by.business).toMatchObject({ status: "done", detail: "Business: Smile Dental Pvt Ltd" });
     expect(by.app!.status).toBe("done");
     expect(by.number).toMatchObject({ status: "done" });
-    expect(by.payment!.status).toBe("todo");
-    expect(by.token!.status).toBe("done");
+    expect(by.payment).toMatchObject({ status: "unknown", detail: expect.stringContaining("WhatsApp Manager") });
+    expect(by.token).toMatchObject({ status: "done", detail: "Business token from Embedded Signup." });
+    expect(calls.some((c) => c.url.includes("owner_business_info") || c.url.includes("primary_funding_id"))).toBe(false);
+    expect(calls.find((c) => c.url.includes("/debug_token"))!.auth).toBe(`Bearer ${env.META_APP_ID}|${env.META_APP_SECRET}`);
+    // Without ASR's app secret in the environment, the token check falls back to "it reads the number".
+    const fallback = Object.fromEntries((await server((tx) => whatsappSetupChecks(tx, subA, fakeMeta, {}))).map((c) => [c.step, c]));
+    expect(fallback.token).toMatchObject({ status: "done", detail: expect.stringContaining("reads the number") });
+    expect(Object.values(fallback).some((c) => /Business Solution Provider|app access token/.test(c.detail))).toBe(false);
+    expect(JSON.stringify(checks)).not.toContain(env.META_APP_SECRET);
     expect(by.secret!.status).toBe("done");
     expect(by.webhook!.status).toBe("done");
     expect(by.live!.status).toBe("done");

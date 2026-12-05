@@ -2,6 +2,7 @@
 
 import {
   saveChatWidget,
+  listChannels,
   cancelScheduledMessage,
   ATTACHMENT_BUCKET,
   checkUpload,
@@ -191,6 +192,20 @@ export async function completeEmbeddedSignupAction(
     revalidatePath(`${path(subAccountId)}/channels`);
     return result;
   }, "completeEmbeddedSignup");
+}
+
+/**
+ * The saved WhatsApp (Cloud API) channel, if any: the connect card polls this after Meta's window finishes, so it
+ * shows Connected even when the connect request itself answered slowly, timed out or lost its response.
+ */
+export async function whatsappChannelStateAction(subAccountId: string): Promise<DataResult<{ connected: boolean; address: string | null; registration: string | null }>> {
+  return runDataAction(async () => {
+    await requireChannelAdmin(subAccountId);
+    const wa = (await asUser((tx) => listChannels(tx, subAccountId))).find((c) => c.kind === "whatsapp");
+    if (!wa) return { connected: false, address: null, registration: null };
+    revalidatePath(`${path(subAccountId)}/channels`);
+    return { connected: true, address: wa.address, registration: ((wa.settings as { registration?: string } | null)?.registration ?? null) };
+  }, "whatsappChannelState");
 }
 
 /** "Retry registration" for an Embedded Signup number that isn't registered yet (admins; optional 6-digit PIN). */

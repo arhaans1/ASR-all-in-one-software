@@ -547,7 +547,7 @@ const REQUIRED_SCOPES = ["whatsapp_business_messaging", "whatsapp_business_manag
  * using the saved token (run withService, after the admin check). Without a connection, every step that
  * needs one is "todo". Never throws: a check Meta won't answer is "unknown".
  */
-export async function whatsappSetupChecks(serviceTx: UserTx, subAccountId: string, f: Fetch = fetch): Promise<SetupCheck[]> {
+export async function whatsappSetupChecks(serviceTx: UserTx, subAccountId: string, f: Fetch = fetch, env: Record<string, string | undefined> = process.env): Promise<SetupCheck[]> {
   const [ch] = await serviceTx.execute<ChannelRow>(sql`select * from app.get_messaging_channel(null, ${subAccountId}::uuid, 'whatsapp')`);
   const out = new Map<WhatsAppSetupStep, SetupCheck>();
   const set = (step: WhatsAppSetupStep, status: SetupCheck["status"], detail: string) => out.set(step, { step, status, detail });
@@ -555,8 +555,19 @@ export async function whatsappSetupChecks(serviceTx: UserTx, subAccountId: strin
     for (const s of WHATSAPP_SETUP_STEPS) set(s, "todo", "Not connected yet.");
     return WHATSAPP_SETUP_STEPS.map((s) => out.get(s)!);
   }
-  const settings = ch.settings as { phoneNumberId?: string; wabaId?: string; mode?: string; lastWebhookAt?: string; lastInboundAt?: string };
+  const settings = ch.settings as { phoneNumberId?: string; wabaId?: string; mode?: string; lastWebhookAt?: string; lastInboundAt?: string; signupSession?: string };
   const embedded = settings.mode === "embedded";
+  // Embedded Signup: ASR is a Tech Provider, not a BSP, so fields like owner_business_info and primary_funding_id
+  // aren't readable with the business token, and debug_token needs ASR's app token (APP_ID|APP_SECRET).
+  const appToken = embedded && env.META_APP_ID && env.META_APP_SECRET ? `${env.META_APP_ID}|${env.META_APP_SECRET}` : "";
+  let businessId: string | null = null;
+  try {
+    // What Meta's window reported at connect (saved as JSON, possibly cut at 600 characters).
+    const b = embedded && settings.signupSession ? (JSON.parse(settings.signupSession) as { business_id?: unknown }).business_id : null;
+    if (typeof b === "string" && /^\d{5,25}$/.test(b)) businessId = b;
+  } catch {
+    /* cut off or not JSON: no business id */
+  }
   let secret: { accessToken?: string; appSecret?: string } = {};
   try {
     secret = JSON.parse(decryptSecret(ch.encrypted_secret));
@@ -564,11 +575,11 @@ export async function whatsappSetupChecks(serviceTx: UserTx, subAccountId: strin
     /* unreadable: every Meta check is unknown */
   }
   const token = secret.accessToken ?? "";
-  const get = async <T>(path: string, extra: Record<string, string> = {}): Promise<(T & { error?: { message?: string } }) | null> => {
-    if (!token) return null;
+  const get = async <T>(path: string, extra: Record<string, string> = {}, as = token): Promise<(T & { error?: { message?: string } }) | null> => {
+    if (!token || !as) return null;
     try {
       const q = new URLSearchParams(extra);
-      const res = await f(`${graph()}/${path}${q.size ? `${path.includes("?") ? "&" : "?"}${q}` : ""}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8_000) });
+      const res = await f(`${graph()}/${path}${q.size ? `${path.includes("?") ? "&" : "?"}${q}` : ""}`, { headers: { Authorization: `Bearer ${as}` }, signal: AbortSignal.timeout(8_000) });
       const json = await metaJson<T>(res);
       return res.ok ? json : { ...json, error: { message: metaMessage(json, res.status) } };
     } catch {
@@ -576,18 +587,29 @@ export async function whatsappSetupChecks(serviceTx: UserTx, subAccountId: strin
     }
   };
 
-  const [phone, waba, debug, subscribed, proof] = await Promise.all([
+  type Waba = { name?: string; owner_business_info?: { name?: string; id?: string }; primary_funding_id?: string };
+  const [phone, waba, debug, subscribed, proof, business] = await Promise.all([
     settings.phoneNumberId ? get<{ display_phone_number?: string; verified_name?: string; code_verification_status?: string; name_status?: string; status?: string }>(`${settings.phoneNumberId}?fields=display_phone_number,verified_name,code_verification_status,name_status,status`) : null,
-    settings.wabaId ? get<{ name?: string; owner_business_info?: { name?: string; id?: string }; primary_funding_id?: string }>(`${settings.wabaId}?fields=name,owner_business_info,primary_funding_id`) : null,
-    get<{ data?: { app_id?: string; application?: string; is_valid?: boolean; expires_at?: number; scopes?: string[]; type?: string } }>("debug_token", { input_token: token }),
+    settings.wabaId ? get<Waba>(`${settings.wabaId}?fields=${embedded ? "name" : "name,owner_business_info,primary_funding_id"}`) : null,
+    embedded
+      ? appToken
+        ? get<{ data?: { app_id?: string; application?: string; is_valid?: boolean; expires_at?: number; scopes?: string[]; type?: string } }>("debug_token", { input_token: token }, appToken)
+        : null
+      : get<{ data?: { app_id?: string; application?: string; is_valid?: boolean; expires_at?: number; scopes?: string[]; type?: string } }>("debug_token", { input_token: token }),
     settings.wabaId ? get<{ data?: { whatsapp_business_api_data?: { id?: string; name?: string }; id?: string }[] }>(`${settings.wabaId}/subscribed_apps`) : null,
     // A wrong app secret makes Meta refuse the call with an appsecret_proof.
     !embedded && secret.appSecret && token ? get<{ id?: string }>("me?fields=id", { appsecret_proof: createHmac("sha256", secret.appSecret).update(token).digest("hex") }) : null,
+    businessId ? get<{ name?: string }>(`${businessId}?fields=name`) : null,
   ]);
 
   // 1. Business portfolio (Meta Business Suite).
   if (!settings.wabaId) set("business", "unknown", "Add the WhatsApp Business Account ID to check the business.");
-  else if (waba?.owner_business_info?.name) set("business", "done", `Business: ${waba.owner_business_info.name}`);
+  else if (embedded) {
+    const name = business?.name ?? null;
+    if (name) set("business", "done", `Business: ${name}`);
+    else if (businessId || (waba && !waba.error)) set("business", "done", `Business portfolio chosen in Meta's window${businessId ? ` (${businessId})` : ""}${waba?.name ? `, WhatsApp account ${waba.name}` : ""}.`);
+    else set("business", "unknown", "Couldn't check the business with Meta.");
+  } else if (waba?.owner_business_info?.name) set("business", "done", `Business: ${waba.owner_business_info.name}`);
   else set("business", waba?.error ? "todo" : "unknown", waba?.error?.message ?? "Couldn't check the business with Meta.");
 
   // 2. Meta app with WhatsApp.
@@ -606,6 +628,7 @@ export async function whatsappSetupChecks(serviceTx: UserTx, subAccountId: strin
 
   // 4. Payment method on the WhatsApp Business Account.
   if (!settings.wabaId) set("payment", "unknown", "Add the WhatsApp Business Account ID to check the payment method.");
+  else if (embedded) set("payment", "unknown", "Meta doesn't share this with ASR: check WhatsApp Manager → Payment methods (a card is needed beyond the free service conversations).");
   else if (waba?.primary_funding_id) set("payment", "done", "A payment method is added.");
   else if (waba && !waba.error) set("payment", "todo", "No payment method yet: add one in WhatsApp Manager → Payment methods (needed beyond the free service conversations).");
   else set("payment", "unknown", "Couldn't check the payment method with Meta.");
@@ -617,7 +640,8 @@ export async function whatsappSetupChecks(serviceTx: UserTx, subAccountId: strin
     if (missing.length) set("token", "todo", `The token is missing ${missing.join(" and ")}.`);
     else if (expires) set("token", "todo", `The token expires on ${expires.toISOString().slice(0, 10)}: generate a permanent system user token.`);
     else set("token", "done", embedded ? "Business token from Embedded Signup." : "Permanent token with both WhatsApp permissions.");
-  } else set("token", debug ? "todo" : "unknown", debug?.error?.message ?? "Couldn't check the token with Meta.");
+  } else if (embedded && !debug) set("token", phone?.display_phone_number ? "done" : "unknown", phone?.display_phone_number ? "Business token from Embedded Signup (it reads the number)." : "Couldn't check the token with Meta.");
+  else set("token", debug ? "todo" : "unknown", debug?.error?.message ?? "Couldn't check the token with Meta.");
 
   // 6. App secret (signs the webhooks).
   if (embedded) set("secret", "done", "ASR's app signs the webhooks.");

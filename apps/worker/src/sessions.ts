@@ -62,7 +62,12 @@ export function fileContent(file: FileLink & { data: Buffer }, caption: string) 
 
 export type Snapshot = { status: QrStatus; qr: string | null; phone: string | null; error: string | null };
 
-type Session = Snapshot & { sock: SocketLike | null; stopped: boolean; retries: number; timer: ReturnType<typeof setTimeout> | null };
+type Session = Snapshot & { sock: SocketLike | null; stopped: boolean; retries: number; timer: ReturnType<typeof setTimeout> | null; linked?: boolean };
+
+/** A number that was never linked stops after this many drops (each QR batch expiring is one): scan again to retry. */
+export const MAX_UNLINKED_RETRIES = 5;
+/** A linked number stops after this many drops in a row (about half an hour at the 1-minute cap): click Reconnect. */
+export const MAX_LINKED_RETRIES = 30;
 
 const RECEIPTS: Record<number, "sent" | "delivered" | "read"> = { 2: "sent", 3: "delivered", 4: "read", 5: "read" };
 
@@ -151,6 +156,8 @@ export class SessionManager {
     private store: WorkerStore,
     private factory: SocketFactory = baileysFactory,
     private log: (msg: string, extra?: unknown) => void = (msg, extra) => console.log(`[wa] ${msg}`, extra ?? ""),
+    /** Pause before reconnect attempt n (tests pass a short one). */
+    private backoff: (retries: number) => number = (retries) => Math.min(60_000, 1000 * 2 ** Math.min(retries, 6)),
   ) {}
 
   snapshot(channelId: string): Snapshot {
@@ -177,6 +184,7 @@ export class SessionManager {
 
   private async connect(channelId: string, s: Session) {
     const { state, saveCreds } = await dbAuthState(this.store, channelId);
+    s.linked = Boolean(state.creds?.me?.id);
     s.status = "connecting";
     s.error = null;
     await this.store.setState(channelId, "connecting", null, null);
@@ -222,9 +230,25 @@ export class SessionManager {
         return;
       }
       if (s.stopped) return;
-      // A dropped connection or a required restart: try again with growing pauses (max 1 min).
-      s.retries += 1;
-      const wait = code === DisconnectReason.restartRequired ? 0 : Math.min(60_000, 1000 * 2 ** Math.min(s.retries, 6));
+      // A dropped connection or a required restart: try again with growing pauses (max 1 min), but not forever.
+      if (code !== DisconnectReason.restartRequired) s.retries += 1;
+      const linked = s.linked || Boolean(s.phone);
+      if (s.retries > (linked ? MAX_LINKED_RETRIES : MAX_UNLINKED_RETRIES)) {
+        s.stopped = true;
+        s.status = "disconnected";
+        s.qr = null;
+        this.sessions.delete(channelId);
+        if (linked) {
+          // Keep the login: Reconnect picks it up again without a new QR.
+          await this.store.setState(channelId, "disconnected", s.phone, `Couldn't reconnect to WhatsApp after ${MAX_LINKED_RETRIES} tries. Check the phone is online, then click Reconnect.`);
+        } else {
+          await this.store.clear(channelId);
+          await this.store.setState(channelId, "disconnected", null, "The QR code wasn't scanned in time. Click Scan QR to try again.");
+        }
+        this.log(`gave up on ${channelId} after ${s.retries - 1} tries (${linked ? "linked" : "never linked"})`);
+        return;
+      }
+      const wait = code === DisconnectReason.restartRequired ? 0 : this.backoff(s.retries);
       if (s.status !== "qr") s.status = "connecting";
       if (s.retries > 1) await this.store.setState(channelId, s.status, null, `Reconnecting to WhatsApp (attempt ${s.retries})`);
       s.timer = setTimeout(() => void this.connect(channelId, s).catch((e) => this.log("reconnect failed", e)), wait);
