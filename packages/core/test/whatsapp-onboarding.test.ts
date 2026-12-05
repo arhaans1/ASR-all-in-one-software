@@ -9,7 +9,6 @@ import {
   createSubAccount,
   decryptSecret,
   disconnectChannel,
-  embeddedNumberTaken,
   embeddedSignupConfig,
   handleWhatsAppAppWebhook,
   listChannels,
@@ -102,18 +101,18 @@ describe("WhatsApp onboarding", () => {
   it("connects a number with Embedded Signup: code swap, subscribe, register with a PIN, saved encrypted", async () => {
     const scope = { agencyId, subAccountId: subA, userId: owner };
     const input = { code: "fb-one-time-code-1", wabaId: "700800900", phoneNumberId: "300400500" };
-    const numberTaken = (p: string) => server((s) => embeddedNumberTaken(s, subA, p));
+    const db = (user: string) => ({ asUser: <T,>(fn: (tx: UserTx) => Promise<T>) => as(user, fn), service: server });
 
     // Switched off: nothing is called.
-    await expect(as(owner, (tx) => completeEmbeddedSignup(tx, scope, input, { numberTaken, fetch: fakeMeta, env: {} }))).rejects.toThrow("isn't switched on");
+    await expect(completeEmbeddedSignup(db(owner), scope, input, { fetch: fakeMeta, env: {} })).rejects.toThrow("isn't switched on");
     expect(calls).toHaveLength(0);
 
     oauthFails = true;
-    await expect(as(owner, (tx) => completeEmbeddedSignup(tx, scope, input, { numberTaken, fetch: fakeMeta, env }))).rejects.toThrow("Meta didn't accept the sign-in: This authorization code has been used.");
+    await expect(completeEmbeddedSignup(db(owner), scope, input, { fetch: fakeMeta, env })).rejects.toThrow("Meta didn't accept the sign-in: This authorization code has been used.");
     oauthFails = false;
     calls.length = 0;
 
-    expect(await as(owner, (tx) => completeEmbeddedSignup(tx, scope, input, { numberTaken, fetch: fakeMeta, env }))).toEqual({ address: "+91 90000 33333", registered: true, pendingReason: null });
+    expect(await completeEmbeddedSignup(db(owner), scope, input, { fetch: fakeMeta, env })).toEqual({ address: "+91 90000 33333", registered: true, pendingReason: null });
     const [exchange, subscribe, , register] = calls;
     expect(new URL(exchange!.url).searchParams.get("client_id")).toBe("111222333444");
     expect(new URL(exchange!.url).searchParams.get("code")).toBe("fb-one-time-code-1");
@@ -130,9 +129,9 @@ describe("WhatsApp onboarding", () => {
     expect(JSON.parse(decryptSecret(row!.encrypted_secret))).toEqual({ accessToken: BIZ_TOKEN, pin: (register!.body as { pin: string }).pin });
 
     // Staff can't connect channels (RLS), and the same number can't go into a second account.
-    await expect(as(staff, (tx) => completeEmbeddedSignup(tx, { ...scope, userId: staff }, input, { numberTaken, fetch: fakeMeta, env }))).rejects.toThrow("Only admins");
+    await expect(completeEmbeddedSignup(db(staff), { ...scope, userId: staff }, input, { fetch: fakeMeta, env })).rejects.toThrow("Only admins");
     await expect(
-      as(owner, (tx) => completeEmbeddedSignup(tx, { ...scope, subAccountId: subB }, input, { numberTaken: (p) => server((s) => embeddedNumberTaken(s, subB, p)), fetch: fakeMeta, env })),
+      completeEmbeddedSignup(db(owner), { ...scope, subAccountId: subB }, input, { fetch: fakeMeta, env }),
     ).rejects.toThrow("already connected to another account");
   });
 

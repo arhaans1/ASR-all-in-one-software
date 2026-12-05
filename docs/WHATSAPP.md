@@ -75,6 +75,22 @@ only; the token never reaches the browser. Each check shows as *Done*, *To do* o
    - A number already connected to another account here is refused (`embeddedNumberTaken`, with `app.whatsapp_embedded_channels`).
    - Only a failed code swap (or that refusal) stops the connect. Once Meta gave a token it is kept.
 
+### Order of the connect steps
+
+The connect action is not one database transaction. In order, each step logged as `whatsapp embedded step`
+(`step`, `ok`, `ms`, and Meta's full error on failure, never the token):
+
+1. `number_check`: the number isn't used by another account here.
+2. `code_exchange`: the one-time code is swapped for the business token.
+3. `number_lookup`: only when Meta's window gave no phone number id (`GET /{waba}/phone_numbers`).
+4. `save_pending`: the channel is **committed** with the encrypted token, WABA and number as Pending registration,
+   due for the jobs tick in 2 minutes. From here on nothing is lost if the request is cut off.
+5. `subscribe`, `number`, `register`, then `finish`: run as the server, saving progress
+   (`whatsapp_set_registration`).
+
+The channels page sets `maxDuration = 60`, because the server action runs there. The card shows an error if
+the request itself fails, and also when Meta's window finished but no sign-in code reached the page.
+
 ### Numbers that can't be registered yet
 
 A Meta virtual number whose display name is still in review ("Use a display name with a virtual number instead")

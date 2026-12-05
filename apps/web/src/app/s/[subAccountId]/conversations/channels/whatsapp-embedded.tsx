@@ -79,7 +79,18 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
     const { info, ...ids } = session.current;
     const input = { code: code.current, ...ids, coexistence, pin, session: info };
     start(async () => {
-      const r = await completeEmbeddedSignupAction(subAccountId, input);
+      let r: Awaited<ReturnType<typeof completeEmbeddedSignupAction>>;
+      try {
+        r = await completeEmbeddedSignupAction(subAccountId, input);
+      } catch (e) {
+        // The request itself failed (network, or the server was cut off). The number may still have been saved.
+        console.error("WhatsApp connect failed", e);
+        setError("The connection didn't finish answering. If the number shows below after a reload, we'll finish it automatically; otherwise connect again and pick the same WhatsApp Business Account.");
+        finished.current = false;
+        code.current = null;
+        router.refresh();
+        return;
+      }
       if ("error" in r) {
         setError(r.error);
         finished.current = false;
@@ -112,6 +123,10 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
         }
         session.current = { wabaId: data.data.waba_id, phoneNumberId: data.data.phone_number_id || null, info: sessionInfo(data.event, data.data) };
         finishRef.current();
+        // FB.login's callback brings the code; say so if it never comes.
+        window.setTimeout(() => {
+          if (!code.current && !finished.current) setError("Meta finished but didn't send the sign-in code to this page. Allow pop-ups for this site and connect again, picking the same WhatsApp Business Account.");
+        }, 20_000);
       } else if (data.event === "CANCEL") {
         setError(data.data?.error_message ? `Meta: ${data.data.error_message}` : `The Facebook window was closed${data.data?.current_step ? ` (at ${data.data.current_step.toLowerCase().replace(/_/g, " ")})` : ""}. Nothing was connected.`);
       } else if (data.event === "ERROR") {
@@ -136,7 +151,7 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
           setOpening(false);
           const c = response.authResponse?.code;
           if (!c) {
-            if (!session.current) setError((e) => e ?? "The Facebook window was closed. Nothing was connected.");
+            setError((e) => e ?? (session.current ? "Meta finished but didn't return a sign-in code. Connect again and pick the same WhatsApp Business Account." : "The Facebook window was closed. Nothing was connected."));
             return;
           }
           code.current = c;
@@ -177,6 +192,7 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
       <Button type="button" onClick={open} disabled={opening || pending}>
         {pending ? "Connecting…" : opening ? "Waiting for Facebook…" : "Connect with Facebook"}
       </Button>
+      {pending ? <p className="text-xs text-muted">Finishing the setup with Meta. This can take up to a minute; keep this page open.</p> : null}
     </div>
   );
 }

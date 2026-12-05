@@ -8,7 +8,6 @@ import {
   createSubAccount,
   decryptSecret,
   disconnectChannel,
-  embeddedNumberTaken,
   handleWhatsAppAppWebhook,
   listChannels,
   retrySubAccountRegistration,
@@ -69,10 +68,9 @@ const secretOf = async (id: string) => {
   const [row] = await t.admin.execute<{ encrypted_secret: string }>(`select encrypted_secret from messaging_channels where id = '${id}'` as never);
   return { raw: row!.encrypted_secret, ...(JSON.parse(decryptSecret(row!.encrypted_secret)) as { accessToken: string; pin?: string }) };
 };
+const db = { asUser: <T,>(fn: (tx: UserTx) => Promise<T>) => as(owner, fn), service: <T,>(fn: (tx: UserTx) => Promise<T>) => server(fn) };
 const connect = (sub: string, input: Record<string, unknown>) =>
-  as(owner, (tx) =>
-    completeEmbeddedSignup(tx, { agencyId, subAccountId: sub, userId: owner }, { code: "fb-one-time-code-xyz", wabaId: WABA, ...input }, { numberTaken: (p) => server((s) => embeddedNumberTaken(s, sub, p)), fetch: fakeMeta, env }),
-  );
+  completeEmbeddedSignup(db, { agencyId, subAccountId: sub, userId: owner }, { code: "fb-one-time-code-xyz", wabaId: WABA, ...input }, { fetch: fakeMeta, env });
 
 beforeAll(async () => {
   t = await createTestDb();
@@ -173,7 +171,9 @@ describe("WhatsApp Embedded Signup: numbers that can't be registered yet", () =>
     expect(meta.calls.some((c) => c.path === `/${WABA}/phone_numbers`)).toBe(true);
     const wa = (await waChannel())!;
     expect(wa.settings).toMatchObject({ phoneNumberId: PHONE, subscribed: false, registration: "pending" });
-    expect(String(wa.settings.registrationError)).toContain("Couldn't subscribe to the WhatsApp Business Account: (#200) Permissions error");
+    // The display name review is the reason shown; the failed subscribe is kept with Meta's full error and retried too.
+    expect(String(wa.settings.registrationError)).toContain("display name is in Meta's review");
+    expect(String(wa.settings.registrationErrorDetail)).toContain("(#200) Permissions error");
     expect((await secretOf(wa.id)).accessToken).toBe(TOKEN);
 
     // Another account can't take the same number, even when it's only found by the lookup.
@@ -256,9 +256,40 @@ describe("WhatsApp Embedded Signup: numbers that can't be registered yet", () =>
         ? Response.json({ error: { message: "This authorization code has been used.", code: 100, error_subcode: 36009, fbtrace_id: "TRACEcode" } }, { status: 400 })
         : fakeMeta(url)) as unknown as typeof fetch;
     await expect(
-      as(owner, (tx) => completeEmbeddedSignup(tx, { agencyId, subAccountId: subB, userId: owner }, { code: "fb-one-time-code-used", wabaId: WABA, phoneNumberId: "620000000555" }, { numberTaken: async () => false, fetch: failing, env })),
+      completeEmbeddedSignup(db, { agencyId, subAccountId: subB, userId: owner }, { code: "fb-one-time-code-used", wabaId: WABA, phoneNumberId: "620000000555" }, { fetch: failing, env }),
     ).rejects.toThrow("Meta didn't accept the sign-in: This authorization code has been used. (subcode 36009)");
     expect(await waChannel(subB)).toBeUndefined();
+    vi.restoreAllMocks();
+  });
+
+  it("the channel is committed as soon as Meta gives the token, even if the rest of the request dies", async () => {
+    const infos = vi.spyOn(console, "info").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    let serviceCalls = 0;
+    const dying = {
+      asUser: db.asUser,
+      service: <T,>(fn: (tx: UserTx) => Promise<T>) => (++serviceCalls === 1 ? server(fn) : Promise.reject(new Error("function cut off"))),
+    };
+    const r = await completeEmbeddedSignup(dying, { agencyId, subAccountId: subB, userId: owner }, { code: "fb-one-time-code-cut", wabaId: WABA, phoneNumberId: "620000000777" }, { fetch: fakeMeta, env });
+    expect(r).toMatchObject({ registered: false, pendingReason: expect.stringContaining("saved") });
+
+    const wa = (await waChannel(subB))!;
+    expect(wa.settings).toMatchObject({ mode: "embedded", wabaId: WABA, phoneNumberId: "620000000777", registration: "pending", registrationTries: 0, subscribed: false });
+    expect(new Date(String(wa.settings.registrationNextAt)).getTime() - Date.now()).toBeLessThan(3 * 60_000);
+    expect((await secretOf(wa.id)).accessToken).toBe(TOKEN);
+
+    // One log line per step, never the token.
+    const lines = [...infos.mock.calls, ...errors.mock.calls].map((c) => c.join(" "));
+    for (const step of ["number_check", "code_exchange", "save_pending"]) expect(lines.some((l) => l.includes("whatsapp embedded step") && l.includes(`"step":"${step}","ok":true`))).toBe(true);
+    expect(lines.some((l) => l.includes(`"step":"finish","ok":false`) && l.includes("function cut off"))).toBe(true);
+    expect(lines.join("\n")).not.toContain(TOKEN);
+
+    // The jobs tick finishes it once it's due.
+    await t.admin.execute(`update messaging_channels set settings = settings || '{"registrationNextAt":"2000-01-01T00:00:00Z"}' where id = '${wa.id}'` as never);
+    meta.register = "ok";
+    meta.nameStatus = "APPROVED";
+    expect((await runWhatsAppRegistrations(server, { fetch: fakeMeta })).registered).toBeGreaterThanOrEqual(1);
+    expect((await waChannel(subB))!.settings).toMatchObject({ registration: "done", subscribed: true });
     vi.restoreAllMocks();
   });
 });

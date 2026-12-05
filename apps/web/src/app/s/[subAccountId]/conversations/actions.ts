@@ -23,7 +23,6 @@ import {
   type WorkerSession,
   connectWhatsAppChannel,
   completeEmbeddedSignup,
-  embeddedNumberTaken,
   releaseEmbeddedChannel,
   retrySubAccountRegistration,
   deliverMessage,
@@ -183,10 +182,11 @@ export async function completeEmbeddedSignupAction(
 ): Promise<DataResult<{ address: string; registered: boolean; pendingReason: string | null }>> {
   return runDataAction(async () => {
     const ctx = await requireChannelAdmin(subAccountId);
-    const result = await asUser((tx) =>
-      completeEmbeddedSignup(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input, {
-        numberTaken: (phoneNumberId) => withService(getDatabase(), (s) => embeddedNumberTaken(s, subAccountId, phoneNumberId)),
-      }),
+    // Not one transaction: the channel is committed as soon as Meta gives us the token, before the slower steps.
+    const result = await completeEmbeddedSignup(
+      { asUser: (fn) => asUser((tx) => fn(tx)), service: (fn) => withService(getDatabase(), fn) },
+      { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId },
+      input,
     );
     revalidatePath(`${path(subAccountId)}/channels`);
     return result;
