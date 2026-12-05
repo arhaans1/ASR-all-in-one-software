@@ -17,12 +17,14 @@ import {
 } from "@asr/core";
 import { Boxes, Building2, ChevronLeft, ChevronRight, CopyCheck, Download, ListTodo, Search, SlidersHorizontal, Upload, Users } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, buttonClass, ButtonLink, EmptyState, formatDate, Input, PageHeader } from "@/components/ui";
+import { Badge, buttonClass, ButtonLink, EmptyState, formatDate, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { createContactAction } from "../actions";
+import { AddAnyway } from "../add-anyway";
 import { ContactFields } from "../contact-fields";
 import { ContactsTable } from "./contacts-table";
 import { FilterBuilder } from "./filter-builder";
+import { LiveSearch } from "./live-search";
 import { contactsHref } from "./query";
 import { SmartListsBar } from "./smart-lists-bar";
 import { TagFilter } from "./tag-filter";
@@ -107,6 +109,7 @@ export default async function ContactsPage({
       successMessage="Contact added."
     >
       <ContactFields autoFocus customFields={fields} />
+      <AddAnyway />
     </FormDialog>
   );
 
@@ -159,13 +162,14 @@ export default async function ContactsPage({
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <form className="relative w-full max-w-md flex-1">
-          {active ? <input type="hidden" name="list" value={active.id} /> : null}
-          {sp.f !== undefined || dirty ? <input type="hidden" name="f" value={encodeFilter({ ...filter, q: undefined })} /> : null}
-          {tag ? <input type="hidden" name="tag" value={tag} /> : null}
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
-          <Input key={q} name="q" defaultValue={q} placeholder="Search name, email, phone or company" className="pl-9" aria-label="Search contacts" />
-        </form>
+        <LiveSearch
+          q={q}
+          hidden={{
+            ...(active ? { list: active.id } : {}),
+            ...(sp.f !== undefined || dirty ? { f: encodeFilter({ ...filter, q: undefined }) } : {}),
+            ...(tag ? { tag } : {}),
+          }}
+        />
         <FilterBuilder
           base={base}
           list={active?.id ?? null}

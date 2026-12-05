@@ -96,9 +96,14 @@ export function CustomFieldInput({ def, value }: { def: CustomFieldDef; value: u
 }
 
 /** All editable custom fields for a record, under their group headings (the folder text mirrors the group's name). */
+/** A label still in a template's placeholder form ("[Assessment question 1]"), not yet written by the account. */
+export const isPlaceholderLabel = (label: string) => /^\[[^\]]*\]$/.test(label.trim());
+const isEmpty = (v: unknown) => v == null || v === "" || (Array.isArray(v) && v.length === 0);
+
 export function CustomFieldsSection({ defs: all, values = {} }: { defs: CustomFieldDef[]; values?: Record<string, unknown> }) {
-  // Read-only fields are filled by the app (tracking), never typed in.
-  const defs = all.filter((d) => !d.readOnly);
+  // Read-only fields are filled by the app (tracking), never typed in. Fields from a funnel template whose
+  // question is still a placeholder are left out unless the contact already answered them.
+  const defs = all.filter((d) => !d.readOnly && !(isPlaceholderLabel(d.label) && isEmpty(values[d.key])));
   if (defs.length === 0) return null;
   const groups = new Map<string, CustomFieldDef[]>();
   for (const d of defs) {

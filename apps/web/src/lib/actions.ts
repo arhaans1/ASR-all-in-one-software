@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { unstable_rethrow } from "next/navigation";
 import { ZodError } from "zod";
 
-export type ActionState = { error?: string; ok?: boolean; at?: number; link?: string; message?: string } | undefined;
+export type ActionState = { error?: string; code?: string; ok?: boolean; at?: number; link?: string; message?: string } | undefined;
 
 /**
  * Runs a server action body and turns expected errors into a message for the form. Each run is a
@@ -18,7 +18,7 @@ export async function runAction(fn: () => Promise<void | Partial<NonNullable<Act
       return { ok: true, at: Date.now(), ...(extra ?? {}) };
     } catch (error) {
       unstable_rethrow(error); // let redirect()/notFound() through
-      if (error instanceof UserFacingError) return { error: error.message };
+      if (error instanceof UserFacingError) return { error: error.message, ...(error.code ? { code: error.code } : {}) };
       if (error instanceof ZodError) return { error: error.issues[0]?.message ?? "Check the form and try again." };
       console.error(error);
       Sentry.captureException(error, { tags: { kind: "server_action" } });

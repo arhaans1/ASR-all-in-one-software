@@ -1,0 +1,66 @@
+"use client";
+
+import { Search } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { Input } from "@/components/ui";
+
+/**
+ * The contacts search box: filters as you type (300 ms after the last key), keeping the open list, filters
+ * and tag (`hidden`) in the address. Enter still searches straight away.
+ */
+export function LiveSearch({ q, hidden }: { q: string; hidden: Record<string, string> }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [value, setValue] = useState(q);
+  const [, start] = useTransition();
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sent = useRef(q);
+
+  // Back / forward or a cleared filter: show the address's search again.
+  useEffect(() => {
+    if (q !== sent.current) {
+      sent.current = q;
+      setValue(q);
+    }
+  }, [q]);
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+
+  const go = (text: string) => {
+    if (timer.current) clearTimeout(timer.current);
+    const term = text.trim();
+    if (term === sent.current.trim()) return;
+    sent.current = term;
+    const params = new URLSearchParams(hidden);
+    if (term) params.set("q", term);
+    const s = params.toString();
+    start(() => router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false }));
+  };
+
+  return (
+    <form
+      className="relative w-full max-w-md flex-1"
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault();
+        go(value);
+      }}
+    >
+      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+      <Input
+        name="q"
+        type="search"
+        value={value}
+        onChange={(e) => {
+          const text = e.target.value;
+          setValue(text);
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(() => go(text), 300);
+        }}
+        placeholder="Search name, email, phone or company"
+        className="pl-9"
+        aria-label="Search contacts"
+      />
+    </form>
+  );
+}
