@@ -1,10 +1,10 @@
-import { canManage, canSendEmail, getConversation, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
+import { canManage, canSendEmail, oneByOne, getConversation, listChannels, listConversations, listHostCandidates, listSnippets, listTemplates, listWhatsAppQrNumbers, templateChoice } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { MessageSquareText, MessagesSquare, Settings2, Star, TextQuote } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { listTime } from "@/lib/zone-time";
 import { AutoRefresh, Thread } from "./thread";
 
@@ -35,26 +35,36 @@ async function sendableChannels(tx: UserTx, subAccountId: string): Promise<strin
 export default async function ConversationsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ c?: string; f?: string; q?: string }> }) {
   const { subAccountId } = await params;
   const { c, f = "open", q } = await searchParams;
-  const ctx = await requireModule(subAccountId, "conversations");
   const filter = FILTERS.some((x) => x.key === f) ? (f as "open") : "open";
-  const timezone = ctx.subAccount.timezone || "Asia/Kolkata";
-  const { list, thread, channels, templates, team, snippets, qrNumbers } = await asUser(async (tx) => ({
-    list: await listConversations(tx, subAccountId, { status: filter, q, userId: ctx.userId }),
-    thread: c && /^[0-9a-f-]{36}$/i.test(c) ? await getConversation(tx, subAccountId, c) : null,
-    // A QR channel counts once a phone has been linked (it may be reconnecting).
-    channels: await sendableChannels(tx, subAccountId),
-    templates: c ? (await listTemplates(tx, subAccountId, { approvedOnly: true })).map(templateChoice) : [],
-    team: c ? (await listHostCandidates(tx, subAccountId)).map((m) => ({ userId: m.userId, name: m.name })) : [],
-    snippets: c ? (await listSnippets(tx, subAccountId)).map((s) => ({ id: s.id, name: s.name })) : [],
-    qrNumbers: c
-      ? (await listWhatsAppQrNumbers(tx, subAccountId)).map((n) => ({
+  const openId = c && /^[0-9a-f-]{36}$/i.test(c) ? c : null;
+  // Started while the access check runs (RLS applies): the list, and the open thread with its pickers.
+  const listLoad = startLoading(
+    asUser((tx, user) =>
+      oneByOne(
+        () => listConversations(tx, subAccountId, { status: filter, q, userId: user.sub }),
+        // A QR channel counts once a phone has been linked (it may be reconnecting).
+        () => sendableChannels(tx, subAccountId),
+      ),
+    ),
+  );
+  const loadThread = (tx: UserTx) =>
+    oneByOne(
+      () => (openId ? getConversation(tx, subAccountId, openId) : Promise.resolve(null)),
+      async () => (await listTemplates(tx, subAccountId, { approvedOnly: true })).map(templateChoice),
+      async () => (await listHostCandidates(tx, subAccountId)).map((m) => ({ userId: m.userId, name: m.name })),
+      async () => (await listSnippets(tx, subAccountId)).map((s) => ({ id: s.id, name: s.name })),
+      async () =>
+        (await listWhatsAppQrNumbers(tx, subAccountId)).map((n) => ({
           id: n.id,
           label: [n.ownerName ?? "Shared line", n.phone].filter(Boolean).join(" · ") + (n.isDefault ? " (default)" : ""),
           phone: n.phone,
           linked: n.status === "connected",
-        }))
-      : [],
-  }));
+        })),
+    );
+  const threadLoad = startLoading(c ? asUser(loadThread) : Promise.resolve([null, [], [], [], []] as unknown as Awaited<ReturnType<typeof loadThread>>));
+  const ctx = await requireModule(subAccountId, "conversations");
+  const timezone = ctx.subAccount.timezone || "Asia/Kolkata";
+  const [[list, channels], [thread, templates, team, snippets, qrNumbers]] = await Promise.all([listLoad(), threadLoad()]);
   const base = `/s/${subAccountId}/conversations`;
   const href = (extra: Record<string, string | undefined>) => {
     const p = new URLSearchParams(Object.entries({ f: filter, q, c, ...extra }).filter(([, v]) => v) as [string, string][]);

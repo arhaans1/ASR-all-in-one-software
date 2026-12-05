@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { StatTile } from "@/components/charts";
 import { Card, CardBody, CardHeader, Field, Input, Label, PageHeader, Textarea, table } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { saveReviewSettingsAction } from "./actions";
 
 export const metadata = { title: "Reputation" };
@@ -23,13 +23,17 @@ function Stars({ n }: { n: number }) {
 
 export default async function ReputationPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
+  // Started while the access check runs (RLS applies).
+  const data = startLoading(
+    asUser(async (tx) => ({
+      settings: await getReviewSettings(tx, subAccountId),
+      stats: await reviewStats(tx, subAccountId, 30),
+      requests: await listReviewRequests(tx, subAccountId, { limit: 100 }),
+    })),
+  );
   const ctx = await requireModule(subAccountId, "reputation");
   const can = (key: string) => ctx.level === "platform_admin" || ctx.permissions.includes(key);
-  const { settings, stats, requests } = await asUser(async (tx) => ({
-    settings: await getReviewSettings(tx, subAccountId),
-    stats: await reviewStats(tx, subAccountId, 30),
-    requests: await listReviewRequests(tx, subAccountId, { limit: 100 }),
-  }));
+  const { settings, stats, requests } = await data();
   const pct = (n: number) => (stats.sent ? `${Math.round((n / stats.sent) * 100)}%` : "–");
   return (
     <div className="space-y-6">
