@@ -18,12 +18,12 @@ export async function createWorkflowAction(subAccountId: string, _: ActionState,
   redirect(`${base(subAccountId)}/${id}`);
 }
 
-export async function saveWorkflowAction(subAccountId: string, workflowId: string, data: { name: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }): Promise<DataResult<null>> {
+export async function saveWorkflowAction(subAccountId: string, workflowId: string, data: { name: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }): Promise<DataResult<{ warning: string | null }>> {
   return runDataAction(async () => {
     await requireModule(subAccountId, "automations");
-    await asUser((tx) => saveWorkflow(tx, subAccountId, workflowId, data));
+    const saved = await asUser((tx) => saveWorkflow(tx, subAccountId, workflowId, data));
     revalidatePath(base(subAccountId));
-    return null;
+    return saved;
   });
 }
 

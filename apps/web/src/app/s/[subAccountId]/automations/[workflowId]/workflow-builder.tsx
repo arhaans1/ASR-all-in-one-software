@@ -91,6 +91,13 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     return pos === undefined ? 0 : (progress.perStep[pos + 1] ?? 0);
   };
 
+  // Shown on the step's card even when it's closed, so a missing setting isn't found only at "Turn on".
+  const stepWarning = (s: WorkflowStep) => {
+    if (s.type !== "meta_event" || s.datasetId) return null;
+    const funnelDs = options.funnel?.datasetId && options.datasets.some((d) => d.id === options.funnel!.datasetId);
+    if (funnelDs) return null;
+    return options.funnel ? `Needs a Meta dataset: the funnel “${options.funnel.funnelName}” has none.` : "Needs a Meta dataset: choose one in this step.";
+  };
   const renderList = (key: ListKey, list: WorkflowStep[], prefix: string): React.ReactNode => (
     <>
       {list.map((s, i) => (
@@ -100,6 +107,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             <button type="button" onClick={() => setOpen(open === s.id ? null : s.id)} className="min-w-0 flex-1 text-left">
               <p className="truncate text-sm font-medium text-ink">{describeStep(s)}</p>
               <p className="text-xs text-muted">{STEP_TYPES[s.type]}{s.type === "wait" && waitingAfter(s.id) ? ` · ${waitingAfter(s.id)} waiting here` : ""}</p>
+              {stepWarning(s) ? <p className="mt-0.5 text-xs font-medium text-danger">{stepWarning(s)}</p> : null}
             </button>
             {canEdit ? (
               <>
@@ -142,7 +150,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
       const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
       if (!res.ok) return void toast.error(res.error);
       setDirty(false);
-      toast.success("Workflow saved.");
+      if (res.data.warning) toast.warning(`Workflow saved, but it can't be turned on yet. ${res.data.warning}`, { duration: 12_000 });
+      else toast.success("Workflow saved.");
     });
   const toggle = () =>
     start(async () => {
