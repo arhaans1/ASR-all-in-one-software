@@ -114,7 +114,7 @@ Notes from the list:
 Tips: a redirect hop can't be caught with `page.route` (Chromium follows it), so the Facebook Login spec takes
 the app's start route in hand (`route.fetch({ maxRedirects: 0 })`). Meta Ads and datasets have their own
 `GRAPH_URL` in `packages/core/src/meta-ads.ts`; the mock answers unknown Graph GETs with `{ data: [] }`.
-| PRNUM | GHL parity: calendars | Collective calendars (docs/CALENDARS.md "Collective calendars"): a time is open only when every member is free; a booking blocks each member on their other team calendars; checked again in the database under the members' locks. Migration **0301** (hand-written, no snapshot) | 35 |
+| #240 | GHL parity: calendars | Collective calendars (docs/CALENDARS.md "Collective calendars"): a time is open only when every member is free; a booking blocks each member on their other team calendars; checked again in the database under the members' locks. Migration **0301** (hand-written, no snapshot) | 35 |
 
 **Migration 0301** (`0301_collective_calendars.sql`): apply on prod **after** 0300 and 0279 (journal `when` order).
 It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`, `reschedule_appointment_public` and
