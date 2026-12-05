@@ -53,3 +53,10 @@ example). A 30-minute block on the calendar grid only shows the name (details in
 
 ## Status log
 - 2026-12-05: handoff written; bug hunt starting (branches `claude/e2e-<area>-<ts>`).
+- 2026-12-05: **#213** contacts + opportunities (specs 07, 08): `+91 98100 22222` was stored with spaces, so
+  forms/bookings (which match `c.phone = <E.164>`) made duplicate contacts → `+` numbers now lose only
+  formatting. Tags keep their case by design (not a bug). Opportunities create / move / won: no bugs.
+- 2026-12-05: **#215** conversations UI (spec 09): search missed full names, spaced phones and older messages.
+  Snippets, notes, send later / cancel, star, assign, close, unread: no bugs.
+- Open PRs wait for one batch merge after the Vercel cap (#212 handoff, #213, #215, …). Next: calendar booking,
+  funnels/forms, payments, onboarding.
