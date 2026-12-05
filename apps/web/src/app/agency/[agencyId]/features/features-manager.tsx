@@ -166,7 +166,9 @@ function ClientPlans({ agencyId, plans, snapshots, ent, canEdit, busy, run }: { 
                       </Select>
                     ) : null}
                     {canEdit ? (
-                      <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-normal text-muted hover:text-danger" disabled={busy} onClick={() => run(() => deleteClientPlanAction(agencyId, p.id), "Plan deleted.")}>
+                      <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-normal text-muted hover:text-danger" disabled={busy} onClick={() => {
+                          if (confirm(`Delete the plan “${p.name}”? This can't be undone.`)) run(() => deleteClientPlanAction(agencyId, p.id), "Plan deleted.");
+                        }}>
                         <Trash2 className="size-3" /> Delete
                       </button>
                     ) : null}
