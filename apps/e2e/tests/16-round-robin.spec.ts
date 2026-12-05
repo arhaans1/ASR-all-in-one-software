@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import { db, newWorkspace, signUp, unique } from "./helpers";
+import { db, newWorkspace, signUp, unique, openBooking } from "./helpers";
 
 async function bookAt(browser: Browser, calendarId: string, startsAt: string, name: string) {
   const v = await browser.newPage();
@@ -48,7 +48,7 @@ test("round robin: two visitors at the same time go to different team members; a
 
   // The first open time on the booking page.
   const visitor = await browser.newPage();
-  await visitor.goto(`/book/${calendarId}`);
+  await openBooking(visitor, calendarId);
   await visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ }).first().click();
   await visitor.getByLabel("Your name").fill("First Visitor");
   await visitor.getByLabel("Email").fill(`${unique("first")}@gmail.com`);
@@ -59,7 +59,7 @@ test("round robin: two visitors at the same time go to different team members; a
   const at = new Date(a1!.starts_at).toISOString();
 
   // The same time again: still open (one person is free) and it goes to the other one.
-  await visitor.goto(`/book/${calendarId}`);
+  await openBooking(visitor, calendarId);
   const second = await bookAt(browser, calendarId, at, "Second");
   expect(second).toMatchObject({ ok: true });
   const both = await db`select assigned_user_id from appointments where calendar_id = ${calendarId} and starts_at = ${at} and status = 'booked'`;
