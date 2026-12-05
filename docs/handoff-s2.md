@@ -61,11 +61,26 @@ example). A 30-minute block on the calendar grid only shows the name (details in
 | #216 | Calendar booking | A booking's raw phone overwrote the contact's tidy number (also checkout, webinar, chat) → `storedPhone()` | 10 |
 | #217 | Funnels / forms | Long menus ran off the screen: the form builder's "New step" couldn't be reached on a laptop → menus scroll | 11 |
 | #218 | Payments, onboarding | No bugs (bump, coupon, partial refund; team invite with Contacts only) | 12, 13 |
+| #219 | Calendar booking (paid) | "You're booked!" could show before the visitor paid (a checkout URL that isn't http(s)) → error instead | 14 |
+| #220 | Opportunities | A second stage with the same name (e.g. another "Negotiation") was accepted → refused, ignoring case | 17 |
+| #222 | Contacts (smart lists) | Tag filters / smart lists / bulk tag add-remove matched case exactly, unlike automations and broadcasts → ignore case | 18 |
+| #223 | Payments (subscriptions, free trials) | No bugs (first charge via Checkout's signed callback, renewal webhook delivered twice → recorded once, cancel at period end; 7-day trial → charge at the end, one trial per buyer). Mock now has Razorpay plans / subscriptions and a Checkout stand-in | 19, 20 |
+| #224 | Onboarding (client plans) | Archived client accounts still counted toward the plan's account limit when onboarding (not in Plan & usage) → migration **0300**; the full "sell a client plan" flow works | 21 |
+| #221 | Webinars, calendar booking | No bugs (registration tags the contact, registering again doesn't duplicate; round robin gives the same time to the free person, refuses a third) | 15, 16 |
 
 Not bugs (checked): tags keep their case everywhere; forms/bookings match contacts by a digits-only phone key
 (`app.phone_key`), so no duplicates; a module someone can't open is a 404; contact delete is a hard delete.
 
-**Next:** batch-merge #212, #213, #215–#218 after the Vercel cap (about 16:35 IST, 6 Dec), one by one:
-rebase each on `origin/main` and wait for green (#213 and #216 both touch `packages/core/src/phone.ts`, in
-different places). No migrations used (0300–0349 still free). Ideas for more hunting: round-robin booking, paid
-bookings, subscriptions/instalments, client onboarding (sold sub-account), webinar registration.
+**Merged 2026-12-05:** #212, #213, #215–#219 (batch; the Vercel status on PRs fails only because of the
+deploy cap, CI `check` + `e2e` were green).
+
+**Merged 2026-12-05 (second batch):** #220, #222, #223. **Next:** merge #224 and this PR (#221).
+
+**Migrations:** 0300 is used (#224). Prod (`uizmnieoaojzckutudtt`) was at 0275 on 5 Dec (0276–0278 from the other
+session not applied yet): apply 0300 **after** 0278. Drizzle's migrator skips a migration whose journal `when` is
+older than the last applied one, so the other session's migrations must also be applied (or merged) before 0300.
+0300 has no `meta/_snapshot.json` on purpose (schema unchanged; avoids a second snapshot with the same `prevId`).
+Open question for Arhaan: the agency's own (internal) workspace counts toward the plan's client-account limit
+(usage page and onboarding), so a Free agency can't sell a client plan (its one place is the workspace).
+Ideas for more hunting: instalments (spec 19's mock covers the Razorpay side), a client account sold on a subscription (spec 21 covers a one-time sale), archiving / restoring accounts in the UI.
+Tip: dnd-kit's keyboard reordering in specs needs a short pause between key presses (see spec 17).
