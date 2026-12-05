@@ -6,7 +6,7 @@
  * (/storage/v1: upload, public and signed reads, signed uploads, remove), keeping files in memory with no
  * access rules: storage RLS is tested in packages/db, not here. Never used outside tests.
  */
-import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import postgres from "postgres";
 
@@ -47,6 +47,10 @@ export function startFakeAuth(port: number, databaseUrl: string) {
   // secrets and names here. Codes are real TOTP codes (RFC 6238), so tests compute them from the secret.
   const factorInfo = new Map<string, { secret: string; name: string; created: string }>();
   const challenges = new Map<string, string>(); // challenge id → factor id
+  // "Forgot password?": PKCE recovery links (the app's server client uses the PKCE flow). The email isn't
+  // sent; tests read the link with GET /__last_link?email=.
+  const recoveries = new Map<string, { userId: string; challenge: string }>(); // auth code → recovery
+  const lastLink = new Map<string, string>(); // email → link
   const files = new Map<string, { type: string; body: Buffer }>(); // "bucket/path" → file
   const tokens = new Map<string, string>(); // signed read / upload token → "bucket/path"
 
@@ -213,6 +217,14 @@ export function startFakeAuth(port: number, databaseUrl: string) {
           if (!u || !check(String(b.password ?? ""), passwords.get(u.email.toLowerCase()))) return fail(res, 400, "invalid_credentials", "Invalid login credentials");
           return send(res, 200, await session(u));
         }
+        if (grant === "pkce") {
+          const code = String(b.auth_code ?? "");
+          const r = recoveries.get(code);
+          recoveries.delete(code);
+          const verifier = String(b.code_verifier ?? "");
+          if (!r || b64(createHash("sha256").update(verifier).digest()) !== r.challenge) return fail(res, 404, "flow_state_not_found", "invalid flow state, no valid flow state found");
+          return send(res, 200, await session((await byId(r.userId))!));
+        }
         if (grant === "refresh_token") {
           const r = refresh.get(String(b.refresh_token ?? ""));
           const u = r ? await byId(r.id) : null;
@@ -228,11 +240,28 @@ export function startFakeAuth(port: number, databaseUrl: string) {
         if (!u) return fail(res, 403, "bad_jwt", "invalid JWT");
         if (req.method === "PUT") {
           const b = await readBody(req);
-          if (typeof b.password === "string") passwords.set(u.email.toLowerCase(), hash(b.password));
+          if (typeof b.password === "string") {
+            // As Supabase: with an authenticator added, changing the password needs an aal2 session.
+            if ((await factorsOf(u.id)).some((f) => f.status === "verified") && verifyClaims(auth)?.aal !== "aal2") return fail(res, 403, "insufficient_aal", "AAL2 session is required to update email or password when MFA is enabled.");
+            if (check(b.password, passwords.get(u.email.toLowerCase()))) return fail(res, 422, "same_password", "New password should be different from the old password.");
+            passwords.set(u.email.toLowerCase(), hash(b.password));
+          }
         }
         return send(res, 200, await userJson(u));
       }
       if (req.method === "POST" && path === "/logout") return send(res, 204, {});
+      if (req.method === "POST" && path === "/recover") {
+        const b = await readBody(req);
+        const u = await byEmail(String(b.email ?? ""));
+        if (u && b.code_challenge) {
+          const code = randomUUID();
+          recoveries.set(code, { userId: u.id, challenge: String(b.code_challenge) });
+          const to = url.searchParams.get("redirect_to") ?? "";
+          lastLink.set(u.email.toLowerCase(), `${to}${to.includes("?") ? "&" : "?"}code=${code}`);
+        }
+        return send(res, 200, {});
+      }
+      if (req.method === "GET" && path === "/__last_link") return send(res, 200, { link: lastLink.get(String(url.searchParams.get("email")).toLowerCase()) ?? null });
       if (path === "/factors" || path.startsWith("/factors/")) {
         const who = verifyClaims(auth);
         const u = who ? await byId(who.sub) : null;
