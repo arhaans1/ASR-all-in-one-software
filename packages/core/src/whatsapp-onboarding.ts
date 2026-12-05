@@ -46,23 +46,93 @@ export function whatsappAppChallenge(mode: string | null, token: string | null, 
   return timingSafeEqual(Buffer.from(token), Buffer.from(expected));
 }
 
-async function metaJson<T>(res: Response): Promise<T & { error?: { message?: string; error_user_msg?: string; code?: number } }> {
-  return (await res.json().catch(() => ({}))) as T & { error?: { message?: string; error_user_msg?: string; code?: number } };
+type MetaErrorBody = {
+  message?: string;
+  type?: string;
+  code?: number;
+  error_subcode?: number;
+  error_user_title?: string;
+  error_user_msg?: string;
+  error_data?: unknown;
+  fbtrace_id?: string;
+};
+
+async function metaJson<T>(res: Response): Promise<T & { error?: MetaErrorBody }> {
+  return (await res.json().catch(() => ({}))) as T & { error?: MetaErrorBody };
 }
 
+const redact = (s: string) => s.replace(/EAA[A-Za-z0-9]{10,}/g, "[token]");
+
 const metaMessage = (json: { error?: { message?: string; error_user_msg?: string } }, status: number) =>
-  (json.error?.error_user_msg ?? json.error?.message ?? `Meta returned ${status}`).replace(/EAA[A-Za-z0-9]{10,}/g, "[token]").slice(0, 300);
+  redact(json.error?.error_user_msg ?? json.error?.message ?? `Meta returned ${status}`).slice(0, 300);
+
+/** Everything Meta said about a failed call that helps support (code, subcode, error_data, fbtrace_id); never a token. */
+export type GraphErrorDetail = {
+  status: number;
+  message: string;
+  type: string | null;
+  code: number | null;
+  subcode: number | null;
+  userTitle: string | null;
+  userMessage: string | null;
+  errorData: string | null;
+  fbtraceId: string | null;
+};
+
+export function graphErrorDetail(json: { error?: MetaErrorBody }, status: number): GraphErrorDetail {
+  const e = json.error ?? {};
+  const data = e.error_data === undefined || e.error_data === null ? null : typeof e.error_data === "string" ? e.error_data : JSON.stringify(e.error_data);
+  return {
+    status,
+    message: redact(e.message ?? `Meta returned ${status}`).slice(0, 300),
+    type: e.type ?? null,
+    code: typeof e.code === "number" ? e.code : null,
+    subcode: typeof e.error_subcode === "number" ? e.error_subcode : null,
+    userTitle: e.error_user_title ? redact(e.error_user_title).slice(0, 200) : null,
+    userMessage: e.error_user_msg ? redact(e.error_user_msg).slice(0, 300) : null,
+    errorData: data ? redact(data).slice(0, 600) : null,
+    fbtraceId: e.fbtrace_id ? String(e.fbtrace_id).slice(0, 64) : null,
+  };
+}
+
+/** A failed Graph call: the message people see, plus the full detail for the logs. */
+export class MetaGraphError extends ChannelError {
+  constructor(readonly detail: GraphErrorDetail) {
+    const extra = [detail.subcode ? `subcode ${detail.subcode}` : null, detail.errorData && detail.errorData.length <= 160 ? detail.errorData : null].filter(Boolean).join(", ");
+    super(`${detail.userMessage ?? detail.message}${extra ? ` (${extra})` : ""}`);
+  }
+}
+
+async function graphCall<T>(f: Fetch, path: string, token: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
+  const res = await f(`${graph()}/${path}`, {
+    method: init.method ?? "GET",
+    headers: { Authorization: `Bearer ${token}`, ...(init.body ? { "Content-Type": "application/json" } : {}) },
+    ...(init.body ? { body: JSON.stringify(init.body) } : {}),
+    signal: AbortSignal.timeout(init.timeoutMs ?? 15_000),
+  });
+  const json = await metaJson<T>(res);
+  if (!res.ok || json.error) throw new MetaGraphError(graphErrorDetail(json, res.status));
+  return json;
+}
 
 // ── Embedded Signup ─────────────────────────────────────────────────────────────────────
 
+const metaId = (what: string) => z.string().trim().regex(/^\d{5,30}$/, what);
+
 export const embeddedSignupInput = z.object({
   code: z.string().trim().min(10, "Meta didn't return a sign-in code. Try again.").max(2000),
-  wabaId: z.string().trim().regex(/^\d{5,30}$/, "Meta didn't return the WhatsApp Business Account. Try again."),
-  phoneNumberId: z.string().trim().regex(/^\d{5,30}$/, "Meta didn't return the phone number. Try again, and pick a number in the last step."),
+  wabaId: metaId("Meta didn't return the WhatsApp Business Account. Try again."),
+  /**
+   * The chosen number. Meta leaves it out for some flows (a number added later, a Meta virtual number while its
+   * display name is in review): it's then looked up on the WhatsApp Business Account.
+   */
+  phoneNumberId: z.union([z.literal(""), metaId("Meta returned an unexpected phone number ID. Try again.")]).nullish(),
   /** The number keeps working in the WhatsApp Business app too (coexistence): it's already registered. */
   coexistence: z.boolean().default(false),
   /** The number's two-step verification PIN, if it already has one; otherwise a new one is set. */
   pin: z.union([z.literal(""), z.string().trim().regex(/^\d{6}$/, "The PIN is 6 digits")]).optional(),
+  /** What Meta's window reported (event + ids), kept for support. Never contains a token. */
+  session: z.record(z.string().max(40), z.union([z.string().max(200), z.number(), z.boolean(), z.null()])).optional(),
 });
 
 /** Swaps Embedded Signup's code for a business token (server side, with ASR's app secret). */
@@ -70,65 +140,229 @@ export async function exchangeEmbeddedCode(code: string, cfg: EmbeddedSignupConf
   const q = new URLSearchParams({ client_id: cfg.appId, client_secret: secret, code });
   const res = await f(`${graph()}/oauth/access_token?${q}`, { signal: AbortSignal.timeout(15_000) });
   const json = await metaJson<{ access_token?: string }>(res);
-  if (!res.ok || !json.access_token) throw new ChannelError(metaMessage(json, res.status));
+  if (!res.ok || !json.access_token) throw new MetaGraphError(graphErrorDetail(json, res.status));
   return json.access_token;
 }
 
+type WabaNumber = { id: string; display_phone_number?: string; verified_name?: string; name_status?: string; code_verification_status?: string; platform_type?: string; status?: string };
+const NUMBER_FIELDS = "id,display_phone_number,verified_name,name_status,code_verification_status,platform_type,status";
+
 /**
- * Finishes Embedded Signup for a sub-account (as the signed-in admin): swaps the code for a token,
- * subscribes ASR's app to the WhatsApp Business Account (so its webhooks come to us), registers the
- * number for the Cloud API (not for coexistence numbers, which stay on the app), checks it and saves
- * the channel with the token encrypted. `numberTaken` says whether another account already uses it.
+ * The number to use on a WhatsApp Business Account when Meta's window didn't say: the wanted one if it's there,
+ * else one not yet on the Cloud API, else the first.
+ */
+export async function findWabaNumber(wabaId: string, token: string, f: Fetch = fetch, prefer?: string | null): Promise<WabaNumber | null> {
+  const json = await graphCall<{ data?: WabaNumber[] }>(f, `${wabaId}/phone_numbers?fields=${NUMBER_FIELDS}&limit=50`, token);
+  const list = (json.data ?? []).filter((n) => n.id);
+  return list.find((n) => n.id === prefer) ?? list.find((n) => n.platform_type !== "CLOUD_API") ?? list[0] ?? null;
+}
+
+/** Where an Embedded Signup number is: what's done, what isn't yet (kept flat in the channel's settings). */
+type EmbeddedState = {
+  token: string;
+  wabaId: string;
+  phoneNumberId: string | null;
+  coexistence: boolean;
+  pin: string;
+  subscribed: boolean;
+};
+export type EmbeddedProgress = {
+  phoneNumberId: string | null;
+  address: string | null;
+  verifiedName: string | null;
+  nameStatus: string | null;
+  subscribed: boolean;
+  registered: boolean;
+  /** The first step that failed, with Meta's full error. */
+  failure: { step: "subscribe" | "number" | "register"; message: string; detail: GraphErrorDetail | null } | null;
+};
+
+const NAME_PENDING = ["PENDING_REVIEW", "PENDING", "NONE", "IN_REVIEW"];
+
+/** Plain words for a number that isn't registered yet. */
+export function pendingReason(p: Pick<EmbeddedProgress, "failure" | "nameStatus" | "phoneNumberId">): string {
+  if (!p.phoneNumberId) return "Meta hasn't added a phone number to the WhatsApp Business Account yet.";
+  if (p.nameStatus && NAME_PENDING.includes(p.nameStatus.toUpperCase())) return "The display name is in Meta's review (up to 5 working days). We finish registering the number automatically once it's approved.";
+  if (p.failure) return `${p.failure.step === "subscribe" ? "Couldn't subscribe to the WhatsApp Business Account" : p.failure.step === "number" ? "Couldn't read the number" : "Couldn't register the number with WhatsApp"}: ${p.failure.message}`;
+  return "Registration isn't finished yet.";
+}
+
+/**
+ * Runs whatever is still missing for an Embedded Signup number: find the number, subscribe ASR's app to the
+ * WhatsApp Business Account, register the number for the Cloud API (not coexistence numbers). Never throws for
+ * Meta's answers; the first failure is returned (and logged in full, without the token). `numberTaken` refuses a
+ * number another account here already uses.
+ */
+async function advanceEmbedded(s: EmbeddedState, f: Fetch, numberTaken: (phoneNumberId: string) => Promise<boolean>, log: Record<string, unknown>): Promise<EmbeddedProgress> {
+  const p: EmbeddedProgress = { phoneNumberId: s.phoneNumberId, address: null, verifiedName: null, nameStatus: null, subscribed: s.subscribed, registered: false, failure: null };
+  const fail = (step: "subscribe" | "number" | "register", error: unknown) => {
+    const detail = error instanceof MetaGraphError ? error.detail : null;
+    const message = error instanceof ChannelError ? error.message : "Couldn't reach Meta.";
+    p.failure ??= { step, message, detail };
+    console.error(`whatsapp embedded ${step} failed`, JSON.stringify({ ...log, wabaId: s.wabaId, phoneNumberId: p.phoneNumberId, nameStatus: p.nameStatus, graphError: detail ?? message }));
+  };
+
+  if (!p.subscribed) {
+    try {
+      const r = await graphCall<{ success?: boolean }>(f, `${s.wabaId}/subscribed_apps`, s.token, { method: "POST" });
+      if (!r.success) throw new ChannelError("Meta didn't confirm the subscription.");
+      p.subscribed = true;
+    } catch (error) {
+      fail("subscribe", error);
+    }
+  }
+
+  try {
+    let n: WabaNumber | null = null;
+    if (p.phoneNumberId) n = await graphCall<WabaNumber>(f, `${p.phoneNumberId}?fields=${NUMBER_FIELDS}`, s.token);
+    else {
+      n = await findWabaNumber(s.wabaId, s.token, f);
+      if (n) {
+        if (await numberTaken(n.id)) throw new UserFacingError("This WhatsApp number is already connected to another account here. Disconnect it there first.");
+        p.phoneNumberId = n.id;
+      }
+    }
+    if (n) {
+      p.address = n.display_phone_number ?? null;
+      p.verifiedName = n.verified_name ?? null;
+      p.nameStatus = n.name_status ?? null;
+    }
+  } catch (error) {
+    if (error instanceof UserFacingError) throw error;
+    fail("number", error);
+  }
+
+  if (s.coexistence) p.registered = true; // already registered on the WhatsApp Business app
+  else if (p.phoneNumberId) {
+    try {
+      const r = await graphCall<{ success?: boolean }>(f, `${p.phoneNumberId}/register`, s.token, { method: "POST", body: { messaging_product: "whatsapp", pin: s.pin }, timeoutMs: 20_000 });
+      if (!r.success) throw new ChannelError("Meta didn't confirm the registration.");
+      p.registered = true;
+    } catch (error) {
+      fail("register", error);
+    }
+  }
+  return p;
+}
+
+/** How long to wait before the next automatic try (the display name review takes up to 5 working days). */
+const retryDelayMinutes = (tries: number) => [15, 60, 180, 360][tries - 1] ?? 720;
+const MAX_TRIES = 60;
+
+/** The channel settings for a number's progress (flat: messaging_channels.settings holds plain values). */
+function progressSettings(p: EmbeddedProgress, tries: number, now = new Date()): Record<string, string | number | boolean> {
+  const ready = p.subscribed && p.registered && !!p.phoneNumberId;
+  const out: Record<string, string | number | boolean> = {
+    subscribed: p.subscribed,
+    registration: ready ? "done" : "pending",
+    registrationTries: ready ? 0 : tries,
+    registrationTriedAt: now.toISOString(),
+    registrationError: ready ? "" : pendingReason(p),
+    registrationErrorDetail: ready || !p.failure?.detail ? "" : JSON.stringify(p.failure.detail).slice(0, 1500),
+    registrationNextAt: ready || tries >= MAX_TRIES ? "" : new Date(now.getTime() + retryDelayMinutes(tries) * 60_000).toISOString(),
+  };
+  if (p.phoneNumberId) out.phoneNumberId = p.phoneNumberId;
+  if (p.nameStatus) out.nameStatus = p.nameStatus;
+  if (p.verifiedName) out.verifiedName = p.verifiedName;
+  return out;
+}
+
+/**
+ * Finishes Embedded Signup for a sub-account (as the signed-in admin): swaps the code for a token, then
+ * subscribes ASR's app to the WhatsApp Business Account (so its webhooks come to us), registers the number for
+ * the Cloud API (not coexistence numbers, which stay on the app) and saves the channel with the token encrypted.
+ *
+ * Once Meta gave us a token it is never thrown away: if subscribing or registering fails (a Meta virtual number
+ * whose display name is still in review answers /register with "(#100) Invalid parameter"), the channel is saved
+ * as "pending registration" and finished later by the webhook, the jobs tick or the Retry registration button.
+ * `numberTaken` says whether another account already uses the number.
  */
 export async function completeEmbeddedSignup(
   tx: UserTx,
   scope: Scope,
   input: z.input<typeof embeddedSignupInput>,
   deps: { numberTaken: (phoneNumberId: string) => Promise<boolean>; fetch?: Fetch; env?: Record<string, string | undefined> },
-): Promise<{ address: string }> {
+): Promise<{ address: string; registered: boolean; pendingReason: string | null }> {
   const env = deps.env ?? process.env;
   const cfg = embeddedSignupConfig(env);
   if (!cfg) throw new UserFacingError("Connecting with Facebook isn't switched on for this app yet. Use the manual setup.");
   const d = embeddedSignupInput.parse(input);
-  if (await deps.numberTaken(d.phoneNumberId)) throw new UserFacingError("This WhatsApp number is already connected to another account here. Disconnect it there first.");
+  const phoneNumberId = d.phoneNumberId || null;
+  const log = { subAccountId: scope.subAccountId, coexistence: d.coexistence, session: d.session ?? null };
+  console.info("whatsapp embedded signup", JSON.stringify({ ...log, wabaId: d.wabaId, phoneNumberId }));
+  if (phoneNumberId && (await deps.numberTaken(phoneNumberId))) throw new UserFacingError("This WhatsApp number is already connected to another account here. Disconnect it there first.");
   const f = deps.fetch ?? fetch;
-  const step = async <T>(what: string, run: () => Promise<T>): Promise<T> => {
-    try {
-      return await run();
-    } catch (error) {
-      if (error instanceof ChannelError) throw new UserFacingError(`${what}: ${error.message}`);
-      if (error instanceof UserFacingError) throw error;
-      throw new UserFacingError("Couldn't reach Meta. Try again in a minute.");
-    }
-  };
-  const token = await step("Meta didn't accept the sign-in", () => exchangeEmbeddedCode(d.code, cfg, f, env.META_APP_SECRET ?? ""));
-  await step("Couldn't subscribe to the WhatsApp Business Account", async () => {
-    const res = await f(`${graph()}/${d.wabaId}/subscribed_apps`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) });
-    const json = await metaJson<{ success?: boolean }>(res);
-    if (!res.ok || !json.success) throw new ChannelError(metaMessage(json, res.status));
-  });
-  const pin = d.pin || String(randomInt(0, 1_000_000)).padStart(6, "0");
-  if (!d.coexistence) {
-    await step("Couldn't register the number with WhatsApp", async () => {
-      const res = await f(`${graph()}/${d.phoneNumberId}/register`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ messaging_product: "whatsapp", pin }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      const json = await metaJson<{ success?: boolean }>(res);
-      if (!res.ok || !json.success) throw new ChannelError(metaMessage(json, res.status));
-    });
+  let token: string;
+  try {
+    token = await exchangeEmbeddedCode(d.code, cfg, f, env.META_APP_SECRET ?? "");
+  } catch (error) {
+    if (error instanceof MetaGraphError) console.error("whatsapp embedded code exchange failed", JSON.stringify({ ...log, graphError: error.detail }));
+    throw new UserFacingError(error instanceof ChannelError ? `Meta didn't accept the sign-in: ${error.message}` : "Couldn't reach Meta. Try again in a minute.");
   }
-  const address = await step("WhatsApp rejected the number", () => verifyWhatsApp(d.phoneNumberId, token, f));
+  const pin = d.pin || String(randomInt(0, 1_000_000)).padStart(6, "0");
+  const p = await advanceEmbedded({ token, wabaId: d.wabaId, phoneNumberId, coexistence: d.coexistence, pin, subscribed: false }, f, deps.numberTaken, log);
+  const ready = p.subscribed && p.registered && !!p.phoneNumberId;
+  const address = p.address ?? (p.phoneNumberId ? `WhatsApp number ${p.phoneNumberId}` : "Number pending");
+  const session = d.session ? JSON.stringify(d.session).slice(0, 600) : "";
   await saveMessagingChannel(tx, scope, "whatsapp", {
     address,
     displayName: null,
-    settings: { phoneNumberId: d.phoneNumberId, wabaId: d.wabaId, mode: "embedded", coexistence: d.coexistence, connectedAt: new Date().toISOString() },
+    settings: {
+      wabaId: d.wabaId,
+      mode: "embedded",
+      coexistence: d.coexistence,
+      connectedAt: new Date().toISOString(),
+      ...(session ? { signupSession: session } : {}),
+      ...progressSettings(p, ready ? 0 : 1),
+    },
     encryptedSecret: encryptSecret(JSON.stringify({ accessToken: token, ...(d.coexistence ? {} : { pin }) })),
     verifyToken: null,
   });
-  return { address };
+  return { address, registered: ready, pendingReason: ready ? null : pendingReason(p) };
+}
+
+/**
+ * Tries again to finish a pending Embedded Signup number (run withService: after the admin check for the
+ * Retry registration button, on Meta's account_update / phone_number_name_update webhooks, or from the jobs
+ * tick). `pin` replaces the saved two-step verification PIN (when Meta says it doesn't match).
+ */
+export async function retryEmbeddedRegistration(serviceTx: UserTx, ch: ChannelRow, opts: { fetch?: Fetch; pin?: string | null; reason?: string } = {}): Promise<{ registered: boolean; reason: string | null }> {
+  const settings = ch.settings as Record<string, string | number | boolean | undefined>;
+  if (ch.kind !== "whatsapp" || settings.mode !== "embedded" || !settings.wabaId) return { registered: false, reason: "This number wasn't connected with Facebook." };
+  const secret = JSON.parse(decryptSecret(ch.encrypted_secret)) as { accessToken: string; pin?: string };
+  const pin = opts.pin && /^\d{6}$/.test(opts.pin) ? opts.pin : (secret.pin ?? String(randomInt(0, 1_000_000)).padStart(6, "0"));
+  const tries = Number(settings.registrationTries ?? 0) + 1;
+  const p = await advanceEmbedded(
+    { token: secret.accessToken, wabaId: String(settings.wabaId), phoneNumberId: settings.phoneNumberId ? String(settings.phoneNumberId) : null, coexistence: settings.coexistence === true, pin, subscribed: settings.subscribed === true },
+    opts.fetch ?? fetch,
+    (id) => embeddedNumberTaken(serviceTx, ch.sub_account_id, id),
+    { subAccountId: ch.sub_account_id, channelId: ch.id, retry: opts.reason ?? "manual" },
+  );
+  const ready = p.subscribed && p.registered && !!p.phoneNumberId;
+  const newSecret = pin !== secret.pin && !settings.coexistence ? encryptSecret(JSON.stringify({ ...secret, pin })) : null;
+  await serviceTx.execute(sql`select app.whatsapp_set_registration(${ch.id}::uuid, ${JSON.stringify(progressSettings(p, ready ? 0 : tries))}::jsonb, ${p.address}, ${newSecret})`);
+  return { registered: ready, reason: ready ? null : pendingReason(p) };
+}
+
+/** The Retry registration button: the sub-account's Embedded Signup number (run withService, after the admin check). */
+export async function retrySubAccountRegistration(serviceTx: UserTx, subAccountId: string, opts: { fetch?: Fetch; pin?: string | null } = {}) {
+  const [ch] = await serviceTx.execute<ChannelRow>(sql`select * from app.get_messaging_channel(null, ${subAccountId}::uuid, 'whatsapp')`);
+  if (!ch) throw new UserFacingError("WhatsApp isn't connected on this account any more.");
+  return retryEmbeddedRegistration(serviceTx, ch, { ...opts, reason: "button" });
+}
+
+/** Pending Embedded Signup numbers due for another automatic try (the jobs tick). */
+export async function runWhatsAppRegistrations(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { fetch?: Fetch; limit?: number } = {}): Promise<{ tried: number; registered: number }> {
+  const due = await run((tx) => tx.execute<ChannelRow>(sql`select * from app.whatsapp_registrations_due(${opts.limit ?? 5})`));
+  let registered = 0;
+  for (const ch of due) {
+    const r = await run((tx) => retryEmbeddedRegistration(tx, ch, { fetch: opts.fetch, reason: "tick" })).catch((error) => {
+      console.error("whatsapp registration retry failed", error instanceof Error ? error.message : "error");
+      return { registered: false };
+    });
+    if (r.registered) registered++;
+  }
+  return { tried: due.length, registered };
 }
 
 /** Whether a number connected with Embedded Signup belongs to another sub-account (run withService). */
@@ -156,12 +390,40 @@ export async function releaseEmbeddedChannel(serviceTx: UserTx, subAccountId: st
   }
 }
 
+/** WhatsApp Business Account events that can unblock a pending registration (the app subscribes to these fields). */
+const REGISTRATION_FIELDS = new Set(["account_update", "phone_number_name_update", "account_review_update"]);
+type RegistrationEventValue = { event?: string; decision?: string; display_phone_number?: string; requested_verified_name?: string; rejection_reason?: string | null };
+
+/**
+ * A display name decision or account update for a WhatsApp Business Account: numbers on it still waiting to be
+ * registered are tried again at once; a rejected display name is shown on the channel instead.
+ */
+async function onRegistrationEvent(serviceTx: UserTx, wabaId: string, field: string, value: RegistrationEventValue, f: Fetch): Promise<void> {
+  const channels = (await serviceTx.execute<ChannelRow>(sql`select * from app.whatsapp_embedded_channels(null, ${wabaId})`)).filter((ch) => ch.settings.registration === "pending");
+  for (const ch of channels) {
+    console.info("whatsapp registration event", JSON.stringify({ channelId: ch.id, wabaId, field, event: value.event ?? null, decision: value.decision ?? null }));
+    const decision = (value.decision ?? "").toUpperCase();
+    if (field === "phone_number_name_update" && (decision === "REJECTED" || decision === "DEFERRED")) {
+      const name = value.requested_verified_name ? ` “${value.requested_verified_name.slice(0, 80)}”` : "";
+      const why = value.rejection_reason ? ` (${String(value.rejection_reason).slice(0, 120)})` : "";
+      const patch = {
+        nameStatus: decision === "REJECTED" ? "DECLINED" : "DEFERRED",
+        registrationError: `Meta ${decision === "REJECTED" ? "rejected" : "deferred"} the display name${name}${why}. Change it in WhatsApp Manager → Phone numbers, then press Retry registration.`,
+        registrationNextAt: "",
+      };
+      await serviceTx.execute(sql`select app.whatsapp_set_registration(${ch.id}::uuid, ${JSON.stringify(patch)}::jsonb, null, null)`);
+      continue;
+    }
+    await retryEmbeddedRegistration(serviceTx, ch, { fetch: f, reason: field }).catch((error) => console.error("whatsapp registration retry failed", error instanceof Error ? error.message : "error"));
+  }
+}
+
 /**
  * The app-level webhook (/api/channels/whatsapp) for numbers connected with Embedded Signup: checks
  * Meta's signature with ASR's app secret, then hands each change to the channel it's for. False when the
  * signature doesn't check out.
  */
-export async function handleWhatsAppAppWebhook(serviceTx: UserTx, rawBody: string, signature: string | null, env: Record<string, string | undefined> = process.env): Promise<boolean> {
+export async function handleWhatsAppAppWebhook(serviceTx: UserTx, rawBody: string, signature: string | null, env: Record<string, string | undefined> = process.env, f: Fetch = fetch): Promise<boolean> {
   const secret = env.META_APP_SECRET;
   if (!secret) return false;
   try {
@@ -169,7 +431,7 @@ export async function handleWhatsAppAppWebhook(serviceTx: UserTx, rawBody: strin
   } catch {
     return false;
   }
-  let body: { entry?: { id?: string; changes?: { field?: string; value?: { metadata?: { phone_number_id?: string } } }[] }[] };
+  let body: { entry?: { id?: string; changes?: { field?: string; value?: RegistrationEventValue & { metadata?: { phone_number_id?: string } } }[] }[] };
   try {
     body = JSON.parse(rawBody);
   } catch {
@@ -177,6 +439,10 @@ export async function handleWhatsAppAppWebhook(serviceTx: UserTx, rawBody: strin
   }
   for (const entry of body.entry ?? []) {
     for (const change of entry.changes ?? []) {
+      if (REGISTRATION_FIELDS.has(change.field ?? "")) {
+        if (entry.id) await onRegistrationEvent(serviceTx, entry.id, change.field!, change.value ?? {}, f);
+        continue;
+      }
       const parsed = parseWhatsAppWebhook(JSON.stringify({ entry: [{ id: entry.id, changes: [change] }] }));
       if (!parsed.messages.length && !parsed.statuses.length && !parsed.templates.length) continue;
       const phone = change.value?.metadata?.phone_number_id ?? null;

@@ -25,6 +25,7 @@ import {
   completeEmbeddedSignup,
   embeddedNumberTaken,
   releaseEmbeddedChannel,
+  retrySubAccountRegistration,
   deliverMessage,
   disconnectChannel,
   markConversationRead,
@@ -178,8 +179,8 @@ export async function connectWhatsAppAction(subAccountId: string, _: ActionState
 /** Embedded Signup's last step: Meta's code and the chosen business account and number (docs/WHATSAPP.md). */
 export async function completeEmbeddedSignupAction(
   subAccountId: string,
-  input: { code: string; wabaId: string; phoneNumberId: string; coexistence: boolean; pin: string },
-): Promise<DataResult<{ address: string }>> {
+  input: { code: string; wabaId: string; phoneNumberId: string | null; coexistence: boolean; pin: string; session?: Record<string, string | number | boolean | null> },
+): Promise<DataResult<{ address: string; registered: boolean; pendingReason: string | null }>> {
   return runDataAction(async () => {
     const ctx = await requireChannelAdmin(subAccountId);
     const result = await asUser((tx) =>
@@ -190,6 +191,17 @@ export async function completeEmbeddedSignupAction(
     revalidatePath(`${path(subAccountId)}/channels`);
     return result;
   }, "completeEmbeddedSignup");
+}
+
+/** "Retry registration" for an Embedded Signup number that isn't registered yet (admins; optional 6-digit PIN). */
+export async function retryWhatsAppRegistrationAction(subAccountId: string, pin: string): Promise<DataResult<{ registered: boolean; reason: string | null }>> {
+  return runDataAction(async () => {
+    await requireChannelAdmin(subAccountId);
+    if (pin && !/^\d{6}$/.test(pin)) throw new UserFacingError("The PIN is 6 digits.");
+    const result = await withService(getDatabase(), (s) => retrySubAccountRegistration(s, subAccountId, { pin: pin || null }));
+    revalidatePath(`${path(subAccountId)}/channels`);
+    return result;
+  }, "retryWhatsAppRegistration");
 }
 
 export async function disconnectChannelAction(subAccountId: string, kind: Exclude<ChannelKind, "whatsapp_qr">, _: ActionState): Promise<ActionState> {

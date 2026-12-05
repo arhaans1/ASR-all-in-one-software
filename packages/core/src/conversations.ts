@@ -580,6 +580,11 @@ export async function deliverMessage(tx: UserTx, m: QueuedMessage, deps: { fetch
     return status;
   };
   if (!ch) return finish("failed", null, "Channel not connected");
+  // Embedded Signup number still waiting for WhatsApp registration (e.g. display name in Meta's review).
+  if (ch.kind === "whatsapp" && ch.settings.registration === "pending") {
+    await tx.execute(sql`select app.set_message_status(${m.messageId}, 'failed', null, ${"This WhatsApp number isn't registered with WhatsApp yet. See Conversations → Channels."})`);
+    return "failed";
+  }
   try {
     const secret = JSON.parse(decryptSecret(ch.encrypted_secret)) as { accessToken: string };
     const phoneId = String(ch.settings.phoneNumberId);

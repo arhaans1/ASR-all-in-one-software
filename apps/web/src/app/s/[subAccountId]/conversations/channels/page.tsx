@@ -10,7 +10,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, saveChatWidgetAction } from "../actions";
 import { QrNumbersCard } from "./qr-numbers";
-import { WhatsAppEmbeddedSignup } from "./whatsapp-embedded";
+import { RetryWhatsAppRegistration, WhatsAppEmbeddedSignup } from "./whatsapp-embedded";
 import { WhatsAppGuideBody, WhatsAppGuideCard, WhatsAppGuideLive } from "./whatsapp-guide";
 import { setWabaAction } from "../templates/actions";
 
@@ -44,8 +44,9 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
   const imapSync = (imap?.settings as { lastSyncAt?: string; createContacts?: boolean; sentPath?: string | null } | undefined) ?? {};
   const origin = await requestOrigin();
   const es = embeddedSignupConfig();
-  const waSettings = (wa?.settings as { wabaId?: string; mode?: string; coexistence?: boolean } | undefined) ?? {};
+  const waSettings = (wa?.settings as { wabaId?: string; mode?: string; coexistence?: boolean; registration?: string; registrationError?: string; registrationNextAt?: string; nameStatus?: string } | undefined) ?? {};
   const waEmbedded = waSettings.mode === "embedded";
+  const waPending = waEmbedded && waSettings.registration === "pending";
   const waWebhook = wa && !waEmbedded ? { url: `${origin}/api/channels/whatsapp/${wa.id}`, token: wa.verifyToken ?? "" } : null;
 
   return (
@@ -131,12 +132,23 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
           <CardHeader
             title="WhatsApp"
             description={wa ? `Number ${wa.address}${waEmbedded ? " · connected with Facebook" : ""}` : "The official WhatsApp Business (Cloud) API on your own Meta account. Meta bills conversations to you."}
-            actions={wa ? <Badge tone={wa.lastError ? "warning" : "success"}>{wa.lastError ? "Needs attention" : "Connected"}</Badge> : null}
+            actions={wa ? <Badge tone={waPending || wa.lastError ? "warning" : "success"}>{waPending ? "Pending registration" : wa.lastError ? "Needs attention" : "Connected"}</Badge> : null}
           />
           <CardBody className="space-y-3 text-sm">
             {wa?.lastError ? <p className="text-danger">Last problem: {wa.lastError}</p> : null}
             {wa ? (
               <>
+              {waPending ? (
+                <div className="space-y-2 rounded-lg border border-warning/40 bg-surface-muted p-3">
+                  <p className="font-medium text-ink">Saved, but not registered with WhatsApp yet</p>
+                  <p className="text-muted">{waSettings.registrationError || "Registration isn't finished yet."}</p>
+                  <p className="text-xs text-muted">
+                    Your Facebook connection is kept. We try again automatically when Meta approves the display name
+                    {waSettings.registrationNextAt ? ` and on a schedule (next try ${new Date(waSettings.registrationNextAt).toISOString().slice(0, 16).replace("T", " ")} UTC)` : ""}. Messages can&apos;t be sent from this number until then.
+                  </p>
+                  <RetryWhatsAppRegistration subAccountId={subAccountId} />
+                </div>
+              ) : null}
               {waEmbedded ? (
                 <p className="text-muted">Messages, delivery receipts and template reviews come in through ASR&apos;s Meta app: nothing more to set up.{waSettings.coexistence ? " The number keeps working in the WhatsApp Business app too." : ""}</p>
               ) : (
@@ -169,6 +181,14 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
               <p className="text-muted">You need a Meta app with WhatsApp added, a phone number, a permanent (system user) access token and the app secret. The setup guide below walks you through it.</p>
             )}
             {es && !wa ? <WhatsAppEmbeddedSignup subAccountId={subAccountId} appId={es.appId} configId={es.configId} graphVersion={es.graphVersion} replace={false} /> : null}
+            {es && waPending ? (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Connect with Facebook again</summary>
+                <div className="mt-2">
+                  <WhatsAppEmbeddedSignup subAccountId={subAccountId} appId={es.appId} configId={es.configId} graphVersion={es.graphVersion} replace existingWaba={waSettings.wabaId ?? null} />
+                </div>
+              </details>
+            ) : null}
             {es && !wa ? <p className="text-xs text-muted">Or use your own Meta app: follow the setup guide below, then “Set up manually”.</p> : null}
             <div className="flex flex-wrap gap-2">
               <FormDialog trigger={wa ? "Replace" : es ? "Set up manually" : "Connect WhatsApp"} triggerVariant={wa || es ? "secondary" : "primary"} title="Connect WhatsApp" description="We check the number with Meta before saving. Secrets are stored encrypted." action={connectWhatsAppAction.bind(null, subAccountId)} submitLabel="Check and save">

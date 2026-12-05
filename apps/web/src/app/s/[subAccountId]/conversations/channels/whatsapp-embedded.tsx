@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
-import { completeEmbeddedSignupAction } from "../actions";
+import { completeEmbeddedSignupAction, retryWhatsAppRegistrationAction } from "../actions";
 
 /**
  * Meta Embedded Signup (docs/WHATSAPP.md): opens Meta's window with ASR's configuration, where the client
@@ -45,9 +45,19 @@ function loadSdk(appId: string, version: string): Promise<Fb> {
   });
 }
 
-type Session = { wabaId: string; phoneNumberId: string };
+type Session = { wabaId: string; phoneNumberId: string | null; info: Record<string, string | number | boolean | null> };
 
-export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVersion, replace }: { subAccountId: string; appId: string; configId: string; graphVersion: string; replace: boolean }) {
+/** What Meta's window reported, kept for support: the event and plain ids or step names only (no tokens are sent here). */
+function sessionInfo(event: string, data: Record<string, unknown> | undefined): Session["info"] {
+  const out: Session["info"] = { event: event.slice(0, 60) };
+  for (const [k, v] of Object.entries(data ?? {}).slice(0, 15)) {
+    if (typeof v === "string") out[k.slice(0, 40)] = v.slice(0, 200);
+    else if (typeof v === "number" || typeof v === "boolean" || v === null) out[k.slice(0, 40)] = v;
+  }
+  return out;
+}
+
+export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVersion, replace, existingWaba }: { subAccountId: string; appId: string; configId: string; graphVersion: string; replace: boolean; existingWaba?: string | null }) {
   const router = useRouter();
   const [coexistence, setCoexistence] = useState(false);
   const [pin, setPin] = useState("");
@@ -66,7 +76,8 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
   const finish = () => {
     if (finished.current || !code.current || !session.current) return;
     finished.current = true;
-    const input = { code: code.current, ...session.current, coexistence, pin };
+    const { info, ...ids } = session.current;
+    const input = { code: code.current, ...ids, coexistence, pin, session: info };
     start(async () => {
       const r = await completeEmbeddedSignupAction(subAccountId, input);
       if ("error" in r) {
@@ -75,7 +86,8 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
         code.current = null;
         return;
       }
-      toast.success(`WhatsApp ${r.data.address} connected.`);
+      if (r.data.registered) toast.success(`WhatsApp ${r.data.address} connected.`);
+      else toast.warning(`WhatsApp saved, registration pending: ${r.data.pendingReason ?? "we'll finish it automatically."}`, { duration: 12_000 });
       router.refresh();
     });
   };
@@ -85,7 +97,7 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!/^https:\/\/([a-z0-9-]+\.)*facebook\.com$/.test(event.origin)) return;
-      let data: { type?: string; event?: string; data?: { phone_number_id?: string; waba_id?: string; current_step?: string; error_message?: string } };
+      let data: { type?: string; event?: string; data?: { phone_number_id?: string; waba_id?: string; current_step?: string; error_message?: string } & Record<string, unknown> };
       try {
         data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
       } catch {
@@ -93,11 +105,12 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
       }
       if (data?.type !== "WA_EMBEDDED_SIGNUP") return;
       if (data.event?.startsWith("FINISH")) {
-        if (!data.data?.waba_id || !data.data?.phone_number_id) {
-          setError("Meta finished without a phone number. Open it again and add or pick a number in the last step.");
+        // FINISH_ONLY_WABA (and some virtual-number flows) have no phone number id: the server looks it up.
+        if (!data.data?.waba_id) {
+          setError("Meta finished without a WhatsApp Business Account. Open it again and finish every step.");
           return;
         }
-        session.current = { wabaId: data.data.waba_id, phoneNumberId: data.data.phone_number_id };
+        session.current = { wabaId: data.data.waba_id, phoneNumberId: data.data.phone_number_id || null, info: sessionInfo(data.event, data.data) };
         finishRef.current();
       } else if (data.event === "CANCEL") {
         setError(data.data?.error_message ? `Meta: ${data.data.error_message}` : `The Facebook window was closed${data.data?.current_step ? ` (at ${data.data.current_step.toLowerCase().replace(/_/g, " ")})` : ""}. Nothing was connected.`);
@@ -146,6 +159,9 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
     <div className="space-y-3 rounded-lg border border-line p-3">
       <p className="font-medium text-ink">{replace ? "Connect another number with Facebook" : "Quickest: connect with Facebook"}</p>
       <p className="text-muted">Sign in with Facebook and pick (or create) your business, WhatsApp account and number. No Meta app, token or webhook to set up. Meta bills conversations to your WhatsApp account.</p>
+      {existingWaba ? (
+        <p className="rounded-md bg-surface-muted p-2 text-xs text-muted">In Meta&apos;s window, pick your existing WhatsApp Business Account ({existingWaba}) instead of creating a new one. Meta allows only 2 virtual numbers per business, and each new account uses one up.</p>
+      ) : null}
       <label className="flex items-start gap-2">
         <input type="checkbox" checked={coexistence} onChange={(e) => setCoexistence(e.target.checked)} className="mt-0.5" />
         <span>This number already uses the WhatsApp Business app, and I want to keep using the app on my phone too</span>
@@ -161,6 +177,35 @@ export function WhatsAppEmbeddedSignup({ subAccountId, appId, configId, graphVer
       <Button type="button" onClick={open} disabled={opening || pending}>
         {pending ? "Connecting…" : opening ? "Waiting for Facebook…" : "Connect with Facebook"}
       </Button>
+    </div>
+  );
+}
+
+/** "Retry registration" for a number saved as pending (optionally with the number's existing two-step PIN). */
+export function RetryWhatsAppRegistration({ subAccountId }: { subAccountId: string }) {
+  const router = useRouter();
+  const [pin, setPin] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const retry = () =>
+    start(async () => {
+      setMessage(null);
+      const r = await retryWhatsAppRegistrationAction(subAccountId, pin);
+      if ("error" in r) return setMessage(r.error);
+      if (r.data.registered) toast.success("WhatsApp number registered. You can send messages now.");
+      else setMessage(`Still pending: ${r.data.reason ?? "try again later."}`);
+      router.refresh();
+    });
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" onClick={retry} disabled={pending}>
+          {pending ? "Trying…" : "Retry registration"}
+        </Button>
+        <input value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" placeholder="PIN (optional)" aria-label="Two-step verification PIN" className="w-32 rounded-md border border-line bg-surface px-2 py-1 text-sm text-ink" autoComplete="off" />
+      </div>
+      <p className="text-xs text-muted">Only enter a PIN if the number already had two-step verification and Meta says the PIN doesn&apos;t match.</p>
+      {message ? <p className="text-danger">{message}</p> : null}
     </div>
   );
 }
