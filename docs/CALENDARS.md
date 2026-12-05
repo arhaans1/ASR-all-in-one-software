@@ -3,6 +3,35 @@
 Booking calendars, the public booking page and appointments. The ROADMAP's "Calendars and booking"
 lines list what each part does; this file covers the parts that need more explanation.
 
+## Calendar view and appointment list
+
+The Calendars page has three tabs: **Calendar view** (the default once a calendar exists), **Appointment list** and
+**Calendars** (each calendar's booking page, settings and appointments).
+
+- **Calendar view.** Month, week or day grid of the appointments on every calendar in the client account, with Today
+  and previous / next. Each calendar has its own colour; "Colour by user" colours by the assigned person instead
+  (grey for nobody). Click calendar chips to show only those calendars; the person menu shows one person's (or
+  unassigned) bookings. A month day shows three bookings and "+N more", which opens that day. Overlapping bookings sit
+  side by side; cancelled ones are struck through, no-shows faded. Up to 2,000 appointments per view.
+- **Appointment list.** Date and time, contact (opens the contact), calendar, assigned person, meeting link, status
+  and created date. Filters: upcoming (soonest first), past, custom dates or all; calendar; assigned person; status;
+  search by contact name, email or phone (4+ digits match the number however it's written). Sort by clicking a column
+  header; 50 a page. **Export CSV** downloads every row matching the filters (up to 20,000).
+- **Details panel.** Clicking an appointment in either tab opens its details (contact, email, phone, calendar, person,
+  meeting link, location, notes, booking answers, source, created). From there: **Reschedule**, mark completed,
+  no-show, cancel or booked again, and Start Zoom for the host.
+- **Reschedule by the team** (`rescheduleAppointment` in `packages/core/src/appointment-search.ts`) keeps the length,
+  and isn't held to the booking hours or notice (the team can move a booking anywhere), but the database still refuses
+  a clash with another booking on that calendar or a full group time. Reminders go out again for the new time, the
+  Google / Outlook event and Zoom meeting move, and a contact note records it (skipped when the person can't see the
+  contact's notes). Only booked appointments can be moved.
+- **Times** are in the client account's time zone (Settings), not the viewer's device.
+- **Who sees what.** Everything is read with the person's own session, so row-level security applies: people whose data
+  scope is "assigned" see and move only their own bookings and those of contacts they can see.
+- Filters live in the address (`?tab=calendar&view=week&date=2026-12-07&cal=…&user=…&color=user`, `?tab=list&range=custom&from=…&to=…&status=…&q=…&sort=…&dir=…&page=…`),
+  so a view can be bookmarked or shared with the team. Code: `packages/core/src/appointment-view.ts` (browser-safe
+  parsing and grid dates), `searchAppointments` (one statement per page, with the total), `/s/[id]/calendars/export`.
+
 ## Group bookings
 
 A one-person calendar can take several bookings at the same time, for a class, group session or workshop.
