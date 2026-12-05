@@ -69,8 +69,13 @@ test("calendars (staff): see a booking in the list and calendar, move it, mark i
 
   // A day off: that day disappears from the booking page.
   await page.goto(`/s/${subAccountId}/calendars/${calendarId}`);
-  await page.getByLabel("Add a day off").fill(day);
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  // Filled again until the page has hydrated and the date counts.
+  const addDayOff = page.getByRole("button", { name: "Add", exact: true });
+  await expect(async () => {
+    await page.getByLabel("Add a day off").fill(day);
+    await expect(addDayOff).toBeEnabled({ timeout: 1000 });
+  }).toPass();
+  await addDayOff.click();
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(async () => (await db`select blocked_dates from calendars where id = ${calendarId}`)[0]!.blocked_dates).toContain(day);
   await openBooking(visitor, calendarId);

@@ -1,5 +1,6 @@
 import {
   canManage,
+  documentContactChoices,
   gridBounds,
   LIST_PAGE_SIZE,
   listCalendars,
@@ -8,6 +9,7 @@ import {
   parseCalendarViewParams,
   parseListParams,
   searchAppointments,
+  teamBookingCalendars,
   withParams,
 } from "@asr/core";
 import { CalendarDays, ExternalLink } from "lucide-react";
@@ -17,6 +19,7 @@ import { Badge, Card, cn, EmptyState, Field, PageHeader } from "@/components/ui"
 import { asUser, requireModule } from "@/lib/session";
 import { createCalendarAction } from "./actions";
 import { AppointmentTable } from "./appointment-table";
+import { BookAppointmentButton } from "./book-appointment";
 import { CalendarGrid } from "./calendar-grid";
 
 export const metadata = { title: "Calendars" };
@@ -63,6 +66,12 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
     return { cals, tab, users, grid: null, list };
   });
   const { cals, tab } = data;
+  // "Book appointment" (calendars.book): its own transaction, as the contact picker is checked row by row by RLS.
+  const canBook = cals.length > 0 && (ctx.level === "platform_admin" || ctx.permissions.includes("calendars.book"));
+  const booking = canBook
+    ? await asUser(async (tx) => ({ calendars: await teamBookingCalendars(tx, subAccountId), contacts: await documentContactChoices(tx, subAccountId), hosts: await listHostCandidates(tx, subAccountId) }))
+    : null;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const calendarOptions = cals.map((c) => ({ id: c.id, name: c.name }));
   const manager = canManage(ctx.level);
   const create = manager ? (
@@ -74,7 +83,26 @@ export default async function CalendarsPage({ params, searchParams }: { params: 
 
   return (
     <>
-      <PageHeader title="Calendars" description="Let people book time with you. Bookings create or update the contact automatically." actions={create} />
+      <PageHeader
+        title="Calendars"
+        description="Let people book time with you. Bookings create or update the contact automatically."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {booking ? (
+              <BookAppointmentButton
+                subAccountId={subAccountId}
+                calendars={booking.calendars}
+                contacts={booking.contacts}
+                hosts={booking.hosts.map((h) => ({ userId: h.userId, name: h.name }))}
+                today={today}
+                tz={tz}
+                triggerVariant={create ? "secondary" : "primary"}
+              />
+            ) : null}
+            {create}
+          </div>
+        }
+      />
       <nav className="mb-5 flex gap-1 border-b border-line text-sm" aria-label="Calendars sections">
         {TABS.map((t) => (
           <Link

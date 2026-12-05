@@ -237,8 +237,15 @@ describe("the visitor's manage link", () => {
 
   it("follows the calendar's rules: no cancelling or moving when turned off or too close to the start", async () => {
     const { list } = await slots();
-    const soonSlot = list.find((s) => s.getTime() > Date.now() + 30 * 60_000)!; // inside the 2-hour cutoff
-    const soonToken = manageToken(await book(soonSlot, "Late Larry", "larry@example.com"));
+    // An hour from now, inside the 2-hour cutoff, whatever the time of day: late at night the open slots near now can
+    // all be taken by the tests above, so this one goes in directly, on a second calendar (same default cutoff).
+    const soonAt = new Date(Math.ceil((Date.now() + 60 * 60_000) / 60_000) * 60_000);
+    const evening = await as(owner, (tx) => createCalendar(tx, { agencyId, subAccountId, userId: owner }, "Evening"));
+    const [late] = await t.admin
+      .insert(appointments)
+      .values({ agencyId, subAccountId, calendarId: evening, startsAt: soonAt, endsAt: new Date(soonAt.getTime() + 30 * 60_000), source: "booking page" })
+      .returning({ id: appointments.id });
+    const soonToken = manageToken(late!.id);
     expect((await server((tx) => getManagedAppointment(tx, soonToken)))!).toMatchObject({ canCancel: false, canReschedule: false, locked: expect.stringContaining("2 hours") });
     await expect(server((tx) => cancelManagedAppointment(tx, soonToken))).rejects.toThrow("too close");
 

@@ -35,6 +35,7 @@ export * from "./form-spec";
 export * from "./availability";
 export * from "./calendars";
 export * from "./appointment-search";
+export * from "./appointment-booking";
 export * from "./appointment-view";
 export * from "./payment-providers";
 export * from "./payments";

@@ -32,6 +32,23 @@ The Calendars page has three tabs: **Calendar view** (the default once a calenda
   so a view can be bookmarked or shared with the team. Code: `packages/core/src/appointment-view.ts` (browser-safe
   parsing and grid dates), `searchAppointments` (one statement per page, with the total), `/s/[id]/calendars/export`.
 
+## Booking for a contact
+
+Staff with "Book and move appointments" (`calendars.book`) can book a time for a contact: **Book appointment**
+on the Calendars page (pick the calendar and contact) or in the Appointments card on a contact's page. The date and
+time are in the client account's time zone.
+
+- Like the team's reschedule, it isn't held to the booking hours, notice period or booking window, and paused
+  calendars can be booked (pausing only closes the booking page). Paid calendars take no payment here.
+- The database still refuses a time that clashes with another booking, or a full group time (the same rules as
+  every booking). On a round-robin calendar the team member is picked in the dialog, and clashes are per member.
+- It's written as the signed-in person (`bookAppointmentForContact` in `packages/core/src/appointment-booking.ts`),
+  so row-level security decides which calendars and contacts they can book. `source` is `team`.
+- The confirmation and reminders go out as for any booking (the jobs tick), unless "Send them the booking
+  confirmation" is unticked (the confirmation is then marked as sent). The "Appointment booked" automation trigger
+  fires, the event goes to the connected Google / Outlook calendar (with a Meet or Zoom link when the calendar makes
+  one), and the contact gets a note.
+
 ## Group bookings
 
 A one-person calendar can take several bookings at the same time, for a class, group session or workshop.
