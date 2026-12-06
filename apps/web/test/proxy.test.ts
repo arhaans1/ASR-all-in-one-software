@@ -97,13 +97,15 @@ describe("proxy: native tracker cookies (T4)", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("location")).toBeNull();
     const c = setCookies(res);
-    expect(Object.keys(c).sort()).toEqual(["_asr_sid", "_asr_t", "_asr_vid", "_fbc", "_fbp"]);
+    // The visit state is kept per client account on the shared address (docs/FORMS.md "Tracking").
+    const stateCookie = `_asr_t_${SUB.replace(/-/g, "")}`;
+    expect(Object.keys(c).sort()).toEqual(["_asr_sid", "_asr_vid", "_fbc", "_fbp", stateCookie].sort());
     expect(value(c._fbc!)).toMatch(/^fb\.1\.\d{13}\.AbC$/);
     expect(value(c._fbp!)).toMatch(/^fb\.1\.\d{13}\.\d{10}$/);
     for (const line of Object.values(c)) expect(line).toMatch(/Path=\/;.*Secure;.*SameSite=lax/i);
     expect(c._fbc).not.toMatch(/HttpOnly/i); // Meta's own pixel reads these
     expect(c._fbp).not.toMatch(/HttpOnly/i);
-    expect(c._asr_t).toMatch(/HttpOnly/i);
+    expect(c[stateCookie]).toMatch(/HttpOnly/i);
     expect(c._asr_vid).toMatch(/HttpOnly/i);
     const fields = JSON.parse(Buffer.from(forwarded(res)!, "base64url").toString()) as Record<string, string>;
     expect(fields).toMatchObject({ utm_source: "fb", utm_campaign: "x", fbclid: "AbC", first_utm_source: "fb", fbc: value(c._fbc!) });

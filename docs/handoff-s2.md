@@ -103,7 +103,7 @@ Tip: dnd-kit's keyboard reordering in specs needs a short pause between key pres
 
 Notes from the list:
 - Item 9: prod data was right (one WhatsApp conversation, last inbound 11:04Z); the exact label couldn't be reproduced, the stale state was fixed.
-- Item 13: same account, so first touch is by design. **Follow-up (needs a design choice):** the `_asr_t` first-touch cookie is set on the app host with path `/`, so on the shared app domain one visitor's first touch is shared across *all* accounts' `/p/...` pages; the proxy doesn't know the account from the path before the page loads.
+- Item 13: same account, so first touch is by design. ~~Follow-up: the `_asr_t` first-touch cookie was shared across all accounts' `/p/...` pages on the shared app domain~~ (fixed 2026-12-06: per-account `_asr_t_<account>` for `/p/<account>` and `/site/<account>` pages, read by submissions from their Referer; docs/FORMS.md).
 - Item 6: not covered by e2e (no Meta Graph mock; `GRAPH_URL` is hard-coded). **Follow-up:** a Graph mock in `servers/mocks.ts` would let specs cover Meta Ads, datasets and social.
 
 ## QA pass on features without e2e specs, 2026-12-05
