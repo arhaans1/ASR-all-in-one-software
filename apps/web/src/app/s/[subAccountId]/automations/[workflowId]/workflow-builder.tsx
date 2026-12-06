@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, emailEventSource, emailSteps, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, emailEventSource, emailSteps, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -193,8 +193,10 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
           ? { type, calendarId: null }
           : type === "module_completed"
             ? { type, courseId: null, moduleNumber: null }
-          : type === "course_completed"
+          : isCourseTrigger(type)
             ? { type, courseId: null }
+          : type === "community_access_granted" || type === "community_access_removed"
+            ? { type, communityId: null }
           : type === "checkout_abandoned"
             ? { type, productId: null, minutes: 60 }
           : type === "invoice_overdue"
@@ -318,7 +320,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               </div>
               {trigger.type === "form_submitted" || trigger.type === "form_started" ? refMulti("Forms", options.forms, "Any form") : null}
               {isAppointmentTrigger(trigger.type) ? refMulti("Calendars", options.calendars, "Any calendar") : null}
-              {trigger.type === "course_completed" ? refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any course") : null}
+              {isCourseTrigger(trigger.type) && "courseId" in trigger ? refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any course") : null}
+              {trigger.type === "community_access_granted" || trigger.type === "community_access_removed" ? refSelect("Community", trigger.communityId, options.communities, (v) => setTrigger({ ...trigger, communityId: v }), "Any community") : null}
               {trigger.type === "module_completed" ? (
                 <>
                   {refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any course")}

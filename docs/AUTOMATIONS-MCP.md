@@ -129,6 +129,12 @@ work in texts and parameters.
 - `{"type":"appointment_cancelled","calendarIds":[]}`: a booked appointment cancelled (by the team, the visitor's manage link or the API; an unpaid hold that lapses doesn't count)
 - `{"type":"appointment_rescheduled","calendarIds":[]}`: a booked appointment moved to another time (also when moved in the connected Google / Outlook calendar)
 - `{"type":"course_completed","courseId":null}`: the student finished every lesson of the course (null = any course)
+- `{"type":"lesson_completed","courseId":null}`: the student marked a lesson of the course done (each lesson; null = any course)
+- `{"type":"course_started","courseId":null}`: the student opened the course in the portal for the first time
+- `{"type":"course_access_granted","courseId":null}`: the contact got access to the course (added by the team, an automation, a payment or a bundle, or given back after it was removed)
+- `{"type":"course_access_removed","courseId":null}`: the contact's access was removed (by the team, a "Remove course access" step, a refund or an ended subscription; deleting the contact or the course doesn't count)
+- `{"type":"community_access_granted","communityId":null}` / `{"type":"community_access_removed","communityId":null}`: the same for a community (list_communities; null = any community)
+- `{"type":"portal_login"}`: the student signed in to the student portal (each sign-in: the emailed link or Google)
 - `{"type":"order_paid","productIds":["<product id>"]}`
 - `{"type":"webinar_registered","webinarIds":[]}`
 - `{"type":"webinar_watch_minutes","webinarIds":[],"minutes":30}`

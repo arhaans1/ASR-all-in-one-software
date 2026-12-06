@@ -118,6 +118,13 @@ export const TRIGGER_EXAMPLES = [
   { type: "appointment_cancelled", calendarIds: [] },
   { type: "appointment_rescheduled", calendarIds: [] },
   { type: "course_completed", courseId: "<course id or null>" },
+  { type: "lesson_completed", courseId: "<course id or null>" },
+  { type: "course_started", courseId: null },
+  { type: "course_access_granted", courseId: "<course id or null>" },
+  { type: "course_access_removed", courseId: null },
+  { type: "community_access_granted", communityId: "<community id or null>" },
+  { type: "community_access_removed", communityId: null },
+  { type: "portal_login" },
   { type: "order_paid", productIds: ["<product id>"] },
   { type: "webinar_registered", webinarIds: [] },
   { type: "webinar_watch_minutes", webinarIds: [], minutes: 30 },
@@ -190,7 +197,7 @@ export function checkTrigger(raw: unknown): WorkflowTrigger {
   if (!(type in TRIGGER_TYPES)) throw new UserFacingError(`Unknown trigger type "${type}". Types: ${Object.keys(TRIGGER_TYPES).join(", ")}.`);
   // The single-id key (formId, calendarId, productId, webinarId, courseId, linkId) may be left out: null = any.
   const filled: Record<string, unknown> = { ...(raw as object) };
-  for (const k of ["formId", "calendarId", "productId", "webinarId", "courseId", "linkId", "moduleNumber"]) if (!(k in filled)) filled[k] = null;
+  for (const k of ["formId", "calendarId", "productId", "webinarId", "courseId", "communityId", "linkId", "moduleNumber"]) if (!(k in filled)) filled[k] = null;
   const r = triggerSchema.safeParse(filled);
   if (!r.success) throw new UserFacingError(`Trigger (${type}) ${issueText(r.error.issues)}`);
   return r.data;
