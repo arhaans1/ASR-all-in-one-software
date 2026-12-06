@@ -146,6 +146,13 @@ export const messages = pgTable(
     /** Built-in email: when the recipient first opened the email and first clicked a link in it (Amazon SES events). */
     openedAt: timestamp("opened_at", { withTimezone: true }),
     clickedAt: timestamp("clicked_at", { withTimezone: true }),
+    /**
+     * Built-in email sent by an automation: the automation and its "Send email" step, and the email template the step
+     * started from (set by app.workflow_email_source). "Email opened or link clicked" triggers can filter by them.
+     */
+    workflowId: uuid("workflow_id"),
+    workflowStepId: text("workflow_step_id"),
+    emailTemplateId: uuid("email_template_id"),
     sentBy: uuid("sent_by").references(() => profiles.id, { onDelete: "set null" }),
     /** Files sent with the message: [{ path, name, size, type }] in the private "attachments" bucket (path starts with the sub-account id). */
     attachments: jsonb("attachments").$type<MessageAttachment[]>().notNull().default([]),

@@ -48,7 +48,7 @@ type DesignerProps<D> = {
   onChange: (d: EmailDesign) => void;
   subject?: string;
   /** Shows "Start from a template" / "Save as template" (the account's email template library). */
-  templates?: { subAccountId: string; onSubject?: (subject: string) => void };
+  templates?: { subAccountId: string; onSubject?: (subject: string) => void; /** The saved email template it was started from (null: a starter design). */ onTemplate?: (templateId: string | null) => void };
 };
 
 /** True when there's nothing to save yet (no blocks, or no HTML). */
@@ -105,9 +105,10 @@ function HtmlDesigner({ value: d, onChange, subject, templates }: DesignerProps<
             subAccountId={templates.subAccountId}
             design={d}
             subject={subject}
-            onPick={(design, tplSubject) => {
+            onPick={(design, tplSubject, templateId) => {
               onChange(design);
               if (tplSubject && !subject?.trim()) templates.onSubject?.(tplSubject);
+              templates.onTemplate?.(templateId);
             }}
           />
         ) : null}
@@ -172,10 +173,11 @@ function BlockDesigner({ value, onChange: change, subject, templates }: Designer
             subAccountId={templates.subAccountId}
             design={d}
             subject={subject}
-            onPick={(design, tplSubject) => {
+            onPick={(design, tplSubject, templateId) => {
               change(design);
               setOpen(isHtmlDesign(design) ? null : (design.blocks[0]?.id ?? null));
               if (tplSubject && !subject?.trim()) templates.onSubject?.(tplSubject);
+              templates.onTemplate?.(templateId);
             }}
           />
         ) : null}

@@ -14,7 +14,7 @@ import { accountTimeZones } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { newInboundKey } from "./inbound-webhook";
 import { queueLimit } from "./plans";
-import { allSteps, compileWorkflow, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
+import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
 import { sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
@@ -57,6 +57,8 @@ export const workflowInput = z
     });
       if (v.trigger.type === "date_reminder" && !v.trigger.field) ctx.addIssue({ code: "custom", message: "Choose the date field for the reminder", path: ["trigger"] });
       if (v.trigger.type === "opportunity_stage_changed" && v.trigger.stageId && !v.trigger.pipelineId) ctx.addIssue({ code: "custom", message: "Choose the pipeline of the stage", path: ["trigger"] });
+      if (v.trigger.type === "email_event" && v.trigger.source === "workflow" && !v.trigger.workflowId) ctx.addIssue({ code: "custom", message: "Choose the automation whose emails count", path: ["trigger"] });
+      if (v.trigger.type === "email_event" && v.trigger.source === "template" && !v.trigger.templateId) ctx.addIssue({ code: "custom", message: "Choose the email template", path: ["trigger"] });
   if (allSteps(v.steps).length > 120) ctx.addIssue({ code: "custom", message: "That's too many steps for one workflow", path: ["steps"] });
   });
 
@@ -74,6 +76,20 @@ export async function listWorkflows(tx: UserTx, subAccountId: string) {
     .from(workflows)
     .where(eq(workflows.subAccountId, subAccountId))
     .orderBy(desc(workflows.updatedAt));
+}
+
+/** One automation's emails for pickers: its "Send email" steps in order (Email 1, Email 2, ...: an email sequence). */
+export type WorkflowEmailChoice = { id: string; name: string; status: string; emails: { stepId: string; label: string }[] };
+
+/** "Send email" steps of each automation in the account, in order, for "Email opened or link clicked" (RLS applies). */
+export async function workflowEmailChoices(tx: UserTx, subAccountId: string): Promise<WorkflowEmailChoice[]> {
+  const rows = await tx.select({ id: workflows.id, name: workflows.name, status: workflows.status, steps: workflows.steps }).from(workflows).where(eq(workflows.subAccountId, subAccountId)).orderBy(workflows.name);
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    status: r.status,
+    emails: emailSteps(Array.isArray(r.steps) ? r.steps : []),
+  }));
 }
 
 export type WorkflowRecord = { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] };
@@ -865,6 +881,8 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           const limit = queueLimit(e.plan, channel);
           const messageId = await run(async (tx) => {
             const [row] = await tx.execute<{ id: string }>(sql`select app.workflow_queue_message(${e.id}, ${channel}, ${subject}, ${body}, ${limit}) as id`);
+            // Which automation email this is ("Email opened or link clicked" triggers can pick it).
+            if (channel === "email" && step.type === "send_email") await tx.execute(sql`select app.workflow_email_source(${row!.id}, ${e.id}, ${step.id}, ${step.templateId ?? null})`);
             return row!.id;
           });
           // Automation emails are marketing: unsubscribe footer, postal address and one-click headers.

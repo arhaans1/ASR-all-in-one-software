@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, EMAIL_SOURCES, UPDATABLE_FIELDS, describeStep, emailEventSource, emailSteps, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -11,6 +11,7 @@ import { Dialog, DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import type { TemplateChoice } from "@asr/core";
 import { TemplatePicker } from "@/components/whatsapp/template-picker";
 import { EmailDesigner } from "@/components/email-designer";
+import { SearchPicker, type PickerOption } from "@/components/search-picker";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { InboundWebhookPanel } from "./inbound-webhook";
 import { WEEKDAYS } from "@asr/core/availability";
@@ -24,7 +25,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -205,7 +206,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               : type === "customer_replied"
                 ? { type, channel: null }
               : type === "email_event"
-                ? { type, event: "clicked", broadcastId: null }
+                ? { type, event: "clicked", source: "any", broadcastId: null }
               : type === "document_status_changed"
                 ? { type, kind: "invoice", status: "paid" }
               : type === "task_completed"
@@ -492,13 +493,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                       <option value="opened">open an email</option>
                     </Select>
                   </div>
-                  <div>
-                    <Label htmlFor="trig-email-broadcast">Email</Label>
-                    <Select id="trig-email-broadcast" value={trigger.broadcastId ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, broadcastId: e.target.value || null }); touch(); }}>
-                      <option value="">Any email</option>
-                      {options.broadcasts.map((b) => <option key={b.id} value={b.id}>Broadcast: {b.name}</option>)}
-                    </Select>
-                  </div>
+                  <EmailEventFields trigger={trigger} options={options} workflow={{ id: workflow.id, name, steps }} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} />
                   <p className="w-full text-xs text-muted">The first open or click of each email sent with the built-in email service. Some email apps open every email automatically, so clicks are the surer sign of interest.</p>
                 </>
               ) : null}
@@ -1387,7 +1382,7 @@ function EmailDesignDialog({ subAccountId, step, disabled, onChange }: { subAcco
       description={`Subject: ${step.subject}`}
       trigger={<Button type="button" size="sm" variant="secondary" disabled={disabled}>{step.design ? "Edit design" : "Design email…"}</Button>}
     >
-      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} templates={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>) }} />
+      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} templates={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>), onTemplate: (templateId) => onChange({ templateId } as Partial<SimpleStep>) }} />
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
         <Button
@@ -1541,6 +1536,76 @@ function ContactChangedFields({ trigger, options, disabled, onChange }: { trigge
         )}
       </div>
       <p className="w-full text-xs text-muted">Runs when the field changes on an existing contact (by the team, an import, a form, the AI connector or another automation), not when a contact is created. Someone already in this automation isn&apos;t added again until their run ends.</p>
+    </>
+  );
+}
+
+type EmailEventTrigger = Extract<WorkflowTrigger, { type: "email_event" }>;
+
+/**
+ * "Email opened or link clicked": which emails count (GHL's email event filters). Any email, a broadcast, an
+ * automation's email (one "Send email" step of an email sequence, or any of its emails) or an email template. The
+ * lists can be searched by name. This automation's own emails come from the steps on screen.
+ */
+function EmailEventFields({ trigger, options, workflow, disabled, onChange }: { trigger: EmailEventTrigger; options: Options; workflow: { id: string; name: string; steps: WorkflowStep[] }; disabled: boolean; onChange: (t: EmailEventTrigger) => void }) {
+  const source = emailEventSource(trigger);
+  const set = (patch: Partial<EmailEventTrigger>) => onChange({ ...trigger, source, ...patch });
+  const automations = [
+    { id: workflow.id, name: `${workflow.name || "This automation"} (this one)`, emails: emailSteps(workflow.steps) },
+    ...options.workflowEmails.filter((w) => w.id !== workflow.id),
+  ];
+  let picker: { label: string; value: string; options: PickerOption[]; pick: (v: string) => void; placeholder: string } | null = null;
+  if (source === "broadcast") {
+    picker = {
+      label: "Broadcast",
+      value: trigger.broadcastId ?? "",
+      options: [{ value: "", label: "Any broadcast" }, ...options.broadcasts.map((b) => ({ value: b.id, label: b.name }))],
+      pick: (v) => set({ broadcastId: v || null }),
+      placeholder: "Any broadcast",
+    };
+  } else if (source === "workflow") {
+    const opts: PickerOption[] = automations
+      .filter((w) => w.emails.length || w.id === trigger.workflowId)
+      .flatMap((w) => [
+        { value: `${w.id}|`, label: "Any email in it", group: w.name },
+        ...w.emails.map((m) => ({ value: `${w.id}|${m.stepId}`, label: m.label, group: w.name })),
+      ]);
+    const value = trigger.workflowId ? `${trigger.workflowId}|${trigger.stepId ?? ""}` : "";
+    if (value && !opts.some((o) => o.value === value)) opts.unshift({ value, label: "An email that was removed", group: automations.find((w) => w.id === trigger.workflowId)?.name ?? "Deleted automation" });
+    picker = {
+      label: "Automation email",
+      value,
+      options: opts,
+      pick: (v) => {
+        const [workflowId, stepId] = v.split("|");
+        set({ workflowId: workflowId || null, stepId: stepId || null });
+      },
+      placeholder: opts.length ? "Choose the automation and email…" : "No automation sends an email yet",
+    };
+  } else if (source === "template") {
+    picker = {
+      label: "Email template",
+      value: trigger.templateId ?? "",
+      options: options.emailTemplates.map((t) => ({ value: t.id, label: t.name })),
+      pick: (v) => set({ templateId: v || null }),
+      placeholder: options.emailTemplates.length ? "Choose the template…" : "No saved email templates yet",
+    };
+  }
+  return (
+    <>
+      <div>
+        <Label htmlFor="trig-email-source">Which email</Label>
+        <Select id="trig-email-source" value={source} disabled={disabled} onChange={(e) => onChange({ type: "email_event", event: trigger.event, source: e.target.value as EmailSource, broadcastId: null, workflowId: null, stepId: null, templateId: null })}>
+          {(Object.keys(EMAIL_SOURCES) as EmailSource[]).map((k) => <option key={k} value={k}>{EMAIL_SOURCES[k]}</option>)}
+        </Select>
+      </div>
+      {picker ? (
+        <div className="min-w-64">
+          <Label htmlFor="trig-email-pick">{picker.label}</Label>
+          <SearchPicker id="trig-email-pick" value={picker.value} options={picker.options} onChange={picker.pick} placeholder={picker.placeholder} disabled={disabled} searchLabel={`Search ${picker.label.toLowerCase()}s`} />
+        </div>
+      ) : null}
+      {source === "template" ? <p className="w-full text-xs text-muted">Counts emails whose design started from this template (“Start from a template” in a broadcast or a “Send email” step).</p> : null}
     </>
   );
 }

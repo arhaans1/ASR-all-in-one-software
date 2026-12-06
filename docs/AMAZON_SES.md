@@ -42,6 +42,9 @@ can switch to their own SMTP mailbox under **Conversations → Channels**. Platf
   - Delivery, Open and Click update the message and the day's counts. The first open and the first click are kept on
     the message (`messages.opened_at` / `clicked_at`; a click also counts as opened), so each email broadcast shows
     Sent / Delivered / Opened / Clicked / Bounced / Unsubscribed (`broadcastEmailStats`).
+  - The same first open / first click starts "Email opened or link clicked" automations. Which email it was comes with
+    it: the broadcast (and the template it started from), or the automation and its "Send email" step (and template),
+    which the runner records on the message right after queueing it (`app.workflow_email_source`, 0326).
   - A hard bounce (including "on the account suppression list") or a complaint marks the contact's
     email as `bounced` / `complained`. Nothing is sent to that address again; a complaint also
     unsubscribes the contact.
