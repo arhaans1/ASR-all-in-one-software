@@ -279,8 +279,16 @@ Platform admins keep tenant access until phase 5, but not to hidden or locked fe
 client plans (price, interval and per-feature state), and each client account's plan and one-off
 changes. Options above the entitlement are disabled.
 
-**Not yet gated:** background jobs that run as `app_service` (automations runner, broadcasts,
-reminders) don't check feature states yet; a locked feature's existing automations keep running.
+**Background jobs** follow the same states (migration 0310): while a feature is locked or hidden in a client
+account, its jobs skip that account and the work waits until it's turned back on.
+
+| Feature | While locked or hidden |
+|---|---|
+| Automations | Runs in progress pause (they carry on from the same step when it's back on); triggers start no new runs, and the action that fired the trigger still works |
+| Conversations and broadcasts | Broadcasts and "Send later" messages wait |
+| Webinars | Reminder emails to registrants aren't sent (a reminder whose window passes is skipped) |
+| Social planner | Scheduled posts wait |
+
 Checkout for client plans comes with onboarding (phase 4).
 
 ## Phase 4: onboarding
