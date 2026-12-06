@@ -165,6 +165,26 @@ domain an A record to `76.76.21.21`, plus a TXT record when the host asks for pr
 registered with the hosting project for automatic HTTPS, and the jobs tick keeps checking it, so it turns active
 on its own once DNS is in place (`automaticChecks: false` means the hosting settings are missing).
 
+## Media
+
+`upload_media` adds images (PNG, JPEG, WebP, GIF, up to 15 MB) and videos (MP4, MOV, up to 50 MB) to a client
+account's media library and returns their public URLs for pages, emails, lessons, course covers and products.
+
+- One file: `url` or `base64` (a `data:` prefix is fine), optional `name`, `folder` (brand, product_boxes,
+  lms_banners, image_ads, testimonials, emails, social, other) and `funnel_id`.
+- Up to 20 files: `files: [{ url | base64, name?, folder? }]`. One bad file doesn't stop the others; each result
+  says `ok` with its `id` and `url`, or the `error`.
+- Links must be public https addresses. Google Drive share links (Share → Copy link, shared as "Anyone with the
+  link") and Dropbox links are turned into direct downloads. Every redirect is checked again, and private or
+  internal addresses are refused.
+- The type comes from the file's bytes, not its name. Files are named by their content, so the same file added
+  again returns the same library item (`existing: true`).
+
+Access is the media library's: the person must be able to add files there (`app.media_can`: Project Studio, Pages &
+websites, Conversations, Automations, the social planner or Meta Ads). MCP requests have no Supabase session, so
+after that check the file is stored with the server key (a CLAUDE.md exception) and the library row is added as
+the person (RLS, audit). If the row is refused, the file is removed again.
+
 ## Goals
 
 The app has no separate Goals feature. Goals exist inside automations (the workflow `goal` step and exit
