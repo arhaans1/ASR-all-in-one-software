@@ -203,6 +203,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, pipelineId: null, stageId: null }
               : type === "opportunity_status_changed"
                 ? { type, pipelineId: null, status: "won" }
+              : type === "opportunity_stale"
+                ? { type, pipelineId: null, stageId: null, days: 7 }
               : type === "customer_replied"
                 ? { type, channel: null }
               : type === "email_event"
@@ -419,6 +421,17 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   ) : (
                     <p className="text-xs text-muted">Runs when a deal is created in the stage or moved to it (by hand, on the board, or by another automation).</p>
                   )}
+                </>
+              ) : null}
+              {trigger.type === "opportunity_stale" ? (
+                <>
+                  {refSelect("Pipeline", trigger.pipelineId, options.pipelines, (v) => setTrigger({ ...trigger, pipelineId: v, stageId: null }), "Any pipeline")}
+                  {trigger.pipelineId ? refSelect("Stage", trigger.stageId, options.pipelines.find((p) => p.id === trigger.pipelineId)?.stages ?? [], (v) => setTrigger({ ...trigger, stageId: v }), "Any stage") : null}
+                  <div>
+                    <Label htmlFor="trig-stale-days">No changes for (days)</Label>
+                    <Input id="trig-stale-days" type="number" min={1} max={365} className="w-28" value={trigger.days} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, days: Number(e.target.value) || 1 }); touch(); }} />
+                  </div>
+                  <p className="w-full text-xs text-muted">Runs for the deal&apos;s contact when an open deal hasn&apos;t been moved, renamed, re-valued, reassigned or had its status changed for that many days. Once per quiet spell: if the deal changes and goes quiet again, it runs again. Checked every few minutes.</p>
                 </>
               ) : null}
               {trigger.type === "document_status_changed" ? (
@@ -885,6 +898,57 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           <p className="text-xs text-muted">Custom values belong to the whole account (Settings → Custom values), so every later message that uses this one shows the new value, for every contact.</p>
         </div>
       );
+    case "ai_prompt": {
+      const fieldKnown = s.target === "" || s.target in UPDATABLE_FIELDS || options.contactFields.some((c) => c.id === s.target);
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div>
+            <Label htmlFor={f("aip")} hint="merge fields work">Ask the AI</Label>
+            <Textarea id={f("aip")} rows={4} value={s.prompt} disabled={disabled} maxLength={4000} placeholder="Summarise this enquiry in one line: {{webhook.message}}" onChange={(e) => onChange({ prompt: e.target.value })} />
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <Label htmlFor={f("ais")}>Save the answer to</Label>
+              <Select id={f("ais")} value={s.saveTo} disabled={disabled} onChange={(e) => onChange({ saveTo: e.target.value as "none" | "field" | "custom_value", target: "" })}>
+                <option value="none">Nowhere (use {"{{ai.answer}}"})</option>
+                <option value="field">A contact field</option>
+                <option value="custom_value">A custom value</option>
+              </Select>
+            </div>
+            {s.saveTo === "field" ? (
+              <div className="min-w-48">
+                <Label htmlFor={f("ait")}>Field</Label>
+                <Select id={f("ait")} value={s.target} disabled={disabled} onChange={(e) => onChange({ target: e.target.value })}>
+                  <option value="">Choose…</option>
+                  <optgroup label="Contact">
+                    {Object.entries(UPDATABLE_FIELDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </optgroup>
+                  {options.contactFields.length ? (
+                    <optgroup label="Custom fields">
+                      {options.contactFields.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </optgroup>
+                  ) : null}
+                  {!fieldKnown ? <option value={s.target}>{s.target} (not found)</option> : null}
+                </Select>
+              </div>
+            ) : null}
+            {s.saveTo === "custom_value" ? (
+              <div className="min-w-48">
+                <Label htmlFor={f("ait")}>Custom value</Label>
+                <Select id={f("ait")} value={s.target} disabled={disabled} onChange={(e) => onChange({ target: e.target.value })}>
+                  <option value="">Choose…</option>
+                  {s.target && !options.customValues.some((v) => v.id === s.target) ? <option value={s.target}>{s.target} (not found)</option> : null}
+                  {options.customValues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                </Select>
+              </div>
+            ) : null}
+          </div>
+          <p className="text-xs text-muted">
+            Answered with this account&apos;s own AI key (Pages → AI settings), so the AI company bills the client; each answer counts as one AI request in the plan. Later steps can use the answer as {"{{ai.answer}}"}. If there&apos;s no key, the limit is reached or the AI fails, the step is skipped and the log says why. Ask for plain text and say how long.
+          </p>
+        </div>
+      );
+    }
     case "go_to":
       return (
         <div className={cn(box, "space-y-3")}>

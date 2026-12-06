@@ -13,7 +13,9 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 import { accountTimeZones } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { newInboundKey } from "./inbound-webhook";
-import { queueLimit } from "./plans";
+import { planOf, queueLimit } from "./plans";
+import { createAiClient, decryptSecret, type AiClient, type AiCredential } from "./ai";
+import type { AiProvider } from "./ai-providers";
 import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
 import { sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
@@ -42,6 +44,7 @@ export const workflowInput = z
       if (s.type === "wait_event" && s.source === "date" && Number.isNaN(Date.parse(s.ref))) ctx.addIssue({ code: "custom", message: "Enter the event date and time", path: ["steps"] });
       if (s.type === "update_opportunity" && s.owner === "user" && !UUID.test(s.userId)) ctx.addIssue({ code: "custom", message: "Choose the team member for the “Update deal” step", path: ["steps"] });
       if (s.type === "update_opportunity" && !s.title && !s.value && s.owner === "keep") ctx.addIssue({ code: "custom", message: "The “Update deal” step changes nothing: fill in a name, a value or an owner", path: ["steps"] });
+      if (s.type === "ai_prompt" && s.saveTo !== "none" && !/^[a-z0-9_]{1,60}$/.test(s.target)) ctx.addIssue({ code: "custom", message: s.saveTo === "field" ? "Choose the contact field for the “Ask AI” answer" : "Choose the custom value for the “Ask AI” answer", path: ["steps"] });
       if (s.type === "notify_team" && s.to === "emails" && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s.emails)) ctx.addIssue({ code: "custom", message: "Add the email addresses to notify", path: ["steps"] });
       if (s.type === "if_else") {
         if ((s.condition === "has_tag" || s.condition === "missing_tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “If / else” step", path: ["steps"] });
@@ -56,7 +59,7 @@ export const workflowInput = z
       ids.add(s.id);
     });
       if (v.trigger.type === "date_reminder" && !v.trigger.field) ctx.addIssue({ code: "custom", message: "Choose the date field for the reminder", path: ["trigger"] });
-      if (v.trigger.type === "opportunity_stage_changed" && v.trigger.stageId && !v.trigger.pipelineId) ctx.addIssue({ code: "custom", message: "Choose the pipeline of the stage", path: ["trigger"] });
+      if ((v.trigger.type === "opportunity_stage_changed" || v.trigger.type === "opportunity_stale") && v.trigger.stageId && !v.trigger.pipelineId) ctx.addIssue({ code: "custom", message: "Choose the pipeline of the stage", path: ["trigger"] });
       if (v.trigger.type === "email_event" && v.trigger.source === "workflow" && !v.trigger.workflowId) ctx.addIssue({ code: "custom", message: "Choose the automation whose emails count", path: ["trigger"] });
       if (v.trigger.type === "email_event" && v.trigger.source === "template" && !v.trigger.templateId) ctx.addIssue({ code: "custom", message: "Choose the email template", path: ["trigger"] });
   if (allSteps(v.steps).length > 120) ctx.addIssue({ code: "custom", message: "That's too many steps for one workflow", path: ["steps"] });
@@ -272,7 +275,7 @@ type Claimed = {
   custom_values: Record<string, string>;
 };
 
-export type RunDeps = { fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup; notify?: typeof sendPlatformEmail; metaTimeoutMs?: number; random?: () => number };
+export type RunDeps = { ai?: (credential: AiCredential) => AiClient; fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup; notify?: typeof sendPlatformEmail; metaTimeoutMs?: number; random?: () => number };
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -309,6 +312,36 @@ export async function runUpdateField(run: Runner, enrollmentId: string, field: s
   if (row?.r === "none") return { skipped: true, detail: "couldn't change that field", shown: null };
   const shown = value === null ? "" : Array.isArray(value) ? value.join(", ") : String(value);
   return { skipped: false, detail: row?.r === "cleared" ? "cleared" : "done", shown };
+}
+
+const AI_STEP_SYSTEM = `You help a small business with its customer automations. Answer the request exactly as asked, in the language it's written in, as plain text: no preamble ("Sure", "Here is"), no quotes around the answer, no markdown unless asked. Keep it short unless the request says otherwise. If the request can't be answered from what it gives you, answer with an empty string.`;
+const aiAnswerSchema = z.object({ answer: z.string() });
+
+/**
+ * "Ask AI": the prompt (merge fields already filled) answered with the account's own AI key, the request and tokens
+ * counted as usage, and the answer kept on the run for {{ai.answer}}. Returns the answer, or why it was skipped.
+ */
+export async function runAiPrompt(run: Runner, enrollmentId: string, prompt: string, deps: RunDeps = {}): Promise<{ answer: string } | { skip: string }> {
+  if (!prompt.trim()) return { skip: "the prompt was empty" };
+  const [row] = await run((tx) =>
+    tx.execute<{ c: { provider: AiProvider | null; model: string | null; encrypted_key: string | null; plan: string; ai_used: number | string } | null }>(sql`select app.workflow_ai_context(${enrollmentId}) as c`),
+  );
+  const c = row?.c;
+  if (!c) return { skip: "the run is gone" };
+  if (!c.provider || !c.model || !c.encrypted_key) return { skip: "no AI key: add one under Pages → AI settings" };
+  const plan = planOf(c.plan);
+  if (plan.ai_requests !== null && Number(c.ai_used) + 1 > plan.ai_requests) return { skip: "this month's AI request limit has been reached" };
+  const credential: AiCredential = { provider: c.provider, model: c.model, apiKey: decryptSecret(c.encrypted_key) };
+  const ai = deps.ai ? deps.ai(credential) : createAiClient(credential);
+  let out;
+  try {
+    out = await ai.generate({ system: AI_STEP_SYSTEM, prompt: prompt.slice(0, 8000), schema: aiAnswerSchema, name: "answer" });
+  } catch (error) {
+    return { skip: `the AI couldn't answer: ${error instanceof UserFacingError ? error.message : "the AI service didn't answer"}` };
+  }
+  const answer = out.data.answer.trim().slice(0, 4000);
+  await run((tx) => tx.execute(sql`select app.workflow_ai_finish(${enrollmentId}, ${answer}, ${out.inputTokens + out.outputTokens}, ${credential.provider}, ${credential.model})`));
+  return answer ? { answer } : { skip: "the AI gave an empty answer" };
 }
 
 const toNumber = (v: string) => Number(v.replace(/[,\s₹$]/g, ""));
@@ -407,6 +440,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
     await run((tx) => tx.execute<{ w: Record<string, string> | null }>(sql`select app.workflow_webhook(${e.id}) as w`))
       .then(([row]) => ((ctx as Record<string, unknown>).webhook = row?.w ?? {}))
       .catch((error) => console.error("webhook merge fields", error));
+  }
+  // {{ai.answer}}: the last "Ask AI" answer of this run (kept on the enrollment across waits).
+  if (/\{\{\s*ai\./.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ c: { answer?: string } | null }>(sql`select app.workflow_ai_context(${e.id}) as c`))
+      .then(([row]) => ((ctx as Record<string, unknown>).ai = { answer: row?.c?.answer ?? "" }))
+      .catch((error) => console.error("ai merge fields", error));
   }
   const render = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx);
   const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
@@ -711,6 +750,34 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           const [row] = step.workflowId && !target ? [] : await run((tx) => tx.execute<{ n: number }>(sql`select app.workflow_end_other(${e.id}, ${target}::uuid) as n`));
           const n = Number(row?.n ?? 0);
           detail = `${detail}: ${n === 0 ? "no runs to end" : n === 1 ? "ended 1 run" : `ended ${n} runs`}`;
+          break;
+        }
+        case "ai_prompt": {
+          const r = await runAiPrompt(run, e.id, render(step.prompt), deps);
+          if ("skip" in r) {
+            kind = "skipped";
+            detail = `${detail}: ${r.skip}`;
+            break;
+          }
+          (ctx as Record<string, unknown>).ai = { answer: r.answer };
+          detail = `${detail}: “${r.answer.length > 80 ? `${r.answer.slice(0, 80)}…` : r.answer}”`;
+          if (step.saveTo === "field") {
+            const u = await runUpdateField(run, e.id, step.target, r.answer);
+            if (u.skipped) {
+              kind = "skipped";
+              detail = `${detail} (not saved: ${u.detail})`;
+            } else if (u.shown !== null) {
+              const contact = ctx.contact as Record<string, string | undefined>;
+              contact[step.target] = u.shown;
+              if (step.target === "first_name" || step.target === "last_name") contact.name = [contact.first_name, contact.last_name].filter(Boolean).join(" ") || contact.email || contact.phone || "";
+            }
+          } else if (step.saveTo === "custom_value") {
+            const [row] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.workflow_set_custom_value(${e.id}, ${step.target}, ${r.answer}) as ok`));
+            if (row?.ok !== true) {
+              kind = "skipped";
+              detail = `${detail} (not saved: the account has no custom value with that key)`;
+            } else ctx.custom_values = { ...ctx.custom_values, [step.target]: r.answer };
+          }
           break;
         }
         case "update_custom_value": {
