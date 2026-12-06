@@ -66,9 +66,14 @@ export const approveImages = (tx: UserTx, jobId: string, keys: string[]) =>
   guarded(async () => void (await tx.execute(sql`select app.approve_ai_images(${jobId}::uuid, ${`{${keys.map((k) => `"${k.replace(/["\\]/g, "")}"`).join(",")}}`}::text[])`)));
 export const reviseJob = (tx: UserTx, jobId: string, feedback: string) => guarded(async () => void (await tx.execute(sql`select app.revise_ai_job(${jobId}::uuid, ${feedback})`)));
 export const cancelJob = (tx: UserTx, jobId: string) => guarded(async () => void (await tx.execute(sql`select app.cancel_ai_job(${jobId}::uuid)`)));
+/** A job is stuck when it used all its attempts (runs that crashed) and isn't finished: Retry puts it back in the queue. */
+export const MAX_JOB_ATTEMPTS = 8;
+export const isStuckJob = (j: { status: string; attempts: number; updatedAt: Date | string }) =>
+  j.attempts >= MAX_JOB_ATTEMPTS && (j.status === "queued" || j.status === "revising" || (j.status === "running" && Date.now() - new Date(j.updatedAt).getTime() > 15 * 60_000));
+export const retryJob = (tx: UserTx, jobId: string) => guarded(async () => void (await tx.execute(sql`select app.retry_ai_job(${jobId}::uuid)`)));
 export async function listJobs(tx: UserTx, subAccountId: string) {
   return tx
-    .select({ id: aiJobs.id, kind: aiJobs.kind, status: aiJobs.status, costUsd: aiJobs.costUsd, itemId: aiJobs.itemId, funnelId: aiJobs.funnelId, error: aiJobs.error, createdAt: aiJobs.createdAt, output: aiJobs.output })
+    .select({ id: aiJobs.id, kind: aiJobs.kind, status: aiJobs.status, attempts: aiJobs.attempts, updatedAt: aiJobs.updatedAt, costUsd: aiJobs.costUsd, itemId: aiJobs.itemId, funnelId: aiJobs.funnelId, error: aiJobs.error, createdAt: aiJobs.createdAt, output: aiJobs.output })
     .from(aiJobs)
     .where(eq(aiJobs.subAccountId, subAccountId))
     .orderBy(descNullsLast(aiJobs.createdAt))
@@ -111,10 +116,14 @@ const STOP = (e: unknown) => e instanceof UserFacingError || e instanceof StopJo
 /** Claims jobs and runs their steps (one model call per step, progress saved after each) until done or the deadline. */
 export async function runAiJobs(run: Run, deps: RunnerDeps = {}) {
   const deadline = deps.deadline ?? Date.now() + 240_000;
-  const done = { claimed: 0, finished: 0, failed: 0 };
+  const done = { claimed: 0, finished: 0, failed: 0, paused: 0 };
+  // Jobs this run paused at the deadline wait for the next run (a full time budget) instead of being claimed again
+  // straight away; a pause also doesn't count as an attempt (app.ai_job_requeue).
+  const paused: string[] = [];
   // Leave time for at least one step: don't claim a job in the last minute.
   while (Date.now() < deadline - 60_000) {
-    const claimed = await run((tx) => tx.execute<{ id: string }>(sql`select id from app.ai_jobs_claim(2)`));
+    const skip = `{${paused.join(",")}}`;
+    const claimed = await run((tx) => tx.execute<{ id: string }>(sql`select id from app.ai_jobs_claim(2, ${skip}::uuid[])`));
     if (!claimed.length) break;
     done.claimed += claimed.length;
     for (const { id } of claimed) {
@@ -126,6 +135,7 @@ export async function runAiJobs(run: Run, deps: RunnerDeps = {}) {
       });
       if (r === "failed") done.failed++;
       else if (r === "finished") done.finished++;
+      else (done.paused++, paused.push(id));
     }
   }
   return done;

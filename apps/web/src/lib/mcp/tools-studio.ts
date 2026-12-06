@@ -11,13 +11,17 @@ import {
   getJob,
   getStudioItem,
   isImageKind,
+  isStuckJob,
   JOB_KIND_LABELS,
   listJobs,
   mediaPublicUrl,
   missingInputs,
   patchCamInputs,
   redoImages,
+  retryJob,
+  reviewDecide,
   reviseJob,
+  sendForReview,
   UserFacingError,
   visibleModules,
   type ImageItem,
@@ -48,12 +52,14 @@ export function studioTools(tool: ToolFn, ctx: McpCtx) {
     return a;
   };
   const jobUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/project-studio/jobs/${id}`;
-  const summary = (sub: string, j: { id: string; kind: string; status: string; costUsd: string; funnelId: string | null; error: string | null; createdAt: Date }) => ({
+  const summary = (sub: string, j: { id: string; kind: string; status: string; attempts: number; updatedAt: Date; costUsd: string; funnelId: string | null; error: string | null; createdAt: Date }) => ({
     id: j.id,
     kind: j.kind,
     label: JOB_KIND_LABELS[j.kind as JobKind] ?? j.kind,
     status: j.status,
-    done: !LIVE.has(j.status),
+    /** Used all its attempts: retry_generator_job puts it back in the queue. */
+    stuck: isStuckJob(j),
+    done: !LIVE.has(j.status) || isStuckJob(j),
     costUsd: Number(j.costUsd),
     funnelId: j.funnelId,
     error: j.error,
@@ -187,6 +193,49 @@ export function studioTools(tool: ToolFn, ctx: McpCtx) {
     },
     { destructive: true },
   );
+  tool(
+    "retry_generator_job",
+    "Put a stuck generator run (stuck: true in get_generator_job, it used all its attempts) back in the queue. It carries on from where it stopped; images and copy it already made are kept.",
+    { ...subArg, job_id: z.uuid() },
+    async ({ sub_account_id, job_id }) => {
+      const a = await ownJob(sub_account_id, job_id);
+      await ctx.as((tx) => retryJob(tx, job_id));
+      return { ok: true, url: jobUrl(a.scope.subAccountId, job_id) };
+    },
+  );
+
+  tool(
+    "send_document_for_review",
+    "Send a Project Studio document (e.g. the image ad copy or sales copy a generator wrote: get_generator_job gives document.id) for review. The image ad generator and page builds use the approved version.",
+    { ...subArg, item_id: z.uuid(), message: z.string().trim().max(2000).optional() },
+    async ({ sub_account_id, item_id, message }) => {
+      const a = await studio(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (!(await getStudioItem(tx, sub, item_id))) throw new UserFacingError("No Project Studio document with that id in this client account.");
+        const reviewId = await sendForReview(tx, item_id, message);
+        return { ok: true, review_id: reviewId, url: `${ctx.origin}/s/${sub}/project-studio/${item_id}` };
+      });
+    },
+  );
+
+  tool(
+    "review_document",
+    "Approve a Project Studio document that is in review, or ask for changes with a note. Approving makes it the version generators use (e.g. image ads read the approved ad copy). Needs the review permission in this client account.",
+    { ...subArg, item_id: z.uuid(), decision: z.enum(["approved", "changes_requested"]), note: z.string().trim().max(2000).optional() },
+    async ({ sub_account_id, item_id, decision, note }) => {
+      const a = await studio(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const doc = await getStudioItem(tx, sub, item_id);
+        if (!doc) throw new UserFacingError("No Project Studio document with that id in this client account.");
+        if (doc.current?.status !== "in_review") throw new UserFacingError("This document isn't in review. Send it for review first (send_document_for_review).");
+        await reviewDecide(tx, doc.current.id, decision, note);
+        return { ok: true, decision, url: `${ctx.origin}/s/${sub}/project-studio/${item_id}` };
+      });
+    },
+  );
+
   tool(
     "create_nurture_automations",
     "Turn a nurture sequences document (the output of a finished `nurture` generator: get_generator_job gives its itemId) into DRAFT automations that stay off: recovery emails (from the opt-in form, every 3 days, stop when they pay), buyer emails (from the payment, Days 1 to 45), the assessment unlock sequence (when they finish the unlock module, stop when they book) and the call-booking sequence (confirmation, then 24 hours, 1 hour and 5 minutes before the call). Missing link custom values are created empty. Admins with Automations only. Nothing is sent until someone turns them on.",

@@ -6,6 +6,8 @@ vi.mock("server-only", () => ({}));
 const SUB = "11111111-2222-4333-8444-555555555555";
 const JOB = "33333333-2222-4333-8444-555555555555";
 const FUNNEL = "22222222-2222-4333-8444-555555555555";
+const DOC_REVIEW = "77777777-2222-4333-8444-555555555555";
+const DOC_DRAFT = "88888888-2222-4333-8444-555555555555";
 const calls: unknown[][] = [];
 const saved = { courseName: "Glow Up", umName: "", price: "₹699", modules: [] as string[], logoUrl: "" };
 const job = {
@@ -29,7 +31,11 @@ vi.mock("@asr/core", async (importOriginal) => {
     enqueueJob: async (_tx: unknown, sub: string, input: { kind: string; funnelId: string | null; inputs: { courseName: string }; batch: boolean }) => (calls.push(["enqueue", sub, input.kind, input.funnelId, input.inputs.courseName, input.batch]), JOB),
     getJob: async (_tx: unknown, _sub: string, id: string) => (id === JOB ? job : null),
     listJobs: async () => [job],
-    getStudioItem: async () => null,
+    getStudioItem: async (_tx: unknown, _sub: string, id: string) =>
+      id === DOC_REVIEW ? { id, current: { id: "v-review", status: "in_review" } } : id === DOC_DRAFT ? { id, current: { id: "v-draft", status: "draft" } } : null,
+    retryJob: async (_tx: unknown, id: string) => void calls.push(["retry", id]),
+    sendForReview: async (_tx: unknown, id: string, message?: string) => (calls.push(["send", id, message]), "r1"),
+    reviewDecide: async (_tx: unknown, versionId: string, decision: string, note?: string) => void calls.push(["decide", versionId, decision, note]),
     reviseJob: async (_tx: unknown, id: string, feedback: string) => void calls.push(["revise", id, feedback]),
     redoImages: async (_tx: unknown, id: string, keys: string[], feedback: string) => void calls.push(["redo", id, keys, feedback]),
     approveImages: async (_tx: unknown, id: string, keys: string[]) => void calls.push(["approve", id, keys]),
@@ -61,7 +67,7 @@ describe("MCP Project Studio generator tools", () => {
 
   it("registers every step, and refuses people without Project Studio", async () => {
     const t = setup([]);
-    for (const n of ["get_cam_inputs", "save_cam_inputs", "start_generator", "list_generator_jobs", "get_generator_job", "revise_generator_job", "redo_generator_images", "approve_generator_images", "cancel_generator_job"]) expect(t(n)).toBeTypeOf("function");
+    for (const n of ["get_cam_inputs", "save_cam_inputs", "start_generator", "list_generator_jobs", "get_generator_job", "revise_generator_job", "redo_generator_images", "approve_generator_images", "cancel_generator_job", "retry_generator_job", "send_document_for_review", "review_document"]) expect(t(n)).toBeTypeOf("function");
     await expect(t("start_generator")({ sub_account_id: SUB, kind: "sales_copy", batch: false })).rejects.toThrow(/Project Studio isn't turned on/);
     expect(calls).toEqual([]);
   });
@@ -98,6 +104,34 @@ describe("MCP Project Studio generator tools", () => {
     expect(calls).toEqual([["revise", JOB, "Shorter hero"], ["redo", JOB, ["module_box:1"], "Brighter"], ["approve", JOB, ["module_box:1"]], ["cancel", JOB]]);
     await expect(t("cancel_generator_job")({ sub_account_id: SUB, job_id: "99999999-2222-4333-8444-555555555555" })).rejects.toThrow(/No generator job/);
     expect(calls).toHaveLength(4);
+  });
+
+  it("retries a stuck job in this account only", async () => {
+    const t = setup();
+    expect(await t("retry_generator_job")({ sub_account_id: SUB, job_id: JOB })).toMatchObject({ ok: true });
+    await expect(t("retry_generator_job")({ sub_account_id: SUB, job_id: "99999999-2222-4333-8444-555555555555" })).rejects.toThrow(/No generator job/);
+    expect(calls).toEqual([["retry", JOB]]);
+  });
+
+  it("sends a document for review, then approves it only while it's in review", async () => {
+    const t = setup();
+    expect(await t("send_document_for_review")({ sub_account_id: SUB, item_id: DOC_DRAFT, message: "Ad copy ready" })).toMatchObject({ ok: true, review_id: "r1" });
+    await expect(t("send_document_for_review")({ sub_account_id: SUB, item_id: "99999999-2222-4333-8444-555555555555" })).rejects.toThrow(/No Project Studio document/);
+    await expect(t("review_document")({ sub_account_id: SUB, item_id: DOC_DRAFT, decision: "approved" })).rejects.toThrow(/isn't in review/);
+    expect(await t("review_document")({ sub_account_id: SUB, item_id: DOC_REVIEW, decision: "approved" })).toMatchObject({ ok: true, decision: "approved" });
+    await t("review_document")({ sub_account_id: SUB, item_id: DOC_REVIEW, decision: "changes_requested", note: "Shorter headlines" });
+    expect(calls).toEqual([["send", DOC_DRAFT, "Ad copy ready"], ["decide", "v-review", "approved", undefined], ["decide", "v-review", "changes_requested", "Shorter headlines"]]);
+    await expect(setup([])("review_document")({ sub_account_id: SUB, item_id: DOC_REVIEW, decision: "approved" })).rejects.toThrow(/Project Studio isn't turned on/);
+  });
+
+  it("marks a job that used all its tries as stuck and done", async () => {
+    const t = setup();
+    Object.assign(job, { status: "queued", attempts: 8, updatedAt: new Date() });
+    try {
+      expect(await t("get_generator_job")({ sub_account_id: SUB, job_id: JOB })).toMatchObject({ stuck: true, done: true });
+    } finally {
+      Object.assign(job, { status: "needs_review", attempts: 0 });
+    }
   });
 
   it("creates draft automations from a nurture document only for admins with Automations", async () => {

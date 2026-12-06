@@ -220,7 +220,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
                 </div>
                 {canEdit ? (
                   <SubmitButton size="sm" variant="secondary">
-                    Save
+                    Set score
                   </SubmitButton>
                 ) : null}
               </ActionForm>
