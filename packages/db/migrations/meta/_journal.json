@@ -2332,6 +2332,13 @@
       "when": 1796584487302,
       "tag": "0331_invoice_overdue",
       "breakpoints": true
+    },
+    {
+      "idx": 333,
+      "version": "7",
+      "when": 1796584547302,
+      "tag": "0332_email_bounce_events",
+      "breakpoints": true
     }
   ]
 }

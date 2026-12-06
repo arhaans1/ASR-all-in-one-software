@@ -30,7 +30,7 @@ export const TRIGGER_TYPES = {
   opportunity_status_changed: "Deal won, lost or abandoned (status changed)",
   opportunity_stale: "Deal stuck in a stage (no changes for X days)",
   customer_replied: "Customer replied (email or WhatsApp)",
-  email_event: "Email opened or link clicked",
+  email_event: "Email event (opened, clicked, bounced, spam, unsubscribed)",
   document_status_changed: "Proposal, estimate, contract or invoice accepted, signed, paid…",
   invoice_overdue: "Invoice overdue (unpaid X days after its due date)",
   task_completed: "Task completed",
@@ -125,7 +125,7 @@ export const triggerSchema = z.discriminatedUnion("type", [
    */
   z.object({
     type: z.literal("email_event"),
-    event: z.enum(["opened", "clicked"]).default("opened"),
+    event: z.enum(["opened", "clicked", "bounced", "complained", "unsubscribed"]).default("opened"),
     source: z.enum(["any", "broadcast", "workflow", "template"]).optional(),
     broadcastId: z.string().uuid().nullable().default(null),
     workflowId: z.string().uuid().nullable().optional(),

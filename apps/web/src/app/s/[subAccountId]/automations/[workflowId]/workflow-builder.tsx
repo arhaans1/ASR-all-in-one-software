@@ -528,13 +528,22 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 <>
                   <div>
                     <Label htmlFor="trig-email-event">When they</Label>
-                    <Select id="trig-email-event" value={trigger.event} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, event: e.target.value as "opened" | "clicked" }); touch(); }}>
+                    <Select id="trig-email-event" value={trigger.event} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, event: e.target.value as typeof trigger.event }); touch(); }}>
                       <option value="clicked">click a link in an email</option>
                       <option value="opened">open an email</option>
+                      <option value="bounced">have an email bounce (address doesn&apos;t work)</option>
+                      <option value="complained">mark an email as spam</option>
+                      <option value="unsubscribed">unsubscribe from marketing email</option>
                     </Select>
                   </div>
-                  <EmailEventFields trigger={trigger} options={options} workflow={{ id: workflow.id, name, steps }} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} />
-                  <p className="w-full text-xs text-muted">The first open or click of each email sent with the built-in email service. Some email apps open every email automatically, so clicks are the surer sign of interest.</p>
+                  {trigger.event !== "unsubscribed" ? <EmailEventFields trigger={trigger} options={options} workflow={{ id: workflow.id, name, steps }} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
+                  <p className="w-full text-xs text-muted">
+                    {trigger.event === "opened" || trigger.event === "clicked"
+                      ? "The first open or click of each email sent with the built-in email service. Some email apps open every email automatically, so clicks are the surer sign of interest."
+                      : trigger.event === "unsubscribed"
+                        ? "When the contact uses the unsubscribe link in a marketing email (the first time). Marketing emails stop for them on their own; use this to tag them or tell your team."
+                        : `When an email sent with the built-in email service ${trigger.event === "bounced" ? "bounces for good (the address doesn't exist)" : "is marked as spam"}, once per email. Emails to that address stop on their own; use this to tag the contact, ask for a new address on WhatsApp or tell your team.`}
+                  </p>
                 </>
               ) : null}
               {isSocialTrigger(trigger.type) ? <SocialTriggerFields trigger={trigger as SocialTrigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
