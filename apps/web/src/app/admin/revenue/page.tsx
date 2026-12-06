@@ -1,4 +1,4 @@
-import { isPlatformOwner, parseRevenueRange, platformRevenue, rangeQuery } from "@asr/core";
+import { isPlatformOwner, parseRevenueRange, platformRevenueParallel, rangeQuery } from "@asr/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
@@ -7,7 +7,7 @@ import { RevenuePlans } from "@/components/revenue-sections";
 import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
 import { ButtonLink, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
-import { asSuperAdmin } from "@/lib/session";
+import { asSuperAdmin, asUser } from "@/lib/session";
 
 export const metadata = { title: "Platform revenue" };
 export const dynamic = "force-dynamic";
@@ -23,8 +23,9 @@ const PLAN_NAMES: Record<string, string> = { free: "Free", starter: "Starter", p
 /** The platform owner's view of ASR's income from agencies. */
 export default async function PlatformRevenuePage({ searchParams }: { searchParams: Promise<{ range?: string; from?: string; to?: string }> }) {
   const range = parseRevenueRange(await searchParams);
-  const r = await asSuperAdmin(async (tx) => ((await isPlatformOwner(tx)) ? platformRevenue(tx, range) : null));
-  if (!r) notFound();
+  // Only the platform owner gets a page, and for anyone else the report's queries don't run. Then its parts run side by side.
+  if (!(await asSuperAdmin((tx) => isPlatformOwner(tx)))) notFound();
+  const r = await platformRevenueParallel(asUser, range);
   const t = r.totals;
   const s = r.subscriptions;
   const p = r.plans;
