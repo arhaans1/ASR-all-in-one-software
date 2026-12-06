@@ -40,6 +40,8 @@ export const workflowInput = z
       if (s.type === "stop_if" && s.condition.endsWith("tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Stop if” step", path: ["steps"] });
       if (s.type === "wait_event" && s.source === "custom_value" && !/^[a-z0-9_]{1,60}$/.test(s.ref)) ctx.addIssue({ code: "custom", message: "Choose the custom value that holds the event time", path: ["steps"] });
       if (s.type === "wait_event" && s.source === "date" && Number.isNaN(Date.parse(s.ref))) ctx.addIssue({ code: "custom", message: "Enter the event date and time", path: ["steps"] });
+      if (s.type === "update_opportunity" && s.owner === "user" && !UUID.test(s.userId)) ctx.addIssue({ code: "custom", message: "Choose the team member for the “Update deal” step", path: ["steps"] });
+      if (s.type === "update_opportunity" && !s.title && !s.value && s.owner === "keep") ctx.addIssue({ code: "custom", message: "The “Update deal” step changes nothing: fill in a name, a value or an owner", path: ["steps"] });
       if (s.type === "notify_team" && s.to === "emails" && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s.emails)) ctx.addIssue({ code: "custom", message: "Add the email addresses to notify", path: ["steps"] });
       if (s.type === "if_else") {
         if ((s.condition === "has_tag" || s.condition === "missing_tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “If / else” step", path: ["steps"] });
@@ -490,6 +492,21 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_set_opportunity_status(${e.id}, ${step.pipelineId || null}::uuid, ${step.status}, ${render(step.lostReason)}) as r`));
           if (row?.r === "none") kind = "skipped";
           detail = `${describeStep(step)}: ${row?.r === "updated" ? "done" : row?.r === "unchanged" ? `it was already ${step.status}` : "no deal"}`;
+          break;
+        }
+        case "update_opportunity": {
+          const valueText = render(step.value).trim();
+          const amount = valueText ? toNumber(valueText) : null;
+          if (amount !== null && !Number.isFinite(amount)) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: the value “${valueText.slice(0, 40)}” isn't a number`;
+            break;
+          }
+          const userId = step.owner === "user" && UUID.test(step.userId) ? step.userId : null;
+          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_update_opportunity(${e.id}, ${step.pipelineId || null}::uuid, ${step.openOnly}, ${render(step.title)}, ${amount === null ? null : String(amount)}::numeric, ${step.valueMode === "add"}, ${step.owner}, ${userId}::uuid) as r`));
+          const r = row?.r ?? "none";
+          if (r !== "updated") kind = "skipped";
+          detail = `${describeStep(step)}: ${r === "updated" ? "done" : r === "unchanged" ? "nothing to change" : r === "bad_user" ? "that person isn't on the team any more" : step.openOnly ? "no open deal" : "no deal"}`;
           break;
         }
         case "update_field": {
