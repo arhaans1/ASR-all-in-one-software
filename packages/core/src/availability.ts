@@ -72,6 +72,22 @@ export function addDays(ymd: string, days: number): string {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
+/**
+ * "Wait for a time window": null when `now` is inside the window (on one of `days`, from `from` until `to`, wall
+ * clock in `tz`), else when the next window opens. Looks up to a week ahead (null days or hours = never).
+ */
+export function nextTimeWindow(now: Date, tz: string, days: readonly Weekday[], from: string, to: string): Date | null {
+  const today = ymdInZone(now, tz);
+  for (let d = 0; d <= 7; d++) {
+    const ymd = addDays(today, d);
+    if (!days.includes(weekdayOf(ymd))) continue;
+    const start = zonedTimeToUtc(ymd, from, tz);
+    if (d === 0 && start.getTime() <= now.getTime() && now.getTime() < zonedTimeToUtc(ymd, to, tz).getTime()) return null;
+    if (start.getTime() > now.getTime()) return start;
+  }
+  return null;
+}
+
 export function weekdayOf(ymd: string): Weekday {
   const [y, m, d] = ymd.split("-").map(Number) as [number, number, number];
   return WEEKDAYS[(new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7]!;

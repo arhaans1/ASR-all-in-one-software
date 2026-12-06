@@ -195,6 +195,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #325 | Coupons per product | A coupon tied to products discounts only those products' lines (GHL-style); no products = whole order; a bump-only code needs the bump ticked; GST lines follow (docs/PAYMENTS.md) | 0309 (functions only) |
 | #326 | First touch per client account | `_asr_t_<account>` for `/p/<account>` and `/site/<account>` pages on the shared app address; submissions read it by Referer (docs/FORMS.md "Tracking") | — |
 | #328 | Locked features stop background jobs | Automations pause and start no new runs, broadcasts / Send later / webinar reminders / scheduled social posts wait while their feature is locked or hidden (docs/HIERARCHY.md) | 0310 (functions and a trigger) |
-| (this PR) | Start / End another automation, random A/B split | GHL's "Add to / Remove from workflow" steps (same account, active only, stops after 5 hops of automations starting each other) and an If / else that sends a percent of contacts down Yes (docs/AUTOMATIONS-MCP.md) | 0311 (functions) |
+| #330 | Start / End another automation, random A/B split | GHL's "Add to / Remove from workflow" steps (same account, active only, stops after 5 hops of automations starting each other) and an If / else that sends a percent of contacts down Yes (docs/AUTOMATIONS-MCP.md) | 0311 (functions) |
+| (this PR) | Wait for a time window | Automation step that carries on only on chosen days between two times in the account's time zone, else waits until the window opens (docs/AUTOMATIONS-MCP.md) | — |
 
 Migration numbers used by this session: 0306–0311 (next free: 0312).

@@ -17,7 +17,7 @@ import { allSteps, compileWorkflow, describeStep, exitGoalSchema, randomPercent,
 import { sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
-import { ymdInZone, zonedTimeToUtc } from "./availability";
+import { nextTimeWindow, ymdInZone, zonedTimeToUtc } from "./availability";
 import { formatBookingTime } from "./calendar-notifications";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
 import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
@@ -381,6 +381,23 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           skipMessages = false;
           const due = new Date(at.getTime() - 5_000);
           await advance(i + 1, "active", due, null, "waiting", `${describeStep(step)} (until ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
+          return "waiting";
+        }
+        case "wait_window": {
+          // In the client account's time zone (the one {{right_now.*}} uses).
+          let tz = timeZone || "Asia/Kolkata";
+          try {
+            new Intl.DateTimeFormat("en-IN", { timeZone: tz });
+          } catch {
+            tz = "Asia/Kolkata";
+          }
+          const opens = nextTimeWindow(now(), tz, step.days, step.from, step.to);
+          if (!opens) {
+            detail = `${describeStep(step)}: inside the window`;
+            break;
+          }
+          skipMessages = false;
+          await advance(i + 1, "active", new Date(opens.getTime() - 5_000), null, "waiting", `${describeStep(step)} (until ${opens.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
           return "waiting";
         }
         case "move_opportunity": {
