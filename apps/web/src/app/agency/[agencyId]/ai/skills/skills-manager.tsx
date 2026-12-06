@@ -31,8 +31,8 @@ function SkillCard({ agencyId, skill, canEdit }: { agencyId: string; skill: Skil
           {skill.title} <span className="font-normal text-muted">({skill.slug})</span>
         </p>
         <span className="flex items-center gap-2 text-xs text-muted">
-          v{skill.version} · {skill.references} reference files <Badge tone={skill.overridden ? "success" : "neutral"}>{skill.overridden ? "your version" : "platform default"}</Badge>
-          <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)}>
+          v{skill.version} · {skill.references === 1 ? "1 reference file" : `${skill.references} reference files`} <Badge tone={skill.overridden ? "success" : "neutral"}>{skill.overridden ? "your version" : "platform default"}</Badge>
+          <Button size="sm" variant="ghost" aria-expanded={open} aria-label={`${open ? "Hide" : canEdit ? "View or edit" : "View"} ${skill.title}`} onClick={() => setOpen((o) => !o)}>
             {open ? "Hide" : canEdit ? "View / edit" : "View"}
           </Button>
         </span>
@@ -49,7 +49,7 @@ function SkillCard({ agencyId, skill, canEdit }: { agencyId: string; skill: Skil
                   start(async () => {
                     const res = await saveSkillAction(agencyId, skill.id, prompt);
                     if (!res.ok) return void toast.error(res.error);
-                    toast.success("Saved as a new version.");
+                    toast.success(`${skill.title}: saved as version ${skill.overridden ? skill.version + 1 : 1} for your agency.`);
                     router.refresh();
                   })
                 }

@@ -5,7 +5,8 @@
  *
  * <folder> holds one sub-folder per skill (SKILL.md + references/ + assets/), or is one skill folder.
  * Without --agency the skills become the platform defaults. Binary assets go to Supabase Storage at
- * ai-skills/{slug}/v{n}/… when SUPABASE_URL and SUPABASE_SECRET_KEY are set (skipped otherwise).
+ * ai-skills/{slug}/v{n}/… (an agency's own at ai-skills/{slug}/agency-{id}/v{n}/…, so they never overwrite the
+ * platform's) when SUPABASE_URL and SUPABASE_SECRET_KEY are set (skipped otherwise).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -34,7 +35,7 @@ async function upload(path: string, file: string) {
 for (const dir of folders) {
   const s = readSkillFolder(dir);
   const [{ version }] = await sql<{ version: number }[]>`select coalesce(max(version), 0) + 1 as version from public.ai_skills where agency_id is not distinct from ${agencyId} and slug = ${s.slug}`;
-  const prefix = `${s.slug}/v${version}/`;
+  const prefix = `${s.slug}/${agencyId ? `agency-${agencyId}/` : ""}v${version}/`;
   await sql`insert into public.ai_skills (agency_id, slug, title, kind, job_type, system_prompt, "references", depends_on, storage_prefix, version)
     values (${agencyId}, ${s.slug}, ${s.title}, ${s.kind}, ${s.jobType}, ${s.systemPrompt}, ${sql.json(s.references)}, ${s.dependsOn}, ${"ai-skills/" + prefix}, ${version})`;
   let uploaded = 0;
