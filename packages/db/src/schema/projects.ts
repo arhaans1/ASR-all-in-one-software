@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -128,5 +128,57 @@ export const projectUpdateReads = pgTable(
     primaryKey({ columns: [t.projectId, t.userId] }),
     foreignKey({ name: "project_update_reads_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "project_update_reads_project_fk", columns: [t.projectId, t.subAccountId], foreignColumns: [projects.id, projects.subAccountId] }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * The client's onboarding intake (replaces the On-Boarding Worksheet in Google Drive): one per client account,
+ * filled in by the client on their onboarding page and read by the team. Answers are JSON, shaped by
+ * packages/core/src/client-intake.ts. Logins they share are not here: see clientIntakeSecrets.
+ */
+export const clientIntake = pgTable(
+  "client_intake",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    answers: jsonb("answers").$type<Record<string, unknown>>().notNull().default({}),
+    status: text("status").notNull().default("not_started"),
+    /** Percent of the questions answered (0 to 100), for the team's lists. */
+    completion: integer("completion").notNull().default(0),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "client_intake_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("client_intake_sub_account_key").on(t.subAccountId),
+    check("client_intake_status_check", sql`${t.status} in ('not_started', 'in_progress', 'submitted')`),
+    check("client_intake_completion_check", sql`${t.completion} between 0 and 100`),
+    check("client_intake_answers_check", sql`jsonb_typeof(${t.answers}) = 'object' and pg_column_size(${t.answers}) <= 262144`),
+  ],
+);
+
+/**
+ * Logins the client shares during onboarding (domain registrar, payment gateway), sealed with APP_ENCRYPTION_KEY
+ * before they reach the database. The client can save them but never read them back; only agency staff with
+ * onboarding.view_secrets can read them (packages/db/migrations/0283_client_intake_fns.sql).
+ */
+export const clientIntakeSecrets = pgTable(
+  "client_intake_secrets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    kind: text("kind").notNull(),
+    encryptedValue: text("encrypted_value").notNull(),
+    updatedBy: uuid("updated_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "client_intake_secrets_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("client_intake_secrets_kind_key").on(t.subAccountId, t.kind),
+    check("client_intake_secrets_kind_check", sql`${t.kind} in ('domain_login', 'domain_password', 'gateway_login', 'gateway_password', 'gateway_key_secret')`),
+    check("client_intake_secrets_sealed_check", sql`${t.encryptedValue} ~ '^v1\\.' and length(${t.encryptedValue}) <= 4000`),
   ],
 );
