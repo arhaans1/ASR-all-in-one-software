@@ -1,0 +1,169 @@
+import { mediaAssets, type UserTx } from "@asr/db";
+import { and, eq, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { dimensions, MEDIA_BUCKET, mediaPublicUrl } from "./ai-gen/images";
+import { UserFacingError } from "./errors";
+import { MEDIA_MAX_BYTES, MEDIA_VIDEO_MAX_BYTES } from "./media";
+import { MEDIA_FOLDERS } from "./media-client";
+import { checkWebhookUrl, type Lookup } from "./webhook-out";
+
+/**
+ * Adding files to a client account's media library from a link or a base64 file, for the MCP endpoint
+ * (docs/MCP-TOOLS.md "Media"). MCP requests have no Supabase session, so the app's server stores the file
+ * with the server key (CLAUDE.md exception) only after `app.media_can` (the media bucket's insert policy)
+ * passed for the person: images (PNG, JPEG, WebP, GIF, up to 15 MB) and videos (MP4, MOV, up to 50 MB),
+ * checked by their bytes, under `media/<account>/<folder>/`. The library row is then added as the person
+ * (RLS), and the file is removed again if that is refused. Links must be public https addresses (redirects
+ * are followed and checked again; private and internal addresses are refused).
+ */
+
+export const MEDIA_IMPORT_MAX_FILES = 20;
+const MAX_REDIRECTS = 5;
+
+type Kind = { mime: "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "video/mp4" | "video/quicktime"; ext: string; video: boolean };
+
+/** What the file is, from its first bytes (the name and the server's content type aren't trusted). */
+export function sniffMedia(data: Buffer): Kind | null {
+  if (data.length < 12) return null;
+  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: "image/png", ext: "png", video: false };
+  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return { mime: "image/jpeg", ext: "jpg", video: false };
+  if (data.subarray(0, 6).toString("latin1") === "GIF87a" || data.subarray(0, 6).toString("latin1") === "GIF89a") return { mime: "image/gif", ext: "gif", video: false };
+  if (data.subarray(0, 4).toString("latin1") === "RIFF" && data.subarray(8, 12).toString("latin1") === "WEBP") return { mime: "image/webp", ext: "webp", video: false };
+  if (data.subarray(4, 8).toString("latin1") === "ftyp") {
+    const brand = data.subarray(8, 12).toString("latin1");
+    return brand === "qt  " ? { mime: "video/quicktime", ext: "mov", video: true } : { mime: "video/mp4", ext: "mp4", video: true };
+  }
+  return null;
+}
+
+/** Google Drive and Dropbox share links → their direct download address; anything else unchanged. */
+export function directDownloadUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    throw new UserFacingError("That isn't a valid link.");
+  }
+  const host = url.hostname.toLowerCase();
+  if (host === "drive.google.com" || host === "docs.google.com") {
+    const id = /\/file\/d\/([\w-]{10,})/.exec(url.pathname)?.[1] ?? url.searchParams.get("id");
+    if (!id || !/^[\w-]{10,}$/.test(id)) throw new UserFacingError("Use a Google Drive file link (Share → Copy link), not a folder.");
+    return `https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`;
+  }
+  if (host === "www.dropbox.com" || host === "dropbox.com") {
+    url.searchParams.set("dl", "1");
+    return url.toString();
+  }
+  return url.toString();
+}
+
+const fileNameFrom = (res: Response, url: URL) => {
+  const cd = res.headers.get("content-disposition") ?? "";
+  const named = /filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1] ?? /filename="?([^";]+)"?/i.exec(cd)?.[1];
+  const raw = named ? decodeURIComponent(named) : decodeURIComponent(url.pathname.split("/").pop() ?? "");
+  return raw.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 200);
+};
+
+/** Downloads a public file (at most 50 MB), following and re-checking redirects. */
+export async function downloadPublicFile(raw: string, deps: { fetch?: typeof fetch; lookup?: Lookup } = {}): Promise<{ data: Buffer; name: string }> {
+  const f = deps.fetch ?? fetch;
+  let url = directDownloadUrl(raw);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const problem = await checkWebhookUrl(url, deps.lookup);
+    if (problem) throw new UserFacingError(`${problem}: ${new URL(url).hostname}`);
+    let res: Response;
+    try {
+      res = await f(url, { redirect: "manual", signal: AbortSignal.timeout(60_000), headers: { accept: "image/*,video/*,*/*;q=0.5" } });
+    } catch {
+      throw new UserFacingError(`Couldn't download from ${new URL(url).hostname}.`);
+    }
+    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      url = new URL(res.headers.get("location")!, url).toString();
+      continue;
+    }
+    if (!res.ok) throw new UserFacingError(`${new URL(url).hostname} answered ${res.status}. Is the file shared publicly?`);
+    if (/text\/html/i.test(res.headers.get("content-type") ?? "")) {
+      throw new UserFacingError(/google/.test(url) ? "Google Drive returned a page, not the file: share it as \"Anyone with the link\"." : "That link opens a web page, not a file.");
+    }
+    const declared = Number(res.headers.get("content-length") ?? 0);
+    if (declared > MEDIA_VIDEO_MAX_BYTES) throw new UserFacingError("That file is over 50 MB.");
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const reader = res.body?.getReader();
+    for (let part = await reader?.read(); part && !part.done; part = await reader!.read()) {
+      size += part.value.length;
+      if (size > MEDIA_VIDEO_MAX_BYTES) {
+        await reader!.cancel().catch(() => {});
+        throw new UserFacingError("That file is over 50 MB.");
+      }
+      chunks.push(Buffer.from(part.value));
+    }
+    return { data: Buffer.concat(chunks), name: fileNameFrom(res, new URL(url)) };
+  }
+  throw new UserFacingError("That link redirects too many times.");
+}
+
+/** A base64 file, with or without a data: prefix. */
+export function decodeBase64File(input: string): Buffer {
+  const b64 = input.trim().replace(/^data:[^;,]*;base64,/, "").replace(/\s+/g, "");
+  if (!b64 || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(b64)) throw new UserFacingError("That isn't valid base64.");
+  if ((b64.length * 3) / 4 > MEDIA_VIDEO_MAX_BYTES + 3) throw new UserFacingError("That file is over 50 MB.");
+  return Buffer.from(b64, "base64");
+}
+
+/** Checks the bytes are an image or video the library takes; returns its type, size and dimensions. */
+export async function checkMediaFile(data: Buffer) {
+  const kind = sniffMedia(data);
+  if (!kind) throw new UserFacingError("Only PNG, JPEG, WebP and GIF images and MP4 or MOV videos can be added.");
+  if (!kind.video && data.length > MEDIA_MAX_BYTES) throw new UserFacingError("Images can be up to 15 MB.");
+  if (kind.video && data.length > MEDIA_VIDEO_MAX_BYTES) throw new UserFacingError("Videos can be up to 50 MB.");
+  const size = kind.video ? null : await dimensions(data).catch(() => null);
+  if (!kind.video && !size?.width) throw new UserFacingError("That file isn't a readable image.");
+  return { ...kind, width: size?.width ?? null, height: size?.height ?? null };
+}
+
+/** The file's place in the library: by its content, so the same file added twice is one file. */
+export function mediaImportPath(subAccountId: string, folder: string, data: Buffer, ext: string) {
+  const safe = (MEDIA_FOLDERS as readonly string[]).includes(folder) ? folder : "other";
+  return `${subAccountId}/${safe}/${createHash("sha256").update(data).digest("hex").slice(0, 40)}.${ext}`;
+}
+
+/** The person may add files to this account's library (the media bucket's insert policy); runs as them. */
+export async function canAddMedia(tx: UserTx, subAccountId: string): Promise<boolean> {
+  const [row] = await tx.execute<{ ok: boolean }>(sql`select app.media_can(${subAccountId}::uuid) as ok`);
+  return row?.ok === true;
+}
+
+export async function findMediaByPath(tx: UserTx, subAccountId: string, path: string) {
+  const [row] = await tx.select({ id: mediaAssets.id, name: mediaAssets.name, deletedAt: mediaAssets.deletedAt }).from(mediaAssets).where(and(eq(mediaAssets.subAccountId, subAccountId), eq(mediaAssets.path, path)));
+  return row ?? null;
+}
+
+export type MediaImportStore = { put(path: string, data: Buffer, mime: string): Promise<void>; remove(path: string): Promise<void>; publicUrl(path: string): string };
+
+/** Storage with the server key, used only for MCP media imports after canAddMedia (see the top of this file). */
+export function mediaImportStore(env: Record<string, string | undefined> = process.env, f: typeof fetch = fetch): MediaImportStore {
+  const base = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
+  const key = env.SUPABASE_SECRET_KEY ?? "";
+  const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
+  const headers = () => {
+    if (!base || !key) throw new UserFacingError("Uploads through MCP aren't set up on this server yet.");
+    return { apikey: key, authorization: `Bearer ${key}` };
+  };
+  return {
+    async put(path, data, mime) {
+      const res = await f(`${base}/storage/v1/object/${MEDIA_BUCKET}/${enc(path)}`, {
+        method: "POST",
+        // Same path = same bytes (named by content), so writing it again is harmless.
+        headers: { ...headers(), "content-type": mime, "cache-control": "max-age=31536000", "x-upsert": "true" },
+        body: new Uint8Array(data),
+        signal: AbortSignal.timeout(120_000),
+      });
+      if (!res.ok) throw new Error(`Storage upload failed (${res.status})`);
+    },
+    async remove(path) {
+      await f(`${base}/storage/v1/object/${MEDIA_BUCKET}`, { method: "DELETE", headers: { ...headers(), "content-type": "application/json" }, body: JSON.stringify({ prefixes: [path] }), signal: AbortSignal.timeout(30_000) });
+    },
+    publicUrl: (path) => mediaPublicUrl(path, base),
+  };
+}
