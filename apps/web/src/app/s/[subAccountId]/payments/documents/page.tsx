@@ -1,5 +1,5 @@
 import { documentContactChoices, documentProductChoices, formatMoney, listDocuments } from "@asr/core";
-import { DOCUMENT_KINDS, KIND_PLURAL, type DocumentKind } from "@asr/core/document-math";
+import { DOCUMENT_KINDS, KIND_PLURAL, type DocumentKind, isOverdue } from "@asr/core/document-math";
 import { ArrowLeft, FileText, Search, Settings } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, Input, PageHeader, table } from "@/components/ui";
@@ -106,7 +106,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                   </td>
                   <td className={table.td}>{d.client.companyName || d.client.name || <span className="text-muted">—</span>}</td>
                   <td className={table.td}>
-                    <StatusBadge status={d.status} paid={Boolean(d.paidAt)} partlyPaid={d.amountPaid > 0} />
+                    <StatusBadge status={d.status} paid={Boolean(d.paidAt)} partlyPaid={d.amountPaid > 0} overdue={isOverdue(d)} />
                   </td>
                   <td className={`${table.td} text-muted`}>{DATE.format(new Date(`${d.issueDate}T12:00:00+05:30`))}</td>
                   <td className={`${table.td} text-right tabular-nums`}>{formatMoney(d.total, d.currency)}</td>

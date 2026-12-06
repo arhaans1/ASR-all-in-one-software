@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runDocumentEmails, runInvoiceEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
+import { pruneMetaEventLog, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -61,6 +61,9 @@ async function tick(request: Request) {
   // GST invoices and credit notes emailed to the buyer when they're issued (Business profile can turn it off).
   const invoiceEmails = await runInvoiceEmails(run).catch((error) => (console.error("invoice emails failed", error), null));
   if (invoiceEmails) total.emails += invoiceEmails.sent;
+  // Payment reminders for unpaid invoices around their due date (accounts that turned them on).
+  const invoiceReminders = await runInvoiceReminders(run).catch((error) => (console.error("invoice reminders failed", error), null));
+  if (invoiceReminders) total.emails += invoiceReminders.sent;
   // Paid bookings not paid within 30 minutes give their slot back.
   const holdsReleased = await runBookingHolds(run).catch((error) => (console.error("booking holds failed", error), 0));
   // Booking confirmations and reminders (email / WhatsApp).
@@ -87,7 +90,7 @@ async function tick(request: Request) {
   const socialInsights = Date.now() - started < 50_000 ? await runSocialInsights(run, { limit: 5 }).catch((error) => (console.error("social insights failed", error instanceof Error ? error.message : "error"), null)) : null;
   // Agencies and client accounts deleted (archived) more than 30 days ago are removed for good, every 15 minutes.
   const purged = new Date().getUTCMinutes() % 15 === 7 ? await purgeArchived(run).catch((error) => (console.error("purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
-  return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, holdsReleased, metaAuto, metaLogPruned, waRegistrations, socialOutbox, socialInsights });
+  return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, invoiceReminders, holdsReleased, metaAuto, metaLogPruned, waRegistrations, socialOutbox, socialInsights });
 }
 
 export const GET = tick;

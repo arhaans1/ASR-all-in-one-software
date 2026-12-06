@@ -1,5 +1,5 @@
-import { documentLink, documentProductChoices, documentRecurring, formatMoney, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne } from "@asr/core";
-import { CONVERTS_TO, dueNow, everyLabel, KIND_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
+import { documentLink, documentProductChoices, documentRecurring, formatMoney, reminderDayLabel, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne } from "@asr/core";
+import { CONVERTS_TO, dueNow, everyLabel, isOverdue, KIND_LABEL, nextDueDate, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
 import type { DocumentSeller } from "@asr/db";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import Link from "next/link";
@@ -20,6 +20,7 @@ export const metadata = { title: "Document" };
 
 const EDITABLE: DocumentStatus[] = ["draft", "sent", "viewed", "declined"];
 const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+const SHORT_DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
 export default async function DocumentPage({ params }: { params: Promise<{ subAccountId: string; documentId: string }> }) {
@@ -43,6 +44,8 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
   const payable = kind !== "proposal" && status !== "void";
   const due = doc.paidAt ? 0 : dueNow(doc.total, doc.paymentSchedule, doc.amountPaid);
   const left = doc.paidAt ? 0 : Math.max(0, doc.total - doc.amountPaid);
+  const nextDue = nextDueDate(doc);
+  const overdue = isOverdue(doc);
   const methodLabel = (m: string | null) => (m ? (PAYMENT_METHOD_LABEL[m as PaymentMethod]?.toLowerCase() ?? m) : "");
 
   const view: PublicDocument = {
@@ -73,7 +76,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
         }
         title={
           <span className="inline-flex flex-wrap items-center gap-2">
-            {KIND_LABEL[kind]} {doc.number} <StatusBadge status={status} paid={Boolean(doc.paidAt)} />
+            {KIND_LABEL[kind]} {doc.number} <StatusBadge status={status} paid={Boolean(doc.paidAt)} partlyPaid={doc.amountPaid > 0} overdue={overdue} />
           </span>
         }
         description={[doc.client.companyName || doc.client.name, formatMoney(doc.total, doc.currency), doc.gstMode === "non_gst" ? "Non-GST" : null].filter(Boolean).join(" · ")}
@@ -198,6 +201,38 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
                 ) : (
                   doc.amountPaid > 0 ? null : <p className="text-muted">Not paid yet.</p>
                 )}
+              </CardBody>
+            </Card>
+          ) : null}
+
+          {kind === "invoice" && status !== "void" && status !== "draft" && !doc.paidAt && (settings.remindersEnabled || doc.remindersSent.length) ? (
+            <Card data-document-reminders="">
+              <CardHeader title="Payment reminders" />
+              <CardBody className="space-y-2 text-sm">
+                {nextDue ? (
+                  <p className={overdue ? "font-medium text-danger" : "text-muted"}>
+                    {overdue ? "Overdue: was due " : "Due "}
+                    {SHORT_DATE.format(new Date(`${nextDue}T12:00:00+05:30`))}
+                  </p>
+                ) : (
+                  <p className="text-muted">No due date, so no reminders.</p>
+                )}
+                {!doc.reminders ? (
+                  <p className="text-muted">Turned off for this invoice.</p>
+                ) : !settings.remindersEnabled ? (
+                  <p className="text-muted">Turned off in Document settings.</p>
+                ) : nextDue ? (
+                  <p className="text-muted">Emailed to the client {settings.reminderDays.map(reminderDayLabel).join(", ")}, from 9 am.</p>
+                ) : null}
+                {doc.remindersSent.length ? (
+                  <ul className="divide-y divide-line">
+                    {doc.remindersSent.map((r) => (
+                      <li key={r.id} className="py-1.5">
+                        Sent {DATE.format(r.sentAt)} <span className="text-muted">({reminderDayLabel(r.offsetDays)}, {formatMoney(r.amount, doc.currency)})</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </CardBody>
             </Card>
           ) : null}

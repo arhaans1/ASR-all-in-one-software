@@ -2374,6 +2374,20 @@
       "when": 1796586311670,
       "tag": "0335_course_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 339,
+      "version": "7",
+      "when": 1796595818297,
+      "tag": "0363_invoice_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 340,
+      "version": "7",
+      "when": 1796595824478,
+      "tag": "0364_invoice_reminders_fns",
+      "breakpoints": true
     }
   ]
 }

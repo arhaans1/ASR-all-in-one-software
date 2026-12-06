@@ -103,6 +103,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
         .nullable()
         .optional()
         .describe("Invoices: split the total into 2-12 parts (percent of the total, adding up to 100, due dates in order). The client's Pay button pays the next part. null removes it."),
+      reminders: z.boolean().optional().describe("Invoices: send the account's payment reminders for this one (default true; the account turns reminders on in document settings)"),
     },
     async (i) => {
       const a = await ctx.account(i.sub_account_id);
@@ -124,6 +125,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
           requiresSignature: i.requires_signature,
           paymentLink: i.payment_link,
           paymentSchedule: i.payment_schedule === undefined ? undefined : i.payment_schedule && i.payment_schedule.map((x) => ({ percent: x.percent, dueDate: x.due_date, label: x.label ?? null })),
+          reminders: i.reminders,
         }),
       );
       return { id, url: url(a.scope.subAccountId, id) };
@@ -156,6 +158,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
         .nullable()
         .optional()
         .describe("Invoices: split the total into 2-12 parts (percent of the total, adding up to 100, due dates in order). The client's Pay button pays the next part. null removes it."),
+      reminders: z.boolean().optional().describe("Invoices: send the account's payment reminders for this one (default true; the account turns reminders on in document settings)"),
     },
     async (i) => {
       const a = await ctx.account(i.sub_account_id);
@@ -175,6 +178,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
           requiresSignature: i.requires_signature,
           paymentLink: i.payment_link,
           paymentSchedule: i.payment_schedule === undefined ? undefined : i.payment_schedule && i.payment_schedule.map((x) => ({ percent: x.percent, dueDate: x.due_date, label: x.label ?? null })),
+          reminders: i.reminders,
         }),
       );
       return { ok: true, url: url(a.scope.subAccountId, i.document_id) };
@@ -263,6 +267,11 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       non_gst_prefix: z.string().max(10).optional(),
       non_gst_next: z.number().int().min(1).optional(),
       number_padding: z.number().int().min(0).max(6).optional(),
+      reminders_enabled: z.boolean().optional().describe("Email clients payment reminders for unpaid invoices"),
+      reminder_days: z
+        .array(z.number().int())
+        .optional()
+        .describe("Days from the due date to send reminders on: any of -7, -3, -1, 0, 1, 3, 7, 14, 30 (-3 is three days before, 0 the due date)"),
     },
     async ({ sub_account_id, ...i }) => {
       const a = await ctx.account(sub_account_id);

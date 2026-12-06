@@ -28,6 +28,7 @@ export type EditableDocument = {
   requiresSignature: boolean;
   paymentLink: boolean;
   paymentSchedule?: ScheduleItem[] | null;
+  reminders?: boolean;
   currency: string;
   sellerState: string | null;
 };
@@ -304,6 +305,12 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
                   label={`Add a Razorpay payment link (the client can pay online${doc.kind === "invoice" ? "" : ` once they ${doc.kind === "contract" ? "sign" : "accept"}`})`}
                   defaultChecked={doc.paymentLink}
                 />
+              </>
+            ) : null}
+            {doc.kind === "invoice" ? (
+              <>
+                <input type="hidden" name="remindersShown" value="1" />
+                <Checkbox name="reminders" label="Send payment reminders (on the days set in Document settings, while it's unpaid)" defaultChecked={doc.reminders ?? true} />
               </>
             ) : null}
             {doc.kind !== "invoice" && doc.kind !== "contract" ? (
