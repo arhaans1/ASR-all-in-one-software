@@ -2045,6 +2045,20 @@
       "when": 1796538695399,
       "tag": "0284_onboarding_uploads",
       "breakpoints": true
+    },
+    {
+      "idx": 292,
+      "version": "7",
+      "when": 1796540048653,
+      "tag": "0307_goals",
+      "breakpoints": true
+    },
+    {
+      "idx": 293,
+      "version": "7",
+      "when": 1796540057729,
+      "tag": "0308_goals_fns",
+      "breakpoints": true
     }
   ]
 }

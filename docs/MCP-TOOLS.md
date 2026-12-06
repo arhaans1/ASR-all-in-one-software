@@ -187,5 +187,21 @@ the person (RLS, audit). If the row is refused, the file is removed again.
 
 ## Goals
 
-The app has no separate Goals feature. Goals exist inside automations (the workflow `goal` step and exit
-goals, through `create_workflow` / `update_workflow`) and as the goal of a page A/B test.
+Reading needs Reporting; changes are admin-only (the same as the Goals card on the Reporting page, docs/GOALS.md).
+
+| Tool | What it does |
+|---|---|
+| `list_goals` | Goals with their progress this period (`include_archived` for archived ones too). |
+| `create_goal` | `name`, `metric`, `target` and optional `period`, dates, currency and one filter. A goal with the same name (any case) is updated instead (`created: false`). |
+| `update_goal` | `goal_id` and only what changes; `status: "archived"` hides it. |
+| `delete_goal` | Deletes it for good. |
+
+Metrics: `new_contacts`, `form_submissions` (`form_id`), `appointments_booked` / `appointments_completed`
+(`calendar_id`), `orders_paid` / `revenue` (`product_id`), `deals_won` / `deal_value_won` (`pipeline_id`),
+`webinar_registrations` (`webinar_id`). Money targets are in rupees (the currency's main unit). `period` is
+`week`, `month` (default), `quarter`, `year` (the current one, repeating) or `custom` with `starts_on` and
+`ends_on`. Each reply has the goal with `progress` (`value`, `percent`, `from`, `to`, `state`: done, on_track,
+behind, not_started or ended) and `url` (Reporting).
+
+Goals inside automations (the workflow `goal` step and exit goals) and A/B test goals are separate: they're set
+with `create_workflow` / `update_workflow` and the A/B test tools.

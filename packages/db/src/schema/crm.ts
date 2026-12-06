@@ -344,6 +344,8 @@ export const opportunities = pgTable(
     currency: text("currency").notNull().default("INR"),
     status: opportunityStatus("status").notNull().default("open"),
     lostReason: text("lost_reason"),
+    /** When it was marked won (set by the opportunity_won_at trigger, cleared when reopened); for "deals won" goals. */
+    wonAt: timestamp("won_at", { withTimezone: true }),
     customFields: jsonb("custom_fields").$type<Record<string, unknown>>().notNull().default({}),
     ownerUserId: uuid("owner_user_id").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
