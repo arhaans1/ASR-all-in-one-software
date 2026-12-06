@@ -1,6 +1,7 @@
 import { countSocialApprovals, listSocialAccounts, listSocialPosts } from "@asr/core";
 import { BarChart3, Plus, Settings2 } from "lucide-react";
 import { ButtonLink, PageHeader } from "@/components/ui";
+import { plannerAnchor } from "@/lib/planner-anchor";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { PlannerCalendar, type PlannerView } from "./planner-calendar";
 
@@ -30,7 +31,7 @@ export default async function SocialPlannerPage({ params, searchParams }: { para
   const { subAccountId } = await params;
   const sp = await searchParams;
   const view: PlannerView = sp.view === "week" || sp.view === "list" ? sp.view : "month";
-  const anchor = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") && !Number.isNaN(Date.parse(`${sp.date}T12:00:00Z`)) ? new Date(`${sp.date}T12:00:00Z`) : new Date();
+  const anchor = plannerAnchor(sp.date);
   const range = rangeFor(view, anchor);
   // Started while the access check runs (RLS applies).
   const data = startLoading(
