@@ -1,4 +1,4 @@
-import { calendarChoices, canManage, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listCustomFields, listMetaDatasets, listSocialAccounts, listSocialPostChoices, listTemplates, listTriggerLinks, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
+import { calendarChoices, canManage, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listCustomFields, listCustomValues, listMetaDatasets, listSocialAccounts, listSocialPostChoices, listTemplates, listTriggerLinks, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -17,7 +17,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
       ? asUser(async (tx) => {
           const wf = await getWorkflow(tx, subAccountId, workflowId);
           if (!wf) return null;
-          const [progress, funnel, fields, links, templates, channels, datasets, socialAccounts, socialPosts] = await oneByOne(
+          const [progress, funnel, fields, links, templates, channels, datasets, socialAccounts, socialPosts, customValues] = await oneByOne(
             () => workflowProgress(tx, workflowId),
             () => workflowFunnelDataset(tx, subAccountId, workflowId),
             () => listCustomFields(tx, subAccountId).catch(() => []),
@@ -27,8 +27,9 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
             () => listMetaDatasets(tx, subAccountId).catch(() => []),
             () => listSocialAccounts(tx, subAccountId).catch(() => []),
             () => listSocialPostChoices(tx, subAccountId).catch(() => []),
+            () => listCustomValues(tx, subAccountId).catch(() => []),
           );
-          return { wf, progress, funnel, fields, links, templates: templates.map(templateChoice), channels, datasets, socialAccounts, socialPosts };
+          return { wf, progress, funnel, fields, links, templates: templates.map(templateChoice), channels, datasets, socialAccounts, socialPosts, customValues };
         })
       : Promise.resolve(null),
   );
@@ -93,6 +94,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
           workflows: data.otherWorkflows.filter((w) => w.id !== workflowId).map((w) => ({ id: w.id, name: w.status === "active" ? w.name : `${w.name} (${w.status})` })),
           links: data.links.map((l) => ({ id: l.id, name: `${l.name} ({{trigger_link.${l.slug}}})` })),
           dateFields: data.dateFields.map((f) => ({ id: f.key, name: f.label })),
+          customValues: data.customValues.map((v) => ({ id: v.key, name: v.name })),
           contactFields: data.contactFields.map((f) => ({ id: f.key, name: f.label, type: f.type, options: f.options })),
           people: data.people.map((p) => ({ id: p.userId, name: p.name })),
           whatsapp: [...new Set(data.channels.flatMap((c) => (c.kind === "whatsapp_qr" ? ["qr" as const] : c.kind === "whatsapp" ? ["api" as const] : [])))],

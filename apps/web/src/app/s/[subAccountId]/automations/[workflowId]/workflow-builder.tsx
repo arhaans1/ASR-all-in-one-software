@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -24,7 +24,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -132,7 +132,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               </>
             ) : null}
           </div>
-          {open === s.id ? <StepEditor step={s} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} onChange={(p) => update(s.id, p)} /> : null}
+          {open === s.id ? <StepEditor step={s} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} targets={steps.map((t, k) => ({ id: t.id, label: `${k + 1}. ${describeStep(t)}` }))} onChange={(p) => update(s.id, p)} /> : null}
           {s.type === "if_else" ? (
             <div className="grid gap-3 border-t border-line p-3 md:grid-cols-2">
               {(["yes", "no"] as const).map((branch) => (
@@ -560,7 +560,7 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
   );
 }
 
-function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChange }: { step: WorkflowStep; options: Options; triggerType: TriggerType; disabled: boolean; timeZone: string; onChange: (p: Partial<WorkflowStep>) => void }) {
+function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets, onChange }: { step: WorkflowStep; options: Options; triggerType: TriggerType; disabled: boolean; timeZone: string; targets: { id: string; label: string }[]; onChange: (p: Partial<WorkflowStep>) => void }) {
   const box = "space-y-3 border-t border-line bg-surface-muted/50 px-5 py-4";
   const f = (id: string) => `${s.id}-${id}`;
   switch (s.type) {
@@ -583,6 +583,30 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
             <div className="w-32"><Label htmlFor={f("to")} hint={`in ${timeZone}`}>Until</Label><Input id={f("to")} type="time" value={s.to === "24:00" ? "23:59" : s.to} disabled={disabled} onChange={(e) => onChange({ to: e.target.value || "18:00" })} /></div>
           </div>
           <p className="text-xs text-muted">Carries straight on inside this window; otherwise waits until it next opens. Handy before a message so it doesn&apos;t go out at night or on Sunday.</p>
+        </div>
+      );
+    case "wait_until":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <Label htmlFor={f("until")}>Wait until</Label>
+              <Select id={f("until")} value={s.condition} disabled={disabled} onChange={(e) => onChange({ condition: e.target.value as "replied" })}>
+                {Object.entries(WAIT_UNTIL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Select>
+            </div>
+            {s.condition === "has_tag" ? <div><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} /></div> : null}
+            <div className="w-24">
+              <Label htmlFor={f("amt")}>At most</Label>
+              <Input id={f("amt")} type="number" min={1} max={365} value={s.amount} disabled={disabled} onChange={(e) => onChange({ amount: Number(e.target.value) })} />
+            </div>
+            <Select value={s.unit} disabled={disabled} aria-label="Unit" onChange={(e) => onChange({ unit: e.target.value as "days" })} className="w-32">
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </Select>
+          </div>
+          <p className="text-xs text-muted">Carries on as soon as it happens (counted from when this step starts; checked every few minutes), or when the time runs out. Add an “If / else” on the same thing next to send each outcome its own way.</p>
         </div>
       );
     case "wait":
@@ -824,6 +848,44 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
           <p className="text-xs text-muted">The contact can then sign in to the student portal with their email.</p>
         </div>
       );
+    case "update_custom_value":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="max-w-sm">
+            <Label htmlFor={f("cvk")}>Custom value</Label>
+            <Select id={f("cvk")} value={s.key} disabled={disabled} onChange={(e) => onChange({ key: e.target.value })}>
+              <option value="">Choose…</option>
+              {s.key && !options.customValues.some((v) => v.id === s.key) ? <option value={s.key}>{s.key} (not found)</option> : null}
+              {options.customValues.map((v) => <option key={v.id} value={v.id}>{v.name} ({`{{custom_values.${v.id}}}`})</option>)}
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor={f("cvv")} hint="merge fields work">New value</Label>
+            <Textarea id={f("cvv")} rows={2} value={s.value} disabled={disabled} maxLength={5000} placeholder="{{webhook.date}}" onChange={(e) => onChange({ value: e.target.value })} />
+          </div>
+          <p className="text-xs text-muted">Custom values belong to the whole account (Settings → Custom values), so every later message that uses this one shows the new value, for every contact.</p>
+        </div>
+      );
+    case "go_to":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="max-w-sm min-w-0 flex-1">
+              <Label htmlFor={f("to")}>Go to</Label>
+              <Select id={f("to")} value={s.stepId} disabled={disabled} onChange={(e) => onChange({ stepId: e.target.value })}>
+                <option value="">Choose a step…</option>
+                {targets.filter((t) => t.id !== s.id).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </Select>
+            </div>
+            <div className="w-24">
+              <Label htmlFor={f("times")}>At most</Label>
+              <Input id={f("times")} type="number" min={1} max={100} value={s.times} disabled={disabled} onChange={(e) => onChange({ times: Number(e.target.value) })} />
+            </div>
+            <span className="pb-2 text-sm text-muted">{s.times === 1 ? "time" : "times"}</span>
+          </div>
+          <p className="text-xs text-muted">Jumps to that step (back, to repeat steps, or ahead). After going there this many times, the contact carries on with the next step. Put a wait in the loop, e.g. Wait 1 day → Send email → Go to, for a few daily reminders.</p>
+        </div>
+      );
     case "start_workflow":
     case "end_workflow": {
       const start = s.type === "start_workflow";
@@ -1006,6 +1068,38 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
           <p className="text-xs text-muted sm:col-span-2">Changes the contact&apos;s most recent deal in this pipeline. Skipped when they have none.</p>
         </div>
       );
+    case "number_math": {
+      const numberFields = options.contactFields.filter((c) => c.type === "number" || c.type === "monetary");
+      const known = s.field === "" || numberFields.some((c) => c.id === s.field);
+      return (
+        <div className={cn(box, "space-y-2")}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <Label htmlFor={f("op")}>Do</Label>
+              <Select id={f("op")} value={s.op} disabled={disabled} onChange={(e) => onChange({ op: e.target.value as "add" })}>
+                <option value="add">Add</option>
+                <option value="subtract">Take away</option>
+                <option value="multiply">Multiply by</option>
+                <option value="divide">Divide by</option>
+              </Select>
+            </div>
+            <div className="w-40">
+              <Label htmlFor={f("amt")}>Amount</Label>
+              <Input id={f("amt")} value={s.amount} disabled={disabled} placeholder="1 or {{webhook.amount}}" onChange={(e) => onChange({ amount: e.target.value })} />
+            </div>
+            <div>
+              <Label htmlFor={f("field")}>{s.op === "add" ? "To" : s.op === "subtract" ? "From" : "Field"}</Label>
+              <Select id={f("field")} value={known ? s.field : "__other"} disabled={disabled} onChange={(e) => onChange({ field: e.target.value === "__other" ? s.field : e.target.value })}>
+                <option value="">Choose a number field…</option>
+                {numberFields.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {!known ? <option value="__other">{s.field} (not found)</option> : null}
+              </Select>
+            </div>
+          </div>
+          <p className="text-xs text-muted">{numberFields.length ? "A blank field counts as 0. Money fields keep 2 decimals." : "Add a Number or Money custom field for contacts first (Settings → Custom fields)."}</p>
+        </div>
+      );
+    }
     case "update_field": {
       const custom = options.contactFields.find((c) => c.id === s.field);
       const known = s.field === "" || s.field in UPDATABLE_FIELDS || Boolean(custom);

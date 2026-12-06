@@ -12,6 +12,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   wait: { type: "wait", amount: 2, unit: "days" },
   wait_event: { type: "wait_event", amount: 1, unit: "hours", when: "before", source: "webinar", ref: "", ifPassed: "skip_messages" },
   wait_window: { type: "wait_window", days: ["mon", "tue", "wed", "thu", "fri"], from: "09:00", to: "18:00" },
+  wait_until: { type: "wait_until", condition: "replied", amount: 2, unit: "days" },
   register_webinar: { type: "register_webinar", webinarId: "<webinar id>" },
   send_email: { type: "send_email", subject: "Your seat is confirmed, {{contact.first_name}}", text: "Plain text email…", preheader: "Preview text in the inbox" },
   send_whatsapp: { type: "send_whatsapp", channel: "qr", body: "Hi {{contact.first_name}}, …" },
@@ -22,6 +23,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   move_opportunity: { type: "move_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", createIfMissing: true },
   set_opportunity_status: { type: "set_opportunity_status", pipelineId: "<pipeline id or empty for any>", status: "won" },
   update_field: { type: "update_field", field: "city", value: "{{webhook.city}}" },
+  number_math: { type: "number_math", field: "visits", op: "add", amount: "1" },
   assign_owner: { type: "assign_owner", userIds: ["<user id>"], keepExisting: true },
   set_dnd: { type: "set_dnd", channels: ["whatsapp"], on: true },
   add_note: { type: "add_note", body: "Came in from the {{contact.source}} form" },
@@ -36,6 +38,8 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   stop_if: { type: "stop_if", condition: "has_tag", tag: "buyer" },
   start_workflow: { type: "start_workflow", workflowId: "<workflow id>" },
   end_workflow: { type: "end_workflow", workflowId: "<workflow id>" },
+  update_custom_value: { type: "update_custom_value", key: "next_webinar_date", value: "{{webhook.date}}" },
+  go_to: { type: "go_to", stepId: "<id of a main step>", times: 3 },
   if_else: { type: "if_else", condition: "has_tag", tag: "vip", yes: [{ type: "add_tag", tag: "priority" }], no: [{ type: "wait", amount: 1, unit: "days" }] },
   webhook: { type: "webhook", url: "https://hooks.example.com/lead", secret: "" },
   meta_event: { type: "meta_event", datasetId: "", event: "Lead", actionSource: "auto", value: "", currency: "INR" },
@@ -49,6 +53,8 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
   wait: "unit: minutes | hours | days; amount 1-365.",
   wait_event:
     "when: before | after | day_of (day_of uses time 'HH:MM' and timezone); source: webinar | appointment | custom_value (ref = its key) | date (ref = ISO date-time) | funnel (the funnel's event start); ifPassed: skip | skip_messages.",
+  wait_until:
+    "Carries on as soon as the contact replies, books, pays or has the tag (condition: replied | booked | paid | has_tag (tag); counted from when this step began), or once amount / unit has passed, whichever is first. Checked every few minutes. Follow it with an if_else on the same condition to treat the two outcomes differently.",
   wait_window: "Carries on only inside the window (days: mon | tue | wed | thu | fri | sat | sun; from / to 'HH:MM', to may be '24:00') in the client account's time zone: straight on when inside, else waits until it next opens. E.g. before a sales WhatsApp, so it doesn't go out at night.",
   send_email: "One of template_id (an email template), html (custom HTML), blocks (a block design) or text (plain). preheader: the inbox preview text (for text emails the email is sent as a simple design so it shows).",
   send_whatsapp:
@@ -60,6 +66,10 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
   stop_if: "condition: booked | paid | replied | has_tag | missing_tag (tag).",
   start_workflow: "Starts the contact in another active workflow of the account (list_workflows); this one carries on. Skipped if they're already in it, it isn't active, or workflows have started each other 5 times in a row.",
   end_workflow: "Ends the contact's run of that workflow; workflowId '' ends every other workflow they're in (never this one).",
+  update_custom_value:
+    "Sets one of the client account's custom values (key as in {{custom_values.<key>}}; shared by every contact, so later messages to anyone use it). value takes merge fields, up to 5,000 characters. Skipped when the account has no custom value with that key (create it first).",
+  go_to:
+    "Jumps to a main (top-level) step of this workflow, back to repeat steps or ahead; give that step an id (e.g. \"id\":\"follow_up\") and use it as stepId. times 1-100: how often per run, then it carries on with the next step. Put a wait in the loop, e.g. wait 1 day → send_email → go_to (times 3) for three daily reminders.",
   notify_team: "to: admins | emails (emails: comma-separated addresses).",
   set_opportunity_status: "status: open | won | lost | abandoned (lostReason for lost); applies to the contact's latest deal in the pipeline.",
   update_field:
