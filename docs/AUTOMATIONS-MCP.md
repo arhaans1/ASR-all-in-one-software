@@ -101,6 +101,8 @@ work in texts and parameters.
 - `{"type":"customer_replied","channel":"whatsapp"}`: an incoming message; channel `email`, `whatsapp` (Cloud API or QR) or null (either)
 - `{"type":"contact_created"}`
 - `{"type":"document_status_changed","kind":"invoice","status":"paid"}`: a proposal, estimate, contract or invoice of a contact sent, viewed, accepted, declined, signed or paid (kind / status null = any; paid = the payment went through, also for an estimate or contract paid online)
+- `{"type":"task_completed","assignedUserId":null}`: a task on a contact marked done (assignedUserId = only tasks assigned to that team member; null = anyone's)
+- `{"type":"note_added","keyword":"callback"}`: a team member added a note to a contact (keyword null = any note; notes written by the system or automations never count)
 - `{"type":"appointment_booked","calendarIds":[]}`
 - `{"type":"appointment_cancelled","calendarIds":[]}`: a booked appointment cancelled (by the team, the visitor's manage link or the API; an unpaid hold that lapses doesn't count)
 - `{"type":"appointment_rescheduled","calendarIds":[]}`: a booked appointment moved to another time (also when moved in the connected Google / Outlook calendar)
