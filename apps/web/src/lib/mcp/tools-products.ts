@@ -1,5 +1,5 @@
 import "server-only";
-import { createProduct, CURRENCIES, getProduct, listPaymentAccounts, listProducts, setProductAccess, setProductStatus, updateProduct, UserFacingError } from "@asr/core";
+import { createCoupon, createProduct, CURRENCIES, describeCoupon, getProduct, listCoupons, listPaymentAccounts, listProducts, setCouponStatus, setOrderBump, setProductAccess, setProductOffers, setProductStatus, updateProduct, UserFacingError, zonedTimeToUtc } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { z } from "zod";
 import { requireModuleAccess } from "./access";
@@ -31,8 +31,34 @@ const productShape = {
   hsn_sac: z.string().nullable().optional(),
   sales_role: z.enum(["l1", "course", "upsell", "bump", "subscription", "other"]).nullable().optional().describe("For revenue reports"),
   status: z.enum(["active", "archived"]).optional().describe("archived stops new sales"),
+  order_bump: z
+    .object({ product_id: z.uuid(), headline: z.string().trim().max(200).nullable().optional(), description: z.string().trim().max(1000).nullable().optional() })
+    .nullable()
+    .optional()
+    .describe("A tick-box on this product's checkout offering another product (same currency and gateway), e.g. { product_id, headline: \"Yes, add the workbook for ₹199\" }; null removes it"),
+  upsell: z
+    .object({ product_id: z.uuid(), headline: z.string().trim().max(200).nullable().optional(), description: z.string().trim().max(2000).nullable().optional() })
+    .nullable()
+    .optional()
+    .describe("One-time products: offered once this one is paid (one click with Stripe, a new checkout with Razorpay); null removes the upsell and the downsell"),
+  downsell: z
+    .object({ product_id: z.uuid(), headline: z.string().trim().max(200).nullable().optional(), description: z.string().trim().max(2000).nullable().optional() })
+    .nullable()
+    .optional()
+    .describe("Shown when the buyer says no to the upsell; needs an upsell; null removes it"),
 };
 type ProductArgs = { name?: string } & { [K in keyof typeof productShape]?: z.infer<(typeof productShape)[K]> };
+
+/** The database's own checks on bumps and offers (same currency and gateway, one-time products...) as messages. */
+async function checked<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+    throw error;
+  }
+}
 
 const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 
@@ -70,9 +96,32 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       redirectUrl: p.redirectUrl,
       gstApplicable: p.gstApplicable,
       gstInclusive: p.gstInclusive,
+      orderBump: p.bumpProductId ? { productId: p.bumpProductId, headline: p.bumpHeadline, description: p.bumpDescription } : null,
+      upsell: p.upsellProductId ? { productId: p.upsellProductId, headline: p.upsellHeadline, description: p.upsellDescription } : null,
+      downsell: p.downsellProductId ? { productId: p.downsellProductId, headline: p.downsellHeadline, description: p.downsellDescription } : null,
       checkoutUrl: `${ctx.origin}/pay/${p.id}`,
       adminUrl: `${ctx.origin}/s/${sub}/payments`,
     };
+  }
+
+  /** Order bump, upsell and downsell: only what's passed changes (the upsell and downsell are saved together). */
+  async function saveOffers(tx: UserTx, sub: string, id: string, p: Awaited<ReturnType<typeof getProduct>>, args: ProductArgs) {
+    if (args.order_bump !== undefined) {
+      const b = args.order_bump;
+      await checked(() => setOrderBump(tx, sub, id, { bumpProductId: b?.product_id ?? null, headline: b?.headline ?? null, description: b?.description ?? null }));
+    }
+    if (args.upsell === undefined && args.downsell === undefined) return;
+    const kept = (pid: string | null | undefined, headline: string | null | undefined, description: string | null | undefined) => (pid ? { product_id: pid, headline, description } : null);
+    const up = args.upsell !== undefined ? args.upsell : kept(p?.upsellProductId, p?.upsellHeadline, p?.upsellDescription);
+    const down = args.upsell === null ? null : args.downsell !== undefined ? args.downsell : kept(p?.downsellProductId, p?.downsellHeadline, p?.downsellDescription);
+    await checked(() => setProductOffers(tx, sub, id, {
+      upsellProductId: up?.product_id ?? null,
+      upsellHeadline: up?.headline ?? null,
+      upsellDescription: up?.description ?? null,
+      downsellProductId: down?.product_id ?? null,
+      downsellHeadline: down?.headline ?? null,
+      downsellDescription: down?.description ?? null,
+    }));
   }
 
   async function save(tx: UserTx, a: Awaited<ReturnType<typeof admin>>, productId: string | null, args: ProductArgs) {
@@ -111,12 +160,13 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
     };
     const id = p ? (await updateProduct(tx, sub, p.id, input), p.id) : await createProduct(tx, a.scope, input);
     if (args.status && args.status !== (p?.status ?? "active")) await setProductStatus(tx, sub, id, args.status);
+    await saveOffers(tx, sub, id, p, args);
     return id;
   }
 
   tool(
     "create_product",
-    "Create a product with its price (INR by default): one-time, subscription (weekly / monthly / yearly, optional free trial) or instalments, what buying it gives (a course and/or a community), and where buyers go after paying. Idempotent: a product with the same name is updated instead (created: false). Returns the id and the checkout link (/pay/<id>) to use on pages and in messages.",
+    "Create a product with its price (INR by default): one-time, subscription (weekly / monthly / yearly, optional free trial) or instalments, what buying it gives (a course and/or a community), where buyers go after paying, and its order bump, upsell and downsell (create those products first). Idempotent: a product with the same name is updated instead (created: false). Returns the id and the checkout link (/pay/<id>) to use on pages and in messages.",
     { ...subArg, name: z.string().trim().min(1).max(200), ...productShape },
     async ({ sub_account_id, ...args }) => {
       const a = await admin(sub_account_id);
@@ -131,7 +181,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_product",
-    "Change a product: name, price, billing, access, redirect, GST or status (archived stops new sales). Only what's passed changes; people who already bought keep what they have.",
+    "Change a product: name, price, billing, access, redirect, GST, order bump, upsell / downsell or status (archived stops new sales). Only what's passed changes; people who already bought keep what they have.",
     { ...subArg, product_id: z.uuid(), name: z.string().trim().min(1).max(200).optional(), ...productShape },
     async ({ sub_account_id, product_id, ...args }) => {
       const a = await admin(sub_account_id);
@@ -151,6 +201,84 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         await setProductAccess(tx, a.scope.subAccountId, product_id, { courseId: course_id, communityId: community_id });
         return out(tx, a.scope.subAccountId, product_id);
+      });
+    },
+  );
+  // ── Coupons ──
+  const couponOut = (c: Awaited<ReturnType<typeof listCoupons>>[number]) => ({
+    id: c.id,
+    code: c.code,
+    discount: describeCoupon(c),
+    kind: c.kind,
+    value: c.kind === "percent" ? c.value : c.value / 100,
+    currency: c.currency,
+    productIds: c.productIds,
+    maxRedemptions: c.maxRedemptions,
+    expiresAt: c.expiresAt,
+    status: c.status,
+    redemptions: c.redemptions,
+  });
+  async function coupons(subAccountId?: string) {
+    const a = await ctx.account(subAccountId);
+    requireModuleAccess(a, "payments");
+    return a;
+  }
+
+  tool(
+    "list_coupons",
+    "A client account's coupon codes: discount, which products, limits, status and how many paid orders used each.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await coupons(sub_account_id);
+      return { coupons: (await ctx.as((tx) => listCoupons(tx, a.scope.subAccountId))).map(couponOut), url: `${ctx.origin}/s/${a.scope.subAccountId}/payments` };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_coupon",
+    "Make a coupon code buyers type at checkout: percent off (1–100) or a fixed amount off (in rupees or the currency's main unit), for some products or all, with an optional use limit and last day (in the account's time zone). Codes are stored in capitals. Idempotent: if the code already exists it is returned unchanged (created: false); to change a coupon, archive it with update_coupon and make a new code.",
+    {
+      ...subArg,
+      code: z.string().trim().regex(/^[A-Za-z0-9_-]{3,30}$/, "Use 3–30 letters, numbers, - or _"),
+      kind: z.enum(["percent", "fixed"]),
+      value: z.number().positive().describe("Percent (1–100), or the amount off, e.g. 200 for ₹200"),
+      currency: z.enum(CURRENCIES).optional().describe("fixed: the currency (default INR)"),
+      product_ids: z.array(z.uuid()).max(100).optional().describe("Only these products; leave out for all"),
+      max_redemptions: z.number().int().min(1).max(1_000_000).optional(),
+      expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Last day it works, YYYY-MM-DD"),
+    },
+    async ({ sub_account_id, code, kind, value, currency, product_ids, max_redemptions, expires_on }) => {
+      const a = await coupons(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const tz = a.subAccount?.timezone || "Asia/Kolkata";
+      return ctx.as(async (tx) => {
+        const existing = (await listCoupons(tx, sub)).find((c) => c.code === code.toUpperCase());
+        if (existing) return { created: false, ...couponOut(existing) };
+        const id = await createCoupon(tx, a.scope, {
+          code,
+          kind,
+          value,
+          currency: kind === "fixed" ? (currency ?? "INR") : null,
+          productIds: product_ids ?? [],
+          maxRedemptions: max_redemptions ?? null,
+          expiresAt: expires_on ? new Date(zonedTimeToUtc(expires_on, "23:59", tz).getTime() + 59_999) : null,
+        });
+        const row = (await listCoupons(tx, sub)).find((c) => c.id === id)!;
+        return { created: true, ...couponOut(row) };
+      });
+    },
+  );
+
+  tool(
+    "update_coupon",
+    "Archive a coupon (it stops working at checkout) or make it active again.",
+    { ...subArg, coupon_id: z.uuid(), status: z.enum(["active", "archived"]) },
+    async ({ sub_account_id, coupon_id, status }) => {
+      const a = await coupons(sub_account_id);
+      return ctx.as(async (tx) => {
+        await setCouponStatus(tx, a.scope.subAccountId, coupon_id, status);
+        return couponOut((await listCoupons(tx, a.scope.subAccountId)).find((c) => c.id === coupon_id)!);
       });
     },
   );
