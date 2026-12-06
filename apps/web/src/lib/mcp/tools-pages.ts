@@ -21,7 +21,11 @@ import {
   setFunnelStepPath,
   setFunnelStepUrl,
   publishFunnelStepPage,
+  publishFunnel,
   publishPage,
+  saveFunnelSettings,
+  setFunnelChecklistItem,
+  unpublishFunnel,
   syncPageFunnels,
   saveHtmlPage,
   savePageContent,
@@ -180,7 +184,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_funnel_from_template",
-    "Create a funnel from a template (admins): its pages, popup form, automations, pipeline, linked webinar, custom values and setup checklist, all as drafts. Nothing sends until the user publishes it in the app. Returns the funnel's link.",
+    "Create a funnel from a template (admins): its pages, popup form, automations, pipeline, linked webinar, custom values and setup checklist, all as drafts. Nothing sends until it's published (publish_funnel, or in the app). Returns the funnel's link.",
     {
       ...subArg,
       type: z.enum(Object.keys(FUNNEL_KINDS) as [string, ...string[]]).describe("Funnel type (see list_funnel_types)"),
@@ -198,7 +202,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
         url: funnelUrl(a.scope.subAccountId, created.id),
         steps: f?.steps.map((s) => ({ name: s.name, kind: s.kind, pageId: s.pageId })),
         checklist: f?.checklist.map((c) => ({ item: c.label, done: c.done })),
-        next: "Ask the user to open the funnel link, finish the checklist (date, links, copy marked [EDIT]) and publish it there.",
+        next: "Finish the checklist: settings with update_funnel (date, links, product, calendar), copy marked [EDIT] in its automations (update_workflow) and pages, then publish_funnel. Or the user can do it at the funnel link.",
       };
     },
   );
@@ -228,6 +232,52 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       url: funnelUrl(a.scope.subAccountId, f.id),
     };
   }, { readOnly: true });
+
+  tool(
+    "update_funnel",
+    "Change a funnel's settings (admins): only what's passed changes, e.g. eventStart, timezone, room, joinLink, whatsappGroupLink, hostName, offerLink, price, offerProductId (the product its checkout sells), calendarId (its booking calendar), whatsappChannel. The linked webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is set with set_tracking. Also ticks setup checklist items by key (get_funnel → checklist[].key).",
+    {
+      ...subArg,
+      funnel_id: z.uuid(),
+      settings: funnelSettingsSchema.omit({ metaDatasetId: true, headCode: true, bodyCode: true, autoEvents: true }).partial().optional(),
+      checklist: z.array(z.object({ key: z.string().min(1).max(80), done: z.boolean() })).max(50).optional().describe("Manual checklist items to tick or untick"),
+    },
+    async ({ sub_account_id, funnel_id, settings, checklist }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const f = await getFunnel(tx, sub, funnel_id);
+        if (!f) throw new UserFacingError("No funnel with that id.");
+        if (settings && Object.keys(settings).length) await saveFunnelSettings(tx, a.scope, funnel_id, { ...f.settings, ...settings });
+        for (const c of checklist ?? []) await setFunnelChecklistItem(tx, sub, funnel_id, c.key, c.done);
+        const next = (await getFunnel(tx, sub, funnel_id))!;
+        return { id: next.id, status: next.status, settings: next.settings, checklist: next.checklist.map((c) => ({ key: c.key, item: c.label, done: c.done })), url: funnelUrl(sub, funnel_id) };
+      });
+    },
+  );
+
+  tool(
+    "publish_funnel",
+    "Switch a whole funnel on (admins): publishes its pages, turns on its forms and automations and opens its webinar, like Publish in the app. Refused while messages still have placeholder copy marked [EDIT] unless allow_placeholders, or while a webinar funnel has no future date or room link. published: false takes it offline (pages unpublished, forms and automations paused).",
+    { ...subArg, funnel_id: z.uuid(), published: z.boolean().default(true), allow_placeholders: z.boolean().optional() },
+    async ({ sub_account_id, funnel_id, published, allow_placeholders }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        if (published) await publishFunnel(tx, sub, funnel_id, { allowPlaceholders: !!allow_placeholders });
+        else await unpublishFunnel(tx, sub, funnel_id);
+        const f = (await getFunnel(tx, sub, funnel_id))!;
+        return {
+          id: f.id,
+          status: f.status,
+          steps: f.steps.map((s) => ({ name: s.name, kind: s.kind, liveUrl: s.slug ? urls(sub).live(s.slug) : null })),
+          url: funnelUrl(sub, funnel_id),
+        };
+      });
+    },
+  );
 
   tool(
     "update_funnel_step",

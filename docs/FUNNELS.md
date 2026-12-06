@@ -13,7 +13,7 @@ Everything starts as a **draft**: nothing sends until the funnel is published.
 | `packages/core/src/funnels.ts` | `instantiateFunnelTemplate`, `saveFunnelSettings`, `publishFunnel`, `unpublishFunnel`, `getFunnel`, `syncFunnelFormRedirects` |
 | `packages/core/src/funnel-steps.ts` | The step editor: `renameFunnelStep`, `setFunnelStepPath`, `setFunnelStepUrl`, `moveFunnelStep`, `addFunnelStep`, `publishFunnelStepPage`, `funnelStepReferences`, `removeFunnelStep` |
 | `apps/web/src/app/s/[subAccountId]/funnels/` | List, "Create funnel" type picker, funnel page with tabs: Overview (step editor), Settings, Products, Publishing |
-| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `list_funnel_steps`, `add_funnel_step`, `update_funnel_step` |
+| MCP | `list_funnel_types`, `create_funnel_from_template`, `list_funnels`, `get_funnel`, `list_funnel_steps`, `add_funnel_step`, `update_funnel_step`, `update_funnel` (settings and checklist), `publish_funnel` (on or off, same checks as Publish) |
 
 ## Creating a funnel
 

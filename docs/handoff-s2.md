@@ -178,3 +178,19 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #301 | Hydration errors (device time zone) | Scan for console errors on every page from a New York browser: the public webinar registration page and the social planner formatted times in the device's zone while the server used UTC, so every visitor outside UTC (all of India) got React error #418, the server's page thrown away and a flash of wrong times → registration starts in the webinar's zone and switches to the visitor's (as the booking page does, `en-IN`); the planner's calendar renders in the browser only. Everything else clean | 92 |
 | #302 | Team board dates | Due dates were a day early on devices east of India (parsed as the device's midnight, shown in India time) and hydrated with a mismatch → shown as the calendar day in UTC everywhere. "Overdue" used the device's date during render, so between midnight and 5:30 am IST a task due yesterday wasn't red → marked once hydrated | 93 |
 | #303 | Social planner week in India time | The planner's "this week" and the date it opened on came from the server's UTC date, so before 5:30 am India time it opened on yesterday's week (Sunday night into Monday) → today in India time; a malformed `?date=` falls back to today | unit (planner-anchor) |
+
+## MCP tools for a full CAM funnel build, 2026-12-06 (docs/MCP-TOOLS.md)
+| PR | Area | What | Migration |
+|---|---|---|---|
+| #306 | Pipelines | `create_pipeline`, rename / delete, add / rename / reorder / delete stages | — |
+| #307 | Calendars | `create_calendar` / `update_calendar` (team, duration, availability, time zone, questions, confirmation) → booking and embed links | — |
+| #309 | Courses and communities | `create_course` / `update_course` with modules, lessons, drip and publishing; `create_community` / `update_community` with channels | — |
+| #310 | Products | `create_product` / `update_product` / `set_product_access` (one-time, subscription, instalments; INR) → checkout links | — |
+| #312 | Page after booking | Free bookings can go to the client's own page (`redirect_url`; settings, widget, MCP) | 0306 (applied) |
+| #313 | Payment gateway | `connect_payment_gateway` (keys checked with Razorpay / Stripe, encrypted, write-only), `get_payment_gateway_status` (connected, mode, last 4) | — |
+| #315 | Domains | `add_domain` (DNS records), `verify_domain` (DNS and SSL), `attach_domain`, `list_domains` | — |
+| #317 | Media | `upload_media` from links (Google Drive, Dropbox) or base64, single and bulk → public URLs; server-key exception in CLAUDE.md | — |
+| #318 | Goals | Goals card on Reporting, `opportunities.won_at`, `list_goals` / `create_goal` / `update_goal` / `delete_goal` (docs/GOALS.md) | 0307, 0308 (applied) |
+| (this PR) | Offers, coupons, Meta tracking, funnel settings and publishing | `update_funnel`, `publish_funnel`, `order_bump` / `upsell` / `downsell` on products, `create_coupon` / `update_coupon` / `list_coupons`, `save_meta_dataset` (write-only token), `send_meta_test_event`, `get_tracking` / `set_tracking` | — |
+
+Migration numbers used by this session: 0306–0308 (next free: 0309).

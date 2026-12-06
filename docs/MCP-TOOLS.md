@@ -131,6 +131,29 @@ new sales).
 Replies carry `checkoutUrl` (`/pay/<id>`): use it on pages, buttons, emails and WhatsApp messages. Razorpay
 subscription plans are made at the first checkout.
 
+### Order bumps, upsells and downsells
+
+Set on `create_product` / `update_product` (make the offered products first). Only what's passed changes; `null`
+removes it. The database checks each offered product is one of the account's, in the same currency and gateway.
+
+- `order_bump`: `{ product_id, headline, description }`, a tick-box on this product's checkout ("Yes, add the
+  workbook for ₹199").
+- `upsell`: `{ product_id, headline, description }`, offered once this one-time product is paid (one click with
+  Stripe, a new checkout with Razorpay). `upsell: null` also removes the downsell.
+- `downsell`: `{ product_id, headline, description }`, shown when the buyer says no to the upsell; needs an upsell.
+
+Replies carry `orderBump`, `upsell` and `downsell` (`productId`, `headline`, `description`, or null).
+
+### Coupons
+
+With the Payments module; adding and archiving needs the payments permission (`payments.manage`), like the app.
+
+| Tool | What it does |
+|---|---|
+| `create_coupon` | `code` (3–30 letters, numbers, - or _; stored in capitals), `kind` percent (`value` 1–100) or fixed (`value` in rupees, `currency` default INR), optional `product_ids` (else all products), `max_redemptions`, `expires_on` (last day, in the account's time zone). If the code exists it's returned unchanged (`created: false`). |
+| `update_coupon` | `coupon_id`, `status` archived (stops working at checkout) or active. Coupons can't be edited: archive and make a new code. |
+| `list_coupons` | Codes with discount, products, limits, status and paid orders that used them. |
+
 ## Payment gateway
 
 Admin-only, with the Payments module.
@@ -147,6 +170,30 @@ can carry query values). The audit log records that the payment account changed 
 
 `connect_payment_gateway` also returns the `webhookUrl` to set on the provider's dashboard. One-time payments work
 without it; subscriptions and instalments need the webhook secret.
+
+## Funnels: settings and publishing
+
+Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md); these finish them without the app.
+
+| Tool | What it does |
+|---|---|
+| `update_funnel` | `funnel_id`, `settings` (only what's passed changes: `eventStart`, `timezone`, `room`, `joinLink`, `whatsappGroupLink`, `hostName`, `offerLink`, `price`, `offerProductId`, `calendarId`, `whatsappChannel` …) and `checklist` (`[{ key, done }]`, keys from `get_funnel`). The webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is `set_tracking`. |
+| `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses. |
+
+## Meta tracking
+
+The Tracking page (Funnels → Tracking) and a funnel's Tracking tab. Reading needs the Funnels module; changes are
+admin-only. Head / body code also needs the custom-code permission and runs only on the client's own verified domain.
+
+| Tool | What it does |
+|---|---|
+| `save_meta_dataset` | `pixel_id` (from Events Manager), optional `name`, `conversions_api_token`, `test_event_code` (null clears), `enabled`. The same pixel is updated (`created: false`). |
+| `send_meta_test_event` | `dataset_id`: a test PageView with the token and test event code (Events Manager → Test events). Returns `ok`, `events_received` or Meta's error. |
+| `get_tracking` | The site's dataset, head / body code and automatic events; with `funnel_id`, the funnel's too (`uses_site_dataset` when it has none). |
+| `set_tracking` | Site-wide, or one funnel with `funnel_id`: `meta_dataset_id` (null: none on the site, the site's for a funnel), `head_code`, `body_code`, `auto_events` (`lead`, `schedule`, `purchase`, `subscription`, `registration`, `view_content`, and `names` to send an event under another name). Only what's passed changes. |
+
+The Conversions API token is write-only: it's stored encrypted (like the app's form) and never appears in a reply,
+log or error; replies say only `has_token`. `list_meta_datasets` (unchanged) also lists recent events.
 
 ## Domains
 
