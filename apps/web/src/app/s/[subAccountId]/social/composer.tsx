@@ -160,8 +160,8 @@ export function SocialComposer({
           <CardBody className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label>Images or video</Label>
-              <div className="flex items-center gap-2">
-                <Select aria-label="Format" className="h-8 w-44 py-0 text-xs" value={format} onChange={(e) => setFormat(e.target.value as "post" | "reel")}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select aria-label="Format" className="h-8 w-40 py-0 text-xs" value={format} onChange={(e) => setFormat(e.target.value as "post" | "reel")}>
                   <option value="post">Feed post</option>
                   <option value="reel">Reel (one video)</option>
                 </Select>

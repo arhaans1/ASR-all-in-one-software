@@ -89,4 +89,13 @@ test("social planner: connect a Facebook Page, post now with a first comment, sc
   await expect.poll(async () => (await db`select status, approval_status from social_posts where id = ${approvalId}`)[0]).toMatchObject({ status: "scheduled", approval_status: "overridden" });
   await page.reload();
   await expect(page.getByText("Approved by the agency (override)")).toBeVisible();
+
+  // On a phone, the composer (new and existing posts) fits the screen: the format picker and media button wrap.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const url of [`/s/${subAccountId}/social/new`, `/s/${subAccountId}/social/${laterId}`]) {
+    await page.goto(url);
+    await expect(page.getByLabel("Format")).toBeVisible();
+    const { scroll, width } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, width: document.documentElement.clientWidth }));
+    expect(scroll, `${url} is ${scroll}px wide on a ${width}px screen`).toBeLessThanOrEqual(width);
+  }
 });
