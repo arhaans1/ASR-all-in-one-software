@@ -17,11 +17,11 @@ import {
 import { ReviewDocument, type ReviewNote } from "@/components/studio/review-document";
 import { Badge, Button, Card, Input, Label, Textarea } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
-import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { zoneTime } from "@/lib/zone-time";
 
 type Review = { id: string; status: string; content: StudioContent; message: string | null; decidedByGuest: string | null; decisionNote: string | null };
 type LinkRow = { id: string; expiresAt: string; revoked: boolean; hasPassword: boolean; older: boolean; lastUsedAt: string | null };
-const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
+const DATE: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
 const REVIEW_STATUS: Record<string, string> = { in_review: "In review", approved: "Approved", changes_requested: "Changes requested", cancelled: "Replaced by a newer version" };
 
 export function StudioItemView(p: {
@@ -34,6 +34,7 @@ export function StudioItemView(p: {
   reviewText: string;
   notes: ReviewNote[];
   links: LinkRow[];
+  timeZone: string;
   can: { edit: boolean; send: boolean; comment: boolean; approve: boolean; editCopy: boolean };
 }) {
   const [title, setTitle] = useState(p.title);
@@ -160,10 +161,10 @@ export function StudioItemView(p: {
             {p.links.map((l) => (
               <li key={l.id} className="flex items-center justify-between gap-2">
                 <span className="text-muted">
-                  {l.revoked ? "Turned off" : new Date(l.expiresAt) < new Date() ? "Expired" : `Works until ${DATE.format(new Date(l.expiresAt))}`}
+                  {l.revoked ? "Turned off" : new Date(l.expiresAt) < new Date() ? "Expired" : `Works until ${zoneTime(l.expiresAt, p.timeZone, DATE)}`}
                   {l.hasPassword ? " · password" : ""}
                   {l.older ? " · earlier version" : ""}
-                  {l.lastUsedAt ? ` · last opened ${DATE.format(new Date(l.lastUsedAt))}` : ""}
+                  {l.lastUsedAt ? ` · last opened ${zoneTime(l.lastUsedAt, p.timeZone, DATE)}` : ""}
                 </span>
                 {!l.revoked ? (
                   <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => revokeReviewLinkAction(p.subAccountId, p.itemId, l.id), "Link turned off.")}>

@@ -22,12 +22,14 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, PageHeader, SelectField, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { endAbTestAction, startAbTestAction, updateAbTestAction } from "./actions";
-import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { zoneTime } from "@/lib/zone-time";
 
 export const metadata = { title: "A/B test" };
 
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 const goalLabel = (g: AbGoal) => AB_GOALS.find((x) => x.key === g)?.label ?? g;
+
+const DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "numeric", year: "numeric" };
 
 function money(revenue: Record<string, number>) {
   const parts = Object.entries(revenue).filter(([, v]) => v);
@@ -37,7 +39,8 @@ function money(revenue: Record<string, number>) {
 /** Split tests on one page: start one, see A against B, end it (optionally making B the page). */
 export default async function SplitTestPage({ params }: { params: Promise<{ subAccountId: string; pageId: string }> }) {
   const { subAccountId, pageId } = await params;
-  await requireModule(subAccountId, "funnels");
+  const ctx = await requireModule(subAccountId, "funnels");
+  const tz = ctx.subAccount.timezone;
   if (!/^[0-9a-f-]{36}$/i.test(pageId)) notFound();
   const data = await asUser(async (tx) => {
     const page = await getPage(tx, subAccountId, pageId);
@@ -79,7 +82,7 @@ export default async function SplitTestPage({ params }: { params: Promise<{ subA
             </CardBody>
           </Card>
         ) : running ? (
-          <RunningTest subAccountId={subAccountId} pageId={pageId} test={running} results={results.get(running.id)!} published={page.publishedAt !== null} />
+          <RunningTest subAccountId={subAccountId} pageId={pageId} timeZone={tz} test={running} results={results.get(running.id)!} published={page.publishedAt !== null} />
         ) : (
           <Card>
             <CardHeader title="Start a test" description={page.publishedAt ? "Visitors are split from the moment you start." : "Publish this page first: tests split the visitors of a live page."} />
@@ -134,7 +137,7 @@ export default async function SplitTestPage({ params }: { params: Promise<{ subA
                       <tr key={t.id} className={table.row}>
                         <td className={table.td}>{t.variantTitle}</td>
                         <td className={table.td}>
-                          {t.startedAt.toLocaleDateString("en-IN", { timeZone: DEFAULT_TIME_ZONE })} to {t.endedAt?.toLocaleDateString("en-IN", { timeZone: DEFAULT_TIME_ZONE }) ?? "-"}
+                          {zoneTime(t.startedAt, tz, DAY)} to {t.endedAt ? zoneTime(t.endedAt, tz, DAY) : "-"}
                         </td>
                         <td className={table.td}>{goalLabel(t.goal)}</td>
                         <td className={table.td}>{rate("a")}</td>
@@ -157,7 +160,7 @@ export default async function SplitTestPage({ params }: { params: Promise<{ subA
   );
 }
 
-function RunningTest({ subAccountId, pageId, test, results, published }: { subAccountId: string; pageId: string; test: AbTest; results: AbResults; published: boolean }) {
+function RunningTest({ subAccountId, pageId, timeZone, test, results, published }: { subAccountId: string; pageId: string; timeZone: string; test: AbTest; results: AbResults; published: boolean }) {
   const v = abVerdict({ visitors: results.a.visitors, conversions: goalCount(results.a, test.goal) }, { visitors: results.b.visitors, conversions: goalCount(results.b, test.goal) });
   const leader = v.rateB === v.rateA ? null : v.rateB > v.rateA ? "B" : "A";
   const verdict = v.winner
@@ -182,7 +185,7 @@ function RunningTest({ subAccountId, pageId, test, results, published }: { subAc
             Running test <Badge tone="brand">Goal: {goalLabel(test.goal)}</Badge>
           </span>
         }
-        description={`Started ${test.startedAt.toLocaleDateString("en-IN", { timeZone: DEFAULT_TIME_ZONE })}. ${100 - test.splitPercent}% of new visitors see A, ${test.splitPercent}% see B.`}
+        description={`Started ${zoneTime(test.startedAt, timeZone, DAY)}. ${100 - test.splitPercent}% of new visitors see A, ${test.splitPercent}% see B.`}
         actions={
           <div className="flex flex-wrap gap-2">
             <FormDialog trigger="Change" triggerVariant="secondary" plusIcon={false} title="Change the test" description="Visitors already split keep their version." action={updateAbTestAction.bind(null, subAccountId, pageId, test.id)} submitLabel="Save">

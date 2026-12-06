@@ -12,10 +12,10 @@ import { createCourseGroupAction } from "../../community/actions";
 import { deleteCommentAction, deleteCourseAction, enrollAction, replyCommentAction, setBundleAction, setEnrollmentAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
 import { plural } from "@/lib/plural";
-import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { zoneTime } from "@/lib/zone-time";
 
 export const metadata = { title: "Course" };
-const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
+const DATE: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
 
 export default async function CoursePage({ params, searchParams }: { params: Promise<{ subAccountId: string; courseId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { subAccountId, courseId } = await params;
@@ -109,7 +109,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                     {r.best}% <Badge tone={r.passed ? "success" : "warning"}>{r.passed ? "Passed" : "Not passed yet"}</Badge>
                   </td>
                   <td className={`${table.td} text-muted`}>{r.attempts}</td>
-                  <td className={`${table.td} text-muted`}>{DATE.format(r.lastAt)}</td>
+                  <td className={`${table.td} text-muted`}>{zoneTime(r.lastAt, ctx.subAccount.timezone, DATE)}</td>
                 </tr>
               ))}
             </tbody>
@@ -169,8 +169,8 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                         {s.certificateCode ? <a href={`/certificate/${formatCertificateCode(s.certificateCode)}`} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">View</a> : <span className="text-muted">—</span>}
                       </td>
                     ) : null}
-                    <td className={`${table.td} text-muted`}>{DATE.format(s.enrolledAt)}</td>
-                    <td className={`${table.td} text-muted`}>{s.lastSeenAt ? DATE.format(s.lastSeenAt) : "—"}</td>
+                    <td className={`${table.td} text-muted`}>{zoneTime(s.enrolledAt, ctx.subAccount.timezone, DATE)}</td>
+                    <td className={`${table.td} text-muted`}>{s.lastSeenAt ? zoneTime(s.lastSeenAt, ctx.subAccount.timezone, DATE) : "—"}</td>
                     <td className={`${table.td} text-right`}>
                       <ActionForm action={setEnrollmentAction.bind(null, subAccountId, courseId, s.id, s.status === "active" ? "revoked" : "active")}>
                         <SubmitButton variant="ghost" size="sm" aria-label={`${s.status === "active" ? "Remove access" : "Restore access"} for ${s.name}`}>{s.status === "active" ? "Remove access" : "Restore"}</SubmitButton>

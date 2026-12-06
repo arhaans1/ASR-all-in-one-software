@@ -32,7 +32,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Checkbox, EmptyState, Field, Label, PageHeader, SelectField, table } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
-import { zoneTime, DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { zoneTime } from "@/lib/zone-time";
 import {
   cancelSubscriptionAction,
   changePlanAction,
@@ -58,7 +58,7 @@ import { ProductDialogs, RefundDialog, type ProductChoice } from "./row-dialogs"
 
 export const metadata = { title: "Payments" };
 const STATUS_TONE = { paid: "success", pending: "warning", failed: "danger", refunded: "neutral" } as const;
-const DAY = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, dateStyle: "medium" });
+const DAY: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
 const SUB_TONE = { pending: "neutral", active: "success", past_due: "danger", cancelled: "neutral", completed: "success" } as const;
 
 export default async function PaymentsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
@@ -389,7 +389,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       {c.redemptions}{c.maxRedemptions !== null ? ` / ${c.maxRedemptions}` : ""}
                       {c.discounted ? <span className="text-muted"> · {formatMoney(c.discounted, c.currency ?? paid[0]?.currency ?? "INR")} off</span> : null}
                     </td>
-                    <td className={`${table.td} whitespace-nowrap`}>{c.expiresAt ? DAY.format(c.expiresAt) : "No end date"}</td>
+                    <td className={`${table.td} whitespace-nowrap`}>{c.expiresAt ? zoneTime(c.expiresAt, ctx.subAccount.timezone, DAY) : "No end date"}</td>
                     <td className={`${table.td} text-right`}>
                       {manager ? (
                         <ActionForm action={setCouponStatusAction.bind(null, subAccountId, c.id, c.status === "active" ? "archived" : "active")}>
@@ -431,7 +431,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       ) : (
                         <span>{who}</span>
                       )}
-                      <span className="block text-xs text-muted">Since {DAY.format(x.startedAt ?? x.createdAt)}</span>
+                      <span className="block text-xs text-muted">Since {zoneTime(x.startedAt ?? x.createdAt, ctx.subAccount.timezone, DAY)}</span>
                     </td>
                     <td className={table.td}>
                       {x.productName}
@@ -440,7 +440,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     <td className={table.td}>
                       {x.paidCount}{x.totalCount ? ` of ${x.totalCount}` : ""}
                       {x.currentPeriodEnd && live ? (
-                        <span className="block text-xs text-muted">{x.cancelAtPeriodEnd ? "Ends" : "Next"} {DAY.format(x.currentPeriodEnd)}</span>
+                        <span className="block text-xs text-muted">{x.cancelAtPeriodEnd ? "Ends" : "Next"} {zoneTime(x.currentPeriodEnd, ctx.subAccount.timezone, DAY)}</span>
                       ) : null}
                     </td>
                     <td className={table.td}>
@@ -453,7 +453,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       {x.changeProductId ? (
                         <span className="block text-xs text-muted">
                           {x.changeConfirmedAt ? "Switches to" : "Switching to"} {productName.get(x.changeProductId) ?? "another plan"}
-                          {x.changeConfirmedAt && x.currentPeriodEnd ? ` on ${DAY.format(x.currentPeriodEnd)}` : ""}
+                          {x.changeConfirmedAt && x.currentPeriodEnd ? ` on ${zoneTime(x.currentPeriodEnd, ctx.subAccount.timezone, DAY)}` : ""}
                         </span>
                       ) : null}
                       {x.lastError ? <span className="block max-w-56 text-xs text-danger">{x.lastError}</span> : null}

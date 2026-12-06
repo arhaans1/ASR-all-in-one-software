@@ -4,12 +4,12 @@ import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Card, CardBody, CardHeader, Select } from "@/components/ui";
 import { sendReviewRequestAction } from "../../reputation/actions";
-import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { zoneTime } from "@/lib/zone-time";
 
-const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", year: "numeric" });
+const DATE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
 
 /** A contact's review requests, and "Ask for a review" (Reputation module). */
-export function ReviewsCard({ subAccountId, contactId, reviews, canSend, hasEmail, hasPhone }: { subAccountId: string; contactId: string; reviews: ReviewRequestRow[]; canSend: boolean; hasEmail: boolean; hasPhone: boolean }) {
+export function ReviewsCard({ subAccountId, contactId, reviews, canSend, hasEmail, hasPhone, timeZone }: { subAccountId: string; contactId: string; reviews: ReviewRequestRow[]; canSend: boolean; hasEmail: boolean; hasPhone: boolean; timeZone: string }) {
   return (
     <Card>
       <CardHeader title="Reviews" description="Ask for a review; they rate you on a private page and are offered your review link." />
@@ -18,7 +18,7 @@ export function ReviewsCard({ subAccountId, contactId, reviews, canSend, hasEmai
           <ul className="space-y-2 text-sm">
             {reviews.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="text-muted">Asked {DATE.format(r.createdAt)}</span>
+                <span className="text-muted">Asked {zoneTime(r.createdAt, timeZone, DATE)}</span>
                 {r.rating ? (
                   <span className="inline-flex items-center gap-0.5 text-warning" aria-label={`${r.rating} out of 5 stars`}>
                     {[1, 2, 3, 4, 5].map((i) => <Star key={i} className={`size-3.5 ${i <= r.rating! ? "fill-current" : "text-line"}`} />)}

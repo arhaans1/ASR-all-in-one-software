@@ -30,6 +30,7 @@ export async function listWebinars(tx: UserTx, subAccountId: string) {
       status: webinars.status,
       startsAt: webinars.startsAt,
       dailyTimes: webinars.dailyTimes,
+      timezone: webinars.timezone,
       registered: sql<number>`(select count(*)::int from ${webinarRegistrations} r where r.webinar_id = webinars.id)`,
       attended: sql<number>`(select count(*)::int from ${webinarRegistrations} r where r.webinar_id = webinars.id and r.attended_at is not null)`,
       clicked: sql<number>`(select count(*)::int from ${webinarRegistrations} r where r.webinar_id = webinars.id and r.offer_clicked_at is not null)`,
