@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -24,7 +24,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -204,12 +204,16 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, pipelineId: null, status: "won" }
               : type === "customer_replied"
                 ? { type, channel: null }
+              : type === "email_event"
+                ? { type, event: "clicked", broadcastId: null }
               : type === "document_status_changed"
                 ? { type, kind: "invoice", status: "paid" }
               : type === "task_completed"
                 ? { type, assignedUserId: null }
               : type === "note_added"
                 ? { type, keyword: null }
+              : type === "contact_changed"
+                ? { type, field: "source", value: null }
               : type === "trigger_link_clicked"
                 ? { type, linkId: null }
                 : type === "date_reminder"
@@ -467,6 +471,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   <p className="w-full text-xs text-muted">Notes a team member writes on the contact page (or through the AI connector). Notes added by the system or by automations never start this automation.</p>
                 </>
               ) : null}
+              {trigger.type === "contact_changed" ? <ContactChangedFields trigger={trigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
               {trigger.type === "customer_replied" ? (
                 <div>
                   <Label htmlFor="trig-channel">Channel</Label>
@@ -477,6 +482,25 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   </Select>
                   <p className="mt-1 text-xs text-muted">Every incoming message counts; someone already in this automation isn&apos;t added again until their run ends.</p>
                 </div>
+              ) : null}
+              {trigger.type === "email_event" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-email-event">When they</Label>
+                    <Select id="trig-email-event" value={trigger.event} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, event: e.target.value as "opened" | "clicked" }); touch(); }}>
+                      <option value="clicked">click a link in an email</option>
+                      <option value="opened">open an email</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="trig-email-broadcast">Email</Label>
+                    <Select id="trig-email-broadcast" value={trigger.broadcastId ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, broadcastId: e.target.value || null }); touch(); }}>
+                      <option value="">Any email</option>
+                      {options.broadcasts.map((b) => <option key={b.id} value={b.id}>Broadcast: {b.name}</option>)}
+                    </Select>
+                  </div>
+                  <p className="w-full text-xs text-muted">The first open or click of each email sent with the built-in email service. Some email apps open every email automatically, so clicks are the surer sign of interest.</p>
+                </>
               ) : null}
               {isSocialTrigger(trigger.type) ? <SocialTriggerFields trigger={trigger as SocialTrigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
               {trigger.type === "tag_added" || trigger.type === "tag_removed" ? (
@@ -1430,6 +1454,44 @@ function SocialTriggerFields({ trigger, options, disabled, onChange }: { trigger
           ? "The contact is matched by their Facebook / Instagram id, or added as a new contact. Reply with the DM step within 24 hours."
           : "The commenter is matched by their Facebook / Instagram id, or added as a new contact. Use the reply and private reply steps to answer the comment."}
       </p>
+    </>
+  );
+}
+
+/** "Contact changed" trigger: the field to watch and, optionally, the new value it must get. */
+function ContactChangedFields({ trigger, options, disabled, onChange }: { trigger: Extract<WorkflowTrigger, { type: "contact_changed" }>; options: Options; disabled: boolean; onChange: (t: WorkflowTrigger) => void }) {
+  const custom = options.contactFields.find((c) => c.id === trigger.field);
+  const known = trigger.field in CHANGE_FIELDS || Boolean(custom);
+  const choices = trigger.field === "owner_user_id" ? options.people : custom?.type === "checkbox" ? [{ id: "yes", name: "Ticked" }, { id: "no", name: "Not ticked" }] : custom && (custom.type === "select" || custom.type === "radio" || custom.type === "multi_select") ? custom.options.map((o) => ({ id: o, name: o })) : null;
+  return (
+    <>
+      <div>
+        <Label htmlFor="trig-change-field">Field</Label>
+        <Select id="trig-change-field" value={trigger.field} disabled={disabled} onChange={(e) => onChange({ ...trigger, field: e.target.value, value: null })}>
+          <optgroup label="Contact">
+            {Object.entries(CHANGE_FIELDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </optgroup>
+          {options.contactFields.length ? (
+            <optgroup label="Custom fields">
+              {options.contactFields.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </optgroup>
+          ) : null}
+          {!known ? <option value={trigger.field}>{trigger.field} (not found)</option> : null}
+        </Select>
+      </div>
+      <div>
+        <Label htmlFor="trig-change-value" hint="optional">Only when the new value is</Label>
+        {choices ? (
+          <Select id="trig-change-value" value={trigger.value ?? ""} disabled={disabled} onChange={(e) => onChange({ ...trigger, value: e.target.value || null })}>
+            <option value="">Any new value</option>
+            {choices.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {trigger.value && !choices.some((c) => c.id === trigger.value) ? <option value={trigger.value}>{trigger.value} (not found)</option> : null}
+          </Select>
+        ) : (
+          <Input id="trig-change-value" value={trigger.value ?? ""} maxLength={200} disabled={disabled} placeholder="Any new value" onChange={(e) => onChange({ ...trigger, value: e.target.value || null })} />
+        )}
+      </div>
+      <p className="w-full text-xs text-muted">Runs when the field changes on an existing contact (by the team, an import, a form, the AI connector or another automation), not when a contact is created. Someone already in this automation isn&apos;t added again until their run ends.</p>
     </>
   );
 }

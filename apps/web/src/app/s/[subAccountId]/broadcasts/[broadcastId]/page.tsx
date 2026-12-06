@@ -1,9 +1,10 @@
 import { emailDesignSchema } from "@asr/core/email-design";
-import { audienceSize, canManage, getBroadcast, listChannels, listTags, listTemplates, templateChoice } from "@asr/core";
+import { audienceSize, broadcastEmailStats, canManage, getBroadcast, listChannels, listTags, listTemplates, templateChoice } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { StatTile } from "@/components/charts";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
@@ -26,6 +27,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
       size: await audienceSize(tx, subAccountId, b.audience, b.channel === "whatsapp" ? "whatsapp" : "email"),
       templates: (await listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => [])).map(templateChoice),
       hasWhatsApp: (await listChannels(tx, subAccountId)).some((c) => c.kind === "whatsapp"),
+      stats: b.channel === "whatsapp" || b.status === "draft" ? null : await broadcastEmailStats(tx, subAccountId, broadcastId).catch(() => null),
     };
   }) : Promise.resolve(null));
   const ctx = await requireModule(subAccountId, "conversations");
@@ -53,6 +55,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
     <>
       {back}
       <PageHeader title={b.name} description={b.channel === "whatsapp" ? `WhatsApp template: ${b.template?.name ?? ""}` : b.subject} actions={<Badge tone={tone}>{label}</Badge>} />
+      {data.stats && data.stats.sent > 0 ? <EmailStats stats={data.stats} /> : null}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
         <Card>
           <CardHeader title="Message" />
@@ -84,5 +87,23 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
         </div>
       </div>
     </>
+  );
+}
+
+/** Opens and clicks as a share of the emails that went out. */
+function EmailStats({ stats: s }: { stats: NonNullable<Awaited<ReturnType<typeof broadcastEmailStats>>> }) {
+  const pct = (n: number) => `${Math.round((n / s.sent) * 1000) / 10}% of sent`;
+  return (
+    <section aria-label="Results" className="mb-6 space-y-2">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <StatTile label="Sent" value={String(s.sent)} />
+        <StatTile label="Delivered" value={String(s.delivered)} hint={pct(s.delivered)} />
+        <StatTile label="Opened" value={String(s.opened)} hint={pct(s.opened)} />
+        <StatTile label="Clicked" value={String(s.clicked)} hint={pct(s.clicked)} />
+        <StatTile label="Bounced" value={String(s.bounced)} hint={pct(s.bounced)} />
+        <StatTile label="Unsubscribed" value={String(s.unsubscribed)} hint={pct(s.unsubscribed)} />
+      </div>
+      <p className="text-xs text-muted">Opens and clicks are counted for emails sent with the built-in email service. Some email apps open every email automatically, so opens are a guide; clicks are firmer.</p>
+    </section>
   );
 }

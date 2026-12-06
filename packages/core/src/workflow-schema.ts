@@ -28,9 +28,11 @@ export const TRIGGER_TYPES = {
   opportunity_stage_changed: "Deal moved to a stage (or created in it)",
   opportunity_status_changed: "Deal won, lost or abandoned (status changed)",
   customer_replied: "Customer replied (email or WhatsApp)",
+  email_event: "Email opened or link clicked",
   document_status_changed: "Proposal, estimate, contract or invoice accepted, signed, paid…",
   task_completed: "Task completed",
   note_added: "Note added (by a team member)",
+  contact_changed: "Contact changed (a field got a new value)",
   webinar_registered: "Registered for a webinar",
   webinar_attended: "Attended a webinar",
   webinar_missed: "Missed a webinar (no-show)",
@@ -100,8 +102,16 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("task_completed"), assignedUserId: z.string().uuid().nullable() }),
   /** A note a team member wrote on a contact (not system or automation notes); keyword = only notes containing it. */
   z.object({ type: z.literal("note_added"), keyword: z.string().trim().max(100).nullable() }),
+  /** A contact field (CHANGE_FIELDS or a custom field's key) got a new value; `value` (any case) = only that new value. */
+  z.object({
+    type: z.literal("contact_changed"),
+    field: z.string().trim().regex(/^[a-z0-9_]{1,60}$/, "Choose the field"),
+    value: z.string().trim().max(200).nullable().default(null),
+  }),
   /** An incoming email or WhatsApp message (Cloud API or QR) from the contact; null = either. */
   z.object({ type: z.literal("customer_replied"), channel: z.enum(["email", "whatsapp"]).nullable() }),
+  /** The first time a built-in email is opened / a link in it clicked; broadcastId: only emails of that broadcast (null = any email). */
+  z.object({ type: z.literal("email_event"), event: z.enum(["opened", "clicked"]).default("opened"), broadcastId: z.string().uuid().nullable().default(null) }),
   z.object({ type: z.literal("webinar_registered"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("webinar_attended"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("webinar_missed"), webinarId: z.string().nullable(), webinarIds: refIds }),
@@ -671,6 +681,9 @@ export const WAIT_UNTIL = { replied: "they reply", booked: "they book", paid: "t
 export function waitMs(step: { amount: number; unit: "minutes" | "hours" | "days" }) {
   return step.amount * { minutes: 60_000, hours: 3_600_000, days: 86_400_000 }[step.unit];
 }
+
+/** Contact fields a "Contact changed" trigger can watch besides custom fields. */
+export const CHANGE_FIELDS = { first_name: "First name", last_name: "Last name", email: "Email", phone: "Phone", company_name: "Company", source: "Source", owner_user_id: "Owner" } as const;
 
 /** Contact fields an "Update contact field" step can set besides custom fields (email and phone identify the contact). */
 export const UPDATABLE_FIELDS = { first_name: "First name", last_name: "Last name", company_name: "Company", source: "Source" } as const;

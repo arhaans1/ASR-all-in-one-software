@@ -39,7 +39,7 @@ export type BroadcastInput = z.infer<typeof broadcastInput>;
 
 export async function listBroadcasts(tx: UserTx, subAccountId: string) {
   return tx
-    .select({ id: broadcasts.id, name: broadcasts.name, status: broadcasts.status, recipients: broadcasts.recipients, sentCount: broadcasts.sentCount, failedCount: broadcasts.failedCount, scheduledAt: broadcasts.scheduledAt, startedAt: broadcasts.startedAt, createdAt: broadcasts.createdAt })
+    .select({ id: broadcasts.id, name: broadcasts.name, channel: broadcasts.channel, status: broadcasts.status, recipients: broadcasts.recipients, sentCount: broadcasts.sentCount, failedCount: broadcasts.failedCount, scheduledAt: broadcasts.scheduledAt, startedAt: broadcasts.startedAt, createdAt: broadcasts.createdAt })
     .from(broadcasts)
     .where(eq(broadcasts.subAccountId, subAccountId))
     .orderBy(descNullsLast(broadcasts.createdAt));
@@ -54,6 +54,28 @@ export async function getBroadcast(tx: UserTx, subAccountId: string, id: string)
     .where(and(eq(broadcastRecipients.broadcastId, id), eq(broadcastRecipients.status, "failed")))
     .limit(50);
   return { ...b, failed };
+}
+
+export type BroadcastEmailStats = { sent: number; delivered: number; opened: number; clicked: number; bounced: number; unsubscribed: number };
+
+/**
+ * An email broadcast's results (GHL's campaign stats): emails that went out, were delivered, opened (first open), clicked
+ * (first click), hard-bounced, and contacts who unsubscribed after it was sent. Opens and clicks come from the built-in
+ * email service (docs/AMAZON_SES.md); emails sent through a connected mailbox only show sent. RLS applies.
+ */
+export async function broadcastEmailStats(tx: UserTx, subAccountId: string, id: string): Promise<BroadcastEmailStats> {
+  const [r] = await tx.execute<BroadcastEmailStats>(sql`
+    select count(*)::int as sent,
+      count(*) filter (where m.status in ('delivered', 'read') or m.opened_at is not null)::int as delivered,
+      count(m.opened_at)::int as opened,
+      count(m.clicked_at)::int as clicked,
+      count(*) filter (where m.error like 'Bounced:%')::int as bounced,
+      count(*) filter (where c.unsubscribed_at >= m.created_at)::int as unsubscribed
+    from public.broadcast_recipients br
+    join public.messages m on m.id = br.message_id and m.channel = 'email'
+    left join public.contacts c on c.id = br.contact_id
+    where br.broadcast_id = ${id} and br.sub_account_id = ${subAccountId}`);
+  return r ?? { sent: 0, delivered: 0, opened: 0, clicked: 0, bounced: 0, unsubscribed: 0 };
 }
 
 export async function createBroadcast(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, name: string) {

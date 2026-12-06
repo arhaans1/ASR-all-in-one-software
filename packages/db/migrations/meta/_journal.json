@@ -2213,6 +2213,27 @@
       "when": 1796554998255,
       "tag": "0353_conversation_ai_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 316,
+      "version": "7",
+      "when": 1796555058255,
+      "tag": "0321_message_opens",
+      "breakpoints": true
+    },
+    {
+      "idx": 317,
+      "version": "7",
+      "when": 1796555118255,
+      "tag": "0322_email_opens",
+      "breakpoints": true
+    },
+    {
+      "idx": 318,
+      "version": "7",
+      "when": 1796555178255,
+      "tag": "0323_contact_changed",
+      "breakpoints": true
     }
   ]
 }

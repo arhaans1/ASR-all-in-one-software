@@ -105,10 +105,12 @@ work in texts and parameters.
 - `{"type":"opportunity_stage_changed","pipelineId":"<pipeline id>","stageId":"<stage id>"}`: a deal created in the stage or moved to it (null pipeline / stage = any; a stage needs its pipeline)
 - `{"type":"opportunity_status_changed","pipelineId":null,"status":"won"}`: status `won`, `lost`, `abandoned`, `open` (reopened) or null (any change)
 - `{"type":"customer_replied","channel":"whatsapp"}`: an incoming message; channel `email`, `whatsapp` (Cloud API or QR) or null (either)
+- `{"type":"email_event","event":"clicked","broadcastId":null}`: the first time a contact opens an email (event `opened`) or clicks a link in it (`clicked`, which also counts as opened). Only emails sent with the built-in email service report this. broadcastId: only that broadcast's emails (null = any email, including automation and one-to-one emails). Some email apps open every email automatically, so prefer `clicked` for decisions.
 - `{"type":"contact_created"}`
 - `{"type":"document_status_changed","kind":"invoice","status":"paid"}`: a proposal, estimate, contract or invoice of a contact sent, viewed, accepted, declined, signed or paid (kind / status null = any; paid = the payment went through, also for an estimate or contract paid online)
 - `{"type":"task_completed","assignedUserId":null}`: a task on a contact marked done (assignedUserId = only tasks assigned to that team member; null = anyone's)
 - `{"type":"note_added","keyword":"callback"}`: a team member added a note to a contact (keyword null = any note; notes written by the system or automations never count)
+- `{"type":"contact_changed","field":"source","value":"Referral"}`: a contact field got a new value (GHL's "Contact changed"). `field` is `first_name`, `last_name`, `email`, `phone`, `company_name`, `source`, `owner_user_id` or a custom field's key; `value` null = any change, otherwise only that new value (any case; one of a multi-choice field's choices counts; a checkbox is `yes` / `no`; the owner is a team member's user id). Changes only, not new contacts. Someone whose run is still going isn't started again, so an automation changing the field it watches doesn't loop
 - `{"type":"appointment_booked","calendarIds":[]}`
 - `{"type":"appointment_cancelled","calendarIds":[]}`: a booked appointment cancelled (by the team, the visitor's manage link or the API; an unpaid hold that lapses doesn't count)
 - `{"type":"appointment_rescheduled","calendarIds":[]}`: a booked appointment moved to another time (also when moved in the connected Google / Outlook calendar)
