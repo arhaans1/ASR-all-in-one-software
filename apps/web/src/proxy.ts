@@ -105,7 +105,7 @@ const PAGE_PATH = /^\/p\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 export async function proxy(request: NextRequest) {
   // A client's own domain: "/" shows its home page, "/<slug>" its other published pages.
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0]!.toLowerCase();
-  const isPublicApi = /^\/(api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
+  const isPublicApi = /^\/(api\/forms|api\/hooks|api\/track|api\/book|api\/pay|api\/payments\/webhook|api\/webinars|api\/chat|chat|f|u|w|l|book|pay|learn|invoice|billing-details|doc|certificate|rate)\//.test(request.nextUrl.pathname) || request.nextUrl.pathname === "/api/geo" || request.nextUrl.pathname === "/forms.js" || request.nextUrl.pathname === "/chat.js";
   if (!isAppHost(host) && !isPublicApi) {
     const site = await lookupDomain(host);
     if (site) {
@@ -126,7 +126,8 @@ export async function proxy(request: NextRequest) {
   }
   // Published pages, forms and booking pages are public; the MCP endpoint authenticates with its own access
   // keys or OAuth tokens, and the OAuth endpoints and discovery documents are public by design. Guest review
-  // links (/review/<token>) check their own token and password in the database.
+  // links (/review/<token>) check their own token and password in the database. Automations' inbound webhooks
+  // (/api/hooks/workflows/<key>) are found by their secret key.
   const p = request.nextUrl.pathname;
   const pagePath = PAGE_PATH.exec(p);
   if (pagePath) {
@@ -147,7 +148,7 @@ export async function proxy(request: NextRequest) {
     const visit = pageVisit(request, host);
     return withVisitCookies(NextResponse.next({ request: { headers: visit.headers } }), visit);
   }
-  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|billing-details|doc|certificate|review|rate|chat|api\/chat|api\/webinars|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
+  if (/^\/(p|site|f|u|w|l|book|pay|learn|invoice|billing-details|doc|certificate|review|rate|chat|api\/chat|api\/hooks|api\/webinars|api\/forms|api\/track|api\/book|api\/pay|api\/payments\/webhook)\//.test(p) || p.startsWith("/api/mcp") || p.startsWith("/api/oauth/") || p.startsWith("/.well-known/") || p.startsWith("/api/billing/webhook/") || p.startsWith("/api/billing/razorpay/callback/") || p.startsWith("/api/channels/") || OPEN_PATHS.has(p) || p.startsWith("/api/learn-oauth/") || p.startsWith("/api/unsubscribe/")) return NextResponse.next();
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
 

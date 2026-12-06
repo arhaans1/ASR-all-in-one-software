@@ -1,10 +1,11 @@
 "use server";
 
-import { cancelEnrollment, createWorkflow, deleteWorkflow, saveWorkflow, setWorkflowStatus, type ExitGoal, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { cancelEnrollment, createWorkflow, deleteWorkflow, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
+import { requestOrigin } from "@/lib/supabase/sign-in-link";
 
 const base = (sub: string) => `/s/${sub}/automations`;
 
@@ -50,5 +51,24 @@ export async function cancelEnrollmentAction(subAccountId: string, workflowId: s
     await requireModule(subAccountId, "automations");
     await asUser((tx) => cancelEnrollment(tx, enrollmentId));
     revalidatePath(`${base(subAccountId)}/${workflowId}`);
+  });
+}
+
+/** "Inbound webhook" trigger: the workflow's URL on this domain (null until saved) and the last request's fields. */
+export async function inboundWebhookAction(subAccountId: string, workflowId: string): Promise<DataResult<InboundInfo & { url: string | null }>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    const info = await asUser((tx) => workflowInboundInfo(tx, subAccountId, workflowId));
+    if (!info) throw new UserFacingError("Workflow not found.");
+    return { ...info, url: info.key ? `${await requestOrigin()}/api/hooks/workflows/${info.key}` : null };
+  });
+}
+
+/** A new webhook URL: the old one stops working at once. */
+export async function regenerateInboundWebhookAction(subAccountId: string, workflowId: string): Promise<DataResult<{ url: string }>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "automations");
+    const key = await asUser((tx) => regenerateInboundKey(tx, subAccountId, workflowId));
+    return { url: `${await requestOrigin()}/api/hooks/workflows/${key}` };
   });
 }

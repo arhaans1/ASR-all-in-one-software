@@ -18,6 +18,8 @@ export type MergeContext = {
   appointment?: Record<string, string | undefined>;
   /** {{form.name}} and {{form.answers}} in a form's confirmation email. */
   form?: Record<string, string | undefined>;
+  /** {{webhook.<field>}} in automations started by an inbound webhook: the request's fields. */
+  webhook?: Record<string, string | undefined>;
   /** Defaults to the current time. */
   now?: Date;
   /** The client account's time zone for {{right_now.*}} (the server runs in UTC). Defaults to India's. */

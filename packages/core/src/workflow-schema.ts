@@ -42,6 +42,7 @@ export const TRIGGER_TYPES = {
   social_comment_keyword: "Comment with a keyword (Facebook / Instagram)",
   social_dm: "New Facebook / Instagram DM",
   instagram_story: "Instagram story reply or mention",
+  inbound_webhook: "Inbound webhook (Zapier, Make, Pabbly, your website…)",
 } as const;
 export type TriggerType = keyof typeof TRIGGER_TYPES;
 
@@ -99,6 +100,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("webinar_left_before_pitch"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("trigger_link_clicked"), linkId: z.string().nullable() }),
   z.object({ type: z.literal("website_form_submitted") }),
+  /** Another app posts to this workflow's own URL (/api/hooks/workflows/<key>, made when the trigger is saved). */
+  z.object({ type: z.literal("inbound_webhook") }),
   /** Daily from `hour` (client's time zone): contacts whose date field is `offsetDays` away (−1 = the day before); `annual` every year. */
   z.object({
     type: z.literal("date_reminder"),

@@ -33,6 +33,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Fallbacks | Yes (email) | Yes, everywhere: `{{contact.first_name \| there}}` |
 | Where used | SMS, email, workflows, funnels, social | Email, WhatsApp, automations, broadcasts, pages and forms |
 | Trigger links | Yes | Yes (automations: "Trigger link clicked") |
+| Inbound webhook trigger | Yes (premium action) | Yes, free: own URL per automation, contact matched or created, `{{webhook.*}}` fields (docs/AUTOMATIONS-MCP.md "Inbound webhook") |
 
 ## Forms (Phase 2)
 

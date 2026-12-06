@@ -107,8 +107,31 @@ work in texts and parameters.
 - `{"type":"trigger_link_clicked","linkId":"<link id>"}`
 - `{"type":"website_form_submitted"}`
 - `{"type":"date_reminder","field":"birthday","offsetDays":0,"annual":true,"hour":9}`
+- `{"type":"inbound_webhook"}`: another app posts to the workflow's own URL (see "Inbound webhook" below)
 
 Empty id lists mean any form, calendar, product or webinar. The single-id key (`formId`, …) can be left out.
+
+### Inbound webhook
+
+The "Inbound webhook" trigger gives the workflow its own secret URL, `https://<app domain>/api/hooks/workflows/<key>`,
+made the first time it is saved with this trigger (the builder shows it with a copy button; `create_workflow` and
+`update_workflow` return it as `webhook_url`). Zapier, Make, Pabbly, a website or another CRM sends a `POST` with
+JSON (an object, or a one-item array) or form fields; query parameters work too. Up to 64 KB and 120 requests a minute.
+
+- The contact is found or created from `email` / `phone` (also `contact_email`, `mobile`, `whatsapp`…) and the name
+  fields (`name`, `full_name`, `first_name`, `last_name`). One of email or phone is required (otherwise 422).
+- Nested objects are read one level deep: `{"contact": {"email": …}}` becomes `contact_email` and fills the contact;
+  `data` and `fields` objects are read without a prefix. Field names are lowercased with `_` for spaces and symbols.
+- Fields named like one of the account's contact custom fields (by key, e.g. `city`) fill that field.
+- Every field (up to 60, 2,000 characters each) is kept on the run: use `{{webhook.<field>}}` in any step, e.g.
+  `{{webhook.plan}}` or `{{webhook.utm_source}}`. A note on the contact lists what was received.
+- The last request is shown in the builder with the tag for each field. While the automation is off every request
+  is saved there (send a test before building the steps; nobody is enrolled until it is on); while it is on, at most
+  one every 10 minutes.
+- Answers: `200 {"ok":true,"started":true}` (or `"started":false` when the contact is already in the run or the
+  automation is off), `404` unknown URL, `413` too large, `422` no email or phone, `429` too many requests.
+- "Make a new URL" replaces the key; the old URL stops working at once. Anyone with the URL can add contacts, so
+  keep it private.
 
 ### Exit goals
 
