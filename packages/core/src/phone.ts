@@ -19,7 +19,8 @@ export function countryFromHeader(v: string | null | undefined): CountryCode {
   return isCountryCode(c) ? c : DEFAULT_COUNTRY;
 }
 
-const flag = (cc: string) => String.fromCodePoint(...[...cc.toUpperCase()].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
+/** The flag emoji for a country code ("IN" → 🇮🇳). */
+export const flag = (cc: string) => String.fromCodePoint(...[...cc.toUpperCase()].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
 const names = typeof Intl !== "undefined" && "DisplayNames" in Intl ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
 
 /** Country choices for a dropdown: flag, name and dial code (India first). */

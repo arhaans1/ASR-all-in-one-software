@@ -26,6 +26,7 @@ vi.mock("@asr/core", async (importOriginal) => {
     updateFormFromSpec: async (_tx: unknown, _s: string, _id: string, input: unknown) => (calls.push(["update_form", input]), form),
     addFormToFunnel: async (_tx: unknown, _s: string, funnelId: string, formId: string, opts: unknown) => (calls.push(["add_form", funnelId, formId, opts]), { wired: [{ id: "w1", name: "Course: W1" }] }),
     getForm: async () => form,
+    idleFormAutomations: async () => idleRows,
     getPage: async () => pageRow,
     savePageContent: async (_tx: unknown, _s: string, id: string, content: unknown) => void calls.push(["save_page", id, content]),
     listPipelineSummaries: async () => [{ id: "p1", name: "Sales" }, { id: "p2", name: "Coaching" }],
@@ -33,6 +34,8 @@ vi.mock("@asr/core", async (importOriginal) => {
   };
 });
 
+// Automations the form starts that aren't on (empty: all on).
+let idleRows: { id: string; name: string; status: string; formIds: string[] }[] = [];
 // A section page with a pop-up (and its own tracking code, which set_page_popup must leave alone).
 let pageRow: unknown = null;
 const real = await vi.importActual<typeof import("@asr/core")>("@asr/core");
@@ -168,6 +171,22 @@ describe("MCP create_custom_field and forms", () => {
     calls.length = 0;
     await setup("user")("add_form_to_funnel")({ sub_account_id: SUB, funnel_id: FUNNEL, form_id: PAGE, wire_automations: false });
     expect(calls).toEqual([["add_form", FUNNEL, PAGE, { wire: false }]]);
+  });
+
+  it("add_form_to_funnel warns when an automation the form starts is a draft (submissions would create no deal)", async () => {
+    const quiet = (await setup("user")("add_form_to_funnel")({ sub_account_id: SUB, funnel_id: FUNNEL, form_id: PAGE, wire_automations: true })) as Record<string, unknown>;
+    expect(quiet.warning).toBeUndefined();
+    idleRows = [{ id: "w1", name: "Course: W1", status: "draft", formIds: [PAGE] }];
+    try {
+      const out = (await setup("user")("add_form_to_funnel")({ sub_account_id: SUB, funnel_id: FUNNEL, form_id: PAGE, wire_automations: true })) as { warning: string; inactive_automations: unknown };
+      expect(out.warning).toContain("“Course: W1” is a draft");
+      expect(out.warning).toContain("publish_funnel");
+      expect(out.inactive_automations).toEqual([{ id: "w1", name: "Course: W1", status: "draft" }]);
+      const created = (await setup("user")("create_form")({ sub_account_id: SUB, name: "Sales", fields: [{ kind: "email" }], funnel_id: FUNNEL, wire_automations: true })) as { warning?: string };
+      expect(created.warning).toContain("is a draft");
+    } finally {
+      idleRows = [];
+    }
   });
 
   it("maps the form theme (snake_case, null clears) and a funnel's form matches its pages by default", async () => {

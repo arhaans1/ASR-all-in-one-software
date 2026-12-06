@@ -1,6 +1,8 @@
 import "server-only";
 import {
   addFormToFunnel,
+  idleAutomationText,
+  idleFormAutomations,
   getConversationAi,
   saveConversationAi,
   setConversationAi,
@@ -547,6 +549,20 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
         redirectUrl: s.disqualify.redirect_url === undefined ? undefined : s.disqualify.redirect_url || null,
       },
     };
+  /**
+   * Adds a form to a funnel and reports the automations it now starts, with a warning when an automation it starts
+   * is a draft or paused (the form would collect submissions with no deal or messages).
+   */
+  const addToFunnel = async (tx: Parameters<typeof addFormToFunnel>[0], subAccountId: string, funnelId: string, formId: string, wire: boolean) => {
+    const { wired } = await addFormToFunnel(tx, subAccountId, funnelId, formId, { wire });
+    const idle = await idleFormAutomations(tx, subAccountId, [formId]);
+    if (!idle.length) return { automations_now_started_by_this_form: wired };
+    return {
+      automations_now_started_by_this_form: wired,
+      warning: `The form takes submissions, but ${idle.map(idleAutomationText).join(" and ")}, so nothing runs for them yet (no deal, no messages). Publish the funnel (publish_funnel) or turn ${idle.length === 1 ? "it" : "them"} on (set_workflow_status) before sending traffic.`,
+      inactive_automations: idle.map((x) => ({ id: x.id, name: x.name, status: x.status })),
+    };
+  };
   const formReply = (f: FormRecord) => ({
     id: f.id,
     name: f.name,
@@ -628,8 +644,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
         const withTheme = funnel_id && !spec?.theme ? { ...spec, theme: { matchPage: true } } : spec;
         const form = await createFormFromSpec(tx, a.scope, { name, fields: toSpecFields(fields), settings: withTheme });
         if (!funnel_id) return formReply(form);
-        const { wired } = await addFormToFunnel(tx, a.scope.subAccountId, funnel_id, form.id, { wire: wire_automations });
-        return { ...formReply(form), funnel_id, automations_now_started_by_this_form: wired };
+        return { ...formReply(form), funnel_id, ...(await addToFunnel(tx, a.scope.subAccountId, funnel_id, form.id, wire_automations)) };
       });
     },
   );
@@ -647,14 +662,13 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "add_form_to_funnel",
-    "Add an existing form to a funnel (e.g. a custom sales or assessment form made after the funnel), so it's paused and resumed with it, and (wire_automations, default on) the funnel's form automations, such as the template's deal-creating one, also start on it. Returns the automations now started by the form.",
+    "Add an existing form to a funnel (e.g. a custom sales or assessment form made after the funnel), so it's paused and resumed with it, and (wire_automations, default on) the funnel's form automations, such as the template's deal-creating one, also start on it. Returns the automations now started by the form, and a warning when one of them is a draft or paused (the form would take submissions but create no deal or messages until the funnel is published or the automation is turned on).",
     { ...subArg, funnel_id: z.uuid(), form_id: z.uuid(), wire_automations: z.boolean().default(true) },
     async ({ sub_account_id, funnel_id, form_id, wire_automations }) => {
       const a = await ctx.account(sub_account_id);
       return ctx.as(async (tx) => {
         if (!(await getForm(tx, a.scope.subAccountId, form_id))) throw new UserFacingError("No form with that id.");
-        const { wired } = await addFormToFunnel(tx, a.scope.subAccountId, funnel_id, form_id, { wire: wire_automations });
-        return { funnel_id, form_id, automations_now_started_by_this_form: wired };
+        return { funnel_id, form_id, ...(await addToFunnel(tx, a.scope.subAccountId, funnel_id, form_id, wire_automations)) };
       });
     },
   );

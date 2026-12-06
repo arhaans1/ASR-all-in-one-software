@@ -1,7 +1,8 @@
-import { getForm, listCustomFields, listHostCandidates, oneByOne } from "@asr/core";
+import { getForm, idleFormAutomations, listCustomFields, listHostCandidates, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { IdleAutomationsNotice } from "@/components/automations/idle-automations-notice";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { FormBuilder } from "./form-builder";
@@ -12,18 +13,25 @@ export default async function FormBuilderPage({ params }: { params: Promise<{ su
   const { subAccountId, formId } = await params;
   const loaded = startLoading(
     asUser((tx) =>
-      oneByOne(() => getForm(tx, subAccountId, formId), () => listCustomFields(tx, subAccountId, "contact").catch(() => []), () => listHostCandidates(tx, subAccountId).catch(() => [])),
+      oneByOne(
+        () => getForm(tx, subAccountId, formId),
+        () => listCustomFields(tx, subAccountId, "contact").catch(() => []),
+        () => listHostCandidates(tx, subAccountId).catch(() => []),
+        // Automations this form starts that aren't on (its submissions would go nowhere).
+        () => (/^[0-9a-f-]{36}$/i.test(formId) ? idleFormAutomations(tx, subAccountId, [formId]).catch(() => []) : Promise.resolve([])),
+      ),
     ),
   );
   const ctx = await requireModule(subAccountId, "funnels");
   if (!/^[0-9a-f-]{36}$/i.test(formId)) notFound();
-  const [form, defs, team] = await loaded();
+  const [form, defs, team, idle] = await loaded();
   if (!form) notFound();
   return (
     <>
       <Link href={`/s/${subAccountId}/forms`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
         <ArrowLeft className="size-4" /> Forms
       </Link>
+      {form.status === "active" ? <IdleAutomationsNotice subAccountId={subAccountId} automations={idle} /> : null}
       <FormBuilder
         key={form.updatedAt.toISOString()}
         subAccountId={subAccountId}
