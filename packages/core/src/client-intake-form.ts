@@ -319,7 +319,22 @@ export function intakeProgress(answers: IntakeAnswers, saved: readonly IntakeSec
 }
 
 /** The onboarding template's client steps the intake covers; they tick themselves once their part is filled in. */
-export const INTAKE_STEP_KEYS = ["fill_worksheet", "domain_access", "payment_gateway", "meta_access"] as const;
+export const INTAKE_STEP_KEYS = ["fill_worksheet", "domain_access", "payment_gateway", "meta_access", "upload_logo", "upload_images", "upload_testimonials"] as const;
+
+/**
+ * Files the client adds from the onboarding form. They go into the media library's folders, tagged "onboarding" and
+ * with the kind, and tick their step on the first upload. Testimonials can also be MP4 / MOV videos.
+ */
+export const INTAKE_UPLOADS = {
+  logo: { folder: "brand", step: "upload_logo", title: "Your logo", hint: "The best-quality file you have. A PNG with a transparent background is ideal.", video: false },
+  photo: { folder: "brand", step: "upload_images", title: "Photos of you", hint: "For the \"About\" and \"Meet the founder\" parts of your pages. A mix of professional and natural shots works well.", video: false },
+  testimonial: { folder: "testimonials", step: "upload_testimonials", title: "Testimonials and case studies", hint: "Screenshots of messages and reviews, before-and-after results, or short videos.", video: true },
+} as const;
+export type IntakeUploadKind = keyof typeof INTAKE_UPLOADS;
+export const INTAKE_UPLOAD_KINDS = Object.keys(INTAKE_UPLOADS) as IntakeUploadKind[];
+/** A file the client added from the onboarding form (logo, photo or testimonial). */
+export type IntakeUpload = { id: string; kind: IntakeUploadKind; name: string; url: string; mime: string; sizeBytes: number; createdAt: string };
+export const isIntakeUploadKind = (v: unknown): v is IntakeUploadKind => typeof v === "string" && v in INTAKE_UPLOADS;
 export type IntakeStepKey = (typeof INTAKE_STEP_KEYS)[number];
 
 /** The question sections that make up "fill in the worksheet" (access sections have their own steps). */
@@ -331,8 +346,9 @@ const WORKSHEET_SECTIONS = ["contact", "business", "audience", "method", "positi
  * - domain_access: the domain section is complete and, when they chose to share a login, both parts are saved.
  * - payment_gateway: Razorpay connected or the Key Secret sent with the Key ID, or the gateway login and password saved.
  * - meta_access: they confirmed partner access.
+ * - upload_logo / upload_images / upload_testimonials: at least one file of that kind added from the form.
  */
-export function intakeStepsDone(answers: IntakeAnswers, saved: IntakeSecretKind[], submitted: boolean): IntakeStepKey[] {
+export function intakeStepsDone(answers: IntakeAnswers, saved: IntakeSecretKind[], submitted: boolean, uploaded: readonly IntakeUploadKind[] = []): IntakeStepKey[] {
   const progress = intakeProgress(answers, saved);
   const complete = (key: string) => progress.sections.find((s) => s.key === key)?.complete ?? false;
   const done: IntakeStepKey[] = [];
@@ -341,5 +357,6 @@ export function intakeStepsDone(answers: IntakeAnswers, saved: IntakeSecretKind[
   if (complete("domain")) done.push("domain_access");
   if (gatewayShared(answers, saved)) done.push("payment_gateway");
   if (answers.meta?.partnerAccess === true) done.push("meta_access");
+  for (const kind of new Set(uploaded)) done.push(INTAKE_UPLOADS[kind].step);
   return done;
 }

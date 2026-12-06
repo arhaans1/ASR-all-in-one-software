@@ -67,23 +67,32 @@ const guides = (ctx: GuideContext): Record<string, StepGuide> => ({
   },
   upload_logo: {
     eyebrow: "Brand assets",
-    summary: "Upload your logo so we can use it across your ads, pages and community. The highest-quality file you have is best: PNG with a transparent background, or SVG.",
-    actions: [{ label: "Open your assets folder", source: "assets", primary: true }],
-    where: "02 Clients Assets › Logos",
+    summary: "Upload your logo so we can use it across your ads, pages and community. The highest-quality file you have is best: a PNG with a transparent background. Have an SVG or a design file? Put it in your assets folder.",
+    actions: [
+      { label: "Upload in the onboarding form", source: "form", primary: true },
+      { label: "Open your assets folder", source: "assets" },
+    ],
+    where: "Your project › Onboarding form › Your files",
     doneLabel: "I've uploaded my logo",
   },
   upload_images: {
     eyebrow: "Brand assets",
     summary: "Add clear photos of you for the \"About\" and \"Meet the founder\" sections of your pages. A mix of professional and natural shots works well.",
-    actions: [{ label: "Open your assets folder", source: "assets", primary: true }],
-    where: "02 Clients Assets › Coach Images",
+    actions: [
+      { label: "Upload in the onboarding form", source: "form", primary: true },
+      { label: "Open your assets folder", source: "assets" },
+    ],
+    where: "Your project › Onboarding form › Your files",
     doneLabel: "I've uploaded my photos",
   },
   upload_testimonials: {
     eyebrow: "Proof",
-    summary: "Share as many testimonials and case studies as you can. Any format is fine: screenshots, videos, voice notes or written reviews.",
-    actions: [{ label: "Open your assets folder", source: "assets", primary: true }],
-    where: "02 Clients Assets › Testimonials",
+    summary: "Share as many testimonials and case studies as you can. Upload screenshots and short videos in the onboarding form; voice notes and documents can go in your assets folder.",
+    actions: [
+      { label: "Upload in the onboarding form", source: "form", primary: true },
+      { label: "Open your assets folder", source: "assets" },
+    ],
+    where: "Your project › Onboarding form › Your files",
     doneLabel: "I've uploaded my testimonials",
   },
   meta_access: {

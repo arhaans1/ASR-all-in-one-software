@@ -1,10 +1,24 @@
-import { clientIntake, clientIntakeSecrets, projects, projectTasks, type UserTx } from "@asr/db";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { clientIntake, clientIntakeSecrets, mediaAssets, projects, projectTasks, type UserTx } from "@asr/db";
+import { and, arrayContains, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { decryptSecret, encryptSecret } from "./ai";
-import { INTAKE_SECTIONS, intakeProgress, intakeStepsDone, parseIntakeSection, type IntakeAnswers, type IntakeSecretKind } from "./client-intake-form";
+import { mediaPublicUrl } from "./ai-gen/images";
+import {
+  INTAKE_SECTIONS,
+  INTAKE_UPLOAD_KINDS,
+  INTAKE_UPLOADS,
+  intakeProgress,
+  intakeStepsDone,
+  isIntakeUploadKind,
+  parseIntakeSection,
+  type IntakeAnswers,
+  type IntakeSecretKind,
+  type IntakeUpload,
+  type IntakeUploadKind,
+} from "./client-intake-form";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { getTaxProfile, isValidGstin, saveTaxProfile } from "./gst";
 import { verifyCredentials } from "./payment-providers";
+import { MEDIA_MAX_BYTES, MEDIA_MIME, MEDIA_VIDEO_MAX_BYTES, MEDIA_VIDEO_MIME } from "./media";
 import { connectPaymentAccount } from "./payments";
 
 export * from "./client-intake-form";
@@ -189,7 +203,8 @@ export async function connectIntakeGateway(
  */
 export async function syncIntakeSteps(tx: UserTx, subAccountId: string): Promise<string[]> {
   const intake = await getClientIntake(tx, subAccountId);
-  const want = intakeStepsDone(intake.answers, intake.secretsSaved.map((s) => s.kind), intake.status === "submitted");
+  const uploaded = [...new Set((await listIntakeUploads(tx, subAccountId)).map((u) => u.kind))];
+  const want = intakeStepsDone(intake.answers, intake.secretsSaved.map((s) => s.kind), intake.status === "submitted", uploaded);
   if (!want.length) return [];
   const tasks = await tx
     .select({ id: projectTasks.id, key: projectTasks.taskKey })
@@ -207,4 +222,71 @@ export async function syncIntakeSteps(tx: UserTx, subAccountId: string): Promise
     }
   }
   return [...new Set(ticked)];
+}
+
+
+/** The onboarding files still in the library, newest first. The client and the team both see them. */
+export async function listIntakeUploads(tx: UserTx, subAccountId: string): Promise<IntakeUpload[]> {
+  const rows = await tx
+    .select({ id: mediaAssets.id, name: mediaAssets.name, path: mediaAssets.path, mime: mediaAssets.mime, sizeBytes: mediaAssets.sizeBytes, tags: mediaAssets.tags, createdAt: mediaAssets.createdAt })
+    .from(mediaAssets)
+    .where(and(eq(mediaAssets.subAccountId, subAccountId), arrayContains(mediaAssets.tags, ["onboarding"]), isNull(mediaAssets.deletedAt)))
+    .orderBy(desc(mediaAssets.createdAt))
+    .limit(300);
+  return rows.flatMap((r) => {
+    const kind = INTAKE_UPLOAD_KINDS.find((k) => r.tags.includes(k));
+    return kind ? [{ id: r.id, kind, name: r.name, url: mediaPublicUrl(r.path), mime: r.mime, sizeBytes: r.sizeBytes, createdAt: r.createdAt.toISOString() }] : [];
+  });
+}
+
+/** Checks a new onboarding file before it's stored: its kind, type and size. Returns the library folder. */
+export function checkIntakeUpload(kind: unknown, mime: string, sizeBytes: number): { kind: IntakeUploadKind; folder: string; video: boolean } {
+  if (!isIntakeUploadKind(kind)) throw new UserFacingError("Choose what you're uploading.");
+  const spec = INTAKE_UPLOADS[kind];
+  const video = (MEDIA_VIDEO_MIME as readonly string[]).includes(mime);
+  if (video && !spec.video) throw new UserFacingError("Use an image here: PNG, JPEG, WebP or GIF.");
+  if (!video && !(MEDIA_MIME as readonly string[]).includes(mime)) throw new UserFacingError(spec.video ? "Use an image (PNG, JPEG, WebP, GIF) or an MP4 / MOV video." : "Use a PNG, JPEG, WebP or GIF image.");
+  if (!(sizeBytes > 0)) throw new UserFacingError("That file is empty.");
+  if (video ? sizeBytes > MEDIA_VIDEO_MAX_BYTES : sizeBytes > MEDIA_MAX_BYTES) throw new UserFacingError(video ? "Videos can be up to 50 MB." : "Images can be up to 15 MB.");
+  return { kind, folder: spec.folder, video };
+}
+
+/**
+ * Records a file the client just stored at `path` (with their own Supabase session, so Storage RLS applied) in the
+ * media library: the kind's folder, tagged "onboarding" and the kind. Then ticks the matching step.
+ */
+export async function registerIntakeUpload(
+  tx: UserTx,
+  scope: Scope,
+  input: { kind: unknown; path: string; name: string; mime: string; sizeBytes: number; width?: number | null; height?: number | null },
+): Promise<{ upload: IntakeUpload; ticked: string[] }> {
+  const { kind, folder } = checkIntakeUpload(input.kind, input.mime, input.sizeBytes);
+  const prefix = `${scope.subAccountId}/${folder}/`;
+  const rest = input.path.slice(prefix.length);
+  if (!input.path.startsWith(prefix) || !/^[0-9a-f-]{36}\.[a-z0-9]{2,5}$/.test(rest)) throw new UserFacingError("That file isn't in this account's library.");
+  const name = input.name.trim().slice(0, 200) || INTAKE_UPLOADS[kind].title;
+  let id: string;
+  try {
+    const [row] = await tx
+      .insert(mediaAssets)
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, folder, name, path: input.path, mime: input.mime, sizeBytes: input.sizeBytes, width: input.width ?? null, height: input.height ?? null, tags: ["onboarding", kind], createdBy: scope.userId })
+      .returning({ id: mediaAssets.id, createdAt: mediaAssets.createdAt });
+    id = row!.id;
+    const ticked = await syncIntakeSteps(tx, scope.subAccountId);
+    return { upload: { id, kind, name, url: mediaPublicUrl(input.path), mime: input.mime, sizeBytes: input.sizeBytes, createdAt: row!.createdAt.toISOString() }, ticked };
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("You can't add files to this onboarding form.");
+    if ((error as { cause?: { code?: string } }).cause?.code === "23505") throw new UserFacingError("That file is already uploaded.");
+    throw error;
+  }
+}
+
+/** Takes a file back out of the form (archived in the library, like everywhere else). Only the person who added it. */
+export async function removeIntakeUpload(tx: UserTx, subAccountId: string, id: string) {
+  const rows = await tx
+    .update(mediaAssets)
+    .set({ deletedAt: sql`now()` })
+    .where(and(eq(mediaAssets.id, id), eq(mediaAssets.subAccountId, subAccountId), arrayContains(mediaAssets.tags, ["onboarding"]), isNull(mediaAssets.deletedAt)))
+    .returning({ id: mediaAssets.id });
+  if (!rows.length) throw new UserFacingError("You can only remove files you added yourself.");
 }

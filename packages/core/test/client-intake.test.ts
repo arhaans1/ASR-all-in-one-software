@@ -5,7 +5,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   applyIntakeTaxProfile,
+  checkIntakeUpload,
   connectIntakeGateway,
+  listIntakeUploads,
+  registerIntakeUpload,
+  removeIntakeUpload,
   createAgency,
   createProject,
   createSubAccount,
@@ -102,6 +106,20 @@ describe("steps the intake ticks (pure)", () => {
     expect(intakeStepsDone({ payment: { keyId: "rzp_live_abcdef" } }, ["gateway_key_secret"], false)).toEqual(["payment_gateway"]);
     expect(intakeStepsDone({ payment: { provider: "cashfree" } }, ["gateway_login"], false)).toEqual([]);
     expect(intakeStepsDone({ payment: { provider: "cashfree" } }, ["gateway_login", "gateway_password"], false)).toEqual(["payment_gateway"]);
+    // Uploads: one file of a kind ticks its step.
+    expect(intakeStepsDone({}, [], false, ["logo", "testimonial", "testimonial"])).toEqual(["upload_logo", "upload_testimonials"]);
+    expect(intakeStepsDone({}, [], false, ["photo"])).toEqual(["upload_images"]);
+  });
+
+  it("checks an onboarding file's kind, type and size", () => {
+    expect(checkIntakeUpload("logo", "image/png", 1000)).toEqual({ kind: "logo", folder: "brand", video: false });
+    expect(checkIntakeUpload("testimonial", "video/mp4", 1000)).toEqual({ kind: "testimonial", folder: "testimonials", video: true });
+    expect(() => checkIntakeUpload("contract", "image/png", 1000)).toThrow(UserFacingError);
+    expect(() => checkIntakeUpload("logo", "video/mp4", 1000)).toThrow(/image/);
+    expect(() => checkIntakeUpload("photo", "image/svg+xml", 1000)).toThrow(UserFacingError);
+    expect(() => checkIntakeUpload("photo", "image/png", 16 * 1024 * 1024)).toThrow(/15 MB/);
+    expect(() => checkIntakeUpload("testimonial", "video/quicktime", 51 * 1024 * 1024)).toThrow(/50 MB/);
+    expect(() => checkIntakeUpload("logo", "image/png", 0)).toThrow(/empty/);
   });
 
   it("the worksheet step needs every question section that applies, not the access sections", () => {
@@ -266,6 +284,28 @@ describe("intake effects (database)", () => {
     expect(now.completion).toBe(intakeProgress(now.answers, now.secretsSaved.map((x) => x.kind)).percent);
     // People outside the agency tick nothing.
     expect(await as(outsider, (tx) => syncIntakeSteps(tx, sub2))).toEqual([]);
+
+    // Uploads go into the library's folders and tick their step on the first file.
+    const file = (folder: string, ext = "png") => `${sub2}/${folder}/${crypto.randomUUID()}.${ext}`;
+    const logo = await as(client, (tx) => registerIntakeUpload(tx, scopeClient, { kind: "logo", path: file("brand"), name: "logo.png", mime: "image/png", sizeBytes: 2048, width: 400, height: 200 }));
+    expect(logo.ticked).toEqual(["upload_logo"]);
+    expect(logo.upload).toMatchObject({ kind: "logo", name: "logo.png" });
+    const clip = await as(client, (tx) => registerIntakeUpload(tx, scopeClient, { kind: "testimonial", path: file("testimonials", "mp4"), name: "Asha.mp4", mime: "video/mp4", sizeBytes: 4096 }));
+    expect(clip.ticked).toEqual(["upload_testimonials"]);
+    const second = await as(client, (tx) => registerIntakeUpload(tx, scopeClient, { kind: "logo", path: file("brand"), name: "logo-dark.png", mime: "image/png", sizeBytes: 2048 }));
+    expect(second.ticked).toEqual([]);
+    expect((await keys()).filter((k) => k?.startsWith("upload_")).sort()).toEqual(["upload_logo", "upload_testimonials"]);
+    // Not outside the kind's folder or the account; not a kind we don't know.
+    await expect(as(client, (tx) => registerIntakeUpload(tx, scopeClient, { kind: "photo", path: file("testimonials"), name: "me.png", mime: "image/png", sizeBytes: 10 }))).rejects.toThrow(/library/);
+    await expect(as(client, (tx) => registerIntakeUpload(tx, scopeClient, { kind: "photo", path: `${subAccountId}/brand/${crypto.randomUUID()}.png`, name: "me.png", mime: "image/png", sizeBytes: 10 }))).rejects.toThrow(/library/);
+    await expect(as(client, (tx) => registerIntakeUpload(tx, scopeClient, { kind: "photo", path: `${sub2}/brand/../other/x.png`, name: "me.png", mime: "image/png", sizeBytes: 10 }))).rejects.toThrow(/library/);
+    await expect(as(outsider, (tx) => registerIntakeUpload(tx, { ...scopeClient, userId: outsider }, { kind: "photo", path: file("brand"), name: "x.png", mime: "image/png", sizeBytes: 10 }))).rejects.toThrow(UserFacingError);
+    // Both sides list them; the client removes their own file, the steps stay ticked.
+    expect((await as(owner, (tx) => listIntakeUploads(tx, sub2))).map((u) => u.name).sort()).toEqual(["Asha.mp4", "logo-dark.png", "logo.png"]);
+    await as(client, (tx) => removeIntakeUpload(tx, sub2, logo.upload.id));
+    expect((await as(client, (tx) => listIntakeUploads(tx, sub2))).map((u) => u.name).sort()).toEqual(["Asha.mp4", "logo-dark.png"]);
+    await expect(as(client, (tx) => removeIntakeUpload(tx, sub2, logo.upload.id))).rejects.toThrow(UserFacingError);
+    expect(await keys()).toContain("upload_logo");
   });
 });
 
