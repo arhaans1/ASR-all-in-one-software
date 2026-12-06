@@ -655,6 +655,29 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           </Select>
         </div>
       );
+    case "drip":
+      return (
+        <div className={box}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-32">
+              <Label htmlFor={f("drip-n")}>Contacts per batch</Label>
+              <Input id={f("drip-n")} type="number" min={1} max={100000} value={s.batchSize} disabled={disabled} onChange={(e) => onChange({ batchSize: Number(e.target.value) })} />
+            </div>
+            <div className="w-24">
+              <Label htmlFor={f("drip-every")}>Every</Label>
+              <Input id={f("drip-every")} type="number" min={1} max={720} value={s.every} disabled={disabled} onChange={(e) => onChange({ every: Number(e.target.value) })} />
+            </div>
+            <Select value={s.unit} disabled={disabled} aria-label="Drip interval unit" onChange={(e) => onChange({ unit: e.target.value as "hours" })} className="w-32">
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </Select>
+          </div>
+          <p className="text-xs text-muted">
+            Lets at most {s.batchSize || "…"} contacts through every {s.every === 1 ? s.unit.replace(/s$/, "") : `${s.every || "…"} ${s.unit}`}. The first ones carry on straight away; the rest wait for the next batch. Handy after a big import, so emails and calls are spread out.
+          </p>
+        </div>
+      );
     case "send_email":
       return (
         <div className={box}>

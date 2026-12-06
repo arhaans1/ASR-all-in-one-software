@@ -41,6 +41,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   end_workflow: { type: "end_workflow", workflowId: "<workflow id>" },
   update_custom_value: { type: "update_custom_value", key: "next_webinar_date", value: "{{webhook.date}}" },
   ai_prompt: { type: "ai_prompt", prompt: "Summarise this enquiry in one line: {{webhook.message}}", saveTo: "field", target: "enquiry_summary" },
+  drip: { type: "drip", batchSize: 50, every: 1, unit: "hours" },
   go_to: { type: "go_to", stepId: "<id of a main step>", times: 3 },
   if_else: { type: "if_else", condition: "has_tag", tag: "vip", yes: [{ type: "add_tag", tag: "priority" }], no: [{ type: "wait", amount: 1, unit: "days" }] },
   webhook: { type: "webhook", url: "https://hooks.example.com/lead", secret: "" },
@@ -72,6 +73,8 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
     "Sets one of the client account's custom values (key as in {{custom_values.<key>}}; shared by every contact, so later messages to anyone use it). value takes merge fields, up to 5,000 characters. Skipped when the account has no custom value with that key (create it first).",
   ai_prompt:
     "Asks the client account's own AI (its key under Pages → AI settings; billed to the client, counted in the plan's AI requests) the prompt, with merge fields filled in (up to 4,000 characters). The answer is {{ai.answer}} in later steps of this run (e.g. a send_email body or an if_else). saveTo: none | field (target = a contact field key: first_name, last_name, company_name, source or a custom field key; checked against its type) | custom_value (target = the custom value key). Skipped, and the run carries on, with no AI key, at the AI limit or when the AI fails. Ask for plain text and say how long.",
+  drip:
+    "Lets contacts through in batches (GHL's Drip mode): at most batchSize (1-100000) contacts every `every` (1-720) unit (minutes | hours | days). The first batch goes straight on; later contacts wait for the next free batch, then carry on. Batches are counted per step, across all runs of this workflow.",
   go_to:
     "Jumps to a main (top-level) step of this workflow, back to repeat steps or ahead; give that step an id (e.g. \"id\":\"follow_up\") and use it as stepId. times 1-100: how often per run, then it carries on with the next step. Put a wait in the loop, e.g. wait 1 day → send_email → go_to (times 3) for three daily reminders.",
   notify_team: "to: admins | emails (emails: comma-separated addresses).",

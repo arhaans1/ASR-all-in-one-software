@@ -495,6 +495,19 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           await advance(i + 1, "active", at, null, "waiting", `${describeStep(step)} (until ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
           return "waiting";
         }
+        case "drip": {
+          // Its batch's release time; the first ones in a batch go straight on, the rest wait (GHL's Drip mode).
+          const seconds = Math.round(waitMs({ amount: step.every, unit: step.unit }) / 1000);
+          const [row] = await run((tx) => tx.execute<{ at: string | Date | null }>(sql`select app.workflow_drip_slot(${e.id}, ${step.id}, ${step.batchSize}, ${seconds}) as at`));
+          const at = row?.at ? new Date(row.at) : null;
+          if (!at || at.getTime() <= now().getTime() + 30_000) {
+            detail = `${describeStep(step)}: let through now`;
+            break;
+          }
+          skipMessages = false;
+          await advance(i + 1, "active", new Date(at.getTime() - 5_000), null, "waiting", `${describeStep(step)} (next batch at ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
+          return "waiting";
+        }
         case "wait_event": {
           const [row] = await run((tx) => tx.execute<{ at: string | Date | null }>(sql`select app.workflow_event_time(${e.id}, ${step.source}, ${step.ref}) as at`));
           const event = row?.at ? new Date(row.at) : null;
