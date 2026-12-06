@@ -10,6 +10,7 @@ import { Badge, EmptyState, PageHeader, SelectField, table } from "@/components/
 import { cn } from "@/components/ui/cn";
 import { asUser, requireAgency } from "@/lib/session";
 import { createAgencyProjectAction } from "./actions";
+import { AssigneeFilter } from "./assignee-filter";
 import { ProjectsBoard } from "./board";
 
 export const metadata = { title: "Projects" };
@@ -24,7 +25,7 @@ const VIEWS = [
 ] as const;
 
 /** Every client's project in one place: what stage it's in, who is waiting on whom, what's due. */
-export default async function AgencyProjects({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ view?: string; mine?: string; layout?: string }> }) {
+export default async function AgencyProjects({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ view?: string; mine?: string; layout?: string; assignee?: string }> }) {
   const { agencyId } = await params;
   const sp = await searchParams;
   const ctx = await requireAgency(agencyId);
@@ -36,11 +37,12 @@ export default async function AgencyProjects({ params, searchParams }: { params:
   const inView = all.filter((p) =>
     board ? p.status !== "archived" : view === "all" ? p.status !== "archived" : view === "active" ? ACTIVE_PROJECT_STATUSES.includes(p.status) : p.status === view,
   );
-  const rows = (mine ? inView.filter((p) => p.operatorId === ctx.userId) : inView).sort(
+  const assignee = team.some((m) => m.userId === sp.assignee) ? sp.assignee! : "";
+  const rows = inView.filter((p) => (!mine || p.operatorId === ctx.userId) && (!assignee || p.assigneeIds.includes(assignee))).sort(
     (a, b) => Number(b.progress.overdue) - Number(a.progress.overdue) || (a.progress.nextDue?.date ?? "9").localeCompare(b.progress.nextDue?.date ?? "9"),
   );
   const active = all.filter((p) => ACTIVE_PROJECT_STATUSES.includes(p.status));
-  const href = (v: string, m: boolean, b = board) => `?view=${v}${m ? "&mine=1" : ""}${b ? "&layout=board" : ""}`;
+  const href = (v: string, m: boolean, b = board) => `?view=${v}${m ? "&mine=1" : ""}${b ? "&layout=board" : ""}${assignee ? `&assignee=${assignee}` : ""}`;
 
   return (
     <>
@@ -79,7 +81,8 @@ export default async function AgencyProjects({ params, searchParams }: { params:
             ))}
           </nav>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {team.length > 1 ? <AssigneeFilter team={team} value={assignee} /> : null}
           <Link href={href(view, !mine)} className={cn("rounded-lg border px-3 py-1.5 text-sm", mine ? "border-brand bg-brand-soft text-brand" : "border-line bg-surface text-muted hover:text-ink")}>
             {mine ? "✓ " : ""}Managed by me
           </Link>
@@ -118,7 +121,7 @@ export default async function AgencyProjects({ params, searchParams }: { params:
         />
       ) : rows.length === 0 ? (
         <EmptyState icon={FolderKanban} title={all.length ? "Nothing in this view" : "No projects yet"}>
-          {all.length ? "Try another status, or turn off “Managed by me”." : "Press “New project”, pick a client account and start from a VSL, Webinar or CAM template."}
+          {all.length ? "Try another status, or clear “Managed by me” and the assignee filter." : "Press “New project”, pick a client account and start from a VSL, Webinar or CAM template."}
         </EmptyState>
       ) : (
         <div className={table.wrap}>

@@ -101,5 +101,10 @@ Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSectio
   the account, inside a savepoint: when the account's plan has no Projects (or the person can't add projects there)
   it's skipped and the account is still created. Without an owner invitation, you land on the new project.
 
-MCP tools: `set_project_status`; `create_project` accepts the new statuses; `create_client_account` takes
+- **Assign to**: each team task on a project's board has an assignee menu (people on the agency team). The task then
+  shows on that person's board under "Project tasks assigned to you". The agency page's **Tasks for** menu shows only
+  projects where that person has open tasks (with the status tabs, the board and "Managed by me").
+
+MCP tools: `set_project_status`; `edit_project_board` takes `{ op: "assignTask", id, assigneeId }` (null clears it);
+`create_project` accepts the new statuses; `create_client_account` takes
 `project_template` (VSL, Webinar or CAM) and returns `project_id` (null when skipped).

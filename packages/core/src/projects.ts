@@ -1,4 +1,4 @@
-import { projectNotes, projectPhases, projects, projectTasks, projectUpdateReads, profiles, subAccounts, type UserTx } from "@asr/db";
+import { agencyMembers, projectNotes, projectPhases, projects, projectTasks, projectUpdateReads, profiles, subAccounts, type UserTx } from "@asr/db";
 import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -63,10 +63,13 @@ export async function listProjects(tx: UserTx, where: { subAccountId: string } |
     .orderBy(asc(subAccounts.name), asc(projects.createdAt));
   const boards = await boardFor(tx, rows.map((r) => r.id));
   return rows.map((r) => {
-    const s = summarizeProject(boards.get(r.id) ?? [], now);
+    const board = boards.get(r.id) ?? [];
+    const s = summarizeProject(board, now);
     const current = s.phases.find((p) => p.status === "active" || p.status === "awaiting") ?? null;
     return {
       ...r,
+      /** Team members with open tasks on this project (the agency page's assignee filter). */
+      assigneeIds: [...new Set(board.flatMap((p) => p.tasks).filter((t) => !t.done && t.assigneeId).map((t) => t.assigneeId!))],
       progress: {
         percent: s.percent,
         done: s.done,
@@ -253,6 +256,8 @@ export const boardOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("deleteTask"), id: z.string().uuid() }),
   z.object({ op: z.literal("moveTask"), id: z.string().uuid(), direction: z.union([z.literal(-1), z.literal(1)]) }),
   z.object({ op: z.literal("moveTaskToPhase"), id: z.string().uuid(), phaseId: z.string().uuid() }),
+  /** Who on the agency team does a task (it shows on their board); null clears it. */
+  z.object({ op: z.literal("assignTask"), id: z.string().uuid(), assigneeId: z.string().uuid().nullable() }),
 ]);
 export type BoardOp = z.infer<typeof boardOp>;
 
@@ -308,6 +313,15 @@ export async function applyBoardOp(tx: UserTx, scope: Omit<Scope, "userId">, pro
       if (!task) return op.id;
       const siblings = await tx.select({ id: projectTasks.id }).from(projectTasks).where(eq(projectTasks.phaseId, task.phaseId)).orderBy(asc(projectTasks.position), asc(projectTasks.createdAt));
       await swap(tx, projectTasks, siblings, op.id, op.direction);
+      return op.id;
+    }
+    case "assignTask": {
+      if (op.assigneeId) {
+        const [member] = await tx.select({ userId: agencyMembers.userId }).from(agencyMembers).where(and(eq(agencyMembers.agencyId, scope.agencyId), eq(agencyMembers.userId, op.assigneeId)));
+        if (!member) throw new UserFacingError("Pick someone on the agency team.");
+      }
+      const rows = await tx.update(projectTasks).set({ assigneeId: op.assigneeId }).where(inProject(projectTasks, op.id)).returning({ id: projectTasks.id }).catch(denied);
+      if (rows.length === 0) throw new UserFacingError("Task not found.");
       return op.id;
     }
     case "moveTaskToPhase": {

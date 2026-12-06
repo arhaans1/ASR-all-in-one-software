@@ -257,6 +257,23 @@ describe("projects", () => {
     expect(projectStatusLabel("pending_approval")).toBe("Pending approval");
   });
 
+  it("assigns team tasks to agency members and lists who has open work on each project", async () => {
+    const scope = { agencyId, subAccountId };
+    const [row] = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    const p = (await as(owner, (tx) => getProject(tx, subAccountId, row!.id)))!;
+    const task = p.phases.flatMap((x) => x.tasks).find((t) => t.owner === "team" && !t.done)!;
+    await as(owner, (tx) => applyBoardOp(tx, scope, row!.id, { op: "assignTask", id: task.id, assigneeId: owner }));
+    let [listed] = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    expect(listed!.assigneeIds).toEqual([owner]);
+    // Only people on the agency team; the client user isn't.
+    await expect(as(owner, (tx) => applyBoardOp(tx, scope, row!.id, { op: "assignTask", id: task.id, assigneeId: client }))).rejects.toThrow("Pick someone on the agency team.");
+    await expect(as(owner, (tx) => applyBoardOp(tx, scope, row!.id, { op: "assignTask", id: "00000000-0000-4000-8000-000000000000", assigneeId: owner }))).rejects.toThrow("Task not found.");
+    await expect(as(client, (tx) => applyBoardOp(tx, scope, row!.id, { op: "assignTask", id: task.id, assigneeId: null }))).rejects.toThrow();
+    await as(owner, (tx) => applyBoardOp(tx, scope, row!.id, { op: "assignTask", id: task.id, assigneeId: null }));
+    [listed] = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    expect(listed!.assigneeIds).toEqual([]);
+  });
+
   it("starts a client account's first project from a template, and skips it (without failing) when the person can't", async () => {
     const { sub, projectId } = await as(owner, async (tx) => {
       const sub = await createSubAccount(tx, { agencyId, name: "Starter Clinic" });

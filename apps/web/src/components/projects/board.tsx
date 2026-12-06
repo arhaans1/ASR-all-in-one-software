@@ -19,6 +19,7 @@ export type BoardTask = {
   taskKey: string | null;
   done: boolean;
   completedAt: Date | string | null;
+  assigneeId?: string | null;
 };
 export type BoardPhase = { id: string; name: string; position: number; dueAfter: string | null; dueDays: number | null; tasks: BoardTask[] };
 
@@ -31,7 +32,8 @@ type Op =
   | { op: "updateTask"; id: string; name: string; owner: "team" | "client"; isOnboarding: boolean; isApproval: boolean }
   | { op: "setDone"; id: string; done: boolean }
   | { op: "deleteTask"; id: string }
-  | { op: "moveTask"; id: string; direction: -1 | 1 };
+  | { op: "moveTask"; id: string; direction: -1 | 1 }
+  | { op: "assignTask"; id: string; assigneeId: string | null };
 
 type Filter = "all" | "team" | "client";
 
@@ -45,12 +47,15 @@ export function ProjectBoard({
   sequential,
   onOp,
   teamLabel = "Team",
+  team,
 }: {
   phases: BoardPhase[];
   canEdit: boolean;
   sequential: boolean;
   onOp: (op: Op) => Promise<{ ok: true; data: string } | { ok?: false; error: string }>;
   teamLabel?: string;
+  /** The agency team: team tasks get an "Assign to" menu (the task then shows on that person's board). */
+  team?: { userId: string; name: string | null; email: string | null }[];
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -62,11 +67,16 @@ export function ProjectBoard({
 
   // Ticks show at once; the server's answer replaces them (or rolls them back on error).
   const [ticks, setTick] = useOptimistic<Record<string, boolean>, { id: string; done: boolean }>({}, (s, a) => ({ ...s, [a.id]: a.done }));
-  const phases = serverPhases.map((p) => ({ ...p, tasks: p.tasks.map((t) => (t.id in ticks ? { ...t, done: ticks[t.id]! } : t)) }));
+  const [assigned, setAssigned] = useOptimistic<Record<string, string | null>, { id: string; assigneeId: string | null }>({}, (s, a) => ({ ...s, [a.id]: a.assigneeId }));
+  const phases = serverPhases.map((p) => ({
+    ...p,
+    tasks: p.tasks.map((t) => ({ ...t, ...(t.id in ticks ? { done: ticks[t.id]! } : {}), ...(t.id in assigned ? { assigneeId: assigned[t.id]! } : {}) })),
+  }));
 
   const run = (op: Op, after?: () => void) =>
     start(async () => {
       if (op.op === "setDone") setTick({ id: op.id, done: op.done });
+      if (op.op === "assignTask") setAssigned({ id: op.id, assigneeId: op.assigneeId });
       const res = await onOp(op);
       if (!res.ok) return void toast.error(res.error);
       after?.();
@@ -145,6 +155,22 @@ export function ProjectBoard({
                     {t.done && t.completedAt ? <span className="text-xs text-muted">{formatProjectDate(t.completedAt)}</span> : null}
                   </div>
                 </div>
+                {team && t.owner !== "client" ? (
+                  canEdit ? (
+                    <Select
+                      aria-label={`Assign: ${t.name}`}
+                      value={t.assigneeId ?? ""}
+                      disabled={pending}
+                      onChange={(e) => run({ op: "assignTask", id: t.id, assigneeId: e.target.value || null })}
+                      className={cn("h-8 w-36 shrink-0 py-1 text-xs", !t.assigneeId && "text-muted")}
+                    >
+                      <option value="">Unassigned</option>
+                      {team.map((m) => <option key={m.userId} value={m.userId}>{m.name || m.email || "Team member"}</option>)}
+                    </Select>
+                  ) : t.assigneeId ? (
+                    <span className="shrink-0 text-xs text-muted">{memberName(team, t.assigneeId)}</span>
+                  ) : null
+                ) : null}
                 <button
                   type="button"
                   disabled={!canEdit || pending}
@@ -275,7 +301,7 @@ function AddTask({ onAdd, disabled }: { onAdd: (name: string, owner: "team" | "c
         }}
       >
         <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Add a task…" aria-label="New task" className="h-8 min-w-0 flex-1" />
-        <Select value={owner} onChange={(e) => setOwner(e.target.value as "team" | "client")} aria-label="Who does it" className="h-8 w-28">
+        <Select value={owner} onChange={(e) => setOwner(e.target.value as "team" | "client")} aria-label="Who does it" className="h-8 w-28 py-1">
           <option value="team">Team</option>
           <option value="client">Client</option>
         </Select>
@@ -371,4 +397,9 @@ function Icon({ label, onClick, disabled, children }: { label: string; onClick: 
       {children}
     </button>
   );
+}
+
+function memberName(team: { userId: string; name: string | null; email: string | null }[], id: string) {
+  const m = team.find((x) => x.userId === id);
+  return m ? m.name || m.email || "Team member" : "Someone who left";
 }
