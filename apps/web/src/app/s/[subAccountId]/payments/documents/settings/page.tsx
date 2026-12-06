@@ -64,8 +64,8 @@ export default async function DocumentSettingsPage({ params }: { params: Promise
               {SERIES.map(({ key, label }) => (
                 <div key={key} className="grid items-end gap-3 sm:grid-cols-[10rem_1fr_1fr_8rem]">
                   <p className="pb-2 text-sm font-medium text-ink">{label}</p>
-                  <Field label="Prefix" name={`${key}Prefix`} maxLength={10} defaultValue={s[`${key}Prefix`]} />
-                  <Field label="Next number" name={`${key}Next`} type="number" min={1} max={99999999} required defaultValue={s[`${key}Next`]} />
+                  <Field label="Prefix" aria-label={`${label} prefix`} name={`${key}Prefix`} maxLength={10} defaultValue={s[`${key}Prefix`]} />
+                  <Field label="Next number" aria-label={`${label}: next number`} name={`${key}Next`} type="number" min={1} max={99999999} required defaultValue={s[`${key}Next`]} />
                   <p className="pb-2 font-mono text-sm text-muted" aria-label={`Next ${label.toLowerCase()} number`}>{example(key)}</p>
                 </div>
               ))}
