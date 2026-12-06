@@ -2961,6 +2961,9 @@ describe("proposals, estimates, contracts and invoices", () => {
       "app.create_document_order(uuid, uuid, text, text, text)",
       "app.documents_email_due(integer)",
       "app.document_mark_emailed(uuid)",
+      "app.invoice_emails_due(integer)",
+      "app.invoice_mark_emailed(text, uuid)",
+      "app.get_credit_note(uuid)",
       "app.create_document_subscription(uuid, uuid, text, text, text, text)",
     ]) {
       for (const role of ["anon", "authenticated"]) {

@@ -370,6 +370,8 @@ export const taxProfiles = pgTable(
     gstRate: integer("gst_rate").notNull().default(18),
     /** Invoice numbers: PREFIX/2026-27/0001. Up to 3 characters so numbers stay within GST's 16. */
     invoicePrefix: text("invoice_prefix").notNull(),
+    /** Email buyers their invoice when it's issued and their credit note when a refund is (from the account's email). */
+    emailBuyers: boolean("email_buyers").notNull().default(true),
     ...timestamps,
   },
   (t) => [
@@ -408,6 +410,8 @@ export const invoices = pgTable(
     sgst: integer("sgst").notNull(),
     igst: integer("igst").notNull(),
     total: integer("total").notNull(),
+    /** When the buyer was emailed their copy (or it was skipped: no email, emails off). */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -453,6 +457,8 @@ export const creditNotes = pgTable(
     total: integer("total").notNull(),
     /** Set when the provider reversed the refund after the note was issued. */
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** When the buyer was emailed their copy (or it was skipped: no email, emails off). */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [

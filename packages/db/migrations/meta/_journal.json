@@ -2255,6 +2255,20 @@
       "when": 1796555358255,
       "tag": "0326_email_event_filters",
       "breakpoints": true
+    },
+    {
+      "idx": 322,
+      "version": "7",
+      "when": 1796580363280,
+      "tag": "0355_invoice_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "7",
+      "when": 1796580423280,
+      "tag": "0356_invoice_emails_fns",
+      "breakpoints": true
     }
   ]
 }
