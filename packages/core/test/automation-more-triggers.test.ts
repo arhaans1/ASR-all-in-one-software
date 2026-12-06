@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  workflowInput,
   createAgency,
   createOpportunity,
   createPipeline,
@@ -88,8 +89,8 @@ describe("more automation triggers", () => {
   });
 
   it("customer replied, by channel", async () => {
-    const anyReply = await workflow("Any reply", { type: "customer_replied", channel: null });
-    const waReply = await workflow("WhatsApp reply", { type: "customer_replied", channel: "whatsapp" });
+    const anyReply = await workflow("Any reply", { type: "customer_replied", channel: null, keywords: [], match: "contains" });
+    const waReply = await workflow("WhatsApp reply", { type: "customer_replied", channel: "whatsapp", keywords: [], match: "contains" });
     const chitra = await contact("Chitra");
     const [conv] = await t.admin.insert(conversations).values({ agencyId, subAccountId, contactId: chitra }).returning({ id: conversations.id });
     const say = (channel: string, direction = "inbound") => t.admin.insert(messages).values({ agencyId, subAccountId, conversationId: conv!.id, direction, channel, body: "hi" });
@@ -103,5 +104,30 @@ describe("more automation triggers", () => {
     // Already in the run: another reply doesn't add them twice.
     await say("whatsapp");
     expect(await enrolled(waReply)).toEqual([chitra]);
+  });
+
+  it("customer replied with a keyword: contains or the whole message (0336)", async () => {
+    const price = await workflow("Price", { type: "customer_replied", channel: "whatsapp", keywords: ["price", "Fees"], match: "contains" });
+    const yes = await workflow("Yes", { type: "customer_replied", channel: null, keywords: ["yes", "haan"], match: "exact" });
+    const plain = await workflow("Every reply", { type: "customer_replied", channel: null, keywords: [], match: "contains" });
+    let n = 0;
+    /** A new contact who sends `body` on `channel`; returns which of the three automations started. */
+    const send = async (body: string, channel = "whatsapp") => {
+      const c = await contact(`K${++n}`);
+      const [conv] = await t.admin.insert(conversations).values({ agencyId, subAccountId, contactId: c }).returning({ id: conversations.id });
+      await t.admin.insert(messages).values({ agencyId, subAccountId, conversationId: conv!.id, direction: "inbound", channel, body });
+      return [price, yes, plain].map(async (w) => (await enrolled(w)).includes(c));
+    };
+    const started = async (body: string, channel?: string) => Promise.all(await send(body, channel));
+    expect(await started("What are the PRICES?")).toEqual([true, false, true]);
+    expect(await started("fees kitna hai")).toEqual([true, false, true]);
+    expect(await started("price", "email")).toEqual([false, false, true]); // WhatsApp only
+    expect(await started("Yes!")).toEqual([false, true, true]);
+    expect(await started("  HAAN ")).toEqual([false, true, true]);
+    expect(await started("yes please")).toEqual([false, false, true]); // not the whole message
+    expect(await started("hello")).toEqual([false, false, true]);
+    expect(await started("")).toEqual([false, false, true]); // a photo with no caption
+    const base = { name: "x", steps: [] };
+    expect(workflowInput.parse({ ...base, trigger: { type: "customer_replied", channel: null } }).trigger).toEqual({ type: "customer_replied", channel: null, keywords: [], match: "contains" });
   });
 });

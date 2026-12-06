@@ -220,6 +220,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #357 | Update appointment status step | Marks the contact's appointment showed, no-show or cancelled (cancel also updates the connected calendar) | 0333 (workflow_set_appointment_status) |
 | #357 | Formatter step | Text, number and date formats; `{{formatter.result}}` and optionally a contact field | 0333 (workflow_formatter) |
 | #359 | Email opened / clicked conditions | If / else and Wait until on whether the contact opened or clicked a link in this automation's email (any, or one Send email step), during this run | 0334 (workflow_email_engaged, workflow_check, workflow_wait_state) |
-| (this PR) | Course and community triggers | Lesson completed, Course started (first open), Course access granted / removed, Community access granted / removed, Signed in to the student portal | 0335 (enroll_contact, triggers on lesson_progress / course_enrollments / community_members, student_signed_in) |
+| #360 | Course and community triggers | Lesson completed, Course started (first open), Course access granted / removed, Community access granted / removed, Signed in to the student portal | 0335 (enroll_contact, triggers on lesson_progress / course_enrollments / community_members, student_signed_in) |
+| (this PR) | Customer replied keywords + review triggers | "Customer replied" narrowed to messages with a keyword (contains one, or is exactly one: WhatsApp keyword auto-replies); new triggers "Rated us in a review request" (a star range) and "Clicked through to the review site" | 0336 (on_inbound_message, on_review_request, enroll_contact) |
 
-Migration numbers used by this session: 0306–0335 (next free: 0336).
+Migration numbers used by this session: 0306–0336 (next free: 0337).
