@@ -1,0 +1,120 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// add_domain / verify_domain / attach_domain with the database and Vercel calls replaced: the DNS records to set,
+// registering for HTTPS outside the transaction, the funnel's first page as home, SSL from an HTTPS probe, admin-only.
+vi.mock("server-only", () => ({}));
+const calls: unknown[][] = [];
+type D = { id: string; hostname: string; status: string; statusDetail: string | null; verification: unknown; checkedAt: Date | null; homePageId: string | null; homePageTitle: string | null };
+let domains: D[] = [];
+let vercel: { status: "pending" | "active" | "error"; detail: string | null; records: { type: "TXT"; name: string; value: string }[]; missing?: true } | null = null;
+const PAGE = "66666666-6666-4666-8666-666666666666";
+const FUNNEL = "77777777-7777-4777-8777-777777777777";
+vi.mock("@asr/core", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@asr/core")>();
+  return {
+    ...real,
+    vercelDomainsConfigured: () => true,
+    listDomains: async () => domains,
+    addDomain: async (_tx: unknown, _scope: unknown, host: string, home: string | null) => {
+      calls.push(["add", host, home]);
+      domains.push({ id: "d1", hostname: host, status: "pending", statusDetail: null, verification: [], checkedAt: null, homePageId: home, homePageTitle: null });
+      return { id: "d1", hostname: host };
+    },
+    addDomainToVercel: async (host: string) => (calls.push(["vercel_add", host]), vercel),
+    checkDomainOnVercel: async (host: string) => (calls.push(["vercel_check", host]), vercel),
+    setDomainStatus: async (_tx: unknown, _s: string, id: string, check: { status: string; detail: string | null; records: unknown }) => {
+      calls.push(["status", id, check.status]);
+      Object.assign(domains.find((d) => d.id === id)!, { status: check.status, statusDetail: check.detail, verification: check.records });
+    },
+    setDomainHomePage: async (_tx: unknown, _s: string, id: string, page: string | null) => void (calls.push(["home", id, page]), (domains.find((d) => d.id === id)!.homePageId = page)),
+    getPage: async (_tx: unknown, _s: string, id: string) => (id === PAGE ? { id } : null),
+    getFunnel: async (_tx: unknown, _s: string, id: string) => (id === FUNNEL ? { id, steps: [{ kind: "url", pageId: null }, { kind: "page", pageId: "funnel-optin-page" }] } : null),
+  };
+});
+
+const { domainTools } = await import("../src/lib/mcp/tools-domains");
+const SUB = "33333333-2222-4333-8444-555555555555";
+let httpsOk = false;
+
+function setup(level: string, modules = ["funnels"]) {
+  const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+  const tool = ((name: string, _d: string, _i: unknown, run: (a: Record<string, unknown>) => Promise<unknown>) => void tools.set(name, run)) as never;
+  const ctx = {
+    userId: "u",
+    origin: "https://crm.example.test",
+    as: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    service: async <T,>(fn: (tx: unknown) => Promise<T>) => fn({}),
+    account: async () => ({ level, modules, features: {}, scope: { agencyId: "a", subAccountId: SUB, userId: "u" } }),
+  };
+  domainTools(tool, ctx as never, { https: async () => httpsOk });
+  return (name: string) => tools.get(name)!;
+}
+
+describe("MCP domain tools", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    domains = [];
+    httpsOk = false;
+    vercel = { status: "pending", detail: "Add the TXT record below to prove you own this domain.", records: [{ type: "TXT", name: "_vercel", value: "vc-domain-verify=abc" }] };
+  });
+
+  it("adds a subdomain with a funnel at the root and returns the exact records to set at the registrar", async () => {
+    const out = (await setup("admin")("add_domain")({ sub_account_id: SUB, hostname: "https://Offers.Example.co.in/", funnel_id: FUNNEL })) as Record<string, unknown>;
+    expect(calls).toEqual([["add", "offers.example.co.in", "funnel-optin-page"], ["vercel_add", "offers.example.co.in"], ["status", "d1", "pending"]]);
+    expect(out).toMatchObject({
+      created: true,
+      hostname: "offers.example.co.in",
+      registrableDomain: "example.co.in",
+      status: "pending",
+      dns: "waiting",
+      homePageId: "funnel-optin-page",
+      url: "https://offers.example.co.in/",
+      dnsRecords: [
+        { type: "CNAME", name: "offers", value: "cname.vercel-dns.com", fqdn: "offers.example.co.in" },
+        { type: "TXT", name: "_vercel", value: "vc-domain-verify=abc", fqdn: "_vercel.example.co.in" },
+      ],
+    });
+  });
+
+  it("a root domain gets an A record; adding it again returns it and checks it instead", async () => {
+    vercel = { status: "pending", detail: null, records: [] };
+    const add = setup("admin")("add_domain");
+    expect(await add({ hostname: "example.com", home_page_id: PAGE })).toMatchObject({ dnsRecords: [{ type: "A", name: "@", value: "76.76.21.21", fqdn: "example.com" }] });
+    calls.length = 0;
+    vercel = { status: "active", detail: null, records: [] };
+    expect(await add({ hostname: "EXAMPLE.com" })).toMatchObject({ created: false, homeSet: false, status: "active", dnsRecords: [] });
+    expect(calls).toEqual([["vercel_check", "example.com"], ["status", "d1", "active"]]);
+  });
+
+  it("verify_domain reports DNS and SSL; a domain missing from the host is added again", async () => {
+    await setup("admin")("add_domain")({ hostname: "go.example.com" });
+    calls.length = 0;
+    const verify = setup("admin")("verify_domain");
+    expect(await verify({ hostname: "go.example.com" })).toMatchObject({ status: "pending", dns: "waiting", ssl: "pending" });
+    vercel = { status: "active", detail: null, records: [] };
+    httpsOk = true;
+    expect(await verify({ domain_id: "d1" })).toMatchObject({ status: "active", dns: "configured", ssl: "active", dnsRecords: [] });
+    calls.length = 0;
+    vercel = { status: "error", detail: "missing", records: [], missing: true };
+    await verify({ domain_id: "d1" });
+    expect(calls.map((c) => c[0])).toEqual(["vercel_check", "vercel_add", "status"]);
+    await expect(verify({ hostname: "other.example.com" })).rejects.toThrow("isn't connected to this client account");
+  });
+
+  it("attach_domain sets a page, a funnel's first page, or clears it", async () => {
+    await setup("admin")("add_domain")({ hostname: "go.example.com" });
+    const attach = setup("admin")("attach_domain");
+    expect(await attach({ hostname: "go.example.com", home_page_id: PAGE })).toMatchObject({ homePageId: PAGE });
+    expect(await attach({ domain_id: "d1", funnel_id: FUNNEL })).toMatchObject({ homePageId: "funnel-optin-page" });
+    expect(await attach({ domain_id: "d1", home_page_id: null })).toMatchObject({ homePageId: null });
+    await expect(attach({ domain_id: "d1" })).rejects.toThrow("Pass home_page_id");
+    await expect(attach({ domain_id: "d1", home_page_id: FUNNEL })).rejects.toThrow("No page with that id");
+  });
+
+  it("is admin-only with Pages & websites; bad hostnames are refused before anything is saved", async () => {
+    await expect(setup("user")("add_domain")({ hostname: "go.example.com" })).rejects.toThrow("Only admins can manage domains.");
+    await expect(setup("admin", ["contacts"])("verify_domain")({ hostname: "go.example.com" })).rejects.toThrow("isn't turned on for you");
+    await expect(setup("admin")("add_domain")({ hostname: "1.2.3.4" })).rejects.toThrow("not an IP address");
+    expect(calls).toEqual([]);
+  });
+});
