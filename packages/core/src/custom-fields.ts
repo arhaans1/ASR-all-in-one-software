@@ -117,6 +117,29 @@ export async function listCustomFields(
 /** Keys a contact custom field can't take: the contact's own fields. */
 export const RESERVED_CONTACT_KEYS = ["first_name", "last_name", "name", "email", "phone", "company_name", "source", "tags", "lead_score"];
 
+/**
+ * A Number contact field with this name, made now if there isn't one (e.g. "Assessment score" for a scored form).
+ * Returns the existing field when one with the same name is already a Number field.
+ */
+export async function ensureNumberContactField(
+  tx: UserTx,
+  scope: { agencyId: string; subAccountId: string },
+  label: string,
+): Promise<{ key: string; label: string; type: string; options: string[]; placeholder: string | null }> {
+  const name = label.trim() || "Assessment score";
+  const find = async () => (await listCustomFields(tx, scope.subAccountId, "contact")).find((f) => f.label.toLowerCase() === name.toLowerCase());
+  const pick = (f: { key: string; label: string; type: string }) => ({ key: f.key, label: f.label, type: f.type, options: [] as string[], placeholder: null });
+  const existing = await find();
+  if (existing) {
+    if (existing.type !== "number") throw new UserFacingError(`There's already a "${existing.label}" field that isn't a Number field. Pick another name.`);
+    return pick(existing);
+  }
+  await createCustomField(tx, scope, { object: "contact", label: name, type: "number" });
+  const made = await find();
+  if (!made) throw new UserFacingError("Couldn't add the field. Try again.");
+  return pick(made);
+}
+
 export async function createCustomField(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string },
