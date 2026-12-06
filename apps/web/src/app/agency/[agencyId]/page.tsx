@@ -1,4 +1,5 @@
 import { listArchivedSubAccounts, listClientPlans, listOnboardings, listSnapshots, listSubAccounts, listUpgradeRequests, PAUSE_REASONS, oneByOne } from "@asr/core";
+import { FUNNEL_TYPES } from "@asr/core/project-templates";
 import { ArrowUpRight, Building2 } from "lucide-react";
 import Link from "next/link";
 import { AccountMenu } from "@/components/account-menu";
@@ -67,11 +68,19 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
           ))}
         </SelectField>
       ) : null}
+      <SelectField label="Start a project" name="projectTemplate" defaultValue="CAM">
+        {FUNNEL_TYPES.map((f) => (
+          <option key={f.value} value={f.value}>
+            {f.longName}
+          </option>
+        ))}
+        <option value="">No project</option>
+      </SelectField>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Owner's email" name="ownerEmail" type="email" hint="optional" placeholder="owner@clinic.com" />
         <Field label="Owner's name" name="ownerName" hint="optional" />
       </div>
-      <p className="text-xs text-muted">The owner gets an invitation email and signs in with Google, a password or a magic link as Account owner.</p>
+      <p className="text-xs text-muted">The project is listed on your Projects board, with the template's phases and tasks (skipped if the plan has no Projects). The owner gets an invitation email and signs in with Google, a password or a magic link as Account owner.</p>
     </FormDialog>
   ) : null;
 

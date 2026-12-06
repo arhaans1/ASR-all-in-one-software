@@ -1,12 +1,15 @@
-import { ACTIVE_PROJECT_STATUSES, funnelLabel, listProjects, projectStatusLabel } from "@asr/core";
+import { ACTIVE_PROJECT_STATUSES, funnelLabel, listAgencyTeam, listProjects, listSubAccounts, projectStatusLabel } from "@asr/core";
 import { formatProjectDate } from "@asr/core/project-progress";
 import { FolderKanban, KanbanSquare, Table2 } from "lucide-react";
 import Link from "next/link";
 import { StatTile } from "@/components/charts";
+import { FormDialog } from "@/components/form-dialog";
+import { ProjectFields } from "@/components/projects/fields";
 import { STAGE_TONE } from "@/components/projects/stage";
-import { Badge, EmptyState, PageHeader, table } from "@/components/ui";
+import { Badge, EmptyState, PageHeader, SelectField, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireAgency } from "@/lib/session";
+import { createAgencyProjectAction } from "./actions";
 import { ProjectsBoard } from "./board";
 
 export const metadata = { title: "Projects" };
@@ -28,7 +31,7 @@ export default async function AgencyProjects({ params, searchParams }: { params:
   const view = VIEWS.find((v) => v.key === sp.view)?.key ?? "active";
   const mine = sp.mine === "1";
   const board = sp.layout === "board";
-  const all = await asUser((tx) => listProjects(tx, { agencyId }));
+  const [all, subs, team] = await asUser((tx) => Promise.all([listProjects(tx, { agencyId }), listSubAccounts(tx, agencyId), listAgencyTeam(tx, agencyId)]));
   // The board shows every status but Archived; the table shows the chosen tab ("All" leaves out Archived too).
   const inView = all.filter((p) =>
     board ? p.status !== "archived" : view === "all" ? p.status !== "archived" : view === "active" ? ACTIVE_PROJECT_STATUSES.includes(p.status) : p.status === view,
@@ -41,7 +44,23 @@ export default async function AgencyProjects({ params, searchParams }: { params:
 
   return (
     <>
-      <PageHeader title="Projects" description="Every client's project: where it stands, who it's waiting on, and what's due next." />
+      <PageHeader
+        title="Projects"
+        description="Every client's project: where it stands, who it's waiting on, and what's due next."
+        actions={
+          subs.length ? (
+            <FormDialog trigger="New project" title="New project" description="Pick the client account; phases and tasks are listed from the template. You can change everything afterwards." action={createAgencyProjectAction.bind(null, agencyId)} submitLabel="Create project" wide>
+              <div className="space-y-4">
+                <SelectField label="Client account" name="subAccountId" required defaultValue="">
+                  <option value="" disabled>Pick a client account</option>
+                  {subs.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </SelectField>
+                <ProjectFields operators={team} withTemplate defaults={{ operatorId: ctx.userId }} />
+              </div>
+            </FormDialog>
+          ) : null
+        }
+      />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="Active projects" value={String(active.length)} />
         <StatTile label="In onboarding" value={String(active.filter((p) => p.progress.stage.key === "onboarding").length)} />
@@ -99,7 +118,7 @@ export default async function AgencyProjects({ params, searchParams }: { params:
         />
       ) : rows.length === 0 ? (
         <EmptyState icon={FolderKanban} title={all.length ? "Nothing in this view" : "No projects yet"}>
-          {all.length ? "Try another status, or turn off “Managed by me”." : "Open a client account and start a project from a VSL, Webinar or CAM template."}
+          {all.length ? "Try another status, or turn off “Managed by me”." : "Press “New project”, pick a client account and start from a VSL, Webinar or CAM template."}
         </EmptyState>
       ) : (
         <div className={table.wrap}>

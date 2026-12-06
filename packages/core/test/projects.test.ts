@@ -17,6 +17,7 @@ import {
   updatesReadAt,
   createAgency,
   createProject,
+  createStarterProject,
   createSubAccount,
   getProject,
   listProjects,
@@ -254,6 +255,24 @@ describe("projects", () => {
     expect((await as(client, (tx) => clientProject(tx, subAccountId)))!.id).toBe(id);
     expect(BOARD_PROJECT_STATUSES).not.toContain("archived");
     expect(projectStatusLabel("pending_approval")).toBe("Pending approval");
+  });
+
+  it("starts a client account's first project from a template, and skips it (without failing) when the person can't", async () => {
+    const { sub, projectId } = await as(owner, async (tx) => {
+      const sub = await createSubAccount(tx, { agencyId, name: "Starter Clinic" });
+      return { sub, projectId: await createStarterProject(tx, { agencyId, subAccountId: sub, userId: owner }, "Webinar", owner) };
+    });
+    const p = (await as(owner, (tx) => getProject(tx, sub, projectId!)))!;
+    expect(p).toMatchObject({ name: "Webinar funnel launch", status: "onboarding", funnelType: "Webinar", operatorName: "owner" });
+    expect(p.phases.flatMap((x) => x.tasks)).toHaveLength(templateTaskCount("Webinar"));
+    expect(await as(owner, (tx) => createStarterProject(tx, { agencyId, subAccountId: sub, userId: owner }, ""))).toBeNull();
+    // The client user can't add projects there: skipped, and the rest of the transaction still runs.
+    const after = await as(client, async (tx) => {
+      const skipped = await createStarterProject(tx, { agencyId, subAccountId, userId: client }, "CAM");
+      return { skipped, rows: await listProjects(tx, { subAccountId }) };
+    });
+    expect(after.skipped).toBeNull();
+    expect(after.rows).toHaveLength(1);
   });
 });
 

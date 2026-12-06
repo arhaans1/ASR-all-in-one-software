@@ -93,5 +93,13 @@ Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSectio
   keyboard), or use the status menu on the card, to change its status (`setProjectStatus`, needs `projects.edit`; RLS
   applies). The move shows at once and is undone with a message if it's refused.
 - The client's onboarding page stops showing a project once it's Closed or Archived.
+- **New project** (button on the page): pick the client account, the template (VSL, Webinar, CAM or an empty board),
+  status, manager and client links. It's created as the signed-in person, so RLS needs the Projects module and
+  `projects.edit` in that account.
+- **A project when a client account is created**: the "New client account" dialog has **Start a project** (CAM by
+  default, or No project). `createStarterProject` adds "<template> launch" in Onboarding, managed by whoever created
+  the account, inside a savepoint: when the account's plan has no Projects (or the person can't add projects there)
+  it's skipped and the account is still created. Without an owner invitation, you land on the new project.
 
-MCP tool: `set_project_status`; `create_project` accepts the new statuses.
+MCP tools: `set_project_status`; `create_project` accepts the new statuses; `create_client_account` takes
+`project_template` (VSL, Webinar or CAM) and returns `project_id` (null when skipped).

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { safeHref } from "./page-schema";
 import { summarizeProject } from "./project-progress";
-import { FINISHED_PROJECT_STATUSES, isFunnelType, isProjectStatus, PROJECT_STATUSES, PROJECT_TEMPLATES, type FunnelType } from "./project-templates";
+import { FINISHED_PROJECT_STATUSES, FUNNEL_TYPES, isFunnelType, isProjectStatus, PROJECT_STATUSES, PROJECT_TEMPLATES, type FunnelType } from "./project-templates";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 
@@ -132,6 +132,23 @@ export async function createProject(tx: UserTx, scope: Scope, input: ProjectInpu
   await tx.insert(projectNotes).values({ projectId: row!.id, agencyId: scope.agencyId, subAccountId: scope.subAccountId });
   if (funnelType) await applyProjectTemplate(tx, scope, row!.id, funnelType, false);
   return row!.id;
+}
+
+/**
+ * A client account's first project from a template: picked when the account is created (the "New client account"
+ * dialog and the create_client_account MCP tool). Runs in a savepoint, so when the person can't add projects there
+ * (the account's plan has no Projects, or they lack projects.edit) it's skipped and the account is still created.
+ */
+export async function createStarterProject(tx: UserTx, scope: Scope, template: string, operatorId: string | null = null): Promise<string | null> {
+  if (!isFunnelType(template)) return null;
+  const name = `${FUNNEL_TYPES.find((f) => f.value === template)!.label} launch`;
+  const input = { name, status: "onboarding", operatorId, driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "", funnelType: template };
+  try {
+    return await tx.transaction((sp) => createProject(sp, scope, input));
+  } catch (error) {
+    if (error instanceof UserFacingError || isPermissionDenied(error)) return null;
+    throw error;
+  }
 }
 
 export async function updateProject(tx: UserTx, subAccountId: string, projectId: string, input: ProjectInput) {
