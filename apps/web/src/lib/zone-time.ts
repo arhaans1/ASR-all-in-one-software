@@ -1,3 +1,5 @@
+import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
+
 /** The list's time: in the account's time zone (the server runs in UTC), a time today and a date before. */
 export function listTime(d: Date, timeZone: string, now = new Date()) {
   const day = format("en-CA", timeZone, { year: "numeric", month: "2-digit", day: "2-digit" });
@@ -28,3 +30,18 @@ export function zoneTime(d: Date | string | number, timeZone: string | null | un
 
 /** "1 Dec, 4:34 pm": the short form lists use. */
 export const SHORT_TIME: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
+
+/** "2026-12-20T19:00" for a datetime-local input: the instant as the account's wall clock shows it. */
+export function toLocalInput(iso: string | null | undefined, timeZone: string | null | undefined): string {
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return "";
+  const tz = timeZone || DEFAULT_TIME_ZONE;
+  return `${ymdInZone(d, tz)}T${format("en-GB", tz, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d)}`;
+}
+
+/** A datetime-local value read as the account's wall clock (not the browser's), as an ISO instant; "" when empty. */
+export function fromLocalInput(value: string, timeZone: string | null | undefined): string {
+  const [ymd, hhmm] = value.split("T");
+  if (!ymd || !hhmm) return "";
+  return zonedTimeToUtc(ymd, hhmm.slice(0, 5), timeZone || DEFAULT_TIME_ZONE).toISOString();
+}
