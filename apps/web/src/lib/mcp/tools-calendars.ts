@@ -1,0 +1,267 @@
+import "server-only";
+import {
+  createCalendar,
+  getCalendar,
+  listCalendarMembers,
+  listCalendars,
+  listHostCandidates,
+  parseNotifications,
+  saveCalendarTeam,
+  setCalendarStatus,
+  updateCalendar,
+  updateCalendarNotifications,
+  UserFacingError,
+  WEEKDAYS,
+} from "@asr/core";
+import type { UserTx } from "@asr/db";
+import { z } from "zod";
+import { requireModuleAccess } from "./access";
+import { subArg, type McpCtx, type ToolFn } from "./context";
+
+const ADMIN_ONLY = "Only admins can create or change calendars.";
+const hours = z.array(z.object({ start: z.string().describe("HH:MM"), end: z.string().describe("HH:MM") })).max(4);
+const weekly = z.partialRecord(z.enum(WEEKDAYS), hours);
+const templateRef = z.object({ name: z.string(), language: z.string(), params: z.array(z.string()).optional() }).nullable();
+
+/** Everything create_calendar and update_calendar can set; only what's passed changes. */
+const settings = {
+  description: z.string().max(1000).nullable().optional(),
+  duration_minutes: z.number().int().min(5).max(480).optional(),
+  slot_interval_minutes: z.number().int().min(5).max(480).optional().describe("How often a time starts (on create, defaults to the duration)"),
+  buffer_minutes: z.number().int().min(0).max(240).optional(),
+  min_notice_minutes: z.number().int().min(0).max(43200).optional(),
+  max_days_ahead: z.number().int().min(1).max(365).optional(),
+  timezone: z.string().optional().describe("IANA zone, e.g. Asia/Kolkata (defaults to the client account's)"),
+  weekly_hours: weekly.optional().describe('Open hours per weekday, e.g. {"mon":[{"start":"10:00","end":"13:00"},{"start":"14:00","end":"18:00"}]}; a day left out is closed'),
+  blocked_dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(200).optional(),
+  date_hours: z.record(z.string(), hours).optional().describe("YYYY-MM-DD → hours that replace that day's weekly hours ([] = closed)"),
+  booking_questions: z
+    .array(z.object({ id: z.string(), label: z.string(), kind: z.enum(["text", "long", "choice"]), required: z.boolean().default(false), options: z.array(z.string()).default([]) }))
+    .max(10)
+    .optional()
+    .describe("Extra questions after name, email and phone; ids are up to 12 lowercase letters or digits"),
+  location: z.string().max(500).nullable().optional(),
+  confirmation_message: z.string().max(1000).nullable().optional().describe("Shown on the booking page after someone books"),
+  tags: z.array(z.string()).max(20).optional().describe("Added to the contact when they book"),
+  blocked_tags: z.array(z.string()).max(20).optional().describe("Contacts with these tags can't book"),
+  meeting_link: z.enum(["none", "google_meet", "zoom"]).optional(),
+  product_id: z.uuid().nullable().optional().describe("Paid bookings: an active one-time product (null = free)"),
+  seats_per_slot: z.number().int().min(1).max(500).optional().describe("Group bookings: people per time"),
+  status: z.enum(["active", "paused"]).optional(),
+  team: z
+    .object({
+      kind: z.enum(["single", "round_robin", "collective"]),
+      host: z.string().optional().describe("single: the host's user id or email (client or agency team)"),
+      distribution: z.enum(["availability", "equal"]).optional(),
+      assign_lead: z.enum(["always", "if_unowned", "off"]).optional(),
+      lead_pipeline_id: z.uuid().nullable().optional(),
+      members: z
+        .array(z.object({ user: z.string().describe("User id or email"), priority: z.number().int().min(1).max(3).optional(), weekly_hours: weekly.nullable().optional() }))
+        .max(50)
+        .default([]),
+    })
+    .optional()
+    .describe("Who takes the bookings: one host (single), round_robin, or collective (everyone attends). Replaces the team."),
+  notifications: z
+    .object({
+      email: z.boolean().optional(),
+      whatsapp: z.enum(["off", "qr", "api"]).optional(),
+      confirmation: z.boolean().optional(),
+      reminders: z.array(z.number().int()).max(3).optional().describe("Minutes before the start, e.g. [1440, 60]"),
+      confirm_subject: z.string().optional(),
+      confirm_body: z.string().optional(),
+      reminder_subject: z.string().optional(),
+      reminder_body: z.string().optional(),
+      confirm_template: templateRef.optional(),
+      reminder_template: templateRef.optional(),
+      allow_cancel: z.boolean().optional(),
+      allow_reschedule: z.boolean().optional(),
+      manage_cutoff_hours: z.number().int().min(0).max(168).optional(),
+    })
+    .optional()
+    .describe("Confirmation and reminder messages, and whether visitors can cancel or move; only what's passed changes"),
+};
+type Settings = { [K in keyof typeof settings]?: z.infer<(typeof settings)[K]> };
+
+const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+/**
+ * Booking calendars as tools: the calendar settings page in one call. Admin-only like the app (the calendars
+ * table's write policy is can_manage_sub_account); runs as the person, so RLS applies and the audit trigger logs it.
+ */
+export function calendarTools(tool: ToolFn, ctx: McpCtx) {
+  async function admin(subAccountId?: string) {
+    const a = await ctx.account(subAccountId);
+    requireModuleAccess(a, "calendars", { admin: ADMIN_ONLY });
+    return a;
+  }
+
+  async function out(tx: UserTx, sub: string, calendarId: string) {
+    const c = await getCalendar(tx, sub, calendarId);
+    if (!c) throw new UserFacingError("No calendar with that id in this client account.");
+    const team = await listCalendarMembers(tx, calendarId);
+    const bookingUrl = `${ctx.origin}/book/${c.id}`;
+    return {
+      id: c.id,
+      name: c.name,
+      status: c.status,
+      bookingUrl,
+      embedCode: `<iframe src="${bookingUrl}?embed=1" style="width:100%;min-height:640px;border:0" title="${c.name.replace(/"/g, "&quot;")}"></iframe>`,
+      settingsUrl: `${ctx.origin}/s/${sub}/calendars/${c.id}`,
+      description: c.description,
+      durationMinutes: c.durationMinutes,
+      slotIntervalMinutes: c.slotIntervalMinutes,
+      bufferMinutes: c.bufferMinutes,
+      minNoticeMinutes: c.minNoticeMinutes,
+      maxDaysAhead: c.maxDaysAhead,
+      timezone: c.timezone,
+      weeklyHours: c.weeklyHours,
+      blockedDates: c.blockedDates,
+      dateHours: c.dateHours,
+      bookingQuestions: c.bookingQuestions,
+      location: c.location,
+      confirmationMessage: c.confirmationMessage,
+      tags: c.tags,
+      blockedTags: c.blockedTags,
+      meetingLink: c.meetingLink,
+      productId: c.productId,
+      seatsPerSlot: c.seatsPerSlot,
+      kind: c.kind,
+      distribution: c.distribution,
+      hostUserId: c.ownerUserId,
+      team: team.map((m) => ({ userId: m.userId, name: m.name, email: m.email, priority: m.priority, weeklyHours: m.weeklyHours })),
+      notifications: parseNotifications(c.notifications),
+    };
+  }
+
+  /** Applies the settings in the order the app saves them: main settings, team, messages, then status. */
+  async function apply(tx: UserTx, a: Awaited<ReturnType<typeof admin>>, calendarId: string, s: Settings, name?: string) {
+    const sub = a.scope.subAccountId;
+    const c = await getCalendar(tx, sub, calendarId);
+    if (!c) throw new UserFacingError("No calendar with that id in this client account.");
+    const main = defined({
+      name,
+      description: s.description,
+      durationMinutes: s.duration_minutes,
+      slotIntervalMinutes: s.slot_interval_minutes,
+      bufferMinutes: s.buffer_minutes,
+      minNoticeMinutes: s.min_notice_minutes,
+      maxDaysAhead: s.max_days_ahead,
+      timezone: s.timezone,
+      weeklyHours: s.weekly_hours,
+      blockedDates: s.blocked_dates,
+      dateHours: s.date_hours,
+      bookingQuestions: s.booking_questions,
+      location: s.location,
+      confirmationMessage: s.confirmation_message,
+      tags: s.tags,
+      blockedTags: s.blocked_tags,
+      meetingLink: s.meeting_link,
+      productId: s.product_id,
+      seatsPerSlot: s.seats_per_slot,
+    });
+    if (Object.keys(main).length) {
+      // The app always saves the whole form: start from what's stored, then the changes.
+      await updateCalendar(tx, sub, calendarId, {
+        name: c.name,
+        description: c.description,
+        durationMinutes: c.durationMinutes,
+        slotIntervalMinutes: c.slotIntervalMinutes,
+        bufferMinutes: c.bufferMinutes,
+        minNoticeMinutes: c.minNoticeMinutes,
+        maxDaysAhead: c.maxDaysAhead,
+        timezone: c.timezone,
+        weeklyHours: c.weeklyHours,
+        blockedDates: c.blockedDates,
+        location: c.location,
+        confirmationMessage: c.confirmationMessage,
+        tags: c.tags,
+        blockedTags: c.blockedTags,
+        meetingLink: c.meetingLink,
+        ...main,
+      });
+    }
+    if (s.team) {
+      const people = await listHostCandidates(tx, sub);
+      const who = (ref: string) => {
+        const key = ref.trim().toLowerCase();
+        const p = people.find((x) => x.userId === ref || (x.email && x.email.toLowerCase() === key));
+        if (!p) throw new UserFacingError(`"${ref}" isn't on this client's team or the agency's team (list_team shows who is).`);
+        return p.userId;
+      };
+      await saveCalendarTeam(tx, a.scope, calendarId, {
+        kind: s.team.kind,
+        ...(s.team.host ? { ownerUserId: who(s.team.host) } : {}),
+        distribution: s.team.distribution,
+        assignLead: s.team.assign_lead,
+        leadPipelineId: s.team.lead_pipeline_id ?? null,
+        members: (s.team.members ?? []).map((m) => ({ userId: who(m.user), priority: m.priority ?? 2, weeklyHours: m.weekly_hours ?? null })),
+      });
+    }
+    if (s.notifications) {
+      const n = s.notifications;
+      await updateCalendarNotifications(tx, sub, calendarId, {
+        ...parseNotifications(c.notifications),
+        ...defined({
+          email: n.email,
+          whatsapp: n.whatsapp,
+          confirmation: n.confirmation,
+          reminders: n.reminders,
+          confirmSubject: n.confirm_subject,
+          confirmBody: n.confirm_body,
+          reminderSubject: n.reminder_subject,
+          reminderBody: n.reminder_body,
+          confirmTemplate: n.confirm_template,
+          reminderTemplate: n.reminder_template,
+          allowCancel: n.allow_cancel,
+          allowReschedule: n.allow_reschedule,
+          manageCutoffHours: n.manage_cutoff_hours,
+        }),
+      });
+    }
+    if (s.status) await setCalendarStatus(tx, sub, calendarId, s.status);
+  }
+
+  tool(
+    "get_calendar",
+    "A calendar's full settings, team and messages, with its booking link and embed code.",
+    { ...subArg, calendar_id: z.uuid() },
+    async ({ sub_account_id, calendar_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "calendars");
+      return ctx.as((tx) => out(tx, a.scope.subAccountId, calendar_id));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_calendar",
+    "Create a booking calendar with its settings in one call: duration, hours and time zone, booking questions, confirmation message, team (one host, round robin or collective) and messages. Idempotent: if a calendar with this name exists, the settings passed are applied to it instead (created: false). Returns the id, booking link (/book/<id>) and embed code.",
+    { ...subArg, name: z.string().trim().min(1).max(120), ...settings },
+    async ({ sub_account_id, name, ...s }) => {
+      const a = await admin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const existing = (await listCalendars(tx, sub)).find((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
+        const id = existing?.id ?? (await createCalendar(tx, { ...a.scope, timezone: s.timezone ?? a.subAccount?.timezone }, name));
+        // A new calendar's times start every <duration> unless told otherwise.
+        const first = !existing && s.duration_minutes && !s.slot_interval_minutes ? { slot_interval_minutes: s.duration_minutes } : {};
+        await apply(tx, a, id, { ...s, ...first });
+        return { created: !existing, ...(await out(tx, sub, id)) };
+      });
+    },
+  );
+
+  tool(
+    "update_calendar",
+    "Change a calendar's name or settings (only what's passed changes; team replaces the whole team). Returns the calendar with its booking link and embed code.",
+    { ...subArg, calendar_id: z.uuid(), name: z.string().trim().min(1).max(120).optional(), ...settings },
+    async ({ sub_account_id, calendar_id, name, ...s }) => {
+      const a = await admin(sub_account_id);
+      return ctx.as(async (tx) => {
+        await apply(tx, a, calendar_id, s, name);
+        return out(tx, a.scope.subAccountId, calendar_id);
+      });
+    },
+  );
+}

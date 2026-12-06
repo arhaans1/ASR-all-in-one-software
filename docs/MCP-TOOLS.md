@@ -45,6 +45,33 @@ Example: a CAM funnel's pipeline in one call.
 { "name": "CAM funnel", "stages": ["Lead", "Bought ₹699", "Call booked", "Showed", "Won"] }
 ```
 
+## Calendars
+
+Admin-only, with the Calendars module (the same as the calendar settings page).
+
+| Tool | What it does |
+|---|---|
+| `create_calendar` | `name` and any settings below, in one call. If a calendar with that name exists (any case), the settings passed are applied to it (`created: false`). A new calendar's times start every `duration_minutes` unless `slot_interval_minutes` is given; its time zone is the client account's unless `timezone` is given. |
+| `update_calendar` | `calendar_id` and only the settings to change. |
+| `get_calendar` | Every setting, the team and the messages (anyone with Calendars). |
+| `set_calendar_booking_questions`, `set_calendar_date_hours`, `set_calendar_seats` | The single-setting tools, unchanged. |
+
+Settings: `description`, `duration_minutes`, `slot_interval_minutes`, `buffer_minutes`, `min_notice_minutes`,
+`max_days_ahead`, `timezone` (IANA), `weekly_hours` (`{"mon":[{"start":"10:00","end":"13:00"}, …]}`; a day left out
+is closed), `blocked_dates`, `date_hours`, `booking_questions`, `location`, `confirmation_message` (shown after
+booking), `tags`, `blocked_tags`, `meeting_link` (none / google_meet / zoom), `product_id` (paid bookings: an
+active one-time product), `seats_per_slot`, `status` (active / paused), and:
+
+- `team`: `kind` single (one `host`), round_robin or collective (everyone attends), with `members` given by user
+  id or email (client or agency team), `priority` 1–3 and their own `weekly_hours`; `distribution`,
+  `assign_lead`, `lead_pipeline_id`. Replaces the team.
+- `notifications`: `email`, `whatsapp` (off / qr / api with `confirm_template` / `reminder_template`),
+  `confirmation`, `reminders` (minutes before, up to 3), subjects and bodies, `allow_cancel`,
+  `allow_reschedule`, `manage_cutoff_hours`. Only what's passed changes.
+
+Every reply has `bookingUrl` (`/book/<id>`), `embedCode` (the same iframe as the Share card) and `settingsUrl`.
+Use the calendar id in a page's booking section or a funnel's booking step.
+
 ## Goals
 
 The app has no separate Goals feature. Goals exist inside automations (the workflow `goal` step and exit
