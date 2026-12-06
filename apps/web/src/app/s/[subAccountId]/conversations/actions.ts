@@ -2,6 +2,9 @@
 
 import {
   saveChatWidget,
+  saveConversationAi,
+  setConversationAi,
+  type AiReplyChannel,
   listChannels,
   cancelScheduledMessage,
   ATTACHMENT_BUCKET,
@@ -375,4 +378,34 @@ export async function saveChatWidgetAction(subAccountId: string, _: ActionState,
     revalidatePath(`${path(subAccountId)}/channels`);
     return { message: "Chat widget saved." };
   }, "saveChatWidget");
+}
+
+export async function saveConversationAiAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can change AI replies.");
+    await asUser((tx) =>
+      saveConversationAi(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, {
+        enabled: form.get("enabled") === "on",
+        channels: form.getAll("channels").map(String) as AiReplyChannel[],
+        name: formText(form, "name"),
+        instructions: formText(form, "instructions"),
+        knowledge: formText(form, "knowledge"),
+        handoffMessage: formText(form, "handoffMessage"),
+        maxReplies: Number(formText(form, "maxReplies") || 10),
+      }),
+    );
+    revalidatePath(`${path(subAccountId)}/channels`);
+    return { message: "AI replies saved." };
+  }, "saveConversationAi");
+}
+
+/** "Stop AI" / "Let AI reply" on one conversation. */
+export async function setConversationAiAction(subAccountId: string, conversationId: string, on: boolean): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "conversations");
+    await asUser((tx) => setConversationAi(tx, subAccountId, conversationId, on));
+    revalidatePath(path(subAccountId));
+    return null;
+  }, "setConversationAi");
 }

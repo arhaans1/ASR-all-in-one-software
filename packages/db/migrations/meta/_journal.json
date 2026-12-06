@@ -2143,6 +2143,20 @@
       "when": 1796554577255,
       "tag": "0351_contact_lead_score_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 306,
+      "version": "7",
+      "when": 1796554578255,
+      "tag": "0352_conversation_ai",
+      "breakpoints": true
+    },
+    {
+      "idx": 307,
+      "version": "7",
+      "when": 1796554579255,
+      "tag": "0353_conversation_ai_fns",
+      "breakpoints": true
     }
   ]
 }
