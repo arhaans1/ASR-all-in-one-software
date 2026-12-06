@@ -1,4 +1,4 @@
-import { documentLink, documentProductChoices, documentRecurring, formatMoney, reminderDayLabel, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne } from "@asr/core";
+import { documentLink, documentProductChoices, documentRecurring, listDocumentTemplates, formatMoney, reminderDayLabel, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne } from "@asr/core";
 import { CONVERTS_TO, dueNow, everyLabel, isOverdue, KIND_LABEL, nextDueDate, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
 import type { DocumentSeller } from "@asr/db";
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -11,7 +11,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Card, CardBody, CardHeader, Field, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
-import { publishDocumentAction, recordPaymentAction, sendDocumentAction, updateDocumentAction } from "../actions";
+import { publishDocumentAction, recordPaymentAction, saveAsTemplateAction, sendDocumentAction, updateDocumentAction } from "../actions";
 import { StatusBadge } from "../status-badge";
 import { ClearPaymentButton, ConvertButton, DeleteButton, RefreshClientButton, RemovePaymentButton, VoidButton } from "./document-buttons";
 import { DocumentEditor } from "./document-editor";
@@ -32,7 +32,11 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
   );
   const ctx = await requireModule(subAccountId, "payments");
   const canManage = ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage");
-  const [[doc, settings, rec], products] = await Promise.all([loaded(), canManage ? asUser((tx) => documentProductChoices(tx, subAccountId)) : []]);
+  const [[doc, settings, rec], products, templates] = await Promise.all([
+    loaded(),
+    canManage ? asUser((tx) => documentProductChoices(tx, subAccountId)) : [],
+    canManage ? asUser((tx) => listDocumentTemplates(tx, subAccountId)) : [],
+  ]);
   if (!doc) notFound();
   const base = `/s/${subAccountId}/payments/documents`;
   const kind = doc.kind as DocumentKind;
@@ -84,6 +88,29 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
           canManage ? (
             <>
               {status === "draft" ? <DeleteButton {...p} number={doc.number} /> : status !== "void" ? <VoidButton {...p} number={doc.number} /> : null}
+              <FormDialog
+                trigger="Save as template"
+                triggerVariant="secondary"
+                plusIcon={false}
+                title="Save as template"
+                description="Its lines, text and settings are kept, with the due date as days after the date. The client, number and dates aren't. Merge fields like {{contact.first_name}} fill in when you use it."
+                action={saveAsTemplateAction.bind(null, subAccountId, doc.id)}
+                submitLabel="Save template"
+              >
+                <Field label="Template name" name="name" defaultValue={doc.title ?? ""} maxLength={80} required />
+                {templates.some((t) => t.kind === kind) ? (
+                  <SelectField label="Save as" name="replaceId" defaultValue="">
+                    <option value="">A new template</option>
+                    {templates
+                      .filter((t) => t.kind === kind)
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          Replace {t.name}
+                        </option>
+                      ))}
+                  </SelectField>
+                ) : null}
+              </FormDialog>
               {status !== "void" && doc.contactId ? (
                 <FormDialog trigger="Send" title={`Send ${KIND_LABEL[kind].toLowerCase()} ${doc.number}`} description="They get a message with the link to view it, accept or sign it, and pay." action={sendDocumentAction.bind(null, subAccountId, doc.id)} submitLabel="Send" plusIcon={false}>
                   <SelectField label="Send by" name="channel" defaultValue={doc.client.email ? "email" : "whatsapp_qr"}>

@@ -185,6 +185,33 @@ The account can email clients about unpaid invoices around the due date, like Go
 - Automations can also act on overdue invoices with the "Invoice overdue" trigger (docs/AUTOMATIONS-MCP.md), for
   WhatsApp messages or tasks; the reminders here are the built-in emails.
 
+## Templates
+
+Proposals, estimates, contracts and invoices the account sends often can be saved as templates, like GoHighLevel's
+document templates.
+
+- **Save as template** on any document (people with `payments.manage`): its kind, GST setting, lines, text (body,
+  notes, terms) and settings (bank details, payment link, signature) are kept. Its due date and schedule dates become
+  days after its date (e.g. "due 15 days after", "70% 30 days after"). The client, number and dates aren't. Names are
+  unique in the account (any case). Picking **Replace** overwrites a template of the same kind instead, which is how a
+  template's lines change: start a document from it, edit, save it back.
+- **Proposals & invoices → Templates** lists them with their lines and due days. **Use** opens the new-document dialog
+  with that template; **Edit** changes the name, title, due days, notes, terms and options; removing one keeps the
+  documents made from it.
+- **New document → Start from a template**: the draft gets the template's kind, GST setting, lines, text and
+  settings, is dated today (India), with the due date and schedule worked out from the days. Merge fields in the title,
+  line names and descriptions, body, notes and terms (`{{contact.first_name | there}}`, `{{location.name}}`,
+  `{{custom_values.*}}`, `{{user.name}}`, `{{right_now.*}}`) are filled for the chosen contact, as in snippets; without a
+  contact, contact fields use their fallbacks. A title typed in the dialog wins over the template's.
+- Contracts always need a signature and have no due date; only invoices keep a payment schedule.
+- Data: `billing_document_templates` (tenant table: `agency_id` + `sub_account_id`, composite foreign key, RLS (payments
+  users read them; `payments.manage` adds, changes and removes them), audit and `updated_at` triggers). Lines are stored
+  like a document's (prices in paise, before GST); `due_days` 0 to 365; `payment_schedule` is `[{percent, days, label}]`
+  checked by `app.billing_document_template_check` (percents add up to 100, days in order).
+- MCP connector: `list_document_templates`, `create_document_template`, `update_document_template`,
+  `save_document_as_template` (with `replace_template_id`), `delete_document_template`, and `create_document` with
+  `template_id`.
+
 ## Data and access
 
 - `billing_settings` (one row per account, created on first save or first number) and `billing_documents` are tenant
@@ -211,5 +238,5 @@ The account can email clients about unpaid invoices around the due date, like Go
   time and IP are kept.
 - MCP connector: `list_documents`, `get_document`, `create_document` and `update_document` (with `payment_link`), `send_document` (email,
   WhatsApp, or `link`), `convert_document`, `record_document_payment`, `void_document`, `get_document_settings` and
-  `update_document_settings`. Amounts in results are in paise; prices passed in are in rupees.
+  `update_document_settings`, and the template tools ("Templates" above). Amounts in results are in paise; prices passed in are in rupees.
 

@@ -3050,6 +3050,31 @@ describe("invoice payment reminders", () => {
   });
 });
 
+describe("document templates", () => {
+  it("payments users read them; payments.manage writes them; other agencies see nothing; schedules are checked", async () => {
+    const { billingDocumentTemplates } = await import("../src/schema");
+    const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', 'app.billing_document_template_check()', 'execute') as ok`);
+    expect(r[0]!.ok).toBe(false);
+    const tpl = { agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "invoice", name: "Monthly retainer", lines: [{ name: "Ads", qty: 1, unitPrice: 10000, rate: 18 }] as never };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(billingDocumentTemplates).values(tpl)))).toBe("42501"); // no payments module
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(billingDocumentTemplates).values(tpl)))).toBe("42501"); // another agency
+    const [row] = await as(ids.clientAdmin, (tx) => tx.insert(billingDocumentTemplates).values(tpl).returning());
+    expect(row!.createdBy).toBe(ids.clientAdmin);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(billingDocumentTemplates).where(eq(billingDocumentTemplates.id, row!.id)))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(billingDocumentTemplates).where(eq(billingDocumentTemplates.id, row!.id)))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.update(billingDocumentTemplates).set({ name: "Hacked" }).where(eq(billingDocumentTemplates.id, row!.id)).returning())).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.delete(billingDocumentTemplates).where(eq(billingDocumentTemplates.id, row!.id)).returning())).toEqual([]);
+    // Names are unique per account (any case); schedules add up to 100% with their days in order; only invoices have one.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentTemplates).values({ ...tpl, name: "MONTHLY RETAINER" })))).toBe("23505");
+    const bad = [{ percent: 50, days: 30 }, { percent: 40, days: 0 }];
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentTemplates).values({ ...tpl, name: "Bad", paymentSchedule: bad })))).toBe("22023");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentTemplates).values({ ...tpl, kind: "proposal", name: "Bad 2", paymentSchedule: [{ percent: 50, days: 0 }, { percent: 50, days: 30 }] })))).toBe("23514");
+    await as(ids.clientAdmin, (tx) => tx.update(billingDocumentTemplates).set({ paymentSchedule: [{ percent: 30, days: 0 }, { percent: 70, days: 30 }] }).where(eq(billingDocumentTemplates.id, row!.id)));
+    await as(ids.clientAdmin, (tx) => tx.delete(billingDocumentTemplates).where(eq(billingDocumentTemplates.id, row!.id)));
+    expect(await t.admin.select().from(billingDocumentTemplates).where(eq(billingDocumentTemplates.id, row!.id))).toEqual([]);
+  });
+});
+
 describe("contact Do not disturb", () => {
   it("only the server can ask whether a message is blocked; the STOP trigger isn't callable; bad channels are refused", async () => {
     for (const role of ["anon", "authenticated"]) {

@@ -5,7 +5,12 @@ import {
   removeDocumentPayment,
   convertDocument,
   createDocument,
+  createDocumentFromTemplate,
   deleteDocument,
+  deleteDocumentTemplate,
+  getDocumentTemplate,
+  saveDocumentAsTemplate,
+  updateDocumentTemplate,
   deliverMessage,
   publishDocument,
   recordDocumentPayment,
@@ -41,6 +46,12 @@ export async function createDocumentAction(sub: string, _: ActionState, form: Fo
   const result = await runAction(async () => {
     const { scope } = await manager(sub);
     const productId = formText(form, "productId");
+    const templateId = formText(form, "templateId");
+    // A template brings its own type, tax setting and lines; the client and a typed title still apply.
+    if (templateId) {
+      id = await asUser((tx) => createDocumentFromTemplate(tx, scope, templateId, { contactId: formText(form, "contactId") || null, title: formText(form, "title") || null }));
+      return;
+    }
     id = await asUser((tx) =>
       createDocument(tx, scope, {
         kind: formText(form, "kind") as DocumentKind,
@@ -238,6 +249,57 @@ export async function saveBillingSettingsAction(sub: string, _: ActionState, for
       }),
     );
     return { message: "Settings saved." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+/** "Save as template" on a document: a new template, or over an existing one (how a template's lines change). */
+export async function saveAsTemplateAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const { scope } = await manager(sub);
+    await asUser((tx) => saveDocumentAsTemplate(tx, scope, id, formText(form, "name"), { replaceId: formText(form, "replaceId") || null }));
+    return { message: "Saved as a template." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+/** A template's name, title, due days, notes, terms and payment options; its lines come from "Save as template". */
+export async function updateTemplateAction(sub: string, templateId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    await asUser(async (tx) => {
+      const t = await getDocumentTemplate(tx, sub, templateId);
+      if (!t) throw new UserFacingError("That template is gone.");
+      const due = formText(form, "dueDays");
+      await updateDocumentTemplate(tx, sub, templateId, {
+        kind: t.kind,
+        name: formText(form, "name"),
+        title: formText(form, "title") || null,
+        gstMode: t.gstMode as "gst" | "non_gst",
+        lines: t.lines,
+        body: t.body,
+        notes: formText(form, "notes") || null,
+        terms: formText(form, "terms") || null,
+        showBankDetails: bool(form, "showBankDetails"),
+        paymentLink: t.kind === "proposal" ? t.paymentLink : bool(form, "paymentLink"),
+        requiresSignature: t.kind === "proposal" || t.kind === "estimate" ? bool(form, "requiresSignature") : t.requiresSignature,
+        dueDays: due === "" ? null : Number(due),
+        paymentSchedule: t.paymentSchedule,
+      });
+    });
+    return { message: "Template saved." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function deleteTemplateAction(sub: string, templateId: string): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    await asUser((tx) => deleteDocumentTemplate(tx, sub, templateId));
+    return { message: "Template removed. Documents made from it stay." };
   });
   if (result?.ok) refresh(sub);
   return result;
