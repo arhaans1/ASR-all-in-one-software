@@ -98,6 +98,32 @@ describe("numbering", () => {
     expect(nextNumber(await as((tx) => getBillingSettings(tx, subAccountId)), "invoice", "gst")).toBe("INV-36");
     for (const id of [a, b, c, d]) await as((tx) => deleteDocument(tx, subAccountId, id));
   });
+
+  it("keeps GST invoice numbers within GST's 16 characters (letters, numbers, - and /); other documents aren't held to it", async () => {
+    // The series: a 10-character prefix with 6 minimum digits fits (16); a 7-digit number then wouldn't.
+    await as((tx) => saveBillingSettings(tx, { agencyId, subAccountId }, { invoicePrefix: "SMC/26-27/", invoiceNext: 1, numberPadding: 6 }));
+    await expect(as((tx) => saveBillingSettings(tx, { agencyId, subAccountId }, { invoicePrefix: "SMC/26-27/", invoiceNext: 1_000_000, numberPadding: 6 }))).rejects.toThrow(
+      "the next one (SMC/26-27/1000000) would have 17",
+    );
+    // Long proposal and non-GST prefixes are fine.
+    await as((tx) => saveBillingSettings(tx, { agencyId, subAccountId }, { invoicePrefix: "INV-", invoiceNext: 50, proposalPrefix: "PROPOSAL/", proposalNext: 9_999_999, nonGstPrefix: "BILL/2627/", nonGstNext: 1_000_000 }));
+    expect((await as((tx) => getBillingSettings(tx, subAccountId))).proposalPrefix).toBe("PROPOSAL/");
+
+    // Typed by hand.
+    await expect(as((tx) => createDocument(tx, scope(), { kind: "invoice", number: "SMILECLINIC-2026-001" }))).rejects.toThrow("A GST invoice number can have up to 16 characters");
+    await expect(as((tx) => createDocument(tx, scope(), { kind: "invoice", number: "INV 51" }))).rejects.toThrow("up to 16 characters");
+    const bill = await as((tx) => createDocument(tx, scope(), { kind: "invoice", gstMode: "non_gst", number: "SMILECLINIC-BILL-2026-001" }));
+    const quote = await as((tx) => createDocument(tx, scope(), { kind: "estimate", number: "SMILECLINIC-EST-2026-001" }));
+    const inv = await as((tx) => createDocument(tx, scope(), { kind: "invoice" }));
+    await expect(as((tx) => updateDocument(tx, subAccountId, inv, { number: "SMILECLINIC-2026-002" }))).rejects.toThrow("up to 16 characters");
+    await as((tx) => updateDocument(tx, subAccountId, inv, { number: "SMC/26-27/000051" }));
+    expect((await as((tx) => getDocument(tx, subAccountId, inv)))!.number).toBe("SMC/26-27/000051");
+    // A non-GST bill with a long number can't become a GST invoice until its number fits.
+    await expect(as((tx) => updateDocument(tx, subAccountId, bill, { gstMode: "gst" }))).rejects.toThrow("up to 16 characters");
+    await as((tx) => updateDocument(tx, subAccountId, bill, { gstMode: "gst", number: "SMC/26-27/000052" }));
+    for (const id of [bill, quote, inv]) await as((tx) => deleteDocument(tx, subAccountId, id));
+    await as((tx) => saveBillingSettings(tx, { agencyId, subAccountId }, {}));
+  });
 });
 
 describe("place of supply", () => {

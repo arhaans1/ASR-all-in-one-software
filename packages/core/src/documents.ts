@@ -56,6 +56,10 @@ const optional = (max: number) =>
     .nullish()
     .transform((v) => v || null);
 
+/** A GST invoice number: up to 16 characters, letters, numbers, "-" and "/" (CGST Rule 46). */
+export const GST_INVOICE_NUMBER = /^[A-Za-z0-9/-]{1,16}$/;
+const GST_NUMBER_ERROR = "A GST invoice number can have up to 16 characters: letters, numbers, - and /.";
+
 const prefix = z
   .string()
   .trim()
@@ -86,6 +90,14 @@ export const billingSettingsInput = z.object({
   nonGstPrefix: prefix.default("BILL-"),
   nonGstNext: next.default(1),
   numberPadding: z.coerce.number().int().min(0).max(6).default(0),
+}).superRefine((s, ctx) => {
+  const number = `${s.invoicePrefix}${String(s.invoiceNext).padStart(s.numberPadding, "0")}`;
+  if (number.length > 16)
+    ctx.addIssue({
+      code: "custom",
+      path: ["invoicePrefix"],
+      message: `GST invoice numbers can have up to 16 characters, and the next one (${number}) would have ${number.length}. Shorten the GST invoice prefix or the minimum digits.`,
+    });
 });
 export type BillingSettings = z.infer<typeof billingSettingsInput> & { saved: boolean };
 
@@ -273,6 +285,7 @@ export async function createDocument(
     companyId = b.companyId;
     client = { ...clientFrom(b), ...Object.fromEntries(Object.entries(data.client ?? {}).filter(([, v]) => v)) };
   }
+  if (kind === "invoice" && (data.gstMode ?? "gst") === "gst" && data.number && !GST_INVOICE_NUMBER.test(data.number)) throw new UserFacingError(GST_NUMBER_ERROR);
   const lines = data.lines ?? (await productLines(tx, scope.subAccountId, input.productIds ?? []));
   try {
     const [row] = await tx
@@ -314,6 +327,12 @@ export async function updateDocument(tx: UserTx, subAccountId: string, id: strin
   if (data.number !== undefined) {
     if (!data.number) throw new UserFacingError("Enter a number.");
     set.number = data.number;
+  }
+  if (data.number || data.gstMode === "gst") {
+    // A GST invoice's number (typed now, or kept when it becomes a GST invoice) must fit GST's format.
+    const [old] = await tx.select({ kind: billingDocuments.kind, gstMode: billingDocuments.gstMode, number: billingDocuments.number }).from(billingDocuments).where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id)));
+    const number = data.number || old?.number;
+    if (old?.kind === "invoice" && (data.gstMode ?? old.gstMode) === "gst" && number && !GST_INVOICE_NUMBER.test(number)) throw new UserFacingError(GST_NUMBER_ERROR);
   }
   if (data.client) set.client = data.client;
   if (data.gstMode) set.gstMode = data.gstMode;

@@ -65,6 +65,9 @@ digits. To carry on from old invoices, set e.g. `INV-` and 33: the next GST invo
 - Deleting the newest draft gives its number back, so a series doesn't skip.
 - Changing a draft between GST and non-GST keeps the number it was given. Change the number by hand if it should
   come from the other series.
+- GST invoice numbers follow GST's rule: up to 16 characters, only letters, numbers, `-` and `/`. Settings refuses a
+  GST invoice series whose next number would be longer (prefix plus minimum digits), and a GST invoice's number typed
+  by hand, or kept when a non-GST invoice becomes a GST one, must fit too. Other documents can use up to 30 characters.
 
 These documents are separate from the automatic invoices issued for checkout orders (docs/PAYMENTS.md "GST invoices"),
 which keep their own `PREFIX/2026-27/0001` series.
