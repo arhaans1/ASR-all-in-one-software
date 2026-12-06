@@ -6,11 +6,10 @@
  * with a role on the app (and ad accounts in its business portfolio) can finish it.
  */
 import { metaAdLinks, type UserTx } from "@asr/db";
-import { eq } from "drizzle-orm";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { listAdAccounts, MetaClient } from "./meta-ads";
+import { listAdAccounts, MetaClient, pruneClientAccounts } from "./meta-ads";
 import { socialMetaApp } from "./social";
 
 type Fetch = typeof fetch;
@@ -110,14 +109,12 @@ export async function exchangeMetaAdsCode(code: string, redirectUri: string, dep
 }
 
 /**
- * Saves the login token as the account's own Meta connection (encrypted). The linked ad account stays when the new
- * token can still see it; otherwise the person picks one again. Returns how many ad accounts the token sees.
+ * Saves the login token as the account's own Meta connection (encrypted). Ad accounts linked through it stay when the
+ * new token can still see them; the others are unlinked. Returns how many ad accounts the token sees.
  */
 export async function saveMetaAdsLogin(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, grant: MetaAdsGrant, deps: { fetch?: Fetch } = {}): Promise<number> {
   const app = socialMetaApp();
   const accounts = await listAdAccounts(new MetaClient(grant.token, app?.appSecret ?? null, deps.fetch ?? fetch), true);
-  const [current] = await tx.select({ adAccountId: metaAdLinks.adAccountId }).from(metaAdLinks).where(eq(metaAdLinks.subAccountId, scope.subAccountId));
-  const keep = !!current?.adAccountId && accounts.some((a) => a.id === current.adAccountId);
   const values = {
     encryptedToken: encryptSecret(grant.token),
     tokenHint: grant.token.slice(-4),
@@ -128,10 +125,12 @@ export async function saveMetaAdsLogin(tx: UserTx, scope: { agencyId: string; su
   await tx
     .insert(metaAdLinks)
     .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, createdBy: scope.userId, ...values })
-    .onConflictDoUpdate({ target: metaAdLinks.subAccountId, set: keep ? values : { ...values, adAccountId: null, accountName: null } })
+    .onConflictDoUpdate({ target: metaAdLinks.subAccountId, set: values })
     .catch((error: unknown) => {
       if (isPermissionDenied(error)) throw new UserFacingError("Only admins can connect Meta for this account.");
       throw error;
     });
+  // Ad accounts linked through the client's own connection stay while the new token can still see them.
+  await pruneClientAccounts(tx, scope.subAccountId, accounts.map((a) => a.id));
   return accounts.length;
 }

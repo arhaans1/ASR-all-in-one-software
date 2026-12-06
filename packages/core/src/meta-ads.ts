@@ -4,8 +4,8 @@
  * for, so totals match Ads Manager's Results column; Sales / Appointments modes count only ad sets
  * optimising for the chosen events.
  */
-import { metaAdLinks, metaConnections, type UserTx } from "@asr/db";
-import { eq, sql } from "drizzle-orm";
+import { metaAdAccounts, metaAdLinks, metaConnections, type UserTx } from "@asr/db";
+import { and, asc, eq, notInArray, sql } from "drizzle-orm";
 import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
@@ -845,24 +845,34 @@ const linkColumns = {
   id: metaAdLinks.id,
   agencyId: metaAdLinks.agencyId,
   subAccountId: metaAdLinks.subAccountId,
-  adAccountId: metaAdLinks.adAccountId,
-  accountName: metaAdLinks.accountName,
-  resultType: metaAdLinks.resultType,
-  resultEvents: metaAdLinks.resultEvents,
-  campaignFilter: metaAdLinks.campaignFilter,
   tokenHint: metaAdLinks.tokenHint,
   tokenSource: metaAdLinks.tokenSource,
   tokenExpiresAt: metaAdLinks.tokenExpiresAt,
-  pageId: metaAdLinks.pageId,
-  pageName: metaAdLinks.pageName,
-  instagramUserId: metaAdLinks.instagramUserId,
-  instagramUsername: metaAdLinks.instagramUsername,
   updatedAt: metaAdLinks.updatedAt,
 };
+const firstAccountColumns = {
+  subAccountId: metaAdAccounts.subAccountId,
+  agencyId: metaAdAccounts.agencyId,
+  adAccountId: metaAdAccounts.adAccountId,
+  accountName: metaAdAccounts.accountName,
+  resultType: metaAdAccounts.resultType,
+  resultEvents: metaAdAccounts.resultEvents,
+  campaignFilter: metaAdAccounts.campaignFilter,
+  pageId: metaAdAccounts.pageId,
+  pageName: metaAdAccounts.pageName,
+  instagramUserId: metaAdAccounts.instagramUserId,
+  instagramUsername: metaAdAccounts.instagramUsername,
+  updatedAt: metaAdAccounts.updatedAt,
+};
+/**
+ * A client account's Meta setup at a glance: the client's own connection (token hint, how it was made, expiry) and
+ * the first linked ad account with its settings (the default one; listMetaAdAccounts has them all).
+ */
 export type MetaLink = {
   id: string;
   agencyId: string;
   subAccountId: string;
+  /** The first linked ad account (null: none linked yet). */
   adAccountId: string | null;
   accountName: string | null;
   resultType: string;
@@ -879,14 +889,45 @@ export type MetaLink = {
   updatedAt: Date;
 };
 
+type FirstAccount = Pick<MetaLink, "subAccountId" | "agencyId" | "adAccountId" | "accountName" | "resultType" | "resultEvents" | "campaignFilter" | "pageId" | "pageName" | "instagramUserId" | "instagramUsername" | "updatedAt">;
+const mergeLink = (conn: Pick<MetaLink, "id" | "agencyId" | "subAccountId" | "tokenHint" | "tokenSource" | "tokenExpiresAt" | "updatedAt"> | undefined, acc: FirstAccount | undefined): MetaLink | null => {
+  if (!conn && !acc) return null;
+  return {
+    id: conn?.id ?? "",
+    agencyId: (conn?.agencyId ?? acc?.agencyId)!,
+    subAccountId: (conn?.subAccountId ?? acc?.subAccountId)!,
+    adAccountId: acc?.adAccountId ?? null,
+    accountName: acc?.accountName ?? null,
+    resultType: acc?.resultType ?? "auto",
+    resultEvents: acc?.resultEvents ?? [],
+    campaignFilter: acc?.campaignFilter ?? null,
+    tokenHint: conn?.tokenHint ?? null,
+    tokenSource: conn?.tokenSource ?? null,
+    tokenExpiresAt: conn?.tokenExpiresAt ?? null,
+    pageId: acc?.pageId ?? null,
+    pageName: acc?.pageName ?? null,
+    instagramUserId: acc?.instagramUserId ?? null,
+    instagramUsername: acc?.instagramUsername ?? null,
+    updatedAt: (acc?.updatedAt ?? conn?.updatedAt)!,
+  };
+};
+
 export async function getMetaLink(tx: UserTx, subAccountId: string): Promise<MetaLink | null> {
-  const [row] = await tx.select(linkColumns).from(metaAdLinks).where(eq(metaAdLinks.subAccountId, subAccountId));
-  return row ?? null;
+  const [[conn], [acc]] = await Promise.all([
+    tx.select(linkColumns).from(metaAdLinks).where(eq(metaAdLinks.subAccountId, subAccountId)),
+    tx.select(firstAccountColumns).from(metaAdAccounts).where(eq(metaAdAccounts.subAccountId, subAccountId)).orderBy(asc(metaAdAccounts.position), asc(metaAdAccounts.createdAt)).limit(1),
+  ]);
+  return mergeLink(conn, acc);
 }
 
-/** Every linked client of an agency (for the agency's Meta Ads page). */
+/** Every client account of an agency with a Meta connection or a linked ad account (the agency's Meta Ads page). */
 export async function listAgencyMetaLinks(tx: UserTx, agencyId: string): Promise<MetaLink[]> {
-  return tx.select(linkColumns).from(metaAdLinks).where(eq(metaAdLinks.agencyId, agencyId));
+  const [conns, accs] = await Promise.all([
+    tx.select(linkColumns).from(metaAdLinks).where(eq(metaAdLinks.agencyId, agencyId)),
+    tx.select(firstAccountColumns).from(metaAdAccounts).where(eq(metaAdAccounts.agencyId, agencyId)).orderBy(asc(metaAdAccounts.position), asc(metaAdAccounts.createdAt)),
+  ]);
+  const subs = [...new Set([...conns.map((c) => c.subAccountId), ...accs.map((a) => a.subAccountId)])];
+  return subs.map((sub) => mergeLink(conns.find((c) => c.subAccountId === sub), accs.find((a) => a.subAccountId === sub))!);
 }
 
 export function configFromLink(link: Pick<MetaLink, "adAccountId" | "resultType" | "resultEvents" | "campaignFilter">): AdsConfig | null {
@@ -907,14 +948,28 @@ export const metaLinkInput = z.object({
   campaignFilter: z.string().trim().max(200),
 });
 
-export async function saveMetaLink(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: z.input<typeof metaLinkInput>) {
+/**
+ * Links an ad account (adds it to the client account's list, or updates it if it's already linked) with its result
+ * settings. It's read with the client's own connection when they have one, else the agency's.
+ */
+export async function saveMetaLink(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, input: z.input<typeof metaLinkInput>, source?: "agency" | "client") {
   const v = metaLinkInput.parse(input);
-  const values = { adAccountId: v.adAccountId, accountName: v.accountName || null, resultType: v.resultType, resultEvents: v.resultEvents, campaignFilter: v.campaignFilter || null };
-  await tx
-    .insert(metaAdLinks)
-    .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, createdBy: scope.userId, ...values })
-    .onConflictDoUpdate({ target: metaAdLinks.subAccountId, set: values })
+  const own = source ?? ((await tx.select({ hint: metaAdLinks.tokenHint }).from(metaAdLinks).where(eq(metaAdLinks.subAccountId, scope.subAccountId)))[0]?.hint ? "client" : "agency");
+  const values = { accountName: v.accountName || null, resultType: v.resultType, resultEvents: v.resultEvents, campaignFilter: v.campaignFilter || null, source: own };
+  const [row] = await tx
+    .insert(metaAdAccounts)
+    .values({
+      agencyId: scope.agencyId,
+      subAccountId: scope.subAccountId,
+      adAccountId: v.adAccountId,
+      createdBy: scope.userId,
+      position: sql`(select coalesce(max(position), -1) + 1 from public.meta_ad_accounts where sub_account_id = ${scope.subAccountId})`,
+      ...values,
+    })
+    .onConflictDoUpdate({ target: [metaAdAccounts.subAccountId, metaAdAccounts.adAccountId], set: values })
+    .returning({ id: metaAdAccounts.id })
     .catch(denied("Only admins can link an ad account."));
+  return row!.id;
 }
 
 /** A client connects their own Meta token (checked with Meta first); their dashboard then uses it instead of the agency's. */
@@ -925,20 +980,35 @@ export async function saveClientMetaToken(tx: UserTx, scope: { agencyId: string;
   await tx
     .insert(metaAdLinks)
     .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, createdBy: scope.userId, ...values })
-    .onConflictDoUpdate({ target: metaAdLinks.subAccountId, set: { ...values, adAccountId: null, accountName: null } })
+    .onConflictDoUpdate({ target: metaAdLinks.subAccountId, set: values })
     .catch(denied("Only admins can connect Meta for this account."));
+  await pruneClientAccounts(tx, scope.subAccountId, accounts.map((a) => a.id));
   return accounts.length;
 }
 
-/** Back to the agency's connection (the ad account is cleared, as it may not be visible to the agency). */
+/**
+ * After the client's own Meta connection changes: their ad accounts that the new token can't see are unlinked (all of
+ * them when the connection is removed: pass null). Accounts read with the agency's connection stay.
+ */
+export async function pruneClientAccounts(tx: UserTx, subAccountId: string, visible: string[] | null) {
+  const own = and(eq(metaAdAccounts.subAccountId, subAccountId), eq(metaAdAccounts.source, "client"));
+  await tx
+    .delete(metaAdAccounts)
+    .where(visible?.length ? and(own, notInArray(metaAdAccounts.adAccountId, visible)) : own)
+    .catch(denied("Only admins can change the Meta connection."));
+}
+
+/** Back to the agency's connection: the ad accounts linked through the client's own connection are unlinked. */
 export async function removeClientMetaToken(tx: UserTx, subAccountId: string) {
   await tx
     .update(metaAdLinks)
     .set({ encryptedToken: null, tokenHint: null, tokenSource: null, tokenExpiresAt: null, metaUserId: null, adAccountId: null, accountName: null, pageId: null, pageName: null, instagramUserId: null, instagramUsername: null })
     .where(eq(metaAdLinks.subAccountId, subAccountId))
     .catch(denied("Only admins can change the Meta connection."));
+  await pruneClientAccounts(tx, subAccountId, null);
 }
 
+/** Unlinks every ad account of the client account (each can also be unlinked on its own: removeMetaAdAccount). */
 export async function removeMetaLink(tx: UserTx, subAccountId: string) {
-  await tx.delete(metaAdLinks).where(eq(metaAdLinks.subAccountId, subAccountId)).catch(denied("Only admins can unlink the ad account."));
+  await tx.delete(metaAdAccounts).where(eq(metaAdAccounts.subAccountId, subAccountId)).catch(denied("Only admins can unlink the ad account."));
 }

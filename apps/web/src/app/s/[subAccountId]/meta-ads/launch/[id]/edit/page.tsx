@@ -18,7 +18,7 @@ export default async function EditLaunchPage({ params }: { params: Promise<{ sub
   return (
     <div className="space-y-6">
       <PageHeader title={`Edit ${launch.name}`} description="Still a draft: nothing has been created in Meta yet." actions={<ButtonLink href={detail} variant="ghost">Cancel</ButtonLink>} />
-      <LaunchBuilder subAccountId={subAccountId} id={id} initial={launch.payload} />
+      <LaunchBuilder subAccountId={subAccountId} id={id} initial={launch.payload} adAccountId={launch.adAccountId} />
     </div>
   );
 }

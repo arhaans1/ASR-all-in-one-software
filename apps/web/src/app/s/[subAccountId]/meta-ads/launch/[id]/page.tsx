@@ -1,4 +1,4 @@
-import { adsManagerUrl, getMetaLaunch, labelOf, metaClientFor, metaLaunchLiveStatus, PLACEMENT_PLATFORMS } from "@asr/core";
+import { adsManagerUrl, getMetaLaunch, labelOf, metaClientForAdAccount, metaLaunchLiveStatus, PLACEMENT_PLATFORMS } from "@asr/core";
 import { ExternalLink } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
@@ -25,7 +25,7 @@ export default async function LaunchDetailPage({ params }: { params: Promise<{ s
   const base = `/s/${subAccountId}/meta-ads`;
   const live = launch.ids.campaign
     ? await asUser(async (tx) => {
-        const client = await metaClientFor(tx, subAccountId).catch(() => null);
+        const client = await metaClientForAdAccount(tx, subAccountId, launch.adAccountId).catch(() => null);
         return client ? metaLaunchLiveStatus(client, launch).catch(() => null) : null;
       })
     : null;

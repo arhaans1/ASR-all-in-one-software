@@ -1865,6 +1865,35 @@ describe("meta ads", () => {
     await as(ids.clientAdmin, (tx) => tx.execute(sql`select page_id, page_name, instagram_user_id, token_source, token_expires_at from meta_ad_links`));
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select meta_user_id from meta_ad_links`)))).toBe("42501");
   });
+
+  it("linked ad accounts: admins link several, the module reads, other agencies see none; credentials follow each account's connection", async () => {
+    const { metaAdAccounts, metaAdLinks, subAccountMembers } = await import("../src/schema");
+    const row = (adAccountId: string, source = "agency") => ({ agencyId: ids.agencyA, subAccountId: ids.subA1, adAccountId, source });
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(metaAdAccounts).values(row("act_11111"))))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.insert(metaAdAccounts).values([row("act_11111"), row("act_22222", "client")]));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdAccounts).values(row("act_11111"))))).toBe("23505");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdAccounts).values(row("bad"))))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(metaAdAccounts).values({ ...row("act_33333"), source: "other" })))).toBe("23514");
+    // The sub-account must belong to the agency on the row.
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(metaAdAccounts).values({ ...row("act_44444"), agencyId: ids.agencyB })))).toBeDefined();
+    expect(await as(ids.ownerB, (tx) => tx.select().from(metaAdAccounts))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(metaAdAccounts))).toEqual([]);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "meta_ads"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect((await as(ids.clientUser, (tx) => tx.select({ a: metaAdAccounts.adAccountId }).from(metaAdAccounts))).map((r) => r.a).sort()).toEqual(["act_11111", "act_22222"]);
+    expect(await as(ids.clientUser, (tx) => tx.delete(metaAdAccounts).returning({ id: metaAdAccounts.id }))).toEqual([]);
+
+    // Each account's token: the client's own for 'client', the agency's for 'agency'; none for people without the module.
+    await as(ids.clientAdmin, (tx) => tx.update(metaAdLinks).set({ encryptedToken: "v1.client", tokenHint: "wxyz", tokenSource: "facebook_login" }).where(eq(metaAdLinks.subAccountId, ids.subA1)));
+    const creds = (source: string) => as(ids.clientUser, (tx) => tx.execute<{ encrypted_token: string; token_source: string | null }>(sql`select * from app.get_meta_account_credentials(${ids.subA1}, ${source})`));
+    expect((await creds("client"))[0]).toMatchObject({ encrypted_token: "v1.client", token_source: "facebook_login" });
+    expect((await creds("agency"))[0]).toMatchObject({ encrypted_token: "v1.agency", token_source: null });
+    expect(await creds("other")).toHaveLength(0);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect(await pgError(creds("agency"))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select * from app.get_meta_account_credentials(${ids.subA1}, 'agency')`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.social_meta_user_disconnect('9001')`)))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.delete(metaAdAccounts).where(eq(metaAdAccounts.subAccountId, ids.subA1)));
+  });
 });
 
 describe("oauth (MCP connector)", () => {

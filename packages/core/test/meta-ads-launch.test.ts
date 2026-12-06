@@ -1,4 +1,4 @@
-import { mediaAssets, metaAdLaunches, metaAdLinks, subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
+import { mediaAssets, metaAdAccounts, metaAdLaunches, metaAdLinks, subAccountMembers, withService, withUser, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -336,7 +336,7 @@ describe("Refresh accounts", () => {
     expect(r.linkedVisible).toBe(true);
     expect(r.pages).toEqual([{ id: "111", name: "Dr Mehta", instagram: { id: "222", username: "drmehta" } }, { id: "333", name: "New Page", instagram: null }]);
     expect(r.instagram).toEqual([{ id: "444", username: "newig" }]);
-    const [row] = await t.admin.select({ accountName: metaAdLinks.accountName }).from(metaAdLinks).where(eq(metaAdLinks.subAccountId, subAccountId));
+    const [row] = await t.admin.select({ accountName: metaAdAccounts.accountName }).from(metaAdAccounts).where(eq(metaAdAccounts.subAccountId, subAccountId));
     expect(row!.accountName).toBe("Dr Mehta Clinic Ads");
 
     // The linked ad account was taken away from the token: say so, and don't look up its Pages.

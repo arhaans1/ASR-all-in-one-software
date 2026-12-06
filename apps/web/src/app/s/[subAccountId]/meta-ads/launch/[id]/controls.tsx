@@ -36,7 +36,7 @@ export function LaunchControls({ subAccountId, launch }: { subAccountId: string;
   const duplicate = () =>
     start(async () => {
       const copy = { ...launch.payload, campaign: { ...launch.payload.campaign, name: `${launch.payload.campaign.name} (copy)`.slice(0, 200) } };
-      const r = await saveLaunchDraftAction(subAccountId, copy, null);
+      const r = await saveLaunchDraftAction(subAccountId, copy, null, launch.adAccountId);
       if (!r.ok) return void toast.error(r.error);
       router.push(`${base}/launch/${r.data.id}/edit`);
     });

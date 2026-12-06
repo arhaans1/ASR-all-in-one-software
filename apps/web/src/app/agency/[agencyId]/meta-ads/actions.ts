@@ -1,6 +1,6 @@
 "use server";
 
-import { agencyMetaClient, listAdAccounts, removeMetaConnection, saveMetaConnection, saveMetaLink, UserFacingError, type AdAccountSummary } from "@asr/core";
+import { agencyMetaClient, linkVisibleMetaAdAccount, listAdAccounts, removeMetaAdAccount, removeMetaConnection, saveMetaConnection, UserFacingError, type AdAccountSummary } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireAgency } from "@/lib/session";
@@ -35,11 +35,21 @@ export async function agencyAdAccountsAction(agencyId: string): Promise<DataResu
   });
 }
 
-/** Links (or changes) a client account's ad account with the agency's connection. */
-export async function linkClientAdAccountAction(agencyId: string, subAccountId: string, account: { id: string; name: string }): Promise<DataResult<null>> {
+/** Adds an ad account to a client account, read with the agency's connection (it must see it). RLS applies. */
+export async function linkClientAdAccountAction(agencyId: string, subAccountId: string, account: { id: string }): Promise<DataResult<null>> {
   return runDataAction(async () => {
     const ctx = await requireAgency(agencyId);
-    await asUser((tx) => saveMetaLink(tx, { agencyId, subAccountId, userId: ctx.userId }, { adAccountId: account.id, accountName: account.name, resultType: "auto", resultEvents: [], campaignFilter: "" }));
+    await asUser(async (tx) => linkVisibleMetaAdAccount(tx, { agencyId, subAccountId, userId: ctx.userId }, { adAccountId: account.id, source: "agency" }, await agencyMetaClient(tx, agencyId)));
+    revalidatePath(path(agencyId));
+    return null;
+  });
+}
+
+/** Unlinks one of a client account's ad accounts. */
+export async function unlinkClientAdAccountAction(agencyId: string, subAccountId: string, accountRowId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => removeMetaAdAccount(tx, subAccountId, accountRowId));
     revalidatePath(path(agencyId));
     return null;
   });

@@ -1,13 +1,14 @@
 "use client";
 
 import type { AdAccountSummary } from "@asr/core";
+import { Plus, X } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, Select } from "@/components/ui";
-import { agencyAdAccountsAction, linkClientAdAccountAction } from "./actions";
+import { agencyAdAccountsAction, linkClientAdAccountAction, unlinkClientAdAccountAction } from "./actions";
 
-/** Pick (or change) a client's ad account from the agency's accounts. */
-export function LinkClientAccount({ agencyId, subAccountId, current }: { agencyId: string; subAccountId: string; current: string | null }) {
+/** Adds one of the agency's ad accounts to a client account (it can have several). */
+export function LinkClientAccount({ agencyId, subAccountId, linked }: { agencyId: string; subAccountId: string; linked: string[] }) {
   const [accounts, setAccounts] = useState<AdAccountSummary[] | null>(null);
   const [pending, start] = useTransition();
   const load = () =>
@@ -20,7 +21,7 @@ export function LinkClientAccount({ agencyId, subAccountId, current }: { agencyI
     start(async () => {
       const acc = accounts?.find((a) => a.id === id);
       if (!acc) return;
-      const r = await linkClientAdAccountAction(agencyId, subAccountId, { id: acc.id, name: acc.name });
+      const r = await linkClientAdAccountAction(agencyId, subAccountId, { id: acc.id });
       if (!r.ok) return void toast.error(r.error);
       toast.success(`Linked ${acc.name}.`);
       setAccounts(null);
@@ -28,17 +29,40 @@ export function LinkClientAccount({ agencyId, subAccountId, current }: { agencyI
   if (!accounts)
     return (
       <Button size="sm" variant="secondary" onClick={load} disabled={pending}>
-        {current ? "Change" : "Link ad account"}
+        <Plus /> {linked.length ? "Add ad account" : "Link ad account"}
       </Button>
     );
+  const open = accounts.filter((a) => !linked.includes(a.id));
   return (
-    <Select aria-label="Ad account" defaultValue="" disabled={pending} onChange={(e) => pick(e.target.value)} className="h-8 max-w-64 text-xs">
-      <option value="">Choose an ad account…</option>
-      {accounts.map((a) => (
-        <option key={a.id} value={a.id}>
-          {a.name}{a.business ? ` · ${a.business}` : ""}
-        </option>
-      ))}
-    </Select>
+    <span className="inline-flex items-center gap-1">
+      <Select aria-label="Ad account to add" defaultValue="" disabled={pending || !open.length} onChange={(e) => pick(e.target.value)} className="h-8 max-w-64 text-xs">
+        <option value="">{open.length ? "Choose an ad account to add…" : "All the agency's ad accounts are linked"}</option>
+        {open.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}{a.business ? ` · ${a.business}` : ""}
+          </option>
+        ))}
+      </Select>
+      <Button size="sm" variant="ghost" onClick={() => setAccounts(null)} aria-label="Cancel">
+        <X />
+      </Button>
+    </span>
+  );
+}
+
+/** Unlinks one ad account from a client account. */
+export function UnlinkClientAccount({ agencyId, subAccountId, accountRowId, name }: { agencyId: string; subAccountId: string; accountRowId: string; name: string }) {
+  const [pending, start] = useTransition();
+  const unlink = () =>
+    start(async () => {
+      if (!window.confirm(`Unlink ${name}? Its numbers leave this client's dashboard; campaigns made in it stay listed.`)) return;
+      const r = await unlinkClientAdAccountAction(agencyId, subAccountId, accountRowId);
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(`Unlinked ${name}.`);
+    });
+  return (
+    <Button size="sm" variant="ghost" className="text-danger" onClick={unlink} disabled={pending}>
+      Unlink
+    </Button>
   );
 }

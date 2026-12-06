@@ -8,13 +8,17 @@ import {
   launchBuilderData,
   launchMetaCampaign,
   listAdAccounts,
+  listAgencyMetaAdAccounts,
   listAgencyMetaLinks,
+  listMetaAdAccounts,
   listMetaLaunches,
   listSubAccounts,
+  metaAccountClient,
+  metaClientForAdAccount,
   metaClientState,
   metaConnectionStatus,
-  metaClientFor,
   metaLaunchLiveStatus,
+  requireMetaAdAccount,
   refreshMetaAssets,
   saveMetaLaunchDraft,
   searchLocations,
@@ -28,8 +32,13 @@ import { metaLaunchInput } from "@asr/core/meta-ads-launch-spec";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
+/** Optional on every Meta Ads tool: which linked ad account (act_… or digits); the first linked one when left out. */
+export const adAccountArg = {
+  ad_account_id: z.string().max(40).optional().describe("A linked ad account (act_… id from list_meta_ad_accounts). Leave out for the first linked one."),
+};
+
 /**
- * The Meta Ads launcher for AI tools (docs/META_ADS.md "MCP tools"): look up the linked ad account, its Pages,
+ * The Meta Ads launcher for AI tools (docs/META_ADS.md "MCP tools"): look up the linked ad accounts, their Pages,
  * Instagram accounts and pixels, search interests and locations, create a campaign (the same settings as the
  * builder; created PAUSED) and activate or pause it. Everything runs as the signed-in person: the Meta Ads module to
  * look, the "Create and activate Meta ad campaigns" permission (meta_ads.launch) to create, read the account's Meta
@@ -46,15 +55,21 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
     if (a.level !== "platform_admin" && !a.permissions.includes("meta_ads.launch")) throw new UserFacingError("You don't have permission to create Meta campaigns in this client account.");
     return a;
   };
-  /** The linked ad account and a Meta client for it (the account's own token, or the agency's). */
-  const connection = (subAccountId: string) =>
+  /** One linked ad account (the first when none is asked for) and a Meta client with the connection it was linked with. */
+  const connection = (subAccountId: string, adAccountId?: string) =>
     ctx.as(async (tx) => {
       const link = await getMetaLink(tx, subAccountId);
-      if (!link?.adAccountId) throw new UserFacingError("No Meta ad account is linked to this client account yet (Meta Ads → Settings).");
-      const client = await metaClientFor(tx, subAccountId);
-      if (!client) throw new UserFacingError("Meta isn't connected for this client account.");
-      return { link, client };
+      const account = requireMetaAdAccount(await listMetaAdAccounts(tx, subAccountId), adAccountId);
+      const client = await metaAccountClient(tx, subAccountId, account.source);
+      if (!client) throw new UserFacingError(`Meta isn't connected for ${account.accountName ?? account.adAccountId}.`);
+      return { link, account, client };
     });
+  const linkedView = (a: { adAccountId: string; accountName: string | null; currency: string | null; source: string }, link: { tokenSource: string | null; tokenHint: string | null } | null) => ({
+    id: a.adAccountId,
+    name: a.accountName,
+    currency: a.currency,
+    connection: a.source === "client" ? (link?.tokenSource ?? "system_user") : "agency",
+  });
   const metaErrors = async <T>(fn: () => Promise<T>) => {
     try {
       return await fn();
@@ -91,25 +106,26 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
   if (!ctx.fixedSubAccountId) {
     tool(
       "list_meta_clients",
-      "An agency's client accounts with their Meta Ads status (linked, not_linked or token_issue), the linked ad account and which connection it uses " +
+      "An agency's client accounts with their Meta Ads status (linked, not_linked or token_issue) and every linked ad account with the connection it uses " +
         "(the agency's system user or the client's own). Agency members only. Then call get_meta_ads_report with a client's sub_account_id.",
       { agency_id: z.uuid() },
       async ({ agency_id }) => {
         if (!(await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agency_id)))) throw new UserFacingError("You're not a member of that agency.");
-        const [status, subs, links] = await ctx.as((tx) => Promise.all([metaConnectionStatus(tx, agency_id), listSubAccounts(tx, agency_id), listAgencyMetaLinks(tx, agency_id)]));
+        const [status, subs, links, accounts] = await ctx.as((tx) =>
+          Promise.all([metaConnectionStatus(tx, agency_id), listSubAccounts(tx, agency_id), listAgencyMetaLinks(tx, agency_id), listAgencyMetaAdAccounts(tx, agency_id)]),
+        );
         return {
           agencyConnected: Boolean(status),
           clients: subs.map((s) => {
             const link = links.find((l) => l.subAccountId === s.id) ?? null;
-            const { state, note } = metaClientState(link, Boolean(status));
+            const mine = accounts.filter((a) => a.subAccountId === s.id);
+            const { state, note } = metaClientState(link, Boolean(status), new Date(), mine);
             return {
               subAccountId: s.id,
               name: s.name,
               state,
               note,
-              adAccountId: link?.adAccountId ?? null,
-              adAccountName: link?.accountName ?? null,
-              connection: link?.tokenHint ? (link.tokenSource ?? "system_user") : "agency",
+              adAccounts: mine.map((a) => linkedView(a, link)),
               appUrl: `${ctx.origin}/agency/${agency_id}/meta-ads?client=${s.id}`,
             };
           }),
@@ -121,42 +137,43 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_meta_ad_accounts",
-    "The client account's linked Meta ad account and every ad account its Meta connection can see (id, name, currency, status). " +
-      "refresh=true skips the cache and also returns the linked account's Pages and Instagram accounts, for assets newly added to the business portfolio " +
-      "(with a Facebook Login connection, new assets must first be ticked in Meta Ads → Settings → Refresh accounts, choosing Edit settings on Facebook).",
-    { ...subArg, refresh: z.boolean().default(false) },
-    async ({ sub_account_id, refresh }) => {
+    "Every Meta ad account linked to the client account (id, name, currency, connection: the agency's or the client's own), and every ad account those connections can see. " +
+      "Pass a linked id as ad_account_id to the other Meta Ads tools. refresh=true skips the cache and also returns the Pages and Instagram accounts of one linked account (ad_account_id, else the first), " +
+      "for assets newly added to the business portfolio (with a Facebook Login connection, new assets must first be ticked in Meta Ads → Settings → Refresh accounts, choosing Edit settings on Facebook).",
+    { ...subArg, ...adAccountArg, refresh: z.boolean().default(false) },
+    async ({ sub_account_id, ad_account_id, refresh }) => {
       const a = await launcher(sub_account_id);
-      const { link, client } = await connection(a.scope.subAccountId);
-      const linked = { id: link.adAccountId, name: link.accountName, tokenSource: link.tokenSource ?? (link.tokenHint ? "system_user" : "agency") };
+      const sub = a.scope.subAccountId;
+      const { link, account, client } = await connection(sub, ad_account_id);
+      const linked = (await ctx.as((tx) => listMetaAdAccounts(tx, sub))).map((x) => linkedView(x, link));
       if (!refresh) return { linked, accounts: await metaErrors(() => listAdAccounts(client)) };
-      const r = await metaErrors(() => ctx.as((tx) => refreshMetaAssets(tx, a.scope.subAccountId, client)));
-      return { linked, ...r };
+      const r = await metaErrors(() => ctx.as((tx) => refreshMetaAssets(tx, sub, client, account.id)));
+      return { linked, assetsFor: account.adAccountId, ...r };
     },
     { readOnly: true },
   );
 
   tool(
     "list_meta_pages",
-    "Facebook Pages, Instagram accounts and pixels (datasets) the linked ad account can advertise with, plus the account's saved ad identity. Use the ids in create_meta_campaign.",
-    { ...subArg },
-    async ({ sub_account_id }) => {
+    "Facebook Pages, Instagram accounts and pixels (datasets) a linked ad account (ad_account_id, else the first) can advertise with, plus its saved ad identity. Use the ids in create_meta_campaign with the same ad_account_id.",
+    { ...subArg, ...adAccountArg },
+    async ({ sub_account_id, ad_account_id }) => {
       const a = await launcher(sub_account_id);
-      const { link, client } = await connection(a.scope.subAccountId);
-      const d = await metaErrors(() => launchBuilderData(client, link.adAccountId!));
-      return { ...d, savedIdentity: { pageId: link.pageId, pageName: link.pageName, instagramUserId: link.instagramUserId, instagramUsername: link.instagramUsername } };
+      const { account, client } = await connection(a.scope.subAccountId, ad_account_id);
+      const d = await metaErrors(() => launchBuilderData(client, account.adAccountId));
+      return { ...d, savedIdentity: { pageId: account.pageId, pageName: account.pageName, instagramUserId: account.instagramUserId, instagramUsername: account.instagramUsername } };
     },
     { readOnly: true },
   );
 
   tool(
     "search_meta_interests",
-    "Search Meta detailed targeting (interests, behaviours, demographics) for the linked ad account. Pass results as adset.interests: {id, name, type}.",
-    { ...subArg, q: z.string().min(2).max(100) },
-    async ({ sub_account_id, q }) => {
+    "Search Meta detailed targeting (interests, behaviours, demographics) for a linked ad account. Pass results as adset.interests: {id, name, type}.",
+    { ...subArg, ...adAccountArg, q: z.string().min(2).max(100) },
+    async ({ sub_account_id, ad_account_id, q }) => {
       const a = await launcher(sub_account_id);
-      const { link, client } = await connection(a.scope.subAccountId);
-      return metaErrors(() => searchTargeting(client, link.adAccountId!, q));
+      const { account, client } = await connection(a.scope.subAccountId, ad_account_id);
+      return metaErrors(() => searchTargeting(client, account.adAccountId, q));
     },
     { readOnly: true },
   );
@@ -164,10 +181,10 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "search_meta_locations",
     "Search countries, regions and cities for ad targeting. Countries go in adset.locations.countries (two-letter code), regions as {key, name}, cities as {key, name, radiusKm}.",
-    { ...subArg, q: z.string().min(2).max(100) },
-    async ({ sub_account_id, q }) => {
+    { ...subArg, ...adAccountArg, q: z.string().min(2).max(100) },
+    async ({ sub_account_id, ad_account_id, q }) => {
       const a = await launcher(sub_account_id);
-      const { client } = await connection(a.scope.subAccountId);
+      const { client } = await connection(a.scope.subAccountId, ad_account_id);
       return metaErrors(() => searchLocations(client, q));
     },
     { readOnly: true },
@@ -188,7 +205,7 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
       if (!l) throw new UserFacingError("That campaign wasn't found in this client account.");
       const live = l.ids.campaign
         ? await ctx.as(async (tx) => {
-            const client = await metaClientFor(tx, a.scope.subAccountId).catch(() => null);
+            const client = await metaClientForAdAccount(tx, a.scope.subAccountId, l.adAccountId).catch(() => null);
             return client ? metaLaunchLiveStatus(client, l).catch(() => null) : null;
           })
         : null;
@@ -200,10 +217,12 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "create_meta_campaign",
     "Create a Meta campaign with the same settings as the app's builder (docs/META_ADS.md): campaign, budget, adset (audience, placements), ad (media library path, texts, link, UTMs, Advantage+ creative). " +
-      "It is saved, then created in Meta as campaign, ad set, creative and ad, all PAUSED: nothing spends until set_meta_campaign_active. identity defaults to the account's saved Page / Instagram. " +
+      "It is saved, then created in Meta as campaign, ad set, creative and ad, all PAUSED: nothing spends until set_meta_campaign_active. ad_account_id picks the linked ad account (else the first); " +
+      "identity defaults to that account's saved Page / Instagram, and pixels and Pages must be that account's (list_meta_pages with the same ad_account_id). " +
       "Set create_in_meta=false to only save a draft the user can review in the app. Budget amounts are in the ad account's currency (not minor units).",
     {
       ...subArg,
+      ...adAccountArg,
       identity: metaLaunchInput.shape.identity.optional(),
       campaign: metaLaunchInput.shape.campaign,
       budget: metaLaunchInput.shape.budget,
@@ -211,14 +230,13 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
       ad: metaLaunchInput.shape.ad,
       create_in_meta: z.boolean().default(true),
     },
-    async ({ sub_account_id, identity, campaign, budget, adset, ad, create_in_meta }) => {
+    async ({ sub_account_id, ad_account_id, identity, campaign, budget, adset, ad, create_in_meta }) => {
       const a = await launcher(sub_account_id);
       const sub = a.scope.subAccountId;
-      const link = await ctx.as((tx) => getMetaLink(tx, sub));
-      if (!link?.adAccountId) throw new UserFacingError("No Meta ad account is linked to this client account yet (Meta Ads → Settings).");
-      const who = identity ?? { pageId: link.pageId ?? "", pageName: link.pageName ?? "", instagramUserId: link.instagramUserId, instagramUsername: link.instagramUsername };
+      const account = requireMetaAdAccount(await ctx.as((tx) => listMetaAdAccounts(tx, sub)), ad_account_id);
+      const who = identity ?? { pageId: account.pageId ?? "", pageName: account.pageName ?? "", instagramUserId: account.instagramUserId, instagramUsername: account.instagramUsername };
       if (!who.pageId) throw new UserFacingError("Pass identity.pageId (list_meta_pages), or set the ad identity in Meta Ads → Settings.");
-      const saved = await ctx.as((tx) => saveMetaLaunchDraft(tx, a.scope, { identity: who, campaign, budget, adset, ad }));
+      const saved = await ctx.as((tx) => saveMetaLaunchDraft(tx, a.scope, { identity: who, campaign, budget, adset, ad }, null, account.adAccountId));
       if (saved.problems.length) return { ...withUrl(sub, saved.launch), problems: saved.problems, next: "Saved as a draft. Fix these and call create_meta_campaign again (or edit it in the app)." };
       if (!create_in_meta) return { ...withUrl(sub, saved.launch), next: "Saved as a draft. Call launch_meta_campaign to create it in Meta (paused)." };
       const l = await launchMetaCampaign(ctx.as, sub, saved.launch.id);

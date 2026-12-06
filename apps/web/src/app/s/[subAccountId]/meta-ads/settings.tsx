@@ -1,29 +1,47 @@
 "use client";
 
-import type { AdAccountSummary, CustomConversion } from "@asr/core";
+import type { CustomConversion, PickableAdAccount } from "@asr/core";
 import { RESULT_MODES, type ResultType } from "@asr/core/meta-ads-metrics";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Button, Card, CardBody, CardHeader, Field, Input, Label, Select } from "@/components/ui";
-import { adAccountsAction, customConversionsAction, identityOptionsAction, refreshMetaAssetsAction, removeClientTokenAction, saveClientTokenAction, saveIdentityAction, saveLinkAction, unlinkAction } from "./actions";
+import { Badge, Button, Card, CardBody, CardHeader, cn, Field, Input, Label, Select } from "@/components/ui";
+import {
+  adAccountsAction,
+  customConversionsAction,
+  identityOptionsAction,
+  linkAdAccountAction,
+  refreshMetaAssetsAction,
+  removeClientTokenAction,
+  saveAccountSettingsAction,
+  saveClientTokenAction,
+  saveIdentityAction,
+  unlinkAdAccountAction,
+} from "./actions";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Link = {
-  adAccountId: string | null;
-  accountName: string | null;
-  resultType: string;
-  resultEvents: string[];
-  campaignFilter: string | null;
   tokenHint: string | null;
   tokenSource?: string | null;
   tokenExpiresAt?: Date | null;
-  pageId?: string | null;
-  pageName?: string | null;
-  instagramUserId?: string | null;
-  instagramUsername?: string | null;
 } | null;
+
+/** A linked ad account, as the page passes it. */
+type Account = {
+  id: string;
+  adAccountId: string;
+  accountName: string | null;
+  currency: string | null;
+  source: string;
+  resultType: string;
+  resultEvents: string[];
+  campaignFilter: string | null;
+  pageId: string | null;
+  pageName: string | null;
+  instagramUserId: string | null;
+  instagramUsername: string | null;
+};
 
 /** Until Meta approves ads_management in App Review, Facebook Login only works for people with a role on the app. */
 function AppReviewNote() {
@@ -34,53 +52,75 @@ function AppReviewNote() {
   );
 }
 
-export function MetaSettings({ subAccountId, link, agencyConnected, agencyMember, loginEnabled = false, justConnected = false }: { subAccountId: string; link: Link; agencyConnected: boolean; agencyMember: boolean; loginEnabled?: boolean; justConnected?: boolean }) {
-  const [accounts, setAccounts] = useState<AdAccountSummary[] | null>(null);
-  const [conversions, setConversions] = useState<CustomConversion[]>([]);
-  const [accountId, setAccountId] = useState(link?.adAccountId ?? "");
-  const [mode, setMode] = useState<ResultType>((link?.resultType as ResultType) ?? "auto");
-  const [events, setEvents] = useState<string[]>(link?.resultEvents?.length ? link.resultEvents : ["standard"]);
-  const [filter, setFilter] = useState(link?.campaignFilter ?? "");
+export function MetaSettings({
+  subAccountId,
+  link,
+  accounts,
+  selected,
+  agencyConnected,
+  agencyMember,
+  loginEnabled = false,
+  justConnected = false,
+}: {
+  subAccountId: string;
+  link: Link;
+  accounts: Account[];
+  selected: string | null;
+  agencyConnected: boolean;
+  agencyMember: boolean;
+  loginEnabled?: boolean;
+  justConnected?: boolean;
+}) {
+  const [pickable, setPickable] = useState<PickableAdAccount[] | null>(null);
+  const [current, setCurrent] = useState<string | null>(accounts.find((a) => a.id === selected)?.id ?? accounts[0]?.id ?? null);
   const [pending, start] = useTransition();
   const [identityOptions, setIdentityOptions] = useState<Options | null>(null);
   const ownToken = !!link?.tokenHint;
   const canPick = ownToken || (agencyMember && agencyConnected);
   const viaLogin = ownToken && link!.tokenSource === "facebook_login" && loginEnabled;
+  const account = accounts.find((a) => a.id === current) ?? accounts[0] ?? null;
+  // Agency members manage every linked account; a client admin manages the ones on their own connection.
+  const canEdit = (a: Account) => agencyMember || a.source === "client";
 
-  const loadConversions = (id: string) =>
-    void customConversionsAction(subAccountId, id).then((r) => (r.ok ? setConversions(r.data) : setConversions([])));
-  const loadAccounts = () =>
+  const loadPickable = () =>
     start(async () => {
       const r = await adAccountsAction(subAccountId);
       if (!r.ok) return void toast.error(r.error);
-      setAccounts(r.data);
-      if (accountId) loadConversions(accountId);
+      setPickable(r.data);
     });
   // Back from Facebook (connect or "Refresh accounts"): show the ad accounts it now sees.
   useEffect(() => {
-    if (justConnected && canPick) loadAccounts();
+    if (justConnected && canPick) loadPickable();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   /** "Refresh accounts" for system-user and agency tokens: list everything again, skipping the cache. */
   const refresh = () =>
     start(async () => {
-      const r = await refreshMetaAssetsAction(subAccountId);
+      const r = await refreshMetaAssetsAction(subAccountId, account?.id ?? null);
       if (!r.ok) return void toast.error(r.error);
-      setAccounts(r.data.accounts);
+      setPickable(r.data.pickable);
       if (r.data.linkedVisible) setIdentityOptions({ pages: r.data.pages, instagram: r.data.instagram });
-      if (accountId) loadConversions(accountId);
       const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
       const ig = new Set([...r.data.instagram.map((a) => a.id), ...r.data.pages.flatMap((p) => (p.instagram ? [p.instagram.id] : []))]).size;
-      const what = `${n(r.data.accounts.length, "ad account")}${r.data.linkedVisible ? `, ${n(r.data.pages.length, "Page")} and ${n(ig, "Instagram account")}` : ""}`;
-      if (r.data.linkedVisible === false) toast.warning(`Found ${what}, but not the linked ad account. Assign it to the token in Meta Business Settings, or pick another.`);
+      const what = `${n(r.data.pickable.length, "ad account")}${r.data.linkedVisible ? `, ${n(r.data.pages.length, "Page")} and ${n(ig, "Instagram account")} for ${account?.accountName ?? account?.adAccountId}` : ""}`;
+      if (r.data.linkedVisible === false) toast.warning(`Found ${what}, but not ${account?.accountName ?? "the selected ad account"}. Assign it to the token in Meta Business Settings, or unlink it.`);
       else toast.success(`Found ${what}.`);
     });
-  const save = () =>
+  const link1 = (a: PickableAdAccount) =>
     start(async () => {
-      const acc = accounts?.find((a) => a.id === accountId);
-      const r = await saveLinkAction(subAccountId, { adAccountId: accountId, accountName: acc?.name ?? link?.accountName ?? "", resultType: mode, resultEvents: events, campaignFilter: filter });
+      const r = await linkAdAccountAction(subAccountId, { adAccountId: a.id, source: a.source });
       if (!r.ok) return void toast.error(r.error);
-      toast.success("Saved. The dashboard now shows this ad account.");
+      setCurrent(r.data);
+      toast.success(`Linked ${a.name}. The dashboard now adds it in.`);
     });
+  const unlink = (a: Account) =>
+    start(async () => {
+      if (!window.confirm(`Unlink ${a.accountName ?? a.adAccountId}? Its numbers leave the dashboard; campaigns made in it stay listed.`)) return;
+      const r = await unlinkAdAccountAction(subAccountId, a.id);
+      if (!r.ok) return void toast.error(r.error);
+      if (current === a.id) setCurrent(accounts.find((x) => x.id !== a.id)?.id ?? null);
+      toast.success("Unlinked.");
+    });
+  const unlinkedPickable = pickable?.filter((p) => !accounts.some((a) => a.adAccountId === p.id)) ?? null;
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
@@ -100,26 +140,26 @@ export function MetaSettings({ subAccountId, link, agencyConnected, agencyMember
                 </a>
               ) : null}
               <ActionForm action={removeClientTokenAction.bind(null, subAccountId)}>
-                <SubmitButton variant="ghost" size="sm" className="text-danger">{agencyConnected ? "Disconnect (use the agency's connection)" : "Disconnect"}</SubmitButton>
+                <SubmitButton variant="ghost" size="sm" className="text-danger">{agencyConnected ? "Disconnect (ad accounts linked with it are unlinked)" : "Disconnect"}</SubmitButton>
               </ActionForm>
             </>
           ) : (
             <>
-              <p className="text-muted">{agencyConnected ? "Using your agency's Meta connection." : "Your agency hasn't connected Meta yet."} You can connect your own instead:</p>
+              <p className="text-muted">{agencyConnected ? "Using your agency's Meta connection." : "Your agency hasn't connected Meta yet."} You can connect your own too:</p>
               {canPick ? <RefreshAccounts subAccountId={subAccountId} viaLogin={false} onRefresh={refresh} pending={pending} /> : null}
               {loginEnabled ? (
                 <div className="space-y-2 rounded-lg border border-line p-3">
                   <a href={`/api/meta-ads/start?sub=${subAccountId}`} className="inline-flex items-center gap-2 rounded-md bg-[#1877F2] px-3 py-1.5 text-sm font-medium text-white hover:opacity-90">
                     Continue with Facebook
                   </a>
-                  <p className="text-xs text-muted">Pick your business, ad account, Page and Instagram account. Needed to create campaigns: ads_management, pages and Instagram access.</p>
+                  <p className="text-xs text-muted">Pick your business, ad accounts, Page and Instagram account. Needed to create campaigns: ads_management, pages and Instagram access.</p>
                   <AppReviewNote />
                 </div>
               ) : null}
               <ActionForm action={saveClientTokenAction.bind(null, subAccountId)} className="space-y-2">
                 <Field label="System user access token" name="token" type="password" required autoComplete="off" hint="ads_read; ads_management to launch" />
                 <p className="text-xs text-muted">
-                  Meta Business Settings → System users → Add → Assign assets: your ad account and Page (full control to create campaigns, View performance for the dashboard only) → Generate new token with ads_read, plus ads_management, pages_show_list and pages_read_engagement to create campaigns. Free; nothing is billed through us.
+                  Meta Business Settings → System users → Add → Assign assets: your ad accounts and Page (full control to create campaigns, View performance for the dashboard only) → Generate new token with ads_read, plus ads_management, pages_show_list and pages_read_engagement to create campaigns. Free; nothing is billed through us.
                 </p>
                 <SubmitButton size="sm">Check and connect</SubmitButton>
               </ActionForm>
@@ -129,82 +169,135 @@ export function MetaSettings({ subAccountId, link, agencyConnected, agencyMember
       </Card>
 
       <Card>
-        <CardHeader title="Ad account" description={link?.adAccountId ? `Showing ${link.accountName ?? link.adAccountId}` : "Pick the ad account this dashboard shows."} />
+        <CardHeader title="Ad accounts" description={accounts.length ? "The dashboard adds these up, or shows one at a time. Campaigns pick which one to launch in." : "Link the ad accounts this dashboard shows. You can link several."} />
         <CardBody className="space-y-4 text-sm">
-          {!canPick ? (
-            <p className="text-muted">{link?.adAccountId ? "Your agency manages this link." : "Connect your own Meta token, or ask your agency to link your ad account."}</p>
-          ) : accounts === null ? (
-            <Button variant="secondary" size="sm" onClick={loadAccounts} disabled={pending}>
-              {pending ? <Loader2 className="animate-spin" /> : <RefreshCw />} {link?.adAccountId ? "Change ad account or results" : "Choose ad account"}
-            </Button>
-          ) : (
-            <>
-              <div>
-                <Label htmlFor="meta-acc">Ad account</Label>
-                <Select
-                  id="meta-acc"
-                  value={accountId}
-                  onChange={(e) => {
-                    setAccountId(e.target.value);
-                    if (e.target.value) loadConversions(e.target.value);
-                  }}
-                >
-                  <option value="">Choose…</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}{a.business ? ` · ${a.business}` : ""}{a.active ? "" : " (inactive)"}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <Label>What counts as a result</Label>
-                <div className="space-y-1.5">
-                  {RESULT_MODES.map((m) => (
-                    <label key={m.id} className="flex items-start gap-2">
-                      <input type="radio" name="meta-mode" className="mt-1" checked={mode === m.id} onChange={() => setMode(m.id)} />
-                      <span>
-                        <span className="font-medium text-ink">{m.label}</span>
-                        <span className="block text-xs text-muted">{m.note}</span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-              {mode !== "auto" ? (
-                <div className="space-y-1">
-                  <Label>Count these events</Label>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={events.includes("standard")} onChange={(e) => setEvents(e.target.checked ? [...events, "standard"] : events.filter((x) => x !== "standard"))} />
-                    {mode === "schedule" ? "Schedule (standard event)" : "Purchase (standard event)"}
-                  </label>
-                  {conversions.map((c) => (
-                    <label key={c.id} className="flex items-center gap-2">
-                      <input type="checkbox" checked={events.includes(`cc:${c.id}`)} onChange={(e) => setEvents(e.target.checked ? [...events, `cc:${c.id}`] : events.filter((x) => x !== `cc:${c.id}`))} />
-                      {c.name} <span className="text-xs text-muted">(custom conversion)</span>
-                    </label>
-                  ))}
-                </div>
-              ) : null}
-              <div>
-                <Label htmlFor="meta-filter" hint="optional">Only campaigns whose name contains</Label>
-                <Input id="meta-filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="e.g. Dr Mehta" />
-              </div>
-              <div className="flex gap-2">
-                <Button size="sm" onClick={save} disabled={pending || !accountId}>Save</Button>
-                <Button size="sm" variant="ghost" onClick={() => setAccounts(null)}>Cancel</Button>
-              </div>
-            </>
-          )}
-          {link?.adAccountId && canPick ? (
-            <ActionForm action={unlinkAction.bind(null, subAccountId)}>
-              <SubmitButton variant="ghost" size="sm" className="text-danger">Unlink ad account</SubmitButton>
-            </ActionForm>
+          {accounts.length ? (
+            <ul className="divide-y divide-line rounded-lg border border-line">
+              {accounts.map((a) => (
+                <li key={a.id} className={cn("flex items-center gap-3 px-3 py-2", a.id === account?.id && accounts.length > 1 ? "bg-surface-muted" : null)}>
+                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setCurrent(a.id)} aria-pressed={a.id === account?.id}>
+                    <span className="block truncate font-medium text-ink">{a.accountName ?? a.adAccountId}</span>
+                    <span className="block truncate text-xs text-muted">
+                      {a.adAccountId}
+                      {a.currency ? ` · ${a.currency}` : ""}
+                    </span>
+                  </button>
+                  <Badge tone={a.source === "client" ? "brand" : "neutral"}>{a.source === "client" ? "Own connection" : "Agency"}</Badge>
+                  {canEdit(a) ? (
+                    <Button variant="ghost" size="sm" className="text-danger" onClick={() => unlink(a)} disabled={pending}>
+                      Unlink
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
           ) : null}
+          {accounts.length > 1 ? <p className="text-xs text-muted">Click an account to see its results settings and ad identity below.</p> : null}
+          {!canPick ? (
+            <p className="text-muted">
+              {agencyMember
+                ? "Connect the agency's Meta (Agency → Meta Ads) or this account's own to add ad accounts."
+                : accounts.length
+                  ? "Your agency manages these links."
+                  : "Connect your own Meta token, or ask your agency to link your ad account."}
+            </p>
+          ) : unlinkedPickable === null ? (
+            <Button variant="secondary" size="sm" onClick={loadPickable} disabled={pending}>
+              {pending ? <Loader2 className="animate-spin" /> : <Plus />} Add ad account
+            </Button>
+          ) : unlinkedPickable.length === 0 ? (
+            <p className="text-muted">Every ad account these connections can see is linked. Added a new one in Meta? Use Refresh accounts.</p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Select aria-label="Ad account to add" defaultValue="" disabled={pending} onChange={(e) => {
+                const p = unlinkedPickable.find((x) => `${x.source}:${x.id}` === e.target.value);
+                if (p) link1(p);
+              }} className="max-w-80">
+                <option value="">Choose an ad account to add…</option>
+                {unlinkedPickable.map((p) => (
+                  <option key={`${p.source}:${p.id}`} value={`${p.source}:${p.id}`}>
+                    {p.name}{p.business ? ` · ${p.business}` : ""}{p.active ? "" : " (inactive)"}{ownToken && agencyMember ? (p.source === "client" ? " · own connection" : " · agency") : ""}
+                  </option>
+                ))}
+              </Select>
+              <Button size="sm" variant="ghost" onClick={() => setPickable(null)}>Cancel</Button>
+            </div>
+          )}
         </CardBody>
       </Card>
-      {link?.adAccountId ? <IdentityCard subAccountId={subAccountId} link={link} refreshed={identityOptions} /> : null}
+      {account ? <ResultsCard key={account.id} subAccountId={subAccountId} account={account} editable={canEdit(account)} /> : null}
+      {account ? <IdentityCard key={`id:${account.id}`} subAccountId={subAccountId} account={account} refreshed={identityOptions} /> : null}
     </div>
+  );
+}
+
+/** What counts as a result for one linked ad account, and its optional campaign name filter. */
+function ResultsCard({ subAccountId, account, editable }: { subAccountId: string; account: Account; editable: boolean }) {
+  const [conversions, setConversions] = useState<CustomConversion[] | null>(null);
+  const [mode, setMode] = useState<ResultType>((account.resultType as ResultType) ?? "auto");
+  const [events, setEvents] = useState<string[]>(account.resultEvents?.length ? account.resultEvents : ["standard"]);
+  const [filter, setFilter] = useState(account.campaignFilter ?? "");
+  const [pending, start] = useTransition();
+  const name = account.accountName ?? account.adAccountId;
+  useEffect(() => {
+    if (editable) void customConversionsAction(subAccountId, account.id).then((r) => setConversions(r.ok ? r.data : []));
+  }, [subAccountId, account.id, editable]);
+  const save = () =>
+    start(async () => {
+      const r = await saveAccountSettingsAction(subAccountId, account.id, { resultType: mode, resultEvents: events, campaignFilter: filter });
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(`Saved for ${name}.`);
+    });
+  const modeLabel = RESULT_MODES.find((m) => m.id === mode)?.label ?? mode;
+  return (
+    <Card>
+      <CardHeader title="Results" description={`What counts as a result in ${name}.`} />
+      <CardBody className="space-y-4 text-sm">
+        {!editable ? (
+          <p className="text-muted">
+            {modeLabel}
+            {account.campaignFilter ? ` · campaigns containing “${account.campaignFilter}”` : ""}. Your agency manages this.
+          </p>
+        ) : (
+          <>
+            <div>
+              <Label>What counts as a result</Label>
+              <div className="space-y-1.5">
+                {RESULT_MODES.map((m) => (
+                  <label key={m.id} className="flex items-start gap-2">
+                    <input type="radio" name={`meta-mode-${account.id}`} className="mt-1" checked={mode === m.id} onChange={() => setMode(m.id)} />
+                    <span>
+                      <span className="font-medium text-ink">{m.label}</span>
+                      <span className="block text-xs text-muted">{m.note}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            {mode !== "auto" ? (
+              <div className="space-y-1">
+                <Label>Count these events</Label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={events.includes("standard")} onChange={(e) => setEvents(e.target.checked ? [...events, "standard"] : events.filter((x) => x !== "standard"))} />
+                  {mode === "schedule" ? "Schedule (standard event)" : "Purchase (standard event)"}
+                </label>
+                {(conversions ?? []).map((c) => (
+                  <label key={c.id} className="flex items-center gap-2">
+                    <input type="checkbox" checked={events.includes(`cc:${c.id}`)} onChange={(e) => setEvents(e.target.checked ? [...events, `cc:${c.id}`] : events.filter((x) => x !== `cc:${c.id}`))} />
+                    {c.name} <span className="text-xs text-muted">(custom conversion)</span>
+                  </label>
+                ))}
+              </div>
+            ) : null}
+            <div>
+              <Label htmlFor={`meta-filter-${account.id}`} hint="optional">Only campaigns whose name contains</Label>
+              <Input id={`meta-filter-${account.id}`} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="e.g. Dr Mehta" />
+            </div>
+            <Button size="sm" onClick={save} disabled={pending}>Save</Button>
+          </>
+        )}
+      </CardBody>
+    </Card>
   );
 }
 
@@ -240,7 +333,7 @@ function RefreshAccounts({ subAccountId, viaLogin, onRefresh, pending }: { subAc
 type Options = { pages: { id: string; name: string; instagram: { id: string; username: string | null } | null }[]; instagram: { id: string; username: string | null }[] };
 
 /** The Facebook Page (and Instagram account) new campaigns run as; each campaign can still pick another. */
-function IdentityCard({ subAccountId, link, refreshed }: { subAccountId: string; link: NonNullable<Link>; refreshed: Options | null }) {
+function IdentityCard({ subAccountId, account: link, refreshed }: { subAccountId: string; account: Account; refreshed: Options | null }) {
   const [options, setOptions] = useState<Options | null>(null);
   // "Refresh accounts" brought fresh Pages / Instagram accounts: open the picker with them.
   useEffect(() => {
@@ -253,21 +346,21 @@ function IdentityCard({ subAccountId, link, refreshed }: { subAccountId: string;
   const igChoices = options ? [...(page?.instagram ? [page.instagram] : []), ...options.instagram.filter((a) => a.id !== page?.instagram?.id)] : [];
   const load = () =>
     start(async () => {
-      const r = await identityOptionsAction(subAccountId);
+      const r = await identityOptionsAction(subAccountId, link.adAccountId);
       if (!r.ok) return void toast.error(r.error);
       setOptions(r.data);
     });
   const save = () =>
     start(async () => {
       const ig = igChoices.find((a) => a.id === igId);
-      const r = await saveIdentityAction(subAccountId, { pageId, pageName: page?.name ?? link.pageName ?? "", instagramUserId: igId || null, instagramUsername: ig?.username ?? null });
+      const r = await saveIdentityAction(subAccountId, { pageId, pageName: page?.name ?? link.pageName ?? "", instagramUserId: igId || null, instagramUsername: ig?.username ?? null }, link.adAccountId);
       if (!r.ok) return void toast.error(r.error);
-      toast.success("Saved. New campaigns run as this Page.");
+      toast.success(`Saved. New campaigns in ${link.accountName ?? link.adAccountId} run as this Page.`);
       setOptions(null);
     });
   return (
     <Card>
-      <CardHeader title="Ad identity" description="The Facebook Page (and Instagram account) your campaigns run as." />
+      <CardHeader title="Ad identity" description={`The Facebook Page (and Instagram account) campaigns in ${link.accountName ?? link.adAccountId} run as.`} />
       <CardBody className="space-y-3 text-sm">
         {link.pageId ? (
           <p className="text-ink">

@@ -215,8 +215,8 @@ describe("meta connection and links", () => {
     await expect(as(client, (tx) => saveClientMetaToken(tx, { agencyId, subAccountId, userId: client }, CLIENT_TOKEN, fakeGraph()))).rejects.toThrow("Only admins");
     expect(await as(clientAdmin, (tx) => saveClientMetaToken(tx, { agencyId, subAccountId, userId: clientAdmin }, CLIENT_TOKEN, fakeGraph()))).toBe(1);
     const link = (await as(clientAdmin, (tx) => getMetaLink(tx, subAccountId)))!;
-    expect(link).toMatchObject({ tokenHint: "yyyy", adAccountId: null });
-    expect(configFromLink(link)).toBeNull(); // pick an account next
+    // The ad account linked with the agency's connection stays linked (a client account can have several).
+    expect(link).toMatchObject({ tokenHint: "yyyy", adAccountId: act });
     await expect(as(clientAdmin, (tx) => tx.execute(sql`select encrypted_token from meta_ad_links`))).rejects.toThrow();
 
     const mc = (await as(client, (tx) => metaClientFor(tx, subAccountId, spy(fakeGraph()))))!;

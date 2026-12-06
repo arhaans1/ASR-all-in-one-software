@@ -4,11 +4,12 @@
  * person (RLS: meta_ads.launch) with the account's Meta token from app.get_meta_credentials; every Meta id is saved the
  * moment it exists, so a retry carries on instead of creating duplicates. Tokens are never logged or returned.
  */
-import { mediaAssets, metaAdLaunches, metaAdLinks, type UserTx } from "@asr/db";
+import { mediaAssets, metaAdAccounts, metaAdLaunches, type UserTx } from "@asr/db";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { mediaPublicUrl } from "./ai-gen/images";
 import { isPermissionDenied, UserFacingError } from "./errors";
-import { AdsError, getMetaLink, listAdAccounts, metaClientFor, type AdAccountSummary, type MetaClient, type MetaErrorDetail } from "./meta-ads";
+import { AdsError, listAdAccounts, type AdAccountSummary, type MetaClient, type MetaErrorDetail } from "./meta-ads";
+import { listMetaAdAccounts, metaClientForAdAccount, requireMetaAdAccount, syncMetaAdAccountNames } from "./meta-ad-accounts";
 import {
   adParams,
   adsetParams,
@@ -105,14 +106,21 @@ type Scope = { agencyId: string; subAccountId: string; userId: string };
  * Saves the builder's settings as a draft (new, or an existing draft that has nothing in Meta yet). Returns the record
  * and the problems Meta would refuse it for (it saves anyway, so people can come back to it).
  */
-export async function saveMetaLaunchDraft(tx: UserTx, scope: Scope, input: unknown, id?: string | null): Promise<{ launch: LaunchView; problems: string[] }> {
+export async function saveMetaLaunchDraft(tx: UserTx, scope: Scope, input: unknown, id?: string | null, adAccountId?: string | null): Promise<{ launch: LaunchView; problems: string[] }> {
   const parsed = metaLaunchInput.safeParse(input);
   if (!parsed.success) throw new UserFacingError(parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join(" · "));
   const value = parsed.data;
   await resolveLaunchMedia(tx, scope.subAccountId, value.ad.mediaPath, value.ad.format);
-  const link = await getMetaLink(tx, scope.subAccountId);
-  if (!link?.adAccountId) throw new UserFacingError("Link this account's Meta ad account first (Meta Ads → Settings).");
-  const fields = { name: value.campaign.name, payload: value, adAccountId: link.adAccountId };
+  const accounts = await listMetaAdAccounts(tx, scope.subAccountId);
+  if (!accounts.length) throw new UserFacingError("Link this account's Meta ad account first (Meta Ads → Settings).");
+  // The ad account it launches in: the one asked for, else the draft's own (while still linked), else the first linked.
+  let wanted = adAccountId ?? null;
+  if (!wanted && id) {
+    const [current] = await tx.select({ act: metaAdLaunches.adAccountId }).from(metaAdLaunches).where(and(eq(metaAdLaunches.id, id), eq(metaAdLaunches.subAccountId, scope.subAccountId)));
+    if (current && accounts.some((a) => a.adAccountId === current.act)) wanted = current.act;
+  }
+  const account = requireMetaAdAccount(accounts, wanted);
+  const fields = { name: value.campaign.name, payload: value, adAccountId: account.adAccountId };
   let row: LaunchRecord | undefined;
   if (id) {
     [row] = await tx
@@ -299,7 +307,7 @@ export async function launchMetaCampaign(run: LaunchRun, subAccountId: string, i
     const l: MetaLaunch = checked.value;
     const act = row.adAccountId;
     const { client, media } = await run(async (tx) => {
-      const client = await metaClientFor(tx, subAccountId, f);
+      const client = await metaClientForAdAccount(tx, subAccountId, act, f);
       if (!client) throw new UserFacingError("Meta isn't connected for this account. Connect it in Meta Ads → Settings.");
       return { client, media: await resolveLaunchMedia(tx, subAccountId, l.ad.mediaPath, l.ad.format) };
     });
@@ -379,7 +387,7 @@ export async function setMetaLaunchActive(run: LaunchRun, subAccountId: string, 
     // A no-op update checks the person may launch here (RLS) before anything changes in Meta.
     const [ok] = await tx.update(metaAdLaunches).set({ updatedAt: now() }).where(eq(metaAdLaunches.id, id)).returning({ id: metaAdLaunches.id }).catch(denied("You don't have permission to activate Meta campaigns here."));
     if (!ok) throw new UserFacingError("You don't have permission to activate Meta campaigns here.");
-    const client = await metaClientFor(tx, subAccountId, deps.fetch);
+    const client = await metaClientForAdAccount(tx, subAccountId, row.adAccountId, deps.fetch);
     if (!client) throw new UserFacingError("Meta isn't connected for this account. Connect it in Meta Ads → Settings.");
     return { row, client };
   });
@@ -523,21 +531,23 @@ export async function checkPlacementsWithMeta(client: MetaClient, adAccountId: s
 
 // ── Identity (Page and Instagram account ads run as) ─────────────────────────────────────────────────────────────
 
-export async function saveMetaIdentity(tx: UserTx, subAccountId: string, input: { pageId: string; pageName: string; instagramUserId: string | null; instagramUsername: string | null }) {
+/** The Page (and Instagram account) ads in one linked ad account run as. Each linked ad account has its own. */
+export async function saveMetaIdentity(tx: UserTx, subAccountId: string, input: { pageId: string; pageName: string; instagramUserId: string | null; instagramUsername: string | null }, adAccountId?: string | null) {
   if (!isId(input.pageId)) throw new UserFacingError("Pick a Facebook Page.");
   if (input.instagramUserId && !isId(input.instagramUserId)) throw new UserFacingError("Pick an Instagram account.");
+  const account = requireMetaAdAccount(await listMetaAdAccounts(tx, subAccountId), adAccountId);
   const rows = await tx
-    .update(metaAdLinks)
+    .update(metaAdAccounts)
     .set({ pageId: input.pageId, pageName: input.pageName.slice(0, 200) || null, instagramUserId: input.instagramUserId, instagramUsername: input.instagramUsername?.slice(0, 100) ?? null })
-    .where(eq(metaAdLinks.subAccountId, subAccountId))
-    .returning({ id: metaAdLinks.id })
+    .where(and(eq(metaAdAccounts.subAccountId, subAccountId), eq(metaAdAccounts.id, account.id)))
+    .returning({ id: metaAdAccounts.id })
     .catch(denied("Only admins can change the Page ads run as."));
-  if (!rows.length) throw new UserFacingError("Link an ad account first.");
+  if (!rows.length) throw new UserFacingError("Only admins can change the Page ads run as.");
 }
 
 export type MetaAssetRefresh = {
   accounts: AdAccountSummary[];
-  /** Whether the linked ad account is still visible to the connection (null: none linked). */
+  /** Whether the chosen linked ad account is still visible to the connection (null: none linked). */
   linkedVisible: boolean | null;
   pages: LaunchIdentity[];
   instagram: { id: string; username: string | null }[];
@@ -545,16 +555,15 @@ export type MetaAssetRefresh = {
 
 /**
  * "Refresh accounts": lists the ad accounts the connection can see again (skipping the cache), and the Pages and
- * Instagram accounts of the linked ad account, so assets newly added to the business portfolio show up. The linked
- * account's name is brought up to date. Reads only; needs an admin's session for the name update (RLS).
+ * Instagram accounts of one linked ad account (the first when none is asked for), so assets newly added to the
+ * business portfolio show up. Linked accounts' names are brought up to date. Needs an admin's session for that (RLS).
  */
-export async function refreshMetaAssets(tx: UserTx, subAccountId: string, client: MetaClient): Promise<MetaAssetRefresh> {
-  const link = await getMetaLink(tx, subAccountId);
+export async function refreshMetaAssets(tx: UserTx, subAccountId: string, client: MetaClient, adAccountId?: string | null): Promise<MetaAssetRefresh> {
+  const all = await listMetaAdAccounts(tx, subAccountId);
+  const chosen = all.length ? requireMetaAdAccount(all, adAccountId) : null;
   const accounts = await listAdAccounts(client, true);
-  const linked = link?.adAccountId ? accounts.find((a) => a.id === link.adAccountId) : undefined;
-  if (link?.adAccountId && linked && linked.name !== link.accountName) {
-    await tx.update(metaAdLinks).set({ accountName: linked.name.slice(0, 200) }).where(and(eq(metaAdLinks.subAccountId, subAccountId), eq(metaAdLinks.adAccountId, link.adAccountId))).catch(denied("Only admins can refresh Meta accounts."));
-  }
+  await syncMetaAdAccountNames(tx, subAccountId, all, accounts).catch(denied("Only admins can refresh Meta accounts."));
+  const linked = chosen ? accounts.find((a) => a.id === chosen.adAccountId) : undefined;
   const data = linked ? await launchBuilderData(client, linked.id) : null;
-  return { accounts, linkedVisible: link?.adAccountId ? !!linked : null, pages: data?.pages ?? [], instagram: data?.instagram ?? [] };
+  return { accounts, linkedVisible: chosen ? !!linked : null, pages: data?.pages ?? [], instagram: data?.instagram ?? [] };
 }
