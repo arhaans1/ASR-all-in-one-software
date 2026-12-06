@@ -3,7 +3,7 @@ import Link from "next/link";
 import { RevenueRangePicker } from "@/components/revenue-range-picker";
 import { StatTile } from "@/components/charts";
 import { PageHeader, table } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgency, startLoading } from "@/lib/session";
 
 export const metadata = { title: "Reports" };
 const num = (v: number) => v.toLocaleString("en-IN");
@@ -13,8 +13,11 @@ export default async function AgencyReports({ params, searchParams }: { params: 
   const sp = await searchParams;
   // Old links used ?days=7|30|90.
   const range = parseRevenueRange({ range: sp.range ?? (sp.days && !sp.from ? `${sp.days}d` : undefined), from: sp.from, to: sp.to });
+  // Read-only, under row-level security: both periods start while the access check runs, side by side.
+  const current = startLoading(asUser((tx) => agencyReport(tx, agencyId, range)));
+  const previous = startLoading(asUser((tx) => agencyReport(tx, agencyId, range.previous)));
   await requireAgency(agencyId);
-  const [rows, before] = await asUser((tx) => Promise.all([agencyReport(tx, agencyId, range), agencyReport(tx, agencyId, range.previous)]));
+  const [rows, before] = await Promise.all([current(), previous()]);
   const q = rangeQuery(range);
   const sortKey = (["newContacts", "appointments", "ordersPaid", "revenue", "webinarRegistrations"] as const).find((k) => k === sp.sort) ?? "revenue";
   const sorted = [...rows].sort((a, b) => b[sortKey] - a[sortKey]);
