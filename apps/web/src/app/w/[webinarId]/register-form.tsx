@@ -2,20 +2,24 @@
 
 import { Loader2, Lock, Zap } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useViewerTimeZone } from "@/components/booking/viewer-time-zone";
 import { browserTracking } from "@/lib/tracker-client";
 
 type Session = { iso: string; kind: "instant" | "jit" | "scheduled" };
 
-/** Registration: sessions shown in the visitor's own time zone (detected), watch-now and just-in-time options. */
-export function RegisterForm({ webinarId, sessions, color, hasPassword, serverNow }: { webinarId: string; sessions: Session[]; color: string; hasPassword: boolean; serverNow: number }) {
+/**
+ * Registration: sessions shown in the visitor's own time zone, watch-now and just-in-time options. The server (and the
+ * first render in the browser) show the webinar's own zone, then the browser switches to the visitor's, so the two
+ * renders match while hydrating.
+ */
+export function RegisterForm({ webinarId, sessions, color, hasPassword, serverNow, timeZone }: { webinarId: string; sessions: Session[]; color: string; hasPassword: boolean; serverNow: number; timeZone: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tz, setTz] = useState("");
+  const tz = useViewerTimeZone(timeZone);
   const [picked, setPicked] = useState(sessions[0]?.iso ?? "");
   const skew = useMemo(() => serverNow - Date.now(), [serverNow]);
   const [now, setNow] = useState(serverNow);
   useEffect(() => {
-    setTz(Intl.DateTimeFormat().resolvedOptions().timeZone);
     const id = setInterval(() => setNow(Date.now() + skew), 15_000);
     return () => clearInterval(id);
   }, [skew]);
@@ -23,9 +27,9 @@ export function RegisterForm({ webinarId, sessions, color, hasPassword, serverNo
   const label = (s: Session) => {
     if (s.kind === "instant") return "Watch now — starts as soon as you register";
     const at = new Date(s.iso);
-    const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(at);
+    const time = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone: tz }).format(at);
     if (s.kind === "jit") return `Starting soon — in ${Math.max(1, Math.round((at.getTime() - now) / 60_000))} minutes (${time})`;
-    return new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }).format(at);
+    return new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: tz }).format(at);
   };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
