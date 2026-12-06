@@ -29,6 +29,8 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   notify_team: { type: "notify_team", to: "admins", subject: "New lead: {{contact.name}}", body: "{{contact.phone}}" },
   grant_course: { type: "grant_course", courseId: "<course id>" },
   grant_community: { type: "grant_community", communityId: "<community id>" },
+  revoke_course: { type: "revoke_course", courseId: "<course id>" },
+  revoke_community: { type: "revoke_community", communityId: "<community id>" },
   request_review: { type: "request_review", channel: "whatsapp_qr" },
   stop_if: { type: "stop_if", condition: "has_tag", tag: "buyer" },
   start_workflow: { type: "start_workflow", workflowId: "<workflow id>" },
