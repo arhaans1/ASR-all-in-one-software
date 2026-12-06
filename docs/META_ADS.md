@@ -118,6 +118,27 @@ change it per campaign. Ads use `instagram_user_id` (not the old `instagram_acto
     and admins with the agency's token.
 - The agency's token form sits under the **Connection** button, open only while nothing is connected.
 
+### All clients
+
+**All clients**, at the top of the list (`?client=all`), is one table for the chosen dates
+(`agencyMetaAdsSummary` in `packages/core/src/meta-ads-summary.ts`):
+
+- **Per client**: Meta spend and results (all its linked ad accounts, one line per currency), leads from ads (of all
+  leads), cost per lead from ads, sales from ads (of all), revenue, and ROAS from ads (and on all revenue). ROAS uses
+  the spend in the orders' currency.
+- **Totals** across clients: spend per currency with results and cost per result, leads, and sales and ROAS per
+  orders' currency. Amounts in different currencies are never added together.
+- Sort by spend (default), leads, sales, revenue or ROAS from the column headers (`?sort=`). A client's name opens its
+  dashboard with the same dates.
+- An ad account Meta refuses (expired token, no access, rate limit) is listed in a warning and left out; client
+  accounts with nothing linked are listed under the table.
+- Only client accounts where the person has the Meta Ads module are included (RLS on `meta_ad_accounts` and the
+  credentials function). The app's numbers follow their own modules: someone without Contacts or Payments in a client
+  account sees zero leads or sales there.
+- Meta is read with the light report (account totals and ad set results, no campaign or ad lists), 4 ad accounts at a
+  time, with the same cache as the dashboards. The app's numbers for every client come from one statement
+  (`metaAppResultsMany`).
+
 ## Launcher
 
 Pages: Meta Ads → **Campaigns** → New campaign (`/s/<sub>/meta-ads/launch/new`), a campaign's page
@@ -250,6 +271,7 @@ person (RLS applies) and use the same core functions as the app, so the rules, c
 | `launch_meta_campaign` | `meta_ads.launch` | create a saved draft in Meta, or carry on after a failure / while a video is processing; safe to repeat |
 | `set_meta_campaign_active` | `meta_ads.launch` | activate (starts spending) or pause; marked destructive so clients ask first |
 | `list_meta_clients` | agency member | an agency's client accounts with their Meta status (`linked`, `not_linked`, `token_issue`) and every linked ad account with the connection it uses |
+| `get_meta_agency_summary` | agency member | every client's Meta spend and results per currency for a range, next to the app's leads, sales and revenue (in rupees) and ROAS from ads, with totals, refused ad accounts and unlinked clients (the All clients table) |
 | `get_meta_ads_report` | the module | the report (spend, results, ROAS, by day and campaign) plus `app`: the app's leads, sales and revenue for the same dates and ROAS from them (in `tools-more.ts`); without `ad_account_id`, all linked accounts added up (`currencies` when they spend in more than one) |
 
 Every tool that works in one ad account takes an optional `ad_account_id` (`act_…` or digits, from
