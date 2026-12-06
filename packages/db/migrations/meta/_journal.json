@@ -2402,6 +2402,20 @@
       "when": 1796595989894,
       "tag": "0366_document_templates_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 343,
+      "version": "7",
+      "when": 1796596002309,
+      "tag": "0367_recurring_invoices",
+      "breakpoints": true
+    },
+    {
+      "idx": 344,
+      "version": "7",
+      "when": 1796596008032,
+      "tag": "0368_recurring_invoices_fns",
+      "breakpoints": true
     }
   ]
 }

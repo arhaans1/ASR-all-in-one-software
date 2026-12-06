@@ -180,6 +180,8 @@ export const billingDocuments = pgTable(
     paymentSchedule: jsonb("payment_schedule").$type<PaymentScheduleItem[] | null>(),
     /** Invoices: send the account's payment reminders for this one (docs/DOCUMENTS.md "Payment reminders"). */
     reminders: boolean("reminders").notNull().default(true),
+    /** An invoice made by a recurring invoice (docs/DOCUMENTS.md "Recurring invoices"); the key is in the custom migration. */
+    recurringId: uuid("recurring_id"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -191,6 +193,7 @@ export const billingDocuments = pgTable(
     index("billing_documents_sub_account_idx").on(t.subAccountId, t.kind, t.createdAt.desc()),
     index("billing_documents_contact_idx").on(t.contactId),
     index("billing_documents_source_idx").on(t.sourceDocumentId),
+    index("billing_documents_recurring_idx").on(t.recurringId),
     check("billing_documents_kind_check", sql`${t.kind} in ('proposal', 'estimate', 'contract', 'invoice')`),
     check(
       "billing_documents_status_check",
@@ -317,5 +320,50 @@ export const billingDocumentTemplates = pgTable(
       "billing_document_templates_lengths_check",
       sql`length(${t.title}) <= 200 and length(${t.body}) <= 50000 and length(${t.notes}) <= 5000 and length(${t.terms}) <= 20000`,
     ),
+  ],
+);
+
+/**
+ * Recurring invoices (docs/DOCUMENTS.md "Recurring invoices"): an invoice template sent to one client on a schedule.
+ * The jobs tick makes each invoice on its date (dated that day, numbered from the series) and emails it.
+ */
+export const billingRecurringInvoices = pgTable(
+  "billing_recurring_invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    /** The invoice template each one is made from (its lines and text at the time); keys in the custom migration. */
+    templateId: uuid("template_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+    /** The client's details, copied from the contact and their company (updated with "Update client from contact"). */
+    client: jsonb("client").$type<DocumentClient>().notNull().default({}),
+    companyId: uuid("company_id"),
+    every: integer("every").notNull().default(1),
+    unit: text("unit").notNull().default("month"),
+    /** The first invoice's date; the nth is this plus n periods (so month ends don't drift). */
+    startOn: date("start_on").notNull(),
+    nextOn: date("next_on").notNull(),
+    /** Invoices made so far. */
+    count: integer("count").notNull().default(0),
+    /** Stop after this many invoices (null: until stopped). */
+    maxCount: integer("max_count"),
+    /** Email each invoice to the client (otherwise it's left as a draft to check and send). */
+    autoSend: boolean("auto_send").notNull().default(true),
+    status: text("status").notNull().default("active"),
+    lastDocumentId: uuid("last_document_id"),
+    lastError: text("last_error"),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "billing_recurring_invoices_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    index("billing_recurring_invoices_due_idx").on(t.nextOn).where(sql`${t.status} = 'active'`),
+    index("billing_recurring_invoices_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
+    index("billing_recurring_invoices_template_idx").on(t.templateId),
+    index("billing_recurring_invoices_contact_idx").on(t.contactId),
+    check("billing_recurring_invoices_every_check", sql`${t.every} between 1 and 12`),
+    check("billing_recurring_invoices_unit_check", sql`${t.unit} in ('week', 'month', 'year')`),
+    check("billing_recurring_invoices_status_check", sql`${t.status} in ('active', 'paused', 'ended')`),
+    check("billing_recurring_invoices_count_check", sql`${t.count} >= 0 and (${t.maxCount} is null or ${t.maxCount} between 1 and 120)`),
   ],
 );

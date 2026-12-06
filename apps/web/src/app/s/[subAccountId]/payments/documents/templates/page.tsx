@@ -27,9 +27,14 @@ export default async function DocumentTemplatesPage({ params }: { params: Promis
         title="Document templates"
         description="Save a proposal, estimate, contract or invoice you send often, then start new ones from it. Merge fields like {{contact.first_name}} fill in for the client."
         actions={
-          <ButtonLink href={base} variant="ghost">
-            <ArrowLeft /> Proposals &amp; invoices
-          </ButtonLink>
+          <>
+            <ButtonLink href={base} variant="ghost">
+              <ArrowLeft /> Proposals &amp; invoices
+            </ButtonLink>
+            <ButtonLink href={`${base}/recurring`} variant="secondary">
+              Recurring invoices
+            </ButtonLink>
+          </>
         }
       />
       {templates.length === 0 ? (

@@ -6,6 +6,13 @@ import {
   convertDocument,
   createDocument,
   createDocumentFromTemplate,
+  createRecurringInvoice,
+  deleteRecurringInvoice,
+  pauseRecurringInvoice,
+  resumeRecurringInvoice,
+  updateRecurringInvoice,
+  type RecurringInvoiceInput,
+  type RecurringUnit,
   deleteDocument,
   deleteDocumentTemplate,
   getDocumentTemplate,
@@ -300,6 +307,61 @@ export async function deleteTemplateAction(sub: string, templateId: string): Pro
     await manager(sub);
     await asUser((tx) => deleteDocumentTemplate(tx, sub, templateId));
     return { message: "Template removed. Documents made from it stay." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+// ── Recurring invoices (docs/DOCUMENTS.md "Recurring invoices") ───────────────────────
+
+function recurringFrom(form: FormData): RecurringInvoiceInput {
+  const max = formText(form, "maxCount");
+  return {
+    templateId: formText(form, "templateId"),
+    contactId: formText(form, "contactId"),
+    every: Number(formText(form, "every") || 1),
+    unit: (formText(form, "unit") || "month") as RecurringUnit,
+    startOn: formText(form, "startOn"),
+    maxCount: max ? Number(max) : null,
+    autoSend: bool(form, "autoSend"),
+  };
+}
+
+export async function createRecurringAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const { scope } = await manager(sub);
+    await asUser((tx) => createRecurringInvoice(tx, scope, recurringFrom(form)));
+    return { message: "Recurring invoice set up." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function updateRecurringAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    await asUser((tx) => updateRecurringInvoice(tx, sub, id, recurringFrom(form)));
+    return { message: "Recurring invoice saved." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function pauseRecurringAction(sub: string, id: string, resume: boolean): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    await asUser((tx) => (resume ? resumeRecurringInvoice(tx, sub, id) : pauseRecurringInvoice(tx, sub, id)));
+    return { message: resume ? "Resumed." : "Paused." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function deleteRecurringAction(sub: string, id: string): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    await asUser((tx) => deleteRecurringInvoice(tx, sub, id));
+    return { message: "Recurring invoice removed. The invoices it made stay." };
   });
   if (result?.ok) refresh(sub);
   return result;

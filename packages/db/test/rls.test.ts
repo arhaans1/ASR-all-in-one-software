@@ -3075,6 +3075,44 @@ describe("document templates", () => {
   });
 });
 
+describe("recurring invoices", () => {
+  it("payments users read them; payments.manage writes them; only the tick makes invoices or writes the count", async () => {
+    const { billingDocumentTemplates, billingRecurringInvoices } = await import("../src/schema");
+    for (const fn of ["app.recurring_invoices_due(int)", "app.recurring_invoice_issue(uuid, date, jsonb)", "app.recurring_invoice_failed(uuid, date, text)"]) {
+      for (const role of ["anon", "authenticated"]) {
+        const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+        expect(r[0]!.ok).toBe(false);
+      }
+      const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
+      expect(s[0]!.ok).toBe(true);
+    }
+    const [tpl] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(billingDocumentTemplates).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "invoice", name: "Recurring RLS", lines: [{ name: "Ads", qty: 1, unitPrice: 10000, rate: 18 }] as never }).returning(),
+    );
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, firstName: "Recurring" }).returning({ id: contacts.id }));
+    const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+    const rec = { agencyId: ids.agencyA, subAccountId: ids.subA1, templateId: tpl!.id, contactId: c!.id, startOn: today, nextOn: today };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(billingRecurringInvoices).values(rec)))).toBe("42501"); // no payments module
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(billingRecurringInvoices).values(rec)))).toBe("42501"); // another agency
+    // A new one starts at its first date with nothing made, whatever is sent.
+    const [row] = await as(ids.clientAdmin, (tx) => tx.insert(billingRecurringInvoices).values({ ...rec, count: 7, nextOn: "2030-01-01" }).returning());
+    expect(row).toMatchObject({ count: 0, nextOn: today, createdBy: ids.clientAdmin, status: "active" });
+    expect(await as(ids.clientUser, (tx) => tx.select().from(billingRecurringInvoices).where(eq(billingRecurringInvoices.id, row!.id)))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(billingRecurringInvoices).where(eq(billingRecurringInvoices.id, row!.id)))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.delete(billingRecurringInvoices).where(eq(billingRecurringInvoices.id, row!.id)).returning())).toEqual([]);
+    // The team changes the schedule, not the count or the last invoice.
+    await as(ids.clientAdmin, (tx) => tx.update(billingRecurringInvoices).set({ every: 3, status: "paused" }).where(eq(billingRecurringInvoices.id, row!.id)));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingRecurringInvoices).set({ count: 5 }).where(eq(billingRecurringInvoices.id, row!.id))))).toBe("42501");
+    // Only invoice templates; a template in use can't be removed; past first dates are refused.
+    const [prop] = await as(ids.clientAdmin, (tx) => tx.insert(billingDocumentTemplates).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "proposal", name: "Recurring RLS proposal" }).returning());
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingRecurringInvoices).values({ ...rec, templateId: prop!.id })))).toBe("22023");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(billingDocumentTemplates).where(eq(billingDocumentTemplates.id, tpl!.id))))).toBe("23503");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingRecurringInvoices).values({ ...rec, startOn: "2020-01-01" })))).toBe("22023");
+    await as(ids.clientAdmin, (tx) => tx.delete(billingRecurringInvoices).where(eq(billingRecurringInvoices.id, row!.id)));
+    expect(await t.admin.select().from(billingRecurringInvoices).where(eq(billingRecurringInvoices.id, row!.id))).toEqual([]);
+  });
+});
+
 describe("contact Do not disturb", () => {
   it("only the server can ask whether a message is blocked; the STOP trigger isn't callable; bad channels are refused", async () => {
     for (const role of ["anon", "authenticated"]) {

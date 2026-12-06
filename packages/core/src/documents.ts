@@ -325,7 +325,7 @@ export async function listDocumentPayments(tx: UserTx, documentId: string) {
     .orderBy(asc(billingDocumentPayments.paidAt), asc(billingDocumentPayments.createdAt));
 }
 
-function clientFrom(b: Awaited<ReturnType<typeof contactBilling>>): DocumentClient {
+export function documentClientFrom(b: Awaited<ReturnType<typeof contactBilling>>): DocumentClient {
   if (!b) return {};
   return { name: b.name, companyName: b.companyName, email: b.email, phone: b.phone, gstin: b.gstin, pan: b.pan, address: b.address, stateCode: b.stateCode };
 }
@@ -364,7 +364,7 @@ export async function createDocument(
     if (!b) throw new UserFacingError("Contact not found.");
     contactId = b.contactId;
     companyId = b.companyId;
-    client = { ...clientFrom(b), ...Object.fromEntries(Object.entries(data.client ?? {}).filter(([, v]) => v)) };
+    client = { ...documentClientFrom(b), ...Object.fromEntries(Object.entries(data.client ?? {}).filter(([, v]) => v)) };
   }
   if (kind === "invoice" && (data.gstMode ?? "gst") === "gst" && data.number && !GST_INVOICE_NUMBER.test(data.number)) throw new UserFacingError(GST_NUMBER_ERROR);
   const lines = data.lines ?? (await productLines(tx, scope.subAccountId, input.productIds ?? []));
@@ -458,7 +458,7 @@ export async function refreshDocumentClient(tx: UserTx, subAccountId: string, id
   try {
     await tx
       .update(billingDocuments)
-      .set({ client: clientFrom(b), companyId: b?.companyId ?? null, placeOfSupply: b?.stateCode ?? null })
+      .set({ client: documentClientFrom(b), companyId: b?.companyId ?? null, placeOfSupply: b?.stateCode ?? null })
       .where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id)));
   } catch (error) {
     friendly(error);
