@@ -112,6 +112,7 @@ export default async function CustomValuesPage({ params }: { params: Promise<{ s
           values,
           locationName: ctx.subAccount.name,
           agencyName: ctx.agency.name,
+          timeZone: ctx.subAccount.timezone,
         })}
       />
     </div>

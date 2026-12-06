@@ -20,25 +20,36 @@ export type MergeContext = {
   form?: Record<string, string | undefined>;
   /** Defaults to the current time. */
   now?: Date;
+  /** The client account's time zone for {{right_now.*}} (the server runs in UTC). Defaults to India's. */
+  timeZone?: string | null;
 };
 
 const TAG = /\{\{\s*([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)\s*(?:\|\s*("[^"]*"|[^}]*?))?\s*\}\}/gi;
 
-function rightNow(now: Date): Record<string, string> {
-  const pad = (n: number) => String(n).padStart(2, "0");
+/** Today's date and the time in the account's time zone (not the server's, which is UTC). */
+function rightNow(now: Date, timeZone: string | null | undefined): Record<string, string> {
+  let tz = timeZone || "Asia/Kolkata";
+  try {
+    new Intl.DateTimeFormat("en-IN", { timeZone: tz });
+  } catch {
+    tz = "Asia/Kolkata";
+  }
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "2-digit", month: "2-digit", year: "numeric" }).formatToParts(now).map((p) => [p.type, p.value]),
+  );
   return {
-    date: `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`,
-    year: String(now.getFullYear()),
-    month_name: now.toLocaleString("en-IN", { month: "long" }),
-    day_of_week: now.toLocaleString("en-IN", { weekday: "long" }),
-    time: now.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }),
+    date: `${parts.day}/${parts.month}/${parts.year}`,
+    year: String(parts.year),
+    month_name: now.toLocaleString("en-IN", { month: "long", timeZone: tz }),
+    day_of_week: now.toLocaleString("en-IN", { weekday: "long", timeZone: tz }),
+    time: now.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: tz }),
   };
 }
 
 function lookup(ctx: MergeContext, path: string): string | undefined {
   const [group, ...rest] = path.toLowerCase().split(".");
   const key = rest.join(".");
-  if (group === "right_now") return rightNow(ctx.now ?? new Date())[key];
+  if (group === "right_now") return rightNow(ctx.now ?? new Date(), ctx.timeZone)[key];
   const source = (ctx as Record<string, unknown>)[group as string] as Record<string, string | undefined> | undefined;
   return source?.[key];
 }

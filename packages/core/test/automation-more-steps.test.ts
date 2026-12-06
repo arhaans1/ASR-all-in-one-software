@@ -115,6 +115,29 @@ describe("Update contact field", () => {
     expect(skipped).toHaveLength(2);
   });
 
+  it("{{right_now.date}} is today in the account's time zone, not the server's UTC", async () => {
+    // 1:30 am on 6 Dec in India; still 5 Dec in UTC and in Los Angeles.
+    const now = () => new Date("2026-12-05T20:00:00Z");
+    const { tag } = await workflow("Today", [
+      { id: "a", type: "update_field", field: "joined_on", value: "{{right_now.date}}" },
+      { id: "b", type: "add_note", body: "Seen {{right_now.day_of_week}} {{right_now.date}} at {{right_now.time}}" },
+    ]);
+    const india = await contact("Kavya", [tag]);
+    expect(await runDueWorkflows(run, { now })).toMatchObject({ completed: 1 });
+    expect((await row(india)).customFields).toMatchObject({ joined_on: "2026-12-06" });
+    expect((await as(owner, (tx) => listNotes(tx, subAccountId, india))).map((n) => n.body)).toContain("Seen Sunday 06/12/2026 at 1:30 am");
+
+    await t.admin.execute(`update public.sub_accounts set timezone = 'America/Los_Angeles' where id = '${subAccountId}'` as never);
+    try {
+      const la = await contact("Lena", [tag]);
+      expect(await runDueWorkflows(run, { now })).toMatchObject({ completed: 1 });
+      expect((await row(la)).customFields).toMatchObject({ joined_on: "2026-12-05" });
+      expect((await as(owner, (tx) => listNotes(tx, subAccountId, la))).map((n) => n.body)).toContain("Seen Saturday 05/12/2026 at 12:00 pm");
+    } finally {
+      await t.admin.execute(`update public.sub_accounts set timezone = 'Asia/Kolkata' where id = '${subAccountId}'` as never);
+    }
+  });
+
   it("leaves read-only fields alone and won't touch another account's contact", async () => {
     await as(owner, (tx) => createCustomField(tx, scope(), { label: "Locked", type: "text" }));
     await t.admin.execute(`update public.custom_field_definitions set read_only = true where key = 'locked' and sub_account_id = '${subAccountId}'` as never);

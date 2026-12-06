@@ -175,4 +175,16 @@ describe("custom values and merge tags", () => {
     const known = new Set(availableMergeTags(fields, values).map((t) => t.tag));
     expect(unknownTags("{{contact.first_name}} {{custom_values.nope}} {{right_now.date}}", known)).toEqual(["custom_values.nope"]);
   });
+
+  it("fills {{right_now.*}} in the account's time zone, not the server's UTC (India's when none is set)", () => {
+    // 1:30 am on Sunday 6 Dec in India is still Saturday 5 Dec in UTC and in Los Angeles.
+    const now = new Date("2026-12-05T20:00:00Z");
+    const tags = "{{right_now.date}} · {{right_now.day_of_week}} · {{right_now.month_name}} {{right_now.year}} · {{right_now.time}}";
+    expect(renderTemplate(tags, { now })).toBe("06/12/2026 · Sunday · December 2026 · 1:30 am");
+    expect(renderTemplate(tags, { now, timeZone: "Asia/Kolkata" })).toBe("06/12/2026 · Sunday · December 2026 · 1:30 am");
+    expect(renderTemplate(tags, { now, timeZone: "America/Los_Angeles" })).toBe("05/12/2026 · Saturday · December 2026 · 12:00 pm");
+    // New Year's Eve in Los Angeles, already 1 January in India.
+    expect(renderTemplate("{{right_now.year}}", { now: new Date("2027-01-01T03:00:00Z"), timeZone: "America/Los_Angeles" })).toBe("2026");
+    expect(renderTemplate("{{right_now.date}}", { now, timeZone: "Not/AZone" })).toBe("06/12/2026");
+  });
 });
