@@ -109,8 +109,8 @@ function KeyRow({ label, hint, busy, onSave, onRemove }: { label: string; hint?:
       <span className="text-sm text-ink">
         {label} {hint ? <Badge tone="success">…{hint}</Badge> : <Badge tone="neutral">not set</Badge>}
       </span>
-      <span className="flex items-center gap-2">
-        <Input type="password" aria-label={`${label} key`} value={key} onChange={(e) => setKey(e.target.value)} placeholder={hint ? "Replace key" : "Paste key"} className="h-8 w-56" />
+      <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+        <Input type="password" aria-label={`${label} key`} value={key} onChange={(e) => setKey(e.target.value)} placeholder={hint ? "Replace key" : "Paste key"} className="h-8 w-56 max-w-full" />
         <Button size="sm" disabled={busy || key.trim().length < 10} onClick={() => (onSave(key), setKey(""))}>
           <KeyRound /> Save
         </Button>
@@ -132,7 +132,7 @@ function RoutingRow({ label, value, fallback, busy, onSave }: { label: string; v
       <span className="text-sm text-ink">
         {label} {value.custom ? null : <span className="text-xs text-muted">(default: {fallback.model})</span>}
       </span>
-      <span className="flex items-center gap-2">
+      <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         <Select aria-label={`${label} provider`} className="h-8 w-40 py-0 text-xs" value={provider} onChange={(e) => setProvider(e.target.value as GenProvider)}>
           {GEN_PROVIDERS.map((p) => (
             <option key={p} value={p}>
@@ -140,7 +140,7 @@ function RoutingRow({ label, value, fallback, busy, onSave }: { label: string; v
             </option>
           ))}
         </Select>
-        <Input aria-label={`${label} model`} className="h-8 w-56" value={model} onChange={(e) => setModel(e.target.value)} />
+        <Input aria-label={`${label} model`} className="h-8 w-56 max-w-full" value={model} onChange={(e) => setModel(e.target.value)} />
         <Button size="sm" variant="secondary" aria-label={`Save ${label} model`} disabled={busy} onClick={() => onSave(provider, model)}>
           <Save />
         </Button>
