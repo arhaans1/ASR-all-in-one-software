@@ -1,6 +1,6 @@
 {
-  "id": "f35ac17d-5ce0-4109-bcf1-db49ccaa5d73",
-  "prevId": "72b51d63-9fe2-4eca-952e-87e083d80f54",
+  "id": "ae6d0af1-13ad-41e6-80f0-f4362ace2b50",
+  "prevId": "62e55876-74fd-4e81-9e6b-e5cc415787f6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8939,6 +8939,157 @@
       },
       "isRLSEnabled": false
     },
+    "public.conversation_ai": {
+      "name": "conversation_ai",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "channels": {
+          "name": "channels",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{chat}'::text[]"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "instructions": {
+          "name": "instructions",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "knowledge": {
+          "name": "knowledge",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "handoff_message": {
+          "name": "handoff_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "max_replies": {
+          "name": "max_replies",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 10
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "conversation_ai_created_by_profiles_id_fk": {
+          "name": "conversation_ai_created_by_profiles_id_fk",
+          "tableFrom": "conversation_ai",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "conversation_ai_sub_account_fk": {
+          "name": "conversation_ai_sub_account_fk",
+          "tableFrom": "conversation_ai",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "conversation_ai_sub_account_key": {
+          "name": "conversation_ai_sub_account_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "sub_account_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "conversation_ai_channels_check": {
+          "name": "conversation_ai_channels_check",
+          "value": "\"conversation_ai\".\"channels\" <@ array['chat', 'whatsapp', 'whatsapp_qr']::text[]"
+        },
+        "conversation_ai_lengths_check": {
+          "name": "conversation_ai_lengths_check",
+          "value": "length(\"conversation_ai\".\"name\") <= 60 and length(\"conversation_ai\".\"instructions\") <= 4000 and length(\"conversation_ai\".\"knowledge\") <= 20000 and length(\"conversation_ai\".\"handoff_message\") <= 500"
+        },
+        "conversation_ai_max_replies_check": {
+          "name": "conversation_ai_max_replies_check",
+          "value": "\"conversation_ai\".\"max_replies\" between 1 and 50"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.conversations": {
       "name": "conversations",
       "schema": "",
@@ -9017,6 +9168,25 @@
         "whatsapp_qr_channel_id": {
           "name": "whatsapp_qr_channel_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_status": {
+          "name": "ai_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_replies": {
+          "name": "ai_replies",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "ai_pending_at": {
+          "name": "ai_pending_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -9191,6 +9361,10 @@
         "conversations_status_check": {
           "name": "conversations_status_check",
           "value": "\"conversations\".\"status\" in ('open', 'closed')"
+        },
+        "conversations_ai_status_check": {
+          "name": "conversations_ai_status_check",
+          "value": "\"conversations\".\"ai_status\" is null or \"conversations\".\"ai_status\" in ('active', 'handed_off', 'off')"
         }
       },
       "isRLSEnabled": false
@@ -9644,7 +9818,7 @@
         },
         "messages_origin_check": {
           "name": "messages_origin_check",
-          "value": "\"messages\".\"origin\" is null or \"messages\".\"origin\" in ('mailbox')"
+          "value": "\"messages\".\"origin\" is null or \"messages\".\"origin\" in ('mailbox', 'ai')"
         }
       },
       "isRLSEnabled": false
