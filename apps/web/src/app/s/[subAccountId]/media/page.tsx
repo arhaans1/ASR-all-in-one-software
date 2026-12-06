@@ -2,7 +2,7 @@ import { listMedia, MEDIA_FOLDER_LABELS, MEDIA_FOLDERS } from "@asr/core";
 import { Images, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, PageHeader } from "@/components/ui";
-import { asUser, requireMediaLibrary } from "@/lib/session";
+import { asUser, requireMediaLibrary, startLoading } from "@/lib/session";
 import { MediaLibrary } from "./media-library";
 
 export const metadata = { title: "Media library" };
@@ -11,10 +11,12 @@ export const metadata = { title: "Media library" };
 export default async function MediaPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ folder?: string; archived?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
-  const ctx = await requireMediaLibrary(subAccountId);
   const folder = (MEDIA_FOLDERS as readonly string[]).includes(sp.folder ?? "") ? sp.folder! : null;
   const archived = sp.archived === "1";
-  const items = await asUser((tx) => listMedia(tx, subAccountId, { folder, archived, kind: "all" }));
+  // Started while the access check runs (RLS applies either way); only read once the check passed.
+  const load = startLoading(asUser((tx) => listMedia(tx, subAccountId, { folder, archived, kind: "all" })));
+  const ctx = await requireMediaLibrary(subAccountId);
+  const items = await load();
   const studio = ctx.modules.includes("project_studio");
   const href = (f: string | null, a = false) => `/s/${subAccountId}/media${f || a ? "?" : ""}${f ? `folder=${f}` : ""}${f && a ? "&" : ""}${a ? "archived=1" : ""}`;
   return (

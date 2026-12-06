@@ -23,6 +23,8 @@ import { CustomFieldsSection } from "@/components/custom-field-input";
 import { Avatar, Badge, Button, cn, Field, formatMoney, Label, Select, Textarea } from "@/components/ui";
 import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useSetBoardTotals } from "./board-totals";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
 import { CardIcon } from "./card-icons";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
@@ -429,6 +431,10 @@ export function Board({
   const [savingFields, startSaving] = useTransition();
   const [, startTransition] = useTransition();
   useEffect(() => setColumns(stages), [stages]);
+  const setTotals = useSetBoardTotals();
+  useEffect(() => {
+    setTotals?.({ count: columns.reduce((n, c) => n + c.opportunities.length, 0), total: columns.reduce((sum, c) => sum + c.total, 0) });
+  }, [columns, setTotals]);
   useEffect(() => setFields(cardFields), [cardFields]);
   const card: CardCtx = { fields, dealFields, timeZone };
   const saveFields = (next: string[]) =>
@@ -600,11 +606,26 @@ export function Board({
               <SubmitButton className="w-full">Save deal</SubmitButton>
             </ActionForm>
             <div className="border-t border-line pt-4">
-              <ActionForm action={deleteOpportunityAction.bind(null, subAccountId, selected.id)} onSuccess={() => setSelected(null)}>
-                <SubmitButton variant="ghost" size="sm" className="text-danger hover:text-danger">
-                  <Trash2 /> Delete deal
-                </SubmitButton>
-              </ActionForm>
+              <ConfirmDialog
+                trigger={
+                  <>
+                    <Trash2 /> Delete deal
+                  </>
+                }
+                triggerClassName="text-danger hover:text-danger"
+                title={`Delete “${selected.title}”?`}
+                description="This deletes the deal and its card for good. It can't be undone. To keep it on record, set its status to Lost or Abandoned instead."
+                action={deleteOpportunityAction.bind(null, subAccountId, selected.id)}
+                confirmLabel="Delete deal"
+                successMessage="Deal deleted."
+                onSuccess={() => {
+                  const gone = selected;
+                  setSelected(null);
+                  setColumns((cols) =>
+                    cols.map((c) => (c.id === gone.stageId ? { ...c, opportunities: c.opportunities.filter((d) => d.id !== gone.id), total: c.total - gone.value } : c)),
+                  );
+                }}
+              />
             </div>
           </div>
         ) : null}

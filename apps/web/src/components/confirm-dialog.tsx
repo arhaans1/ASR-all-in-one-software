@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { ActionState } from "@/lib/actions";
 import { FormDialog } from "./form-dialog";
-import type { ButtonVariant } from "./ui/button";
+import type { ButtonSize, ButtonVariant } from "./ui/button";
 import { Field } from "./ui";
 
 /**
@@ -17,8 +17,10 @@ export function ConfirmDialog({
   successMessage,
   typeToConfirm,
   triggerVariant = "ghost",
+  triggerSize = "sm",
   triggerClassName,
   danger = true,
+  onSuccess,
   children,
 }: {
   trigger: ReactNode;
@@ -29,16 +31,18 @@ export function ConfirmDialog({
   successMessage?: string;
   typeToConfirm?: string;
   triggerVariant?: ButtonVariant;
+  triggerSize?: ButtonSize;
   triggerClassName?: string;
   /** Red confirm button (off for harmless confirmations such as "Resume"). */
   danger?: boolean;
+  onSuccess?: () => void;
   children?: ReactNode;
 }) {
   return (
     <FormDialog
       trigger={trigger}
       triggerVariant={triggerVariant}
-      triggerSize="sm"
+      triggerSize={triggerSize}
       triggerClassName={triggerClassName}
       plusIcon={false}
       title={title}
@@ -47,6 +51,7 @@ export function ConfirmDialog({
       submitLabel={confirmLabel}
       submitVariant={danger ? "danger" : "primary"}
       successMessage={successMessage}
+      onSuccess={onSuccess}
     >
       {children ?? null}
       {typeToConfirm ? (

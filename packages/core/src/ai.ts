@@ -1,10 +1,6 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { aiCredentials, type UserTx } from "@asr/db";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import OpenAI from "openai";
-import { zodResponseFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { AI_PROVIDER_KEYS, AI_PROVIDERS, type AiProvider } from "./ai-providers";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -144,13 +140,15 @@ function rethrowProviderError(provider: AiProvider, error: unknown): never {
 
 export function createAiClient(credential: AiCredential): AiClient {
   const { provider, model, apiKey } = credential;
+  // The provider SDKs are large: they load on first use, not with every page (faster cold starts).
   if (provider === "anthropic") {
-    const client = new Anthropic({ apiKey, timeout: 240_000, maxRetries: 1 });
     return {
       provider,
       model,
       async generate({ system, prompt, schema }) {
         try {
+          const [{ default: Anthropic }, { betaZodOutputFormat }] = await Promise.all([import("@anthropic-ai/sdk"), import("@anthropic-ai/sdk/helpers/beta/zod")]);
+          const client = new Anthropic({ apiKey, timeout: 240_000, maxRetries: 1 });
           const fallback = CLAUDE_WITH_FALLBACK.has(model);
           const response = await client.beta.messages.parse({
             model,
@@ -176,19 +174,20 @@ export function createAiClient(credential: AiCredential): AiClient {
     };
   }
 
-  const client = new OpenAI({
-    apiKey,
-    timeout: 240_000,
-    maxRetries: 1,
-    ...(provider === "xai" ? { baseURL: "https://api.x.ai/v1" } : {}),
-    // OpenRouter speaks the OpenAI API; usage is billed to the client's OpenRouter credits.
-    ...(provider === "openrouter" ? { baseURL: "https://openrouter.ai/api/v1", defaultHeaders: { "X-Title": "ASR All-in-One" } } : {}),
-  });
   return {
     provider,
     model,
     async generate({ system, prompt, schema, name }) {
       try {
+        const [{ default: OpenAI }, { zodResponseFormat }] = await Promise.all([import("openai"), import("openai/helpers/zod")]);
+        const client = new OpenAI({
+          apiKey,
+          timeout: 240_000,
+          maxRetries: 1,
+          ...(provider === "xai" ? { baseURL: "https://api.x.ai/v1" } : {}),
+          // OpenRouter speaks the OpenAI API; usage is billed to the client's OpenRouter credits.
+          ...(provider === "openrouter" ? { baseURL: "https://openrouter.ai/api/v1", defaultHeaders: { "X-Title": "ASR All-in-One" } } : {}),
+        });
         const completion = await client.chat.completions.parse({
           model,
           messages: [

@@ -1,9 +1,10 @@
 import { canManage, contactDisplayName, contactPickList, getPreferences, listCustomFields, listPipelineSummaries, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { KanbanSquare, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
-import { ButtonLink, cn, EmptyState, formatMoney, PageHeader } from "@/components/ui";
+import { ButtonLink, cn, EmptyState, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { Board } from "./board";
+import { BoardTotals, BoardTotalsProvider } from "./board-totals";
 import { PipelineEditor, PipelineSwitcher } from "./pipeline-editor";
 
 export const metadata = { title: "Opportunities" };
@@ -74,13 +75,11 @@ export default async function OpportunitiesPage({
   const statusHref = (s: DealStatus) => `?${new URLSearchParams({ pipeline: pipeline.id, ...(s !== "open" ? { status: s } : {}) })}`;
 
   return (
-    <>
+    <BoardTotalsProvider>
       <PageHeader
         title="Opportunities"
         description={
-          <>
-            {count} {status} {count === 1 ? "deal" : "deals"} · <span className="font-medium text-ink tabular-nums">{formatMoney(total, "INR")}</span>
-          </>
+<BoardTotals status={status} count={count} total={total} />
         }
         actions={
           <>
@@ -145,6 +144,6 @@ export default async function OpportunitiesPage({
           </>
         }
       />
-    </>
+    </BoardTotalsProvider>
   );
 }

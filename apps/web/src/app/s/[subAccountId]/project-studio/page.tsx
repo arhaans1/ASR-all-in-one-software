@@ -1,4 +1,4 @@
-import { budgetStatus, getCamInputs, getRouting, isStuckJob, listFunnels, listJobs, listStudioItems } from "@asr/core";
+import { budgetStatus, getCamInputs, getSubAccountRouting, isStuckJob, listFunnels, listJobs, listStudioItems } from "@asr/core";
 import { PenTool } from "lucide-react";
 import Link from "next/link";
 import { BudgetBanner } from "@/components/ai-spend";
@@ -14,7 +14,9 @@ const STATUS = { draft: ["Draft", "neutral"], in_review: ["In review", "warning"
 export default async function ProjectStudioPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ funnel?: string }> }) {
   const { subAccountId } = await params;
   const wanted = (await searchParams).funnel;
-  // Started while the access check runs (RLS applies); the agency's image routing needs the agency, so it follows.
+  // Started while the access check runs (RLS applies). The image routing is found from the client account, in its
+  // own transaction so it runs alongside the rest instead of waiting for the access check.
+  const routing = startLoading(asUser(async (tx) => (await getSubAccountRouting(tx, subAccountId)).image.provider));
   const load = startLoading(
     asUser(async (tx) => {
       const funnels = await listFunnels(tx, subAccountId).catch(() => []);
@@ -30,7 +32,7 @@ export default async function ProjectStudioPage({ params, searchParams }: { para
   );
   const ctx = await requireModule(subAccountId, "project_studio");
   const has = (k: string) => ctx.level === "platform_admin" || ctx.permissions.includes(`project_studio.${k}`);
-  const [{ items, funnels, jobs, cam, budget }, imageProvider] = await Promise.all([load(), asUser(async (tx) => (await getRouting(tx, ctx.agency.id)).image.provider)]);
+  const [{ items, funnels, jobs, cam, budget }, imageProvider] = await Promise.all([load(), routing()]);
   const canEdit = ctx.permissions.includes("project_studio.edit") || ctx.level === "platform_admin";
   const add = canEdit ? <NewStudioItem subAccountId={subAccountId} /> : null;
   const actions = (
