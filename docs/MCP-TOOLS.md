@@ -131,6 +131,23 @@ new sales).
 Replies carry `checkoutUrl` (`/pay/<id>`): use it on pages, buttons, emails and WhatsApp messages. Razorpay
 subscription plans are made at the first checkout.
 
+## Payment gateway
+
+Admin-only, with the Payments module.
+
+| Tool | What it does |
+|---|---|
+| `connect_payment_gateway` | `provider` razorpay (`key_id` rzp_test_… / rzp_live_… and `key_secret`) or stripe (`key_secret` sk_… / rk_…), optional `webhook_secret`. Connecting again replaces the keys. |
+| `get_payment_gateway_status` | For Razorpay and Stripe: `connected`, `mode` (test / live) and `keyLast4` only. |
+
+The keys go through `connectPaymentAccount`, the same function as the Payments page's Connect: they are checked with
+the provider (a rejected key says so), then encrypted and stored. They are write-only: no tool or reply returns
+the key id, the secret or the webhook secret, and an unexpected error is logged by its name only (database errors
+can carry query values). The audit log records that the payment account changed (column names, never values).
+
+`connect_payment_gateway` also returns the `webhookUrl` to set on the provider's dashboard. One-time payments work
+without it; subscriptions and instalments need the webhook secret.
+
 ## Goals
 
 The app has no separate Goals feature. Goals exist inside automations (the workflow `goal` step and exit
