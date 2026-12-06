@@ -31,6 +31,7 @@ test("AI settings: save a provider's key, change its model without pasting the k
   await expect.poll(async () => (await saved())?.model).toBe("claude-haiku-5-5");
   expect((await saved())!.encrypted_key).toBe(first.encrypted_key);
 
+  page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Remove Claude (Anthropic) key" }).click();
   await expect(page.getByText("Claude (Anthropic) key removed.")).toBeVisible();
   await expect.poll(saved).toBeUndefined();

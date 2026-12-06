@@ -46,6 +46,7 @@ import { BillingCard } from "./billing-card";
 import { DocumentsCard } from "./documents-card";
 import { ReviewsCard } from "./reviews-card";
 import { FormDialog } from "@/components/form-dialog";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SelectField } from "@/components/ui";
 import { linkRecordToContactAction } from "../objects/actions";
 import { UnlinkButton } from "../objects/object-buttons";
@@ -187,16 +188,18 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
           </form>
         ) : null}
         {canManage(ctx.level) ? (
-          <ActionForm action={deleteContactAction.bind(null, subAccountId, contactId)}>
-            <SubmitButton
-              size="sm"
-              variant="ghost"
-              className="text-danger hover:bg-danger/10 hover:text-danger"
-              confirm="Delete this contact for good, with their deals, notes, tasks and conversations? It can't be undone."
-            >
-              <Trash2 className="size-4" /> Delete contact
-            </SubmitButton>
-          </ActionForm>
+          <ConfirmDialog
+            trigger={
+              <>
+                <Trash2 className="size-4" /> Delete contact
+              </>
+            }
+            triggerClassName="text-danger hover:bg-danger/10 hover:text-danger"
+            title="Delete this contact?"
+            description="This deletes the contact for good, with their deals, notes, tasks and conversations. It can't be undone."
+            action={deleteContactAction.bind(null, subAccountId, contactId)}
+            confirmLabel="Delete contact"
+          />
         ) : null}
         </div>
       </div>
