@@ -207,5 +207,6 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | (this PR) | Wait until they reply, book, pay… | Automation step that carries on as soon as the contact replies, books, pays or has a tag (counted from when the step began), or when its time-out passes; re-checked every few minutes without a log row per check (docs/AUTOMATIONS-MCP.md) | 0318 (function) |
 | (this PR) | Go to step | Automation step that jumps to a main step (back to repeat, or ahead) at most 1-100 times per run, then carries on; a "Wait until…" gone back to starts afresh (docs/AUTOMATIONS-MCP.md) | 0319 (function) |
 | (this PR) | Update custom value step | Automation step that sets one of the account's custom values (merge fields work, e.g. {{webhook.date}}); later steps of the run see the new value; skipped when no value has that key (docs/AUTOMATIONS-MCP.md) | 0320 (function) |
+| (this PR) | Email opens and clicks on broadcasts | The first open and first click of each built-in email are kept on the message; a sent email broadcast shows Sent, Delivered, Opened, Clicked, Bounced and Unsubscribed with rates (docs/AMAZON_SES.md) | 0321 (columns), 0322 (ses_event) |
 
-Migration numbers used by this session: 0306–0320 (next free: 0321).
+Migration numbers used by this session: 0306–0322 (next free: 0323).
