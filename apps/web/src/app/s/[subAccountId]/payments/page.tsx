@@ -153,7 +153,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
       <p className="-mt-2 text-xs text-muted">The currency is only used for an amount off, and the coupon then works only on products in that currency.</p>
       {items.length ? (
         <div>
-          <Label hint="none ticked = every product">Works on</Label>
+          <Label hint="only these products are discounted; none ticked = the whole order">Works on</Label>
           <div className="grid max-h-40 gap-1.5 overflow-y-auto rounded-lg border border-line p-2.5">
             {items.filter((p) => p.status === "active").map((p) => <Checkbox key={p.id} name="productIds" value={p.id} label={`${p.name} (${formatMoney(p.amount, p.currency)})`} />)}
           </div>

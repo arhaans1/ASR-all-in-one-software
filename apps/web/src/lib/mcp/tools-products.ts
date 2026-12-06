@@ -237,7 +237,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_coupon",
-    "Make a coupon code buyers type at checkout: percent off (1–100) or a fixed amount off (in rupees or the currency's main unit), for some products or all, with an optional use limit and last day (in the account's time zone). Codes are stored in capitals. Idempotent: if the code already exists it is returned unchanged (created: false); to change a coupon, archive it with update_coupon and make a new code.",
+    "Make a coupon code buyers type at checkout: percent off (1–100) or a fixed amount off (in rupees or the currency's main unit), for some products (only their lines are discounted, e.g. not the order bump) or the whole order, with an optional use limit and last day (in the account's time zone). Codes are stored in capitals. Idempotent: if the code already exists it is returned unchanged (created: false); to change a coupon, archive it with update_coupon and make a new code.",
     {
       ...subArg,
       code: z.string().trim().regex(/^[A-Za-z0-9_-]{3,30}$/, "Use 3–30 letters, numbers, - or _"),

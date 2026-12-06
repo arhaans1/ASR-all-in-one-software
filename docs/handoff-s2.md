@@ -191,6 +191,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #315 | Domains | `add_domain` (DNS records), `verify_domain` (DNS and SSL), `attach_domain`, `list_domains` | — |
 | #317 | Media | `upload_media` from links (Google Drive, Dropbox) or base64, single and bulk → public URLs; server-key exception in CLAUDE.md | — |
 | #318 | Goals | Goals card on Reporting, `opportunities.won_at`, `list_goals` / `create_goal` / `update_goal` / `delete_goal` (docs/GOALS.md) | 0307, 0308 (applied) |
-| (this PR) | Offers, coupons, Meta tracking, funnel settings and publishing | `update_funnel`, `publish_funnel`, `order_bump` / `upsell` / `downsell` on products, `create_coupon` / `update_coupon` / `list_coupons`, `save_meta_dataset` (write-only token), `send_meta_test_event`, `get_tracking` / `set_tracking` | — |
+| #321 | Offers, coupons, Meta tracking, funnel settings and publishing | `update_funnel`, `publish_funnel`, `order_bump` / `upsell` / `downsell` on products, `create_coupon` / `update_coupon` / `list_coupons`, `save_meta_dataset` (write-only token), `send_meta_test_event`, `get_tracking` / `set_tracking` | — |
+| (this PR) | Coupons per product | A coupon tied to products discounts only those products' lines (GHL-style); no products = whole order; a bump-only code needs the bump ticked; GST lines follow (docs/PAYMENTS.md) | 0309 (functions only) |
 
-Migration numbers used by this session: 0306–0308 (next free: 0309).
+Migration numbers used by this session: 0306–0309 (next free: 0310).

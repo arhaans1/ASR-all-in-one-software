@@ -2080,6 +2080,13 @@
       "when": 1796540237729,
       "tag": "0287_meta_ad_accounts_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 297,
+      "version": "7",
+      "when": 1796549421314,
+      "tag": "0309_coupon_lines",
+      "breakpoints": true
     }
   ]
 }

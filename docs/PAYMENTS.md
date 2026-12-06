@@ -99,8 +99,13 @@ Payments → Coupons → New coupon.
 | Valid until | Through the end of that day in the account's time zone |
 | Archive | Stops it working straight away; restore any time |
 
-- The discount applies to the whole order (product plus bump). Percentages are rounded to the
-  smallest unit (paise, cents).
+- A coupon with no products ticked discounts the whole order (product plus bump). A coupon tied to
+  products discounts only those products' lines: a code for the course takes nothing off the bump,
+  and a code for the bump product works on the main checkout once the bump is ticked (unticked, the
+  buyer is told "That code is for the add-on: tick it to use the code."). An amount off is capped at
+  the lines it applies to. Percentages are rounded to the smallest unit (paise, cents).
+- With GST, the discount comes off the lines it applies to, so each product's tax is worked out on
+  its own discounted price (a whole-order coupon is shared across the lines by their prices).
 - A coupon can't bring an order below 1 in the main unit (₹1, $1…), because both providers need an
   amount to charge. A 100% coupon is therefore refused at checkout ("That code can't be used on
   this order"). Free access is given with a course grant or a free funnel instead.
@@ -108,7 +113,7 @@ Payments → Coupons → New coupon.
   or can't be used on this order.
 - A link can fill the code in: `/pay/<productId>?coupon=LAUNCH20` (still checked on the server).
 - The coupon box shows only when the account has an active coupon that could apply to the product
-  (or the link carries a code).
+  or its bump (or the link carries a code).
 - Orders record `subtotal`, `discount`, `coupon_id` and `coupon_code`; the contact note reads
   `Paid INR 174.40 for "Ticket" + order bump "Workbook" with coupon LAUNCH20 (43.60 off) (Razorpay pay_…)`.
 - The coupons table shows uses and the total discount given.

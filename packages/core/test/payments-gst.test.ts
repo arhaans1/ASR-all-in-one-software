@@ -168,6 +168,28 @@ describe("GST invoices", () => {
     });
   });
 
+  it("a coupon tied to products discounts only those products' lines, and GST follows", async () => {
+    const main = await as((tx) => createProduct(tx, scope(), { ...base, name: "Mobility plan", price: 2000, gstApplicable: true, gstInclusive: false }));
+    const bump = await as((tx) => createProduct(tx, scope(), { ...base, name: "Stretch cards", price: 500 })); // no GST
+    await as((tx) => setOrderBump(tx, subAccountId, main, { bumpProductId: bump }));
+    await as((tx) => createCoupon(tx, { ...scope(), userId: owner }, { code: "PLANTEN", kind: "percent", value: 10, productIds: [main] }));
+    await as((tx) => createCoupon(tx, { ...scope(), userId: owner }, { code: "CARDS20", kind: "percent", value: 20, productIds: [bump] }));
+    // 10% off the plan only: 200 off; plan 1,800 + 18% = 2,124; cards 500.
+    expect(await service((tx) => quoteCheckout(tx, main, { bump: true, coupon: "PLANTEN" }))).toMatchObject({ subtotal: 250000, discount: 20000, amount: 262400, tax: 32400 });
+    // 20% off the cards only: 100 off; plan 2,000 + 18% = 2,360; cards 400.
+    expect(await service((tx) => quoteCheckout(tx, main, { bump: true, coupon: "CARDS20" }))).toMatchObject({ subtotal: 250000, discount: 10000, amount: 276000, tax: 36000 });
+    const orderId = await buy(main, { bump: true, coupon: "CARDS20" });
+    const row = (await invoiceOf(orderId))!;
+    const full = await as((tx) => getInvoice(tx, subAccountId, row.id));
+    expect(full).toMatchObject({
+      total: 276000,
+      lines: [
+        { name: "Mobility plan", rate: 18, taxable: 200000, total: 236000 },
+        { name: "Stretch cards", rate: 0, taxable: 40000, total: 40000 },
+      ],
+    });
+  });
+
   it("refunds of invoiced orders get credit notes, shared across the invoice's lines", async () => {
     const main = await as((tx) => createProduct(tx, scope(), { ...base, name: "Yoga plan", price: 2000, gstApplicable: true, gstInclusive: false }));
     const bump = await as((tx) => createProduct(tx, scope(), { ...base, name: "Mat guide", price: 500 })); // no GST
