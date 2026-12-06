@@ -31,6 +31,8 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
 
   // Edit on the contact page.
   await page.goto(`/s/${subAccountId}/contacts/${c!.id}`);
+  // The browser tab names the contact.
+  await expect(page).toHaveTitle("Anita Desai · ASR All-in-One");
   await page.getByLabel("Company").fill("Desai Dental");
   await page.getByLabel("Last name").fill("Desai-Rao");
   await page.getByRole("button", { name: "Save changes" }).click();

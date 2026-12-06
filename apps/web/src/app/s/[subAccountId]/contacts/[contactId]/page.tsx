@@ -52,6 +52,14 @@ import { UnlinkButton } from "../objects/object-buttons";
 
 const STATUS_TONE = { open: "brand", won: "success", lost: "danger", abandoned: "neutral" } as const;
 
+/** The browser tab shows whose record it is (several contacts are often open side by side). */
+export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
+  const { subAccountId, contactId } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(contactId)) return {};
+  const c = await asUser((tx) => getContact(tx, subAccountId, contactId)).catch(() => null);
+  return { title: c ? contactDisplayName(c) : "Contact" };
+}
+
 export default async function ContactPage({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
   const { subAccountId, contactId } = await params;
   const validId = /^[0-9a-f-]{36}$/i.test(contactId);
