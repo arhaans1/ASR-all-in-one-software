@@ -235,6 +235,17 @@ describe("GST invoices", () => {
     await expect(as((tx) => requestCreditNote(tx, plainRefund))).rejects.toThrow("No credit note");
   });
 
+  it("a 100% coupon on a GST product: nothing to pay, no tax, no invoice", async () => {
+    const product = await as((tx) => createProduct(tx, scope(), { ...base, name: "Free week", price: 500, gstApplicable: true, gstInclusive: false }));
+    await as((tx) => createCoupon(tx, { ...scope(), userId: owner }, { code: "FREEWEEK", kind: "percent", value: 100, productIds: [product] }));
+    expect(await service((tx) => quoteCheckout(tx, product, { coupon: "FREEWEEK" }))).toMatchObject({ subtotal: 50000, discount: 50000, amount: 0, tax: 0, couponError: null });
+    const orderId = await buy(product, { coupon: "FREEWEEK" });
+    const [o] = await t.admin.execute<{ status: string; amount: number; tax_amount: number }>(sql`select status, amount, tax_amount from orders where id = ${orderId}`);
+    expect(o).toMatchObject({ status: "paid", amount: 0, tax_amount: 0 });
+    expect(await invoiceOf(orderId)).toBeUndefined();
+    expect(await as((tx) => requestInvoice(tx, orderId)).catch((e: Error) => e.message)).toContain("No invoice");
+  });
+
   it("products without GST get no invoice, and GST can be turned on later", async () => {
     const product = await as((tx) => createProduct(tx, scope(), { ...base, name: "Free trial class", price: 100 }));
     const orderId = await buy(product);

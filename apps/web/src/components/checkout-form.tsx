@@ -187,7 +187,7 @@ export function CheckoutForm({
 
       {error ? <p className="text-sm text-red-600" role="alert">{error}</p> : null}
       <button type="submit" disabled={busy || quoting} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white disabled:opacity-60" style={{ backgroundColor: color }}>
-        {busy ? <Loader2 className="size-4 animate-spin" /> : <Lock className="size-4" />} {payLabel ?? `Pay ${money(total, currency)}`}
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <Lock className="size-4" />} {payLabel ?? (total === 0 ? "Get it free" : `Pay ${money(total, currency)}`)}
       </button>
       {recurringNote ? <p className="text-center text-xs text-black/50">{recurringNote}</p> : null}
     </form>

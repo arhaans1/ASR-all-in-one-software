@@ -106,9 +106,15 @@ Payments → Coupons → New coupon.
   the lines it applies to. Percentages are rounded to the smallest unit (paise, cents).
 - With GST, the discount comes off the lines it applies to, so each product's tax is worked out on
   its own discounted price (a whole-order coupon is shared across the lines by their prices).
-- A coupon can't bring an order below 1 in the main unit (₹1, $1…), because both providers need an
-  amount to charge. A 100% coupon is therefore refused at checkout ("That code can't be used on
-  this order"). Free access is given with a course grant or a free funnel instead.
+- **Free orders.** A coupon that takes the whole order off (100%, or an amount that covers it) makes
+  it free. The button reads "Get it free". The order is recorded with amount 0 and completed straight
+  away without the provider (`app.complete_free_order`, which only completes a pending order of 0
+  made this way, `provider_ref` `free_<order id>`, payment id `free`). Everything a paid order does
+  then happens: contact, tags, course access, automations, the thank-you page. It counts as a use of
+  the coupon. Free orders get no GST invoice, and "Issue invoice" does nothing for them. One-time
+  products only (subscriptions don't take coupons).
+- A coupon can't leave less than 1 in the main unit (₹1, $1…) to pay, because both providers need an
+  amount to charge: that's refused at checkout ("That code can't be used on this order").
 - Buyers see why a code doesn't work: not valid, expired, doesn't apply to this product, used up,
   or can't be used on this order.
 - A link can fill the code in: `/pay/<productId>?coupon=LAUNCH20` (still checked on the server).
@@ -523,4 +529,3 @@ phone. Often the team doesn't have these yet, so they can ask the client for the
 ## Not built yet
 
 - Prorated credit for downgrades (a downgrade starts at the renewal instead)
-- 100%-off coupons (would need an order that's paid without a provider)

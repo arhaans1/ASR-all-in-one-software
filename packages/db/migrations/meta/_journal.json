@@ -2269,6 +2269,13 @@
       "when": 1796580423280,
       "tag": "0356_invoice_emails_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "7",
+      "when": 1796580483280,
+      "tag": "0357_free_orders",
+      "breakpoints": true
     }
   ]
 }
