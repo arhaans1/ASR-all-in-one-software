@@ -656,6 +656,17 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           detail = `${detail}: ${n === 0 ? "no runs to end" : n === 1 ? "ended 1 run" : `ended ${n} runs`}`;
           break;
         }
+        case "update_custom_value": {
+          const value = render(step.value).slice(0, 5000);
+          const [row] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.workflow_set_custom_value(${e.id}, ${step.key}, ${value}) as ok`));
+          if (row?.ok !== true) {
+            kind = "skipped";
+            detail = `${detail}: the account has no custom value with that key`;
+            break;
+          }
+          ctx.custom_values = { ...ctx.custom_values, [step.key]: value }; // later steps of this run see the new value
+          break;
+        }
         case "go_to": {
           // Only main (top-level) steps can be gone to; the builder and the save check enforce it too.
           const at = steps.some((t) => t.id === step.stepId && t.id !== step.id) ? programPositions(steps).get(step.stepId) : undefined;

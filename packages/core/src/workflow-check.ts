@@ -38,6 +38,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   stop_if: { type: "stop_if", condition: "has_tag", tag: "buyer" },
   start_workflow: { type: "start_workflow", workflowId: "<workflow id>" },
   end_workflow: { type: "end_workflow", workflowId: "<workflow id>" },
+  update_custom_value: { type: "update_custom_value", key: "next_webinar_date", value: "{{webhook.date}}" },
   go_to: { type: "go_to", stepId: "<id of a main step>", times: 3 },
   if_else: { type: "if_else", condition: "has_tag", tag: "vip", yes: [{ type: "add_tag", tag: "priority" }], no: [{ type: "wait", amount: 1, unit: "days" }] },
   webhook: { type: "webhook", url: "https://hooks.example.com/lead", secret: "" },
@@ -65,6 +66,8 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
   stop_if: "condition: booked | paid | replied | has_tag | missing_tag (tag).",
   start_workflow: "Starts the contact in another active workflow of the account (list_workflows); this one carries on. Skipped if they're already in it, it isn't active, or workflows have started each other 5 times in a row.",
   end_workflow: "Ends the contact's run of that workflow; workflowId '' ends every other workflow they're in (never this one).",
+  update_custom_value:
+    "Sets one of the client account's custom values (key as in {{custom_values.<key>}}; shared by every contact, so later messages to anyone use it). value takes merge fields, up to 5,000 characters. Skipped when the account has no custom value with that key (create it first).",
   go_to:
     "Jumps to a main (top-level) step of this workflow, back to repeat steps or ahead; give that step an id (e.g. \"id\":\"follow_up\") and use it as stepId. times 1-100: how often per run, then it carries on with the next step. Put a wait in the loop, e.g. wait 1 day → send_email → go_to (times 3) for three daily reminders.",
   notify_team: "to: admins | emails (emails: comma-separated addresses).",

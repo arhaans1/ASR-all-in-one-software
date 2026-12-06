@@ -234,6 +234,7 @@ export const STEP_TYPES = {
   start_workflow: "Start another automation",
   end_workflow: "End another automation",
   go_to: "Go to step",
+  update_custom_value: "Update custom value",
   if_else: "If / else",
   webhook: "Send webhook",
   meta_event: "Send Meta event",
@@ -456,6 +457,16 @@ const simpleSteps = [
    * Jumps to a top-level step of this automation (back, to repeat steps, or ahead), at most `times` times per run;
    * after that the run carries on with the next step. Jumping back over a "Wait until…" starts its wait afresh.
    */
+  /**
+   * Sets one of the client account's custom values ({{custom_values.<key>}}, shared by every contact), e.g. the next
+   * webinar date from {{webhook.date}}. Merge fields work. Skipped when the account has no value with that key.
+   */
+  z.object({
+    id,
+    type: z.literal("update_custom_value"),
+    key: z.string().trim().regex(/^[a-z0-9_]{1,60}$/, "Choose the custom value"),
+    value: z.string().max(5000, "Keep it under 5,000 characters").default(""),
+  }),
   z.object({ id, type: z.literal("go_to"), stepId: z.string().trim().min(1, "Choose the step to go to").max(40), times: z.coerce.number().int().min(1).max(100).default(3) }),
   /** POSTs the contact (JSON) to another system, e.g. Zapier, Make or your own server. HTTPS only. */
   z.object({
@@ -634,6 +645,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, workflowId: "" };
     case "go_to":
       return { id: stepId, type, stepId: "", times: 3 };
+    case "update_custom_value":
+      return { id: stepId, type, key: "", value: "" };
     case "webhook":
       return { id: stepId, type, url: "", secret: "" };
     case "meta_event":
@@ -745,6 +758,8 @@ export function describeStep(s: WorkflowStep): string {
       return "Start another automation";
     case "end_workflow":
       return s.workflowId ? "End another automation" : "End all their other automations";
+    case "update_custom_value":
+      return `Set {{custom_values.${s.key || "…"}}}`;
     case "go_to":
       return `Go to another step (at most ${s.times} ${s.times === 1 ? "time" : "times"})`;
     case "webhook":

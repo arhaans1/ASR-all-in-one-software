@@ -24,7 +24,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -846,6 +846,24 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
             </Select>
           </div>
           <p className="text-xs text-muted">The contact can then sign in to the student portal with their email.</p>
+        </div>
+      );
+    case "update_custom_value":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="max-w-sm">
+            <Label htmlFor={f("cvk")}>Custom value</Label>
+            <Select id={f("cvk")} value={s.key} disabled={disabled} onChange={(e) => onChange({ key: e.target.value })}>
+              <option value="">Choose…</option>
+              {s.key && !options.customValues.some((v) => v.id === s.key) ? <option value={s.key}>{s.key} (not found)</option> : null}
+              {options.customValues.map((v) => <option key={v.id} value={v.id}>{v.name} ({`{{custom_values.${v.id}}}`})</option>)}
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor={f("cvv")} hint="merge fields work">New value</Label>
+            <Textarea id={f("cvv")} rows={2} value={s.value} disabled={disabled} maxLength={5000} placeholder="{{webhook.date}}" onChange={(e) => onChange({ value: e.target.value })} />
+          </div>
+          <p className="text-xs text-muted">Custom values belong to the whole account (Settings → Custom values), so every later message that uses this one shows the new value, for every contact.</p>
         </div>
       );
     case "go_to":
