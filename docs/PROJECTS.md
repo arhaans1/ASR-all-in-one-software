@@ -42,5 +42,22 @@ the client's answers.
   once Razorpay is connected, the Key Secret sent with the Key ID, or the gateway login and password saved; "Meta
   access" once they confirm partner access. The steps' guides open the form at their section.
 
+### Files (logo, photos, testimonials)
+
+The form's last part, **Your files**, takes the client's logo, photos of them and testimonials (images, and MP4 / MOV
+videos for testimonials) straight into the media library: logo and photos in **Brand**, testimonials in
+**Testimonials**, tagged `onboarding` plus the kind (`logo`, `photo`, `testimonial`). The first file of a kind ticks
+"Upload your logo", "Upload your photos" or "Upload testimonials & case studies".
+
+- Files are stored with the person's own Supabase session (Storage RLS). Clients usually have only the Client
+  onboarding module, which doesn't open the media library, so migration 0284 adds a narrow path for them:
+  `app.onboarding_upload_can(path)` lets people with the form add files at `<account>/brand/<file>` or
+  `<account>/testimonials/<file>` only, and the `media_assets_onboarding_*` policies let them add rows tagged
+  `onboarding` in those two folders, see those rows (the team sees them too), and archive the ones they added.
+  They never see the rest of the library.
+- Images go through the server (type and size checked, must be a readable image, up to 10 MB); videos go straight
+  from the browser to Storage on a one-time upload address (up to 50 MB), then get recorded.
+- Removing a file archives it (as everywhere in the library); a step that already ticked stays ticked.
+
 Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSection`, `submitIntake`, `saveIntakeSecret`,
-`readIntakeSecrets`). Migrations 0282 and 0283.
+`readIntakeSecrets`, `listIntakeUploads`, `registerIntakeUpload`, `removeIntakeUpload`). Migrations 0282, 0283 and 0284.

@@ -85,7 +85,7 @@ export default async function ClientOnboarding({ params, searchParams }: { param
 
   const links = { ...project, welcomeVideoUrl: settings.welcomeVideoUrl };
   // Steps that used to point at the Drive worksheet open the in-app form at their section.
-  const formSection: Record<string, string> = { domain_access: "#domain", payment_gateway: "#payment", meta_access: "#meta" };
+  const formSection: Record<string, string> = { domain_access: "#domain", payment_gateway: "#payment", meta_access: "#meta", upload_logo: "#uploads", upload_images: "#uploads", upload_testimonials: "#uploads" };
   const toStep = (t: ProjectTask): ClientStep => {
     const guide = guideFor(t.taskKey, { agencyName: ctx.agency.name, metaBusinessId: settings.metaBusinessId });
     return {

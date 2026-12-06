@@ -3605,6 +3605,59 @@ describe("client account roles (Team → Roles)", () => {
   });
 });
 
+describe("onboarding uploads (intake A3)", () => {
+  it("clients with the onboarding form add logo, photos and testimonials to the brand and testimonials folders only", async () => {
+    const { mediaAssets } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const portal = await t.createUser("uploads-portal@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: portal, role: "user", modules: ["onboarding"] }));
+    const row = (who: string, f: string, extra: Record<string, unknown> = {}) => ({
+      ...base, folder: "brand", name: f, path: `${ids.subA1}/brand/${f}.png`, mime: "image/png", sizeBytes: 10, tags: ["onboarding", "logo"], createdBy: who, ...extra,
+    });
+    const add = (who: string, f: string, extra: Record<string, unknown> = {}) => as(who, (tx) => tx.insert(mediaAssets).values(row(who, f, extra)).returning({ id: mediaAssets.id }));
+    const canFile = (who: string, name: string) => as(who, (tx) => tx.execute<{ ok: boolean }>(sql`select app.onboarding_upload_can(${name}) as ok`)).then((r) => r[0]!.ok);
+
+    // The team's own library file (no onboarding tag) stays out of the client's sight.
+    await add(ids.ownerA, "team-banner", { tags: [] });
+    const [logo] = await add(portal, "logo-1");
+    const [proof] = await add(portal, "proof-1", { folder: "testimonials", path: `${ids.subA1}/testimonials/proof-1.png`, tags: ["onboarding", "testimonial"] });
+    expect((await as(portal, (tx) => tx.select({ name: mediaAssets.name }).from(mediaAssets))).map((r) => r.name).sort()).toEqual(["logo-1", "proof-1"]);
+    // The team sees them in the library as usual.
+    const mine = ["logo-1", "proof-1", "team-banner"];
+    expect((await as(ids.ownerA, (tx) => tx.select({ name: mediaAssets.name }).from(mediaAssets))).map((r) => r.name).filter((n) => mine.includes(n)).sort()).toEqual(mine);
+
+    // Only tagged onboarding files, in those two folders, in their own folder path, as themselves, plain uploads.
+    expect(await pgError(add(portal, "no-tag", { tags: ["logo"] }))).toBe("42501");
+    expect(await pgError(add(portal, "other", { folder: "other", path: `${ids.subA1}/other/x.png` }))).toBe("42501");
+    expect(await pgError(add(portal, "mismatch", { folder: "testimonials" }))).toBe("42501");
+    expect(await pgError(as(portal, (tx) => tx.insert(mediaAssets).values(row(ids.ownerA, "as-owner"))))).toBe("42501");
+    expect(await pgError(add(portal, "gen", { generated: true }))).toBe("42501");
+    // Without the onboarding form, or from another agency: nothing.
+    expect(await pgError(add(ids.clientUser, "contacts-only"))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(mediaAssets))).toEqual([]);
+    expect(await pgError(add(ids.ownerB, "other-agency"))).toBe("42501");
+
+    // They take back their own files (archived), not the team's, and can't move them elsewhere.
+    expect(await as(portal, (tx) => tx.update(mediaAssets).set({ deletedAt: new Date() }).where(eq(mediaAssets.id, logo!.id)).returning())).toHaveLength(1);
+    expect(await pgError(as(portal, (tx) => tx.update(mediaAssets).set({ folder: "other" }).where(eq(mediaAssets.id, proof!.id))))).toBe("42501");
+    expect(await pgError(as(portal, (tx) => tx.update(mediaAssets).set({ tags: [] }).where(eq(mediaAssets.id, proof!.id))))).toBe("42501");
+    expect(await pgError(as(portal, (tx) => tx.delete(mediaAssets).where(eq(mediaAssets.id, proof!.id))))).toBe("42501");
+    const [teamLogo] = await add(ids.ownerA, "team-logo");
+    expect(await as(portal, (tx) => tx.update(mediaAssets).set({ deletedAt: new Date() }).where(eq(mediaAssets.id, teamLogo!.id)).returning())).toEqual([]);
+
+    // The same rule for the files in the bucket: "<account>/<brand|testimonials>/<file>", nothing deeper, nowhere else.
+    expect(await canFile(portal, `${ids.subA1}/brand/a.png`)).toBe(true);
+    expect(await canFile(portal, `${ids.subA1}/testimonials/a.mp4`)).toBe(true);
+    expect(await canFile(portal, `${ids.subA1}/emails/a.png`)).toBe(false);
+    expect(await canFile(portal, `${ids.subA1}/brand/x/a.png`)).toBe(false);
+    expect(await canFile(portal, `${ids.subA1}/brand/`)).toBe(false);
+    expect(await canFile(portal, `${ids.subA2}/brand/a.png`)).toBe(false);
+    expect(await canFile(ids.clientUser, `${ids.subA1}/brand/a.png`)).toBe(false);
+    expect(await canFile(ids.ownerB, `${ids.subA1}/brand/a.png`)).toBe(false);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.onboarding_upload_can('x')`)))).toBe("42501");
+  });
+});
+
 describe("client onboarding intake", () => {
   it("the client and the team read and fill the answers; nobody else does", async () => {
     const { clientIntake } = await import("../src/schema");

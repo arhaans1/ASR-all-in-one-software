@@ -9,12 +9,15 @@ import {
   type IntakeField,
   type IntakeSecretKind,
   type IntakeSection,
+  type IntakeUpload,
+  INTAKE_UPLOAD_KINDS,
 } from "@asr/core/client-intake-form";
 import { Check, CheckCircle2, Circle, Loader2, Lock, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Card, Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
+import { IntakeUploads, type IntakeFileActions } from "./intake-uploads";
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 type SaveResult = { status: string; completion: number; ticked: string[]; note?: string };
@@ -24,6 +27,9 @@ const STEP_NAMES: Record<string, string> = {
   domain_access: "Share domain access",
   payment_gateway: "Share payment gateway details",
   meta_access: "Give Meta access",
+  upload_logo: "Upload your logo",
+  upload_images: "Upload your photos",
+  upload_testimonials: "Upload testimonials",
 };
 
 const SAVE_DELAY = 900;
@@ -38,18 +44,22 @@ export function IntakeForm({
   onSaveSecret,
   onConnectGateway,
   onSubmit,
+  files,
 }: {
-  initial: { answers: IntakeAnswers; status: string; secretsSaved: { kind: IntakeSecretKind; updatedAt: string }[] };
+  initial: { answers: IntakeAnswers; status: string; secretsSaved: { kind: IntakeSecretKind; updatedAt: string }[]; uploads: IntakeUpload[] };
   onSaveSection: (section: string, values: Record<string, unknown>) => Promise<Result<SaveResult>>;
   onSaveSecret: (kind: IntakeSecretKind, value: string) => Promise<Result<{ ticked: string[] }>>;
   onConnectGateway: (keyId: string, keySecret: string) => Promise<Result<{ status: "connected" | "sent"; ticked: string[] }>>;
   onSubmit: () => Promise<Result<SaveResult>>;
+  files: IntakeFileActions;
 }) {
   const [answers, setAnswers] = useState<IntakeAnswers>(initial.answers);
   const [status, setStatus] = useState(initial.status);
   const [saved, setSaved] = useState(() => new Map(initial.secretsSaved.map((s) => [s.kind, s.updatedAt])));
   const [saving, setSaving] = useState<Record<string, "saving" | "saved" | "error">>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [uploads, setUploads] = useState(initial.uploads);
+  const filesDone = INTAKE_UPLOAD_KINDS.every((k) => uploads.some((u) => u.kind === k));
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const latest = useRef(answers);
   latest.current = answers;
@@ -137,6 +147,12 @@ export function IntakeForm({
               </a>
             </li>
           ))}
+          <li>
+            <a href="#uploads" className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-ink hover:bg-surface-muted">
+              {filesDone ? <CheckCircle2 className="size-4 shrink-0 text-success" /> : <Circle className="size-4 shrink-0 text-subtle" />}
+              <span className="min-w-0 flex-1 truncate">Your files</span>
+            </a>
+          </li>
         </ul>
       </nav>
 
@@ -194,6 +210,8 @@ export function IntakeForm({
             </Card>
           );
         })}
+
+        <IntakeUploads initial={initial.uploads} actions={files} onChange={setUploads} onTicked={announce} />
 
         <div className="flex flex-wrap items-center justify-end gap-3 rounded-xl border border-line bg-surface p-4">
           <p className="min-w-0 flex-1 text-sm text-muted">

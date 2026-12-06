@@ -1,10 +1,19 @@
-import { getClientIntake } from "@asr/core";
+import { getClientIntake, listIntakeUploads } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { IntakeForm } from "@/components/projects/intake-form";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
-import { connectIntakeGatewayAction, saveIntakeSecretAction, saveIntakeSectionAction, submitIntakeAction } from "../intake-actions";
+import {
+  connectIntakeGatewayAction,
+  finishIntakeVideoAction,
+  removeIntakeFileAction,
+  saveIntakeSecretAction,
+  saveIntakeSectionAction,
+  startIntakeVideoAction,
+  submitIntakeAction,
+  uploadIntakeFileAction,
+} from "../intake-actions";
 
 export const metadata = { title: "Onboarding form" };
 
@@ -12,7 +21,7 @@ export const metadata = { title: "Onboarding form" };
 export default async function IntakePage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "onboarding");
-  const intake = await asUser((tx) => getClientIntake(tx, subAccountId));
+  const [intake, uploads] = await asUser((tx) => Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId)]));
   const isClient = ctx.level === "user" && !ctx.modules.includes("projects");
   return (
     <>
@@ -28,11 +37,17 @@ export default async function IntakePage({ params }: { params: Promise<{ subAcco
         description="Tell us about you, your business and your offer. Everything saves as you type, so you can stop and come back any time."
       />
       <IntakeForm
-        initial={{ answers: intake.answers, status: intake.status, secretsSaved: intake.secretsSaved }}
+        initial={{ answers: intake.answers, status: intake.status, secretsSaved: intake.secretsSaved, uploads }}
         onSaveSection={saveIntakeSectionAction.bind(null, subAccountId)}
         onSaveSecret={saveIntakeSecretAction.bind(null, subAccountId)}
         onConnectGateway={connectIntakeGatewayAction.bind(null, subAccountId)}
         onSubmit={submitIntakeAction.bind(null, subAccountId)}
+        files={{
+          onUpload: uploadIntakeFileAction.bind(null, subAccountId),
+          onStartVideo: startIntakeVideoAction.bind(null, subAccountId),
+          onFinishVideo: finishIntakeVideoAction.bind(null, subAccountId),
+          onRemove: removeIntakeFileAction.bind(null, subAccountId),
+        }}
       />
     </>
   );
