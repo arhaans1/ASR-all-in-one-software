@@ -7,6 +7,7 @@ import {
   checkWorkflowSteps,
   createWorkflow,
   designBody,
+  emailSteps,
   getEmailTemplate,
   getWorkflow,
   isHtmlDesign,
@@ -96,7 +97,10 @@ async function toSteps(ctx: McpCtx, subAccountId: string, steps: StepIn[]) {
       }
       if (design && preheader !== undefined) design = { ...design, preheader };
       if (!design && !text?.trim()) throw new UserFacingError(`Step ${n} (send_email): pass template_id, html, blocks or text.`);
-      return { id, type: "send_email", subject, body: design ? designBody(design) : text!, design };
+      // The template it started from: "Email opened or link clicked" triggers can pick emails by template.
+      const kept = (rest as Record<string, unknown>).templateId;
+      const templateId = template_id ?? (typeof kept === "string" ? kept : null);
+      return { id, type: "send_email", subject, body: design ? designBody(design) : text!, design, templateId };
     }
     if (s.type === "wait") return { ...rest, id, amount: s.amount ?? 1, unit: s.unit ?? "days" };
     if (s.type === "if_else") {
@@ -113,6 +117,38 @@ async function toSteps(ctx: McpCtx, subAccountId: string, steps: StepIn[]) {
   const built = [];
   for (const s of steps) built.push(await build(s));
   return checkWorkflowSteps(built);
+}
+
+/**
+ * "Email opened or link clicked" (email_event) from AI tools: which email can be given as workflowId + stepId, or
+ * workflowId + emailNumber (the Nth "Send email" step: email N of a sequence), templateId or broadcastId; source is
+ * inferred when left out. Checks the ids belong to the account so a wrong one fails here, not silently later.
+ */
+async function resolveEmailTrigger(ctx: McpCtx, sub: string, raw: Record<string, unknown>, self?: { id: string; steps: unknown[] }) {
+  if (raw.type !== "email_event") return raw;
+  const r: Record<string, unknown> = { ...raw };
+  const str = (k: string) => (typeof r[k] === "string" && r[k] ? (r[k] as string) : null);
+  if (!r.source) r.source = str("workflowId") ? "workflow" : str("templateId") ? "template" : str("broadcastId") ? "broadcast" : "any";
+  if (r.source === "workflow") {
+    const wid = str("workflowId");
+    if (!wid) throw new UserFacingError("Trigger (email_event): pass workflowId, the automation whose email counts (list_workflows), with stepId or emailNumber for one email.");
+    const steps = self && wid === self.id ? self.steps : (await ctx.as((tx) => getWorkflow(tx, sub, wid)))?.steps;
+    if (!steps) throw new UserFacingError(`Trigger (email_event): no automation with id ${wid} in this account.`);
+    const emails = emailSteps(steps);
+    if (r.emailNumber !== undefined && r.emailNumber !== null) {
+      const n = Number(r.emailNumber);
+      if (!Number.isInteger(n) || n < 1 || n > emails.length) throw new UserFacingError(`Trigger (email_event): emailNumber ${String(r.emailNumber)} doesn't exist; that automation has ${emails.length} "Send email" step(s): ${emails.map((e) => e.label).join("; ") || "none"}.`);
+      r.stepId = emails[n - 1]!.stepId;
+    }
+    if (str("stepId") && !emails.some((e) => e.stepId === r.stepId)) throw new UserFacingError(`Trigger (email_event): that automation has no "Send email" step with id ${String(r.stepId)}. Its emails: ${emails.map((e) => `${e.stepId} (${e.label})`).join("; ") || "none"}.`);
+  }
+  if (r.source === "template") {
+    const tid = str("templateId");
+    if (!tid) throw new UserFacingError("Trigger (email_event): pass templateId (list_email_templates).");
+    if (!(await ctx.as((tx) => getEmailTemplate(tx, sub, tid)))) throw new UserFacingError(`Trigger (email_event): no email template with id ${tid}.`);
+  }
+  delete r.emailNumber;
+  return r;
 }
 
 export function emailTools(tool: ToolFn, ctx: McpCtx) {
@@ -170,7 +206,7 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
       .record(z.string(), z.unknown())
       .optional()
       .describe(
-        `What starts it (default: any form submitted). Examples: ${TRIGGER_EXAMPLES.map((t) => JSON.stringify(t)).join(", ")}. Empty id lists mean any. To change which forms start it (e.g. a funnel template's automation still on the template's opt-in form): { "type": "form_submitted", "formIds": ["<form id>", …] } (get_workflow shows the current trigger; add_form_to_funnel does this for a funnel's form automations).`,
+        `What starts it (default: any form submitted). Examples: ${TRIGGER_EXAMPLES.map((t) => JSON.stringify(t)).join(", ")}. Empty id lists mean any. To change which forms start it (e.g. a funnel template's automation still on the template's opt-in form): { "type": "form_submitted", "formIds": ["<form id>", …] } (get_workflow shows the current trigger; add_form_to_funnel does this for a funnel's form automations). "Email opened or link clicked" (email_event, first open / first click of each email) can pick which email: { "type": "email_event", "event": "opened", "workflowId": "<automation id>", "emailNumber": 2 } (email 2 of that sequence: its 2nd send_email step; or "stepId" for a step id from get_workflow; neither = any of its emails), { "type": "email_event", "event": "clicked", "templateId": "<email template id>" } (emails started from that template: send_email steps with template_id, broadcasts started from it), { "type": "email_event", "broadcastId": "<broadcast id>" }, or { "type": "email_event", "source": "broadcast" } for any broadcast; "source" (any, broadcast, workflow, template) is inferred from the id you pass.`,
       ),
     steps: z
       .array(stepArg)
@@ -190,8 +226,8 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
   const createRun = async ({ sub_account_id, name, trigger, steps, exit_on }: SeqArgs & { name: string }) => {
     const a = await editor(sub_account_id);
     const sub = a.scope.subAccountId;
-    const t = checkTrigger(trigger ?? { type: "form_submitted" });
     const stored = await toSteps(ctx, sub, steps ?? []);
+    const t = checkTrigger(await resolveEmailTrigger(ctx, sub, trigger ?? { type: "form_submitted" }));
     const goals = checkExitGoals(exit_on ?? []);
     const id = await ctx.as(async (tx) => {
       const wid = await createWorkflow(tx, a.scope, name);
@@ -206,7 +242,7 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
     const wf = await ctx.as((tx) => getWorkflow(tx, sub, workflow_id));
     if (!wf) throw new UserFacingError("No workflow with that id.");
     const stored = steps ? await toSteps(ctx, sub, steps) : wf.steps;
-    const t = trigger ? checkTrigger(trigger) : wf.trigger;
+    const t = trigger ? checkTrigger(await resolveEmailTrigger(ctx, sub, trigger, { id: workflow_id, steps: stored })) : wf.trigger;
     const goals = exit_on ? checkExitGoals(exit_on) : wf.exitOn;
     await ctx.as((tx) => saveWorkflow(tx, sub, workflow_id, { name: name ?? wf.name, trigger: t, steps: stored, exitOn: goals }));
     return { ok: true, id: workflow_id, status: wf.status, steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${workflow_id}`, ...(await webhookUrl(sub, workflow_id, t.type)) };

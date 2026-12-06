@@ -2241,6 +2241,20 @@
       "when": 1796555238255,
       "tag": "0324_update_deal",
       "breakpoints": true
+    },
+    {
+      "idx": 320,
+      "version": "7",
+      "when": 1796555298255,
+      "tag": "0325_email_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 321,
+      "version": "7",
+      "when": 1796555358255,
+      "tag": "0326_email_event_filters",
+      "breakpoints": true
     }
   ]
 }

@@ -89,7 +89,8 @@ describe("MCP email sequence tools", () => {
     const saved = calls[1]![3] as { trigger: unknown; steps: { type: string; subject?: string; body?: string; design?: { html?: string } | null; amount?: number; unit?: string }[] };
     expect(saved.trigger).toMatchObject({ type: "tag_added", tag: "lead" });
     expect(saved.steps.map((s) => s.type)).toEqual(["send_email", "wait", "send_email", "wait", "send_email"]);
-    expect(saved.steps[0]).toMatchObject({ subject: template.subject, design: template.design });
+    expect(saved.steps[0]).toMatchObject({ subject: template.subject, design: template.design, templateId: TPL });
+    expect(saved.steps[2]).toMatchObject({ templateId: null });
     expect(saved.steps[1]).toMatchObject({ amount: 2, unit: "days" });
     expect(saved.steps[2]!.body).toContain("Tip three");
     expect(saved.steps[3]).toMatchObject({ amount: 3, unit: "days" });
@@ -113,5 +114,31 @@ describe("MCP email sequence tools", () => {
   it("update keeps the trigger and steps it wasn't given", async () => {
     await setup()("update_email_sequence")({ workflow_id: WF, name: "Renamed" });
     expect(calls[0]).toMatchObject(["save", SUB, WF, { name: "Renamed", trigger: { type: "tag_added", tag: "lead" }, steps: [{ id: "a", type: "wait" }] }]);
+  });
+
+  it("email_event picks email N of a sequence, a step, a template or any broadcast; source is inferred", async () => {
+    const steps = [
+      { id: "e1", type: "send_email", subject: "One", text: "Hi" },
+      { type: "wait", amount: 1 },
+      { id: "e2", type: "send_email", subject: "Two", text: "Hi again" },
+    ];
+    await setup()("update_workflow")({ workflow_id: WF, steps, trigger: { type: "email_event", event: "opened", workflowId: WF, emailNumber: 2 } });
+    expect((calls[0]![3] as { trigger: unknown }).trigger).toEqual({ type: "email_event", event: "opened", source: "workflow", broadcastId: null, workflowId: WF, stepId: "e2" });
+
+    await setup()("create_workflow")({ name: "Clicked welcome", trigger: { type: "email_event", event: "clicked", templateId: TPL } });
+    expect((calls[2]![3] as { trigger: unknown }).trigger).toEqual({ type: "email_event", event: "clicked", source: "template", broadcastId: null, templateId: TPL });
+
+    await setup()("create_workflow")({ name: "Any broadcast", trigger: { type: "email_event", source: "broadcast" } });
+    expect((calls[4]![3] as { trigger: unknown }).trigger).toEqual({ type: "email_event", event: "opened", source: "broadcast", broadcastId: null });
+  });
+
+  it("email_event errors name what's wrong", async () => {
+    const run = setup()("create_workflow");
+    await expect(run({ name: "x", trigger: { type: "email_event", workflowId: WF, emailNumber: 1 } })).rejects.toThrow(/emailNumber 1 doesn't exist; that automation has 0 "Send email" step\(s\)/);
+    await expect(run({ name: "x", trigger: { type: "email_event", workflowId: WF, stepId: "nope" } })).rejects.toThrow(/no "Send email" step with id nope/);
+    await expect(run({ name: "x", trigger: { type: "email_event", workflowId: "99999999-2222-4333-8444-555555555555" } })).rejects.toThrow(/no automation with id/);
+    await expect(run({ name: "x", trigger: { type: "email_event", source: "workflow" } })).rejects.toThrow(/pass workflowId/);
+    await expect(run({ name: "x", trigger: { type: "email_event", templateId: "99999999-2222-4333-8444-555555555555" } })).rejects.toThrow(/no email template with id/);
+    expect(calls).toEqual([]);
   });
 });

@@ -97,7 +97,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "note_added", keyword: "callback" },
   { type: "contact_changed", field: "source", value: "Referral" },
   { type: "customer_replied", channel: "whatsapp" },
-  { type: "email_event", event: "clicked", broadcastId: null },
+  { type: "email_event", event: "clicked", source: "any" },
   { type: "contact_created" },
   { type: "appointment_booked", calendarIds: [] },
   { type: "appointment_cancelled", calendarIds: [] },

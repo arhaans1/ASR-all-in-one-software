@@ -110,8 +110,21 @@ export const triggerSchema = z.discriminatedUnion("type", [
   }),
   /** An incoming email or WhatsApp message (Cloud API or QR) from the contact; null = either. */
   z.object({ type: z.literal("customer_replied"), channel: z.enum(["email", "whatsapp"]).nullable() }),
-  /** The first time a built-in email is opened / a link in it clicked; broadcastId: only emails of that broadcast (null = any email). */
-  z.object({ type: z.literal("email_event"), event: z.enum(["opened", "clicked"]).default("opened"), broadcastId: z.string().uuid().nullable().default(null) }),
+  /**
+   * The first time a built-in email is opened / a link in it clicked. `source` picks which emails count:
+   * any; broadcast (broadcastId, null = any broadcast); workflow (an automation's emails: workflowId, and stepId = one
+   * "Send email" step, null = any of its emails); template (emails started from email template templateId).
+   * Saved before `source` existed: only broadcastId (set = that broadcast, null = any email). See EMAIL_SOURCES.
+   */
+  z.object({
+    type: z.literal("email_event"),
+    event: z.enum(["opened", "clicked"]).default("opened"),
+    source: z.enum(["any", "broadcast", "workflow", "template"]).optional(),
+    broadcastId: z.string().uuid().nullable().default(null),
+    workflowId: z.string().uuid().nullable().optional(),
+    stepId: z.string().trim().min(1).max(40).nullable().optional(),
+    templateId: z.string().uuid().nullable().optional(),
+  }),
   z.object({ type: z.literal("webinar_registered"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("webinar_attended"), webinarId: z.string().nullable(), webinarIds: refIds }),
   z.object({ type: z.literal("webinar_missed"), webinarId: z.string().nullable(), webinarIds: refIds }),
@@ -172,6 +185,19 @@ export function triggerRefKey(t: WorkflowTrigger): "formId" | "calendarId" | "pr
 }
 
 /** The ids a trigger is narrowed to: the list, else the single id; [] = any. */
+export const EMAIL_SOURCES = {
+  any: "Any email",
+  broadcast: "A broadcast",
+  workflow: "An automation email / email sequence",
+  template: "An email template",
+} as const;
+export type EmailSource = keyof typeof EMAIL_SOURCES;
+
+/** Which emails an "Email opened or link clicked" trigger counts (triggers saved before `source` have only broadcastId). */
+export function emailEventSource(t: { source?: EmailSource; broadcastId?: string | null }): EmailSource {
+  return t.source ?? (t.broadcastId ? "broadcast" : "any");
+}
+
 export function triggerRefs(t: WorkflowTrigger): string[] {
   const k = triggerRefKey(t);
   if (!k) return [];
@@ -281,7 +307,8 @@ const id = z.string().min(1).max(40);
 const simpleSteps = [
   z.object({ id, type: z.literal("wait"), amount: z.coerce.number().int().min(1).max(365), unit: z.enum(["minutes", "hours", "days"]) }),
   /** `design`: a designed (HTML) email; `body` then holds its text version. */
-  z.object({ id, type: z.literal("send_email"), subject: z.string().trim().min(1, "Add a subject").max(200), body: z.string().trim().min(1, "Write the email").max(10_000), design: emailDesignSchema.nullable().optional() }),
+  /** templateId: the email template it started from ("Email opened or link clicked" triggers can filter by it). */
+  z.object({ id, type: z.literal("send_email"), subject: z.string().trim().min(1, "Add a subject").max(200), body: z.string().trim().min(1, "Write the email").max(10_000), design: emailDesignSchema.nullable().optional(), templateId: z.string().uuid().nullable().optional() }),
   /**
    * channel "qr": free text through the linked WhatsApp (QR), any time. channel "api": the official
    * Cloud API, either an approved template (any time) or free text (only within 24 hours of the
@@ -566,6 +593,17 @@ export type WorkflowStep = z.infer<typeof stepSchema>;
 export type IfElseStep = z.infer<typeof ifElseStep>;
 
 /** Every step, including those inside If / else branches (for validation and lookups). */
+/** A workflow's "Send email" steps in order, labelled "Email 2: <subject>" (the number is what MCP's email_number means). */
+export function emailSteps(steps: unknown[]): { stepId: string; label: string }[] {
+  type Raw = { type?: unknown; id?: unknown; subject?: unknown; yes?: unknown; no?: unknown };
+  const list = (v: unknown) => (Array.isArray(v) ? (v as Raw[]).filter((s) => s && typeof s === "object") : []);
+  // allSteps' order: each If / else's "yes" steps, then its "no" steps.
+  const flat = list(steps).flatMap((s) => (s.type === "if_else" ? [s, ...list(s.yes), ...list(s.no)] : [s]));
+  return flat
+    .filter((s) => s.type === "send_email" && typeof s.id === "string")
+    .map((s, i) => ({ stepId: s.id as string, label: `Email ${i + 1}: ${String(s.subject ?? "").slice(0, 80) || "(no subject)"}` }));
+}
+
 export function allSteps(steps: WorkflowStep[]): WorkflowStep[] {
   return steps.flatMap((s) => (s.type === "if_else" ? [s, ...s.yes, ...s.no] : [s]));
 }

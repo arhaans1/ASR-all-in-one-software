@@ -33,6 +33,8 @@ export const broadcastInput = z.object({
   body: z.string().max(20_000),
   /** Email: a designed (HTML) email; the text version is generated from it. */
   design: emailDesignSchema.nullable().default(null),
+  /** Email: the saved email template the design started from ("Email opened or link clicked" triggers can filter by it). */
+  templateId: z.string().uuid().nullable().default(null),
   audience: z.object({ tags: tagList, excludeTags: tagList }),
 });
 export type BroadcastInput = z.infer<typeof broadcastInput>;
@@ -95,6 +97,7 @@ export async function saveBroadcast(tx: UserTx, subAccountId: string, id: string
   const d = broadcastInput.parse(input);
   d.design = cleanDesign(d.design);
   if (d.design) d.body = renderEmailText(d.design) || " ";
+  else d.templateId = null;
   const rows = await tx.update(broadcasts).set(d).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id))).returning({ id: broadcasts.id });
   if (rows.length === 0) throw new UserFacingError("This broadcast can't be edited any more.");
 }
