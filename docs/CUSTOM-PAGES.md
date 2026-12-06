@@ -107,7 +107,10 @@ An AI app can build the whole flow (landing page, its own form design, funnel, l
    `custom_field_key`, questions `text`, `textarea`, `select`, `radio`, `checkboxes` (with `options`),
    `date`, `number`, `consent`, `signature`, `hidden` with `param`, `heading`, `page_break` for steps),
    `required`, `show_if`, and settings (`tags`, `redirect_url`, `meta_event`, `layout`, `submit_label`,
-   `success_message`, `save_answers`, `save_first_step`, `validate_leads`). The reply has the form id,
+   `success_message`, `save_answers`, `save_first_step`, `validate_leads`, assessment `scoring` and
+   `disqualify`, docs/FORMS.md "Scored surveys"), and `funnel_id` to add it to a template funnel: the funnel's
+   form automations (e.g. W1, which creates the deal) then also start on this form (`add_form_to_funnel`
+   does the same for an existing form; `wire_automations: false` only lists it). The reply has the form id,
    each field's **`input_name`** (the name the `<form data-asr-form>` input must use, checked to fill that
    field; `also_accepted` lists the other names), and `headless_html`, a starting form with one input per
    field. `get_form` returns the same; `update_form` renames, replaces the field list (pass the ids from

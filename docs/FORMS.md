@@ -12,9 +12,12 @@ input name to `/api/forms/<id>/headless` (`submitHeadlessForm`, the same `submit
 **Layout** (one question per screen) and **Custom CSS** (`.asr-form` selectors) are under its settings.
 
 AI apps build forms through MCP: `create_form`, `update_form`, `get_form` (fields by kind, contact custom
-fields by key, hidden link fields, steps, tags, redirect, Meta event; the reply lists each field's input name
-for a custom page), with `list_custom_fields` / `create_custom_field`. See docs/CUSTOM-PAGES.md "Building it
-through MCP".
+fields by key, hidden link fields, steps, tags, redirect, Meta event, assessment scoring and disqualify rules;
+the reply lists each field's input name for a custom page), with `list_custom_fields` / `create_custom_field`.
+`create_form` with a `funnel_id` (or `add_form_to_funnel` for an existing form) lists the form under that funnel
+and, unless `wire_automations` is false, adds it to the funnel's "Form submitted" / "Form started" automations
+next to the template's own form, so a custom sales form also creates the deal. See docs/CUSTOM-PAGES.md
+"Building it through MCP".
 
 Decided, not deferred:
 - **No file uploads on public forms, ever.** Signed-out visitors never write to Storage.
@@ -103,7 +106,13 @@ their answer. Open the question → **Jump ahead**, and for each answer pick one
 - Outcomes (up to 10) are score ranges, checked in order: the first that holds the total wins. An outcome can
   replace the thank-you message (`{{score}}` and `{{outcome}}` are filled in; empty keeps the form's message),
   send them to its own page, and add tags (to start "Tag added" automations). No outcome matching keeps the
-  form's usual thank-you.
+  form's usual thank-you. In an outcome's (or the form's) page link, `{{score}}` and `{{outcome}}` are filled
+  in URL-encoded, e.g. `https://…/book?assess_score={{score}}&assess_tier={{outcome}}` passes them to the
+  booking page.
+- AI tools (MCP `create_form` / `update_form`): `settings.scoring` `{ enabled, points: { "<field id>": { "<answer>":
+  points } }, outcomes: [{ label, min, max, tags, message, redirect_url }], score_field_key }` and
+  `settings.disqualify` `{ rules: [{ field_id, equals }], tags, message, redirect_url }`. Only the parts given
+  change (points and outcomes are replaced as a whole); giving points turns scoring on.
 - Disqualify rules win: a disqualified lead sees the disqualify message and gets no outcome tags.
 - The total is added to the response ("Score: 7 (Warm)", also in the contact note and the team email) and,
   when a Number contact field is chosen, saved there for smart lists and automation conditions.

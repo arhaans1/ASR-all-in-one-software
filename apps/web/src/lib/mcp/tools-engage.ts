@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  addFormToFunnel,
   cancelScheduledMessage,
   markConversationUnread,
   setConversationStarred,
@@ -367,6 +368,40 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       save_first_step: z.boolean().optional().describe("Multi-step: save the lead as soon as the first step is done"),
       validate_leads: z.boolean().optional().describe("Reject fake emails and junk phone numbers (default on)"),
       primary_color: z.string().max(20).optional().describe("Button colour, e.g. #4f46e5"),
+      scoring: z
+        .object({
+          enabled: z.boolean().optional().describe("Scoring on or off (turned on automatically when you pass points)"),
+          points: z
+            .record(z.string().max(40), z.record(z.string().max(200), z.number().int().min(-1000).max(1000)))
+            .optional()
+            .describe('Points per answer: { "<field id>": { "<answer>": points } } for select / radio / checkboxes / rating fields (give those fields an id). Replaces all points.'),
+          outcomes: z
+            .array(
+              z.object({
+                label: z.string().min(1).max(80).describe("Tier name, e.g. Hot"),
+                min: z.number().int(),
+                max: z.number().int(),
+                tags: z.array(z.string().min(1).max(50)).max(10).optional().describe("Tags added for this tier (can start automations)"),
+                message: z.string().max(1000).optional().describe("Thank-you message for this tier ({{score}}, {{outcome}})"),
+                redirect_url: z.string().max(500).optional().describe("Full https:// link for this tier; {{score}} and {{outcome}} are filled in, e.g. https://…/book?assess_score={{score}}&assess_tier={{outcome}}"),
+              }),
+            )
+            .max(10)
+            .optional()
+            .describe("Score ranges (tiers), checked in order: the first that holds the total wins. Replaces all outcomes."),
+          score_field_key: z.string().max(80).nullable().optional().describe("A Number contact custom field to save the total in (null: none)"),
+        })
+        .optional()
+        .describe("Scored assessment / quiz: points per answer and tiers with their own tags, message and redirect"),
+      disqualify: z
+        .object({
+          rules: z.array(z.object({ field_id: z.string().max(40), equals: z.string().max(200) })).max(20).optional().describe("Any matching answer disqualifies the lead"),
+          tags: z.array(z.string().min(1).max(50)).max(10).optional(),
+          message: z.string().max(1000).optional(),
+          redirect_url: z.string().max(500).optional().describe("Full https:// link for disqualified leads (empty string: none)"),
+        })
+        .optional()
+        .describe("Disqualify rules (they win over scoring)"),
     })
     .optional();
   const toSpecFields = (fields: z.infer<typeof formFieldArg>[]): FormSpecField[] =>
@@ -383,6 +418,18 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       saveFirstStep: s.save_first_step,
       validateLeads: s.validate_leads,
       primaryColor: s.primary_color,
+      scoring: s.scoring && {
+        enabled: s.scoring.enabled,
+        points: s.scoring.points,
+        outcomes: s.scoring.outcomes?.map((o) => ({ label: o.label, min: o.min, max: o.max, tags: o.tags, message: o.message, redirectUrl: o.redirect_url || null })),
+        scoreFieldKey: s.scoring.score_field_key,
+      },
+      disqualify: s.disqualify && {
+        rules: s.disqualify.rules?.map((r) => ({ fieldId: r.field_id, equals: r.equals })),
+        tags: s.disqualify.tags,
+        message: s.disqualify.message,
+        redirectUrl: s.disqualify.redirect_url === undefined ? undefined : s.disqualify.redirect_url || null,
+      },
     };
   const formReply = (f: FormRecord) => ({
     id: f.id,
@@ -407,7 +454,24 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     steps: f.fields.filter((x) => x.kind === "page_break").length + 1,
     /** The "New step" breaks (ids to keep them, and to jump to), with the field each comes after. */
     step_breaks: f.fields.flatMap((x, i) => (x.kind === "page_break" ? [{ id: x.id, title: x.label, after_field_id: f.fields[i - 1]?.id ?? null }] : [])),
-    settings: { submit_label: f.settings.submitLabel, success_message: f.settings.successMessage, redirect_url: f.settings.redirectUrl, tags: f.settings.tags, meta_event: f.settings.metaEvent, layout: f.settings.layout, save_answers: f.settings.saveAnswers, save_first_step: f.settings.saveFirstStep, validate_leads: f.settings.validateLeads },
+    settings: {
+      submit_label: f.settings.submitLabel,
+      success_message: f.settings.successMessage,
+      redirect_url: f.settings.redirectUrl,
+      tags: f.settings.tags,
+      meta_event: f.settings.metaEvent,
+      layout: f.settings.layout,
+      save_answers: f.settings.saveAnswers,
+      save_first_step: f.settings.saveFirstStep,
+      validate_leads: f.settings.validateLeads,
+      scoring: {
+        enabled: f.settings.scoring.enabled,
+        points: f.settings.scoring.points,
+        outcomes: f.settings.scoring.outcomes.map((o) => ({ label: o.label, min: o.min, max: o.max, tags: o.tags, message: o.message, redirect_url: o.redirectUrl })),
+        score_field_key: f.settings.scoring.scoreFieldKey,
+      },
+      disqualify: { rules: f.settings.disqualify.rules.map((r) => ({ field_id: r.fieldId, equals: r.equals })), tags: f.settings.disqualify.tags, message: f.settings.disqualify.message, redirect_url: f.settings.disqualify.redirectUrl },
+    },
     headless_html: headlessFormSnippet(f.id, f.fields, f.settings.submitLabel),
     how_to_use:
       'On a website page (create_website_page) use <form data-asr-form="<id>"> with inputs named by input_name (no action attribute); the forms script is added automatically. Phone country: <phone input>_country (e.g. IN). Or add the form to a built page as a form section ({ "type": "form", "formId": "<id>" }), or share url.',
@@ -415,11 +479,26 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_form",
-    "Create a lead form: contact fields, questions, contact custom fields (by key), hidden link fields, steps (page_break), tags to add, a thank-you redirect and the Meta event. Each submission becomes or updates a contact and starts \"Form submitted\" automations. Returns the form id and the exact input names (input_name) for a custom-designed page's <form data-asr-form>.",
-    { ...subArg, name: z.string().min(1).max(120), fields: z.array(formFieldArg).min(1).max(60), settings: formSettingsArg },
-    async ({ sub_account_id, name, fields, settings }) => {
+    "Create a lead form: contact fields, questions, contact custom fields (by key), hidden link fields, steps (page_break), tags to add, a thank-you redirect, the Meta event, and for assessments scoring (points per answer, tiers with their own tags, message and redirect) and disqualify rules. A funnel_id adds it to that funnel and points the funnel's form automations at it. Each submission becomes or updates a contact and starts \"Form submitted\" automations. Returns the form id and the exact input names (input_name) for a custom-designed page's <form data-asr-form>.",
+    {
+      ...subArg,
+      name: z.string().min(1).max(120),
+      fields: z.array(formFieldArg).min(1).max(60),
+      settings: formSettingsArg,
+      funnel_id: z.uuid().optional().describe("Add the form to this funnel (listed with its forms, paused and resumed with it)"),
+      wire_automations: z
+        .boolean()
+        .default(true)
+        .describe("With funnel_id: the funnel's form automations (e.g. the one that creates the deal from the template's opt-in form) also start on this form"),
+    },
+    async ({ sub_account_id, name, fields, settings, funnel_id, wire_automations }) => {
       const a = await ctx.account(sub_account_id);
-      return formReply(await ctx.as((tx) => createFormFromSpec(tx, a.scope, { name, fields: toSpecFields(fields), settings: toSpecSettings(settings) })));
+      return ctx.as(async (tx) => {
+        const form = await createFormFromSpec(tx, a.scope, { name, fields: toSpecFields(fields), settings: toSpecSettings(settings) });
+        if (!funnel_id) return formReply(form);
+        const { wired } = await addFormToFunnel(tx, a.scope.subAccountId, funnel_id, form.id, { wire: wire_automations });
+        return { ...formReply(form), funnel_id, automations_now_started_by_this_form: wired };
+      });
     },
   );
 
@@ -431,6 +510,20 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       if (name === undefined && fields === undefined && settings === undefined) throw new UserFacingError("Pass at least one of name, fields or settings.");
       return formReply(await ctx.as((tx) => updateFormFromSpec(tx, a.scope.subAccountId, form_id, { name, fields: fields && toSpecFields(fields), settings: toSpecSettings(settings) })));
+    },
+  );
+
+  tool(
+    "add_form_to_funnel",
+    "Add an existing form to a funnel (e.g. a custom sales or assessment form made after the funnel), so it's paused and resumed with it, and (wire_automations, default on) the funnel's form automations, such as the template's deal-creating one, also start on it. Returns the automations now started by the form.",
+    { ...subArg, funnel_id: z.uuid(), form_id: z.uuid(), wire_automations: z.boolean().default(true) },
+    async ({ sub_account_id, funnel_id, form_id, wire_automations }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as(async (tx) => {
+        if (!(await getForm(tx, a.scope.subAccountId, form_id))) throw new UserFacingError("No form with that id.");
+        const { wired } = await addFormToFunnel(tx, a.scope.subAccountId, funnel_id, form_id, { wire: wire_automations });
+        return { funnel_id, form_id, automations_now_started_by_this_form: wired };
+      });
     },
   );
 

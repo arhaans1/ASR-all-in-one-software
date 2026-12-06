@@ -15,6 +15,8 @@ export type FunnelAssets = {
   /** Template workflow key → workflow id (to rebuild a workflow when settings change). */
   workflows?: Record<string, string>;
   forms?: Record<string, string>;
+  /** Forms added to the funnel later (create_form with funnel_id) that its form automations also start on. */
+  linkedFormIds?: string[];
   pipelineId?: string | null;
   stageIds?: Record<string, string>;
   webinarId?: string | null;

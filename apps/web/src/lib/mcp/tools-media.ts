@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
-const fileShape = z.object({
+const fileShape = z.strictObject({
   url: z.string().max(2000).optional().describe("Public https link: a direct file link, or a Google Drive / Dropbox share link (shared as \"Anyone with the link\")"),
   base64: z.string().max(70_000_000).optional().describe("The file as base64 (a data: prefix is fine)"),
   name: z.string().max(200).optional().describe("Name in the library (default: the file's own name)"),
@@ -91,5 +91,7 @@ export function mediaTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
       }
       return { added: results.filter((r) => r.ok && !r.existing).length, existing: results.filter((r) => r.ok && r.existing).length, failed: results.filter((r) => !r.ok).length, files: results, libraryUrl: `${ctx.origin}/s/${sub}/media` };
     },
+    // An argument it doesn't know (e.g. funnel_id inside files: it goes next to files) is refused, not dropped.
+    { strict: true },
   );
 }

@@ -168,7 +168,9 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
     trigger: z
       .record(z.string(), z.unknown())
       .optional()
-      .describe(`What starts it (default: any form submitted). Examples: ${TRIGGER_EXAMPLES.map((t) => JSON.stringify(t)).join(", ")}. Empty id lists mean any.`),
+      .describe(
+        `What starts it (default: any form submitted). Examples: ${TRIGGER_EXAMPLES.map((t) => JSON.stringify(t)).join(", ")}. Empty id lists mean any. To change which forms start it (e.g. a funnel template's automation still on the template's opt-in form): { "type": "form_submitted", "formIds": ["<form id>", …] } (get_workflow shows the current trigger; add_form_to_funnel does this for a funnel's form automations).`,
+      ),
     steps: z
       .array(stepArg)
       .max(50)

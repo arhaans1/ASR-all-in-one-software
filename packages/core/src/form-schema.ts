@@ -165,6 +165,11 @@ export function surveyOutcome(scoring: ScoringSettings, score: number): number |
 
 /** {{score}} and {{outcome}} in a thank-you message. */
 export const fillScore = (text: string, score: number, outcome: string) => text.replace(/\{\{\s*score\s*\}\}/g, String(score)).replace(/\{\{\s*outcome\s*\}\}/g, outcome);
+/** The same in a redirect link, URL-encoded (also when the braces were saved encoded). */
+export const fillScoreUrl = (url: string, score: number, outcome: string) =>
+  url
+    .replace(/(?:\{\{|%7B%7B)\s*score\s*(?:\}\}|%7D%7D)/gi, encodeURIComponent(String(score)))
+    .replace(/(?:\{\{|%7B%7B)\s*outcome\s*(?:\}\}|%7D%7D)/gi, encodeURIComponent(outcome));
 
 export const FORM_LAYOUTS = ["steps", "one_per_screen"] as const;
 export type FormLayout = (typeof FORM_LAYOUTS)[number];

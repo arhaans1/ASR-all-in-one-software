@@ -42,6 +42,16 @@ Defaults, editable per job type in Agency → AI settings:
 
 A job may override the image provider.
 
+When the agency hasn't changed a job type and the default provider has no key (its own, or the platform's
+fallback keys), the job uses the first provider that has one, in the order Anthropic, OpenAI, xAI, OpenRouter:
+xAI `grok-4` (text and image checks) and `grok-imagine-image-2.0` (images), OpenAI `gpt-5` / `gpt-image-2.6`,
+OpenRouter `openai/gpt-5` (no images). So an agency with only an xAI key runs every job (`pickRoute` in
+`packages/core/src/ai-gen/catalog.ts`). A route the agency picked is always kept; without its key the job stops
+and says which key to add.
+
+"Generate with AI" (`project_studio.generate`) is a super-admin-only permission. Starting a job without it says
+so, and that the platform owner turns it on for the agency in Agency → Roles.
+
 ## Prices (`ai_price_book`) and usage (`ai_usage_events`)
 
 **Seeded platform rates:**

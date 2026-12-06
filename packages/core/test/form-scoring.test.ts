@@ -9,6 +9,7 @@ import {
   createSubAccount,
   DEFAULT_SCORING,
   fillScore,
+  fillScoreUrl,
   getForm,
   listContacts,
   listSubmissions,
@@ -18,6 +19,7 @@ import {
   submitForm,
   surveyOutcome,
   surveyScore,
+  updateFormFromSpec,
   type FormField,
   type ScoringSettings,
 } from "../src";
@@ -55,6 +57,9 @@ describe("scoring rules", () => {
     expect(surveyOutcome(scoring, 500)).toBeNull();
     expect(surveyOutcome({ ...scoring, outcomes: [{ ...scoring.outcomes[0]!, min: 9, max: 5 }] }, 7)).toBe(0); // reversed range still works
     expect(fillScore("You scored {{ score }}: {{outcome}}", 7, "Warm")).toBe("You scored 7: Warm");
+    // In links the values are URL-encoded, and an already-encoded {{...}} (from a link builder) works too.
+    expect(fillScoreUrl("https://x.test/book?assess_score={{score}}&assess_tier={{ outcome }}", 7, "Very hot & ready")).toBe("https://x.test/book?assess_score=7&assess_tier=Very%20hot%20%26%20ready");
+    expect(fillScoreUrl("https://x.test/b?s=%7B%7Bscore%7D%7D", 12, "Hot")).toBe("https://x.test/b?s=12");
   });
 });
 
@@ -121,5 +126,32 @@ describe("scored survey on a form", () => {
     const sam = await contactBy("sam");
     expect(sam.tags.sort()).toEqual(["assessment", "not-a-fit"]);
     expect(sam.customFields?.quiz_score).toBe(15);
+  });
+});
+
+describe("scoring set through the tools (MCP update_form)", () => {
+  it("merges outcomes and per-tier pages into the form; the page link gets the score and tier", async () => {
+    const before = (await as(owner, (tx) => getForm(tx, subAccountId, formId)))!;
+    const saved = await as(owner, (tx) =>
+      updateFormFromSpec(tx, subAccountId, formId, {
+        settings: {
+          scoring: {
+            outcomes: [
+              { label: "Cold", min: 0, max: 3 },
+              { label: "Hot", min: 4, max: 100, tags: ["call-now"], redirectUrl: "https://example.com/book?assess_score={{score}}&assess_tier={{outcome}}" },
+            ],
+          },
+          disqualify: { redirectUrl: "https://example.com/not-a-fit" },
+        },
+      }),
+    );
+    // Points, the score field and the disqualify rules are kept; only what was sent changed.
+    expect(saved.settings.scoring).toMatchObject({ enabled: true, points: before.settings.scoring!.points, scoreFieldKey: "quiz_score" });
+    expect(saved.settings.scoring!.outcomes[0]).toEqual({ label: "Cold", min: 0, max: 3, tags: [], message: "", redirectUrl: null });
+    expect(saved.settings.disqualify).toMatchObject({ rules: [{ fieldId: "fit", equals: "No" }], message: "Sorry, not a fit.", redirectUrl: "https://example.com/not-a-fit" });
+    const r = await visitor((tx) => submitForm(tx, formId, { name: "Kiran", email: "kiran@example.com", stage: "Growing", has: ["Ads"] }, {}));
+    expect(r).toMatchObject({ score: 5, outcome: "Hot", redirectUrl: "https://example.com/book?assess_score=5&assess_tier=Hot" });
+    const off = await as(owner, (tx) => updateFormFromSpec(tx, subAccountId, formId, { settings: { disqualify: { redirectUrl: "" } } }));
+    expect(off.settings.disqualify!.redirectUrl).toBeNull();
   });
 });
