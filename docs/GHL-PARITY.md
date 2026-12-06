@@ -82,6 +82,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Document types | Proposals, estimates, contracts, invoices | Same, each converting to the next with its lines and client (docs/DOCUMENTS.md) |
 | E-signature | Signature and initials fields | A drawn signature with the signer's name, time and IP when accepting; contracts always need one |
 | Line prices | Products with per-line overrides | Same; prices before GST, the product's price unchanged |
+| Optional items | Optional line items and quantities the client can change | Same on proposals and estimates: optional lines (ticked or not to start) and quantities the client picks up to a maximum, with a live total; what they pick becomes the lines when they accept (docs/DOCUMENTS.md "Optional items and quantities") |
 | Tax | Tax rates | GST bills (CGST + SGST or IGST by place of supply, GSTINs, HSN/SAC) or non-GST bills |
 | Numbering | Prefix and next number | Per type, with separate GST and non-GST invoice series, manual numbers with a duplicate check |
 | Payment | Online payment, record manual payments | Bank details and UPI on the document, record bank / UPI / cash / cheque payments, a Razorpay payment link per document that marks it paid and emails the paid invoice, recurring estimates: a Razorpay subscription with a paid invoice per charge, and invoices paid in parts with an optional payment schedule (advance / balance, each part paid online in turn) |

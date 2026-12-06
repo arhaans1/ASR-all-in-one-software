@@ -7,6 +7,8 @@ import { contactDisplayName } from "./contacts";
 import { decryptSecret } from "./ai";
 import { deliverMessage, openConversation, queueMessage, type QueuedMessage } from "./conversations";
 import {
+  applyChoices,
+  CHOICE_KINDS,
   CONVERTS_TO,
   DOCUMENT_KINDS,
   KIND_LABEL,
@@ -18,6 +20,7 @@ import {
   type DocumentRecurring,
   type DocumentStatus,
   type PaymentMethod,
+  type LineChoice,
 } from "./document-math";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { GST_STATES } from "./gst-states";
@@ -190,7 +193,19 @@ export const lineInput = z.object({
   /** Before GST, in paise. */
   unitPrice: z.coerce.number().int().min(0).max(100_000_000_000),
   rate: z.coerce.number().int().min(0).max(40),
-});
+  /** Proposals and estimates: the client ticks it or not ("selected": ticked to start); unticked, it isn't in the totals. */
+  optional: z.boolean().optional(),
+  selected: z.boolean().optional(),
+  /** Proposals and estimates: the client picks the quantity, from 1 to maxQty (1000 when unset). */
+  qtyEditable: z.boolean().optional(),
+  maxQty: z.coerce.number().int("The most a client can pick is a whole number").min(1).max(1_000_000).nullish(),
+})
+  .refine((l) => !l.qtyEditable || l.maxQty == null || l.qty <= l.maxQty, "The quantity is more than the most the client can pick")
+  .transform(({ optional, selected, qtyEditable, maxQty, ...l }) => ({
+    ...l,
+    ...(optional ? { optional: true, selected: Boolean(selected) } : {}),
+    ...(qtyEditable ? { qtyEditable: true, maxQty: maxQty ?? null } : {}),
+  }));
 export type DocumentLineInput = z.input<typeof lineInput>;
 
 const date = z
@@ -665,7 +680,9 @@ export async function convertDocument(tx: UserTx, scope: Scope, id: string, to: 
   if (!CONVERTS_TO[doc.kind as DocumentKind].includes(to)) throw new UserFacingError(`A ${doc.kind} can't be turned into a ${to}.`);
   if (doc.status === "void") throw new UserFacingError("This document was voided.");
   const settings = await getBillingSettings(tx, scope.subAccountId);
-  const lines = doc.lines.map(({ productId, name, description, hsnSac, qty, unitPrice, rate }) => ({ productId, name, description, hsnSac, qty, unitPrice, rate }));
+  // A proposal becoming an estimate keeps the client's choices open; anything else takes the lines as they stand.
+  const base = doc.lines.map(({ productId, name, description, hsnSac, qty, unitPrice, rate, optional, selected, qtyEditable, maxQty }) => ({ productId, name, description, hsnSac, qty, unitPrice, rate, optional, selected, qtyEditable, maxQty }));
+  const lines = CHOICE_KINDS.includes(to) ? base.map((l) => lineInput.parse(l)) : applyChoices(base, null);
   try {
     const [row] = await tx
       .insert(billingDocuments)
@@ -816,13 +833,13 @@ export async function getPublicDocument(service: UserTx, token: string): Promise
 export async function respondToDocument(
   service: UserTx,
   token: string,
-  input: { accept: boolean; name?: string | null; signature?: string | null; reason?: string | null; ip?: string | null },
+  input: { accept: boolean; name?: string | null; signature?: string | null; reason?: string | null; ip?: string | null; choices?: LineChoice[] | null },
 ): Promise<DocumentStatus> {
   const id = verifyDocumentToken(token);
   if (!id) throw new UserFacingError("This link isn't valid.");
   try {
     const [r] = await service.execute<{ status: DocumentStatus }>(
-      sql`select app.document_respond(${id}, ${input.accept}, ${input.name ?? null}, ${input.signature ?? null}, ${input.ip ?? null}, ${input.reason ?? null}) as status`,
+      sql`select app.document_respond(${id}, ${input.accept}, ${input.name ?? null}, ${input.signature ?? null}, ${input.ip ?? null}, ${input.reason ?? null}, ${input.choices ? JSON.stringify(input.choices) : null}::jsonb) as status`,
     );
     return r!.status;
   } catch (error) {

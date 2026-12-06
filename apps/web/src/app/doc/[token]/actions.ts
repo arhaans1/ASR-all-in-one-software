@@ -1,6 +1,7 @@
 "use server";
 
 import { respondToDocument, startDocumentPayment, UserFacingError } from "@asr/core";
+import type { LineChoice } from "@asr/core/document-math";
 import { getDatabase, withService } from "@asr/db";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -14,9 +15,25 @@ export async function respondAction(token: string, _: RespondState, form: FormDa
   if (accept && form.get("agree") !== "on") return { error: "Tick the box to agree first." };
   const h = await headers();
   const ip = (h.get("x-forwarded-for") ?? "").split(",")[0]!.trim() || h.get("x-real-ip") || null;
+  // The client's ticks and quantities ([{selected, qty}] per line); the database checks them against the lines.
+  let choices: LineChoice[] | null = null;
+  const raw = String(form.get("choices") ?? "");
+  if (accept && raw) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length <= 100) {
+        choices = parsed.map((c) => {
+          const o = c && typeof c === "object" ? (c as Record<string, unknown>) : {};
+          return { ...(typeof o.selected === "boolean" ? { selected: o.selected } : {}), ...(typeof o.qty === "number" ? { qty: o.qty } : {}) };
+        });
+      }
+    } catch {
+      return { error: "Your choices couldn't be read. Reload the page and try again." };
+    }
+  }
   try {
     const status = await withService(getDatabase(), (tx) =>
-      respondToDocument(tx, token, { accept, name: String(form.get("name") ?? ""), signature: String(form.get("signature") ?? "") || null, reason: String(form.get("reason") ?? ""), ip }),
+      respondToDocument(tx, token, { accept, name: String(form.get("name") ?? ""), signature: String(form.get("signature") ?? "") || null, reason: String(form.get("reason") ?? ""), ip, choices }),
     );
     return { status };
   } catch (error) {

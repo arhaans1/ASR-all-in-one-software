@@ -176,7 +176,7 @@ export async function saveDocumentAsTemplate(tx: UserTx, scope: Scope, documentI
     name,
     title: d.title,
     gstMode: d.gstMode as "gst" | "non_gst",
-    lines: d.lines.map((l) => ({ productId: l.productId ?? null, name: l.name, description: l.description ?? null, hsnSac: l.hsnSac ?? null, qty: l.qty, unitPrice: l.unitPrice, rate: l.rate })),
+    lines: d.lines.map((l) => ({ productId: l.productId ?? null, name: l.name, description: l.description ?? null, hsnSac: l.hsnSac ?? null, qty: l.qty, unitPrice: l.unitPrice, rate: l.rate, optional: l.optional, selected: l.selected, qtyEditable: l.qtyEditable, maxQty: l.maxQty })),
     body: d.body,
     notes: d.notes,
     terms: d.terms,
