@@ -1,3 +1,4 @@
+import { WEEKDAYS, type Weekday } from "./availability";
 import { emailDesignSchema } from "./email-design";
 import { CUSTOM_EVENT_NAME, defaultActionSource, isValidMetaEventName, META_ACTION_SOURCES, META_IDENTITY_KEYS, type MetaActionSource, type MetaIdentityKey } from "./meta-event-schema";
 import { z } from "zod";
@@ -179,6 +180,7 @@ export const STOP_CONDITIONS = {
 export const STEP_TYPES = {
   wait: "Wait",
   wait_event: "Wait until event time",
+  wait_window: "Wait for a time window",
   register_webinar: "Register for webinar",
   send_email: "Send email",
   send_whatsapp: "Send WhatsApp message",
@@ -298,6 +300,19 @@ const simpleSteps = [
     time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 09:00").default("09:00"),
     timezone: z.string().trim().max(60).default("Asia/Kolkata"),
   }),
+  /**
+   * Carries on only inside a time window, e.g. weekdays 09:00-18:00 in the client account's time zone: straight on
+   * when it's inside, else waits until the window next opens.
+   */
+  z
+    .object({
+      id,
+      type: z.literal("wait_window"),
+      days: z.array(z.enum(WEEKDAYS)).min(1, "Pick at least one day").max(7),
+      from: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 09:00").default("09:00"),
+      to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, "Use a time like 18:00").default("18:00"),
+    })
+    .refine((s) => s.from < s.to, { path: ["to"], message: "The window must end after it starts" }),
   /** Registers the contact for a webinar's next session (live: its start time), so they get a room link and attendance is tracked. */
   z.object({ id, type: z.literal("register_webinar"), webinarId: z.string().min(1, "Choose a webinar") }),
   /** Moves the contact's deal in this pipeline to a stage (creates the deal if they have none there). */
@@ -503,6 +518,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, amount: 1, unit: "days", when: "before", source: "webinar", ref: "", ifPassed: "skip_messages", time: "09:00", timezone: "Asia/Kolkata" };
     case "register_webinar":
       return { id: stepId, type, webinarId: "" };
+    case "wait_window":
+      return { id: stepId, type, days: ["mon", "tue", "wed", "thu", "fri"], from: "09:00", to: "18:00" };
     case "move_opportunity":
       return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}" };
     case "set_opportunity_status":
@@ -562,6 +579,16 @@ export function randomPercent(value: string): number {
   return Number.isInteger(n) && n >= 1 && n <= 99 ? n : 50;
 }
 
+const DAY_NAMES: Record<Weekday, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+/** "any day", "Mon–Fri", "Sat, Sun"… */
+export function windowDays(days: readonly Weekday[]): string {
+  const set = WEEKDAYS.filter((d) => days.includes(d));
+  if (set.length === 7) return "any day";
+  const first = WEEKDAYS.indexOf(set[0]!);
+  const run = set.length > 2 && set.every((d, i) => WEEKDAYS.indexOf(d) === first + i);
+  return run ? `${DAY_NAMES[set[0]!]}–${DAY_NAMES[set.at(-1)!]}` : set.map((d) => DAY_NAMES[d]).join(", ");
+}
+
 export function describeStep(s: WorkflowStep): string {
   switch (s.type) {
     case "wait":
@@ -585,6 +612,8 @@ export function describeStep(s: WorkflowStep): string {
       const span = s.amount ? `${s.amount} ${s.amount === 1 ? s.unit.replace(/s$/, "") : s.unit} ${s.when} ` : "";
       return `Wait until ${span}${s.amount ? "" : "the start of "}${what}`;
     }
+    case "wait_window":
+      return `Wait for ${windowDays(s.days)} ${s.from}–${s.to}`;
     case "move_opportunity":
       return "Move deal to a stage";
     case "set_opportunity_status":

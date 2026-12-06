@@ -11,6 +11,7 @@ import { exitGoalSchema, simpleStepSchema, STEP_TYPES, stepSchema, triggerSchema
 export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unknown>> = {
   wait: { type: "wait", amount: 2, unit: "days" },
   wait_event: { type: "wait_event", amount: 1, unit: "hours", when: "before", source: "webinar", ref: "", ifPassed: "skip_messages" },
+  wait_window: { type: "wait_window", days: ["mon", "tue", "wed", "thu", "fri"], from: "09:00", to: "18:00" },
   register_webinar: { type: "register_webinar", webinarId: "<webinar id>" },
   send_email: { type: "send_email", subject: "Your seat is confirmed, {{contact.first_name}}", text: "Plain text email…", preheader: "Preview text in the inbox" },
   send_whatsapp: { type: "send_whatsapp", channel: "qr", body: "Hi {{contact.first_name}}, …" },
@@ -44,6 +45,7 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
   wait: "unit: minutes | hours | days; amount 1-365.",
   wait_event:
     "when: before | after | day_of (day_of uses time 'HH:MM' and timezone); source: webinar | appointment | custom_value (ref = its key) | date (ref = ISO date-time) | funnel (the funnel's event start); ifPassed: skip | skip_messages.",
+  wait_window: "Carries on only inside the window (days: mon | tue | wed | thu | fri | sat | sun; from / to 'HH:MM', to may be '24:00') in the client account's time zone: straight on when inside, else waits until it next opens. E.g. before a sales WhatsApp, so it doesn't go out at night.",
   send_email: "One of template_id (an email template), html (custom HTML), blocks (a block design) or text (plain). preheader: the inbox preview text (for text emails the email is sent as a simple design so it shows).",
   send_whatsapp:
     "channel qr: free text through a linked WhatsApp (QR) number, any time (body); qrFrom: auto (the conversation's number, then the contact owner's, then the default) | owner (the contact owner's number) | a number's id (list_whatsapp_numbers). channel api: the official Cloud API, either an approved template (template = its name, language, params for {{1}}, {{2}}…, header for a header variable, urlButtons [{ index, param }] for link buttons ending in {{1}}) or free text in body (only within 24 hours of the contact's last message).",

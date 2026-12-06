@@ -13,6 +13,7 @@ import { TemplatePicker } from "@/components/whatsapp/template-picker";
 import { EmailDesigner } from "@/components/email-designer";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { InboundWebhookPanel } from "./inbound-webhook";
+import { WEEKDAYS } from "@asr/core/availability";
 import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-event-step";
 import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-activity";
 import { fromLocalInput, toLocalInput, zoneTime } from "@/lib/zone-time";
@@ -486,6 +487,27 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
   const box = "space-y-3 border-t border-line bg-surface-muted/50 px-5 py-4";
   const f = (id: string) => `${s.id}-${id}`;
   switch (s.type) {
+    case "wait_window":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <fieldset>
+            <legend className="text-sm font-medium">Days</legend>
+            <div className="mt-1 flex flex-wrap gap-3">
+              {WEEKDAYS.map((d) => (
+                <label key={d} className="flex items-center gap-1.5 text-sm capitalize">
+                  <input type="checkbox" className="size-4 accent-brand" checked={s.days.includes(d)} disabled={disabled} onChange={(e) => onChange({ days: e.target.checked ? WEEKDAYS.filter((x) => x === d || s.days.includes(x)) : s.days.filter((x) => x !== d) })} />
+                  {d}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-32"><Label htmlFor={f("from")}>From</Label><Input id={f("from")} type="time" value={s.from} disabled={disabled} onChange={(e) => onChange({ from: e.target.value || "09:00" })} /></div>
+            <div className="w-32"><Label htmlFor={f("to")} hint={`in ${timeZone}`}>Until</Label><Input id={f("to")} type="time" value={s.to === "24:00" ? "23:59" : s.to} disabled={disabled} onChange={(e) => onChange({ to: e.target.value || "18:00" })} /></div>
+          </div>
+          <p className="text-xs text-muted">Carries straight on inside this window; otherwise waits until it next opens. Handy before a message so it doesn&apos;t go out at night or on Sunday.</p>
+        </div>
+      );
     case "wait":
       return (
         <div className={cn(box, "flex items-end gap-3")}>
