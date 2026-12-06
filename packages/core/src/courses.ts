@@ -297,6 +297,10 @@ export type StudentLesson = {
   quiz: StudentQuiz | null;
 };
 
+/** Starts "Signed in to the student portal" automations (run withService, after the signed link was checked). */
+export async function studentSignedIn(tx: UserTx, subAccountId: string, contactId: string) {
+  await tx.execute(sql`select app.student_signed_in(${subAccountId}, ${contactId})`);
+}
 export async function studentHome(tx: UserTx, subAccountId: string, contactId: string) {
   const [row] = await tx.execute<{ h: StudentHome }>(sql`select app.student_home(${subAccountId}, ${contactId}) as h`);
   return row?.h ?? null;

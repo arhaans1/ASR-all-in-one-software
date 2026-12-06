@@ -1,4 +1,5 @@
-import { SESSION_TTL, signStudentToken, verifyStudentToken } from "@asr/core";
+import { SESSION_TTL, signStudentToken, studentSignedIn, verifyStudentToken } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { NextResponse } from "next/server";
 import { LEARN_COOKIE } from "@/lib/learn";
 
@@ -10,6 +11,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ subA
   const home = new URL(`/learn/${subAccountId}`, request.url);
   const contactId = verifyStudentToken(token, subAccountId);
   if (!contactId) return NextResponse.redirect(new URL(`${home.pathname}?expired=1`, request.url));
+  // "Signed in to the student portal" automations; a failure here never blocks the sign-in.
+  await withService(getDatabase(), (tx) => studentSignedIn(tx, subAccountId, contactId)).catch((e) => console.error("student sign-in automations", e));
   const res = NextResponse.redirect(home);
   res.cookies.set(LEARN_COOKIE, signStudentToken(subAccountId, contactId, SESSION_TTL), {
     httpOnly: true,

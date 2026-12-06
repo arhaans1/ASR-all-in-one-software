@@ -25,6 +25,13 @@ export const TRIGGER_TYPES = {
   subscription_plan_changed: "Subscription plan changed (to this plan)",
   module_completed: "Course module completed",
   course_completed: "Course completed (every lesson done)",
+  lesson_completed: "Lesson completed",
+  course_started: "Course started (opened for the first time)",
+  course_access_granted: "Course access granted",
+  course_access_removed: "Course access removed",
+  community_access_granted: "Community access granted",
+  community_access_removed: "Community access removed",
+  portal_login: "Signed in to the student portal",
   contact_created: "Contact created",
   tag_added: "Tag added",
   tag_removed: "Tag removed",
@@ -57,6 +64,10 @@ export const TRIGGER_TYPES = {
 } as const;
 export type TriggerType = keyof typeof TRIGGER_TYPES;
 
+/** Triggers narrowed by one course (`courseId`, null = any course). */
+export const COURSE_TRIGGERS = ["course_completed", "lesson_completed", "course_started", "course_access_granted", "course_access_removed"] as const;
+export const isCourseTrigger = (t: string): t is (typeof COURSE_TRIGGERS)[number] => (COURSE_TRIGGERS as readonly string[]).includes(t);
+
 /** Several picked forms/calendars/products/webinars (empty or missing = the single id, or any). */
 const refIds = z.array(z.string().min(1).max(64)).max(50).optional();
 
@@ -78,6 +89,17 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("appointment_rescheduled"), calendarId: z.string().nullable(), calendarIds: refIds }),
   /** Every lesson in the module done. `moduleNumber` 1 = the course's first module; null = any module. */
   z.object({ type: z.literal("course_completed"), courseId: z.string().nullable() }),
+  /** A student marks a lesson of the course done (each lesson). */
+  z.object({ type: z.literal("lesson_completed"), courseId: z.string().nullable() }),
+  /** The student opens the course in the portal for the first time. */
+  z.object({ type: z.literal("course_started"), courseId: z.string().nullable() }),
+  /** Access starts (added, or given back) / is removed (by the team, an automation, a refund or an ended subscription). */
+  z.object({ type: z.literal("course_access_granted"), courseId: z.string().nullable() }),
+  z.object({ type: z.literal("course_access_removed"), courseId: z.string().nullable() }),
+  z.object({ type: z.literal("community_access_granted"), communityId: z.string().nullable() }),
+  z.object({ type: z.literal("community_access_removed"), communityId: z.string().nullable() }),
+  /** Every sign-in to the student portal (the emailed link or Google). */
+  z.object({ type: z.literal("portal_login") }),
   z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable(), productIds: refIds }),
   /** The order was refunded in full (from the app or in the provider's dashboard). */
