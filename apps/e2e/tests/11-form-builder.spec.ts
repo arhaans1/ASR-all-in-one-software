@@ -39,6 +39,9 @@ test("form builder: a two-step form with a required dropdown and a disqualify ru
   await page.getByLabel("Thank-you message").fill("Thanks, we'll call you today.");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
+  // The Share fields are labelled (a screen reader names each one) and hold this form's link and embed code.
+  await expect(page.getByLabel("Link", { exact: true })).toHaveValue(new RegExp(`/f/${formId}$`));
+  await expect(page.getByLabel("Embed code", { exact: true })).toHaveValue(new RegExp(`<iframe[^>]*/f/${formId}`));
 
   // Visitor 1: tries to submit step 2 without a budget, then picks the low one → disqualified.
   const v1 = await browser.newPage();

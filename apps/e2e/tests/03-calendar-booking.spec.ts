@@ -16,6 +16,7 @@ test("a visitor books; the appointment shows in the Calendar view and Appointmen
   await page.getByRole("dialog").getByRole("button", { name: "Create calendar" }).click();
   await page.waitForURL(/calendars\/[0-9a-f-]{36}/);
   const calendarId = /calendars\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  await expect(page.getByLabel("Booking link", { exact: true })).toHaveValue(new RegExp(`/book/${calendarId}$`));
 
   // The public booking page: first open day, second slot, then the visitor's details.
   const visitor = await browser.newPage();
