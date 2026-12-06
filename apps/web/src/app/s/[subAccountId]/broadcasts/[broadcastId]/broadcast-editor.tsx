@@ -143,8 +143,8 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, te
             description="Your business name, postal address and an unsubscribe link are added at the bottom automatically."
             actions={
               <div className="flex rounded-lg border border-line p-0.5 text-xs">
-                <button type="button" className={`rounded-md px-2.5 py-1 ${b.design ? "text-muted" : "bg-brand/10 font-medium text-brand"}`} onClick={() => b.design && set({ body: renderEmailText(b.design), design: null })}>Plain text</button>
-                <button type="button" className={`rounded-md px-2.5 py-1 ${b.design ? "bg-brand/10 font-medium text-brand" : "text-muted"}`} onClick={() => !b.design && set({ design: b.body.trim() ? { ...emptyEmailDesign(), blocks: [{ id: "t0", type: "text", text: b.body.trim(), align: "left" }] } : emptyEmailDesign() })}>Designed</button>
+                <button type="button" aria-pressed={!b.design} className={`rounded-md px-2.5 py-1 ${b.design ? "text-muted" : "bg-brand/10 font-medium text-brand"}`} onClick={() => b.design && set({ body: renderEmailText(b.design), design: null })}>Plain text</button>
+                <button type="button" aria-pressed={!!b.design} className={`rounded-md px-2.5 py-1 ${b.design ? "bg-brand/10 font-medium text-brand" : "text-muted"}`} onClick={() => !b.design && set({ design: b.body.trim() ? { ...emptyEmailDesign(), blocks: [{ id: "t0", type: "text", text: b.body.trim(), align: "left" }] } : emptyEmailDesign() })}>Designed</button>
               </div>
             }
           />

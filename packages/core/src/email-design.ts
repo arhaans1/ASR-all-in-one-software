@@ -108,7 +108,10 @@ function withDefaults(d: BlockEmailDesign): BlockEmailDesign {
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const safeHref = (u: string) => (/^(https?:\/\/|mailto:|tel:)/i.test(u.trim()) ? esc(u.trim()) : "");
+/** A link that goes somewhere: https://… with a host, mailto: or tel:. A bare "https://" (the designer's and starter designs' placeholder) is no link. */
+const safeHref = (u: string) => (/^(https?:\/\/[^\s/?#]+|mailto:\S|tel:\S)/i.test(u.trim()) ? esc(u.trim()) : "");
+/** True when a button or image link is still the bare "https://" placeholder (or empty): it's left out of the email. */
+export const linkMissing = (u: string) => !/^(https?:\/\/[^\s/?#]+|mailto:\S|tel:\S|\{\{)/i.test(u.trim());
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
 /** Text with **bold**, *italic* and links (bare https://… or [label](https://…)); line breaks kept. */

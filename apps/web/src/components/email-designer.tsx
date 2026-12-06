@@ -1,6 +1,6 @@
 "use client";
 
-import { emptyEmailDesign, emptyHtmlDesign, isHtmlDesign, MAX_EMAIL_HTML, renderEmailHtml, type BlockEmailDesign, type EmailBlock, type EmailDesign, type HtmlEmailDesign } from "@asr/core/email-design";
+import { emptyEmailDesign, emptyHtmlDesign, isHtmlDesign, linkMissing, MAX_EMAIL_HTML, renderEmailHtml, type BlockEmailDesign, type EmailBlock, type EmailDesign, type HtmlEmailDesign } from "@asr/core/email-design";
 import { ArrowDown, ArrowUp, Code, Heading, Image as ImageIcon, LayoutList, Minus, MousePointerClick, MoveVertical, Plus, Trash2, Type, Upload } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -8,6 +8,9 @@ import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { EmailImageField } from "./email-image-field";
 import { EmailTemplateBar } from "./email-template-bar";
+
+/** "block 2 (text)": names a block for its buttons, so each row's Move and Remove say which block they act on. */
+const blockName = (b: EmailBlock, i: number) => `block ${i + 1} (${b.type === "spacer" ? "space" : b.type})`;
 
 const ADD: { type: EmailBlock["type"]; label: string; icon: typeof Type }[] = [
   { type: "heading", label: "Heading", icon: Heading },
@@ -194,13 +197,13 @@ function BlockDesigner({ value, onChange: change, subject, templates }: Designer
           {d.blocks.map((b, i) => (
             <li key={b.id} className={cn("rounded-lg border border-line bg-surface", open === b.id && "ring-2 ring-brand/30")}>
               <div className="flex items-center gap-2 px-3 py-2">
-                <button type="button" className="min-w-0 flex-1 truncate text-left text-sm" onClick={() => setOpen(open === b.id ? null : b.id)}>
+                <button type="button" className="min-w-0 flex-1 truncate text-left text-sm" aria-expanded={open === b.id} onClick={() => setOpen(open === b.id ? null : b.id)}>
                   <span className="font-medium capitalize text-ink">{b.type === "spacer" ? "Space" : b.type}</span>
                   <span className="ml-2 text-muted">{b.type === "heading" || b.type === "text" ? b.text.slice(0, 60) : b.type === "button" ? b.label : b.type === "image" ? b.alt || b.src : ""}</span>
                 </button>
-                <Button type="button" size="sm" variant="ghost" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></Button>
-                <Button type="button" size="sm" variant="ghost" aria-label="Move down" disabled={i === d.blocks.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Button>
-                <Button type="button" size="sm" variant="ghost" aria-label="Remove block" className="text-danger" onClick={() => set({ blocks: d.blocks.filter((x) => x.id !== b.id) })}><Trash2 /></Button>
+                <Button type="button" size="sm" variant="ghost" aria-label={`Move ${blockName(b, i)} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></Button>
+                <Button type="button" size="sm" variant="ghost" aria-label={`Move ${blockName(b, i)} down`} disabled={i === d.blocks.length - 1} onClick={() => move(i, 1)}><ArrowDown /></Button>
+                <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${blockName(b, i)}`} className="text-danger" onClick={() => set({ blocks: d.blocks.filter((x) => x.id !== b.id) })}><Trash2 /></Button>
               </div>
               {open === b.id ? <div className="space-y-3 border-t border-line px-3 py-3">{blockFields(b, (p) => setBlock(b.id, p))}</div> : null}
             </li>
@@ -269,8 +272,9 @@ function blockFields(b: EmailBlock, set: (p: Partial<EmailBlock>) => void) {
         <>
           <div className="grid grid-cols-2 gap-3">
             <div><Label>Label</Label><Input value={b.label} onChange={(e) => set({ label: e.target.value })} aria-label="Button label" /></div>
-            <div><Label>Link</Label><Input value={b.url} onChange={(e) => set({ url: e.target.value })} aria-label="Button link" placeholder="https://… or {{trigger_link.book}}" /></div>
+            <div><Label>Link</Label><Input value={b.url} onChange={(e) => set({ url: e.target.value })} aria-label="Button link" aria-invalid={linkMissing(b.url) || undefined} placeholder="https://… or {{trigger_link.book}}" /></div>
           </div>
+          {linkMissing(b.url) ? <p className="text-xs text-warning">Add the button&apos;s link. Until it has one, the button isn&apos;t in the email.</p> : null}
           {alignField(b.align, (align) => set({ align }))}
         </>
       );
@@ -278,6 +282,7 @@ function blockFields(b: EmailBlock, set: (p: Partial<EmailBlock>) => void) {
       return (
         <>
           <EmailImageField value={b.src} onChange={(src) => set({ src })} />
+          {linkMissing(b.src) ? <p className="text-xs text-warning">Add the image. Until it has one, it isn&apos;t in the email.</p> : null}
           <div className="grid grid-cols-2 gap-3">
             <div><Label hint="for screen readers">Description</Label><Input value={b.alt} onChange={(e) => set({ alt: e.target.value })} aria-label="Image description" /></div>
             <div><Label hint="optional">Opens</Label><Input value={b.link} onChange={(e) => set({ link: e.target.value })} aria-label="Image link" placeholder="https://…" /></div>
