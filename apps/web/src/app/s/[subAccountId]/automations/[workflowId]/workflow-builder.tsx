@@ -196,6 +196,10 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, channel: null }
               : type === "document_status_changed"
                 ? { type, kind: "invoice", status: "paid" }
+              : type === "task_completed"
+                ? { type, assignedUserId: null }
+              : type === "note_added"
+                ? { type, keyword: null }
               : type === "trigger_link_clicked"
                 ? { type, linkId: null }
                 : type === "date_reminder"
@@ -427,6 +431,30 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                     </Select>
                   </div>
                   <p className="w-full text-xs text-muted">Runs for the document&apos;s contact. Paid means the payment went through (online, or marked paid by hand), so an estimate or contract paid online counts too.</p>
+                </>
+              ) : null}
+              {trigger.type === "task_completed" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-task-user">Assigned to</Label>
+                    <Select id="trig-task-user" value={trigger.assignedUserId ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, assignedUserId: e.target.value || null }); touch(); }}>
+                      <option value="">Anyone (or nobody)</option>
+                      {options.people.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                      {trigger.assignedUserId && !options.people.some((p) => p.id === trigger.assignedUserId) ? <option value={trigger.assignedUserId}>Someone no longer on the team</option> : null}
+                    </Select>
+                  </div>
+                  <p className="w-full text-xs text-muted">Runs for the task&apos;s contact when the task is marked done.</p>
+                </>
+              ) : null}
+              {trigger.type === "note_added" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-note-keyword">Only notes containing (optional)</Label>
+                    <Input id="trig-note-keyword" value={trigger.keyword ?? ""} maxLength={100} disabled={!canEdit} placeholder="e.g. callback" onChange={(e) => { setTrigger({ ...trigger, keyword: e.target.value || null }); touch(); }} />
+                  </div>
+                  <p className="w-full text-xs text-muted">Notes a team member writes on the contact page (or through the AI connector). Notes added by the system or by automations never start this automation.</p>
                 </>
               ) : null}
               {trigger.type === "customer_replied" ? (
