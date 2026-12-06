@@ -46,6 +46,8 @@ the current list.
 | `notify_team` (Notify team) | `{"type":"notify_team","to":"admins","subject":"New lead: {{contact.name}}","body":"{{contact.phone}}"}` | to: admins \| emails (emails: comma-separated addresses). |
 | `grant_course` (Give course access) | `{"type":"grant_course","courseId":"<course id>"}` |  |
 | `grant_community` (Give community access) | `{"type":"grant_community","communityId":"<community id>"}` |  |
+| `revoke_course` (Remove course access) | `{"type":"revoke_course","courseId":"<course id>"}` | Skipped when they had no access; removing a bundle also removes the courses only it gave |
+| `revoke_community` (Remove community access) | `{"type":"revoke_community","communityId":"<community id>"}` | Skipped when they weren't a member |
 | `request_review` (Ask for a review) | `{"type":"request_review","channel":"whatsapp_qr"}` | channel: email \| whatsapp_qr \| whatsapp. |
 | `stop_if` (Stop if…) | `{"type":"stop_if","condition":"has_tag","tag":"buyer"}` | condition: booked \| paid \| replied \| has_tag \| missing_tag (tag). |
 | `start_workflow` (Start another automation) | `{"type":"start_workflow","workflowId":"<workflow id>"}` | Starts the contact in another active workflow of the account (list_workflows); this one carries on. Skipped if they're already in it, it isn't active, or workflows have started each other 5 times in a row. |
