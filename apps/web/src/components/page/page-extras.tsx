@@ -2,6 +2,7 @@
 
 import { videoEmbed } from "@asr/core/course-video";
 import { POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
+import { hasFormTheme, resolveFormTheme, type PageLook } from "@asr/core/form-theme";
 import type { PagePopup } from "@asr/core/page-schema";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { PlayCircle, X } from "lucide-react";
@@ -18,7 +19,22 @@ export const usePopup = () => useContext(PopupContext);
  * sheet on phones. Radix handles the focus trap, Esc to close, scroll lock and returning focus.
  * Submitting follows the form's own settings (tags, then its redirect, e.g. to the next funnel step).
  */
-export function PopupProvider({ popup, form, color, editing, children }: { popup: PagePopup | null | undefined; form: PublicFormData | undefined; color: string; editing: boolean; children: ReactNode }) {
+export function PopupProvider({
+  popup,
+  form,
+  color,
+  editing,
+  pageLook,
+  children,
+}: {
+  popup: PagePopup | null | undefined;
+  form: PublicFormData | undefined;
+  color: string;
+  editing: boolean;
+  /** The page's look, for a form whose theme has "Match page" on. */
+  pageLook?: PageLook;
+  children: ReactNode;
+}) {
   const [open, setOpenState] = useState(false);
   const enabled = Boolean(popup && form) && !editing;
   // Opened from our own buttons (not a Radix trigger), so remember what to give focus back to.
@@ -44,6 +60,11 @@ export function PopupProvider({ popup, form, color, editing, children }: { popup
     return () => document.removeEventListener("click", onClick);
   }, [enabled]);
 
+  // The pop-up takes the form's background and text colour (white with dark text for a form without a theme).
+  const primary = form?.settings.primaryColor && /^#[0-9a-f]{6}$/i.test(form.settings.primaryColor) ? form.settings.primaryColor : color;
+  const look = form && hasFormTheme(form.settings.theme) ? resolveFormTheme(form.settings.theme, primary, pageLook) : null;
+  const shell = look ? { backgroundColor: look.background === "transparent" ? (look.dark ? "#0b0b10" : "#ffffff") : look.background, color: look.text } : undefined;
+
   return (
     <PopupContext.Provider value={{ open: () => setOpen(true), enabled }}>
       {children}
@@ -68,6 +89,8 @@ export function PopupProvider({ popup, form, color, editing, children }: { popup
                   returnFocus.current.focus();
                 }
               }}
+              style={shell}
+              data-asr-popup-shell=""
               className={cn(
                 "fixed z-[61] overflow-y-auto bg-white text-[#0b0b10] shadow-2xl outline-none",
                 // Phones: a bottom sheet. Desktop: a centred dialog.
@@ -75,18 +98,18 @@ export function PopupProvider({ popup, form, color, editing, children }: { popup
                 "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:max-h-[90vh] sm:w-[calc(100vw-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:p-7",
               )}
             >
-              <div aria-hidden className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-black/15 sm:hidden" />
-              <DialogPrimitive.Close aria-label="Close" className="absolute top-3 right-3 rounded-full p-2 text-black/50 hover:bg-black/5 hover:text-black">
+              <div aria-hidden className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-current/15 sm:hidden" />
+              <DialogPrimitive.Close aria-label="Close" className="absolute top-3 right-3 rounded-full p-2 opacity-60 hover:bg-current/10 hover:opacity-100">
                 <X className="size-5" />
               </DialogPrimitive.Close>
               <DialogPrimitive.Title className="pr-8 text-xl font-bold tracking-tight">{popup!.heading || "Your details"}</DialogPrimitive.Title>
               {popup!.subheading ? (
-                <DialogPrimitive.Description id="popup-sub" className="mt-1 text-sm text-black/60">
+                <DialogPrimitive.Description id="popup-sub" className="mt-1 text-sm opacity-70">
                   {popup!.subheading}
                 </DialogPrimitive.Description>
               ) : null}
               <div className="mt-5">
-                <PublicForm form={form!} color={color} />
+                <PublicForm form={form!} color={color} theme={look} />
               </div>
             </DialogPrimitive.Content>
           </DialogPrimitive.Portal>

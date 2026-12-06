@@ -20,7 +20,7 @@ export default async function RatePage({ params }: { params: Promise<{ token: st
   const business = r.business ?? "us";
   const action = rateAction.bind(null, token);
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-neutral-50 px-4 py-10 text-neutral-900">
+    <main data-light-page="" className="flex min-h-dvh items-center justify-center bg-neutral-50 px-4 py-10 text-neutral-900">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5">
         {r.rating === null ? (
           <form action={action} className="space-y-5">

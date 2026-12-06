@@ -12,7 +12,7 @@ export default async function BuyerInvoicePage({ params }: { params: Promise<{ t
   const invoice = await withService(getDatabase(), (tx) => getInvoiceForBuyer(tx, decodeURIComponent(token)));
   if (!invoice) notFound();
   return (
-    <main className="min-h-screen bg-[#f6f6f8] px-4 py-8 print:bg-white print:p-0">
+    <main data-light-page="" className="min-h-screen bg-[#f6f6f8] px-4 py-8 print:bg-white print:p-0">
       <div className="mx-auto max-w-3xl overflow-hidden rounded-2xl shadow-sm ring-1 ring-black/5 print:shadow-none print:ring-0">
         <InvoiceView invoice={invoice} />
       </div>

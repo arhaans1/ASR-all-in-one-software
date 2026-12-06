@@ -22,7 +22,7 @@ export default async function OfferPage({ params, searchParams }: { params: Prom
   const color = o.primaryColor ?? "#16a34a";
   const price = formatMoney(o.amount, o.currency);
   return (
-    <main className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10]">
+    <main data-light-page="" className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10]">
       <div className="mx-auto w-full max-w-xl">
         <div className="mb-4 flex items-center justify-center gap-2 text-sm text-emerald-700">
           <CheckCircle2 className="size-4" /> Your payment for {o.boughtProductName} went through

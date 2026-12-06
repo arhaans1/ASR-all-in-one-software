@@ -413,6 +413,49 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       .optional()
       .describe('select / radio / rating in a multi-step form: when the answer equals `equals`, skip ahead to the later page_break whose id is `to` (give that page_break an id), or to "submit" to finish the form'),
   });
+  const color = (what: string) => z.string().max(20).nullable().optional().describe(`${what}: #rrggbb (or #rrggbbaa, or transparent); null clears it`);
+  const themeArg = z
+    .object({
+      preset: z.enum(["light", "dark"]).optional().describe("Starting colours: light (default) or dark. Forms never follow the app's dark mode."),
+      match_page: z
+        .boolean()
+        .optional()
+        .describe("Take the look of the page the form is on: on our funnel pages the page's theme; on any other site (forms.js pop-ups and embeds) its background, heading colour, font and main button. On by default for funnel template forms."),
+      background: color("Behind the form (pop-up box, embed, hosted page)"),
+      card: color("A card around the fields"),
+      text: color("Labels and text"),
+      input_bg: color("Input background"),
+      input_border: color("Input border"),
+      input_text: color("Input text"),
+      button_bg: color("Button background (instead of primary_color)"),
+      button_text: color("Button text"),
+      button_border: color("Button border"),
+      button_shadow: z.string().max(240).nullable().optional().describe('Button shadow: "none" or lengths and colours, e.g. "3px 4px 0 #8a5600"; null clears it'),
+      font: z.string().max(40).nullable().optional().describe("A Google font name, e.g. Poppins or DM Sans (loaded automatically); null for the default"),
+      radius: z.number().int().min(0).max(40).nullable().optional().describe("Corner radius in px for inputs and the button; null for the default"),
+    })
+    .optional()
+    .describe("The form's look. To match a page you built, pass its colours and font, or match_page: true. Only the keys you pass change.");
+  const toTheme = (t: z.infer<typeof themeArg>) =>
+    t &&
+    Object.fromEntries(
+      Object.entries({
+        preset: t.preset,
+        matchPage: t.match_page,
+        background: t.background,
+        card: t.card,
+        text: t.text,
+        inputBg: t.input_bg,
+        inputBorder: t.input_border,
+        inputText: t.input_text,
+        buttonBg: t.button_bg,
+        buttonText: t.button_text,
+        buttonBorder: t.button_border,
+        buttonShadow: t.button_shadow,
+        font: t.font,
+        radius: t.radius,
+      }).filter(([, v]) => v !== undefined),
+    );
   const formSettingsArg = z
     .object({
       submit_label: z.string().min(1).max(60).optional(),
@@ -425,6 +468,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       save_first_step: z.boolean().optional().describe("Multi-step: save the lead as soon as the first step is done"),
       validate_leads: z.boolean().optional().describe("Reject fake emails and junk phone numbers (default on)"),
       primary_color: z.string().max(20).optional().describe("Button colour, e.g. #4f46e5"),
+      theme: themeArg,
       scoring: z
         .object({
           enabled: z.boolean().optional().describe("Scoring on or off (turned on automatically when you pass points)"),
@@ -475,6 +519,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       saveFirstStep: s.save_first_step,
       validateLeads: s.validate_leads,
       primaryColor: s.primary_color,
+      theme: toTheme(s.theme),
       scoring: s.scoring && {
         enabled: s.scoring.enabled,
         points: s.scoring.points,
@@ -521,6 +566,18 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       save_answers: f.settings.saveAnswers,
       save_first_step: f.settings.saveFirstStep,
       validate_leads: f.settings.validateLeads,
+      primary_color: f.settings.primaryColor,
+      theme: (({ matchPage, inputBg, inputBorder, inputText, buttonBg, buttonText, buttonBorder, buttonShadow, ...rest }) => ({
+        ...rest,
+        match_page: matchPage,
+        input_bg: inputBg,
+        input_border: inputBorder,
+        input_text: inputText,
+        button_bg: buttonBg,
+        button_text: buttonText,
+        button_border: buttonBorder,
+        button_shadow: buttonShadow,
+      }))(f.settings.theme),
       scoring: {
         enabled: f.settings.scoring.enabled,
         points: f.settings.scoring.points,
@@ -536,13 +593,13 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_form",
-    "Create a lead form: contact fields, questions, contact custom fields (by key), hidden link fields, steps (page_break), tags to add, a thank-you redirect, the Meta event, and for assessments scoring (points per answer, tiers with their own tags, message and redirect) and disqualify rules. A funnel_id adds it to that funnel and points the funnel's form automations at it. Each submission becomes or updates a contact and starts \"Form submitted\" automations. Returns the form id and the exact input names (input_name) for a custom-designed page's <form data-asr-form>.",
+    "Create a lead form: contact fields, questions, contact custom fields (by key), hidden link fields, steps (page_break), tags to add, a thank-you redirect, the Meta event, its look (settings.theme: colours, Google font, corners, button shadow, or match_page to take the page's look), and for assessments scoring (points per answer, tiers with their own tags, message and redirect) and disqualify rules. A funnel_id adds it to that funnel and points the funnel's form automations at it. Each submission becomes or updates a contact and starts \"Form submitted\" automations. Returns the form id and the exact input names (input_name) for a custom-designed page's <form data-asr-form>.",
     {
       ...subArg,
       name: z.string().min(1).max(120),
       fields: z.array(formFieldArg).min(1).max(60),
       settings: formSettingsArg,
-      funnel_id: z.uuid().optional().describe("Add the form to this funnel (listed with its forms, paused and resumed with it)"),
+      funnel_id: z.uuid().optional().describe("Add the form to this funnel (listed with its forms, paused and resumed with it). Without settings.theme the form gets match_page, so it takes the funnel pages' look."),
       wire_automations: z
         .boolean()
         .default(true)
@@ -551,7 +608,10 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, name, fields, settings, funnel_id, wire_automations }) => {
       const a = await ctx.account(sub_account_id);
       return ctx.as(async (tx) => {
-        const form = await createFormFromSpec(tx, a.scope, { name, fields: toSpecFields(fields), settings: toSpecSettings(settings) });
+        // A funnel's form takes the look of the funnel's pages unless a theme is given.
+        const spec = toSpecSettings(settings);
+        const withTheme = funnel_id && !spec?.theme ? { ...spec, theme: { matchPage: true } } : spec;
+        const form = await createFormFromSpec(tx, a.scope, { name, fields: toSpecFields(fields), settings: withTheme });
         if (!funnel_id) return formReply(form);
         const { wired } = await addFormToFunnel(tx, a.scope.subAccountId, funnel_id, form.id, { wire: wire_automations });
         return { ...formReply(form), funnel_id, automations_now_started_by_this_form: wired };

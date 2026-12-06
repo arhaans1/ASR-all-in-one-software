@@ -31,7 +31,7 @@ export default async function ManageBookingPage({ params }: { params: Promise<{ 
   }
   const color = appt.branding.primaryColor && /^#[0-9a-f]{6}$/i.test(appt.branding.primaryColor) ? appt.branding.primaryColor : "#4f46e5";
   return (
-    <main className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10] sm:py-16">
+    <main data-light-page="" className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10] sm:py-16">
       <div className="mx-auto w-full max-w-xl rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5 sm:p-8">
         <p className="text-sm text-black/50">{appt.businessName}</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight">Your booking</h1>

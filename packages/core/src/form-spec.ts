@@ -3,6 +3,7 @@ import { z } from "zod";
 import { listCustomFields } from "./custom-fields";
 import { UserFacingError } from "./errors";
 import { CONTACT_FIELD_KINDS, FIELD_KINDS, NEW_FORM_SETTINGS, OPTION_KINDS, RATING_SCALES, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
+import { formThemeInputSchema, mergeFormTheme } from "./form-theme";
 import { createForm, getForm, newFieldId, saveForm, saveFormInput, type FormRecord } from "./forms";
 import { headlessNames, labelName, normName, resolveHeadlessField } from "./headless-forms";
 
@@ -77,6 +78,11 @@ export const formSpecSettingsSchema = z
         redirectUrl: z.string().trim().max(500).nullable(),
       })
       .partial(),
+    /**
+     * The form's look (docs/FORMS.md "Design"): preset, matchPage, colours, font, radius, buttonShadow. Only the keys
+     * given change; null clears one (back to the preset or the page's look).
+     */
+    theme: z.record(z.string(), z.unknown()),
   })
   .partial();
 export type FormSpecSettings = z.input<typeof formSpecSettingsSchema>;
@@ -161,7 +167,7 @@ export function headlessFormSnippet(formId: string, fields: FormField[], submitL
 }
 
 function mergeSettings(current: FormSettings, patch: FormSpecSettings | undefined): FormSettings {
-  const { scoring, disqualify, ...p } = formSpecSettingsSchema.parse(patch ?? {});
+  const { scoring, disqualify, theme, ...p } = formSpecSettingsSchema.parse(patch ?? {});
   const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
   const next = { ...current, ...defined(p), ...(p.redirectUrl === "" ? { redirectUrl: null } : {}) } as FormSettings;
   if (scoring) {
@@ -173,6 +179,12 @@ function mergeSettings(current: FormSettings, patch: FormSpecSettings | undefine
       // Turning scoring on via the tools with points given and no explicit flag: on.
       ...(rest.enabled === undefined && rest.points && Object.keys(rest.points).length ? { enabled: true } : {}),
     };
+  }
+  if (theme) {
+    const given = Object.fromEntries(Object.entries(theme).filter(([, v]) => v !== null && v !== undefined));
+    const checked = formThemeInputSchema.strict().safeParse(given);
+    if (!checked.success) throw new UserFacingError(`Theme: ${checked.error.issues.map((i) => `${i.path.join(".") || "theme"}: ${i.message}`).join("; ")}`);
+    next.theme = mergeFormTheme(current.theme, { ...theme, ...checked.data });
   }
   if (disqualify) next.disqualify = { ...current.disqualify, ...defined(disqualify), ...(disqualify.redirectUrl === "" ? { redirectUrl: null } : {}) };
   return next;

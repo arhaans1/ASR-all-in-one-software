@@ -28,6 +28,8 @@ import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { createScoreFieldAction, deleteFormAction, saveFormAction, setFormStatusAction } from "../actions";
+import { FormThemePanel } from "./form-theme-panel";
+import { hasFormTheme, resolveFormTheme } from "@asr/core/form-theme";
 
 type Def = PublicFormData["customDefs"][number];
 
@@ -112,6 +114,11 @@ export function FormBuilder({
   const usedKeys = new Set(fields.map((f) => f.customFieldKey).filter(Boolean));
   const embed = `<iframe src="${shareUrl}?embed=1" style="width:100%;min-height:560px;border:0" title="${name.replace(/"/g, "&quot;")}"></iframe>`;
   const preview: PublicFormData = { id: form.id, fields, settings, customDefs, status: "active" };
+  // The preview sits on the form's own background (as in a pop-up), never the app's light or dark colours.
+  const previewLook = hasFormTheme(settings.theme) ? resolveFormTheme(settings.theme, settings.primaryColor ?? brandColor) : null;
+  const previewShell = previewLook
+    ? { backgroundColor: previewLook.background === "transparent" ? (previewLook.dark ? "#0b0b10" : "#ffffff") : previewLook.background, color: previewLook.text }
+    : undefined;
   // The forms script (docs/CUSTOM-PAGES.md): a pop-up button and an auto-height embed for any website.
   const origin = shareUrl.replace(/\/f\/[^/]*$/, "");
   const popupCode = `<script src="${origin}/forms.js" defer></script>\n<button data-asr-popup="${form.id}">Get started</button>`;
@@ -359,6 +366,8 @@ export function FormBuilder({
             </CardBody>
           </Card>
 
+          <FormThemePanel theme={settings.theme} onChange={(theme) => setS({ ...settings, theme })} />
+
           <Card>
             <CardHeader title="After submitting" />
             <CardBody className="grid gap-4 sm:grid-cols-2">
@@ -421,8 +430,10 @@ export function FormBuilder({
         <div className="space-y-6 lg:sticky lg:top-6 lg:self-start">
           <Card>
             <CardHeader title="Preview" description="Try the show/hide rules here. Nothing is submitted." />
-            <CardBody className="bg-white text-[#0b0b10]">
-              <PublicForm form={preview} preview color={brandColor} />
+            <CardBody>
+              <div data-form-preview="" className="-m-2 rounded-xl bg-white p-4 text-[#0b0b10]" style={previewShell}>
+                <PublicForm form={preview} preview color={brandColor} />
+              </div>
             </CardBody>
           </Card>
           <Card>

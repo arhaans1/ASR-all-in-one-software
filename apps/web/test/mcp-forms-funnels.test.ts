@@ -166,6 +166,24 @@ describe("MCP create_custom_field and forms", () => {
     expect(calls).toEqual([["add_form", FUNNEL, PAGE, { wire: false }]]);
   });
 
+  it("maps the form theme (snake_case, null clears) and a funnel's form matches its pages by default", async () => {
+    await setup("user")("update_form")({
+      sub_account_id: SUB,
+      form_id: PAGE,
+      settings: { theme: { preset: "dark", match_page: false, button_bg: "#f4a300", button_shadow: "3px 4px 0 #8a5600", input_border: null, font: "DM Sans", radius: 10 } },
+    });
+    expect((calls[0] as [string, { settings: { theme: unknown } }])[1].settings.theme).toEqual({ preset: "dark", matchPage: false, buttonBg: "#f4a300", buttonShadow: "3px 4px 0 #8a5600", inputBorder: null, font: "DM Sans", radius: 10 });
+    calls.length = 0;
+    await setup("user")("create_form")({ sub_account_id: SUB, name: "Opt-in", fields: [{ kind: "email" }], funnel_id: FUNNEL, wire_automations: true });
+    expect((calls[0] as [string, { settings: { theme: unknown } }])[1].settings.theme).toEqual({ matchPage: true });
+    calls.length = 0;
+    await setup("user")("create_form")({ sub_account_id: SUB, name: "Opt-in", fields: [{ kind: "email" }], funnel_id: FUNNEL, wire_automations: true, settings: { theme: { preset: "light", text: "#111111" } } });
+    expect((calls[0] as [string, { settings: { theme: unknown } }])[1].settings.theme).toEqual({ preset: "light", text: "#111111" });
+    // get_form replies with the theme in the same shape.
+    const out = (await setup("user")("get_form")({ sub_account_id: SUB, form_id: PAGE })) as { settings: { theme: Record<string, unknown> } };
+    expect(out.settings.theme).toMatchObject({ preset: "light", match_page: false });
+  });
+
   it("list_opportunities without a pipeline lists every pipeline", async () => {
     const out = (await setup("user")("list_opportunities")({ sub_account_id: SUB, status: "open" })) as { pipeline: string; stages: unknown[] }[];
     expect(out.map((p) => p.pipeline)).toEqual(["Sales", "Coaching"]);

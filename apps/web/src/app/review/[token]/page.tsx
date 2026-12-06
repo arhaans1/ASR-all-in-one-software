@@ -18,7 +18,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
   const password = await guestPassword(token);
   const res = /^[0-9a-f]{64}$/.test(token) ? await withAnon(getDatabase(), (tx) => guestOpenReview(tx, token, password)) : ({ ok: false, error: "not_found" } as const);
   return (
-    <main className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10]">
+    <main data-light-page="" className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10]">
       <div className="mx-auto max-w-5xl">
         {res.ok ? (
           <GuestReview token={token} review={res.value} />

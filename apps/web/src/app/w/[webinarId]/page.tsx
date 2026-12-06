@@ -23,7 +23,7 @@ export default async function WebinarRegistration({ params }: { params: Promise<
   const now = new Date();
   const sessions = sessionOptions(w, now).map((s) => ({ iso: s.at.toISOString(), kind: s.kind }));
   return (
-    <main className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10] sm:py-16">
+    <main data-light-page="" className="min-h-screen bg-[#f6f6f8] px-4 py-10 text-[#0b0b10] sm:py-16">
       <TrackerScript />
       <div className="mx-auto grid max-w-4xl gap-8 md:grid-cols-[1fr_380px]">
         <div>

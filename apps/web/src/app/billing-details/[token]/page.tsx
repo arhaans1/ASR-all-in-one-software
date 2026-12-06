@@ -14,7 +14,7 @@ export default async function BillingDetailsPage({ params }: { params: Promise<{
   const { token } = await params;
   const form = await withService(getDatabase(), (tx) => getBillingDetailsForm(tx, decodeURIComponent(token)));
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-neutral-50 px-4 py-10 text-neutral-900">
+    <main data-light-page="" className="flex min-h-dvh items-center justify-center bg-neutral-50 px-4 py-10 text-neutral-900">
       <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5">
         {form ? (
           <div className="space-y-5">

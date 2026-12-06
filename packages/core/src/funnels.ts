@@ -205,7 +205,17 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
 
     // Forms (paused until the funnel is published).
     for (const f of template.forms) {
-      const id = await createForm(tx, scope, `${name}: ${f.name}`.slice(0, 120), { fields: f.fields, settings: { submitLabel: f.submitLabel, successMessage: f.successMessage, tags: f.tags, ...(f.saveFirstStep ? { saveFirstStep: true } : {}) } });
+      const id = await createForm(tx, scope, `${name}: ${f.name}`.slice(0, 120), {
+        fields: f.fields,
+        settings: {
+          submitLabel: f.submitLabel,
+          successMessage: f.successMessage,
+          tags: f.tags,
+          ...(f.saveFirstStep ? { saveFirstStep: true } : {}),
+          // Template forms take the look of the funnel page they're on (pop-ups and embeds included).
+          theme: { preset: "light", matchPage: true },
+        },
+      });
       await setFormStatus(tx, scope.subAccountId, id, "paused");
       ids.forms[f.key] = id;
     }

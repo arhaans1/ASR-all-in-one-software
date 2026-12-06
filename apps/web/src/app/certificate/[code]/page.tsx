@@ -39,7 +39,7 @@ export default async function CertificatePage({ params }: { params: Promise<{ co
     linkedIn.searchParams.set(k, v);
 
   return (
-    <main className="min-h-screen bg-[#f6f6f8] px-4 py-8 text-[#14141a] print:bg-white print:p-0">
+    <main data-light-page="" className="min-h-screen bg-[#f6f6f8] px-4 py-8 text-[#14141a] print:bg-white print:p-0">
       <style>{"@page { size: A4 landscape; margin: 0 } @media print { html, body { background: #fff } }"}</style>
       <div className="mx-auto mb-4 flex max-w-4xl flex-wrap items-center justify-end gap-2 print:hidden">
         <a href={linkedIn.toString()} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-black/10 bg-white px-4 py-2 text-sm font-medium">

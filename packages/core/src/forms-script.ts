@@ -11,6 +11,9 @@ import { TOUCH_KEYS } from "./tracking-fields";
  * - `data-asr-popup="<form id>"` on any button or link (or `href="#popup:<form id>"`): opens the form in a pop-up.
  *   `data-asr-popup="#some-id"` opens an element of the page (e.g. a custom form) in the pop-up instead.
  * - `<div data-asr-embed="<form id>"></div>`: the form inline, its height following its content.
+ * - Pop-ups and embeds send the page's look along (background, heading colour, font and the main button's colours,
+ *   border, shadow and corners): a form whose theme has "Match page" on takes it (docs/FORMS.md "Design"). The pop-up's
+ *   box takes the form's background and fits the form's height.
  *
  * Tracking: on our pages it uses the page's tracker (window.asrTracking). On outside pages it keeps its own: the first
  * and latest ad visit (utm_*, fbclid, gclid…), the landing page and first referrer in localStorage, Meta's _fbc (from
@@ -195,11 +198,30 @@ function wire(f){
   });
 }
 // ── Pop-ups and embeds (our hosted form in an iframe) ──
-function frameUrl(id,popup){var t=tracking();delete t.event_id;return O+'/f/'+id+'?embed=1&asr_parent=1'+(popup?'&asr_popup=1':'')+'&asr_trk='+b64(t)}
+// The page's look, for forms with "Match page" on: computed colours as hex, the font, the main button's style.
+function hx(c){var m=String(c||'').match(/^rgba?\\((\\d+(?:\\.\\d+)?)[,\\s]+(\\d+(?:\\.\\d+)?)[,\\s]+(\\d+(?:\\.\\d+)?)(?:[,\\s\\/]+([\\d.]+)(%?))?\\)$/);if(!m)return '';
+  var a=m[4]===undefined?1:parseFloat(m[4])/(m[5]?100:1);if(!(a>=0.05))return '';
+  function h(n){n=Math.max(0,Math.min(255,Math.round(+n))).toString(16);return n.length<2?'0'+n:n}
+  return '#'+h(m[1])+h(m[2])+h(m[3])+(a<0.995?h(a*255):'')}
+function cs(el){try{return el&&el.nodeType===1?w.getComputedStyle(el):null}catch(e){return null}}
+function bgAt(el){for(;el&&el.nodeType===1;el=el.parentElement){var s=cs(el),c=s&&hx(s.backgroundColor);if(c&&c.length===7)return c}return ''}
+function solid(el){var s=cs(el),c=s&&hx(s.backgroundColor);return !!c&&c.length===7&&c!=='#ffffff'&&!(el.closest&&el.closest('[data-asr-overlay]'))}
+function cta(at){var c=at&&at.closest?at.closest('a,button,[role=button]'):null;if(c&&solid(c))return c;
+  var l=q(d,'button,[role=button],input[type=submit],a[class*=btn],a[class*=button],a[class*=cta]');for(var i=0;i<l.length&&i<80;i++)if(solid(l[i]))return l[i];return null}
+function look(at,popup){var o={};try{
+  o.bg=(popup?bgAt(d.body):bgAt(at))||'#ffffff';
+  var sec=at&&at.closest?at.closest('section,main,article'):null,hd=(sec&&sec.querySelector('h1,h2,h3'))||d.querySelector('h1,h2,h3');
+  var t=cs(hd||d.body);if(t)o.tx=hx(t.color);
+  var f=cs(at||d.body);if(f)o.ff=String(f.fontFamily||'').slice(0,200);
+  var b=cta(at),s=cs(b);if(s){o.bb=hx(s.backgroundColor);o.bt=hx(s.color);o.bw=parseFloat(s.borderTopWidth)||0;o.bc=hx(s.borderTopColor);
+    o.sh=String(s.boxShadow||'none').slice(0,240);o.r=parseFloat(s.borderTopLeftRadius)||0}
+}catch(e){}return o}
+function frameUrl(id,popup,at){var t=tracking();delete t.event_id;return O+'/f/'+id+'?embed=1&asr_parent=1'+(popup?'&asr_popup=1':'')+'&asr_trk='+b64(t)+'&asr_style='+b64(look(at,popup))}
 var frames=[];
-function frame(id,popup){
-  var f=d.createElement('iframe');f.src=frameUrl(id,popup);f.title='Form';f.loading=popup?'eager':'lazy';
-  f.style.cssText='display:block;width:100%;border:0;min-height:'+(popup?'320px':'200px')+';background:transparent;height:'+(popup?'420px':'300px');
+function frame(id,popup,at){
+  var f=d.createElement('iframe');f.src=frameUrl(id,popup,at);f.title='Form';f.loading=popup?'eager':'lazy';
+  // A first guess; the form reports its real height as soon as it loads.
+  f.style.cssText='display:block;width:100%;border:0;background:transparent;height:'+(popup?'360px':'300px');
   frames.push({el:f,id:id});return f;
 }
 // Custom code sections (a sandboxed frame on our pages) ask the page for pop-ups, the Pixel event and the redirect.
@@ -215,7 +237,10 @@ w.addEventListener('message',function(e){
   }
   if(e.origin!==O)return;
   for(var i=0;i<frames.length;i++){var fr=frames[i];if(fr.el.contentWindow!==e.source)continue;
-    if(m.type==='asr:form:height'&&typeof m.height==='number')fr.el.style.height=Math.max(80,Math.min(m.height,5000))+'px';
+    if(m.type==='asr:form:height'&&typeof m.height==='number'){fr.el.style.height=Math.max(60,Math.min(m.height,5000))+'px';
+      var hex=/^#[0-9a-f]{3,8}$/i;
+      if(fr.box&&hex.test(String(m.background)))fr.box.style.background=m.background;
+      if(fr.box&&hex.test(String(m.text)))fr.box.style.color=m.text;}
     if(m.type==='asr:form:close'&&open&&open.frame===fr.el)close();
     if(m.type==='asr:form:submitted'){
       pixel(m.metaEvent,m.eventId);
@@ -242,13 +267,13 @@ function popup(target,from,opt){
   var box=d.createElement('div');box.setAttribute('data-asr-popup-box','');
   var attr=function(n){return (from&&from.getAttribute&&from.getAttribute(n))||null};
   var width=opt.width||attr('data-asr-popup-width')||'520px';if(!/^\\d{2,4}(px|rem|%|vw)$/.test(width))width='520px';
-  box.style.cssText='position:relative;width:100%;max-width:'+width+';max-height:calc(100vh - 32px);overflow:auto;background:#fff;color:#0b0b10;border-radius:16px;box-shadow:0 25px 50px -12px rgba(0,0,0,.4);padding:28px 20px 20px';
+  box.style.cssText='position:relative;width:100%;max-width:'+width+';max-height:calc(100vh - 32px);overflow:auto;background:#fff;color:#0b0b10;border-radius:16px;box-shadow:0 25px 50px -12px rgba(0,0,0,.4);padding:30px 16px 12px';
   var x=d.createElement('button');x.type='button';x.setAttribute('aria-label','Close');x.innerHTML='&times;';
-  x.style.cssText='position:absolute;top:6px;right:10px;border:0;background:transparent;font-size:28px;line-height:1;cursor:pointer;color:#475569;padding:4px 8px';
+  x.style.cssText='position:absolute;top:6px;right:10px;border:0;background:transparent;font-size:28px;line-height:1;cursor:pointer;color:inherit;opacity:.6;padding:4px 8px';
   x.onclick=close;box.appendChild(x);
   var o={wrap:wrap,overflow:d.documentElement.style.overflow,back:from,moved:null,frame:null};
   if(U.test(target)){var heading=opt.heading||attr('data-asr-popup-heading');if(typeof heading!=='string')heading='';heading=heading.slice(0,200);if(heading){var h=d.createElement('h2');h.textContent=heading;h.style.cssText='margin:0 32px 12px 0;font:700 20px/1.3 system-ui,sans-serif';box.appendChild(h)}
-    o.frame=frame(target,true);box.appendChild(o.frame)}
+    o.frame=frame(target,true,from&&from.nodeType===1?from:null);frames[frames.length-1].box=box;box.appendChild(o.frame)}
   else{var el=null;try{el=d.querySelector(target)}catch(e){}if(!el)return;
     o.moved={el:el,parent:el.parentNode,next:el.nextSibling,hidden:el.hidden};el.hidden=false;box.appendChild(el);
     q(el,'form[data-asr-form]').concat(el.matches&&el.matches('form[data-asr-form]')?[el]:[]).forEach(wire)}
@@ -270,7 +295,7 @@ function scan(root){
   q(root,'form[data-asr-form]').forEach(wire);
   q(root,'[data-asr-embed]').forEach(embed);
 }
-function embed(el){if(el._asr)return;var id=el.getAttribute('data-asr-embed');if(!U.test(id||''))return;el._asr=1;el.appendChild(frame(id,false))}
+function embed(el){if(el._asr)return;var id=el.getAttribute('data-asr-embed');if(!U.test(id||''))return;el._asr=1;el.appendChild(frame(id,false,el))}
 function node(n){if(n.matches&&n.matches('form[data-asr-form]'))wire(n);if(n.matches&&n.matches('[data-asr-embed]'))embed(n);scan(n)}
 function start(){scan(d);try{new MutationObserver(function(ms){for(var i=0;i<ms.length;i++)for(var j=0;j<ms[i].addedNodes.length;j++){var n=ms[i].addedNodes[j];if(n.nodeType===1&&!(n.closest&&n.closest('[data-asr-overlay]')))node(n)}}).observe(d.documentElement,{childList:true,subtree:true})}catch(e){}
   try{var h=location.hash.match(/^#popup:([0-9a-f-]{36})$/i);if(h)popup(h[1],null)}catch(e){}}
