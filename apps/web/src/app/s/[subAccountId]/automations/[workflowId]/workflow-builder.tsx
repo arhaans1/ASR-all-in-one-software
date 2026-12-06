@@ -666,6 +666,30 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
           </p>
         </div>
       );
+    case "set_dnd":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="max-w-xs">
+            <Label htmlFor={f("dnd")}>Do not disturb</Label>
+            <Select id={f("dnd")} value={s.on ? "on" : "off"} disabled={disabled} onChange={(e) => onChange({ on: e.target.value === "on" })}>
+              <option value="on">Turn on</option>
+              <option value="off">Turn off</option>
+            </Select>
+          </div>
+          <fieldset>
+            <legend className="text-sm font-medium">For</legend>
+            <div className="mt-1 flex gap-4">
+              {(["email", "whatsapp"] as const).map((c) => (
+                <label key={c} className="flex items-center gap-1.5 text-sm">
+                  <input type="checkbox" className="size-4 accent-brand" checked={s.channels.includes(c)} disabled={disabled} onChange={(e) => onChange({ channels: e.target.checked ? (["email", "whatsapp"] as const).filter((x) => x === c || s.channels.includes(x)) : s.channels.filter((x) => x !== c) })} />
+                  {c === "email" ? "Email" : "WhatsApp"}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <p className="text-xs text-muted">While it&apos;s on, nothing is sent to the contact there: messages from the team, automations and broadcasts alike. A note on the contact says this automation did it.</p>
+        </div>
+      );
     case "grant_course":
       return (
         <div className={box}>
