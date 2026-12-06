@@ -173,7 +173,7 @@ export function TemplateEditor({ subAccountId, canEdit, template }: { subAccount
         ) : null}
         {canEdit && t.id ? (
           <ActionForm action={deleteTemplateAction.bind(null, subAccountId, t.id)}>
-            <SubmitButton variant="ghost" size="sm" className="text-danger">{t.status && t.status !== "draft" ? "Delete here and at Meta" : "Delete draft"}</SubmitButton>
+            <SubmitButton variant="ghost" size="sm" className="text-danger" confirm={t.status && t.status !== "draft" ? "Delete this template here and at Meta? Messages using it can't be sent any more." : "Delete this draft template?"}>{t.status && t.status !== "draft" ? "Delete here and at Meta" : "Delete draft"}</SubmitButton>
           </ActionForm>
         ) : null}
       </div>

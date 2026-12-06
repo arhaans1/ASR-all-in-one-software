@@ -273,7 +273,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     <label className="flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" name="teamOnly" defaultChecked={x.teamOnly} className="accent-brand" /> Team only</label>
                     <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
                   </ActionForm>
-                  <ActionForm action={deleteChannelAction.bind(null, subAccountId, communityId, x.id)}><SubmitButton variant="ghost" size="sm" className="text-danger">Delete</SubmitButton></ActionForm>
+                  <ActionForm action={deleteChannelAction.bind(null, subAccountId, communityId, x.id)}><SubmitButton variant="ghost" size="sm" className="text-danger" confirm={`Delete the ${x.name} channel? Its posts move to the general feed.`}>Delete</SubmitButton></ActionForm>
                 </li>
               ))}
             </ul>
@@ -288,7 +288,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           {c.kind === "group" ? (
             <Card>
               <CardHeader title="Delete group" description="Removes all posts, comments and members." />
-              <CardBody><ActionForm action={deleteCommunityAction.bind(null, subAccountId, communityId)}><SubmitButton variant="danger" size="sm">Delete group</SubmitButton></ActionForm></CardBody>
+              <CardBody><ActionForm action={deleteCommunityAction.bind(null, subAccountId, communityId)}><SubmitButton variant="danger" size="sm" confirm="Delete this group for good, with its posts, comments and events? It can't be undone.">Delete group</SubmitButton></ActionForm></CardBody>
             </Card>
           ) : null}
         </div>
@@ -336,7 +336,7 @@ function EventCard({ subAccountId, communityId, event, tz, canEdit }: { subAccou
           </div>
           {canEdit ? (
             <ActionForm action={deleteEventAction.bind(null, subAccountId, communityId, event.id)}>
-              <SubmitButton variant="ghost" size="sm">Delete</SubmitButton>
+              <SubmitButton variant="ghost" size="sm" confirm={`Delete the event "${event.title}"?`}>Delete</SubmitButton>
             </ActionForm>
           ) : null}
         </div>

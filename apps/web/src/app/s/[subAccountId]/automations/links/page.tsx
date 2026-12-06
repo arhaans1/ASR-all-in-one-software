@@ -63,7 +63,7 @@ export default async function TriggerLinksPage({ params }: { params: Promise<{ s
                   <td className={`${table.td} text-right`}>
                     {canManage(ctx.level) ? (
                       <ActionForm action={deleteTriggerLinkAction.bind(null, subAccountId, l.id)}>
-                        <SubmitButton variant="ghost" size="sm" className="text-danger">Delete</SubmitButton>
+                        <SubmitButton variant="ghost" size="sm" className="text-danger" confirm={`Delete the trigger link "${l.name}"? Links already sent stop working.`}>Delete</SubmitButton>
                       </ActionForm>
                     ) : null}
                   </td>
