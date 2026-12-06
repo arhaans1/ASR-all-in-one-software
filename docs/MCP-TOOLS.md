@@ -148,6 +148,23 @@ can carry query values). The audit log records that the payment account changed 
 `connect_payment_gateway` also returns the `webhookUrl` to set on the provider's dashboard. One-time payments work
 without it; subscriptions and instalments need the webhook secret.
 
+## Domains
+
+Admin-only, with the Pages & websites module (the same as Pages & websites → Domains).
+
+| Tool | What it does |
+|---|---|
+| `add_domain` | `hostname` (e.g. offers.example.com; a pasted link is fine), optional `home_page_id` or `funnel_id` for the root. A domain already in this account is returned and checked again (`created: false`). |
+| `verify_domain` | `domain_id` or `hostname`: checks now. `status` active means DNS is in place; `ssl` active means HTTPS answers. |
+| `attach_domain` | What opens at the root: `home_page_id` (null clears it) or `funnel_id` (its first page). Other published pages open at `https://<domain>/<slug>`. |
+| `list_domains` | Every connected domain with its status and the records still needed. |
+
+`dnsRecords` are exactly what to add at the registrar: `type`, `name` (relative to the registrable domain, `@` for
+the domain itself), `value`, and `fqdn` (the full name). A subdomain gets a CNAME to `cname.vercel-dns.com`, a root
+domain an A record to `76.76.21.21`, plus a TXT record when the host asks for proof of ownership. The domain is
+registered with the hosting project for automatic HTTPS, and the jobs tick keeps checking it, so it turns active
+on its own once DNS is in place (`automaticChecks: false` means the hosting settings are missing).
+
 ## Goals
 
 The app has no separate Goals feature. Goals exist inside automations (the workflow `goal` step and exit
