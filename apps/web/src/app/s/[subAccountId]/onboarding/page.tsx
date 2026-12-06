@@ -3,6 +3,7 @@ import {
   buildUpdates,
   clientProject,
   countUnread,
+  getClientIntake,
   guideFor,
   markUpdatesRead,
   onboardingSettings,
@@ -12,16 +13,42 @@ import {
   type ProjectTask,
 } from "@asr/core";
 import { formatProjectDate } from "@asr/core/project-progress";
-import { Bell, CheckCircle2, ExternalLink, FileText, FolderOpen, Image as ImageIcon, PlayCircle, Rocket, Sparkles } from "lucide-react";
+import { ArrowRight, Bell, CheckCircle2, ClipboardList, ExternalLink, FileText, FolderOpen, Image as ImageIcon, PlayCircle, Rocket, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { AutoRefresh } from "@/components/projects/auto-refresh";
 import { ClientSteps, type ClientStep } from "@/components/projects/client-steps";
 import { RoadToLaunch } from "@/components/projects/road";
-import { Badge, Card, CardBody, CardHeader, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, buttonClass, Card, CardBody, CardHeader, EmptyState, PageHeader } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { asUser, requireModule } from "@/lib/session";
 import { setStepAction } from "./actions";
 
 export const metadata = { title: "Your project" };
+
+/** The client's onboarding form: how far along it is, and a link to carry on. */
+function IntakeCard({ href, completion, status }: { href: string; completion: number; status: string }) {
+  const submitted = status === "submitted";
+  return (
+    <Card>
+      <CardBody className="space-y-3">
+        <div className="flex items-start gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand"><ClipboardList className="size-5" /></span>
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-ink">Onboarding form</p>
+            <p className="text-sm text-muted">{submitted ? "Sent to our team. You can still change your answers." : status === "not_started" ? "About you, your business and your offer. It saves as you type." : `${completion}% answered. Pick up where you left off.`}</p>
+          </div>
+          {submitted ? <Badge tone="success">Sent</Badge> : null}
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={completion} aria-valuemin={0} aria-valuemax={100} aria-label="Onboarding form answered">
+          <div className="h-full rounded-full bg-brand" style={{ width: `${completion}%` }} />
+        </div>
+        <Link href={href} className={buttonClass(submitted ? "secondary" : "primary", "sm", "w-full justify-center")}>
+          {submitted ? "Review your answers" : status === "not_started" ? "Start the form" : "Continue"} <ArrowRight className="size-4" />
+        </Link>
+      </CardBody>
+    </Card>
+  );
+}
 
 const PHASE_BADGE = { done: ["Done", "success"], active: ["In progress", "brand"], awaiting: ["Waiting for your approval", "warning"], upcoming: ["Coming up", "neutral"] } as const;
 
@@ -30,12 +57,18 @@ export default async function ClientOnboarding({ params, searchParams }: { param
   const { subAccountId } = await params;
   const ctx = await requireModule(subAccountId, "onboarding");
   const wanted = (await searchParams).project;
-  const project = await asUser((tx) => clientProject(tx, subAccountId, wanted));
+  const [project, intake] = await asUser((tx) => Promise.all([clientProject(tx, subAccountId, wanted), getClientIntake(tx, subAccountId)]));
+  const intakeHref = `/s/${subAccountId}/onboarding/intake`;
   if (!project) {
     return (
       <>
         <PageHeader title="Your project" />
-        <EmptyState icon={Sparkles} title="Your project will appear here">Once our team sets it up, you'll see your onboarding steps, progress and updates on this page.</EmptyState>
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
+          <EmptyState icon={Sparkles} title="Your project will appear here">Once our team sets it up, you'll see your onboarding steps, progress and updates on this page. You can start the onboarding form now.</EmptyState>
+          <div className="self-start">
+            <IntakeCard href={intakeHref} completion={intake.completion} status={intake.status} />
+          </div>
+        </div>
       </>
     );
   }
@@ -51,6 +84,8 @@ export default async function ClientOnboarding({ params, searchParams }: { param
   if (isClient && unread > 0) await asUser((tx) => markUpdatesRead(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, project.id));
 
   const links = { ...project, welcomeVideoUrl: settings.welcomeVideoUrl };
+  // Steps that used to point at the Drive worksheet open the in-app form at their section.
+  const formSection: Record<string, string> = { domain_access: "#domain", payment_gateway: "#payment", meta_access: "#meta" };
   const toStep = (t: ProjectTask): ClientStep => {
     const guide = guideFor(t.taskKey, { agencyName: ctx.agency.name, metaBusinessId: settings.metaBusinessId });
     return {
@@ -61,7 +96,7 @@ export default async function ClientOnboarding({ params, searchParams }: { param
       isOnboarding: t.isOnboarding,
       guide,
       actions: (guide.actions ?? []).flatMap((a) => {
-        const url = a.url ?? (a.source ? stepLink(a.source, links) : null);
+        const url = a.url ?? (a.source ? stepLink(a.source, { ...links, intakeUrl: `${intakeHref}${formSection[t.taskKey ?? ""] ?? ""}` }) : null);
         return url ? [{ label: a.label, url, primary: a.primary }] : [];
       }),
       embedUrl: guide.embed ? stepLink(guide.embed, links) : null,
@@ -75,7 +110,7 @@ export default async function ClientOnboarding({ params, searchParams }: { param
   const fileLinks = [
     { label: "Your Drive folder", url: project.driveFolderUrl, icon: FolderOpen },
     { label: "Assets folder", url: project.assetsFolderUrl, icon: ImageIcon },
-    { label: "On-Boarding Worksheet", url: project.worksheetUrl, icon: FileText },
+    { label: "Old On-Boarding Worksheet", url: project.worksheetUrl, icon: FileText },
     { label: "Start Here video", url: project.startVideoUrl, icon: PlayCircle },
   ].filter((l) => l.url);
 
@@ -150,6 +185,7 @@ export default async function ClientOnboarding({ params, searchParams }: { param
         </div>
 
         <div className="space-y-6">
+          <IntakeCard href={intakeHref} completion={intake.completion} status={intake.status} />
           <section id="updates" className="scroll-mt-20">
             <Card>
               <CardHeader title="Updates" description={unread ? `${unread} new` : "You're all caught up"} />

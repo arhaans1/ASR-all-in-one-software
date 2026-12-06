@@ -59,11 +59,11 @@ const guides = (ctx: GuideContext): Record<string, StepGuide> => ({
       "Any old funnel assets: webinar or VSL recordings, decks and sales-call recordings",
     ],
     actions: [
-      { label: "Open the worksheet", source: "form", primary: true },
+      { label: "Open the onboarding form", source: "form", primary: true },
       { label: "Watch the fill-up guide", source: "video" },
     ],
-    where: "On-Boarding Worksheet · main folder",
-    doneLabel: "I've filled in the worksheet",
+    where: "Your project › Onboarding form",
+    doneLabel: "I've filled in the form",
   },
   upload_logo: {
     eyebrow: "Brand assets",
@@ -106,18 +106,18 @@ const guides = (ctx: GuideContext): Record<string, StepGuide> => ({
   },
   domain_access: {
     eyebrow: "Access",
-    summary: "We need to connect your domain to your funnel pages. In the \"Domain Details\" section of the worksheet, add your domain name and the login for where you bought it (GoDaddy, Hostinger, Namecheap and so on).",
-    bullets: ["Prefer not to share a login? Tell your project manager and we will send you the DNS records to add yourself."],
-    actions: [{ label: "Open the worksheet", source: "form", primary: true }],
-    where: "On-Boarding Worksheet › Domain Details",
+    summary: "We need to connect your domain to your funnel pages. In the \"Your domain\" section of the onboarding form, add your domain name and where you bought it (GoDaddy, Hostinger, Namecheap and so on).",
+    bullets: ["Prefer not to share a login? Choose \"Send me the DNS records\" and we will send you the records to add yourself."],
+    actions: [{ label: "Open the onboarding form", source: "form", primary: true }],
+    where: "Onboarding form › Your domain",
     doneLabel: "I've shared domain access",
   },
   payment_gateway: {
     eyebrow: "Access",
-    summary: "So buyers can pay on your pages, add your Razorpay Key ID and Secret in the \"Payment Gateway Details\" section of the worksheet.",
-    bullets: ["Not sure where to find the keys? Share your Razorpay login instead and our team will get them."],
-    actions: [{ label: "Open the worksheet", source: "form", primary: true }],
-    where: "On-Boarding Worksheet › Payment Gateway Details",
+    summary: "So buyers can pay on your pages, add your Razorpay Key ID and Key Secret in the \"Payment gateway\" section of the onboarding form.",
+    bullets: ["Not sure where to find the keys? Share your gateway login instead and our team will get them."],
+    actions: [{ label: "Open the onboarding form", source: "form", primary: true }],
+    where: "Onboarding form › Payment gateway",
     doneLabel: "I've shared Razorpay details",
   },
   approve_course_outline: {
@@ -191,7 +191,7 @@ export function guideFor(taskKey: string | null | undefined, ctx: GuideContext):
 /** Resolves a step's link source to a URL (the assets folder falls back to the main Drive folder). */
 export function stepLink(
   source: StepLinkSource,
-  links: { driveFolderUrl: string | null; assetsFolderUrl: string | null; startVideoUrl: string | null; worksheetUrl: string | null; welcomeVideoUrl: string | null },
+  links: { driveFolderUrl: string | null; assetsFolderUrl: string | null; startVideoUrl: string | null; worksheetUrl: string | null; welcomeVideoUrl: string | null; intakeUrl?: string | null },
 ): string | null {
   switch (source) {
     case "drive":
@@ -201,7 +201,7 @@ export function stepLink(
     case "video":
       return links.startVideoUrl;
     case "form":
-      return links.worksheetUrl;
+      return links.intakeUrl ?? links.worksheetUrl; // the in-app onboarding form, else an old Drive worksheet
     case "welcome":
       return links.welcomeVideoUrl ?? links.startVideoUrl;
   }

@@ -1,8 +1,11 @@
-import { clientIntake, clientIntakeSecrets, type UserTx } from "@asr/db";
-import { eq, sql } from "drizzle-orm";
+import { clientIntake, clientIntakeSecrets, projects, projectTasks, type UserTx } from "@asr/db";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { decryptSecret, encryptSecret } from "./ai";
-import { INTAKE_SECTIONS, intakeProgress, parseIntakeSection, type IntakeAnswers, type IntakeSecretKind } from "./client-intake-form";
+import { INTAKE_SECTIONS, intakeProgress, intakeStepsDone, parseIntakeSection, type IntakeAnswers, type IntakeSecretKind } from "./client-intake-form";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { getTaxProfile, isValidGstin, saveTaxProfile } from "./gst";
+import { verifyCredentials } from "./payment-providers";
+import { connectPaymentAccount } from "./payments";
 
 export * from "./client-intake-form";
 
@@ -41,8 +44,8 @@ export async function getClientIntake(tx: UserTx, subAccountId: string): Promise
   };
 }
 
-async function writeAnswers(tx: UserTx, scope: Scope, answers: IntakeAnswers, submit: boolean) {
-  const completion = intakeProgress(answers).percent;
+async function writeAnswers(tx: UserTx, scope: Scope, answers: IntakeAnswers, submit: boolean, saved: ClientIntake["secretsSaved"]) {
+  const completion = intakeProgress(answers, saved.map((s) => s.kind)).percent;
   const values = {
     answers,
     completion,
@@ -70,15 +73,20 @@ async function writeAnswers(tx: UserTx, scope: Scope, answers: IntakeAnswers, su
 export async function saveIntakeSection(tx: UserTx, scope: Scope, sectionKey: string, values: unknown) {
   if (!INTAKE_SECTIONS.some((s) => s.key === sectionKey)) throw new UserFacingError("Unknown section.");
   const section = parseIntakeSection(sectionKey, values);
+  if (typeof section.gstin === "string" && section.gstin) {
+    const gstin = section.gstin.replace(/\s/g, "").toUpperCase();
+    section.gstin = gstin;
+    if (!isValidGstin(gstin)) throw new UserFacingError("That GSTIN doesn't look right. It's 15 letters and numbers, like 29ABCDE1234F1ZW.");
+  }
   const current = await getClientIntake(tx, scope.subAccountId);
   const answers: IntakeAnswers = { ...current.answers, [sectionKey]: { ...(current.answers[sectionKey] ?? {}), ...section } };
-  return { ...(await writeAnswers(tx, scope, answers, false)), answers };
+  return { ...(await writeAnswers(tx, scope, answers, false, current.secretsSaved)), answers };
 }
 
 /** The client says they're done (they can still change answers afterwards). */
 export async function submitIntake(tx: UserTx, scope: Scope) {
   const current = await getClientIntake(tx, scope.subAccountId);
-  return writeAnswers(tx, scope, current.answers, true);
+  return writeAnswers(tx, scope, current.answers, true, current.secretsSaved);
 }
 
 /** Seals and saves one login (or removes it when empty). The value is never returned. */
@@ -94,6 +102,13 @@ export async function saveIntakeSecret(tx: UserTx, subAccountId: string, kind: I
   }
 }
 
+/** Saves one login from the form and updates the completion (saved logins count). */
+export async function saveIntakeLogin(tx: UserTx, scope: Scope, kind: IntakeSecretKind, value: string | null) {
+  await saveIntakeSecret(tx, scope.subAccountId, kind, value);
+  const current = await getClientIntake(tx, scope.subAccountId);
+  return writeAnswers(tx, scope, current.answers, false, current.secretsSaved);
+}
+
 /** The shared logins, decrypted: only for agency staff with onboarding.view_secrets (row-level security returns none to anyone else). */
 export async function readIntakeSecrets(tx: UserTx, subAccountId: string): Promise<{ kind: IntakeSecretKind; value: string; updatedAt: string }[]> {
   const rows = await tx
@@ -101,4 +116,95 @@ export async function readIntakeSecrets(tx: UserTx, subAccountId: string): Promi
     .from(clientIntakeSecrets)
     .where(eq(clientIntakeSecrets.subAccountId, subAccountId));
   return rows.map((r) => ({ kind: r.kind as IntakeSecretKind, value: decryptSecret(r.encryptedValue), updatedAt: r.updatedAt.toISOString() }));
+}
+
+/** Merges fields only the server sets (whether the gateway got connected, the GST details applied) into a section. */
+async function setServerFields(tx: UserTx, scope: Scope, sectionKey: string, fields: Record<string, unknown>) {
+  const current = await getClientIntake(tx, scope.subAccountId);
+  const answers: IntakeAnswers = { ...current.answers, [sectionKey]: { ...(current.answers[sectionKey] ?? {}), ...fields } };
+  await writeAnswers(tx, scope, answers, false, current.secretsSaved);
+}
+
+const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+/**
+ * Writes the GSTIN and legal name into the account's business profile (used on GST invoices), keeping the rest of
+ * it. People who can't edit settings (most clients) leave it for the team: "pending" shows on the Intake tab.
+ */
+export async function applyIntakeTaxProfile(tx: UserTx, scope: Scope, answers: IntakeAnswers): Promise<"saved" | "pending" | null> {
+  const b = answers.business ?? {};
+  const gstin = text(b.gstin);
+  const legalName = text(b.legalName);
+  if (!gstin || !legalName) return null;
+  const c = answers.contact ?? {};
+  let result: "saved" | "pending";
+  try {
+    result = await tx.transaction(async (sp) => {
+      const current = await getTaxProfile(sp, scope.subAccountId);
+      if (current.gstin === gstin && current.legalName === legalName) return "saved" as const;
+      const address = current.address ?? ([c.address, c.city, c.state, c.pincode].map(text).filter(Boolean).join(", ") || null);
+      await saveTaxProfile(sp, scope, { gstin, legalName, address, hsnSac: current.hsnSac, gstRate: current.gstRate, invoicePrefix: current.invoicePrefix });
+      return "saved" as const;
+    });
+  } catch (error) {
+    // No permission, or details the profile needs that the intake doesn't have yet (e.g. the address): the team finishes it.
+    if (error instanceof UserFacingError || (error as { name?: string }).name === "ZodError") result = "pending";
+    else throw error;
+  }
+  if (b.taxProfile !== result) await setServerFields(tx, scope, "business", { taxProfile: result });
+  return result;
+}
+
+/**
+ * Connects Razorpay with the Key ID and Key Secret from the intake (checked with Razorpay, saved encrypted in
+ * Payments like Settings › Payments does). Clients who can't connect payment accounts send the sealed Key Secret
+ * to the team instead. Wrong keys are reported back so the client can fix them.
+ */
+export async function connectIntakeGateway(
+  tx: UserTx,
+  scope: Scope,
+  input: { keyId: string; keySecret: string },
+  verify: typeof verifyCredentials = verifyCredentials,
+): Promise<"connected" | "sent"> {
+  const keyId = input.keyId.trim();
+  const keySecret = input.keySecret.trim();
+  if (!/^rzp_(test|live)_\w{6,}$/.test(keyId)) throw new UserFacingError("Razorpay Key IDs start with rzp_live_ (or rzp_test_ for test keys).");
+  if (keySecret.length < 10 || keySecret.length > 200) throw new UserFacingError("Paste the whole Key Secret.");
+  let status: "connected" | "sent";
+  try {
+    await tx.transaction((sp) => connectPaymentAccount(sp, scope, { provider: "razorpay", publicKey: keyId, secret: keySecret }, verify));
+    status = "connected";
+  } catch (error) {
+    if (!(error instanceof UserFacingError) || error.message !== "Only admins can connect payment accounts.") throw error;
+    await saveIntakeSecret(tx, scope.subAccountId, "gateway_key_secret", keySecret);
+    status = "sent";
+  }
+  await setServerFields(tx, scope, "payment", { provider: "razorpay", keyId, gatewayStatus: status });
+  return status;
+}
+
+/**
+ * Ticks the client's onboarding steps that the intake now covers (fill in the worksheet, domain, payment gateway,
+ * Meta access) on their open projects. It never unticks. Returns the step keys it ticked.
+ */
+export async function syncIntakeSteps(tx: UserTx, subAccountId: string): Promise<string[]> {
+  const intake = await getClientIntake(tx, subAccountId);
+  const want = intakeStepsDone(intake.answers, intake.secretsSaved.map((s) => s.kind), intake.status === "submitted");
+  if (!want.length) return [];
+  const tasks = await tx
+    .select({ id: projectTasks.id, key: projectTasks.taskKey })
+    .from(projectTasks)
+    .innerJoin(projects, eq(projects.id, projectTasks.projectId))
+    .where(and(eq(projectTasks.subAccountId, subAccountId), eq(projectTasks.owner, "client"), eq(projectTasks.done, false), inArray(projectTasks.taskKey, want), ne(projects.status, "closed")));
+  const ticked: string[] = [];
+  for (const t of tasks) {
+    try {
+      await tx.transaction((sp) => sp.execute(sql`select app.set_client_task(${t.id}::uuid, true)`));
+      ticked.push(t.key!);
+    } catch (error) {
+      const code = (error as { cause?: { code?: string } }).cause?.code;
+      if (code !== "42501" && code !== "P0002") throw error;
+    }
+  }
+  return [...new Set(ticked)];
 }

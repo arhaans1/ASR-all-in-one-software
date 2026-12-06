@@ -22,5 +22,25 @@ The client's onboarding questions live in the app (replacing the Google Drive wo
   programme questions when the client says they have no paid programme yet.
 - A submitted intake stays submitted when the client corrects an answer later.
 
+### The form
+
+The client fills it in at **Client onboarding › Onboarding form** (`/s/<account>/onboarding/intake`). The onboarding
+page shows how far along it is, also before a project exists. The team can open the same page; their changes save to
+the client's answers.
+
+- Each section saves itself a moment after the client stops typing. Logins have their own Save button, are sealed on
+  save and show only "Saved securely" afterwards. Saved logins count towards completion.
+- **GST:** a GSTIN is checked (format and check digit) and, with the legal name, written into the account's business
+  profile used on GST invoices (`applyIntakeTaxProfile`). For people who can't edit settings it waits for the team
+  (`answers.business.taxProfile = "pending"`).
+- **Razorpay:** Connect checks the Key ID and Key Secret with Razorpay and saves them in Payments like Settings ›
+  Payments does (`connectIntakeGateway`). Clients who can't connect payment accounts send the Key Secret sealed to the
+  team instead (`gateway_key_secret`, `answers.payment.gatewayStatus = "sent"`). Instamojo and Cashfree use the login.
+- **Steps tick themselves** (`syncIntakeSteps`, never unticking) on the client's open projects:
+  "fill in the worksheet" once every question section that applies is complete or the client presses Submit;
+  "domain access" once the domain section is complete (with the login route, both parts saved); "payment gateway"
+  once Razorpay is connected, the Key Secret sent with the Key ID, or the gateway login and password saved; "Meta
+  access" once they confirm partner access. The steps' guides open the form at their section.
+
 Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSection`, `submitIntake`, `saveIntakeSecret`,
 `readIntakeSecrets`). Migrations 0282 and 0283.
