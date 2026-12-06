@@ -64,6 +64,7 @@ Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "R
 | Channels | SMS, email, WhatsApp, Facebook / Instagram DMs, web chat, calls | Email (built-in or own mailbox, two-way), WhatsApp (official API and QR), website chat widget, internal notes. SMS and calls: skipped (decided) |
 | Inbox tools | Assign, snippets, scheduled messages, star, mark unread | Assign, snippets, send later, star, mark unread, files (docs/CONVERSATIONS.md) |
 | Chat widget | Bubble on any site, name / email / phone, replies in the inbox | Same (docs/CONVERSATIONS.md "Website chat widget"); no files on the public side |
+| Conversation AI | AI bot replies on chat, SMS, WhatsApp, social DMs; hand-off to a human | AI replies on website chat, WhatsApp (API) and WhatsApp (QR) with the account's own AI key, instructions and business details; hands off with a note (asked for, can't help, reply limit), a team member's reply stops it (docs/CONVERSATIONS.md "AI replies") |
 
 ## Calendars
 

@@ -169,3 +169,33 @@ A chat bubble for any website, like GoHighLevel's chat widget. Visitors type a m
 - **Database:** `app.chat_widget` (the look, only while on) and `app.chat_start` (first message) are open to signed-out visitors; reading and sending later messages (`app.chat_visitor_messages`, `app.chat_visitor_send`) are server-only (`app_service`), after the session signature is checked.
 - **Limits:** 2,000 characters a message; 20 messages per 5 minutes per chat; 60 new chat messages a minute per account; per visitor address 5 new chats and 60 messages per 10 minutes; a hidden honeypot field drops bots. No files and no CAPTCHA.
 - **Automations:** a chat message ends runs waiting for "they reply", and new contacts start "Contact created" automations as usual. "Customer replied" is for email and WhatsApp only.
+
+## AI replies
+
+The AI can answer website chat and WhatsApp messages for the client account, using the account's own AI key
+(Pages → AI settings: Claude, ChatGPT, Grok or OpenRouter), so AI usage is billed to the client. Set it up under
+Conversations → Channels → **AI replies** (admins).
+
+- **Channels**: Website chat, WhatsApp (API) and WhatsApp (QR), each on or off. Email is never answered by the AI.
+- **What it knows**: a name for the assistant (e.g. "Asha from Smile Dental"), **instructions** (its job and tone,
+  e.g. "help people choose a treatment and get them to book a free consultation: <booking link>") and
+  **business details** (services, prices, hours, address, links, FAQs). It uses only these facts and never invents
+  prices, offers or promises.
+- **Handing off**: when the person asks for a human, is upset, has a payment or refund problem, needs advice the
+  details don't cover, or after the set number of AI replies in one conversation (10 by default), the AI hands the
+  conversation to the team: it sends the hand-off message ("Someone from our team will reply shortly") if it has
+  nothing better to say, leaves a note in the thread with the reason, and marks it unread.
+- **The team takes over** by replying: a team member's own message in a conversation the AI was answering stops the
+  AI there. The thread shows "AI replying" / "Handed to the team" / "AI off" with **Stop AI** and **Let AI reply**.
+- It replies within seconds on website chat and WhatsApp (API), and within a minute on WhatsApp (QR). Messages older
+  than 30 minutes (if the app was down) are left for the team.
+- AI messages show as "AI" in the thread. Do not disturb, the plan's WhatsApp allowance and its monthly AI request
+  limit apply; without an AI key, or over a limit, the conversation goes straight to the team with a note.
+- Database: `conversation_ai` (one row per client account; admins write, everyone with Conversations reads);
+  `conversations.ai_status` (null, `active`, `handed_off`, `off`), `ai_replies`, `ai_pending_at`; messages from the
+  AI have `origin = 'ai'`. The trigger `conversation_ai` on messages marks a conversation as waiting; the server claims
+  it with `app.conversation_ai_claim` and records the reply with `app.conversation_ai_reply` (both server only),
+  migrations 0292/0293. `runConversationAi` (packages/core/src/conversation-ai.ts) runs right after a chat or WhatsApp
+  (API) message arrives and in the every-minute tick.
+- MCP connector: `get_conversation_ai`, `update_conversation_ai` and `set_conversation_ai` (Stop AI / Let AI reply on one conversation).
+- Nothing runs while Conversations is locked or hidden for the account (docs/HIERARCHY.md).

@@ -3812,3 +3812,37 @@ describe("goals", () => {
     expect(lost!.wonAt).toBeNull();
   });
 });
+
+describe("conversation AI (docs/CONVERSATIONS.md \"AI replies\")", () => {
+  it("everyone with Conversations reads the settings, only admins write; the AI columns and server functions stay server-side", async () => {
+    const { conversationAi } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const agent = await t.createUser("ai-agent@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: agent, role: "user", modules: ["conversations"] }));
+    const row = { ...base, enabled: true, channels: ["chat"], instructions: "Help people book a class." };
+
+    const [s] = await as(ids.clientAdmin, (tx) => tx.insert(conversationAi).values({ ...row, createdBy: ids.clientAdmin }).returning());
+    expect(await as(agent, (tx) => tx.select().from(conversationAi))).toHaveLength(1);
+    expect(await as(agent, (tx) => tx.update(conversationAi).set({ enabled: false }).returning())).toEqual([]);
+    expect(await as(agent, (tx) => tx.delete(conversationAi).returning())).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.update(conversationAi).set({ maxReplies: 5 }).where(eq(conversationAi.id, s!.id)).returning())).toHaveLength(1);
+    // Others: nothing.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(conversationAi))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(conversationAi).values({ ...row, subAccountId: ids.subA1 })))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(conversationAi)))).toBe("42501");
+    // The database checks the settings: one row per account, known channels, 1–50 replies.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(conversationAi).values(row)))).toBe("23505");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(conversationAi).set({ channels: ["email"] }).where(eq(conversationAi.id, s!.id))))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(conversationAi).set({ maxReplies: 0 }).where(eq(conversationAi.id, s!.id))))).toBe("23514");
+    // Audited.
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "conversation_ai"), eq(auditLog.entityId, s!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["insert", "update"]);
+
+    const fns = await t.admin.execute<{ a: boolean; b: boolean; c: boolean }>(sql`select
+      has_function_privilege('authenticated', 'app.conversation_ai_claim(int)', 'execute') as a,
+      has_function_privilege('authenticated', 'app.conversation_ai_reply(uuid, text, text, boolean, text, int, text, text)', 'execute') as b,
+      has_function_privilege('authenticated', 'app.on_message_conversation_ai()', 'execute') as c`);
+    expect(fns[0]).toEqual({ a: false, b: false, c: false });
+    await as(ids.ownerA, (tx) => tx.delete(conversationAi).where(eq(conversationAi.id, s!.id)));
+  });
+});

@@ -2129,6 +2129,20 @@
       "when": 1796554457255,
       "tag": "0291_contact_lead_score_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 304,
+      "version": "7",
+      "when": 1796554458255,
+      "tag": "0292_conversation_ai",
+      "breakpoints": true
+    },
+    {
+      "idx": 305,
+      "version": "7",
+      "when": 1796554459255,
+      "tag": "0293_conversation_ai_fns",
+      "breakpoints": true
     }
   ]
 }

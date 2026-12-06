@@ -1,7 +1,11 @@
 import { chatMessages, publicChatWidget, sendChatMessage, startChat, UserFacingError } from "@asr/core";
 import { getDatabase, withAnon, withService } from "@asr/db";
+import { after } from "next/server";
 import { ZodError } from "zod";
+import { kickConversationAi } from "@/lib/conversation-ai";
 
+// AI replies run after the response (an AI call can take several seconds).
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, x-chat-token", "access-control-allow-methods": "GET, POST, OPTIONS" };
@@ -31,8 +35,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ chan
     const widget = await withAnon(db, (tx) => publicChatWidget(tx, channelId));
     return widget ? json({ widget }) : json({ error: "Chat isn't available." }, 404);
   }
-  const after = new URL(request.url).searchParams.get("after");
-  const messages = await withService(db, (tx) => chatMessages(tx, channelId, token, after));
+  const afterCursor = new URL(request.url).searchParams.get("after");
+  const messages = await withService(db, (tx) => chatMessages(tx, channelId, token, afterCursor));
   return messages ? json({ messages }) : json({ error: "Your chat has expired. Please start a new one." }, 401);
 }
 
@@ -57,12 +61,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ cha
       const token = await withAnon(db, (tx) =>
         startChat(tx, channelId, { name: String(body.name ?? ""), email: String(body.email ?? ""), phone: String(body.phone ?? ""), message: String(body.message ?? "") }),
       );
+      // AI replies, if they're on (docs/CONVERSATIONS.md "AI replies").
+      if (token) after(kickConversationAi);
       return json({ token });
     }
     if (body.action === "send") {
       const token = request.headers.get("x-chat-token") ?? "";
       if (tooMany(`send:${channelId}:${ip}`, 60)) return json({ error: "Too many messages. Please wait a minute and try again." }, 429);
       await withService(db, (tx) => sendChatMessage(tx, channelId, token, String(body.body ?? "")));
+      after(kickConversationAi);
       return json({ ok: true });
     }
     return json({ error: "Invalid request." }, 400);

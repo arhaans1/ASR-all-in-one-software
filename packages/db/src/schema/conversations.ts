@@ -75,6 +75,15 @@ export const conversations = pgTable(
     starred: boolean("starred").notNull().default(false),
     /** WhatsApp (QR): the number this contact last wrote to or was written from ("sticky"); replies go from it. */
     whatsappQrChannelId: uuid("whatsapp_qr_channel_id"),
+    /**
+     * AI replies (docs/CONVERSATIONS.md "AI replies"): null = the AI may reply, "active" = it is replying,
+     * "handed_off" = it passed the conversation to the team, "off" = a team member took over or stopped it.
+     */
+    aiStatus: text("ai_status"),
+    /** How many AI replies this conversation has had (the hand-off limit counts these). */
+    aiReplies: integer("ai_replies").notNull().default(0),
+    /** An incoming message is waiting for an AI reply (since then). */
+    aiPendingAt: timestamp("ai_pending_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -83,6 +92,7 @@ export const conversations = pgTable(
     unique("conversations_contact_key").on(t.contactId),
     unique("conversations_id_sub_account_key").on(t.id, t.subAccountId),
     check("conversations_status_check", sql`${t.status} in ('open', 'closed')`),
+    check("conversations_ai_status_check", sql`${t.aiStatus} is null or ${t.aiStatus} in ('active', 'handed_off', 'off')`),
     index("conversations_inbox_idx").on(t.subAccountId, t.lastMessageAt.desc()),
     index("conversations_assignee_idx").on(t.subAccountId, t.assignedUserId, t.lastMessageAt.desc()),
     index("conversations_starred_idx").on(t.subAccountId, t.lastMessageAt.desc()).where(sql`${t.starred}`),
@@ -136,7 +146,7 @@ export const messages = pgTable(
     sentBy: uuid("sent_by").references(() => profiles.id, { onDelete: "set null" }),
     /** Files sent with the message: [{ path, name, size, type }] in the private "attachments" bucket (path starts with the sub-account id). */
     attachments: jsonb("attachments").$type<MessageAttachment[]>().notNull().default([]),
-    /** Where an outbound message came from when it wasn't sent by the app: "mailbox" = sent from the connected mailbox itself (its Sent folder). */
+    /** Where an outbound message came from when no one sent it from the app: "mailbox" = sent from the connected mailbox itself (its Sent folder); "ai" = an AI reply. */
     origin: text("origin"),
     /** "Send later": when a scheduled message goes out (status "scheduled" until then; "cancelled" if called off). */
     scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
@@ -162,7 +172,7 @@ export const messages = pgTable(
     check("messages_social_check", sql`(${t.social} is null or (jsonb_typeof(${t.social}) = 'object' and pg_column_size(${t.social}) <= 2000)) and ((${t.channel} in ('facebook', 'instagram')) = (${t.social} is not null) or ${t.direction} = 'note')`),
     check("messages_status_check", sql`${t.status} in ('queued', 'sent', 'delivered', 'read', 'failed', 'received', 'scheduled', 'cancelled')`),
     check("messages_scheduled_check", sql`(${t.status} = 'scheduled') <= (${t.scheduledFor} is not null)`),
-    check("messages_origin_check", sql`${t.origin} is null or ${t.origin} in ('mailbox')`),
+    check("messages_origin_check", sql`${t.origin} is null or ${t.origin} in ('mailbox', 'ai')`),
     index("messages_conversation_idx").on(t.conversationId, t.createdAt),
     index("messages_scheduled_idx").on(t.scheduledFor).where(sql`${t.status} = 'scheduled'`),
     index("messages_pending_media_idx").on(t.createdAt).where(sql`${t.pendingMedia} is not null`),
@@ -254,5 +264,38 @@ export const messageSnippets = pgTable(
     check("message_snippets_name_check", sql`length(btrim(${t.name})) between 1 and 80`),
     check("message_snippets_subject_check", sql`length(${t.subject}) <= 200`),
     check("message_snippets_body_check", sql`length(btrim(${t.body})) between 1 and 5000`),
+  ],
+);
+
+/**
+ * AI replies (docs/CONVERSATIONS.md "AI replies"): one row per client account. The AI answers website chat and
+ * WhatsApp messages with the account's own AI key, and hands the conversation to the team when it can't help.
+ */
+export const conversationAi = pgTable(
+  "conversation_ai",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    enabled: boolean("enabled").notNull().default(false),
+    /** Which channels it answers: chat, whatsapp, whatsapp_qr. */
+    channels: text("channels").array().notNull().default(sql`'{chat}'::text[]`),
+    /** What the assistant calls itself. */
+    name: text("name").notNull().default(""),
+    /** Its job and tone (what to help with, what to aim for). */
+    instructions: text("instructions").notNull().default(""),
+    /** The facts it may use: services, prices, hours, links, FAQs. */
+    knowledge: text("knowledge").notNull().default(""),
+    handoffMessage: text("handoff_message").notNull().default(""),
+    /** After this many AI replies in one conversation, it goes to the team. */
+    maxReplies: integer("max_replies").notNull().default(10),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "conversation_ai_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("conversation_ai_sub_account_key").on(t.subAccountId),
+    check("conversation_ai_channels_check", sql`${t.channels} <@ array['chat', 'whatsapp', 'whatsapp_qr']::text[]`),
+    check("conversation_ai_lengths_check", sql`length(${t.name}) <= 60 and length(${t.instructions}) <= 4000 and length(${t.knowledge}) <= 20000 and length(${t.handoffMessage}) <= 500`),
+    check("conversation_ai_max_replies_check", sql`${t.maxReplies} between 1 and 50`),
   ],
 );
