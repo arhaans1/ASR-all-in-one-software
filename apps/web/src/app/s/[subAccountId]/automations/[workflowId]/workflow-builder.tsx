@@ -1006,6 +1006,38 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
           <p className="text-xs text-muted sm:col-span-2">Changes the contact&apos;s most recent deal in this pipeline. Skipped when they have none.</p>
         </div>
       );
+    case "number_math": {
+      const numberFields = options.contactFields.filter((c) => c.type === "number" || c.type === "monetary");
+      const known = s.field === "" || numberFields.some((c) => c.id === s.field);
+      return (
+        <div className={cn(box, "space-y-2")}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <Label htmlFor={f("op")}>Do</Label>
+              <Select id={f("op")} value={s.op} disabled={disabled} onChange={(e) => onChange({ op: e.target.value as "add" })}>
+                <option value="add">Add</option>
+                <option value="subtract">Take away</option>
+                <option value="multiply">Multiply by</option>
+                <option value="divide">Divide by</option>
+              </Select>
+            </div>
+            <div className="w-40">
+              <Label htmlFor={f("amt")}>Amount</Label>
+              <Input id={f("amt")} value={s.amount} disabled={disabled} placeholder="1 or {{webhook.amount}}" onChange={(e) => onChange({ amount: e.target.value })} />
+            </div>
+            <div>
+              <Label htmlFor={f("field")}>{s.op === "add" ? "To" : s.op === "subtract" ? "From" : "Field"}</Label>
+              <Select id={f("field")} value={known ? s.field : "__other"} disabled={disabled} onChange={(e) => onChange({ field: e.target.value === "__other" ? s.field : e.target.value })}>
+                <option value="">Choose a number field…</option>
+                {numberFields.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {!known ? <option value="__other">{s.field} (not found)</option> : null}
+              </Select>
+            </div>
+          </div>
+          <p className="text-xs text-muted">{numberFields.length ? "A blank field counts as 0. Money fields keep 2 decimals." : "Add a Number or Money custom field for contacts first (Settings → Custom fields)."}</p>
+        </div>
+      );
+    }
     case "update_field": {
       const custom = options.contactFields.find((c) => c.id === s.field);
       const known = s.field === "" || s.field in UPDATABLE_FIELDS || Boolean(custom);

@@ -22,6 +22,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   move_opportunity: { type: "move_opportunity", pipelineId: "<pipeline id>", stageId: "<stage id>", createIfMissing: true },
   set_opportunity_status: { type: "set_opportunity_status", pipelineId: "<pipeline id or empty for any>", status: "won" },
   update_field: { type: "update_field", field: "city", value: "{{webhook.city}}" },
+  number_math: { type: "number_math", field: "visits", op: "add", amount: "1" },
   assign_owner: { type: "assign_owner", userIds: ["<user id>"], keepExisting: true },
   set_dnd: { type: "set_dnd", channels: ["whatsapp"], on: true },
   add_note: { type: "add_note", body: "Came in from the {{contact.source}} form" },

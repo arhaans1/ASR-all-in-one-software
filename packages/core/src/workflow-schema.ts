@@ -217,6 +217,7 @@ export const STEP_TYPES = {
   move_opportunity: "Move deal to stage",
   set_opportunity_status: "Set deal status",
   update_field: "Update contact field",
+  number_math: "Math operation (number field)",
   assign_owner: "Assign owner",
   set_dnd: "Set Do not disturb",
   add_note: "Add note",
@@ -375,6 +376,14 @@ const simpleSteps = [
     type: z.literal("update_field"),
     field: z.string().trim().min(1, "Choose a field").max(60),
     value: z.string().max(5000).default(""),
+  }),
+  /** Adds, takes away, multiplies or divides a number / money custom field (blank counts as 0). `amount` may use merge fields. */
+  z.object({
+    id,
+    type: z.literal("number_math"),
+    field: z.string().trim().min(1, "Choose a number field").max(60),
+    op: z.enum(["add", "subtract", "multiply", "divide"]),
+    amount: z.string().trim().min(1, "Enter the amount").max(200),
   }),
   /** Turns Do not disturb on or off for email and / or WhatsApp (nothing is sent on a channel that's on). */
   z.object({
@@ -571,6 +580,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, pipelineId: "", status: "won", lostReason: "" };
     case "update_field":
       return { id: stepId, type, field: "", value: "" };
+    case "number_math":
+      return { id: stepId, type, field: "", op: "add", amount: "1" };
     case "assign_owner":
       return { id: stepId, type, userIds: [], keepExisting: true };
     case "set_dnd":
@@ -673,6 +684,8 @@ export function describeStep(s: WorkflowStep): string {
       return `Mark deal ${OPPORTUNITY_STATUS_WORDS[s.status]}`;
     case "update_field":
       return s.value.trim() ? `Set ${fieldName(s.field)} to “${s.value.trim().slice(0, 40)}”` : `Clear ${fieldName(s.field)}`;
+    case "number_math":
+      return s.op === "add" ? `Add ${s.amount} to ${s.field}` : s.op === "subtract" ? `Take ${s.amount} from ${s.field}` : s.op === "multiply" ? `Multiply ${s.field} by ${s.amount}` : `Divide ${s.field} by ${s.amount}`;
     case "assign_owner":
       return s.userIds.length > 1 ? `Assign owner (shared between ${s.userIds.length} people)` : "Assign owner";
     case "set_dnd":

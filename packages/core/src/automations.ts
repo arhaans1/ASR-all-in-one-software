@@ -267,6 +267,36 @@ export async function runUpdateField(run: Runner, enrollmentId: string, field: s
   return { skipped: false, detail: row?.r === "cleared" ? "cleared" : "done", shown };
 }
 
+const toNumber = (v: string) => Number(v.replace(/[,\s₹$]/g, ""));
+
+/**
+ * "Math operation": the field's current value (as this run knows it; blank = 0) with the amount added, taken away,
+ * multiplied or divided, saved like "Update contact field". Only number and money custom fields.
+ */
+export async function runNumberMath(
+  run: Runner,
+  enrollmentId: string,
+  step: { field: string; op: "add" | "subtract" | "multiply" | "divide" },
+  amountText: string,
+  current: string | undefined,
+): Promise<{ skipped: boolean; detail: string; shown: string | null }> {
+  const skip = (detail: string) => ({ skipped: true, detail, shown: null });
+  const [row] = await run((tx) => tx.execute<{ d: FieldDefRow | null }>(sql`select app.workflow_field_def(${enrollmentId}, ${step.field}) as d`));
+  const def = row?.d;
+  if (!def) return skip("there's no contact field with that key");
+  if (def.type !== "number" && def.type !== "monetary") return skip("that isn't a number field");
+  const amount = toNumber(amountText.trim());
+  if (!amountText.trim() || !Number.isFinite(amount)) return skip(`the amount “${amountText.trim().slice(0, 40)}” isn't a number`);
+  const before = current?.trim() ? toNumber(current) : 0;
+  if (!Number.isFinite(before)) return skip("the field's value isn't a number");
+  if (step.op === "divide" && amount === 0) return skip("can't divide by 0");
+  const raw = step.op === "add" ? before + amount : step.op === "subtract" ? before - amount : step.op === "multiply" ? before * amount : before / amount;
+  const result = Math.round(raw * 1e6) / 1e6; // no 0.30000000000000004
+  if (!Number.isFinite(result) || Math.abs(result) > 1e15) return skip("the result is too big");
+  const r = await runUpdateField(run, enrollmentId, step.field, String(result));
+  return r.skipped ? r : { ...r, detail: `now ${r.shown}` };
+}
+
 function mergeContext(e: Claimed, timeZone?: string): MergeContext {
   const c = e.contact;
   const name = [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || c.phone || "";
@@ -447,6 +477,13 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             contact[step.field] = r.shown;
             if (step.field === "first_name" || step.field === "last_name") contact.name = [contact.first_name, contact.last_name].filter(Boolean).join(" ") || contact.email || contact.phone || "";
           }
+          break;
+        }
+        case "number_math": {
+          const r = await runNumberMath(run, e.id, step, render(step.amount), (ctx.contact as Record<string, string | undefined>)[step.field]);
+          if (r.skipped) kind = "skipped";
+          detail = `${describeStep(step)}: ${r.detail}`;
+          if (r.shown !== null) (ctx.contact as Record<string, string | undefined>)[step.field] = r.shown;
           break;
         }
         case "assign_owner": {
