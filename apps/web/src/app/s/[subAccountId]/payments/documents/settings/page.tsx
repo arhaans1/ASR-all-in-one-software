@@ -1,9 +1,9 @@
-import { getBillingSettings, nextNumber } from "@asr/core";
+import { getBillingSettings, nextNumber, REMINDER_DAYS, reminderDayLabel } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Card, CardBody, CardHeader, Field, PageHeader, SelectField, Textarea, Label } from "@/components/ui";
+import { Card, CardBody, CardHeader, Checkbox, Field, PageHeader, SelectField, Textarea, Label } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { saveBillingSettingsAction } from "../actions";
 
@@ -79,6 +79,25 @@ export default async function DocumentSettingsPage({ params }: { params: Promise
               <option value="6">6</option>
             </SelectField>
             <p className="text-xs text-muted">Prefixes can use letters, numbers, “-” and “/” (GST invoice numbers allow up to 16 characters in all).</p>
+          </CardBody>
+        </Card>
+
+        <Card data-reminder-settings="">
+          <CardHeader
+            title="Payment reminders"
+            description="Email clients about unpaid invoices around the due date (or the due date of the next part of a payment schedule), from your account's email, from 9 am. Each invoice can turn them off. Clients with Do not disturb on for email get none."
+          />
+          <CardBody className="space-y-4">
+            <Checkbox name="remindersEnabled" label="Send payment reminders for unpaid invoices" defaultChecked={s.remindersEnabled} />
+            <fieldset>
+              <legend className="mb-2 text-sm font-medium text-ink">Send them</legend>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {REMINDER_DAYS.map((d) => (
+                  <Checkbox key={d} name="reminderDays" value={String(d)} label={reminderDayLabel(d)} defaultChecked={s.reminderDays.includes(d)} />
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-muted">Invoices without a due date get no reminders. Days before the invoice was sent are skipped.</p>
+            </fieldset>
           </CardBody>
         </Card>
 

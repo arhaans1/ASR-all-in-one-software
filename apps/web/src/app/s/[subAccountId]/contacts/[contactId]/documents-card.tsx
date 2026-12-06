@@ -1,5 +1,5 @@
 import { formatMoney, type listDocuments } from "@asr/core";
-import { KIND_LABEL, type DocumentKind } from "@asr/core/document-math";
+import { KIND_LABEL, type DocumentKind, isOverdue } from "@asr/core/document-math";
 import Link from "next/link";
 import { ButtonLink, Card, CardBody, CardHeader } from "@/components/ui";
 import { StatusBadge } from "../../payments/documents/status-badge";
@@ -23,7 +23,7 @@ export function DocumentsCard({ subAccountId, contactId, docs, canCreate }: { su
                 </Link>
                 <span className="flex items-center gap-2">
                   <span className="tabular-nums text-muted">{formatMoney(d.total, d.currency)}</span>
-                  <StatusBadge status={d.status} paid={Boolean(d.paidAt)} partlyPaid={d.amountPaid > 0} />
+                  <StatusBadge status={d.status} paid={Boolean(d.paidAt)} partlyPaid={d.amountPaid > 0} overdue={isOverdue(d)} />
                 </span>
               </li>
             ))}

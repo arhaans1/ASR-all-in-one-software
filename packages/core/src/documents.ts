@@ -1,4 +1,4 @@
-import { billingDocumentPayments, billingDocuments, billingSettings, contacts, products, subAccounts, subscriptions, taxProfiles, type DocumentClient, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
+import { billingDocumentPayments, billingDocumentReminders, billingDocuments, billingSettings, contacts, products, subAccounts, subscriptions, taxProfiles, type DocumentClient, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
 import { and, asc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -97,6 +97,15 @@ export const billingSettingsInput = z.object({
   nonGstPrefix: prefix.default("BILL-"),
   nonGstNext: next.default(1),
   numberPadding: z.coerce.number().int().min(0).max(6).default(0),
+  /** Email clients about unpaid invoices around the due date (docs/DOCUMENTS.md "Payment reminders"). */
+  remindersEnabled: z.boolean().default(false),
+  /** Days from the due date: -3 is three days before, 0 the due date, 7 a week after. */
+  reminderDays: z
+    .array(z.coerce.number().int())
+    .default([-3, 0, 3, 7])
+    .transform((d) => [...new Set(d)].sort((a, b) => a - b))
+    .refine((d) => d.length >= 1, "Pick at least one day to send reminders on")
+    .refine((d) => d.every((x) => (REMINDER_DAYS as readonly number[]).includes(x)), "Pick the reminder days from the list"),
 }).superRefine((s, ctx) => {
   const number = `${s.invoicePrefix}${String(s.invoiceNext).padStart(s.numberPadding, "0")}`;
   if (number.length > 16)
@@ -106,6 +115,16 @@ export const billingSettingsInput = z.object({
       message: `GST invoice numbers can have up to 16 characters, and the next one (${number}) would have ${number.length}. Shorten the GST invoice prefix or the minimum digits.`,
     });
 });
+/** The days payment reminders can go out on, relative to the due date. */
+export const REMINDER_DAYS = [-7, -3, -1, 0, 1, 3, 7, 14, 30] as const;
+
+/** "3 days before", "on the due date", "1 day after". */
+export function reminderDayLabel(offset: number) {
+  if (offset === 0) return "on the due date";
+  const n = Math.abs(offset);
+  return `${n} day${n === 1 ? "" : "s"} ${offset < 0 ? "before" : "after"}`;
+}
+
 export type BillingSettings = z.infer<typeof billingSettingsInput> & { saved: boolean };
 
 /** The account's document settings (the defaults until saved). */
@@ -218,6 +237,8 @@ export const documentInput = z.object({
   requiresSignature: z.boolean().optional(),
   /** Invoices: parts of the total due by dates (null: paid in one go). */
   paymentSchedule: paymentScheduleInput.nullish(),
+  /** Invoices: send the account's payment reminders for this one. */
+  reminders: z.boolean().optional(),
 });
 export type DocumentInput = z.input<typeof documentInput>;
 
@@ -248,6 +269,7 @@ export async function listDocuments(tx: UserTx, subAccountId: string, opts: { ki
       paidAt: billingDocuments.paidAt,
       /** Paid so far through payments in parts (invoices). */
       amountPaid: sql<number>`(select coalesce(sum(p.amount), 0)::int from public.billing_document_payments p where p.document_id = ${billingDocuments.id})`,
+      paymentSchedule: billingDocuments.paymentSchedule,
       createdAt: billingDocuments.createdAt,
     })
     .from(billingDocuments)
@@ -266,12 +288,22 @@ export async function getDocument(tx: UserTx, subAccountId: string, id: string) 
     .from(billingDocuments)
     .where(and(eq(billingDocuments.subAccountId, subAccountId), or(eq(billingDocuments.sourceDocumentId, doc.id), doc.sourceDocumentId ? eq(billingDocuments.id, doc.sourceDocumentId) : sql`false`)));
   const payments = doc.kind === "invoice" ? await listDocumentPayments(tx, doc.id) : [];
+  const remindersSent =
+    doc.kind === "invoice"
+      ? await tx
+          .select({ id: billingDocumentReminders.id, dueDate: billingDocumentReminders.dueDate, offsetDays: billingDocumentReminders.offsetDays, amount: billingDocumentReminders.amount, sentAt: billingDocumentReminders.sentAt })
+          .from(billingDocumentReminders)
+          .where(eq(billingDocumentReminders.documentId, doc.id))
+          .orderBy(asc(billingDocumentReminders.sentAt))
+      : [];
   const amountPaid = doc.paidAt ? (doc.paidAmount ?? doc.total) : payments.reduce((a, p) => a + p.amount, 0);
   return {
     ...doc,
     source: related.find((r) => r.id === doc.sourceDocumentId) ?? null,
     derived: related.filter((r) => r.sourceDocumentId === doc.id),
     payments,
+    /** Payment reminders emailed so far (oldest first). */
+    remindersSent,
     amountPaid,
     schedule: scheduleParts(doc.total, doc.paymentSchedule, amountPaid),
   };
@@ -360,6 +392,7 @@ export async function createDocument(
         paymentLink: data.paymentLink ?? false,
         requiresSignature: data.requiresSignature ?? kind === "contract",
         paymentSchedule: kind === "invoice" ? (data.paymentSchedule ?? null) : null,
+        reminders: data.reminders ?? true,
         createdBy: scope.userId,
       })
       .returning({ id: billingDocuments.id });
@@ -402,6 +435,7 @@ export async function updateDocument(tx: UserTx, subAccountId: string, id: strin
   if (data.paymentLink !== undefined) set.paymentLink = data.paymentLink;
   if (data.requiresSignature !== undefined) set.requiresSignature = data.requiresSignature;
   if (data.paymentSchedule !== undefined) set.paymentSchedule = data.paymentSchedule;
+  if (data.reminders !== undefined) set.reminders = data.reminders;
   if (!Object.keys(set).length) return;
   try {
     const rows = await tx
@@ -930,6 +964,72 @@ export async function runDocumentEmails(run: <T>(fn: (tx: UserTx) => Promise<T>)
       if (status === "sent") sent++;
     } catch (error) {
       console.error("document email failed", d.id, error);
+    }
+  }
+  return { due: due.length, sent };
+}
+
+type DueReminder = {
+  id: string;
+  sub_account_id: string;
+  contact_id: string;
+  email: string;
+  first_name: string | null;
+  number: string;
+  due_date: string;
+  offset_days: number;
+  /** Today minus the due date: -3 is due in three days, 2 is two days late. */
+  days: number;
+  amount: number;
+  currency: string;
+  business: string;
+  part: string | null;
+};
+
+const longDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+/** A payment reminder for an unpaid invoice (or its next schedule part), before, on or after its due date. */
+export function invoiceReminderEmail(d: Pick<DueReminder, "first_name" | "number" | "due_date" | "days" | "amount" | "currency" | "business" | "part">, link: string) {
+  const amount = formatMoney(d.amount, d.currency);
+  const what = d.part ? `${amount} (${d.part}) on invoice ${d.number}` : `${amount} on invoice ${d.number}`;
+  const when = longDate(d.due_date);
+  const n = Math.abs(d.days);
+  const days = `${n} day${n === 1 ? "" : "s"}`;
+  const [subject, line] =
+    d.days < 0
+      ? [`Reminder: invoice ${d.number} is due on ${when}`, `A friendly reminder that ${what} is due in ${days}, on ${when}.`]
+      : d.days === 0
+        ? [`Invoice ${d.number} is due today`, `A friendly reminder that ${what} is due today, ${when}.`]
+        : [`Overdue: invoice ${d.number} was due on ${when}`, `${what.charAt(0).toUpperCase()}${what.slice(1)} was due on ${when}, ${days} ago, and we haven't received it yet.`];
+  return {
+    subject: `${subject} (${d.business})`.slice(0, 200),
+    body: `Hi ${d.first_name?.trim() || "there"},\n\n${line} You can see the invoice and pay it here:\n${link}\n\nIf you've already paid, please ignore this email or reply with the payment details.\n\n${d.business}`,
+  };
+}
+
+/**
+ * The tick: emails clients payment reminders for unpaid invoices on the days the account picked (docs/DOCUMENTS.md
+ * "Payment reminders"), from the account's own email, from 9 am in the account's time zone. Each is claimed before it's
+ * sent, so it goes once; a failed send isn't retried. Do not disturb (email) is respected.
+ */
+export async function runInvoiceReminders(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2]; origin?: string | null } = {}) {
+  const origin = opts.origin ?? appOrigin();
+  if (!origin) return { due: 0, sent: 0 };
+  const due = await run((tx) => tx.execute<DueReminder>(sql`select id, sub_account_id, contact_id, email, first_name, number, due_date::text as due_date, offset_days, days, amount, currency, business, part from app.document_reminders_due(${opts.limit ?? 25}::int)`));
+  let sent = 0;
+  for (const d of due) {
+    try {
+      const email = invoiceReminderEmail(d, documentLink(origin, d.id));
+      const status = await run(async (tx) => {
+        const [claim] = await tx.execute<{ ok: boolean }>(sql`select app.document_reminder_claim(${d.id}::uuid, ${d.due_date}::date, ${d.offset_days}::int, ${d.amount}::int) as ok`);
+        if (!claim?.ok) return "skipped" as const;
+        const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${d.sub_account_id}::uuid, ${d.contact_id}::uuid, ${email.subject}, ${email.body}) as id`);
+        if (!row?.id) return "failed" as const;
+        return deliverMessage(tx, { messageId: row.id, subAccountId: d.sub_account_id, channel: "email", to: d.email, subject: email.subject, body: email.body }, opts.deps);
+      });
+      if (status === "sent") sent++;
+    } catch (error) {
+      console.error("invoice reminder failed", d.id, error);
     }
   }
   return { due: due.length, sent };

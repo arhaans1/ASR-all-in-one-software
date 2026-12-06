@@ -84,6 +84,10 @@ export const billingSettings = pgTable(
     nonGstNext: integer("non_gst_next").notNull().default(1),
     /** Minimum digits in a number (0: as is, 3: INV-007). */
     numberPadding: integer("number_padding").notNull().default(0),
+    /** Email clients about unpaid invoices around the due date (docs/DOCUMENTS.md "Payment reminders"). */
+    remindersEnabled: boolean("reminders_enabled").notNull().default(false),
+    /** Days from the due date to remind on: -3 is three days before, 0 the due date, 7 a week after. */
+    reminderDays: integer("reminder_days").array().notNull().default(sql`'{-3,0,3,7}'::int[]`),
     ...timestamps,
   },
   (t) => [
@@ -97,6 +101,10 @@ export const billingSettings = pgTable(
       sql`${t.proposalNext} between 1 and 99999999 and ${t.estimateNext} between 1 and 99999999 and ${t.contractNext} between 1 and 99999999 and ${t.invoiceNext} between 1 and 99999999 and ${t.nonGstNext} between 1 and 99999999`,
     ),
     check("billing_settings_padding_check", sql`${t.numberPadding} between 0 and 6`),
+    check(
+      "billing_settings_reminder_days_check",
+      sql`cardinality(${t.reminderDays}) between 1 and 9 and ${t.reminderDays} <@ '{-7,-3,-1,0,1,3,7,14,30}'::int[]`,
+    ),
     check("billing_settings_ifsc_check", sql`${t.bankIfsc} is null or ${t.bankIfsc} ~ '^[A-Z]{4}0[A-Z0-9]{6}$'`),
     check(
       "billing_settings_lengths_check",
@@ -170,6 +178,8 @@ export const billingDocuments = pgTable(
     orderId: uuid("order_id"),
     /** Invoices: split the total into parts due by dates (docs/DOCUMENTS.md "Partial payments and schedules"). */
     paymentSchedule: jsonb("payment_schedule").$type<PaymentScheduleItem[] | null>(),
+    /** Invoices: send the account's payment reminders for this one (docs/DOCUMENTS.md "Payment reminders"). */
+    reminders: boolean("reminders").notNull().default(true),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -231,5 +241,31 @@ export const billingDocumentPayments = pgTable(
     check("billing_document_payments_amount_check", sql`${t.amount} > 0`),
     check("billing_document_payments_method_check", sql`${t.method} in ('bank', 'upi', 'cash', 'cheque', 'razorpay', 'other')`),
     check("billing_document_payments_reference_check", sql`length(${t.reference}) <= 200`),
+  ],
+);
+
+/**
+ * Payment reminders emailed for an invoice (docs/DOCUMENTS.md "Payment reminders"): one per due date and day, so a
+ * reminder is never sent twice. Added by the jobs tick only.
+ */
+export const billingDocumentReminders = pgTable(
+  "billing_document_reminders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    documentId: uuid("document_id").notNull(),
+    /** The invoice's due date, or the schedule part's, the reminder was about. */
+    dueDate: date("due_date").notNull(),
+    /** Days from the due date (-3: three days before). */
+    offsetDays: integer("offset_days").notNull(),
+    /** What was due when it was sent (paise). */
+    amount: integer("amount").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "billing_document_reminders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "billing_document_reminders_document_fk", columns: [t.documentId, t.subAccountId], foreignColumns: [billingDocuments.id, billingDocuments.subAccountId] }).onDelete("cascade"),
+    uniqueIndex("billing_document_reminders_key").on(t.documentId, t.dueDate, t.offsetDays),
+    check("billing_document_reminders_offset_check", sql`${t.offsetDays} between -30 and 90`),
   ],
 );

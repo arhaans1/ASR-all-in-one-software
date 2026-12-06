@@ -3031,6 +3031,25 @@ describe("invoice payments in parts", () => {
   });
 });
 
+describe("invoice payment reminders", () => {
+  it("payments users read them; nobody writes them but the server", async () => {
+    const { billingDocuments, billingDocumentReminders } = await import("../src/schema");
+    const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', 'app.document_reminder_target(public.billing_documents)', 'execute') as ok`);
+    expect(r[0]!.ok).toBe(false);
+    const [inv] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(billingDocuments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "invoice", status: "sent", lines: [{ name: "Ads", qty: 1, unitPrice: 10000, rate: 18 }] as never }).returning(),
+    );
+    const row = { agencyId: ids.agencyA, subAccountId: ids.subA1, documentId: inv!.id, dueDate: "2027-01-10", offsetDays: 0, amount: 11800 };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentReminders).values(row)))).toBe("42501");
+    const [sent] = await t.admin.insert(billingDocumentReminders).values(row).returning();
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(billingDocumentReminders).where(eq(billingDocumentReminders.id, sent!.id)))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(billingDocumentReminders).where(eq(billingDocumentReminders.id, sent!.id)))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(billingDocumentReminders).where(eq(billingDocumentReminders.id, sent!.id)))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(billingDocumentReminders).where(eq(billingDocumentReminders.id, sent!.id))))).toBe("42501");
+    await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, inv!.id));
+  });
+});
+
 describe("contact Do not disturb", () => {
   it("only the server can ask whether a message is blocked; the STOP trigger isn't callable; bad channels are refused", async () => {
     for (const role of ["anon", "authenticated"]) {

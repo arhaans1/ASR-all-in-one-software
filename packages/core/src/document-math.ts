@@ -146,3 +146,22 @@ export function dueNow(total: number, schedule: ScheduleItem[] | null | undefine
   const next = scheduleParts(total, schedule, paid)?.find((p) => p.left > 0);
   return next ? Math.min(balance, next.left) : balance;
 }
+
+type DueDoc = { kind: string; status: string; paidAt: unknown; total: number; dueDate: string | null; paymentSchedule?: ScheduleItem[] | null; amountPaid: number };
+
+/** When a sent, unpaid invoice is next due: its next unpaid schedule part's date, or its due date (null: not due). */
+export function nextDueDate(d: DueDoc): string | null {
+  if (d.kind !== "invoice" || d.paidAt || (d.status !== "sent" && d.status !== "viewed")) return null;
+  const parts = scheduleParts(d.total, d.paymentSchedule, d.amountPaid);
+  if (parts) return parts.find((p) => p.left > 0)?.dueDate ?? null;
+  return d.dueDate;
+}
+
+/** Today's date in India (YYYY-MM-DD). */
+export const todayInIndia = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+
+/** A sent, unpaid invoice whose next due date has passed. */
+export function isOverdue(d: DueDoc, today = todayInIndia()) {
+  const due = nextDueDate(d);
+  return Boolean(due && due < today);
+}

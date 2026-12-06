@@ -156,6 +156,35 @@ they're paid, and their invoice is marked paid too.
 - MCP connector: `create_document` / `update_document` take `payment_schedule` (`[{ percent, due_date, label }]`), and
   `record_document_payment` records a part (`amount`, in rupees; left out, what's left).
 
+## Payment reminders
+
+The account can email clients about unpaid invoices around the due date, like GoHighLevel's invoice reminders.
+
+- **Document settings → Payment reminders**: turn them on and pick the days: 7, 3 or 1 days before, on the due date,
+  and 1, 3, 7, 14 or 30 days after (default: 3 days before, on the day, 3 and 7 days after). They're off until the
+  account turns them on.
+- Each invoice has **Send payment reminders** (on by default) to turn them off for that one.
+- They go to sent (or opened) invoices that aren't paid or void, with a due date and a contact with an email. With a
+  payment schedule the due date is the next unpaid part's, and the amount is what's left of that part.
+- The jobs tick sends them from 9 am in the account's time zone, from the account's own email (like the paid-invoice
+  emails), with the invoice's signed link. Days before the invoice was sent are skipped. If a day was missed (the tick
+  didn't run), the latest day from the last two days goes, never an earlier one after a later one. Each reminder is sent
+  once. One that fails isn't retried. Do not disturb (email) is respected (the message is saved as not sent).
+- The wording depends on the date: "Reminder: invoice INV-7 is due on 10 January 2027", "Invoice INV-7 is due
+  today", or "Overdue: invoice INV-7 was due on 10 January 2027" (with how many days ago). Each one is saved in the
+  contact's conversation.
+- The invoice page shows the next due date ("Overdue" in red once it has passed), when reminders go, and the ones sent.
+  The documents list and the contact's card show an **Overdue** badge.
+- Data: `billing_settings.reminders_enabled` and `reminder_days` (a check keeps them to the list),
+  `billing_documents.reminders`, and `billing_document_reminders` (tenant table: one row per invoice, due date and day,
+  unique; RLS: payments users read them, nobody writes them but the tick; audit). `app.document_reminder_target(d)`
+  works out the due date, amount and part. `app.document_reminders_due` and `app.document_reminder_claim` (claimed
+  before sending, in the same transaction) are `app_service` only.
+- MCP connector: `update_document_settings` takes `reminders_enabled` and `reminder_days`, and `create_document` /
+  `update_document` take `reminders`.
+- Automations can also act on overdue invoices with the "Invoice overdue" trigger (docs/AUTOMATIONS-MCP.md), for
+  WhatsApp messages or tasks; the reminders here are the built-in emails.
+
 ## Data and access
 
 - `billing_settings` (one row per account, created on first save or first number) and `billing_documents` are tenant

@@ -3,8 +3,13 @@ import type { ReactNode } from "react";
 import { cn } from "./cn";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("rounded-xl border border-line bg-surface shadow-xs", className)}>{children}</div>;
+/** A card; `data-*` attributes pass through (tests find cards by them). */
+export function Card({ children, className, ...rest }: { children: ReactNode; className?: string; [data: `data-${string}`]: string | undefined }) {
+  return (
+    <div className={cn("rounded-xl border border-line bg-surface shadow-xs", className)} {...rest}>
+      {children}
+    </div>
+  );
 }
 
 export function CardHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {

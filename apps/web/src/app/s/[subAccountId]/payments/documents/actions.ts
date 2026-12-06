@@ -94,6 +94,7 @@ export async function updateDocumentAction(sub: string, id: string, _: ActionSta
         requiresSignature: form.has("requiresSignatureShown") ? bool(form, "requiresSignature") : undefined,
         paymentLink: form.has("paymentLinkShown") ? bool(form, "paymentLink") : undefined,
         paymentSchedule: schedule as never,
+        reminders: form.has("remindersShown") ? bool(form, "reminders") : undefined,
       }),
     );
   });
@@ -232,6 +233,8 @@ export async function saveBillingSettingsAction(sub: string, _: ActionState, for
         nonGstPrefix: t("nonGstPrefix"),
         nonGstNext: t("nonGstNext"),
         numberPadding: t("numberPadding") || 0,
+        remindersEnabled: bool(form, "remindersEnabled"),
+        reminderDays: form.getAll("reminderDays").map((v) => Number(v)),
       }),
     );
     return { message: "Settings saved." };
