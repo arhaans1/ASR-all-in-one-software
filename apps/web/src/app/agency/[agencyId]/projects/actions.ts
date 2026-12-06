@@ -1,8 +1,10 @@
 "use server";
 
-import { setProjectStatus } from "@asr/core";
+import { createProject, isFunnelType, listSubAccounts, setProjectStatus, UserFacingError } from "@asr/core";
 import { revalidatePath } from "next/cache";
-import { runDataAction, type DataResult } from "@/lib/actions";
+import { redirect } from "next/navigation";
+import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
+import { projectDetails } from "@/lib/project-form";
 import { asUser, requireAgency } from "@/lib/session";
 
 /** The project board: a card dragged to another column (or moved with its menu). RLS checks the projects module. */
@@ -14,4 +16,24 @@ export async function setProjectStatusAction(agencyId: string, subAccountId: str
     revalidatePath(`/s/${subAccountId}/projects/${projectId}`);
     return null;
   });
+}
+
+/** "New project" on the agency's Projects page: pick the client account, then the template (RLS applies). */
+export async function createAgencyProjectAction(agencyId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let target = "";
+  const state = await runAction(async () => {
+    const subAccountId = formText(form, "subAccountId");
+    if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) throw new UserFacingError("Pick a client account.");
+    const ctx = await requireAgency(agencyId);
+    const template = formText(form, "template");
+    const id = await asUser(async (tx) => {
+      if (!(await listSubAccounts(tx, agencyId)).some((s) => s.id === subAccountId)) throw new UserFacingError("That client account isn't in this agency.");
+      // RLS: needs the Projects module and projects.edit in that account.
+      return createProject(tx, { agencyId, subAccountId, userId: ctx.userId }, { ...projectDetails(form), funnelType: isFunnelType(template) ? template : null });
+    });
+    revalidatePath(`/agency/${agencyId}/projects`);
+    target = `/s/${subAccountId}/projects/${id}`;
+  });
+  if (state?.error) return state;
+  redirect(target);
 }

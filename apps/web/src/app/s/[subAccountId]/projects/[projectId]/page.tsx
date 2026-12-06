@@ -96,7 +96,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         />
       ) : (
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
-        <ProjectBoard phases={project.phases} canEdit sequential={Boolean(project.funnelType)} onOp={boardAction.bind(null, subAccountId, projectId)} />
+        <ProjectBoard phases={project.phases} canEdit sequential={Boolean(project.funnelType)} onOp={boardAction.bind(null, subAccountId, projectId)} team={operators} />
 
         <div className="space-y-6">
           <Card>

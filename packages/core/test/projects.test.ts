@@ -17,6 +17,7 @@ import {
   updatesReadAt,
   createAgency,
   createProject,
+  createStarterProject,
   createSubAccount,
   getProject,
   listProjects,
@@ -254,6 +255,41 @@ describe("projects", () => {
     expect((await as(client, (tx) => clientProject(tx, subAccountId)))!.id).toBe(id);
     expect(BOARD_PROJECT_STATUSES).not.toContain("archived");
     expect(projectStatusLabel("pending_approval")).toBe("Pending approval");
+  });
+
+  it("assigns team tasks to agency members and lists who has open work on each project", async () => {
+    const scope = { agencyId, subAccountId };
+    const [row] = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    const p = (await as(owner, (tx) => getProject(tx, subAccountId, row!.id)))!;
+    const task = p.phases.flatMap((x) => x.tasks).find((t) => t.owner === "team" && !t.done)!;
+    await as(owner, (tx) => applyBoardOp(tx, scope, row!.id, { op: "assignTask", id: task.id, assigneeId: owner }));
+    let [listed] = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    expect(listed!.assigneeIds).toEqual([owner]);
+    // Only people on the agency team; the client user isn't.
+    await expect(as(owner, (tx) => applyBoardOp(tx, scope, row!.id, { op: "assignTask", id: task.id, assigneeId: client }))).rejects.toThrow("Pick someone on the agency team.");
+    await expect(as(owner, (tx) => applyBoardOp(tx, scope, row!.id, { op: "assignTask", id: "00000000-0000-4000-8000-000000000000", assigneeId: owner }))).rejects.toThrow("Task not found.");
+    await expect(as(client, (tx) => applyBoardOp(tx, scope, row!.id, { op: "assignTask", id: task.id, assigneeId: null }))).rejects.toThrow();
+    await as(owner, (tx) => applyBoardOp(tx, scope, row!.id, { op: "assignTask", id: task.id, assigneeId: null }));
+    [listed] = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    expect(listed!.assigneeIds).toEqual([]);
+  });
+
+  it("starts a client account's first project from a template, and skips it (without failing) when the person can't", async () => {
+    const { sub, projectId } = await as(owner, async (tx) => {
+      const sub = await createSubAccount(tx, { agencyId, name: "Starter Clinic" });
+      return { sub, projectId: await createStarterProject(tx, { agencyId, subAccountId: sub, userId: owner }, "Webinar", owner) };
+    });
+    const p = (await as(owner, (tx) => getProject(tx, sub, projectId!)))!;
+    expect(p).toMatchObject({ name: "Webinar funnel launch", status: "onboarding", funnelType: "Webinar", operatorName: "owner" });
+    expect(p.phases.flatMap((x) => x.tasks)).toHaveLength(templateTaskCount("Webinar"));
+    expect(await as(owner, (tx) => createStarterProject(tx, { agencyId, subAccountId: sub, userId: owner }, ""))).toBeNull();
+    // The client user can't add projects there: skipped, and the rest of the transaction still runs.
+    const after = await as(client, async (tx) => {
+      const skipped = await createStarterProject(tx, { agencyId, subAccountId, userId: client }, "CAM");
+      return { skipped, rows: await listProjects(tx, { subAccountId }) };
+    });
+    expect(after.skipped).toBeNull();
+    expect(after.rows).toHaveLength(1);
   });
 });
 

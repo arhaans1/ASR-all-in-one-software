@@ -2,6 +2,7 @@ import "server-only";
 import {
   agencyReport,
   archiveSubAccount,
+  createStarterProject,
   createSubAccount,
   getAgencyAccess,
   getWorkspaces,
@@ -72,12 +73,18 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_client_account",
-    "Create a client account (sub-account) under an agency. Agency members only; plan limits apply.",
-    { agency_id: z.uuid(), name: z.string().min(2).max(100), timezone: z.string().default("Asia/Kolkata") },
-    async ({ agency_id, name, timezone }) => {
+    "Create a client account (sub-account) under an agency. Agency members only; plan limits apply. " +
+      "project_template (VSL, Webinar or CAM) also starts a project from that template on the agency's Projects board, managed by you; " +
+      "it's skipped (project_id null) when the account has no Projects module.",
+    { agency_id: z.uuid(), name: z.string().min(2).max(100), timezone: z.string().default("Asia/Kolkata"), project_template: z.enum(["VSL", "Webinar", "CAM"]).optional() },
+    async ({ agency_id, name, timezone, project_template }) => {
       await agency(agency_id);
-      const id = await ctx.as((tx) => createSubAccount(tx, { agencyId: agency_id, name, timezone }));
-      return { id, url: `${ctx.origin}/s/${id}` };
+      const { id, projectId } = await ctx.as(async (tx) => {
+        const id = await createSubAccount(tx, { agencyId: agency_id, name, timezone });
+        const projectId = project_template ? await createStarterProject(tx, { agencyId: agency_id, subAccountId: id, userId: ctx.userId }, project_template, ctx.userId) : null;
+        return { id, projectId };
+      });
+      return { id, url: `${ctx.origin}/s/${id}`, project_id: projectId, ...(projectId ? { project_url: `${ctx.origin}/s/${id}/projects/${projectId}` } : {}) };
     },
   );
 
