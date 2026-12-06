@@ -98,7 +98,8 @@ async function toSteps(ctx: McpCtx, subAccountId: string, steps: StepIn[]) {
       if (design && preheader !== undefined) design = { ...design, preheader };
       if (!design && !text?.trim()) throw new UserFacingError(`Step ${n} (send_email): pass template_id, html, blocks or text.`);
       // The template it started from: "Email opened or link clicked" triggers can pick emails by template.
-      const templateId = template_id ?? (typeof (rest as { templateId?: unknown }).templateId === "string" ? (rest as { templateId: string }).templateId : null);
+      const kept = (rest as Record<string, unknown>).templateId;
+      const templateId = template_id ?? (typeof kept === "string" ? kept : null);
       return { id, type: "send_email", subject, body: design ? designBody(design) : text!, design, templateId };
     }
     if (s.type === "wait") return { ...rest, id, amount: s.amount ?? 1, unit: s.unit ?? "days" };
