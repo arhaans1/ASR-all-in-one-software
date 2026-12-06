@@ -10,6 +10,8 @@ export const INBOUND_TOPIC = "arn:aws:sns:ap-south-1:123456789012:ses-inbound-e2
 export const INBOUND_DOMAIN = "reply.e2e.test";
 /** The Facebook Page every e2e Facebook Login grants (servers/mocks.ts). */
 export const GRAPH_PAGE_ID = "111222333";
+/** The Google account every e2e Google Calendar connection signs in as (servers/mocks.ts). */
+export const GOOGLE_ACCOUNT = "dr.priya.calendar@gmail.com";
 
 /** The test database (created fresh by servers/start.ts). */
 export function e2eDatabaseUrl() {
@@ -52,5 +54,8 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     // The social planner's Facebook app (Graph calls go to the mock; the login dialog is stubbed by the tests).
     SOCIAL_META_APP_ID: "e2e-social-app",
     SOCIAL_META_APP_SECRET: "e2e-social-secret",
+    // People's own Google calendars (token swaps, free/busy and events go to the mock; the consent screen is stubbed by the tests).
+    GOOGLE_OAUTH_CLIENT_ID: "e2e-google-client",
+    GOOGLE_OAUTH_CLIENT_SECRET: "e2e-google-secret",
   };
 }

@@ -11,7 +11,11 @@
  * - Facebook's Graph API (social planner): Facebook Login's token swaps, one granted Page ("E2E Clinic", no
  *   Instagram), webhook subscriptions, and publishing (feed posts, photos, first comments), all recorded.
  *
- * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph.
+ * - Google: OAuth token swaps and the account's email (always GOOGLE_ACCOUNT), and Calendar free/busy and
+ *   events (created with a Meet link when asked, moved, deleted). POST /__mock/google sets the busy times
+ *   (`{ busy }`) or moves an event as its owner would in Google Calendar (`{ move: { id, start, end } }`).
+ *
+ * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google.
  */
 import { execFileSync } from "node:child_process";
 import { createHmac, createSign, randomBytes } from "node:crypto";
@@ -19,10 +23,11 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GRAPH_PAGE_ID } from "./env";
+import { GOOGLE_ACCOUNT, GRAPH_PAGE_ID } from "./env";
 
 type Recorded = { service: string; method: string; path: string; body: unknown; at: number };
 type Sub = { id: string; planId: string; amount: number; currency: string; secret: string; status: "created" | "authenticated" | "active" | "cancelled"; startAt: number | null; payments: string[]; authPayment: string | null };
+type GEvent = { id: string; status: "confirmed" | "cancelled"; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; hangoutLink?: string };
 type Link = { id: string; amount: number; currency: string; callbackUrl: string; referenceId: string; secret: string; status: "created" | "paid"; paymentId: string | null; description: string };
 
 /** A throwaway self-signed certificate for signing SNS messages (made with openssl at start). */
@@ -38,6 +43,7 @@ export function startMocks(port: number) {
   const plans = new Map<string, { amount: number; currency: string }>();
   const subs = new Map<string, Sub>();
   const sns = snsKeys();
+  const google = { busy: [] as { start: string; end: string }[], events: new Map<string, GEvent>() };
   const publicUrl = `http://localhost:${port}`;
 
   const readRaw = async (req: IncomingMessage) => {
@@ -169,6 +175,48 @@ export function startMocks(port: number) {
     return json(res, 400, { error: { message: `mock graph: ${req.method} ${p} isn't implemented`, code: 100 } });
   }
 
+  /** Google: OAuth for the calendar connection, the account's email, Calendar free/busy and events. */
+  function googleApi(req: IncomingMessage, res: ServerResponse, host: string, path: string, raw: string) {
+    if (host === "oauth2.googleapis.com" && path === "/token") {
+      const p = new URLSearchParams(raw);
+      if (p.get("client_id") !== "e2e-google-client" || p.get("client_secret") !== "e2e-google-secret") return json(res, 401, { error: "invalid_client", error_description: "The OAuth client was not found." });
+      if (p.get("grant_type") === "authorization_code" && p.get("code") === "e2e-google-code") {
+        return json(res, 200, { access_token: "e2e-google-access", refresh_token: "e2e-google-refresh", expires_in: 3599, token_type: "Bearer" });
+      }
+      if (p.get("grant_type") === "refresh_token" && p.get("refresh_token") === "e2e-google-refresh") return json(res, 200, { access_token: "e2e-google-access", expires_in: 3599, token_type: "Bearer" });
+      return json(res, 400, { error: "invalid_grant", error_description: "Bad Request" });
+    }
+    if (req.headers.authorization !== "Bearer e2e-google-access") return json(res, 401, { error: { code: 401, message: "Request had invalid authentication credentials." } });
+    if (host === "openidconnect.googleapis.com" && path === "/v1/userinfo") return json(res, 200, { sub: "1029384756", email: GOOGLE_ACCOUNT, email_verified: true });
+    if (host === "www.googleapis.com" && req.method === "POST" && path === "/calendar/v3/freeBusy") return json(res, 200, { kind: "calendar#freeBusy", calendars: { primary: { busy: google.busy } } });
+    if (host === "www.googleapis.com" && req.method === "POST" && path === "/calendar/v3/calendars/primary/events") {
+      const b = JSON.parse(raw) as { summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; conferenceData?: { createRequest?: unknown } };
+      const id = `e2e${randomBytes(8).toString("hex")}`;
+      const code = randomBytes(5).toString("hex");
+      const event: GEvent = { id, status: "confirmed", summary: b.summary, description: b.description, start: b.start, end: b.end, hangoutLink: b.conferenceData?.createRequest ? `https://meet.google.com/${code.slice(0, 3)}-${code.slice(3, 7)}-${code.slice(7)}` : undefined };
+      google.events.set(id, event);
+      return json(res, 200, event);
+    }
+    const one = host === "www.googleapis.com" ? /^\/calendar\/v3\/calendars\/primary\/events\/([\w-]+)$/.exec(path) : null;
+    if (one) {
+      const event = google.events.get(one[1]!);
+      if (!event) return json(res, 404, { error: { code: 404, message: "Not Found" } });
+      if (event.status === "cancelled" && req.method !== "GET") return json(res, 410, { error: { code: 410, message: "Resource has been deleted" } });
+      if (req.method === "GET") return json(res, 200, event);
+      if (req.method === "PATCH") {
+        const b = JSON.parse(raw) as Partial<GEvent>;
+        Object.assign(event, b.start ? { start: b.start } : {}, b.end ? { end: b.end } : {});
+        return json(res, 200, event);
+      }
+      if (req.method === "DELETE") {
+        event.status = "cancelled";
+        res.writeHead(204);
+        return res.end();
+      }
+    }
+    return json(res, 400, { error: { code: 400, message: `mock google: ${req.method} ${host}${path} isn't implemented` } });
+  }
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", publicUrl);
@@ -177,12 +225,13 @@ export function startMocks(port: number) {
       if (svc) {
         const host = svc[1]!;
         const path = svc[2] ?? "/";
-        const service = host === "api.razorpay.com" ? "razorpay" : host === "api.resend.com" ? "resend" : host === "api.stripe.com" ? "stripe" : /^email\./.test(host) ? "ses" : host.split(".")[0]!;
+        const service = /\.googleapis\.com$/.test(host) ? "google" : host === "api.razorpay.com" ? "razorpay" : host === "api.resend.com" ? "resend" : host === "api.stripe.com" ? "stripe" : /^email\./.test(host) ? "ses" : host.split(".")[0]!;
         recorded.push({ service, method: req.method ?? "GET", path: `${path}${url.search}`, body: parse(raw), at: Date.now() });
         if (service === "razorpay") return razorpay(req, res, path, raw);
         if (service === "resend") return json(res, 200, { id: `re_${randomBytes(6).toString("hex")}` });
         if (host.endsWith(".amazonaws.com")) return aws(req, res, host, path, raw);
         if (host === "graph.facebook.com") return graph(req, res, path, url.searchParams, raw);
+        if (service === "google") return googleApi(req, res, host, path, raw);
         return json(res, 400, { error: { message: `mock: ${host} isn't implemented` } });
       }
 
@@ -239,6 +288,17 @@ export function startMocks(port: number) {
         const service = url.searchParams.get("service");
         return json(res, 200, recorded.filter((r) => !service || r.service === service));
       }
+      if (url.pathname === "/__mock/google" && req.method === "POST") {
+        const b = JSON.parse(raw) as { busy?: { start: string; end: string }[]; move?: { id: string; start: string; end: string } };
+        if (b.busy) google.busy = b.busy;
+        if (b.move) {
+          const event = google.events.get(b.move.id);
+          if (!event) return json(res, 404, { error: "unknown event" });
+          Object.assign(event, { start: { dateTime: b.move.start }, end: { dateTime: b.move.end } });
+        }
+        return json(res, 200, { busy: google.busy, events: [...google.events.values()] });
+      }
+      if (url.pathname === "/__mock/google") return json(res, 200, { busy: google.busy, events: [...google.events.values()] });
       if (url.pathname === "/__mock/links") return json(res, 200, [...links.values()].map(({ secret: _, ...l }) => l));
       if (url.pathname === "/__mock/sns-sign" && req.method === "POST") {
         // Body: { topicArn, message }. Returns a Notification signed like SNS (SignatureVersion 2).

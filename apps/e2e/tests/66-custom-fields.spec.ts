@@ -81,5 +81,6 @@ test("Custom fields: add several types, order and group them, rename and delete;
   await page.getByRole("listitem").filter({ hasText: "VIP" }).getByRole("button", { name: "Delete" }).click();
   await page.getByRole("dialog").getByRole("button", { name: /Delete/ }).last().click();
   await expect(page.getByRole("listitem").filter({ hasText: "VIP" })).toHaveCount(0);
-  expect((await csv()).split("\r\n")[0]).toMatch(/,Source,Temperature,Next call,Budget,/);
+  // The list drops the row as soon as the delete is sent; the export follows once it's done.
+  await expect.poll(async () => (await csv()).split("\r\n")[0]).toMatch(/,Source,Temperature,Next call,Budget,/);
 });

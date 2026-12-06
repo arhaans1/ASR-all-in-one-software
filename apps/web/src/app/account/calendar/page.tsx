@@ -53,7 +53,9 @@ export default async function YourCalendarPage({ searchParams }: { searchParams:
                     </a>
                   ))}
                   <ActionForm action={disconnectMyCalendarAction}>
-                    <SubmitButton variant="ghost" className="text-danger">Disconnect</SubmitButton>
+                    <SubmitButton variant="ghost" className="text-danger" aria-label={`Disconnect ${SYNC_PROVIDERS[conn.provider as SyncProvider]}`}>
+                      Disconnect
+                    </SubmitButton>
                   </ActionForm>
                 </div>
               </>
@@ -89,7 +91,9 @@ export default async function YourCalendarPage({ searchParams }: { searchParams:
                 <div className="flex flex-wrap gap-2">
                   <a href="/api/zoom/connect" className="inline-flex h-9 items-center rounded-lg border border-line px-3 font-medium text-ink hover:bg-surface-muted">Reconnect Zoom</a>
                   <ActionForm action={disconnectMyZoomAction}>
-                    <SubmitButton variant="ghost" className="text-danger">Disconnect</SubmitButton>
+                    <SubmitButton variant="ghost" className="text-danger" aria-label="Disconnect Zoom">
+                      Disconnect
+                    </SubmitButton>
                   </ActionForm>
                 </div>
               </>
