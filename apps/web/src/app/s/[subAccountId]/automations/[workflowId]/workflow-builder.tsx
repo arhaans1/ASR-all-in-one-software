@@ -24,7 +24,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -204,6 +204,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, pipelineId: null, status: "won" }
               : type === "customer_replied"
                 ? { type, channel: null }
+              : type === "email_event"
+                ? { type, event: "clicked", broadcastId: null }
               : type === "document_status_changed"
                 ? { type, kind: "invoice", status: "paid" }
               : type === "task_completed"
@@ -477,6 +479,25 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   </Select>
                   <p className="mt-1 text-xs text-muted">Every incoming message counts; someone already in this automation isn&apos;t added again until their run ends.</p>
                 </div>
+              ) : null}
+              {trigger.type === "email_event" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-email-event">When they</Label>
+                    <Select id="trig-email-event" value={trigger.event} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, event: e.target.value as "opened" | "clicked" }); touch(); }}>
+                      <option value="clicked">click a link in an email</option>
+                      <option value="opened">open an email</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="trig-email-broadcast">Email</Label>
+                    <Select id="trig-email-broadcast" value={trigger.broadcastId ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, broadcastId: e.target.value || null }); touch(); }}>
+                      <option value="">Any email</option>
+                      {options.broadcasts.map((b) => <option key={b.id} value={b.id}>Broadcast: {b.name}</option>)}
+                    </Select>
+                  </div>
+                  <p className="w-full text-xs text-muted">The first open or click of each email sent with the built-in email service. Some email apps open every email automatically, so clicks are the surer sign of interest.</p>
+                </>
               ) : null}
               {isSocialTrigger(trigger.type) ? <SocialTriggerFields trigger={trigger as SocialTrigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
               {trigger.type === "tag_added" || trigger.type === "tag_removed" ? (

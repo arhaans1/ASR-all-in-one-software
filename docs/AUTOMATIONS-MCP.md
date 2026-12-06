@@ -105,6 +105,7 @@ work in texts and parameters.
 - `{"type":"opportunity_stage_changed","pipelineId":"<pipeline id>","stageId":"<stage id>"}`: a deal created in the stage or moved to it (null pipeline / stage = any; a stage needs its pipeline)
 - `{"type":"opportunity_status_changed","pipelineId":null,"status":"won"}`: status `won`, `lost`, `abandoned`, `open` (reopened) or null (any change)
 - `{"type":"customer_replied","channel":"whatsapp"}`: an incoming message; channel `email`, `whatsapp` (Cloud API or QR) or null (either)
+- `{"type":"email_event","event":"clicked","broadcastId":null}`: the first time a contact opens an email (event `opened`) or clicks a link in it (`clicked`, which also counts as opened). Only emails sent with the built-in email service report this. broadcastId: only that broadcast's emails (null = any email, including automation and one-to-one emails). Some email apps open every email automatically, so prefer `clicked` for decisions.
 - `{"type":"contact_created"}`
 - `{"type":"document_status_changed","kind":"invoice","status":"paid"}`: a proposal, estimate, contract or invoice of a contact sent, viewed, accepted, declined, signed or paid (kind / status null = any; paid = the payment went through, also for an estimate or contract paid online)
 - `{"type":"task_completed","assignedUserId":null}`: a task on a contact marked done (assignedUserId = only tasks assigned to that team member; null = anyone's)

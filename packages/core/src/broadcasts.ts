@@ -39,7 +39,7 @@ export type BroadcastInput = z.infer<typeof broadcastInput>;
 
 export async function listBroadcasts(tx: UserTx, subAccountId: string) {
   return tx
-    .select({ id: broadcasts.id, name: broadcasts.name, status: broadcasts.status, recipients: broadcasts.recipients, sentCount: broadcasts.sentCount, failedCount: broadcasts.failedCount, scheduledAt: broadcasts.scheduledAt, startedAt: broadcasts.startedAt, createdAt: broadcasts.createdAt })
+    .select({ id: broadcasts.id, name: broadcasts.name, channel: broadcasts.channel, status: broadcasts.status, recipients: broadcasts.recipients, sentCount: broadcasts.sentCount, failedCount: broadcasts.failedCount, scheduledAt: broadcasts.scheduledAt, startedAt: broadcasts.startedAt, createdAt: broadcasts.createdAt })
     .from(broadcasts)
     .where(eq(broadcasts.subAccountId, subAccountId))
     .orderBy(descNullsLast(broadcasts.createdAt));

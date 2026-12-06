@@ -95,6 +95,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "task_completed", assignedUserId: null },
   { type: "note_added", keyword: "callback" },
   { type: "customer_replied", channel: "whatsapp" },
+  { type: "email_event", event: "clicked", broadcastId: null },
   { type: "contact_created" },
   { type: "appointment_booked", calendarIds: [] },
   { type: "appointment_cancelled", calendarIds: [] },
