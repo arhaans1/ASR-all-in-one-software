@@ -56,14 +56,15 @@ export type ToolFn = <S extends z.ZodRawShape>(
   description: string,
   input: S,
   run: (args: z.infer<z.ZodObject<S>>) => Promise<unknown>,
-  opts?: { readOnly?: boolean; destructive?: boolean },
+  /** strict: unknown arguments are refused (named in the error) instead of silently dropped. */
+  opts?: { readOnly?: boolean; destructive?: boolean; strict?: boolean },
 ) => void;
 
 export function toolRegistrar(server: McpServer): ToolFn {
   return (name, description, input, run, opts = {}) =>
     server.registerTool(
       name,
-      { description, inputSchema: input, annotations: { readOnlyHint: !!opts.readOnly, destructiveHint: !!opts.destructive, openWorldHint: false } },
+      { description, inputSchema: opts.strict ? z.strictObject(input) : input, annotations: { readOnlyHint: !!opts.readOnly, destructiveHint: !!opts.destructive, openWorldHint: false } },
       (async (args: never) => {
         try {
           return ok(await run(args));

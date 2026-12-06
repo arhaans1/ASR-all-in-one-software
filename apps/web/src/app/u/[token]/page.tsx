@@ -17,7 +17,7 @@ export default async function UnsubscribePage({ params, searchParams }: { params
     redirect(`/u/${token}?done=1`);
   };
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f6f6f8] px-4 text-[#0b0b10]">
+    <main data-light-page="" className="flex min-h-screen items-center justify-center bg-[#f6f6f8] px-4 text-[#0b0b10]">
       <div className="w-full max-w-md rounded-3xl bg-white p-8 text-center shadow-sm ring-1 ring-black/5">
         {done ? (
           <>

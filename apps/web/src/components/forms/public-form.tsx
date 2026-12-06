@@ -2,6 +2,7 @@
 
 import { formSteps, missingInStep, safeFormCss, type FormValues } from "@asr/core/form-steps";
 import type { FormField, FormLayout } from "@asr/core/form-schema";
+import { formButtonStyle, formThemeCss, googleFontFamily, googleFontHref, hasFormTheme, resolveFormTheme, type FormTheme, type PageLook, type ResolvedFormTheme } from "@asr/core/form-theme";
 import { CheckCircle2, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
 import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
@@ -14,7 +15,7 @@ export type PublicFormData = {
   id: string;
   fields: FormField[];
   /** validateLeads: emails and phones are checked as people leave the field, and again on the server. */
-  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean; metaEvent?: string; layout?: FormLayout; customCss?: string };
+  settings: { submitLabel: string; successMessage: string; primaryColor: string | null; validateLeads?: boolean; saveFirstStep?: boolean; metaEvent?: string; layout?: FormLayout; customCss?: string; theme?: Partial<FormTheme> };
   customDefs: { key: string; label: string; type: string; options: string[]; placeholder: string | null }[];
   status: string;
 };
@@ -35,7 +36,27 @@ function captureMeta(): Record<string, string> {
  * submitting (used in the builder and the page editor). `parent`: in a forms.js pop-up or embed, the page
  * around the frame fires the Pixel event and follows the redirect (it gets the result by postMessage).
  */
-export function PublicForm({ form, preview = false, color, defaultCountry, onSuccess, parent = false }: { form: PublicFormData; preview?: boolean; color?: string; defaultCountry?: CountryCode; onSuccess?: () => void; parent?: boolean }) {
+export function PublicForm({
+  form,
+  preview = false,
+  color,
+  defaultCountry,
+  onSuccess,
+  parent = false,
+  pageLook,
+  theme: themeOverride,
+}: {
+  form: PublicFormData;
+  preview?: boolean;
+  color?: string;
+  defaultCountry?: CountryCode;
+  onSuccess?: () => void;
+  parent?: boolean;
+  /** The look of the page around the form, used when the form's theme has "Match page" on. */
+  pageLook?: PageLook | null;
+  /** A look already worked out by the page (hosted and embed pages); otherwise worked out here. */
+  theme?: ResolvedFormTheme | null;
+}) {
   // Phone fields default to the visitor's country (from the hosting header), else India.
   const [country, setCountry] = useState<CountryCode>(defaultCountry ?? "IN");
   useEffect(() => {
@@ -110,12 +131,21 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
     return <p className="rounded-xl bg-current/5 p-6 text-center text-sm opacity-70">This form isn't accepting responses right now.</p>;
   }
   // The form's own CSS (docs/FORMS.md "Design"): selectors start with .asr-form.
-  const css = form.settings.customCss ? <style data-asr-form-css={form.id} dangerouslySetInnerHTML={{ __html: safeFormCss(form.settings.customCss) }} /> : null;
+  // The form's theme (docs/FORMS.md "Design") comes first so the custom CSS can still change anything.
+  const look = themeOverride !== undefined ? themeOverride : hasFormTheme(form.settings.theme) ? resolveFormTheme(form.settings.theme, primary, pageLook) : null;
+  const fontFamily = googleFontFamily(look?.font);
+  const css = (
+    <>
+      {fontFamily ? <link rel="stylesheet" href={googleFontHref(fontFamily)} /> : null}
+      {look ? <style data-asr-form-theme={form.id} dangerouslySetInnerHTML={{ __html: formThemeCss(form.id, look) }} /> : null}
+      {form.settings.customCss ? <style data-asr-form-css={form.id} dangerouslySetInnerHTML={{ __html: safeFormCss(form.settings.customCss) }} /> : null}
+    </>
+  );
   if (message) {
     return (
       <div className="asr-form asr-success flex flex-col items-center gap-3 rounded-2xl bg-current/[0.04] p-8 text-center" role="status" data-form-id={form.id}>
         {css}
-        <CheckCircle2 className="size-10" style={{ color: primary }} />
+        <CheckCircle2 className="size-10" style={{ color: look && look.buttonBg !== "transparent" ? look.buttonBg : primary }} />
         <p className="text-lg font-medium whitespace-pre-line">{message}</p>
       </div>
     );
@@ -277,7 +307,7 @@ export function PublicForm({ form, preview = false, color, defaultCountry, onSuc
           type="submit"
           disabled={busy || blocked}
           className={cn(last ? "asr-submit" : "asr-next", "inline-flex flex-1 items-center justify-center gap-2 rounded-xl px-5 py-3 text-[15px] font-semibold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60")}
-          style={{ backgroundColor: primary }}
+          style={look ? formButtonStyle(look) : { backgroundColor: primary }}
         >
           {busy ? <Loader2 className="size-4 animate-spin" /> : null}
           {last ? form.settings.submitLabel : "Next"}

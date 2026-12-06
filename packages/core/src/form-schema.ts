@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_FORM_THEME, formThemeSchema } from "./form-theme";
 import { isValidMetaEventName } from "./meta-event-names";
 import type { CustomFieldType } from "./field-types";
 import { MAX_FORM_CSS, visibleFields, type FormValues } from "./form-steps";
@@ -165,6 +166,11 @@ export function surveyOutcome(scoring: ScoringSettings, score: number): number |
 
 /** {{score}} and {{outcome}} in a thank-you message. */
 export const fillScore = (text: string, score: number, outcome: string) => text.replace(/\{\{\s*score\s*\}\}/g, String(score)).replace(/\{\{\s*outcome\s*\}\}/g, outcome);
+/** The same in a redirect link, URL-encoded (also when the braces were saved encoded). */
+export const fillScoreUrl = (url: string, score: number, outcome: string) =>
+  url
+    .replace(/(?:\{\{|%7B%7B)\s*score\s*(?:\}\}|%7D%7D)/gi, encodeURIComponent(String(score)))
+    .replace(/(?:\{\{|%7B%7B)\s*outcome\s*(?:\}\}|%7D%7D)/gi, encodeURIComponent(outcome));
 
 export const FORM_LAYOUTS = ["steps", "one_per_screen"] as const;
 export type FormLayout = (typeof FORM_LAYOUTS)[number];
@@ -206,6 +212,8 @@ export const formSettingsSchema = z.object({
   /** The form's own CSS (docs/FORMS.md "Design"), applied to the built-in form; selectors start with .asr-form. */
   customCss: z.string().max(MAX_FORM_CSS).catch("").default(""),
   scoring: scoringSchema.default(DEFAULT_SCORING),
+  /** The form's look (docs/FORMS.md "Design"): colours, font, corners, or "Match page". */
+  theme: formThemeSchema.catch(DEFAULT_FORM_THEME).default(DEFAULT_FORM_THEME),
 });
 export type FormSettings = z.infer<typeof formSettingsSchema>;
 
@@ -227,6 +235,7 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   layout: "steps",
   customCss: "",
   scoring: DEFAULT_SCORING,
+  theme: DEFAULT_FORM_THEME,
 };
 
 /** What a brand-new form starts with: as the defaults, with saving answers on. */

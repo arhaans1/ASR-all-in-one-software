@@ -22,7 +22,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
   const rec = doc.recurring && doc.recurring.error === undefined ? doc.recurring : null;
   const canRespond = doc.kind !== "invoice" && (doc.status === "sent" || doc.status === "viewed");
   return (
-    <main className="min-h-dvh bg-neutral-100 py-6 text-neutral-900 sm:py-10 print:bg-white print:py-0">
+    <main data-light-page="" className="min-h-dvh bg-neutral-100 py-6 text-neutral-900 sm:py-10 print:bg-white print:py-0">
       <div className="mx-auto max-w-3xl space-y-4 px-4 sm:px-0 print:px-0">
         <div className="overflow-hidden rounded-2xl shadow-sm ring-1 ring-black/5 print:rounded-none print:shadow-none print:ring-0">
           <DocumentView doc={doc} />

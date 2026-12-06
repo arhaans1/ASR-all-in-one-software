@@ -552,17 +552,25 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "list_opportunities",
-    "A pipeline's deals by stage (open by default), with values and contacts.",
-    { ...subArg, pipeline_id: z.uuid(), status: z.enum(["open", "won", "lost", "abandoned"]).default("open") },
+    "Deals by stage (open by default), with values and contacts: one pipeline (pipeline_id), or every pipeline in the account when it's left out.",
+    { ...subArg, pipeline_id: z.uuid().optional().describe("Leave out for all pipelines"), status: z.enum(["open", "won", "lost", "abandoned"]).default("open") },
     async ({ sub_account_id, pipeline_id, status }) => {
       const a = await ctx.account(sub_account_id);
-      const board = await ctx.as((tx) => getBoard(tx, a.scope.subAccountId, pipeline_id, status as DealStatus));
-      return board.map((s) => ({
-        stageId: s.id,
-        stage: s.name,
-        total: s.total,
-        deals: s.opportunities.map((d) => ({ id: d.id, title: d.title, value: d.value, currency: d.currency, status: d.status, contactId: d.contactId, contact: d.contactName, createdAt: d.createdAt, updatedAt: d.updatedAt })),
-      }));
+      const sub = a.scope.subAccountId;
+      const stagesOf = (board: Awaited<ReturnType<typeof getBoard>>) =>
+        board.map((s) => ({
+          stageId: s.id,
+          stage: s.name,
+          total: s.total,
+          deals: s.opportunities.map((d) => ({ id: d.id, title: d.title, value: d.value, currency: d.currency, status: d.status, contactId: d.contactId, contact: d.contactName, createdAt: d.createdAt, updatedAt: d.updatedAt })),
+        }));
+      if (pipeline_id) return stagesOf(await ctx.as((tx) => getBoard(tx, sub, pipeline_id, status as DealStatus)));
+      return ctx.as(async (tx) => {
+        const out = [];
+        // One statement at a time on the transaction's connection.
+        for (const p of await listPipelineSummaries(tx, sub)) out.push({ pipelineId: p.id, pipeline: p.name, stages: stagesOf(await getBoard(tx, sub, p.id, status as DealStatus)) });
+        return out;
+      });
     },
     { readOnly: true },
   );

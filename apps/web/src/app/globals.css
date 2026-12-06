@@ -21,8 +21,12 @@
   color-scheme: light;
 }
 
-/* Dark: the person's choice (data-theme on <html>, set from their saved setting), else the device's. */
-:root[data-theme="dark"] {
+/*
+ * Dark: the person's choice (data-theme on <html>, set from their saved setting), else the device's.
+ * Never on pages for visitors (forms, booking, funnel pages, embeds…: their <main> has data-light-page): those show
+ * their own colours, so an embedded form doesn't turn its labels white on a dark-mode phone.
+ */
+:root[data-theme="dark"]:not(:has([data-light-page])) {
   --canvas: #09090b;
   --surface: #111113;
   --surface-muted: #1a1a1d;
@@ -38,7 +42,7 @@
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme="light"]):not(:has([data-light-page])) {
     --canvas: #09090b;
     --surface: #111113;
     --surface-muted: #1a1a1d;
@@ -89,6 +93,12 @@
 @keyframes slide-in {
   from { transform: translateX(100%); }
   to { transform: none; }
+}
+
+/* Embeds (forms, booking) in another page's iframe: no page colour of their own, the frame shows the page or the form's background. */
+:root:has([data-embed]),
+:root:has([data-embed]) body {
+  background: transparent;
 }
 
 body {

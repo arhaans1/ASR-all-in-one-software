@@ -9,12 +9,42 @@ endpoint calls `submitForm` (`packages/core/src/forms.ts`) through `withAnon` an
 Forms also run on custom-designed pages (docs/CUSTOM-PAGES.md): your own `<form data-asr-form="<id>">` posting by
 input name to `/api/forms/<id>/headless` (`submitHeadlessForm`, the same `submitForm` path), pop-ups
 (`data-asr-popup`) and auto-height embeds (`data-asr-embed`) from the forms script (`/forms.js`). The form's
-**Layout** (one question per screen) and **Custom CSS** (`.asr-form` selectors) are under its settings.
+**Layout** (one question per screen), **Theme** (below) and **Custom CSS** (`.asr-form` selectors) are under its settings.
 
 AI apps build forms through MCP: `create_form`, `update_form`, `get_form` (fields by kind, contact custom
-fields by key, hidden link fields, steps, tags, redirect, Meta event; the reply lists each field's input name
-for a custom page), with `list_custom_fields` / `create_custom_field`. See docs/CUSTOM-PAGES.md "Building it
-through MCP".
+fields by key, hidden link fields, steps, tags, redirect, Meta event, assessment scoring and disqualify rules;
+the reply lists each field's input name for a custom page), with `list_custom_fields` / `create_custom_field`.
+`create_form` with a `funnel_id` (or `add_form_to_funnel` for an existing form) lists the form under that funnel
+and, unless `wire_automations` is false, adds it to the funnel's "Form submitted" / "Form started" automations
+next to the template's own form, so a custom sales form also creates the deal. See docs/CUSTOM-PAGES.md
+"Building it through MCP".
+
+## Design (theme)
+
+Every form has a **Theme** (form builder → Theme; `settings.theme`, `packages/core/src/form-theme.ts`). Public forms
+(the link, embeds, pop-ups, Form sections and funnel pop-ups) and the booking page **never follow the app's dark
+mode**: their `<main>` has `data-light-page` and `globals.css` keeps the dark tokens off any page that has one, so a
+visitor's dark-mode phone can't turn labels white on a white card.
+
+- **Style**: light (default) or dark: the starting colours.
+- **Colours**: background (behind the form: the pop-up box, the hosted page, an embed), card (a panel around the
+  fields), labels and text, input background / border / text, button background / text / border. Empty ones follow
+  the style (or the page, below).
+- **Font** (any Google font, loaded from Google Fonts), **corners** (0–40 px) and **button shadow** (none, soft,
+  strong, or lengths and colours).
+- **Match page**: take the look of the page the form is on. On our section pages and funnels: the page's theme
+  (light or dark, the brand colour on the button, serif if the page is serif). On HTML pages and outside sites, the
+  forms script reads the page's computed styles (background, heading colour, font, and the main button's colours,
+  border, corners and shadow) and sends them with the pop-up or embed (`asr_style`); the server keeps only colours,
+  font names, numbers and shadows made of lengths and colours (`decodePageLook`). The form's own colours still win.
+  Funnel template forms, and MCP `create_form` with a `funnel_id`, start with Match page on.
+- The theme becomes CSS scoped to the form (`formThemeCss`, inside `:where()` so it's as weak as one class): the
+  form's **Custom CSS** comes after it and still wins.
+- The pop-up box (forms.js and funnel pop-ups) takes the form's background and text colour and fits the form's height.
+
+MCP: `create_form` / `update_form` take `settings.theme` (`preset`, `match_page`, `background`, `card`, `text`,
+`input_bg`, `input_border`, `input_text`, `button_bg`, `button_text`, `button_border`, `button_shadow`, `font`,
+`radius`); only the keys given change and `null` clears one. Bad values are refused with a message.
 
 Decided, not deferred:
 - **No file uploads on public forms, ever.** Signed-out visitors never write to Storage.
@@ -103,7 +133,13 @@ their answer. Open the question → **Jump ahead**, and for each answer pick one
 - Outcomes (up to 10) are score ranges, checked in order: the first that holds the total wins. An outcome can
   replace the thank-you message (`{{score}}` and `{{outcome}}` are filled in; empty keeps the form's message),
   send them to its own page, and add tags (to start "Tag added" automations). No outcome matching keeps the
-  form's usual thank-you.
+  form's usual thank-you. In an outcome's (or the form's) page link, `{{score}}` and `{{outcome}}` are filled
+  in URL-encoded, e.g. `https://…/book?assess_score={{score}}&assess_tier={{outcome}}` passes them to the
+  booking page.
+- AI tools (MCP `create_form` / `update_form`): `settings.scoring` `{ enabled, points: { "<field id>": { "<answer>":
+  points } }, outcomes: [{ label, min, max, tags, message, redirect_url }], score_field_key }` and
+  `settings.disqualify` `{ rules: [{ field_id, equals }], tags, message, redirect_url }`. Only the parts given
+  change (points and outcomes are replaced as a whole); giving points turns scoring on.
 - Disqualify rules win: a disqualified lead sees the disqualify message and gets no outcome tags.
 - The total is added to the response ("Score: 7 (Warm)", also in the contact note and the team email) and,
   when a Number contact field is chosen, saved there for smart lists and automation conditions. With no Number

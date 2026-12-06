@@ -134,6 +134,19 @@ describe("createFormFromSpec / updateFormFromSpec", () => {
     expect(again.fields.map((f) => f.id)).toEqual(updated.fields.map((f) => f.id));
   });
 
+  it("sets the form's theme: only the keys given change, null clears one, bad values are refused", async () => {
+    const form = await as((tx) =>
+      createFormFromSpec(tx, scope(), { name: "Themed", fields: [{ kind: "email" }], settings: { theme: { preset: "dark", buttonBg: "#F4A300", font: "DM Sans", radius: 10 } } }),
+    );
+    expect(form.settings.theme).toEqual({ preset: "dark", matchPage: false, buttonBg: "#f4a300", font: "DM Sans", radius: 10 });
+    const next = await as((tx) => updateFormFromSpec(tx, subAccountId, form.id, { settings: { theme: { matchPage: true, radius: null, text: "#ffffff" } } }));
+    expect(next.settings.theme).toEqual({ preset: "dark", matchPage: true, buttonBg: "#f4a300", font: "DM Sans", text: "#ffffff" });
+    await expect(as((tx) => updateFormFromSpec(tx, subAccountId, form.id, { settings: { theme: { background: "red;}" } } }))).rejects.toThrow(/Theme: background/);
+    await expect(as((tx) => updateFormFromSpec(tx, subAccountId, form.id, { settings: { theme: { glow: true } } }))).rejects.toThrow(/Theme/);
+    // The public form carries it (visitors' browsers render it).
+    expect((await as((tx) => getForm(tx, subAccountId, form.id)))!.settings.theme.matchPage).toBe(true);
+  });
+
   it("checks the form: contact field required, valid redirect, and only the account's people", async () => {
     await expect(as((tx) => createFormFromSpec(tx, scope(), { name: "No contact", fields: [{ kind: "text", label: "Hi" }] }))).rejects.toThrow(/email or phone/);
     await expect(as((tx) => createFormFromSpec(tx, scope(), { name: "Bad link", fields: [{ kind: "email" }], settings: { redirectUrl: "javascript:alert(1)" } }))).rejects.toThrow();

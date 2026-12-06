@@ -46,7 +46,7 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   const price: string = "price" in result && typeof result.price === "string" ? result.price : formatMoney(result.amount, result.currency);
   const invoice = paid ? await withService(getDatabase(), (tx) => invoiceTokenFor(tx, subscription ? { subscriptionId: subscription } : { orderId: order })) : null;
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f6f6f8] px-4 text-[#0b0b10]">
+    <main data-light-page="" className="flex min-h-screen items-center justify-center bg-[#f6f6f8] px-4 text-[#0b0b10]">
       <div className="w-full max-w-md rounded-3xl bg-white p-8 text-center shadow-sm ring-1 ring-black/5">
         {paid ? <CheckCircle2 className="mx-auto size-12 text-emerald-500" /> : <Clock className="mx-auto size-12 text-amber-500" />}
         <h1 className="mt-4 text-2xl font-bold">{trialEnds ? "Your free trial has started" : paid ? "Payment received" : "Payment not confirmed yet"}</h1>

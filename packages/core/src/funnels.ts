@@ -205,7 +205,17 @@ export async function instantiateFunnelTemplate(tx: UserTx, scope: Scope, input:
 
     // Forms (paused until the funnel is published).
     for (const f of template.forms) {
-      const id = await createForm(tx, scope, `${name}: ${f.name}`.slice(0, 120), { fields: f.fields, settings: { submitLabel: f.submitLabel, successMessage: f.successMessage, tags: f.tags, ...(f.saveFirstStep ? { saveFirstStep: true } : {}) } });
+      const id = await createForm(tx, scope, `${name}: ${f.name}`.slice(0, 120), {
+        fields: f.fields,
+        settings: {
+          submitLabel: f.submitLabel,
+          successMessage: f.successMessage,
+          tags: f.tags,
+          ...(f.saveFirstStep ? { saveFirstStep: true } : {}),
+          // Template forms take the look of the funnel page they're on (pop-ups and embeds included).
+          theme: { preset: "light", matchPage: true },
+        },
+      });
       await setFormStatus(tx, scope.subAccountId, id, "paused");
       ids.forms[f.key] = id;
     }
@@ -338,6 +348,45 @@ async function funnelPagePaths(tx: UserTx, subAccountId: string, funnelId: strin
   return Object.fromEntries(rows.map((p) => [p.key, `/p/${subAccountId}/${p.slug}`]));
 }
 
+type AnyTrigger = { type: string; formId?: string | null; formIds?: string[] };
+
+/** A funnel's form automation (started by one of its forms) also starts on the forms added to the funnel later. */
+function withLinkedForms<T extends AnyTrigger>(trigger: T, linked: string[]): T {
+  if ((trigger.type !== "form_submitted" && trigger.type !== "form_started") || !linked.length) return trigger;
+  const current = [...(trigger.formIds ?? []), ...(trigger.formId ? [trigger.formId] : [])];
+  // A trigger on any form already covers them.
+  if (!current.length) return trigger;
+  return { ...trigger, formId: null, formIds: [...new Set([...current, ...linked])].slice(0, 50) };
+}
+
+/**
+ * Adds a form made later (e.g. the real sales form of a funnel built with the MCP connector) to a funnel: it's
+ * listed with the funnel's forms (paused and resumed with it), and, with `wire`, the funnel's form automations
+ * (the ones a template form starts, such as creating the deal) start on it too, also after they're rebuilt.
+ * Returns the automations that now start on it.
+ */
+export async function addFormToFunnel(tx: UserTx, subAccountId: string, funnelId: string, formId: string, opts: { wire?: boolean } = {}) {
+  const [f] = await tx.select({ assets: funnels.assets }).from(funnels).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId)));
+  if (!f) throw new UserFacingError("No funnel with that id.");
+  const wire = opts.wire ?? true;
+  const assets: FunnelAssets = { ...(f.assets ?? {}) };
+  assets.formIds = [...new Set([...(assets.formIds ?? []), formId])];
+  if (wire) assets.linkedFormIds = [...new Set([...(assets.linkedFormIds ?? []), formId])];
+  const rows = await tx.update(funnels).set({ assets }).where(and(eq(funnels.subAccountId, subAccountId), eq(funnels.id, funnelId))).returning({ id: funnels.id });
+  if (rows.length === 0) throw new UserFacingError(ADMIN_ONLY);
+  const wired: { id: string; name: string }[] = [];
+  if (!wire) return { wired };
+  for (const id of assets.workflowIds ?? []) {
+    const wf = await getWorkflow(tx, subAccountId, id);
+    if (!wf) continue;
+    const next = withLinkedForms(wf.trigger as AnyTrigger, [formId]);
+    if (next === wf.trigger || JSON.stringify(next) === JSON.stringify(wf.trigger)) continue;
+    await saveWorkflow(tx, subAccountId, id, { name: wf.name, trigger: next as typeof wf.trigger, steps: wf.steps, exitOn: wf.exitOn });
+    wired.push({ id: wf.id, name: wf.name });
+  }
+  return { wired };
+}
+
 /** Rebuilds the template's automations from the current settings. */
 async function rebuildWorkflows(tx: UserTx, subAccountId: string, funnelId: string, template: FunnelTemplate, name: string, settings: FunnelSettings, assets: FunnelAssets) {
   const ids: TemplateIds = {
@@ -352,7 +401,7 @@ async function rebuildWorkflows(tx: UserTx, subAccountId: string, funnelId: stri
     const id = assets.workflows?.[wf.key];
     if (!id) continue;
     const built = wf.build({ funnelName: name, settings, ids });
-    await saveWorkflow(tx, subAccountId, id, { name: `${name}: ${wf.name}`.slice(0, 120), trigger: built.trigger, steps: built.steps, exitOn: built.exitOn ?? [] });
+    await saveWorkflow(tx, subAccountId, id, { name: `${name}: ${wf.name}`.slice(0, 120), trigger: withLinkedForms(built.trigger, assets.linkedFormIds ?? []), steps: built.steps, exitOn: built.exitOn ?? [] });
   }
 }
 

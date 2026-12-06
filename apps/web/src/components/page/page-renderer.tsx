@@ -9,6 +9,7 @@ import {
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import { BookingWidget, type BookingCalendarData } from "../booking/booking-widget";
 import { CodeBlock } from "./code-block";
+import type { PageLook } from "@asr/core/form-theme";
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
@@ -102,7 +103,7 @@ const wrap = "mx-auto w-full max-w-6xl px-5 sm:px-8";
 /** Forms that "form" sections on this page may show (only the page's own client's forms). */
 /** The page's look, for custom code sections (their frame doesn't inherit the page's styles). */
 const PageThemeContext = createContext<{ dark: boolean; serif: boolean }>({ dark: false, serif: false });
-const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; color: string }>({ forms: {}, calendars: {}, color: "#4f46e5" });
+const FormsContext = createContext<{ forms: Record<string, PublicFormData>; calendars: Record<string, BookingCalendarData>; color: string; look?: PageLook }>({ forms: {}, calendars: {}, color: "#4f46e5" });
 
 function BookingBlock({ calendarId }: { calendarId: string | null }) {
   const { calendars, color } = useContext(FormsContext);
@@ -119,7 +120,7 @@ function BookingBlock({ calendarId }: { calendarId: string | null }) {
 }
 
 function FormBlock({ formId }: { formId: string | null }) {
-  const { forms, color } = useContext(FormsContext);
+  const { forms, color, look } = useContext(FormsContext);
   const editing = useEditing();
   const form = formId ? forms[formId] : undefined;
   if (!form) {
@@ -129,7 +130,7 @@ function FormBlock({ formId }: { formId: string | null }) {
       </div>
     ) : null;
   }
-  return <PublicForm form={form} preview={editing} color={color} />;
+  return <PublicForm form={form} preview={editing} color={color} pageLook={look} />;
 }
 const h2 = "text-3xl font-bold tracking-tight sm:text-4xl";
 
@@ -396,12 +397,23 @@ export function PageRenderer({
     // On dark pages a dark brand colour is hard to read as text; use white there.
     "--p-text": dark && onColor(p) === "#ffffff" ? "#ffffff" : p,
   } as CSSProperties;
+  // What a form with "Match page" on takes from this page (docs/FORMS.md "Design").
+  const look: PageLook = {
+    dark,
+    background: dark ? "#0b0b10" : "#ffffff",
+    text: dark ? "#ffffff" : "#0b0b10",
+    buttonBg: p,
+    buttonText: onColor(p),
+    ...(content.theme.font === "serif" ? { font: "serif" } : {}),
+  };
   return (
     <PageThemeContext.Provider value={{ dark, serif: content.theme.font === "serif" }}>
-    <FormsContext.Provider value={{ forms, calendars, color: p }}>
-    <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined}>
+    <FormsContext.Provider value={{ forms, calendars, color: p, look }}>
+    <PopupProvider popup={content.popup} form={content.popup?.formId ? forms[content.popup.formId] : undefined} color={p} editing={frame !== undefined} pageLook={look}>
     <div
       style={style}
+      // Visitors always see the page's own colours, never the app's dark mode (globals.css).
+      data-light-page={frame === undefined ? "" : undefined}
       className={cn(
         "min-h-full antialiased",
         dark ? "bg-[#0b0b10] text-white" : "bg-white text-[#0b0b10]",

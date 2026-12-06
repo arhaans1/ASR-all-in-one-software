@@ -24,6 +24,10 @@ vi.mock("@asr/core", async (importOriginal) => {
     createCustomField: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["field", input]), "cf1"),
     createFormFromSpec: async (_tx: unknown, _scope: unknown, input: unknown) => (calls.push(["create_form", input]), form),
     updateFormFromSpec: async (_tx: unknown, _s: string, _id: string, input: unknown) => (calls.push(["update_form", input]), form),
+    addFormToFunnel: async (_tx: unknown, _s: string, funnelId: string, formId: string, opts: unknown) => (calls.push(["add_form", funnelId, formId, opts]), { wired: [{ id: "w1", name: "Course: W1" }] }),
+    getForm: async () => form,
+    listPipelineSummaries: async () => [{ id: "p1", name: "Sales" }, { id: "p2", name: "Coaching" }],
+    getBoard: async (_tx: unknown, _s: string, pipelineId: string) => (calls.push(["board", pipelineId]), [{ id: `${pipelineId}-s1`, name: "New", total: 0, opportunities: [] }]),
   };
 });
 
@@ -129,5 +133,63 @@ describe("MCP create_custom_field and forms", () => {
     await expect(setup("user")("update_form")({ sub_account_id: SUB, form_id: PAGE })).rejects.toThrow(/at least one/);
     await setup("user")("update_form")({ sub_account_id: SUB, form_id: PAGE, settings: { submit_label: "Go" } });
     expect(calls).toEqual([["update_form", { name: undefined, fields: undefined, settings: expect.objectContaining({ submitLabel: "Go", redirectUrl: undefined }) }]]);
+  });
+
+  it("maps scoring tiers with their redirects and disqualify rules", async () => {
+    await setup("user")("update_form")({
+      sub_account_id: SUB,
+      form_id: PAGE,
+      settings: {
+        scoring: { points: { stage: { Growing: 3 } }, outcomes: [{ label: "Hot", min: 4, max: 99, redirect_url: "https://x.test/book?assess_score={{score}}&assess_tier={{outcome}}" }, { label: "Cold", min: 0, max: 3, redirect_url: "" }], score_field_key: "quiz_score" },
+        disqualify: { rules: [{ field_id: "fit", equals: "No" }], redirect_url: "" },
+      },
+    });
+    expect((calls[0] as [string, { settings: unknown }])[1].settings).toMatchObject({
+      scoring: {
+        points: { stage: { Growing: 3 } },
+        outcomes: [
+          { label: "Hot", min: 4, max: 99, redirectUrl: "https://x.test/book?assess_score={{score}}&assess_tier={{outcome}}" },
+          { label: "Cold", min: 0, max: 3, redirectUrl: null },
+        ],
+        scoreFieldKey: "quiz_score",
+      },
+      disqualify: { rules: [{ fieldId: "fit", equals: "No" }], redirectUrl: null },
+    });
+  });
+
+  it("create_form with a funnel_id adds it to the funnel and reports the automations it now starts", async () => {
+    const out = (await setup("user")("create_form")({ sub_account_id: SUB, name: "Sales", fields: [{ kind: "email" }], funnel_id: FUNNEL, wire_automations: true })) as { automations_now_started_by_this_form: unknown };
+    expect(calls[1]).toEqual(["add_form", FUNNEL, "form-1", { wire: true }]);
+    expect(out.automations_now_started_by_this_form).toEqual([{ id: "w1", name: "Course: W1" }]);
+    calls.length = 0;
+    await setup("user")("add_form_to_funnel")({ sub_account_id: SUB, funnel_id: FUNNEL, form_id: PAGE, wire_automations: false });
+    expect(calls).toEqual([["add_form", FUNNEL, PAGE, { wire: false }]]);
+  });
+
+  it("maps the form theme (snake_case, null clears) and a funnel's form matches its pages by default", async () => {
+    await setup("user")("update_form")({
+      sub_account_id: SUB,
+      form_id: PAGE,
+      settings: { theme: { preset: "dark", match_page: false, button_bg: "#f4a300", button_shadow: "3px 4px 0 #8a5600", input_border: null, font: "DM Sans", radius: 10 } },
+    });
+    expect((calls[0] as [string, { settings: { theme: unknown } }])[1].settings.theme).toEqual({ preset: "dark", matchPage: false, buttonBg: "#f4a300", buttonShadow: "3px 4px 0 #8a5600", inputBorder: null, font: "DM Sans", radius: 10 });
+    calls.length = 0;
+    await setup("user")("create_form")({ sub_account_id: SUB, name: "Opt-in", fields: [{ kind: "email" }], funnel_id: FUNNEL, wire_automations: true });
+    expect((calls[0] as [string, { settings: { theme: unknown } }])[1].settings.theme).toEqual({ matchPage: true });
+    calls.length = 0;
+    await setup("user")("create_form")({ sub_account_id: SUB, name: "Opt-in", fields: [{ kind: "email" }], funnel_id: FUNNEL, wire_automations: true, settings: { theme: { preset: "light", text: "#111111" } } });
+    expect((calls[0] as [string, { settings: { theme: unknown } }])[1].settings.theme).toEqual({ preset: "light", text: "#111111" });
+    // get_form replies with the theme in the same shape.
+    const out = (await setup("user")("get_form")({ sub_account_id: SUB, form_id: PAGE })) as { settings: { theme: Record<string, unknown> } };
+    expect(out.settings.theme).toMatchObject({ preset: "light", match_page: false });
+  });
+
+  it("list_opportunities without a pipeline lists every pipeline", async () => {
+    const out = (await setup("user")("list_opportunities")({ sub_account_id: SUB, status: "open" })) as { pipeline: string; stages: unknown[] }[];
+    expect(out.map((p) => p.pipeline)).toEqual(["Sales", "Coaching"]);
+    expect(calls).toEqual([["board", "p1"], ["board", "p2"]]);
+    calls.length = 0;
+    const one = (await setup("user")("list_opportunities")({ sub_account_id: SUB, pipeline_id: PAGE, status: "open" })) as { stageId: string }[];
+    expect(one[0]!.stageId).toBe(`${PAGE}-s1`);
   });
 });

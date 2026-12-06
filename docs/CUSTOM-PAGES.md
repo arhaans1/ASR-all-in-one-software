@@ -107,7 +107,10 @@ An AI app can build the whole flow (landing page, its own form design, funnel, l
    `custom_field_key`, questions `text`, `textarea`, `select`, `radio`, `checkboxes` (with `options`),
    `date`, `number`, `consent`, `signature`, `hidden` with `param`, `heading`, `page_break` for steps),
    `required`, `show_if`, and settings (`tags`, `redirect_url`, `meta_event`, `layout`, `submit_label`,
-   `success_message`, `save_answers`, `save_first_step`, `validate_leads`). The reply has the form id,
+   `success_message`, `save_answers`, `save_first_step`, `validate_leads`, assessment `scoring` and
+   `disqualify`, docs/FORMS.md "Scored surveys"), and `funnel_id` to add it to a template funnel: the funnel's
+   form automations (e.g. W1, which creates the deal) then also start on this form (`add_form_to_funnel`
+   does the same for an existing form; `wire_automations: false` only lists it). The reply has the form id,
    each field's **`input_name`** (the name the `<form data-asr-form>` input must use, checked to fill that
    field; `also_accepted` lists the other names), and `headless_html`, a starting form with one input per
    field. `get_form` returns the same; `update_form` renames, replaces the field list (pass the ids from
@@ -138,11 +141,17 @@ An address ending in `#popup:FORM_ID` opens it when the page loads.
 
 The section page's own popup form (any button linking to plain `#popup`) still works as before.
 
+The pop-up's box takes the form's background and text colour and fits the form's height. A form whose theme has
+**Match page** on takes this page's look (background, heading colour, font, and the main button's colours, border,
+corners and shadow, read from the button that opened it or the page's first solid button); see docs/FORMS.md
+"Design (theme)". Forms never follow a visitor's dark mode.
+
 ## 3. Embeds
 
 `<div data-asr-embed="FORM_ID"></div>` puts the built-in form in the page in a frame that grows and shrinks with the
 form, with the page's tracking and the same redirect and Pixel handling as pop-ups. The old iframe embed code
-(`/f/FORM_ID?embed=1`) still works; it doesn't carry the parent page's tracking.
+(`/f/FORM_ID?embed=1`) still works; it doesn't carry the parent page's tracking or look. The booking page embed
+(`/book/CALENDAR_ID?embed=1`) is transparent too and never in dark mode; give its iframe a height (about 640px).
 
 ## 4. Custom code sections
 

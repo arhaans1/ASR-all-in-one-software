@@ -19,6 +19,7 @@ import {
   isRatingScale,
   JUMP_TO_END,
   fillScore,
+  fillScoreUrl,
   isDisqualified,
   surveyOutcome,
   surveyScore,
@@ -467,8 +468,9 @@ export async function submitForm(tx: UserTx, formId: string, raw: FormValues, me
   }
   if (score !== null) {
     const label = outcome?.label ?? "";
+    // {{score}} and {{outcome}} in the redirect pass them on, e.g. to a booking page (?assess_score={{score}}&assess_tier={{outcome}}).
     const redirect = outcome?.redirectUrl || form.settings.redirectUrl;
-    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: redirect ? safeHref(redirect) : null, score, outcome: outcome?.label ?? null };
+    return { disqualified, successMessage: fillScore(outcome?.message || form.settings.successMessage, score, label), redirectUrl: redirect ? safeHref(fillScoreUrl(redirect, score, label)) : null, score, outcome: outcome?.label ?? null };
   }
   return { disqualified, successMessage: form.settings.successMessage, redirectUrl: form.settings.redirectUrl ? safeHref(form.settings.redirectUrl) : null };
 }

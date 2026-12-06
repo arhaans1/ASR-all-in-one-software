@@ -3,6 +3,7 @@ import { z } from "zod";
 import { listCustomFields } from "./custom-fields";
 import { UserFacingError } from "./errors";
 import { CONTACT_FIELD_KINDS, FIELD_KINDS, NEW_FORM_SETTINGS, OPTION_KINDS, RATING_SCALES, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
+import { formThemeInputSchema, mergeFormTheme } from "./form-theme";
 import { createForm, getForm, newFieldId, saveForm, saveFormInput, type FormRecord } from "./forms";
 import { headlessNames, labelName, normName, resolveHeadlessField } from "./headless-forms";
 
@@ -45,6 +46,43 @@ export const formSpecSettingsSchema = z
     saveFirstStep: z.boolean(),
     validateLeads: z.boolean(),
     primaryColor: z.string().trim().max(20).nullable(),
+    /** Scored assessments (docs/FORMS.md "Scored surveys"); only the parts given change. */
+    scoring: z
+      .object({
+        enabled: z.boolean(),
+        /** Field id → answer → points (choice questions). Replaces all points when given. */
+        points: z.record(z.string().max(40), z.record(z.string().max(200), z.number().int().min(-1000).max(1000))),
+        /** Score ranges, first match wins; each can add tags, show its own message and redirect. Replaces all outcomes when given. */
+        outcomes: z
+          .array(
+            z.object({
+              label: z.string().trim().min(1).max(80),
+              min: z.number().int().min(-100000).max(100000),
+              max: z.number().int().min(-100000).max(100000),
+              tags: z.array(z.string().trim().min(1).max(50)).max(10).optional(),
+              message: z.string().trim().max(1000).optional(),
+              redirectUrl: z.string().trim().max(500).nullable().optional(),
+            }),
+          )
+          .max(10),
+        /** A Number contact custom field the total is saved to (null: none). */
+        scoreFieldKey: z.string().trim().max(80).nullable(),
+      })
+      .partial(),
+    /** Disqualify rules: a matching answer sends the lead to the disqualify message / redirect instead. Only the parts given change. */
+    disqualify: z
+      .object({
+        rules: z.array(z.object({ fieldId: z.string().min(1).max(40), equals: z.string().max(200) })).max(20),
+        tags: z.array(z.string().trim().min(1).max(50)).max(10),
+        message: z.string().trim().max(1000),
+        redirectUrl: z.string().trim().max(500).nullable(),
+      })
+      .partial(),
+    /**
+     * The form's look (docs/FORMS.md "Design"): preset, matchPage, colours, font, radius, buttonShadow. Only the keys
+     * given change; null clears one (back to the preset or the page's look).
+     */
+    theme: z.record(z.string(), z.unknown()),
   })
   .partial();
 export type FormSpecSettings = z.input<typeof formSpecSettingsSchema>;
@@ -129,8 +167,27 @@ export function headlessFormSnippet(formId: string, fields: FormField[], submitL
 }
 
 function mergeSettings(current: FormSettings, patch: FormSpecSettings | undefined): FormSettings {
-  const p = formSpecSettingsSchema.parse(patch ?? {});
-  return { ...current, ...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)), ...(p.redirectUrl === "" ? { redirectUrl: null } : {}) } as FormSettings;
+  const { scoring, disqualify, theme, ...p } = formSpecSettingsSchema.parse(patch ?? {});
+  const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+  const next = { ...current, ...defined(p), ...(p.redirectUrl === "" ? { redirectUrl: null } : {}) } as FormSettings;
+  if (scoring) {
+    const { outcomes, ...rest } = scoring;
+    next.scoring = {
+      ...current.scoring,
+      ...defined(rest),
+      ...(outcomes ? { outcomes: outcomes.map((o) => ({ label: o.label, min: o.min, max: o.max, tags: o.tags ?? [], message: o.message ?? "", redirectUrl: o.redirectUrl || null })) } : {}),
+      // Turning scoring on via the tools with points given and no explicit flag: on.
+      ...(rest.enabled === undefined && rest.points && Object.keys(rest.points).length ? { enabled: true } : {}),
+    };
+  }
+  if (theme) {
+    const given = Object.fromEntries(Object.entries(theme).filter(([, v]) => v !== null && v !== undefined));
+    const checked = formThemeInputSchema.strict().safeParse(given);
+    if (!checked.success) throw new UserFacingError(`Theme: ${checked.error.issues.map((i) => `${i.path.join(".") || "theme"}: ${i.message}`).join("; ")}`);
+    next.theme = mergeFormTheme(current.theme, { ...theme, ...checked.data });
+  }
+  if (disqualify) next.disqualify = { ...current.disqualify, ...defined(disqualify), ...(disqualify.redirectUrl === "" ? { redirectUrl: null } : {}) };
+  return next;
 }
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };

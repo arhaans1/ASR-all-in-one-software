@@ -29,7 +29,7 @@ import {
   type CamInputs,
   type SalesCopy,
 } from "./cam";
-import { DEFAULT_ROUTING, type GenProvider, type JobType } from "./catalog";
+import { pickRoute, type GenProvider, type JobType } from "./catalog";
 import { assembleNurture, NURTURE_PART_LABELS, NURTURE_PARTS, NURTURE_SHAPES, nurturePartPrompt, nurturePartSchemas, nurtureToContent, revisePartsSchema, type NurturePart } from "./nurture";
 import { ImageJobStop, isImageKind, MEDIA_FOLDER_LABELS, mediaPublicUrl, openAiBatchClient, runImageJob, serverMediaStorage, sizeFor, type BatchClient, type FunnelAsset, type ImageItem, type ImageKind, type MediaStorage } from "./images";
 import { generateImage, generateText, type ImageRequest, type ImageResult, type TextRequest, type TextResult, type Usage } from "./providers";
@@ -54,10 +54,20 @@ export async function enqueueJob(tx: UserTx, subAccountId: string, input: { kind
   const missing = missingInputs(input.kind, inputs);
   if (missing.length) throw new UserFacingError(`Fill these in first: ${missing.join(", ")}.`);
   const payload = isImageKind(input.kind) ? { ...inputs, batch: !!input.batch } : inputs;
-  return guarded(async () =>
-    (await tx.execute<{ id: string }>(sql`select app.enqueue_ai_job(${subAccountId}::uuid, ${input.kind}, ${input.funnelId ?? null}::uuid, ${input.itemId ?? null}::uuid, ${JSON.stringify(payload)}::jsonb) as id`))[0]!.id,
-  );
+  try {
+    return await guarded(async () =>
+      (await tx.execute<{ id: string }>(sql`select app.enqueue_ai_job(${subAccountId}::uuid, ${input.kind}, ${input.funnelId ?? null}::uuid, ${input.itemId ?? null}::uuid, ${JSON.stringify(payload)}::jsonb) as id`))[0]!.id,
+    );
+  } catch (error) {
+    // The database only says "not allowed": name the permission and where it's turned on.
+    if (error instanceof UserFacingError && error.message === NO_PERMISSION) throw new UserFacingError(GENERATE_OFF);
+    throw error;
+  }
 }
+const NO_PERMISSION = "You don't have permission to do that.";
+/** Shown when app.enqueue_ai_job refuses: "Generate with AI" (project_studio.generate) is off for this person or agency. */
+export const GENERATE_OFF =
+  'Generate with AI (project_studio.generate) is off for you in this client account. It\'s a super-admin-only permission: the platform owner turns it on for the agency in Agency → Roles, then the agency owner gives it to the roles that should use it.';
 /** Redo some images with an optional note (accepted images stay). */
 export const redoImages = (tx: UserTx, jobId: string, keys: string[], feedback: string) =>
   guarded(async () => void (await tx.execute(sql`select app.redo_ai_images(${jobId}::uuid, ${feedback}, ${`{${keys.map((k) => `"${k.replace(/["\\]/g, "")}"`).join(",")}}`}::text[])`)));
@@ -344,16 +354,24 @@ export function toDraftPage(page: z.infer<typeof aiPageSchema>, opts: { popupFor
   };
 }
 
+const ENV_KEYS: Record<GenProvider, string> = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", xai: "XAI_API_KEY", openrouter: "OPENROUTER_API_KEY" };
+const envKey = (ctx: Ctx, deps: RunnerDeps, provider: GenProvider) => {
+  const env = deps.env ?? process.env;
+  return env.AI_ENV_FALLBACK_AGENCY_ID === ctx.job.agency_id ? env[ENV_KEYS[provider]] || undefined : undefined;
+};
+
 function apiKeyFor(ctx: Ctx, deps: RunnerDeps, provider: GenProvider) {
   const sealed = ctx.keys[provider];
-  const env = deps.env ?? process.env;
-  const apiKey = sealed ? decryptSecret(sealed) : env.AI_ENV_FALLBACK_AGENCY_ID === ctx.job.agency_id ? env[{ anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", xai: "XAI_API_KEY", openrouter: "OPENROUTER_API_KEY" }[provider]] : undefined;
+  const apiKey = sealed ? decryptSecret(sealed) : envKey(ctx, deps, provider);
   if (!apiKey) throw new StopJob(`Add your agency's ${provider} key in Agency → AI settings.`);
   return apiKey;
 }
 
+/** The agency's route for a job type, or the default, or a provider it has a key for (docs/AI-GENERATORS.md). */
+const routeFor = (ctx: Ctx, deps: RunnerDeps, jobType: JobType) => pickRoute(jobType, ctx.routing[jobType], (p) => !!ctx.keys[p] || !!envKey(ctx, deps, p));
+
 async function callModel(run: Run, ctx: Ctx, deps: RunnerDeps, jobType: JobType, req: Omit<TextRequest, "provider" | "model" | "apiKey">): Promise<TextResult> {
-  const route = ctx.routing[jobType] ?? DEFAULT_ROUTING[jobType];
+  const route = routeFor(ctx, deps, jobType);
   const apiKey = apiKeyFor(ctx, deps, route.provider);
   const skills = [ctx.skill!, ...ctx.dependencies];
   // The skill bodies and reference files are the cached prefix (identical across calls and jobs).
@@ -393,7 +411,7 @@ const funnelAssets = async (run: Run, jobId: string) => (await run((tx) => tx.ex
 async function runImages(run: Run, ctx: Ctx, deps: RunnerDeps, deadline: number, state: Record<string, unknown>, save: () => Promise<unknown>, inputs: CamInputs) {
   const jobId = ctx.job.id;
   const kind = ctx.job.kind as ImageKind;
-  const imageRoute = ctx.routing.image ?? DEFAULT_ROUTING.image;
+  const imageRoute = routeFor(ctx, deps, "image");
   if (imageRoute.provider !== "openai" && imageRoute.provider !== "xai") throw new StopJob("Pick OpenAI or xAI for images in Agency → AI settings.");
   const call = (jobType: JobType, req: Omit<TextRequest, "provider" | "model" | "apiKey">) => callModel(run, ctx, deps, jobType, req);
   const batchRequested = ctx.job.input.batch === true;

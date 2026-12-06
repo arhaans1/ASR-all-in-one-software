@@ -2,8 +2,11 @@
 
 import { useEffect } from "react";
 
-/** In an embed or pop-up (forms.js): tells the page around it how tall the form is (so the frame fits without scrolling) and when Escape is pressed. */
-export function EmbedHeight({ formId }: { formId: string }) {
+/**
+ * In an embed or pop-up (forms.js): tells the page around it how tall the form is (so the frame fits without scrolling),
+ * the form's background and text colour (the pop-up's box takes them), and when Escape is pressed.
+ */
+export function EmbedHeight({ formId, background = null, text = null }: { formId: string; background?: string | null; text?: string | null }) {
   useEffect(() => {
     if (window.parent === window) return;
     let last = 0;
@@ -11,7 +14,7 @@ export function EmbedHeight({ formId }: { formId: string }) {
       const height = Math.ceil(document.documentElement.scrollHeight);
       if (Math.abs(height - last) < 2) return;
       last = height;
-      window.parent.postMessage({ type: "asr:form:height", formId, height }, "*");
+      window.parent.postMessage({ type: "asr:form:height", formId, height, background, text }, "*");
     };
     send();
     const ro = new ResizeObserver(send);
@@ -25,6 +28,6 @@ export function EmbedHeight({ formId }: { formId: string }) {
       ro.disconnect();
       document.removeEventListener("keydown", onKey);
     };
-  }, [formId]);
+  }, [formId, background, text]);
   return null;
 }

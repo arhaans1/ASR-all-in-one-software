@@ -1,12 +1,14 @@
 import { customValues, forms, opportunities, pages, pipelineStages, webinarRegistrations, webinars, withAnon, withService, withUser, workflowEnrollments, workflows, type UserTx } from "@asr/db";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import { leadChecksOff } from "./lead-checks-off";
 import {
+  addFormToFunnel,
   connectEmailChannel,
+  createFormFromSpec,
   createAgency,
   createSubAccount,
   FUNNEL_TEMPLATES,
@@ -166,6 +168,35 @@ describe("starter templates", () => {
     expect(await redirect()).toBe("https://pay.example.com/ticket");
     const cam = (await t.admin.execute<{ settings: { price: string } }>(sql`select settings from funnels where name = 'Course'`))[0]!;
     expect(cam.settings.price).toBe("₹699");
+  });
+});
+
+describe("adding the funnel's own forms", () => {
+  it("wires a new form into the template's form-started / form-submitted automations, keeping the template's form", async () => {
+    const { id } = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "cam", name: "Course wiring" }));
+    const f = (await as((tx) => getFunnel(tx, subAccountId, id)))!;
+    const formTriggered = async () =>
+      (await t.admin.select({ id: workflows.id, trigger: workflows.trigger }).from(workflows).where(inArray(workflows.id, f.workflows.map((w) => w.id)))).filter((w) =>
+        ["form_submitted", "form_started"].includes((w.trigger as { type: string }).type),
+      );
+    const before = await formTriggered();
+    expect(before.length).toBeGreaterThan(0);
+    const sales = await as((tx) => createFormFromSpec(tx, scope(), { name: "Sales form", fields: [{ kind: "first_name" }, { kind: "email", required: true }] }));
+    const { wired } = await as((tx) => addFormToFunnel(tx, subAccountId, id, sales.id));
+    expect(wired.length).toBe(before.filter((w) => (w.trigger as { formId?: string | null; formIds?: string[] }).formId || (w.trigger as { formIds?: string[] }).formIds?.length).length);
+    for (const w of await formTriggered()) {
+      const old = before.find((b) => b.id === w.id)!.trigger as { formId?: string | null; formIds?: string[] };
+      const tr = w.trigger as { formId: string | null; formIds?: string[] };
+      if (!old.formId && !old.formIds?.length) continue; // "any form" stays as it is
+      expect(tr.formId).toBeNull();
+      expect(tr.formIds).toEqual(expect.arrayContaining([...(old.formId ? [old.formId] : []), ...(old.formIds ?? []), sales.id]));
+    }
+    expect((await as((tx) => getFunnel(tx, subAccountId, id)))!.forms.map((x) => x.id)).toContain(sales.id);
+    // Adding it again changes nothing; wire: false only lists it under the funnel.
+    expect((await as((tx) => addFormToFunnel(tx, subAccountId, id, sales.id))).wired).toEqual([]);
+    const other = await as((tx) => createFormFromSpec(tx, scope(), { name: "Survey", fields: [{ kind: "email", required: true }] }));
+    expect((await as((tx) => addFormToFunnel(tx, subAccountId, id, other.id, { wire: false }))).wired).toEqual([]);
+    for (const w of await formTriggered()) expect((w.trigger as { formIds?: string[] }).formIds ?? []).not.toContain(other.id);
   });
 });
 
