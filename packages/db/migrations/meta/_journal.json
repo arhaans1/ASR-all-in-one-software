@@ -2269,6 +2269,27 @@
       "when": 1796555478255,
       "tag": "0328_ai_step",
       "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "7",
+      "when": 1796555538255,
+      "tag": "0355_invoice_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1796555598255,
+      "tag": "0356_invoice_emails_fns",
+      "breakpoints": true
+    },
+    {
+      "idx": 326,
+      "version": "7",
+      "when": 1796555658255,
+      "tag": "0357_free_orders",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { SubAccountFields } from "@/components/account-menu";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Textarea } from "@/components/ui";
+import { Badge, Card, CardBody, CardHeader, Checkbox, Field, Label, PageHeader, Textarea } from "@/components/ui";
 import { asUser, requireSubAccount, startLoading } from "@/lib/session";
 import { archiveSubAccountAction, updateSubAccountAction } from "../../../account-actions";
 import { saveTaxProfileAction } from "./actions";
@@ -41,7 +41,7 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
       <Card>
         <CardHeader
           title="GST and invoices"
-          description="When a product with GST turned on is paid, a tax invoice is issued automatically and the buyer gets a link to it on the thank-you page."
+          description="When a product with GST turned on is paid, a tax invoice is issued automatically and the buyer gets a link to it on the thank-you page and by email."
           actions={profile.complete ? <Badge tone="success">Invoices on</Badge> : <Badge tone="warning">Invoices off</Badge>}
         />
         <CardBody>
@@ -80,6 +80,10 @@ export default async function BusinessProfilePage({ params }: { params: Promise<
                 Invoice numbers run per financial year (April to March): PREFIX/2026-27/0001, 0002… GST allows at most 16 characters, so the prefix is up to 3.
                 Sales to buyers are charged CGST + SGST in your state; buyers aren&apos;t asked for their GSTIN or address.
               </p>
+              <div>
+                <Checkbox name="emailBuyers" defaultChecked={profile.emailBuyers !== false} label="Email buyers their invoice, and their credit note when you refund" />
+                <p className="mt-1 text-xs text-muted">Sent from this account&apos;s email and saved in the contact&apos;s conversation.</p>
+              </div>
             </fieldset>
             {canEdit ? <SubmitButton>Save</SubmitButton> : <p className="text-sm text-muted">Only people who can change settings can edit this.</p>}
           </ActionForm>

@@ -136,9 +136,37 @@ describe("coupons", () => {
     expect(await q("WORKBOOKONLY", false)).toMatchObject({ discount: 0, amount: 1900, couponError: "That code is for the add-on: tick it to use the code." });
     expect(await q("WORKBOOKONLY", false, workbook)).toMatchObject({ discount: 1990, amount: 17910 });
     expect(await q("FLAT100", false, usd)).toMatchObject({ couponError: "That code doesn't apply to this product." });
-    // ₹100 off a ₹19 ticket would leave nothing to charge.
-    expect(await q("FLAT100", false)).toMatchObject({ discount: 0, amount: 1900, couponError: "That code can't be used on this order." });
-    expect(await q("FREE")).toMatchObject({ couponError: "That code can't be used on this order." });
+    // ₹100 off a ₹19 ticket takes all of it: the order is free.
+    expect(await q("FLAT100", false)).toMatchObject({ discount: 1900, amount: 0, couponError: null });
+    expect(await q("FREE")).toMatchObject({ subtotal: 21800, discount: 21800, amount: 0, couponCode: "FREE", couponError: null });
+  });
+
+  it("a coupon that takes the whole order off completes it without the provider; less than ₹1 left is refused", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    await as((tx) => createCoupon(tx, scope, { code: "NEARLY", kind: "percent", value: 99, productIds: [ticket] }));
+    // 99% of ₹19 leaves 19 paise: too little for a provider to charge.
+    expect(await visitor((tx) => quoteCheckout(tx, ticket, { bump: false, coupon: "NEARLY" }))).toMatchObject({ discount: 0, couponError: "That code can't be used on this order." });
+
+    const rzp = fakeRazorpay();
+    const { orderId, url } = await visitor((tx) => startCheckout(tx, ticket, { ...buyer, email: "free@buyer.test", bump: true, coupon: "FREE" }, "https://app.test", rzp.f));
+    expect(rzp.state.sent).toHaveLength(0); // the provider was never asked
+    expect(url).toBe(`https://app.test/pay/return?order=${orderId}`);
+    const [row] = await t.admin.execute<{ status: string; amount: number; discount: number; coupon_code: string; provider_payment_id: string; contact_id: string | null }>(
+      sql`select status, amount, discount, coupon_code, provider_payment_id, contact_id from orders where id = ${orderId}`,
+    );
+    expect(row).toMatchObject({ status: "paid", amount: 0, discount: 21800, coupon_code: "FREE", provider_payment_id: "free" });
+    expect(row!.contact_id).toBeTruthy();
+    // It counts as a use of the coupon, and gets no invoice.
+    expect((await as((tx) => listCoupons(tx, subAccountId))).find((c) => c.code === "FREE")).toMatchObject({ redemptions: 1 });
+    expect(await t.admin.execute(sql`select 1 from invoices where order_id = ${orderId}`)).toHaveLength(0);
+    // The thank-you page sees it paid.
+    expect(await visitor((tx) => confirmOrder(tx, orderId, rzp.f))).toMatchObject({ status: "paid", amount: 0 });
+    // Only an order made free can be completed this way.
+    const paidOne = await visitor((tx) => startCheckout(tx, ticket, { ...buyer, email: "paid@buyer.test" }, "https://app.test", rzp.f));
+    const [r] = await t.admin.execute<{ id: string | null }>(sql`select app.complete_free_order(${paidOne.orderId}) as id`);
+    expect(r!.id).toBeNull();
+    expect((await t.admin.execute<{ status: string }>(sql`select status from orders where id = ${paidOne.orderId}`))[0]!.status).toBe("pending");
+    await t.admin.execute(sql`delete from orders where id in (${orderId}, ${paidOne.orderId})`);
   });
 
   it("a code tied to products discounts only those products' lines; one without products the whole order", async () => {

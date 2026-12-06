@@ -740,6 +740,18 @@ export async function startCheckout(
   const description = [r.description, quote.couponCode ? `Coupon ${quote.couponCode}: ${formatMoney(quote.discount, quote.currency)} off` : null].filter(Boolean).join(" · ") || null;
   const orderId = randomUUID();
   const ret = `${origin}/pay/return?order=${orderId}${backQuery}`;
+  // A coupon took the whole order off: nothing to charge, so it's completed here without the provider.
+  if (quote.amount === 0) {
+    await guardedOrder(() =>
+      tx.execute(
+        sql`select app.create_checkout_order(${orderId}, ${productId}, ${`free_${orderId}`}, ${JSON.stringify(customer)}::jsonb, ${extras.bump}, ${extras.coupon || null}, ${0})`,
+      ),
+    );
+    await saveConversionTracking(tx, "order", orderId, input.tracking ?? {});
+    const [done] = await tx.execute<{ id: string | null }>(sql`select app.complete_free_order(${orderId}) as id`);
+    if (!done?.id) throw new UserFacingError("This order couldn't be completed. Please try again.");
+    return { orderId, url: ret };
+  }
   let result;
   try {
     result = await createCheckout(

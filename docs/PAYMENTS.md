@@ -106,9 +106,15 @@ Payments → Coupons → New coupon.
   the lines it applies to. Percentages are rounded to the smallest unit (paise, cents).
 - With GST, the discount comes off the lines it applies to, so each product's tax is worked out on
   its own discounted price (a whole-order coupon is shared across the lines by their prices).
-- A coupon can't bring an order below 1 in the main unit (₹1, $1…), because both providers need an
-  amount to charge. A 100% coupon is therefore refused at checkout ("That code can't be used on
-  this order"). Free access is given with a course grant or a free funnel instead.
+- **Free orders.** A coupon that takes the whole order off (100%, or an amount that covers it) makes
+  it free. The button reads "Get it free". The order is recorded with amount 0 and completed straight
+  away without the provider (`app.complete_free_order`, which only completes a pending order of 0
+  made this way, `provider_ref` `free_<order id>`, payment id `free`). Everything a paid order does
+  then happens: contact, tags, course access, automations, the thank-you page. It counts as a use of
+  the coupon. Free orders get no GST invoice, and "Issue invoice" does nothing for them. One-time
+  products only (subscriptions don't take coupons).
+- A coupon can't leave less than 1 in the main unit (₹1, $1…) to pay, because both providers need an
+  amount to charge: that's refused at checkout ("That code can't be used on this order").
 - Buyers see why a code doesn't work: not valid, expired, doesn't apply to this product, used up,
   or can't be used on this order.
 - A link can fill the code in: `/pay/<productId>?coupon=LAUNCH20` (still checked on the server).
@@ -377,6 +383,7 @@ buyers are never asked for their state or GSTIN (these are B2C digital sales).
 | HSN/SAC | Default code on invoices (products can override it) |
 | GST rate | One rate for the account's GST products, default 18% |
 | Invoice prefix | Defaults to the first three letters of the account name ("Fit Life" → FIT). Up to 3 characters: GST invoice numbers can be at most 16 (`FIT/2026-27/0001`) |
+| Email buyers their invoice | On by default: buyers get their invoice by email, and their credit note when a refund goes through (see "Invoice and credit note emails") |
 
 **Products** (New product, or GST on a product's row): "GST applicable" (INR prices only), then
 whether the price **includes** GST (the buyer pays the price; GST is carved out on the invoice) or
@@ -401,7 +408,7 @@ returns the total with GST, and `create_checkout_order` stores `tax_amount` and 
 **Seeing them:** Payments → Recent orders shows the invoice number (opens a printable page; "Print
 or save as PDF"). Orders paid before the profile was complete have **Issue invoice**
 (`app.request_invoice`, needs `payments.manage`), which taxes them at today's rate inside what was
-paid. Buyers get "View your GST invoice" on the thank-you page: `/invoice/<id>.<signature>`
+paid. Buyers get "View your GST invoice" on the thank-you page and by email: `/invoice/<id>.<signature>`
 (signed with APP_ENCRYPTION_KEY, read through `app.get_invoice` with `withService`).
 
 ### Credit notes
@@ -431,6 +438,26 @@ the invoice.
 - **Refunds with no credit note** (made before the order had its invoice, or before credit notes
   existed) show **Issue credit note** (`app.request_credit_note`, needs `payments.manage`).
 - Orders without an invoice get no credit note.
+
+### Invoice and credit note emails
+
+Buyers get their GST invoice by email when it's issued, and their credit note when a refund goes
+through, like GHL's invoice emails.
+
+- **Sent by the jobs tick** (`runInvoiceEmails`, `packages/core/src/invoice-emails.ts`) from the
+  account's own email (its connected mailbox or built-in email), like form confirmations. Each
+  email is saved in the contact's conversation and counted as an email.
+- **To**: the email on the invoice (the one given at checkout), else the order's contact's.
+- **Links**: invoices open at `/invoice/<id>.<signature>` (the same link as the thank-you page);
+  credit notes at `/credit-note/<id>.<signature>`, signed separately with APP_ENCRYPTION_KEY and
+  read through `app.get_credit_note` with `withService`. Both pages are printable.
+- **Sent once**: `app.invoice_emails_due` (app_service) lists what's waiting (`emailed_at` empty);
+  `app.invoice_mark_emailed` marks each one before it's sent, so a failed send isn't retried.
+- **Not sent, marked done instead**: the account turned "Email buyers their invoice" off in
+  Business profile; the order has no contact with an email; the order paid a proposal, estimate,
+  contract or invoice document (that document's own "paid" email covers it); the credit note was
+  cancelled; or it was issued more than 7 days ago. Invoices and credit notes issued before this
+  existed were marked as sent, so nobody gets old ones.
 
 ### Agency billing (ASR → agencies, B2B)
 
@@ -501,6 +528,4 @@ phone. Often the team doesn't have these yet, so they can ask the client for the
 
 ## Not built yet
 
-- Invoice and credit note emails
 - Prorated credit for downgrades (a downgrade starts at the renewal instead)
-- 100%-off coupons (would need an order that's paid without a provider)

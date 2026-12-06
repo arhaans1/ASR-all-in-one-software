@@ -16,6 +16,7 @@ export async function saveTaxProfileAction(subAccountId: string, _: ActionState,
         hsnSac: formText(form, "hsnSac"),
         gstRate: formText(form, "gstRate") || 18,
         invoicePrefix: formText(form, "invoicePrefix"),
+        emailBuyers: form.get("emailBuyers") === "on",
       }),
     );
     revalidatePath(`/s/${subAccountId}/profile`);

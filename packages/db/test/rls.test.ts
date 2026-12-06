@@ -652,6 +652,10 @@ describe("payments", () => {
     // Visitors can't read payment keys or confirm orders themselves.
     expect(await pgError(anon((tx) => tx.execute(sql`select * from app.get_checkout(${product!.id})`)))).toBe("42501");
     expect(await pgError(anon((tx) => tx.execute(sql`select app.mark_order_paid(${ids.subA1}, 'razorpay', 'x', 'y')`)))).toBe("42501");
+    for (const role of ["anon", "authenticated"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, 'app.complete_free_order(uuid)', 'execute') as ok`);
+      expect(r[0]!.ok).toBe(false);
+    }
     const co = await service((tx) => tx.execute<{ encrypted_secret: string; amount: number }>(sql`select * from app.get_checkout(${product!.id})`));
     expect(co[0]).toMatchObject({ encrypted_secret: "sealed", amount: 499900 });
 
@@ -2961,6 +2965,9 @@ describe("proposals, estimates, contracts and invoices", () => {
       "app.create_document_order(uuid, uuid, text, text, text)",
       "app.documents_email_due(integer)",
       "app.document_mark_emailed(uuid)",
+      "app.invoice_emails_due(integer)",
+      "app.invoice_mark_emailed(text, uuid)",
+      "app.get_credit_note(uuid)",
       "app.create_document_subscription(uuid, uuid, text, text, text, text)",
     ]) {
       for (const role of ["anon", "authenticated"]) {

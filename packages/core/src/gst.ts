@@ -58,6 +58,8 @@ export const taxProfileInput = z.object({
     (v) => (typeof v === "string" ? v.trim().toUpperCase() : v),
     z.string().regex(/^[A-Z0-9]{1,3}$/, "1 to 3 letters or numbers (GST invoice numbers can be at most 16 characters)"),
   ),
+  /** Email buyers their invoice and credit notes (left as it is when not given). */
+  emailBuyers: z.boolean().optional(),
 }).superRefine((d, ctx) => {
   if (d.gstin && !d.legalName) ctx.addIssue({ code: "custom", path: ["legalName"], message: "Enter the legal name on your GST registration" });
   if (d.gstin && !d.address) ctx.addIssue({ code: "custom", path: ["address"], message: "Enter your registered address" });
@@ -84,6 +86,7 @@ export async function getTaxProfile(tx: UserTx, subAccountId: string): Promise<T
     hsnSac: row?.hsnSac ?? null,
     gstRate: row?.gstRate ?? 18,
     invoicePrefix: row?.invoicePrefix ?? defaultInvoicePrefix(acct?.name ?? ""),
+    emailBuyers: row?.emailBuyers ?? true,
   };
   return { ...p, complete: !!(p.gstin && p.legalName && p.address), nextNumber: `${p.invoicePrefix}/${fy}/${String((last?.seq ?? 0) + 1).padStart(4, "0")}` };
 }
@@ -351,6 +354,35 @@ export async function getInvoiceForBuyer(service: UserTx, token: string): Promis
   };
 }
 
+type CreditNoteRow = InvoiceRow & { invoice_number: string; invoice_date: Date | string; reason: string | null; cancelled_at: Date | string | null };
+
+/** The buyer's copy of a credit note, after the signed link was checked (withService). */
+export async function getCreditNoteForBuyer(service: UserTx, token: string): Promise<Omit<CreditNote, "invoiceId" | "refundId"> | null> {
+  const id = verifyCreditNoteToken(token);
+  if (!id) return null;
+  const [r] = await service.execute<CreditNoteRow>(sql`select * from app.get_credit_note(${id})`);
+  if (!r) return null;
+  return {
+    id: r.id,
+    number: r.number,
+    issuedAt: new Date(r.issued_at),
+    seller: r.seller,
+    buyer: r.buyer,
+    placeOfSupply: r.place_of_supply,
+    lines: r.lines,
+    currency: r.currency,
+    taxable: r.taxable,
+    cgst: r.cgst,
+    sgst: r.sgst,
+    igst: r.igst,
+    total: r.total,
+    invoiceNumber: r.invoice_number,
+    invoiceDate: new Date(r.invoice_date),
+    reason: r.reason,
+    cancelledAt: r.cancelled_at ? new Date(r.cancelled_at) : null,
+  };
+}
+
 /** The invoice link token for a paid order or a subscription's latest charge (withService, on the thank-you page). */
 export async function invoiceTokenFor(service: UserTx, ref: { orderId?: string; subscriptionId?: string }) {
   const id = ref.orderId ?? ref.subscriptionId;
@@ -361,21 +393,28 @@ export async function invoiceTokenFor(service: UserTx, ref: { orderId?: string; 
   return r?.id ? invoiceToken(r.id) : null;
 }
 
-function invoiceKey() {
+function linkKey(purpose: "invoice-link" | "credit-note-link") {
   const raw = process.env.APP_ENCRYPTION_KEY;
   if (!raw) throw new Error("APP_ENCRYPTION_KEY is not set");
-  return createHmac("sha256", Buffer.from(raw, "base64")).update("invoice-link").digest();
+  return createHmac("sha256", Buffer.from(raw, "base64")).update(purpose).digest();
+}
+
+const signedLink = (purpose: "invoice-link" | "credit-note-link", id: string) => `${id}.${createHmac("sha256", linkKey(purpose)).update(id).digest("base64url").slice(0, 22)}`;
+
+function verifySignedLink(purpose: "invoice-link" | "credit-note-link", token: string): string | null {
+  const [id, sig, ...rest] = token.split(".");
+  if (!id || !sig || rest.length || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const expected = signedLink(purpose, id).split(".")[1]!;
+  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? id : null;
 }
 
 /** `<invoice id>.<signature>`: the buyer's link to their invoice (/invoice/<token>). */
-export const invoiceToken = (invoiceId: string) => `${invoiceId}.${createHmac("sha256", invoiceKey()).update(invoiceId).digest("base64url").slice(0, 22)}`;
+export const invoiceToken = (invoiceId: string) => signedLink("invoice-link", invoiceId);
+export const verifyInvoiceToken = (token: string) => verifySignedLink("invoice-link", token);
 
-export function verifyInvoiceToken(token: string): string | null {
-  const [id, sig, ...rest] = token.split(".");
-  if (!id || !sig || rest.length || !/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const expected = invoiceToken(id).split(".")[1]!;
-  return sig.length === expected.length && timingSafeEqual(Buffer.from(sig), Buffer.from(expected)) ? id : null;
-}
+/** `<credit note id>.<signature>`: the buyer's link to their credit note (/credit-note/<token>), signed separately. */
+export const creditNoteToken = (creditNoteId: string) => signedLink("credit-note-link", creditNoteId);
+export const verifyCreditNoteToken = (token: string) => verifySignedLink("credit-note-link", token);
 
 /** Rupees in words for the invoice ("Rupees One Thousand One Hundred Eighty Only"). */
 export function amountInWords(paise: number) {
