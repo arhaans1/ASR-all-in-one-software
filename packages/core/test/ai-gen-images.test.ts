@@ -12,12 +12,17 @@ import {
   createSubAccount,
   enqueueJob,
   fitExact,
+  fitSafeZone,
+  imagePrompt,
+  qaPrompt,
+  STORY_SAFE,
   getJob,
   instantiateFunnelTemplate,
   listMedia,
   logoBox,
   parseBatchOutput,
   redoImages,
+  retryJob,
   reviewDecide,
   runAiJobs,
   saveAgencyAiKey,
@@ -156,7 +161,35 @@ describe("sizes, fitting and the inventory", () => {
     const ads = buildInventory("image_ads", cam, [{ angle: "Busy moms", onImage: { preheadline: "", headline: "Whiter smile in 30 days", sub: "", bullets: [], course: "Smile Bright", price: "₹699", cta: "Join now", noLine: "NO clinic visits", evenIf: "" }, primaryText: "x", headlines: ["a", "b"] }]);
     expect(ads.map((i) => `${i.key} ${i.w}x${i.h}`)).toEqual(["ad:1:1x1 1080x1080", "ad:1:4x5 1080x1350", "ad:1:9x16 1080x1920"]);
     expect(ads[1]!.refs[0]).toBe("ad:1:1x1"); // recomposed from the accepted square, not cropped
+    // 9:16: the Stories/Reels layout goes into the image prompt, and the check asks for the safe zone separately.
+    const story = ads[2]!;
+    expect(imagePrompt(story, "image_ads", "style")).toContain("THIS IMAGE IS 9:16 FOR META STORIES AND REELS");
+    expect(imagePrompt(ads[0]!, "image_ads", "style")).not.toContain("THIS IMAGE IS 9:16");
+    expect(qaPrompt(story, "image_ads", { logo: true, master: true })).toMatch(/above y=269px.*below y=1536px/);
+    expect(qaPrompt(story, "image_ads", { logo: true, master: true })).toContain('"safe_zone"');
+    expect(qaPrompt(ads[1]!, "image_ads", { logo: true, master: true })).not.toContain("safe_zone");
     expect(parseBatchOutput('{"custom_id":"a","response":{"status_code":200,"body":{"data":[{"b64_json":"QQ=="}]}}}\n{"custom_id":"b","response":{"status_code":400}}')).toEqual(new Map([["a", "QQ=="], ["b", null]]));
+  });
+});
+
+describe("9:16 safe zone", () => {
+  it("shrinks the whole design into the area Stories and Reels leave clear, over a blurred copy of itself", async () => {
+    // A blue design with a red band across its top 10% (where a headline might be).
+    const out = await fitSafeZone(await png(1080, 1920), 1080, 1920);
+    expect(await sharp(out).metadata()).toMatchObject({ width: 1080, height: 1920 });
+    const px = async (x: number, y: number) => [...(await sharp(out).extract({ left: x, top: y, width: 1, height: 1 }).raw().toBuffer())];
+    const top = Math.ceil(1920 * STORY_SAFE.top);
+    const bottom = 1920 - Math.ceil(1920 * STORY_SAFE.bottom);
+    // The red band now starts just inside the safe area, sharp (not blurred).
+    expect((await px(540, top + 10))[0]).toBeGreaterThan(240);
+    expect((await px(540, top + 10))[2]).toBeLessThan(15);
+    // Above and below the safe area there's only the darker, blurred background (no sharp design).
+    const above = await px(540, top - 30);
+    expect(above[0]).toBeLessThan(240);
+    const below = await px(540, bottom + 30);
+    expect(below[2]).toBeLessThan(0xaa); // darker than the design's blue
+    // The design keeps its shape and sits between the bands.
+    expect((await px(540, bottom - 5))[2]).toBeGreaterThan(0xa0);
   });
 });
 
@@ -320,5 +353,48 @@ describe("image generators", () => {
     expect(usage!.batched).toBe(2);
     expect(Number(usage!.cost)).toBeCloseTo(2 * 0.03 * 0.5, 6); // GPT Image medium at half price
     expect((await as(u.staff, (tx) => listMedia(tx, subA, { folder: "image_ads" }))).map((m) => m.role).sort()).toEqual(["ad:1:1x1", "ad:1:4x5", "ad:1:9x16"]);
+  });
+  it("image ads: a 9:16 with text under the Stories/Reels interface is remade with the fix, then shrunk into the safe area", async () => {
+    const id = await as(u.staff, (tx) => enqueueJob(tx, subA, { kind: "image_ads", funnelId, inputs }));
+    const UNSAFE = { pass: false, safe_zone: false, issues: ["The CTA button is in the bottom 20%"] };
+    const f = fakes([plan(["ad:1:1x1", "ad:1:4x5", "ad:1:9x16"]), PASS, PASS, UNSAFE, UNSAFE, UNSAFE, { pass: true, safe_zone: true, issues: [] }], [1088, 1088]);
+    await runAiJobs(service, { text: f.text, image: f.image, storage: store.storage, env: {} });
+    const story = f.imageCalls.filter((c) => c.prompt.includes("THIS IMAGE IS 9:16"));
+    expect(f.imageCalls).toHaveLength(5); // square, 4:5, then the 9:16 three times; no fourth try after the shrink
+    expect(story).toHaveLength(3);
+    expect(story[1]!.prompt).toContain("Fix these problems from the last attempt: Safe zone:");
+    expect(story[2]!.prompt).toContain("The CTA button is in the bottom 20%");
+    const item = (await items(id)).find((i) => i.key === "ad:1:9x16")!;
+    expect(item).toMatchObject({ status: "done", safeFit: true, safeRetries: 0, repairs: 0 });
+    expect(await sharp(store.files.get(item.path!)!).metadata()).toMatchObject({ width: 1080, height: 1920 });
+    expect((await as(u.staff, (tx) => getJob(tx, subA, id)))!.status).toBe("needs_review");
+  });
+});
+
+describe("pauses at the run's deadline", () => {
+  it("a paused job waits for the next run instead of burning its attempts; a stuck job can be retried", async () => {
+    const store = fakeStorage();
+    const id = await as(u.staff, (tx) => enqueueJob(tx, subA, { kind: "mockups", funnelId, inputs }));
+    const f = fakes([plan(["module_box:1", "module_box:2", "bonus_box:1", "mega_bundle"])]);
+    // 90 s left: enough to claim (more than 60 s) but not for an image step (100 s), so the job pauses at once.
+    const r = await runAiJobs(service, { text: f.text, image: f.image, storage: store.storage, env: {}, deadline: Date.now() + 90_000 });
+    expect(r).toMatchObject({ claimed: 1, paused: 1, failed: 0 });
+    let job = (await t.admin.select().from(aiJobs).where(eq(aiJobs.id, id)))[0]!;
+    expect(job).toMatchObject({ status: "queued", attempts: 0 });
+    // Many short runs in a row never use up the attempts.
+    for (let i = 0; i < 10; i++) await runAiJobs(service, { text: f.text, image: f.image, storage: store.storage, env: {}, deadline: Date.now() + 90_000 });
+    job = (await t.admin.select().from(aiJobs).where(eq(aiJobs.id, id)))[0]!;
+    expect(job).toMatchObject({ status: "queued", attempts: 0 });
+
+    // Runs that crashed used all 8 attempts: not claimed any more; Retry puts it back with its progress.
+    expect(await errorOf(as(u.staff, (tx) => retryJob(tx, id)))).toMatch(/isn't stuck/);
+    await t.admin.update(aiJobs).set({ attempts: 8 }).where(eq(aiJobs.id, id));
+    expect(await runAiJobs(service, { text: f.text, image: f.image, storage: store.storage, env: {}, deadline: Date.now() + 90_000 })).toMatchObject({ claimed: 0 });
+    expect(await errorOf(as(u.clientAdmin, (tx) => retryJob(tx, id)))).toMatch(/permission/);
+    await as(u.staff, (tx) => retryJob(tx, id));
+    job = (await t.admin.select().from(aiJobs).where(eq(aiJobs.id, id)))[0]!;
+    expect(job).toMatchObject({ status: "queued", attempts: 0, error: null });
+    expect((job.state as { items?: unknown[] }).items?.length).toBeGreaterThan(0);
+    await t.admin.update(aiJobs).set({ status: "cancelled" }).where(eq(aiJobs.id, id));
   });
 });

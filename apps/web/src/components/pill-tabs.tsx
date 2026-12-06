@@ -1,0 +1,41 @@
+"use client";
+
+import Link, { useLinkStatus } from "next/link";
+import { useEffect, useState } from "react";
+import { cn } from "./ui/cn";
+
+export type PillTab = { href: string; label: string; on: boolean };
+
+/**
+ * Tabs that are links to the same page with another `?tab=`. The clicked tab lights up at once (the server view
+ * can take a moment), with a small pulse until it has loaded.
+ */
+export function PillTabs({ tabs, label }: { tabs: PillTab[]; label: string }) {
+  const [clicked, setClicked] = useState<string | null>(null);
+  const current = tabs.find((t) => t.on)?.href ?? null;
+  useEffect(() => setClicked(null), [current]);
+  return (
+    <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label={label}>
+      {tabs.map((t) => {
+        const on = clicked ? clicked === t.href : t.on;
+        return (
+          <Link
+            key={t.label}
+            href={t.href}
+            onClick={() => setClicked(t.href)}
+            aria-current={t.on ? "page" : undefined}
+            className={cn("inline-flex items-center gap-1.5 rounded-md px-3 py-1", on ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}
+          >
+            {t.label}
+            <Pending />
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function Pending() {
+  const { pending } = useLinkStatus();
+  return pending ? <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-brand" /> : null;
+}

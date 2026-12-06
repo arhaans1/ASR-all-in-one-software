@@ -76,6 +76,8 @@ designs where usage (AI, sending) is billed to the client.
 - Schema changes: edit `packages/db/src/schema`, run `pnpm db:generate`; policies, functions
   and triggers go in custom SQL migrations.
 - `pnpm-workspace.yaml` blocks package versions published in the last 7 days.
+- Vercel builds `main` only (`git.deploymentEnabled` in `vercel.json`); PR branches get no preview deploys. Every push to
+  `main` is a production deploy against the daily deploy limit, so batch merges and keep one push to `main` at a time.
 
 ## Checks before committing
 ```bash

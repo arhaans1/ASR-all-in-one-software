@@ -140,7 +140,7 @@ export function MetaSettings({
                 </a>
               ) : null}
               <ActionForm action={removeClientTokenAction.bind(null, subAccountId)}>
-                <SubmitButton variant="ghost" size="sm" className="text-danger">{agencyConnected ? "Disconnect (ad accounts linked with it are unlinked)" : "Disconnect"}</SubmitButton>
+                <SubmitButton variant="ghost" size="sm" className="text-danger" confirm="Disconnect Meta Ads for this account? Reports and ad tools stop until it's connected again.">{agencyConnected ? "Disconnect (ad accounts linked with it are unlinked)" : "Disconnect"}</SubmitButton>
               </ActionForm>
             </>
           ) : (

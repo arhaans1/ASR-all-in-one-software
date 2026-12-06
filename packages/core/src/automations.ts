@@ -14,7 +14,7 @@ import { accountTimeZones } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { newInboundKey } from "./inbound-webhook";
 import { queueLimit } from "./plans";
-import { allSteps, compileWorkflow, describeStep, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
+import { allSteps, compileWorkflow, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
 import { sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
@@ -35,14 +35,20 @@ export const workflowInput = z
     const ids = new Set<string>();
     allSteps(v.steps).forEach((s) => {
       if (ids.has(s.id)) ctx.addIssue({ code: "custom", message: "Two steps have the same id", path: ["steps"] });
+      if (s.type === "go_to" && !v.steps.some((t) => t.id === s.stepId && t.id !== s.id)) ctx.addIssue({ code: "custom", message: "Choose the step for “Go to step” (a main step, not this one or one inside an If / else)", path: ["steps"] });
+      if (s.type === "wait_until" && s.condition === "has_tag" && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Wait until” step", path: ["steps"] });
       if (s.type === "stop_if" && s.condition.endsWith("tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Stop if” step", path: ["steps"] });
       if (s.type === "wait_event" && s.source === "custom_value" && !/^[a-z0-9_]{1,60}$/.test(s.ref)) ctx.addIssue({ code: "custom", message: "Choose the custom value that holds the event time", path: ["steps"] });
       if (s.type === "wait_event" && s.source === "date" && Number.isNaN(Date.parse(s.ref))) ctx.addIssue({ code: "custom", message: "Enter the event date and time", path: ["steps"] });
       if (s.type === "notify_team" && s.to === "emails" && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(s.emails)) ctx.addIssue({ code: "custom", message: "Add the email addresses to notify", path: ["steps"] });
       if (s.type === "if_else") {
         if ((s.condition === "has_tag" || s.condition === "missing_tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “If / else” step", path: ["steps"] });
-        if ((s.condition === "field_equals" || s.condition === "field_not_empty" || s.condition === "field_at_least") && !s.field) ctx.addIssue({ code: "custom", message: "Choose the field for the “If / else” step", path: ["steps"] });
+        if ((s.condition === "field_equals" || s.condition === "field_not_empty" || s.condition === "field_at_least" || s.condition === "field_contains") && !s.field) ctx.addIssue({ code: "custom", message: "Choose the field for the “If / else” step", path: ["steps"] });
         if (s.condition === "field_at_least" && !/^-?\d+(\.\d+)?$/.test(s.value)) ctx.addIssue({ code: "custom", message: "Enter a number for “is at least” in the “If / else” step", path: ["steps"] });
+        if (s.condition === "field_contains" && !s.value) ctx.addIssue({ code: "custom", message: "Enter the text to look for in the “If / else” step", path: ["steps"] });
+        if (s.condition === "dnd_on" && !["email", "whatsapp", "any"].includes(s.field)) ctx.addIssue({ code: "custom", message: "Choose email, WhatsApp or either for the “If / else” step", path: ["steps"] });
+        if (s.condition === "in_stage" && !UUID.test(s.field)) ctx.addIssue({ code: "custom", message: "Choose the stage for the “If / else” step", path: ["steps"] });
+        if (s.condition === "has_course" && !UUID.test(s.field)) ctx.addIssue({ code: "custom", message: "Choose the course for the “If / else” step", path: ["steps"] });
         if (s.condition === "random" && !(/^\d{1,2}$/.test(s.value) && Number(s.value) >= 1)) ctx.addIssue({ code: "custom", message: "Enter the percent (1-99) that goes down “Yes” in the “If / else” step", path: ["steps"] });
       }
       ids.add(s.id);
@@ -263,6 +269,36 @@ export async function runUpdateField(run: Runner, enrollmentId: string, field: s
   return { skipped: false, detail: row?.r === "cleared" ? "cleared" : "done", shown };
 }
 
+const toNumber = (v: string) => Number(v.replace(/[,\s₹$]/g, ""));
+
+/**
+ * "Math operation": the field's current value (as this run knows it; blank = 0) with the amount added, taken away,
+ * multiplied or divided, saved like "Update contact field". Only number and money custom fields.
+ */
+export async function runNumberMath(
+  run: Runner,
+  enrollmentId: string,
+  step: { field: string; op: "add" | "subtract" | "multiply" | "divide" },
+  amountText: string,
+  current: string | undefined,
+): Promise<{ skipped: boolean; detail: string; shown: string | null }> {
+  const skip = (detail: string) => ({ skipped: true, detail, shown: null });
+  const [row] = await run((tx) => tx.execute<{ d: FieldDefRow | null }>(sql`select app.workflow_field_def(${enrollmentId}, ${step.field}) as d`));
+  const def = row?.d;
+  if (!def) return skip("there's no contact field with that key");
+  if (def.type !== "number" && def.type !== "monetary") return skip("that isn't a number field");
+  const amount = toNumber(amountText.trim());
+  if (!amountText.trim() || !Number.isFinite(amount)) return skip(`the amount “${amountText.trim().slice(0, 40)}” isn't a number`);
+  const before = current?.trim() ? toNumber(current) : 0;
+  if (!Number.isFinite(before)) return skip("the field's value isn't a number");
+  if (step.op === "divide" && amount === 0) return skip("can't divide by 0");
+  const raw = step.op === "add" ? before + amount : step.op === "subtract" ? before - amount : step.op === "multiply" ? before * amount : before / amount;
+  const result = Math.round(raw * 1e6) / 1e6; // no 0.30000000000000004
+  if (!Number.isFinite(result) || Math.abs(result) > 1e15) return skip("the result is too big");
+  const r = await runUpdateField(run, enrollmentId, step.field, String(result));
+  return r.skipped ? r : { ...r, detail: `now ${r.shown}` };
+}
+
 function mergeContext(e: Claimed, timeZone?: string): MergeContext {
   const c = e.contact;
   const name = [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || c.phone || "";
@@ -292,7 +328,8 @@ const MAX_STEPS_PER_RUN = 25;
 
 /** Runs one claimed enrollment until it waits, finishes or fails. */
 async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string): Promise<"waiting" | "completed" | "failed"> {
-  const program = compileWorkflow(z.array(stepSchema).catch([]).parse(e.steps));
+  const steps = z.array(stepSchema).catch([]).parse(e.steps);
+  const program = compileWorkflow(steps);
   const ctx = mergeContext(e, timeZone);
   if (deps.now) ctx.now = deps.now();
   // {{trigger_link.<slug>}}: this contact's own tracked link (loaded only when a step uses one).
@@ -392,7 +429,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             const t = zonedTimeToUtc(ymdInZone(event, tz), step.time, tz);
             at = t.getTime() < event.getTime() ? t : null;
           } else if (event) {
-            const offset = waitMs({ id: step.id, type: "wait", amount: step.amount, unit: step.unit }) * (step.when === "before" ? -1 : 1);
+            const offset = waitMs(step) * (step.when === "before" ? -1 : 1);
             at = new Date(event.getTime() + offset);
           }
           if (!at || at.getTime() <= now().getTime() + 30_000) {
@@ -404,6 +441,27 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           skipMessages = false;
           const due = new Date(at.getTime() - 5_000);
           await advance(i + 1, "active", due, null, "waiting", `${describeStep(step)} (until ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
+          return "waiting";
+        }
+        case "wait_until": {
+          const [row] = await run((tx) => tx.execute<{ s: { since: string; done: boolean; first: boolean } | null }>(sql`select app.workflow_wait_state(${e.id}, ${i}, ${step.condition}, ${render(step.tag).trim()}) as s`));
+          const state = row?.s;
+          if (!state) throw new Error("wait state missing");
+          const deadline = new Date(new Date(state.since).getTime() + waitMs(step));
+          if (state.done) {
+            detail = `${describeStep(step)}: ${step.condition === "has_tag" ? "they have it" : "they did"}`;
+            break;
+          }
+          if (now() >= deadline) {
+            detail = `${describeStep(step)}: time ran out`;
+            break;
+          }
+          skipMessages = false;
+          // The claim leased the run for 5 minutes, so it's checked again then. Only the first check is logged.
+          if (state.first) {
+            const next = new Date(Math.min(deadline.getTime(), now().getTime() + 5 * 60_000));
+            await advance(i, "active", next, null, "waiting", `${describeStep(step)} (until ${deadline.toISOString().slice(0, 16).replace("T", " ")} UTC at the latest)`);
+          }
           return "waiting";
         }
         case "wait_window": {
@@ -443,6 +501,13 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             contact[step.field] = r.shown;
             if (step.field === "first_name" || step.field === "last_name") contact.name = [contact.first_name, contact.last_name].filter(Boolean).join(" ") || contact.email || contact.phone || "";
           }
+          break;
+        }
+        case "number_math": {
+          const r = await runNumberMath(run, e.id, step, render(step.amount), (ctx.contact as Record<string, string | undefined>)[step.field]);
+          if (r.skipped) kind = "skipped";
+          detail = `${describeStep(step)}: ${r.detail}`;
+          if (r.shown !== null) (ctx.contact as Record<string, string | undefined>)[step.field] = r.shown;
           break;
         }
         case "assign_owner": {
@@ -591,6 +656,35 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           detail = `${detail}: ${n === 0 ? "no runs to end" : n === 1 ? "ended 1 run" : `ended ${n} runs`}`;
           break;
         }
+        case "update_custom_value": {
+          const value = render(step.value).slice(0, 5000);
+          const [row] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.workflow_set_custom_value(${e.id}, ${step.key}, ${value}) as ok`));
+          if (row?.ok !== true) {
+            kind = "skipped";
+            detail = `${detail}: the account has no custom value with that key`;
+            break;
+          }
+          ctx.custom_values = { ...ctx.custom_values, [step.key]: value }; // later steps of this run see the new value
+          break;
+        }
+        case "go_to": {
+          // Only main (top-level) steps can be gone to; the builder and the save check enforce it too.
+          const at = steps.some((t) => t.id === step.stepId && t.id !== step.id) ? programPositions(steps).get(step.stepId) : undefined;
+          if (at === undefined) {
+            kind = "skipped";
+            detail = `${detail}: that step is gone`;
+            break;
+          }
+          const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.workflow_goto(${e.id}, ${step.id}, ${step.times}) as n`));
+          const n = Number(row?.n ?? 0);
+          if (n === 0) {
+            detail = `${detail}: already went ${step.times} ${step.times === 1 ? "time" : "times"}, carrying on`;
+            break;
+          }
+          i = at;
+          await advance(i, "active", null, null, "step", `${detail}: to step ${steps.findIndex((t) => t.id === step.stepId) + 1} (${n} of ${step.times})`);
+          continue;
+        }
         case "set_dnd": {
           const [row] = await run((tx) => tx.execute<{ c: string[] }>(sql`select app.workflow_set_dnd(${e.id}, ${textArray(step.channels)}::text[], ${step.on}) as c`));
           if (!row?.c?.length) {
@@ -605,6 +699,20 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
         }
         case "grant_course": {
           await run((tx) => tx.execute(sql`select app.workflow_grant_course(${e.id}, ${step.courseId}::uuid)`));
+          break;
+        }
+        case "revoke_course":
+        case "revoke_community": {
+          const course = step.type === "revoke_course";
+          const [row] = await run((tx) =>
+            course
+              ? tx.execute<{ done: boolean }>(sql`select app.workflow_revoke_course(${e.id}, ${step.courseId}::uuid) as done`)
+              : tx.execute<{ done: boolean }>(sql`select app.workflow_revoke_community(${e.id}, ${step.communityId}::uuid) as done`),
+          );
+          if (!row?.done) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: skipped (they didn't have access)`;
+          }
           break;
         }
         case "request_review": {

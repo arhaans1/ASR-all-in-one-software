@@ -183,7 +183,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
             <CardHeader title="Delete project" description="Removes its phases, tasks and notes." />
             <CardBody>
               <ActionForm action={deleteProjectAction.bind(null, subAccountId, projectId)}>
-                <SubmitButton variant="danger" size="sm">Delete project</SubmitButton>
+                <SubmitButton variant="danger" size="sm" confirm="Delete this project for good, with its tasks? It can't be undone.">Delete project</SubmitButton>
               </ActionForm>
             </CardBody>
           </Card>

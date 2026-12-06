@@ -1,4 +1,4 @@
-import { getJob, isImageKind, JOB_KIND_LABELS, JOB_LABELS, jobUsage, mediaPublicUrl, NURTURE_PART_LABELS, NURTURE_PARTS, type ImageItem, type JobKind, type JobType } from "@asr/core";
+import { getJob, isImageKind, isStuckJob, JOB_KIND_LABELS, JOB_LABELS, jobUsage, mediaPublicUrl, NURTURE_PART_LABELS, NURTURE_PARTS, type ImageItem, type JobKind, type JobType } from "@asr/core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { usd } from "@/components/ai-spend";
@@ -23,7 +23,8 @@ export default async function JobPage({ params }: { params: Promise<{ subAccount
   const images = isImageKind(job.kind) ? (state.items ?? []) : null;
   const out = job.output as { itemId?: string; score?: number; weakSections?: string[]; notes?: string; salesPageId?: string; thankYouPageId?: string; counts?: Record<string, number> };
   const canGenerate = ctx.level === "platform_admin" || ctx.permissions.includes("project_studio.generate");
-  const live = ["queued", "running", "revising"].includes(job.status);
+  const stuck = isStuckJob(job);
+  const live = !stuck && ["queued", "running", "revising"].includes(job.status);
   return (
     <>
       {live ? <meta httpEquiv="refresh" content="8" /> : null}
@@ -31,8 +32,13 @@ export default async function JobPage({ params }: { params: Promise<{ subAccount
       <Card className="max-w-3xl">
         <CardBody className="space-y-3 text-sm">
           <p>
-            <Badge tone={job.status === "failed" ? "danger" : job.status === "needs_review" || job.status === "completed" ? "success" : "warning"}>{job.status.replace("_", " ")}</Badge>
+            {stuck ? (
+              <Badge tone="danger">stuck</Badge>
+            ) : (
+              <Badge tone={job.status === "failed" ? "danger" : job.status === "needs_review" || job.status === "completed" ? "success" : "warning"}>{job.status.replace("_", " ")}</Badge>
+            )}
             {live && state.step ? <span className="ml-2 text-muted">{STEP[state.step] ?? state.step}…</span> : null}
+            {stuck ? <span className="ml-2 text-muted">It stopped after {job.attempts} tries. Retry carries on from where it left off; nothing it made is lost.</span> : null}
           </p>
           {job.error ? <p className="text-danger">{job.error}</p> : null}
           {job.kind === "nurture" && live ? (
@@ -84,8 +90,8 @@ export default async function JobPage({ params }: { params: Promise<{ subAccount
               </Link>
             </p>
           ) : null}
-          {canGenerate && !images ? <JobActions subAccountId={subAccountId} jobId={jobId} status={job.status} /> : null}
-          {canGenerate && images ? <JobActions subAccountId={subAccountId} jobId={jobId} status={job.status} cancelOnly /> : null}
+          {canGenerate && !images ? <JobActions subAccountId={subAccountId} jobId={jobId} status={job.status} stuck={stuck} /> : null}
+          {canGenerate && images ? <JobActions subAccountId={subAccountId} jobId={jobId} status={job.status} stuck={stuck} cancelOnly /> : null}
         </CardBody>
       </Card>
       {usage.length ? (

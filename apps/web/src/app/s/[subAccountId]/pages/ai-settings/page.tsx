@@ -98,7 +98,13 @@ export default async function AiSettingsPage({ params, searchParams }: { params:
                 </ActionForm>
                 {saved ? (
                   <ActionForm action={deleteAiKeyAction.bind(null, subAccountId, provider)} successMessage={`${info.label} key removed.`} className="mt-3">
-                    <SubmitButton size="sm" variant="ghost" className="text-danger" aria-label={`Remove ${info.label} key`}>
+                    <SubmitButton
+                      size="sm"
+                      variant="ghost"
+                      className="text-danger"
+                      aria-label={`Remove ${info.label} key`}
+                      confirm={`Remove the ${info.label} key? AI features that use it stop until a key is added again.`}
+                    >
                       Remove key
                     </SubmitButton>
                   </ActionForm>
