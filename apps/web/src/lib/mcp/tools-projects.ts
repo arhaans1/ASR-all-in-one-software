@@ -19,11 +19,15 @@ import {
   postTeamChat,
   saveProjectNotes,
   saveTeamNote,
+  setProjectStatus,
   updateTeamTask,
   UserFacingError,
 } from "@asr/core";
+import { PROJECT_STATUSES } from "@asr/core/project-templates";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
+
+const PROJECT_STATUS_VALUES = PROJECT_STATUSES.map((s) => s.value) as [string, ...string[]];
 
 /** Client projects (VSL / Webinar / CAM boards) and the agency team's workspace (boards, team chat, quick notes). */
 export function projectTools(tool: ToolFn, ctx: McpCtx) {
@@ -93,11 +97,22 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "create_project",
     "Create a client project, optionally from the VSL, Webinar or CAM template (phases and tasks filled in).",
-    { ...subArg, name: z.string().min(1).max(200), template: z.enum(["VSL", "Webinar", "CAM"]).optional(), status: z.enum(["onboarding", "in_progress", "on_hold", "launched", "closed"]).default("onboarding") },
+    { ...subArg, name: z.string().min(1).max(200), template: z.enum(["VSL", "Webinar", "CAM"]).optional(), status: z.enum(PROJECT_STATUS_VALUES).default("onboarding") },
     async ({ sub_account_id, name, template, status }) => {
       const a = await ctx.account(sub_account_id);
       const id = await ctx.as((tx) => createProject(tx, a.scope, { name, status, operatorId: null, driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "", funnelType: template ?? null }));
       return { id, url: projectUrl(a.scope.subAccountId, id) };
+    },
+  );
+
+  tool(
+    "set_project_status",
+    "Move a project to another status (the agency's project board columns): onboarding, in_progress, pending_approval, launched, on_hold, closed, or archived (off every list but Archived).",
+    { ...subArg, project_id: z.uuid(), status: z.enum(PROJECT_STATUS_VALUES) },
+    async ({ sub_account_id, project_id, status }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => setProjectStatus(tx, a.scope.subAccountId, project_id, status));
+      return { ok: true, status, url: projectUrl(a.scope.subAccountId, project_id) };
     },
   );
 

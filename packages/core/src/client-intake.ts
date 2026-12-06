@@ -1,5 +1,6 @@
 import { clientIntake, clientIntakeSecrets, mediaAssets, projects, projectTasks, type UserTx } from "@asr/db";
-import { and, arrayContains, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, arrayContains, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { FINISHED_PROJECT_STATUSES } from "./project-templates";
 import { decryptSecret, encryptSecret } from "./ai";
 import { mediaPublicUrl } from "./ai-gen/images";
 import {
@@ -216,7 +217,7 @@ export async function syncIntakeSteps(tx: UserTx, subAccountId: string): Promise
     .select({ id: projectTasks.id, key: projectTasks.taskKey })
     .from(projectTasks)
     .innerJoin(projects, eq(projects.id, projectTasks.projectId))
-    .where(and(eq(projectTasks.subAccountId, subAccountId), eq(projectTasks.owner, "client"), eq(projectTasks.done, false), inArray(projectTasks.taskKey, want), ne(projects.status, "closed")));
+    .where(and(eq(projectTasks.subAccountId, subAccountId), eq(projectTasks.owner, "client"), eq(projectTasks.done, false), inArray(projectTasks.taskKey, want), notInArray(projects.status, [...FINISHED_PROJECT_STATUSES])));
   const ticked: string[] = [];
   for (const t of tasks) {
     try {

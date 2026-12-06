@@ -35,7 +35,7 @@ export const projects = pgTable(
     foreignKey({ name: "projects_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("projects_id_sub_account_key").on(t.id, t.subAccountId),
     check("projects_funnel_type_check", sql`${t.funnelType} in ('VSL', 'Webinar', 'CAM')`),
-    check("projects_status_check", sql`${t.status} in ('onboarding', 'in_progress', 'on_hold', 'launched', 'closed')`),
+    check("projects_status_check", sql`${t.status} in ('onboarding', 'in_progress', 'pending_approval', 'on_hold', 'launched', 'closed', 'archived')`),
     index("projects_operator_idx").on(t.operatorId),
   ],
 );
