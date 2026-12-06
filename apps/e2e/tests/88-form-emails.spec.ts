@@ -41,6 +41,7 @@ test("form emails: the ticked team member is told about each response, the perso
   await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
   const accountName = (await db<{ name: string }[]>`select name from sub_accounts where id = ${subAccountId}`)[0]!.name;
 
+  // Emails are matched to this run's account and person, so the spec also passes against a database (and mail log) from an earlier run.
   // A response: the team member's email (platform email) and the person's confirmation (the account's own email).
   const v = await browser.newPage();
   const person = `${unique("anita")}@gmail.com`;
@@ -49,7 +50,7 @@ test("form emails: the ticked team member is told about each response, the perso
   const contactId = (await eventually(async () => (await db<{ id: string }[]>`select id from contacts where sub_account_id = ${subAccountId} and email = ${person}`)[0], "the contact")).id;
   await tick();
 
-  const alert = await eventually(async () => (await sentTo("resend")).find((r) => JSON.stringify(r.body).includes(`New response: Clinic enquiry (${accountName})`)), "the team email");
+  const alert = await eventually(async () => (await sentTo("resend")).find((r) => JSON.stringify(r.body).includes(`New response: Clinic enquiry (${accountName})`) && JSON.stringify(r.body).includes(`/s/${subAccountId}/contacts/`)), "the team email");
   expect(alert.body.to).toEqual([owner.toLowerCase()]);
   expect(alert.body.text).toContain("First name: Anita");
   expect(alert.body.text).toContain(`Email: ${person}`);
@@ -69,9 +70,9 @@ test("form emails: the ticked team member is told about each response, the perso
   await expect(v.getByText(/Thank/).first()).toBeVisible();
   await expect.poll(async () => (await db`select count(*)::int n from form_submissions where form_id = ${formId}`)[0]!.n).toBe(2);
   await tick();
-  await eventually(async () => (await sentTo("resend")).filter((r) => JSON.stringify(r.body).includes(`New response: Clinic enquiry (${accountName})`)).length === 2, "the second team email");
+  await eventually(async () => (await sentTo("resend")).filter((r) => JSON.stringify(r.body).includes(`New response: Clinic enquiry (${accountName})`) && JSON.stringify(r.body).includes(`/s/${subAccountId}/contacts/`)).length === 2, "the second team email");
   await tick();
-  expect((await sentTo("ses")).filter((r) => JSON.stringify(r.body).includes("Thanks, Anita!")).length).toBe(1);
+  expect((await sentTo("ses")).filter((r) => JSON.stringify(r.body).includes("Thanks, Anita!") && JSON.stringify(r.body).includes(person)).length).toBe(1);
 
   // A disqualified person: the team is told (marked), no confirmation.
   const browsing = `${unique("ravi")}@gmail.com`;
