@@ -360,3 +360,94 @@ export function intakeStepsDone(answers: IntakeAnswers, saved: IntakeSecretKind[
   for (const kind of new Set(uploaded)) done.push(INTAKE_UPLOADS[kind].step);
   return done;
 }
+
+// ── The team's view (Intake tab, MCP) ─────────────────────────────────────────────────────
+
+/** One answered question, ready to show: text, or rows for the pillar map. Logins are never part of it. */
+export type IntakeAnswerItem = { key: string; label: string; value: string } | { key: string; label: string; rows: Record<string, string>[]; columns: IntakeColumn[] };
+export type IntakeSectionView = { key: string; title: string; answered: number; total: number; complete: boolean; items: IntakeAnswerItem[] };
+
+/** The answered questions of every section that applies, in form order, with labels (select values become their labels). */
+export function intakeAnswersView(answers: IntakeAnswers, saved: readonly IntakeSecretKind[] = []): IntakeSectionView[] {
+  const progress = intakeProgress(answers, saved);
+  const out: IntakeSectionView[] = [];
+  for (const s of INTAKE_SECTIONS) {
+    if (!sectionShown(s, answers)) continue;
+    const p = progress.sections.find((x) => x.key === s.key);
+    const items: IntakeAnswerItem[] = [];
+    for (const f of s.fields) {
+      if (!fieldShown(s, f, answers) || f.kind === "secret" || f.kind === "gateway_secret") continue;
+      const v = answers[s.key]?.[f.key];
+      if (f.kind === "table") {
+        const rows = Array.isArray(v) ? (v as Record<string, string>[]).filter((r) => r && Object.values(r).some((x) => typeof x === "string" && x.trim())) : [];
+        if (rows.length) items.push({ key: f.key, label: f.label, rows, columns: f.columns });
+        continue;
+      }
+      let value = "";
+      if (f.kind === "checkbox") value = v === true ? "Yes" : "";
+      else if (f.kind === "select") value = f.options.find((o) => o.value === v)?.label ?? "";
+      else if (typeof v === "string") value = v.trim();
+      if (value) items.push({ key: f.key, label: f.label, value });
+    }
+    out.push({ key: s.key, title: s.title, answered: p?.answered ?? 0, total: p?.total ?? 0, complete: p?.complete ?? true, items });
+  }
+  return out;
+}
+
+/** The CAM inputs fields the intake can fill in. */
+export const INTAKE_CAM_FIELDS = ["coachName", "originStory", "credentials", "guarantee", "buyerNotes", "logoUrl", "coachPhotoUrls"] as const;
+export type IntakeCamField = (typeof INTAKE_CAM_FIELDS)[number];
+export type IntakeCamPatch = Partial<{ coachName: string; originStory: string; credentials: string; guarantee: string; buyerNotes: string; logoUrl: string; coachPhotoUrls: string[] }>;
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+/**
+ * What the intake would put into the CAM inputs (the generators' facts): the founder's name, story and credentials,
+ * the guarantee, notes about the buyers, and the uploaded logo and photos (images only). Only facts the client gave.
+ */
+export function intakeCamValues(answers: IntakeAnswers, uploads: readonly Pick<IntakeUpload, "kind" | "url" | "mime">[]): IntakeCamPatch {
+  const a = (section: string, key: string) => str(answers[section]?.[key]);
+  const notes = [
+    ["Who they help", a("audience", "whoYouHelp")],
+    ["Real clients", a("audience", "realClients")],
+    ["Point A", a("audience", "pointA")],
+    ["Point B", a("audience", "pointB")],
+    ["Fastest wins", a("method", "fastestWins")],
+    ["Biggest struggle", a("method", "biggestStruggle")],
+    ["What's different", a("positioning", "differentiation")],
+    ["Competitors", a("positioning", "competitors")],
+  ]
+    .filter(([, v]) => v)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join("\n\n")
+    .slice(0, 5000);
+  const images = (kind: IntakeUploadKind) => uploads.filter((u) => u.kind === kind && u.mime.startsWith("image/")).map((u) => u.url);
+  const out: IntakeCamPatch = {
+    coachName: `${a("contact", "firstName")} ${a("contact", "lastName")}`.trim().slice(0, 120),
+    originStory: a("offer", "story").slice(0, 5000),
+    credentials: a("offer", "credentials").slice(0, 3000),
+    guarantee: answers.offer?.hasPaidProgramme === "no" ? "" : a("offer", "programmeGuarantee").slice(0, 2000),
+    buyerNotes: notes,
+    logoUrl: images("logo")[0] ?? "",
+    coachPhotoUrls: images("photo").slice(0, 10),
+  };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => (Array.isArray(v) ? v.length : v))) as IntakeCamPatch;
+}
+
+/** Fills only the CAM inputs that are still empty; says which were filled and which were kept as they were. */
+export function intakeCamPatch(values: IntakeCamPatch, current: Partial<Record<IntakeCamField, string | string[]>>): { patch: IntakeCamPatch; filled: IntakeCamField[]; kept: IntakeCamField[] } {
+  const patch: IntakeCamPatch = {};
+  const filled: IntakeCamField[] = [];
+  const kept: IntakeCamField[] = [];
+  for (const key of INTAKE_CAM_FIELDS) {
+    const v = values[key];
+    if (v === undefined) continue;
+    const cur = current[key];
+    if (Array.isArray(cur) ? cur.length : typeof cur === "string" && cur.trim()) kept.push(key);
+    else {
+      (patch as Record<string, unknown>)[key] = v;
+      filled.push(key);
+    }
+  }
+  return { patch, filled, kept };
+}
