@@ -50,7 +50,7 @@ function updateDeep(steps: WorkflowStep[], id: string, patch: Partial<WorkflowSt
 const KIND_TONE: Record<string, "success" | "warning" | "danger" | "neutral" | "brand"> = { goal: "success", stopped: "neutral", completed: "success", failed: "danger", send_failed: "warning", skipped: "warning", waiting: "brand", cancelled: "neutral" };
 
 /** Switching an If / else condition: the field / value boxes mean different things per condition, so reset them. */
-const ID_CONDITIONS: BranchCondition[] = ["dnd_on", "in_stage", "has_course"];
+const ID_CONDITIONS: BranchCondition[] = ["dnd_on", "in_stage", "has_course", "opened_email", "clicked_email"];
 function conditionPatch(s: { condition: BranchCondition; field: string; value: string }, condition: BranchCondition) {
   const patch: { condition: BranchCondition; field?: string; value?: string } = { condition };
   if (condition === "dnd_on") patch.field = "whatsapp";
@@ -133,7 +133,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               </>
             ) : null}
           </div>
-          {open === s.id ? <StepEditor step={s} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} targets={steps.map((t, k) => ({ id: t.id, label: `${k + 1}. ${describeStep(t)}` }))} onChange={(p) => update(s.id, p)} /> : null}
+          {open === s.id ? <StepEditor step={s} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} targets={steps.map((t, k) => ({ id: t.id, label: `${k + 1}. ${describeStep(t)}` }))} emails={emailSteps(steps)} onChange={(p) => update(s.id, p)} /> : null}
           {s.type === "if_else" ? (
             <div className="grid gap-3 border-t border-line p-3 md:grid-cols-2">
               {(["yes", "no"] as const).map((branch) => (
@@ -628,9 +628,20 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
   );
 }
 
-function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets, onChange }: { step: WorkflowStep; options: Options; triggerType: TriggerType; disabled: boolean; timeZone: string; targets: { id: string; label: string }[]; onChange: (p: Partial<WorkflowStep>) => void }) {
+function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets, emails, onChange }: { step: WorkflowStep; options: Options; triggerType: TriggerType; disabled: boolean; timeZone: string; targets: { id: string; label: string }[]; emails: { stepId: string; label: string }[]; onChange: (p: Partial<WorkflowStep>) => void }) {
   const box = "space-y-3 border-t border-line bg-surface-muted/50 px-5 py-4";
   const f = (id: string) => `${s.id}-${id}`;
+  /** Which of this automation's emails an opened / clicked condition looks at ("" = any). */
+  const emailPicker = (value: string, set: (stepId: string) => void) => (
+    <div className="min-w-48">
+      <Label htmlFor={f("eml")}>Email</Label>
+      <Select id={f("eml")} value={value} disabled={disabled} onChange={(e) => set(e.target.value)}>
+        <option value="">Any email of this automation</option>
+        {emails.map((m) => <option key={m.stepId} value={m.stepId}>{m.label}</option>)}
+        {value && !emails.some((m) => m.stepId === value) ? <option value={value}>A removed email step</option> : null}
+      </Select>
+    </div>
+  );
   switch (s.type) {
     case "wait_window":
       return (
@@ -664,6 +675,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
               </Select>
             </div>
             {s.condition === "has_tag" ? <div><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} /></div> : null}
+            {s.condition === "opened" || s.condition === "clicked" ? emailPicker(s.stepId, (stepId) => onChange({ stepId })) : null}
             <div className="w-24">
               <Label htmlFor={f("amt")}>At most</Label>
               <Input id={f("amt")} type="number" min={1} max={365} value={s.amount} disabled={disabled} onChange={(e) => onChange({ amount: Number(e.target.value) })} />
@@ -674,7 +686,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
               <option value="days">days</option>
             </Select>
           </div>
-          <p className="text-xs text-muted">Carries on as soon as it happens (counted from when this step starts; checked every few minutes), or when the time runs out. Add an “If / else” on the same thing next to send each outcome its own way.</p>
+          <p className="text-xs text-muted">Carries on as soon as it happens (counted from when this step starts; checked every few minutes), or when the time runs out. Add an “If / else” on the same thing next to send each outcome its own way.{s.condition === "opened" || s.condition === "clicked" ? " Opens and clicks count for emails this automation sent the contact during this run, as Amazon SES reports them (a click counts as an open; some email apps open every email automatically)." : ""}</p>
         </div>
       );
     case "wait":
@@ -1115,10 +1127,11 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
               </Select>
             </div>
           ) : null}
+          {s.condition === "opened_email" || s.condition === "clicked_email" ? emailPicker(s.field, (field) => onChange({ field })) : null}
           {s.condition === "field_equals" ? <div><Label htmlFor={f("val")}>Equals</Label><Input id={f("val")} value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
           {s.condition === "random" ? <div className="w-28"><Label htmlFor={f("val")} hint="% go to Yes">Split</Label><Input id={f("val")} type="number" min={1} max={99} value={s.value} disabled={disabled} placeholder="50" onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
           {s.condition === "field_at_least" ? <div className="w-28"><Label htmlFor={f("val")}>At least</Label><Input id={f("val")} type="number" value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
-          <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. A random split sends that share of contacts down “Yes” (e.g. 50 for an A/B test). Booked, paid and replied count since they entered. Comparisons ignore capitals; yes / no fields match “yes” or “no”. A deal counts while it&apos;s open; course access counts however they got it.</p>
+          <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. A random split sends that share of contacts down “Yes” (e.g. 50 for an A/B test). Booked, paid and replied count since they entered. Comparisons ignore capitals; yes / no fields match “yes” or “no”. A deal counts while it&apos;s open; course access counts however they got it. Opened / clicked: an email this automation sent them during this run (sent with the built-in email, which tracks opens and clicks).</p>
         </div>
       );
     case "wait_event":

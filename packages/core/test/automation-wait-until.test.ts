@@ -26,7 +26,7 @@ afterAll(async () => {
 
 describe("Wait until", () => {
   it("carries on when they reply after the step began, or when time runs out, logging the wait once", async () => {
-    const wait: WorkflowStep = { id: "w", type: "wait_until", condition: "replied", tag: "", amount: 2, unit: "hours" };
+    const wait: WorkflowStep = { id: "w", type: "wait_until", condition: "replied", tag: "", stepId: "", amount: 2, unit: "hours" };
     expect(describeStep(wait)).toBe("Wait until they reply (at most 2 hours)");
     expect(describeStep({ ...wait, condition: "has_tag", tag: "vip", amount: 1, unit: "days" } as WorkflowStep)).toBe("Wait until they have the tag “vip” (at most 1 day)");
 
