@@ -4,6 +4,13 @@ import {
   createDocument,
   createDocumentFromTemplate,
   createDocumentTemplate,
+  createRecurringInvoice,
+  deleteRecurringInvoice,
+  listRecurringInvoices,
+  pauseRecurringInvoice,
+  RECURRING_UNITS,
+  resumeRecurringInvoice,
+  updateRecurringInvoice,
   deleteDocumentTemplate,
   deliverMessage,
   documentLink,
@@ -388,6 +395,67 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
     async ({ sub_account_id, template_id }) => {
       const a = await ctx.account(sub_account_id);
       await ctx.as((tx) => deleteDocumentTemplate(tx, a.scope.subAccountId, template_id));
+      return { ok: true };
+    },
+    { destructive: true },
+  );
+
+  const recurringArgs = {
+    template_id: z.uuid().describe("An invoice template (list_document_templates kind=invoice)"),
+    contact_id: z.uuid(),
+    every: z.number().int().min(1).max(12).default(1),
+    unit: z.enum(RECURRING_UNITS).default("month"),
+    start_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("The first invoice's date (today or later, India time)"),
+    max_count: z.number().int().min(1).max(120).nullable().optional().describe("Stop after this many invoices; null or left out: until stopped"),
+    auto_send: z.boolean().default(true).describe("Email each invoice to the client with its link to pay (false: saved as a draft to check and send)"),
+  };
+  type RecurringArgs = z.infer<z.ZodObject<typeof recurringArgs>>;
+  const toRecurring = (i: RecurringArgs) => ({ templateId: i.template_id, contactId: i.contact_id, every: i.every, unit: i.unit, startOn: i.start_on, maxCount: i.max_count ?? null, autoSend: i.auto_send });
+
+  tool(
+    "list_recurring_invoices",
+    "Recurring invoices: an invoice template sent to a client every N weeks, months or years. Shows the schedule, next date, how many were made, the last invoice, status (active, paused, ended) and the last error.",
+    { ...subArg, contact_id: z.uuid().optional() },
+    async ({ sub_account_id, contact_id }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as((tx) => listRecurringInvoices(tx, a.scope.subAccountId, { contactId: contact_id }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_recurring_invoice",
+    "Start billing a client on a schedule from an invoice template. Each invoice is made on its date (from 9 am in the account's time zone) from the template as it is then, with merge fields filled for the client, numbered from the account's series, and emailed with its link (auto_send). To change the lines later, change the template.",
+    { ...subArg, ...recurringArgs },
+    async ({ sub_account_id, ...i }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => createRecurringInvoice(tx, a.scope, toRecurring(i)));
+      return { id };
+    },
+  );
+
+  tool(
+    "update_recurring_invoice",
+    "Change a recurring invoice's template, client, schedule or sending (send every field). A changed schedule starts from its next date from today. status 'paused' pauses it; 'active' resumes it (dates missed while paused are skipped).",
+    { ...subArg, recurring_id: z.uuid(), ...recurringArgs, status: z.enum(["active", "paused"]).optional() },
+    async ({ sub_account_id, recurring_id, status, ...i }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as(async (tx) => {
+        await updateRecurringInvoice(tx, a.scope.subAccountId, recurring_id, toRecurring(i));
+        if (status === "paused") await pauseRecurringInvoice(tx, a.scope.subAccountId, recurring_id).catch(() => {});
+        if (status === "active") await resumeRecurringInvoice(tx, a.scope.subAccountId, recurring_id);
+      });
+      return { ok: true };
+    },
+  );
+
+  tool(
+    "delete_recurring_invoice",
+    "Stop and remove a recurring invoice. The invoices it made stay.",
+    { ...subArg, recurring_id: z.uuid() },
+    async ({ sub_account_id, recurring_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => deleteRecurringInvoice(tx, a.scope.subAccountId, recurring_id));
       return { ok: true };
     },
     { destructive: true },

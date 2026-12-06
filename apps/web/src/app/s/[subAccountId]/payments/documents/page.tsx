@@ -1,6 +1,6 @@
 import { documentContactChoices, documentProductChoices, formatMoney, listDocuments, listDocumentTemplates } from "@asr/core";
 import { DOCUMENT_KINDS, KIND_PLURAL, type DocumentKind, isOverdue } from "@asr/core/document-math";
-import { ArrowLeft, FileText, LayoutTemplate, Search, Settings } from "lucide-react";
+import { ArrowLeft, FileText, LayoutTemplate, Repeat, Search, Settings } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, Input, PageHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -53,6 +53,9 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
             </ButtonLink>
             <ButtonLink href={`${base}/templates`} variant="secondary">
               <LayoutTemplate /> Templates
+            </ButtonLink>
+            <ButtonLink href={`${base}/recurring`} variant="secondary">
+              <Repeat /> Recurring
             </ButtonLink>
             {canManage ? (
               <ButtonLink href={`${base}/settings`} variant="secondary">

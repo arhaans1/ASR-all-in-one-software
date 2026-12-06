@@ -145,7 +145,11 @@ export async function deleteDocumentTemplate(tx: UserTx, subAccountId: string, i
   const rows = await tx
     .delete(billingDocumentTemplates)
     .where(and(eq(billingDocumentTemplates.subAccountId, subAccountId), eq(billingDocumentTemplates.id, id)))
-    .returning({ id: billingDocumentTemplates.id });
+    .returning({ id: billingDocumentTemplates.id })
+    .catch((error: { cause?: { code?: string }; code?: string }) => {
+      if ((error.cause?.code ?? error.code) === "23503") throw new UserFacingError("A recurring invoice uses this template. Remove that first.");
+      throw error;
+    });
   if (!rows.length) throw new UserFacingError("That template is gone, or you need permission to manage payments.");
 }
 

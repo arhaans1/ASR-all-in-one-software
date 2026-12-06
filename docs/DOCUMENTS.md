@@ -212,6 +212,37 @@ document templates.
   `save_document_as_template` (with `replace_template_id`), `delete_document_template`, and `create_document` with
   `template_id`.
 
+## Recurring invoices
+
+An invoice template can be sent to a client on a schedule, like GoHighLevel's recurring invoices.
+
+- **Proposals & invoices → Recurring** (people with `payments.manage`): pick an invoice template, the client, how
+  often (every 1 to 12 weeks, months or years), the first invoice's date (today or later) and optionally when to stop
+  (after 1 to 120 invoices). **Email each invoice to the client automatically** sends each one as soon as it's made;
+  without it each one waits as a draft to check and send.
+- On each date the jobs tick makes a new invoice from the template (its lines, text and settings, the next number,
+  dated that day, with its due date and schedule from the template's days) for the client, with merge fields filled as
+  of that date (`{{right_now.month_name}} {{right_now.year}}` gives the invoice's month). Dates come from the first date plus whole periods, so
+  an invoice set for the 31st goes on the last day of shorter months and back to the 31st after.
+- Sent automatically: from the account's own email with the invoice's signed link ("Invoice INV-12 from ASR Media").
+  Do not disturb (email) is respected; payment reminders and paying online work as for any invoice. Each invoice is
+  made once; the invoice page, the documents list and the contact's card show it like any other.
+- If an invoice can't be made (e.g. a GST template and the account has no GSTIN, or the template has no lines), the
+  recurring invoice is paused with the reason. **Resume** starts again from the next date on or after today; missed
+  dates are skipped, not made late. **Pause** stops it without losing its place. Once it has made all its invoices it
+  shows **Finished**; raising the number starts it again. Changing the dates or how often starts the new schedule after
+  the last invoice. The client's details are taken from the contact when it's set up or changed.
+- A template used by a recurring invoice can't be removed until that's removed. Removing a recurring invoice keeps the
+  invoices it made (`billing_documents.recurring_id` is cleared). Removing the contact removes its recurring invoices.
+- Data: `billing_recurring_invoices` (tenant table: `agency_id` + `sub_account_id`, composite foreign key, RLS (payments
+  users read them; `payments.manage` adds, changes and removes them; only some columns can be changed, the count and
+  last invoice only by the tick), audit and `updated_at` triggers; `app.billing_recurring_invoice_check` keeps it to an
+  invoice template of the same account). `app.recurring_invoice_date` works out the nth date.
+  `app.recurring_invoices_due`, `app.recurring_invoice_issue` (locks the row and checks its date, so each invoice is
+  made once) and `app.recurring_invoice_failed` are `app_service` only.
+- MCP connector: `list_recurring_invoices`, `create_recurring_invoice`, `update_recurring_invoice` (with `status`
+  `active` / `paused`) and `delete_recurring_invoice`.
+
 ## Data and access
 
 - `billing_settings` (one row per account, created on first save or first number) and `billing_documents` are tenant

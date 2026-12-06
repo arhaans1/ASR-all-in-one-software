@@ -159,4 +159,5 @@ export * from "./two-factor";
 export * from "./billing-details";
 export * from "./documents";
 export * from "./document-templates";
+export * from "./recurring-invoices";
 export * from "./goals";
