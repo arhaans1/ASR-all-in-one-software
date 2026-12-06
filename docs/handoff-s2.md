@@ -199,6 +199,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #332 | Wait for a time window | Automation step that carries on only on chosen days between two times in the account's time zone, else waits until the window opens (docs/AUTOMATIONS-MCP.md) | — |
 | #333 | Triggers: appointment cancelled / rescheduled, course completed | A booked appointment cancelled (not a lapsed unpaid hold) or moved to another time, per calendar; every lesson of a course done, per course (docs/AUTOMATIONS-MCP.md) | 0312 (functions and a trigger) |
 | #334 | Set Do not disturb step | Automation step that turns DND on or off for email and / or WhatsApp, with a note naming the automation; skipped when nothing changes (docs/AUTOMATIONS-MCP.md) | 0313 (function) |
-| (this PR) | Document status changed trigger | Starts automations when a contact's proposal, estimate, contract or invoice is sent, viewed, accepted, declined, signed or paid; filter by kind and status (docs/AUTOMATIONS-MCP.md) | 0314 (functions and a trigger) |
+| #335 | Document status changed trigger | Starts automations when a contact's proposal, estimate, contract or invoice is sent, viewed, accepted, declined, signed or paid; filter by kind and status (docs/AUTOMATIONS-MCP.md) | 0314 (functions and a trigger) |
+| (this PR) | Triggers: task completed, note added | A contact's task marked done (optionally only one person's tasks); a note a team member writes (optionally containing a keyword; system and automation notes never count, so automations can't set each other off) (docs/AUTOMATIONS-MCP.md) | 0315 (functions and triggers) |
 
-Migration numbers used by this session: 0306–0314 (next free: 0315).
+Migration numbers used by this session: 0306–0315 (next free: 0316).
