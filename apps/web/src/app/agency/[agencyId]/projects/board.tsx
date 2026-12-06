@@ -27,7 +27,7 @@ export type BoardProject = {
 const label = (s: string) => PROJECT_STATUSES.find((x) => x.value === s)?.label ?? s;
 
 /** The agency's project board: one column per status; drag a card (or use its menu) to move it. */
-export function ProjectsBoard({ agencyId, projects: initial }: { agencyId: string; projects: BoardProject[] }) {
+export function ProjectsBoard({ agencyId, peekBase, projects: initial }: { agencyId: string; peekBase: string; projects: BoardProject[] }) {
   const [projects, setProjects] = useState(initial);
   const [, start] = useTransition();
   const dndId = useId();
@@ -60,7 +60,7 @@ export function ProjectsBoard({ agencyId, projects: initial }: { agencyId: strin
       <div className="-mx-4 overflow-x-auto px-4 pb-2 lg:mx-0 lg:px-0">
         <div className="grid min-w-[1080px] grid-cols-6 gap-3">
           {BOARD_PROJECT_STATUSES.map((s) => (
-            <Column key={s} status={s} projects={projects.filter((p) => p.status === s)} onMove={move} />
+            <Column key={s} status={s} projects={projects.filter((p) => p.status === s)} onMove={move} peekBase={peekBase} />
           ))}
         </div>
       </div>
@@ -68,24 +68,24 @@ export function ProjectsBoard({ agencyId, projects: initial }: { agencyId: strin
   );
 }
 
-function Column({ status, projects, onMove }: { status: ProjectStatus; projects: BoardProject[]; onMove: (id: string, to: string) => void }) {
+function Column({ status, projects, onMove, peekBase }: { status: ProjectStatus; projects: BoardProject[]; onMove: (id: string, to: string) => void; peekBase: string }) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
   return (
     <section ref={setNodeRef} aria-label={label(status)} className={cn("flex min-h-48 flex-col gap-2 rounded-xl bg-surface-muted/70 p-2 ring-1 ring-line", isOver && "bg-brand-soft")}>
       <h3 className="flex items-center gap-2 px-1 pt-1 text-sm font-semibold text-ink">
         {label(status)} <span className="rounded-full bg-surface px-1.5 text-xs font-medium text-muted ring-1 ring-line">{projects.length}</span>
       </h3>
-      {projects.map((p) => <Card key={p.id} project={p} onMove={onMove} />)}
+      {projects.map((p) => <Card key={p.id} project={p} onMove={onMove} peekBase={peekBase} />)}
     </section>
   );
 }
 
-function Card({ project: p, onMove }: { project: BoardProject; onMove: (id: string, to: string) => void }) {
+function Card({ project: p, onMove, peekBase }: { project: BoardProject; onMove: (id: string, to: string) => void; peekBase: string }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: p.id });
   return (
     <article ref={setNodeRef} className={cn("rounded-lg border border-line bg-surface p-3 shadow-xs", isDragging && "opacity-40")}>
       <div {...listeners} {...attributes} className="cursor-grab touch-none active:cursor-grabbing" aria-roledescription="Draggable project" aria-label={`${p.clientName}: ${p.name}`}>
-        <Link href={`/s/${p.subAccountId}/projects/${p.id}`} className="block truncate text-sm font-medium text-ink hover:text-brand" title={p.clientName}>
+        <Link href={`${peekBase}${p.id}`} scroll={false} className="block truncate text-sm font-medium text-ink hover:text-brand" title={p.clientName}>
           {p.clientName}
         </Link>
         <p className="truncate text-xs text-muted" title={p.name}>{[p.name, p.funnel].filter(Boolean).join(" · ")}</p>
