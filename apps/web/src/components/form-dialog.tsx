@@ -24,6 +24,7 @@ export function FormDialog({
   triggerClassName,
   triggerLabel,
   plusIcon = true,
+  onSuccess,
 }: {
   trigger: ReactNode;
   triggerVariant?: ButtonVariant;
@@ -43,6 +44,8 @@ export function FormDialog({
   keepOpenOnSuccess?: boolean;
   wide?: boolean;
   submitVariant?: ButtonVariant;
+  /** Runs after a successful submit (the dialog closes too, unless keepOpenOnSuccess). */
+  onSuccess?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -64,7 +67,14 @@ export function FormDialog({
         className="space-y-4"
         successMessage={successMessage}
         resetOnSuccess={keepOpenOnSuccess}
-        onSuccess={keepOpenOnSuccess ? undefined : () => setOpen(false)}
+        onSuccess={
+          keepOpenOnSuccess
+            ? onSuccess
+            : () => {
+                setOpen(false);
+                onSuccess?.();
+              }
+        }
       >
         {children}
         <div className="flex justify-end gap-2 pt-2">

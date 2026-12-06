@@ -187,11 +187,16 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
           </form>
         ) : null}
         {canManage(ctx.level) ? (
-          <form action={deleteContactAction.bind(null, subAccountId, contactId)}>
-            <button className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-danger hover:bg-danger/10">
+          <ActionForm action={deleteContactAction.bind(null, subAccountId, contactId)}>
+            <SubmitButton
+              size="sm"
+              variant="ghost"
+              className="text-danger hover:bg-danger/10 hover:text-danger"
+              confirm="Delete this contact for good, with their deals, notes, tasks and conversations? It can't be undone."
+            >
               <Trash2 className="size-4" /> Delete contact
-            </button>
-          </form>
+            </SubmitButton>
+          </ActionForm>
         ) : null}
         </div>
       </div>

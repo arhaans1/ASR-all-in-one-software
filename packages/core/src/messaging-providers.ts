@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import nodemailer from "nodemailer";
+import { loadNodemailer } from "./lazy-modules";
 
 /** Sending through the client's own accounts: SMTP for email, the WhatsApp Cloud API. */
 
@@ -17,8 +17,16 @@ export type MailMessage = {
 export type MailTransport = { sendMail(m: MailMessage): Promise<{ messageId?: string }>; verify(): Promise<unknown> };
 export type TransportFactory = (s: SmtpSettings, password: string) => MailTransport;
 
-export const smtpTransport: TransportFactory = (s, password) =>
-  nodemailer.createTransport({ host: s.host, port: s.port, secure: s.secure, auth: { user: s.user, pass: password }, connectionTimeout: 10_000, greetingTimeout: 10_000 }) as unknown as MailTransport;
+/** SMTP through nodemailer, which loads on the first send or check (not with every page). */
+export const smtpTransport: TransportFactory = (s, password) => {
+  let made: Promise<MailTransport> | null = null;
+  const get = () =>
+    (made ??= loadNodemailer().then(
+      (nodemailer) =>
+        nodemailer.createTransport({ host: s.host, port: s.port, secure: s.secure, auth: { user: s.user, pass: password }, connectionTimeout: 10_000, greetingTimeout: 10_000 }) as unknown as MailTransport,
+    ));
+  return { sendMail: async (m) => (await get()).sendMail(m), verify: async () => (await get()).verify() };
+};
 
 export class ChannelError extends Error {}
 
@@ -66,7 +74,7 @@ export async function sendWhatsAppMedia(phoneNumberId: string, token: string, to
 
 /** Builds the full MIME message (used to send attachments through SES). */
 export async function buildRawEmail(m: MailMessage): Promise<Buffer> {
-  const t = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" });
+  const t = (await loadNodemailer()).createTransport({ streamTransport: true, buffer: true, newline: "unix" });
   const info = (await t.sendMail({ from: m.from, to: m.to, replyTo: m.replyTo, subject: m.subject, text: m.text, html: m.html, headers: m.headers, attachments: m.attachments })) as unknown as { message: Buffer };
   return info.message;
 }

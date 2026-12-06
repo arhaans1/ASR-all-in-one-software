@@ -19,6 +19,7 @@ import { LAUNCH_STATUS } from "./launch/status";
 import { AccountFilter } from "./account-filter";
 import { AdsDashboard, DashboardSkeleton } from "./dashboard";
 import { MetaSettings } from "./settings";
+import { PillTabs } from "@/components/pill-tabs";
 
 export const metadata = { title: "Meta Ads" };
 
@@ -46,20 +47,38 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
   const agencyConnected = admin && (showSettings || !linked) ? await asUser((tx) => metaConnectionStatus(tx, ctx.agency.id)).then(Boolean).catch(() => false) : false;
 
   const tabs = admin || linked ? (
-    <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label="Meta Ads">
-      {[
+    <PillTabs
+      label="Meta Ads"
+      tabs={[
         { href: base, label: "Dashboard", on: !showSettings && !showCampaigns },
         { href: `${base}?tab=campaigns`, label: "Campaigns", on: showCampaigns },
         ...(admin ? [{ href: `${base}?tab=settings`, label: "Settings", on: showSettings }] : []),
-      ].map((t) => (
-        <Link key={t.label} href={t.href} aria-current={t.on ? "page" : undefined} className={cn("rounded-md px-3 py-1", t.on ? "bg-surface text-ink shadow-xs" : "text-muted hover:text-ink")}>
-          {t.label}
-        </Link>
-      ))}
-    </nav>
+      ]}
+    />
   ) : null;
 
-  if (showCampaigns && linked) {
+  if (showCampaigns && !linked) {
+    return (
+      <>
+        <PageHeader title="Meta Ads" description="Campaigns made from the app show here." actions={tabs} />
+        <EmptyState icon={Megaphone} title="Link an ad account first">
+          {admin ? (
+            <>
+              Campaigns are created in a linked ad account.{" "}
+              <Link href={`${base}?tab=settings`} className="font-medium text-brand hover:underline">
+                Link one in Settings
+              </Link>
+              .
+            </>
+          ) : (
+            "Your agency will link your Meta ad account here."
+          )}
+        </EmptyState>
+      </>
+    );
+  }
+
+  if (showCampaigns) {
     const launches = await asUser((tx) => listMetaLaunches(tx, subAccountId));
     return (
       <>

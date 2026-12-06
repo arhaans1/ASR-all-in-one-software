@@ -107,7 +107,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
   );
 
   const connection = (
-    <details className="group" open={!status}>
+    <details id="meta-connection" className="group scroll-mt-4" open={!status}>
       <summary className={cn(buttonClass("secondary", "sm"), "cursor-pointer list-none")}>
         <Settings2 /> Connection{status ? ` · token …${status.tokenHint}` : ": not connected"}
       </summary>
@@ -184,9 +184,30 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                 <h2 className="text-lg font-semibold text-ink">All clients</h2>
                 {ranges}
               </div>
-              <Suspense key={`all:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
-                <AllClientsSummary agencyId={agencyId} selection={selection} sort={sort} clientHref={(id) => hrefFor({ client: id })} sortHref={(s) => hrefFor({ sort: s })} />
-              </Suspense>
+              {!status && !allAccounts.some((a) => a.source === "client") ? (
+                // Nothing can be read from Meta without the agency's token (no client has its own connection either).
+                <EmptyState icon={Target} title="Meta isn't connected yet">
+                  <span className="block">Connect your agency&apos;s Meta token, then link each client&apos;s ad account to see everyone&apos;s spend and results here.</span>
+                  {owner ? (
+                    <a href="#meta-connection" className={cn(buttonClass("primary", "sm"), "mt-3")}>
+                      <Settings2 /> Connect Meta
+                    </a>
+                  ) : (
+                    <span className="mt-2 block">Ask the agency owner to connect it.</span>
+                  )}
+                </EmptyState>
+              ) : (
+                <>
+                  {!status ? (
+                    <p className="mb-4 rounded-lg bg-warning/10 p-3 text-sm text-warning">
+                      Your agency&apos;s Meta token isn&apos;t connected, so only clients with their own Meta connection are shown.
+                    </p>
+                  ) : null}
+                  <Suspense key={`all:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
+                    <AllClientsSummary agencyId={agencyId} selection={selection} sort={sort} clientHref={(id) => hrefFor({ client: id })} sortHref={(s) => hrefFor({ sort: s })} />
+                  </Suspense>
+                </>
+              )}
             </section>
           ) : selected ? (
             <section aria-label={selected.sub.name} className="min-w-0">
