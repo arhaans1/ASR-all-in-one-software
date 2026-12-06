@@ -213,6 +213,9 @@ export async function getConversation(tx: UserTx, subAccountId: string, conversa
       status: conversations.status,
       unreadCount: conversations.unreadCount,
       starred: conversations.starred,
+      /** AI replies (docs/CONVERSATIONS.md "AI replies"): null, "active", "handed_off" or "off". */
+      aiStatus: conversations.aiStatus,
+      aiPending: sql<boolean>`${conversations.aiPendingAt} is not null`,
       lastInboundWhatsappAt: conversations.lastInboundWhatsappAt,
       assignedUserId: conversations.assignedUserId,
       assignedName: assigneeName,

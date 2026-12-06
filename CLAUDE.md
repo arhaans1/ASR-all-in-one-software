@@ -59,6 +59,7 @@ designs where usage (AI, sending) is billed to the client.
   booking messages and the visitor's manage link (`appointment_due_reminders`, `appointment_mark_reminder`, `appointment_queue_message`,
   `appointment_set_origin`, `public_appointment`, `cancel_appointment_public`, `reschedule_appointment_public`, after checking the signed link),
   website chat replies and the visitor's next messages (`chat_visitor_messages`, `chat_visitor_send`, after checking the signed chat session),
+  AI replies on website chat and WhatsApp with the account's own AI key (`conversation_ai_claim`, `conversation_ai_reply`),
   the social planner's publisher on the worker and "Post now" (`social_publish_claim`, which returns the sealed Page token, and `social_target_result`),
   the social planner's comments, DMs and insights (`social_route`, `social_identity_name`, `social_record_inbound` after checking the webhook signature, `social_send_context`, `social_send_result`, `social_outbox_due`, `workflow_social_queue`, `social_account_tokens`, `social_webhooks_result`, `social_insights_due`, `social_insights_save`, `social_followers_due`, `social_followers_save`), Meta's data deletion and deauthorize callbacks after checking the signed_request (`social_meta_user_disconnect`, which also clears Meta Ads tokens from Facebook Login),
   the AI generator runner (`ai_jobs_claim`, `ai_job_*`, including `ai_job_wait`, `ai_job_save_asset` and `ai_job_funnel_assets` for images),
@@ -75,6 +76,8 @@ designs where usage (AI, sending) is billed to the client.
 - Schema changes: edit `packages/db/src/schema`, run `pnpm db:generate`; policies, functions
   and triggers go in custom SQL migrations.
 - `pnpm-workspace.yaml` blocks package versions published in the last 7 days.
+- Vercel builds `main` only (`git.deploymentEnabled` in `vercel.json`); PR branches get no preview deploys. Every push to
+  `main` is a production deploy against the daily deploy limit, so batch merges and keep one push to `main` at a time.
 
 ## Checks before committing
 ```bash
