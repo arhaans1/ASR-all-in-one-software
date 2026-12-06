@@ -22,6 +22,8 @@ export const broadcasts = pgTable(
     body: text("body").notNull().default(""),
     /** Email only: a designed (HTML) email (blocks; see @asr/core email-design). Null = plain text. */
     design: jsonb("design").$type<Record<string, unknown>>(),
+    /** Email only: the email template it started from, if any ("Email opened or link clicked" triggers can filter by it). */
+    templateId: uuid("template_id"),
     /** { tags: string[] (any of; empty = everyone), excludeTags: string[] } */
     audience: jsonb("audience").$type<{ tags: string[]; excludeTags: string[] }>().notNull().default({ tags: [], excludeTags: [] }),
     status: text("status").notNull().default("draft"),

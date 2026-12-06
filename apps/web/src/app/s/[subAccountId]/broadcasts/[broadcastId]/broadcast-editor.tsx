@@ -14,7 +14,7 @@ import { fromLocalInput } from "@/lib/zone-time";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { deleteBroadcastAction, saveBroadcastAction, startBroadcastAction } from "../actions";
 
-type B = { id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; design: EmailDesign | null; audience: { tags: string[]; excludeTags: string[] } };
+type B = { id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; design: EmailDesign | null; templateId: string | null; audience: { tags: string[]; excludeTags: string[] } };
 
 function TagPicker({ label, value, onChange, all }: { label: string; value: string[]; onChange: (v: string[]) => void; all: string[] }) {
   const [draft, setDraft] = useState("");
@@ -152,7 +152,7 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, te
           <CardBody className="space-y-4">
             <div><Label htmlFor="subj">Subject</Label><Input id="subj" value={b.subject} onChange={(e) => set({ subject: e.target.value })} placeholder="20% off whitening this Diwali, {{contact.first_name | friend}}" /></div>
             {b.design ? (
-              <EmailDesigner value={b.design} onChange={(design) => set({ design })} subject={b.subject} templates={{ subAccountId, onSubject: (subject) => set({ subject }) }} />
+              <EmailDesigner value={b.design} onChange={(design) => set({ design })} subject={b.subject} templates={{ subAccountId, onSubject: (subject) => set({ subject }), onTemplate: (templateId) => set({ templateId }) }} />
             ) : (
               <>
                 <div><Label htmlFor="body">Message</Label><Textarea id="body" rows={14} value={b.body} onChange={(e) => set({ body: e.target.value })} /></div>

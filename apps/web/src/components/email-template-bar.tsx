@@ -13,7 +13,7 @@ import { cn } from "@/components/ui/cn";
  * "Start from a template" and "Save as template" above the email designer. Using a template copies its design (and
  * subject, when the email has none yet), so later edits to the template don't change this email.
  */
-export function EmailTemplateBar({ subAccountId, design, subject, onPick }: { subAccountId: string; design: EmailDesign; subject?: string; onPick: (design: EmailDesign, subject: string) => void }) {
+export function EmailTemplateBar({ subAccountId, design, subject, onPick }: { subAccountId: string; design: EmailDesign; subject?: string; onPick: (design: EmailDesign, subject: string, templateId: string | null) => void }) {
   const [mode, setMode] = useState<"pick" | "save" | null>(null);
   const [choices, setChoices] = useState<EmailTemplateChoice[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -93,7 +93,7 @@ export function EmailTemplateBar({ subAccountId, design, subject, onPick }: { su
                       type="button"
                       size="sm"
                       onClick={() => {
-                        onPick(current.design, current.subject);
+                        onPick(current.design, current.subject, current.id.startsWith("starter:") ? null : current.id);
                         setMode(null);
                         toast.success(`Started from "${current.name}".`);
                       }}
