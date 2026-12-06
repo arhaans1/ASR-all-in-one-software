@@ -91,21 +91,20 @@ export const INTAKE_SECTIONS: IntakeSection[] = [
           { value: "login", label: "I'll share my registrar login" },
         ],
       },
-      { key: "loginId", label: "Registrar login (email or user ID)", kind: "secret", secret: "domain_login", showIf: { field: "access", equals: ["login"] } },
-      { key: "password", label: "Registrar password", kind: "secret", secret: "domain_password", password: true, showIf: { field: "access", equals: ["login"] } },
+      { key: "loginId", label: "Registrar login (email or user ID)", kind: "secret", secret: "domain_login", counted: true, showIf: { field: "access", equals: ["login"] } },
+      { key: "password", label: "Registrar password", kind: "secret", secret: "domain_password", password: true, counted: true, showIf: { field: "access", equals: ["login"] } },
     ],
   },
   {
     key: "payment",
     title: "Payment gateway",
-    description: "So buyers can pay on your pages. Your keys are encrypted; nobody, including you, can read the secret back here.",
+    description: "So buyers can pay on your pages. Share your Razorpay keys, or your gateway login instead. Both are encrypted; nobody, including you, can read them back here.",
     fields: [
       {
         key: "provider",
         label: "Gateway",
         kind: "select",
         counted: true,
-        defaultValue: "razorpay",
         options: [
           { value: "razorpay", label: "Razorpay" },
           { value: "instamojo", label: "Instamojo" },
@@ -114,7 +113,7 @@ export const INTAKE_SECTIONS: IntakeSection[] = [
       },
       opt("keyId", "Key ID", "text", { placeholder: "rzp_live_...", showIf: { field: "provider", equals: ["razorpay"] } }),
       { key: "keySecret", label: "Key secret", kind: "gateway_secret", showIf: { field: "provider", equals: ["razorpay"] } },
-      { key: "loginId", label: "Gateway login (if you can't find the keys)", kind: "secret", secret: "gateway_login" },
+      { key: "loginId", label: "Gateway login (or instead of the keys)", kind: "secret", secret: "gateway_login" },
       { key: "password", label: "Gateway password", kind: "secret", secret: "gateway_password", password: true },
     ],
   },
@@ -257,7 +256,7 @@ export function parseIntakeSection(sectionKey: string, values: unknown): Record<
   return Object.fromEntries(Object.entries(parsed).filter(([, v]) => v !== undefined));
 }
 
-const filled = (v: unknown) => (typeof v === "string" ? v.trim() !== "" : typeof v === "boolean" ? v : Array.isArray(v) ? v.length > 0 : v != null);
+const filledValue = (v: unknown) => (typeof v === "string" ? v.trim() !== "" : typeof v === "boolean" ? v : Array.isArray(v) ? v.length > 0 : v != null);
 
 const valueOf = (answers: IntakeAnswers, section: IntakeSection, field: IntakeField) => {
   const v = answers[section.key]?.[field.key];
@@ -283,18 +282,64 @@ export function fieldShown(section: IntakeSection, field: IntakeField, answers: 
 
 export type SectionProgress = { key: string; title: string; answered: number; total: number; complete: boolean };
 
-/** How much of each section that applies is answered, and the overall percent. */
-export function intakeProgress(answers: IntakeAnswers): { percent: number; sections: SectionProgress[] } {
+/**
+ * Whether the payment gateway is covered: Razorpay connected or its Key Secret sent with the Key ID, or the gateway
+ * login and password shared (any gateway).
+ */
+export function gatewayShared(answers: IntakeAnswers, saved: readonly IntakeSecretKind[]): boolean {
+  const payment = answers.payment ?? {};
+  const keyId = typeof payment.keyId === "string" && payment.keyId.trim() !== "";
+  return payment.gatewayStatus === "connected" || (keyId && (payment.gatewayStatus === "sent" || saved.includes("gateway_key_secret"))) || (saved.includes("gateway_login") && saved.includes("gateway_password"));
+}
+
+const fieldFilled = (answers: IntakeAnswers, section: IntakeSection, field: IntakeField, saved: readonly IntakeSecretKind[]) =>
+  field.kind === "secret" ? saved.includes(field.secret) : filledValue(valueOf(answers, section, field));
+
+/**
+ * How much of each section that applies is answered, and the overall percent. Logins count once saved (`saved`).
+ * The payment section counts two things: the gateway chosen, and the keys or the login shared (gatewayShared).
+ */
+export function intakeProgress(answers: IntakeAnswers, saved: readonly IntakeSecretKind[] = []): { percent: number; sections: SectionProgress[] } {
   const sections: SectionProgress[] = [];
   let answered = 0;
   let total = 0;
   for (const s of INTAKE_SECTIONS) {
     if (!sectionShown(s, answers)) continue;
     const counted = s.fields.filter((f) => f.counted && fieldShown(s, f, answers));
-    const done = counted.filter((f) => filled(valueOf(answers, s, f))).length;
+    let done = counted.filter((f) => fieldFilled(answers, s, f, saved)).length;
+    if (s.key === "payment") {
+      counted.push(s.fields.find((f) => f.kind === "gateway_secret")!);
+      if (gatewayShared(answers, saved)) done += 1;
+    }
     sections.push({ key: s.key, title: s.title, answered: done, total: counted.length, complete: done === counted.length });
     answered += done;
     total += counted.length;
   }
   return { percent: total ? Math.round((answered / total) * 100) : 0, sections };
+}
+
+/** The onboarding template's client steps the intake covers; they tick themselves once their part is filled in. */
+export const INTAKE_STEP_KEYS = ["fill_worksheet", "domain_access", "payment_gateway", "meta_access"] as const;
+export type IntakeStepKey = (typeof INTAKE_STEP_KEYS)[number];
+
+/** The question sections that make up "fill in the worksheet" (access sections have their own steps). */
+const WORKSHEET_SECTIONS = ["contact", "business", "audience", "method", "positioning", "offer", "starting"];
+
+/**
+ * Which of the client's onboarding steps the intake covers so far.
+ * - fill_worksheet: every question section that applies is complete, or the client pressed Submit.
+ * - domain_access: the domain section is complete and, when they chose to share a login, both parts are saved.
+ * - payment_gateway: Razorpay connected or the Key Secret sent with the Key ID, or the gateway login and password saved.
+ * - meta_access: they confirmed partner access.
+ */
+export function intakeStepsDone(answers: IntakeAnswers, saved: IntakeSecretKind[], submitted: boolean): IntakeStepKey[] {
+  const progress = intakeProgress(answers, saved);
+  const complete = (key: string) => progress.sections.find((s) => s.key === key)?.complete ?? false;
+  const done: IntakeStepKey[] = [];
+  if (submitted || progress.sections.filter((s) => WORKSHEET_SECTIONS.includes(s.key)).every((s) => s.complete)) done.push("fill_worksheet");
+  // With the login route the registrar login and password are counted questions, so "complete" includes them.
+  if (complete("domain")) done.push("domain_access");
+  if (gatewayShared(answers, saved)) done.push("payment_gateway");
+  if (answers.meta?.partnerAccess === true) done.push("meta_access");
+  return done;
 }

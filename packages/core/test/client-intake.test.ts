@@ -4,14 +4,24 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
+  applyIntakeTaxProfile,
+  connectIntakeGateway,
   createAgency,
+  createProject,
   createSubAccount,
+  getProject,
+  getTaxProfile,
+  intakeStepsDone,
+  listPaymentAccounts,
+  syncIntakeSteps,
+  UserFacingError,
   fieldShown,
   getClientIntake,
   INTAKE_SECTIONS,
   intakeProgress,
   parseIntakeSection,
   readIntakeSecrets,
+  saveIntakeLogin,
   saveIntakeSection,
   saveIntakeSecret,
   sectionShown,
@@ -52,7 +62,7 @@ describe("intake form (pure)", () => {
 
   it("counts answered questions; defaults count for choices; optional questions don't count", () => {
     const empty = intakeProgress({});
-    expect(empty.percent).toBeGreaterThan(0); // the choices with defaults (domain access, gateway, paid programme)
+    expect(empty.percent).toBeGreaterThan(0); // the choices with defaults (domain access, paid programme)
     expect(empty.percent).toBeLessThan(10);
     const contact = { firstName: "A", lastName: "B", email: "a@b.co", whatsapp: "1", address: "x", city: "c", state: "s", pincode: "1" };
     const p = intakeProgress({ contact });
@@ -63,7 +73,48 @@ describe("intake form (pure)", () => {
     // Everything answered is 100.
     const all: Record<string, Record<string, unknown>> = {};
     for (const s of INTAKE_SECTIONS) all[s.key] = Object.fromEntries(s.fields.filter((f) => f.counted).map((f) => [f.key, f.kind === "checkbox" ? true : f.kind === "table" ? [{ pillar: "x" }] : f.kind === "select" ? f.options[0]!.value : "x"]));
-    expect(intakeProgress(all).percent).toBe(100);
+    // The gateway counts once it's shared, not when it's chosen.
+    expect(intakeProgress(all).percent).toBeLessThan(100);
+    expect(intakeProgress(all).sections.find((s) => s.key === "payment")).toMatchObject({ answered: 1, total: 2, complete: false });
+    all.payment = { ...all.payment, keyId: "rzp_live_abcdef" };
+    expect(intakeProgress(all, ["gateway_key_secret"]).percent).toBe(100);
+    expect(intakeProgress({ ...all, payment: { provider: "cashfree" } }, ["gateway_login", "gateway_password"]).percent).toBe(100);
+    // Sharing the registrar login makes both parts required questions; they count once saved.
+    const login = { ...all, domain: { domainName: "a.in", access: "login" } };
+    expect(intakeProgress(login, ["gateway_key_secret"]).sections.find((s) => s.key === "domain")).toMatchObject({ answered: 2, total: 4 });
+    expect(intakeProgress(login, ["gateway_key_secret", "domain_login", "domain_password"]).percent).toBe(100);
+  });
+});
+
+describe("steps the intake ticks (pure)", () => {
+  it("each step needs its own part filled in", () => {
+    expect(intakeStepsDone({}, [], false)).toEqual([]);
+    expect(intakeStepsDone({}, [], true)).toEqual(["fill_worksheet"]);
+    expect(intakeStepsDone({ meta: { partnerAccess: true } }, [], false)).toEqual(["meta_access"]);
+    expect(intakeStepsDone({ meta: { partnerAccess: false } }, [], false)).toEqual([]);
+    // Domain: the DNS route needs only the name; the login route needs both parts saved.
+    expect(intakeStepsDone({ domain: { domainName: "a.in" } }, [], false)).toEqual(["domain_access"]);
+    expect(intakeStepsDone({ domain: { domainName: "a.in", access: "login" } }, ["domain_login"], false)).toEqual([]);
+    expect(intakeStepsDone({ domain: { domainName: "a.in", access: "login" } }, ["domain_login", "domain_password"], false)).toEqual(["domain_access"]);
+    // Gateway: connected, or the Key Secret sent with the Key ID, or the login and password.
+    expect(intakeStepsDone({ payment: { gatewayStatus: "connected" } }, [], false)).toEqual(["payment_gateway"]);
+    expect(intakeStepsDone({ payment: {} }, ["gateway_key_secret"], false)).toEqual([]);
+    expect(intakeStepsDone({ payment: { keyId: "rzp_live_abcdef" } }, ["gateway_key_secret"], false)).toEqual(["payment_gateway"]);
+    expect(intakeStepsDone({ payment: { provider: "cashfree" } }, ["gateway_login"], false)).toEqual([]);
+    expect(intakeStepsDone({ payment: { provider: "cashfree" } }, ["gateway_login", "gateway_password"], false)).toEqual(["payment_gateway"]);
+  });
+
+  it("the worksheet step needs every question section that applies, not the access sections", () => {
+    const all: Record<string, Record<string, unknown>> = {};
+    for (const s of INTAKE_SECTIONS) {
+      if (["domain", "payment", "meta", "starting"].includes(s.key)) continue;
+      all[s.key] = Object.fromEntries(s.fields.filter((f) => f.counted).map((f) => [f.key, f.kind === "table" ? [{ pillar: "x" }] : f.kind === "select" ? f.options[0]!.value : "x"]));
+    }
+    expect(intakeStepsDone(all, [], false)).toContain("fill_worksheet");
+    // Without a paid programme, Section E has to be filled in too.
+    expect(intakeStepsDone({ ...all, offer: { ...all.offer, hasPaidProgramme: "no" } }, [], false)).not.toContain("fill_worksheet");
+    const { contact: _, ...noContact } = all;
+    expect(intakeStepsDone(noContact, [], false)).not.toContain("fill_worksheet");
   });
 });
 
@@ -133,3 +184,88 @@ describe("intake (database)", () => {
     expect(JSON.stringify(await t.admin.execute(sql`select metadata from audit_log where entity_type = 'client_intake_secrets'`))).not.toMatch(/quantseekho|hunter2|v1\./);
   });
 });
+
+describe("intake effects (database)", () => {
+  const VALID_GSTIN = "29ABCDE1234F1ZW";
+  let sub2: string;
+  let scopeClient: { agencyId: string; subAccountId: string; userId: string };
+  let scopeOwner: { agencyId: string; subAccountId: string; userId: string };
+  beforeAll(async () => {
+    sub2 = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Lets Conceive" }));
+    await t.admin.insert(subAccountMembers).values({ subAccountId: sub2, agencyId, userId: client, role: "user", modules: ["onboarding"] });
+    scopeClient = { agencyId, subAccountId: sub2, userId: client };
+    scopeOwner = { agencyId, subAccountId: sub2, userId: owner };
+  });
+
+  it("rejects a GSTIN that isn't valid and stores a valid one normalised", async () => {
+    await expect(as(client, (tx) => saveIntakeSection(tx, scopeClient, "business", { gstin: "29ABCDE1234F1Z6" }))).rejects.toThrow(UserFacingError);
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "business", { gstin: " 29abcde1234f1zw " }));
+    expect((await as(client, (tx) => getClientIntake(tx, sub2))).answers.business).toMatchObject({ gstin: VALID_GSTIN });
+  });
+
+  it("GST details go into the business profile for people who can edit settings, and wait for the team otherwise", async () => {
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "contact", { address: "12 MG Road", city: "Bengaluru", state: "Karnataka", pincode: "560001" }));
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "business", { legalName: "Lets Conceive LLP" }));
+    const answers = (await as(client, (tx) => getClientIntake(tx, sub2))).answers;
+    expect(await as(client, (tx) => applyIntakeTaxProfile(tx, scopeClient, answers))).toBe("pending");
+    expect((await as(owner, (tx) => getTaxProfile(tx, sub2))).gstin).toBeNull();
+    expect((await as(client, (tx) => getClientIntake(tx, sub2))).answers.business).toMatchObject({ taxProfile: "pending" });
+    // The client can't set the server's fields themselves.
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "business", { taxProfile: "saved" }));
+    expect((await as(client, (tx) => getClientIntake(tx, sub2))).answers.business).toMatchObject({ taxProfile: "pending" });
+    expect(await as(owner, (tx) => applyIntakeTaxProfile(tx, scopeOwner, answers))).toBe("saved");
+    expect(await as(owner, (tx) => getTaxProfile(tx, sub2))).toMatchObject({ gstin: VALID_GSTIN, legalName: "Lets Conceive LLP", address: "12 MG Road, Bengaluru, Karnataka, 560001" });
+    expect((await as(owner, (tx) => getClientIntake(tx, sub2))).answers.business).toMatchObject({ taxProfile: "saved" });
+  });
+
+  it("Razorpay keys connect for admins, are sent sealed to the team otherwise, and wrong keys come back as an error", async () => {
+    const ok = async () => undefined;
+    await expect(as(client, (tx) => connectIntakeGateway(tx, scopeClient, { keyId: "pk_live_x", keySecret: "s".repeat(20) }, ok))).rejects.toThrow(/rzp_live_/);
+    // The client can't connect payment accounts: the Key Secret goes to the team, sealed.
+    expect(await as(client, (tx) => connectIntakeGateway(tx, scopeClient, { keyId: "rzp_live_abcdef12", keySecret: "client-key-secret-1" }, ok))).toBe("sent");
+    expect(await as(owner, (tx) => listPaymentAccounts(tx, sub2))).toHaveLength(0);
+    expect((await as(owner, (tx) => readIntakeSecrets(tx, sub2))).find((r) => r.kind === "gateway_key_secret")?.value).toBe("client-key-secret-1");
+    const after = (await as(client, (tx) => getClientIntake(tx, sub2))).answers.payment;
+    expect(after).toMatchObject({ provider: "razorpay", keyId: "rzp_live_abcdef12", gatewayStatus: "sent" });
+    expect(JSON.stringify(after)).not.toContain("client-key-secret-1");
+    // Wrong keys: Razorpay's answer is shown, nothing is saved.
+    const bad = async () => {
+      const { ProviderError } = await import("../src/payment-providers");
+      throw new ProviderError("Razorpay rejected those keys.");
+    };
+    await expect(as(owner, (tx) => connectIntakeGateway(tx, scopeOwner, { keyId: "rzp_live_abcdef12", keySecret: "wrong-secret-123" }, bad))).rejects.toThrow("Razorpay rejected those keys.");
+    expect(await as(owner, (tx) => listPaymentAccounts(tx, sub2))).toHaveLength(0);
+    // An owner connects it in Payments directly.
+    expect(await as(owner, (tx) => connectIntakeGateway(tx, scopeOwner, { keyId: "rzp_live_abcdef12", keySecret: "owner-key-secret-1" }, ok))).toBe("connected");
+    expect((await as(owner, (tx) => listPaymentAccounts(tx, sub2))).map((a) => a.provider)).toEqual(["razorpay"]);
+    expect((await as(owner, (tx) => getClientIntake(tx, sub2))).answers.payment).toMatchObject({ gatewayStatus: "connected" });
+  });
+
+  it("ticks the client's onboarding steps on open projects once their parts are filled in, never unticking", async () => {
+    const projectId = await as(owner, (tx) => createProject(tx, scopeOwner, { name: "CAM launch", status: "onboarding", operatorId: owner, funnelType: "CAM", driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "" }));
+    const keys = async () => (await as(owner, (tx) => getProject(tx, sub2, projectId)))!.phases.flatMap((p) => p.tasks).filter((x) => x.done).map((x) => x.taskKey);
+    // Gateway connected above already counts.
+    expect(await as(client, (tx) => syncIntakeSteps(tx, sub2))).toEqual(["payment_gateway"]);
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "meta", { partnerAccess: true }));
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "domain", { domainName: "letsconceive.in" }));
+    expect((await as(client, (tx) => syncIntakeSteps(tx, sub2))).sort()).toEqual(["domain_access", "meta_access"]);
+    expect((await keys()).sort()).toEqual(["domain_access", "meta_access", "payment_gateway"]);
+    // Nothing more to tick; unchecking partner access doesn't untick the step.
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "meta", { partnerAccess: false }));
+    expect(await as(client, (tx) => syncIntakeSteps(tx, sub2))).toEqual([]);
+    expect(await keys()).toContain("meta_access");
+    // Submitting ticks the worksheet step.
+    await as(client, (tx) => submitIntake(tx, scopeClient));
+    expect(await as(client, (tx) => syncIntakeSteps(tx, sub2))).toEqual(["fill_worksheet"]);
+    // Saving a login from the form updates the completion (saved logins count).
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "domain", { access: "login" }));
+    const before = (await as(client, (tx) => getClientIntake(tx, sub2))).completion;
+    const res = await as(client, (tx) => saveIntakeLogin(tx, scopeClient, "domain_login", "me@letsconceive.in"));
+    expect(res.completion).toBeGreaterThan(before);
+    const now = await as(client, (tx) => getClientIntake(tx, sub2));
+    expect(now.completion).toBe(intakeProgress(now.answers, now.secretsSaved.map((x) => x.kind)).percent);
+    // People outside the agency tick nothing.
+    expect(await as(outsider, (tx) => syncIntakeSteps(tx, sub2))).toEqual([]);
+  });
+});
+

@@ -84,9 +84,16 @@ export function ClientSteps({ steps, done, onSet }: { steps: ClientStep[]; done:
                 {s.guide.note ? <p className="rounded-lg bg-warning/10 px-3 py-2 text-warning">{s.guide.note}</p> : null}
                 <div className="flex flex-wrap items-center gap-2">
                   {s.actions.map((a) => (
-                    <a key={a.label} href={a.url} target="_blank" rel="noreferrer" className={buttonClass(a.primary ? "secondary" : "ghost", "sm")}>
-                      {a.label} <ExternalLink />
-                    </a>
+                    a.url.startsWith("/") ? (
+                      // The in-app onboarding form opens here, not in a new tab.
+                      <a key={a.label} href={a.url} className={buttonClass(a.primary ? "secondary" : "ghost", "sm")}>
+                        {a.label}
+                      </a>
+                    ) : (
+                      <a key={a.label} href={a.url} target="_blank" rel="noreferrer" className={buttonClass(a.primary ? "secondary" : "ghost", "sm")}>
+                        {a.label} <ExternalLink />
+                      </a>
+                    )
                   ))}
                   <Button size="sm" className="ml-auto" disabled={pending} onClick={() => set(s.id, true)}>
                     {pending ? <Loader2 className="animate-spin" /> : <Check />} {s.guide.doneLabel}
