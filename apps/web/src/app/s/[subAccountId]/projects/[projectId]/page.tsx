@@ -1,4 +1,4 @@
-import { buildJourney, funnelLabel, getProject, listAgencyTeam, projectStatusLabel, summarizeProject } from "@asr/core";
+import { buildJourney, funnelLabel, getClientIntake, getIntakeOverview, getProject, listAgencyTeam, listFunnels, projectStatusLabel, summarizeProject } from "@asr/core";
 import { FUNNEL_TYPES } from "@asr/core/project-templates";
 import { formatProjectDate } from "@asr/core/project-progress";
 import { ArrowLeft, ExternalLink, FolderOpen, Image as ImageIcon, PlayCircle, FileText } from "lucide-react";
@@ -8,20 +8,33 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { ProjectBoard } from "@/components/projects/board";
 import { ProjectFields } from "@/components/projects/fields";
+import { IntakeOverviewView } from "@/components/projects/intake-overview";
 import { RoadToLaunch } from "@/components/projects/road";
 import { STAGE_TONE } from "@/components/projects/stage";
+import { cn } from "@/components/ui/cn";
 import { Badge, buttonClass, Card, CardBody, CardHeader, Checkbox, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { applyTemplateAction, boardAction, deleteProjectAction, saveNotesAction, updateProjectAction } from "../actions";
+import { applyIntakeTaxAction, connectIntakeGatewayTeamAction, intakeToCamAction, revealIntakeSecretAction } from "../intake-actions";
 
 export const metadata = { title: "Project" };
 
-export default async function ProjectPage({ params }: { params: Promise<{ subAccountId: string; projectId: string }> }) {
+export default async function ProjectPage({ params, searchParams }: { params: Promise<{ subAccountId: string; projectId: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { subAccountId, projectId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(projectId)) notFound();
+  const tab = (await searchParams).tab === "intake" ? "intake" : "board";
   const ctx = await requireModule(subAccountId, "projects");
-  const [project, operators] = await asUser((tx) => Promise.all([getProject(tx, subAccountId, projectId), listAgencyTeam(tx, ctx.agency.id)]));
+  const [project, operators, intake, overview, funnels] = await asUser((tx) =>
+    Promise.all([
+      getProject(tx, subAccountId, projectId),
+      listAgencyTeam(tx, ctx.agency.id),
+      getClientIntake(tx, subAccountId),
+      tab === "intake" ? getIntakeOverview(tx, subAccountId) : null,
+      tab === "intake" ? listFunnels(tx, subAccountId) : [],
+    ]),
+  );
   if (!project) notFound();
+  const base = `/s/${subAccountId}/projects/${projectId}`;
 
   const summary = summarizeProject(project.phases);
   const journey = buildJourney(summary);
@@ -60,6 +73,28 @@ export default async function ProjectPage({ params }: { params: Promise<{ subAcc
         </Card>
       ) : null}
 
+      <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-line" aria-label="Project">
+        {([["board", "Board", base], ["intake", `Intake · ${intake.completion}%`, `${base}?tab=intake`]] as const).map(([key, label, href]) => (
+          <Link key={key} href={href} aria-current={tab === key ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>
+            {label}
+          </Link>
+        ))}
+      </nav>
+
+      {overview ? (
+        <IntakeOverviewView
+          subAccountId={subAccountId}
+          intake={overview}
+          funnels={funnels.map((f) => ({ id: f.id, name: f.name }))}
+          defaultFunnelId={funnels.find((f) => f.type === "cam")?.id ?? funnels[0]?.id ?? null}
+          actions={{
+            reveal: revealIntakeSecretAction.bind(null, subAccountId),
+            applyTax: applyIntakeTaxAction.bind(null, subAccountId, projectId),
+            connectGateway: connectIntakeGatewayTeamAction.bind(null, subAccountId, projectId),
+            toCam: intakeToCamAction.bind(null, subAccountId),
+          }}
+        />
+      ) : (
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
         <ProjectBoard phases={project.phases} canEdit sequential={Boolean(project.funnelType)} onOp={boardAction.bind(null, subAccountId, projectId)} />
 
@@ -151,6 +186,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ subAcc
           </Card>
         </div>
       </div>
+      )}
     </>
   );
 }

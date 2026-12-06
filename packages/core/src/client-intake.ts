@@ -7,8 +7,13 @@ import {
   INTAKE_UPLOAD_KINDS,
   INTAKE_UPLOADS,
   intakeProgress,
+  intakeAnswersView,
+  intakeCamPatch,
+  intakeCamValues,
   intakeStepsDone,
   isIntakeUploadKind,
+  type IntakeCamField,
+  type IntakeSectionView,
   parseIntakeSection,
   type IntakeAnswers,
   type IntakeSecretKind,
@@ -18,6 +23,7 @@ import {
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { getTaxProfile, isValidGstin, saveTaxProfile } from "./gst";
 import { verifyCredentials } from "./payment-providers";
+import { getCamInputs, patchCamInputs } from "./ai-gen/jobs";
 import { MEDIA_MAX_BYTES, MEDIA_MIME, MEDIA_VIDEO_MAX_BYTES, MEDIA_VIDEO_MIME } from "./media";
 import { connectPaymentAccount } from "./payments";
 
@@ -289,4 +295,89 @@ export async function removeIntakeUpload(tx: UserTx, subAccountId: string, id: s
     .where(and(eq(mediaAssets.id, id), eq(mediaAssets.subAccountId, subAccountId), arrayContains(mediaAssets.tags, ["onboarding"]), isNull(mediaAssets.deletedAt)))
     .returning({ id: mediaAssets.id });
   if (!rows.length) throw new UserFacingError("You can only remove files you added yourself.");
+}
+
+// ── The team's side (the project's Intake tab and the MCP connector) ──────────────────────
+
+/** Whether this person may read the logins clients share (onboarding.view_secrets: agency owners and admins). */
+export async function canViewIntakeSecrets(tx: UserTx, subAccountId: string): Promise<boolean> {
+  const [row] = await tx.execute<{ ok: boolean }>(sql`select app.can(${subAccountId}::uuid, 'onboarding.view_secrets') as ok`);
+  return row?.ok === true;
+}
+
+/** Everything the team's Intake tab shows, without login values (those are read one at a time, by people allowed to). */
+export type IntakeOverview = {
+  status: IntakeStatus;
+  completion: number;
+  submittedAt: string | null;
+  updatedAt: string | null;
+  sections: IntakeSectionView[];
+  secretsSaved: { kind: IntakeSecretKind; updatedAt: string }[];
+  uploads: IntakeUpload[];
+  canViewSecrets: boolean;
+  /** Handed to the team because the client couldn't do it themselves. */
+  pending: { taxProfile: boolean; gatewayKey: boolean };
+};
+
+export async function getIntakeOverview(tx: UserTx, subAccountId: string): Promise<IntakeOverview> {
+  const [intake, uploads, canViewSecrets] = await Promise.all([getClientIntake(tx, subAccountId), listIntakeUploads(tx, subAccountId), canViewIntakeSecrets(tx, subAccountId)]);
+  const saved = intake.secretsSaved.map((s) => s.kind);
+  return {
+    status: intake.status,
+    completion: intake.completion,
+    submittedAt: intake.submittedAt,
+    updatedAt: intake.updatedAt,
+    sections: intakeAnswersView(intake.answers, saved),
+    secretsSaved: intake.secretsSaved,
+    uploads,
+    canViewSecrets,
+    pending: {
+      taxProfile: intake.answers.business?.taxProfile === "pending",
+      gatewayKey: intake.answers.payment?.gatewayStatus === "sent" && saved.includes("gateway_key_secret"),
+    },
+  };
+}
+
+/** One shared login, decrypted, for people with onboarding.view_secrets. */
+export async function readIntakeSecret(tx: UserTx, subAccountId: string, kind: IntakeSecretKind): Promise<string> {
+  if (!SECRET_KINDS.includes(kind)) throw new UserFacingError("Unknown login.");
+  const found = (await readIntakeSecrets(tx, subAccountId)).find((s) => s.kind === kind);
+  if (!found) throw new UserFacingError((await canViewIntakeSecrets(tx, subAccountId)) ? "That login isn't saved." : "Only agency owners and admins can see shared logins.");
+  return found.value;
+}
+
+/** The team adds the client's GST details to the business profile (when the client couldn't). */
+export async function teamApplyIntakeTaxProfile(tx: UserTx, scope: Scope): Promise<"saved" | "pending" | null> {
+  const { answers } = await getClientIntake(tx, scope.subAccountId);
+  const result = await applyIntakeTaxProfile(tx, scope, answers);
+  if (result === "pending") throw new UserFacingError("The business profile couldn't be saved. Open Settings › Business profile to finish it (an address and an invoice prefix are needed).");
+  return result;
+}
+
+/**
+ * The team connects Razorpay with the Key ID and the sealed Key Secret the client sent. Needs onboarding.view_secrets
+ * to read the secret and the right to connect payment accounts. Once connected, the sealed copy is removed.
+ */
+export async function teamConnectIntakeGateway(tx: UserTx, scope: Scope, verify: typeof verifyCredentials = verifyCredentials): Promise<"connected"> {
+  const { answers } = await getClientIntake(tx, scope.subAccountId);
+  const keyId = typeof answers.payment?.keyId === "string" ? answers.payment.keyId : "";
+  if (!keyId) throw new UserFacingError("The client hasn't shared a Key ID yet.");
+  const keySecret = await readIntakeSecret(tx, scope.subAccountId, "gateway_key_secret");
+  const status = await connectIntakeGateway(tx, scope, { keyId, keySecret }, verify);
+  if (status !== "connected") throw new UserFacingError("Only admins can connect payment accounts.");
+  await saveIntakeSecret(tx, scope.subAccountId, "gateway_key_secret", null);
+  return status;
+}
+
+/**
+ * "Use for CAM inputs": copies what the client told us (founder name, story, credentials, guarantee, buyer notes,
+ * logo and photos) into the CAM inputs for a funnel (or the account-wide ones). Only empty fields are filled, so
+ * nothing the team already wrote is overwritten.
+ */
+export async function applyIntakeToCamInputs(tx: UserTx, scope: Scope, funnelId: string | null): Promise<{ filled: IntakeCamField[]; kept: IntakeCamField[] }> {
+  const [intake, uploads, current] = await Promise.all([getClientIntake(tx, scope.subAccountId), listIntakeUploads(tx, scope.subAccountId), getCamInputs(tx, scope.subAccountId, funnelId)]);
+  const { patch, filled, kept } = intakeCamPatch(intakeCamValues(intake.answers, uploads), current.inputs);
+  if (!filled.length) return { filled, kept };
+  await patchCamInputs(tx, scope, funnelId, patch);
+  return { filled, kept };
 }

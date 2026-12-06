@@ -59,5 +59,25 @@ videos for testimonials) straight into the media library: logo and photos in **B
   from the browser to Storage on a one-time upload address (up to 50 MB), then get recorded.
 - Removing a file archives it (as everywhere in the library); a step that already ticked stays ticked.
 
+### The team's Intake tab
+
+The project page has two tabs: **Board** and **Intake · <completion>%**. Intake shows the client's answers section by
+section (pillar table included), how far the form is, and what's waiting for the team:
+
+- **For the team to finish**: the GST details to add to the business profile, and a Razorpay key the client sent for
+  the team to connect (the client can't connect it themselves without Payments). Connecting uses the sealed secret,
+  checks it with Razorpay, saves it into Payments and then deletes the sealed copy.
+- **Shared logins**: domain and payment-gateway logins. People with `onboarding.view_secrets` (agency owners and
+  admins) can show and copy each one; the value is fetched only when they press Show, never put in the page. Everyone
+  else sees only "Saved <date>".
+- **Files**: the uploads by kind, with a link to the media library.
+- **Use for CAM inputs**: fills a funnel's CAM inputs in Project Studio (or the account's, with no funnel) from the
+  intake: coach name, story, credentials, guarantee, buyer notes (audience, method and positioning answers), logo and
+  coach photos. It fills only empty fields, so nothing the team wrote is overwritten.
+
+MCP tools: `get_client_intake` (answers, completion, files, what's waiting; logins are listed by kind only, never their
+values) and `use_intake_for_cam_inputs`.
+
 Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSection`, `submitIntake`, `saveIntakeSecret`,
-`readIntakeSecrets`, `listIntakeUploads`, `registerIntakeUpload`, `removeIntakeUpload`). Migrations 0282, 0283 and 0284.
+`readIntakeSecrets`, `listIntakeUploads`, `registerIntakeUpload`, `removeIntakeUpload`, `getIntakeOverview`,
+`readIntakeSecret`, `teamConnectIntakeGateway`, `applyIntakeToCamInputs`). Migrations 0282, 0283 and 0284.

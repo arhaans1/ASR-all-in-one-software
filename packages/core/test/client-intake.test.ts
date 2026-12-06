@@ -5,7 +5,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   applyIntakeTaxProfile,
+  applyIntakeToCamInputs,
   checkIntakeUpload,
+  getCamInputs,
+  getIntakeOverview,
+  intakeAnswersView,
+  intakeCamPatch,
+  intakeCamValues,
+  readIntakeSecret,
+  teamApplyIntakeTaxProfile,
+  teamConnectIntakeGateway,
   connectIntakeGateway,
   listIntakeUploads,
   registerIntakeUpload,
@@ -109,6 +118,53 @@ describe("steps the intake ticks (pure)", () => {
     // Uploads: one file of a kind ticks its step.
     expect(intakeStepsDone({}, [], false, ["logo", "testimonial", "testimonial"])).toEqual(["upload_logo", "upload_testimonials"]);
     expect(intakeStepsDone({}, [], false, ["photo"])).toEqual(["upload_images"]);
+  });
+
+  it("the team's view lists answered questions with labels, never logins", () => {
+    const view = intakeAnswersView({
+      contact: { firstName: "Asha", lastName: "" },
+      domain: { domainName: "asha.in", access: "login" },
+      method: { pillars: [{ pillar: "Mindset", outcome: "Calm" }, { pillar: "" }] },
+      meta: { partnerAccess: true },
+      offer: { hasPaidProgramme: "no" },
+    });
+    const items = (key: string) => view.find((s) => s.key === key)!.items;
+    expect(items("contact")).toEqual([{ key: "firstName", label: "First name", value: "Asha" }]);
+    expect(items("domain").map((i) => i.key)).toEqual(["domainName", "access"]); // the login fields aren't listed
+    expect(items("method")[0]).toMatchObject({ key: "pillars", rows: [{ pillar: "Mindset", outcome: "Calm" }] });
+    expect(items("meta")[0]).toMatchObject({ value: "Yes" });
+    expect(items("offer")[0]).toMatchObject({ value: "Not yet" });
+    expect(view.map((s) => s.key)).toContain("starting");
+  });
+
+  it("maps the intake to the CAM inputs and fills only empty ones", () => {
+    const values = intakeCamValues(
+      {
+        contact: { firstName: "Asha", lastName: "Iyer" },
+        audience: { whoYouHelp: "New mums", pointA: "Tired" },
+        offer: { story: "I was a nurse.", credentials: "500 mums", programmeGuarantee: "7 days" },
+      },
+      [
+        { kind: "logo", url: "https://x/logo.png", mime: "image/png" },
+        { kind: "photo", url: "https://x/me.png", mime: "image/png" },
+        { kind: "testimonial", url: "https://x/t.mp4", mime: "video/mp4" },
+      ],
+    );
+    expect(values).toEqual({
+      coachName: "Asha Iyer",
+      originStory: "I was a nurse.",
+      credentials: "500 mums",
+      guarantee: "7 days",
+      buyerNotes: "Who they help: New mums\n\nPoint A: Tired",
+      logoUrl: "https://x/logo.png",
+      coachPhotoUrls: ["https://x/me.png"],
+    });
+    // No paid programme: its guarantee isn't used.
+    expect(intakeCamValues({ offer: { hasPaidProgramme: "no", programmeGuarantee: "old" } }, [])).toEqual({});
+    const { patch, filled, kept } = intakeCamPatch(values, { coachName: "Dr. Asha", coachPhotoUrls: [], logoUrl: "" });
+    expect(kept).toEqual(["coachName"]);
+    expect(filled).toEqual(["originStory", "credentials", "guarantee", "buyerNotes", "logoUrl", "coachPhotoUrls"]);
+    expect(patch.coachName).toBeUndefined();
   });
 
   it("checks an onboarding file's kind, type and size", () => {
@@ -309,3 +365,59 @@ describe("intake effects (database)", () => {
   });
 });
 
+describe("intake for the team (database)", () => {
+  let sub3: string;
+  let scopeClient: { agencyId: string; subAccountId: string; userId: string };
+  let scopeOwner: { agencyId: string; subAccountId: string; userId: string };
+  beforeAll(async () => {
+    sub3 = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Fit Mums" }));
+    await t.admin.insert(subAccountMembers).values({ subAccountId: sub3, agencyId, userId: client, role: "user", modules: ["onboarding"] });
+    scopeClient = { agencyId, subAccountId: sub3, userId: client };
+    scopeOwner = { agencyId, subAccountId: sub3, userId: owner };
+  });
+
+  it("shows the team what's waiting, reveals logins only to owners and admins, and finishes the hand-offs", async () => {
+    const ok = async () => undefined;
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "contact", { firstName: "Priya", lastName: "Rao", address: "1 Park St", city: "Kolkata", state: "West Bengal", pincode: "700016" }));
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "business", { gstin: "29ABCDE1234F1ZW", legalName: "Fit Mums LLP" }));
+    await as(client, (tx) => applyIntakeTaxProfile(tx, scopeClient, { business: { gstin: "29ABCDE1234F1ZW", legalName: "Fit Mums LLP" }, contact: {} }));
+    expect(await as(client, (tx) => connectIntakeGateway(tx, scopeClient, { keyId: "rzp_live_fitmums1", keySecret: "fit-mums-secret-1" }, ok))).toBe("sent");
+    await as(client, (tx) => saveIntakeLogin(tx, scopeClient, "domain_login", "priya@fitmums.in"));
+
+    const forOwner = await as(owner, (tx) => getIntakeOverview(tx, sub3));
+    expect(forOwner).toMatchObject({ canViewSecrets: true, pending: { taxProfile: true, gatewayKey: true } });
+    expect(forOwner.secretsSaved.map((s) => s.kind).sort()).toEqual(["domain_login", "gateway_key_secret"]);
+    expect(JSON.stringify(forOwner)).not.toContain("fit-mums-secret-1");
+    expect(JSON.stringify(forOwner)).not.toContain("priya@fitmums.in");
+    // The client sees no reveal; reading a login is refused.
+    expect((await as(client, (tx) => getIntakeOverview(tx, sub3))).canViewSecrets).toBe(false);
+    await expect(as(client, (tx) => readIntakeSecret(tx, sub3, "domain_login"))).rejects.toThrow(/owners and admins/);
+    expect(await as(owner, (tx) => readIntakeSecret(tx, sub3, "domain_login"))).toBe("priya@fitmums.in");
+    await expect(as(owner, (tx) => readIntakeSecret(tx, sub3, "gateway_login"))).rejects.toThrow(/isn't saved/);
+
+    // GST: the owner adds it to the business profile.
+    await as(owner, (tx) => teamApplyIntakeTaxProfile(tx, scopeOwner));
+    expect(await as(owner, (tx) => getTaxProfile(tx, sub3))).toMatchObject({ gstin: "29ABCDE1234F1ZW", legalName: "Fit Mums LLP" });
+    // Razorpay: connects with the sealed secret, then the sealed copy goes.
+    await expect(as(client, (tx) => teamConnectIntakeGateway(tx, scopeClient, ok))).rejects.toThrow(UserFacingError);
+    expect(await as(owner, (tx) => teamConnectIntakeGateway(tx, scopeOwner, ok))).toBe("connected");
+    expect((await as(owner, (tx) => listPaymentAccounts(tx, sub3))).map((p) => p.provider)).toEqual(["razorpay"]);
+    const after = await as(owner, (tx) => getIntakeOverview(tx, sub3));
+    expect(after.pending).toEqual({ taxProfile: false, gatewayKey: false });
+    expect(after.secretsSaved.map((s) => s.kind)).toEqual(["domain_login"]);
+  });
+
+  it("fills the CAM inputs from the intake without overwriting what the team wrote", async () => {
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "offer", { story: "Two kids, one gym.", credentials: "1,200 mums coached" }));
+    const first = await as(owner, (tx) => applyIntakeToCamInputs(tx, scopeOwner, null));
+    expect(first.filled).toEqual(["coachName", "originStory", "credentials"]);
+    expect((await as(owner, (tx) => getCamInputs(tx, sub3, null))).inputs).toMatchObject({ coachName: "Priya Rao", originStory: "Two kids, one gym.", credentials: "1,200 mums coached" });
+    // A second run keeps everything that's already there.
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "offer", { story: "A newer story." }));
+    expect(await as(owner, (tx) => applyIntakeToCamInputs(tx, scopeOwner, null))).toEqual({ filled: [], kept: ["coachName", "originStory", "credentials"] });
+    expect((await as(owner, (tx) => getCamInputs(tx, sub3, null))).inputs.originStory).toBe("Two kids, one gym.");
+    // The client can't write the CAM inputs (Project Studio isn't theirs).
+    await as(client, (tx) => saveIntakeSection(tx, scopeClient, "audience", { whoYouHelp: "New mums" }));
+    await expect(as(client, (tx) => applyIntakeToCamInputs(tx, scopeClient, null))).rejects.toThrow(UserFacingError);
+  });
+});

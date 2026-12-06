@@ -1,6 +1,8 @@
 import "server-only";
 import {
   applyBoardOp,
+  applyIntakeToCamInputs,
+  getIntakeOverview,
   boardOp,
   createProject,
   createTeamNote,
@@ -54,6 +56,39 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
     if (!p) throw new UserFacingError("No project with that id.");
     return { ...p, url: projectUrl(a.scope.subAccountId, project_id) };
   }, { readOnly: true });
+
+  tool(
+    "get_client_intake",
+    "The client's onboarding form (it replaces the Drive worksheet): status, completion, answers by section with question labels, which logins were shared (never their values), uploaded logo / photos / testimonials, and what's waiting for the team (GST details, Razorpay keys).",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const sub = a.scope.subAccountId;
+      const o = await ctx.as((tx) => getIntakeOverview(tx, sub));
+      return {
+        status: o.status,
+        completion: o.completion,
+        submittedAt: o.submittedAt,
+        updatedAt: o.updatedAt,
+        sections: o.sections,
+        loginsShared: o.secretsSaved.map((s) => ({ kind: s.kind, savedAt: s.updatedAt })),
+        files: o.uploads.map((u) => ({ kind: u.kind, name: u.name, url: u.url, mime: u.mime })),
+        waitingForTeam: o.pending,
+        url: `${ctx.origin}/s/${sub}/onboarding/intake`,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "use_intake_for_cam_inputs",
+    "Copy the onboarding form's facts (founder name, story, credentials, guarantee, buyer notes, uploaded logo and photos) into a funnel's CAM inputs. Only empty CAM fields are filled; nothing already written is overwritten. Leave funnel_id out for the account-wide CAM inputs.",
+    { ...subArg, funnel_id: z.uuid().optional() },
+    async ({ sub_account_id, funnel_id }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as((tx) => applyIntakeToCamInputs(tx, a.scope, funnel_id ?? null));
+    },
+  );
 
   tool(
     "create_project",
