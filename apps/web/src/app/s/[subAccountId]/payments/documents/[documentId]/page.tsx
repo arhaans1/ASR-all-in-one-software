@@ -1,5 +1,5 @@
 import { documentLink, documentProductChoices, documentRecurring, formatMoney, SUBSCRIPTION_STATUSES, getBillingSettings, getDocument, type DocumentKind, type PublicDocument, oneByOne } from "@asr/core";
-import { CONVERTS_TO, everyLabel, KIND_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
+import { CONVERTS_TO, dueNow, everyLabel, KIND_LABEL, PAYMENT_METHOD_LABEL, PAYMENT_METHODS, type DocumentStatus, type PaymentMethod } from "@asr/core/document-math";
 import type { DocumentSeller } from "@asr/db";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import Link from "next/link";
@@ -13,7 +13,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { publishDocumentAction, recordPaymentAction, sendDocumentAction, updateDocumentAction } from "../actions";
 import { StatusBadge } from "../status-badge";
-import { ClearPaymentButton, ConvertButton, DeleteButton, RefreshClientButton, VoidButton } from "./document-buttons";
+import { ClearPaymentButton, ConvertButton, DeleteButton, RefreshClientButton, RemovePaymentButton, VoidButton } from "./document-buttons";
 import { DocumentEditor } from "./document-editor";
 
 export const metadata = { title: "Document" };
@@ -41,6 +41,9 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
   const link = status !== "draft" ? documentLink(await requestOrigin(), doc.id) : null;
   const p = { subAccountId, documentId: doc.id };
   const payable = kind !== "proposal" && status !== "void";
+  const due = doc.paidAt ? 0 : dueNow(doc.total, doc.paymentSchedule, doc.amountPaid);
+  const left = doc.paidAt ? 0 : Math.max(0, doc.total - doc.amountPaid);
+  const methodLabel = (m: string | null) => (m ? (PAYMENT_METHOD_LABEL[m as PaymentMethod]?.toLowerCase() ?? m) : "");
 
   const view: PublicDocument = {
     ...doc,
@@ -52,6 +55,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
     paidAt: doc.paidAt?.toISOString() ?? null,
     business: seller.businessName ?? "",
     payOnline: false,
+    dueNow: due,
     recurring: rec.recurring,
     bank:
       doc.showBankDetails && (settings.bankAccountNumber || settings.upiId)
@@ -143,23 +147,42 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
             <Card>
               <CardHeader title="Payment" />
               <CardBody className="space-y-3 text-sm">
+                {doc.payments.length ? (
+                  <ul className="divide-y divide-line" data-document-payments="">
+                    {doc.payments.map((pay) => (
+                      <li key={pay.id} className="flex items-center justify-between gap-2 py-1.5">
+                        <span>
+                          <span className="font-medium text-ink">{formatMoney(pay.amount, doc.currency)}</span> {DATE.format(pay.paidAt)} by {methodLabel(pay.method)}
+                          {pay.reference ? <span className="block text-xs text-muted">Reference: {pay.reference}</span> : null}
+                        </span>
+                        {canManage && !pay.online ? <RemovePaymentButton {...p} paymentId={pay.id} label={formatMoney(pay.amount, doc.currency)} /> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 {doc.paidAt ? (
                   <>
                     <p>
                       <span className="font-medium text-ink">{formatMoney(doc.paidAmount ?? doc.total, doc.currency)}</span> paid {DATE.format(doc.paidAt)}
-                      {doc.paymentMethod ? ` by ${PAYMENT_METHOD_LABEL[doc.paymentMethod as PaymentMethod]?.toLowerCase() ?? doc.paymentMethod}` : ""}
+                      {doc.paymentMethod && !doc.payments.length ? ` by ${methodLabel(doc.paymentMethod)}` : ""}
                     </p>
-                    {doc.paymentReference ? <p className="text-muted">Reference: {doc.paymentReference}</p> : null}
-                    {canManage ? <ClearPaymentButton {...p} /> : null}
+                    {doc.paymentReference && !doc.payments.length ? <p className="text-muted">Reference: {doc.paymentReference}</p> : null}
+                    {canManage && !doc.payments.length ? <ClearPaymentButton {...p} /> : null}
                   </>
-                ) : canManage ? (
+                ) : doc.amountPaid > 0 ? (
+                  <p>
+                    <span className="font-medium text-ink">{formatMoney(doc.amountPaid, doc.currency)}</span> paid of {formatMoney(doc.total, doc.currency)} ·{" "}
+                    <span className="font-medium text-ink">{formatMoney(left, doc.currency)}</span> left
+                  </p>
+                ) : null}
+                {doc.paidAt ? null : canManage ? (
                   <>
                     {doc.paymentLink ? (
                       <p className="text-muted">
                         Online payment is on: the client sees a Pay button{kind === "invoice" ? "" : ` after they ${kind === "contract" ? "sign" : "accept"}`}. It turns paid by itself when Razorpay confirms the payment.
                       </p>
                     ) : null}
-                  <FormDialog trigger="Record a payment" triggerVariant="secondary" title="Record a payment" description="For a bank transfer, UPI, cash or cheque. An invoice turns paid." action={recordPaymentAction.bind(null, subAccountId, doc.id)} submitLabel="Record payment" plusIcon={false}>
+                  <FormDialog trigger="Record a payment" triggerVariant="secondary" title="Record a payment" description={kind === "invoice" ? "For a bank transfer, UPI, cash or cheque. Record part of the total or all of it; the invoice turns paid once payments add up to its total." : "For a bank transfer, UPI, cash or cheque."} action={recordPaymentAction.bind(null, subAccountId, doc.id)} submitLabel="Record payment" plusIcon={false}>
                     <SelectField label="Paid by" name="method" defaultValue="bank">
                       {PAYMENT_METHODS.filter((m) => m !== "razorpay").map((m) => (
                         <option key={m} value={m}>
@@ -167,13 +190,13 @@ export default async function DocumentPage({ params }: { params: Promise<{ subAc
                         </option>
                       ))}
                     </SelectField>
-                    <Field label="Amount (₹)" name="amount" inputMode="decimal" defaultValue={(doc.total / 100).toFixed(2)} />
+                    <Field label="Amount (₹)" name="amount" inputMode="decimal" defaultValue={((kind === "invoice" ? due || left : doc.total) / 100).toFixed(2)} hint={kind === "invoice" && left < doc.total ? `${formatMoney(left, doc.currency)} left` : undefined} />
                     <Field label="Paid on" name="paidOn" type="date" defaultValue={today()} max={today()} />
                     <Field label="Reference" name="reference" hint="optional" maxLength={200} placeholder="UTR or cheque number" />
                   </FormDialog>
                   </>
                 ) : (
-                  <p className="text-muted">Not paid yet.</p>
+                  doc.amountPaid > 0 ? null : <p className="text-muted">Not paid yet.</p>
                 )}
               </CardBody>
             </Card>

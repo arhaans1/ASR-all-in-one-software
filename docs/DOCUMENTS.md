@@ -102,7 +102,7 @@ transfers stay the norm; turn on **Show bank details** too to offer both). A con
   already paid.
 - The paid invoice is emailed to the client (the contact's email) from the account's own email by the jobs tick,
   once. The payment goes on the document's contact (tagged `customer`); no separate checkout invoice is issued.
-- **Record a payment** still works for anything paid another way.
+- **Record a payment** still works for anything paid another way. Invoices can be paid in parts (below).
 
 ## Recurring estimates
 
@@ -123,6 +123,38 @@ recurring. Prices on the lines can still be changed per client; the product only
   titled "… · payment N", and emailed to the client by the tick. The first charge also marks the estimate paid.
 - Recurring products with different billing periods on one estimate can't be paid online (the team page says so).
   A recurring document never gets a one-off payment link.
+
+## Partial payments and schedules
+
+Invoices can be paid in parts. Estimates and contracts are still paid in one go; they keep their status and show
+they're paid, and their invoice is marked paid too.
+
+- **Record a payment** on an invoice adds a payment (bank, UPI, cash, cheque or other, with a reference and date). The
+  amount defaults to what's left, or to the next part of the schedule. A payment can't be more than what's left. The
+  Payment card lists the payments ("₹X paid of ₹Y · ₹Z left"). The team removes a recorded payment there (a mistake):
+  removing it unpays the invoice again. Payments are never edited; remove one and record it again.
+- Once the payments cover the total, the invoice turns **Paid**, with the last payment's method and reference.
+  Until then, the documents list and the contact's card show **Part paid**.
+- **Payment schedule** (invoices only): **Split into parts** on the editor makes 50% Advance / 50% Balance. Each part
+  has a name, a percent and a due date. There are 2 to 12 parts, the percents add up to 100% and the dates are in
+  order. Amounts are worked out from the total, and the last part takes the rounding. The client's page and the team's
+  page show the schedule with what's paid of each part, filled in order by the payments so far.
+- **Paying online**: the client's **Pay** button pays what's due now, the next unpaid part (for example "Pay ₹3,540
+  now (Advance)"), or, without a schedule, the balance. Each online payment is added as a payment by itself (Razorpay,
+  with its order). The team can't remove an online payment (refund it from Payments). An invoice with an online
+  payment can't be voided. The paid invoice is emailed when the last part is paid online.
+- The total can't be changed to less than what's been paid.
+- Data: `billing_document_payments` (tenant table: `agency_id` + `sub_account_id`, the document's composite foreign
+  key, RLS, audit). Payments users read them. People with `payments.manage` add and remove the ones without an
+  order; online ones (with an order, method `razorpay`) only come from `app.on_document_order_paid`, once per order
+  (unique `order_id`). There are no updates. `app.billing_document_payment_check` (BEFORE INSERT) refuses payments
+  for estimates, void or paid invoices, and recorded payments over what's left. `app.billing_document_payments_sync`
+  (AFTER INSERT/DELETE) marks the invoice paid or unpaid. `billing_documents.payment_schedule` is checked by
+  `app.billing_document_schedule_check`. `app.document_schedule(d)` and `app.document_due_now(d)` work out the parts,
+  the same as `scheduleParts` / `dueNow` in `@asr/core/document-math`. Invoices paid before this keep their
+  `paid_at` and have no payment rows.
+- MCP connector: `create_document` / `update_document` take `payment_schedule` (`[{ percent, due_date, label }]`), and
+  `record_document_payment` records a part (`amount`, in rupees; left out, what's left).
 
 ## Data and access
 
@@ -152,6 +184,3 @@ recurring. Prices on the lines can still be changed per client; the product only
   WhatsApp, or `link`), `convert_document`, `record_document_payment`, `void_document`, `get_document_settings` and
   `update_document_settings`. Amounts in results are in paise; prices passed in are in rupees.
 
-## Not built yet
-
-- Partial payments and payment schedules

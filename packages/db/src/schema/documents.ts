@@ -48,6 +48,9 @@ export type DocumentLine = {
   total: number;
 };
 
+/** One part of an invoice's payment schedule: a share of the total (percent) due by a date. */
+export type PaymentScheduleItem = { percent: number; dueDate: string; label?: string | null };
+
 /**
  * An account's settings for proposals, estimates, contracts and invoices (docs/DOCUMENTS.md): bank details shown when
  * the client pays by bank transfer, default terms and contract text, and the number series (prefix and next number)
@@ -165,6 +168,8 @@ export const billingDocuments = pgTable(
     emailedAt: timestamp("emailed_at", { withTimezone: true }),
     /** A subscription charge's invoice: the charge (order) it's for (docs/DOCUMENTS.md "Recurring estimates"). */
     orderId: uuid("order_id"),
+    /** Invoices: split the total into parts due by dates (docs/DOCUMENTS.md "Partial payments and schedules"). */
+    paymentSchedule: jsonb("payment_schedule").$type<PaymentScheduleItem[] | null>(),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -186,10 +191,45 @@ export const billingDocuments = pgTable(
     check("billing_documents_pos_check", sql`${t.placeOfSupply} is null or ${t.placeOfSupply} ~ '^[0-9]{2}$'`),
     check("billing_documents_currency_check", sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check("billing_documents_lines_check", sql`jsonb_typeof(${t.lines}) = 'array' and jsonb_array_length(${t.lines}) <= 100`),
+    check(
+      "billing_documents_schedule_check",
+      sql`${t.paymentSchedule} is null or (jsonb_typeof(${t.paymentSchedule}) = 'array' and jsonb_array_length(${t.paymentSchedule}) between 2 and 12)`,
+    ),
     check("billing_documents_payment_method_check", sql`${t.paymentMethod} is null or ${t.paymentMethod} in ('bank', 'upi', 'cash', 'cheque', 'razorpay', 'other')`),
     check(
       "billing_documents_lengths_check",
       sql`length(${t.title}) <= 200 and length(${t.body}) <= 50000 and length(${t.notes}) <= 5000 and length(${t.terms}) <= 20000 and length(${t.signerName}) <= 120 and length(${t.signature}) <= 5000 and length(${t.declineReason}) <= 1000 and length(${t.paymentReference}) <= 200`,
     ),
+  ],
+);
+
+/**
+ * Payments received for an invoice (docs/DOCUMENTS.md "Partial payments and schedules"): recorded by the team (bank
+ * transfer, UPI, cash, cheque) or made online (the order). The invoice turns paid once they add up to its total.
+ */
+export const billingDocumentPayments = pgTable(
+  "billing_document_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    documentId: uuid("document_id").notNull(),
+    /** Paise. */
+    amount: integer("amount").notNull(),
+    method: text("method").notNull(),
+    reference: text("reference"),
+    paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
+    /** An online payment: its order (once per order). */
+    orderId: uuid("order_id"),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "billing_document_payments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "billing_document_payments_document_fk", columns: [t.documentId, t.subAccountId], foreignColumns: [billingDocuments.id, billingDocuments.subAccountId] }).onDelete("cascade"),
+    index("billing_document_payments_document_idx").on(t.documentId, t.paidAt),
+    uniqueIndex("billing_document_payments_order_key").on(t.orderId).where(sql`${t.orderId} is not null`),
+    check("billing_document_payments_amount_check", sql`${t.amount} > 0`),
+    check("billing_document_payments_method_check", sql`${t.method} in ('bank', 'upi', 'cash', 'cheque', 'razorpay', 'other')`),
+    check("billing_document_payments_reference_check", sql`length(${t.reference}) <= 200`),
   ],
 );

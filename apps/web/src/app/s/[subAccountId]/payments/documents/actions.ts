@@ -2,6 +2,7 @@
 
 import {
   clearDocumentPayment,
+  removeDocumentPayment,
   convertDocument,
   createDocument,
   deleteDocument,
@@ -60,8 +61,10 @@ export async function updateDocumentAction(sub: string, id: string, _: ActionSta
   const result = await runAction(async () => {
     await manager(sub);
     let lines: unknown;
+    let schedule: unknown;
     try {
       lines = JSON.parse(formText(form, "lines") || "[]");
+      schedule = form.has("paymentSchedule") ? JSON.parse(formText(form, "paymentSchedule") || "null") : undefined;
     } catch {
       throw new UserFacingError("The lines couldn't be read. Reload the page and try again.");
     }
@@ -90,6 +93,7 @@ export async function updateDocumentAction(sub: string, id: string, _: ActionSta
         showBankDetails: bool(form, "showBankDetails"),
         requiresSignature: form.has("requiresSignatureShown") ? bool(form, "requiresSignature") : undefined,
         paymentLink: form.has("paymentLinkShown") ? bool(form, "paymentLink") : undefined,
+        paymentSchedule: schedule as never,
       }),
     );
   });
@@ -155,6 +159,16 @@ export async function clearPaymentAction(sub: string, id: string): Promise<Actio
   const result = await runAction(async () => {
     await manager(sub);
     await asUser((tx) => clearDocumentPayment(tx, sub, id));
+    return { message: "Payment removed." };
+  });
+  if (result?.ok) refresh(sub);
+  return result;
+}
+
+export async function removePaymentAction(sub: string, id: string, paymentId: string): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await manager(sub);
+    await asUser((tx) => removeDocumentPayment(tx, sub, id, paymentId));
     return { message: "Payment removed." };
   });
   if (result?.ok) refresh(sub);

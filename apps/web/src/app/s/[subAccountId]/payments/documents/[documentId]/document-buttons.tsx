@@ -6,7 +6,7 @@ import { useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui";
 import type { ActionState } from "@/lib/actions";
-import { clearPaymentAction, convertDocumentAction, deleteDocumentAction, refreshClientAction, voidDocumentAction } from "../actions";
+import { clearPaymentAction, convertDocumentAction, removePaymentAction, deleteDocumentAction, refreshClientAction, voidDocumentAction } from "../actions";
 
 function useAct() {
   const [pending, start] = useTransition();
@@ -84,6 +84,24 @@ export function DeleteButton({ number, ...p }: Props & { number: string }) {
       }}
     >
       <Trash2 /> Delete
+    </Button>
+  );
+}
+
+/** Removes one payment recorded on an invoice (a mistake). */
+export function RemovePaymentButton({ subAccountId, documentId, paymentId, label }: Props & { paymentId: string; label: string }) {
+  const { pending, act } = useAct();
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      disabled={pending}
+      aria-label={`Remove the payment of ${label}`}
+      onClick={() => {
+        if (confirm(`Remove the payment of ${label}?`)) act(() => removePaymentAction(subAccountId, documentId, paymentId));
+      }}
+    >
+      <Trash2 />
     </Button>
   );
 }

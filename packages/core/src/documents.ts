@@ -1,5 +1,5 @@
-import { billingDocuments, billingSettings, contacts, products, subAccounts, subscriptions, taxProfiles, type DocumentClient, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
-import { and, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { billingDocumentPayments, billingDocuments, billingSettings, contacts, products, subAccounts, subscriptions, taxProfiles, type DocumentClient, type DocumentLine, type DocumentSeller, type UserTx } from "@asr/db";
+import { and, asc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { contactBilling } from "./billing-details";
@@ -11,6 +11,9 @@ import {
   DOCUMENT_KINDS,
   KIND_LABEL,
   PAYMENT_METHODS,
+  scheduleParts,
+  type SchedulePart,
+  type ScheduleItem,
   type DocumentKind,
   type DocumentRecurring,
   type DocumentStatus,
@@ -40,6 +43,10 @@ function friendly(error: unknown): never {
   const cause = (error as { cause?: { code?: string; message?: string; constraint?: string } }).cause ?? (error as { code?: string; message?: string; constraint?: string });
   if (isUniqueViolation(error)) throw new UserFacingError("Another document of this kind already has that number.");
   if (isPermissionDenied(error)) throw new UserFacingError(NO_PERMISSION);
+  if (cause?.code === "55000" && cause.message?.includes("less than what")) throw new UserFacingError("The total can't be less than what's been paid. Remove a payment first.");
+  if (cause?.code === "22023" && cause.message?.includes("payment schedule"))
+    throw new UserFacingError("Check the payment schedule: two to twelve parts that add up to 100%, with their dates in order.");
+  if (cause?.code === "P0001" && cause.message) throw new UserFacingError(`${cause.message.charAt(0).toUpperCase()}${cause.message.slice(1)}.`);
   if (cause?.code === "55000") throw new UserFacingError("This document was accepted, signed, paid or voided, so it can't be changed. Convert it or make a new one.");
   if (cause?.code === "22023") throw new UserFacingError("Check the lines: each needs a name, a quantity above 0 and a price.");
   if (cause?.code === "23514") throw new UserFacingError("Check the details: something is too long or not in the right format.");
@@ -173,6 +180,23 @@ const date = z
   .transform((v) => v?.trim() || null)
   .refine((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v), "Pick a date");
 
+/** An invoice's payment schedule: 2 to 12 parts (percent of the total, due by a date), adding up to 100%, dates in order. */
+export const paymentScheduleInput = z
+  .array(
+    z.object({
+      percent: z.coerce.number().gt(0, "Each part needs a share above 0%").lt(100).multipleOf(0.01),
+      dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Each part needs a due date"),
+      label: optional(60),
+    }),
+  )
+  .min(2, "A schedule has at least two parts")
+  .max(12, "Up to 12 parts")
+  .superRefine((parts, ctx) => {
+    const total = Math.round(parts.reduce((a, p) => a + p.percent, 0) * 100) / 100;
+    if (total !== 100) ctx.addIssue({ code: "custom", message: `The parts add up to ${total}%; they need to add up to 100%.` });
+    if (parts.some((p, i) => i > 0 && p.dueDate < parts[i - 1]!.dueDate)) ctx.addIssue({ code: "custom", message: "Put the parts in order of their due dates." });
+  });
+
 export const documentInput = z.object({
   title: optional(200),
   number: z.string().trim().max(30).optional(),
@@ -192,6 +216,8 @@ export const documentInput = z.object({
   showBankDetails: z.boolean().optional(),
   paymentLink: z.boolean().optional(),
   requiresSignature: z.boolean().optional(),
+  /** Invoices: parts of the total due by dates (null: paid in one go). */
+  paymentSchedule: paymentScheduleInput.nullish(),
 });
 export type DocumentInput = z.input<typeof documentInput>;
 
@@ -220,6 +246,8 @@ export async function listDocuments(tx: UserTx, subAccountId: string, opts: { ki
       issueDate: billingDocuments.issueDate,
       dueDate: billingDocuments.dueDate,
       paidAt: billingDocuments.paidAt,
+      /** Paid so far through payments in parts (invoices). */
+      amountPaid: sql<number>`(select coalesce(sum(p.amount), 0)::int from public.billing_document_payments p where p.document_id = ${billingDocuments.id})`,
       createdAt: billingDocuments.createdAt,
     })
     .from(billingDocuments)
@@ -237,11 +265,32 @@ export async function getDocument(tx: UserTx, subAccountId: string, id: string) 
     .select({ id: billingDocuments.id, kind: billingDocuments.kind, number: billingDocuments.number, status: billingDocuments.status, sourceDocumentId: billingDocuments.sourceDocumentId })
     .from(billingDocuments)
     .where(and(eq(billingDocuments.subAccountId, subAccountId), or(eq(billingDocuments.sourceDocumentId, doc.id), doc.sourceDocumentId ? eq(billingDocuments.id, doc.sourceDocumentId) : sql`false`)));
+  const payments = doc.kind === "invoice" ? await listDocumentPayments(tx, doc.id) : [];
+  const amountPaid = doc.paidAt ? (doc.paidAmount ?? doc.total) : payments.reduce((a, p) => a + p.amount, 0);
   return {
     ...doc,
     source: related.find((r) => r.id === doc.sourceDocumentId) ?? null,
     derived: related.filter((r) => r.sourceDocumentId === doc.id),
+    payments,
+    amountPaid,
+    schedule: scheduleParts(doc.total, doc.paymentSchedule, amountPaid),
   };
+}
+
+/** An invoice's payments, oldest first (docs/DOCUMENTS.md "Partial payments and schedules"). */
+export async function listDocumentPayments(tx: UserTx, documentId: string) {
+  return tx
+    .select({
+      id: billingDocumentPayments.id,
+      amount: billingDocumentPayments.amount,
+      method: billingDocumentPayments.method,
+      reference: billingDocumentPayments.reference,
+      paidAt: billingDocumentPayments.paidAt,
+      online: sql<boolean>`${billingDocumentPayments.orderId} is not null`,
+    })
+    .from(billingDocumentPayments)
+    .where(eq(billingDocumentPayments.documentId, documentId))
+    .orderBy(asc(billingDocumentPayments.paidAt), asc(billingDocumentPayments.createdAt));
 }
 
 function clientFrom(b: Awaited<ReturnType<typeof contactBilling>>): DocumentClient {
@@ -310,6 +359,7 @@ export async function createDocument(
         showBankDetails: data.showBankDetails ?? true,
         paymentLink: data.paymentLink ?? false,
         requiresSignature: data.requiresSignature ?? kind === "contract",
+        paymentSchedule: kind === "invoice" ? (data.paymentSchedule ?? null) : null,
         createdBy: scope.userId,
       })
       .returning({ id: billingDocuments.id });
@@ -351,6 +401,7 @@ export async function updateDocument(tx: UserTx, subAccountId: string, id: strin
   if (data.showBankDetails !== undefined) set.showBankDetails = data.showBankDetails;
   if (data.paymentLink !== undefined) set.paymentLink = data.paymentLink;
   if (data.requiresSignature !== undefined) set.requiresSignature = data.requiresSignature;
+  if (data.paymentSchedule !== undefined) set.paymentSchedule = data.paymentSchedule;
   if (!Object.keys(set).length) return;
   try {
     const rows = await tx
@@ -476,7 +527,8 @@ export const paymentInput = z.object({
 
 /**
  * Records a payment the client made by bank transfer, UPI, cash or cheque (or online, outside the app). An invoice
- * turns paid; an estimate or contract keeps its status and shows it's paid (its invoice is then marked paid too).
+ * takes payments in parts (the amount defaults to what's left) and turns paid once they cover its total; an estimate
+ * or contract is paid in one go, keeps its status and shows it's paid (its invoice is then marked paid too).
  */
 export async function recordDocumentPayment(tx: UserTx, subAccountId: string, id: string, input: z.input<typeof paymentInput>) {
   const p = paymentInput.parse(input);
@@ -485,6 +537,19 @@ export async function recordDocumentPayment(tx: UserTx, subAccountId: string, id
   if (doc.kind === "proposal") throw new UserFacingError("Convert the proposal to an estimate or invoice to record a payment.");
   const paidAt = p.paidOn ? new Date(`${p.paidOn}T12:00:00+05:30`) : new Date();
   if (paidAt.getTime() > Date.now() + 86_400_000) throw new UserFacingError("The payment date can't be in the future.");
+  if (doc.kind === "invoice") {
+    // Invoices take payments in parts: each is a row, and the invoice turns paid once they cover the total.
+    if (doc.paidAt) throw new UserFacingError("This invoice is already paid.");
+    if (p.method === "razorpay") throw new UserFacingError("Razorpay payments are added by themselves when the client pays online. Pick how else they paid.");
+    const [paid] = await tx.select({ n: sql<number>`coalesce(sum(${billingDocumentPayments.amount}), 0)::int` }).from(billingDocumentPayments).where(eq(billingDocumentPayments.documentId, doc.id));
+    const left = doc.total - (paid?.n ?? 0);
+    if (left <= 0) throw new UserFacingError("Nothing is left to pay on this invoice.");
+    await tx
+      .insert(billingDocumentPayments)
+      .values({ agencyId: doc.agencyId, subAccountId: doc.subAccountId, documentId: doc.id, amount: p.amount ?? left, method: p.method, reference: p.reference, paidAt })
+      .catch(friendly);
+    return;
+  }
   await tx
     .update(billingDocuments)
     .set({
@@ -498,10 +563,32 @@ export async function recordDocumentPayment(tx: UserTx, subAccountId: string, id
     .catch(friendly);
 }
 
+/**
+ * Removes a payment the team recorded on an invoice (a mistake). If the invoice was paid, it's unpaid again. Online
+ * payments stay (refund them from Payments instead).
+ */
+export async function removeDocumentPayment(tx: UserTx, subAccountId: string, documentId: string, paymentId: string) {
+  const rows = await tx
+    .delete(billingDocumentPayments)
+    .where(
+      and(
+        eq(billingDocumentPayments.subAccountId, subAccountId),
+        eq(billingDocumentPayments.documentId, documentId),
+        eq(billingDocumentPayments.id, paymentId),
+        isNull(billingDocumentPayments.orderId),
+      ),
+    )
+    .returning({ id: billingDocumentPayments.id })
+    .catch(friendly);
+  if (!rows.length) throw new UserFacingError("That payment can't be removed. Online payments are refunded from Payments.");
+}
+
 /** Undoes a recorded payment (a mistake): an invoice goes back to sent. */
 export async function clearDocumentPayment(tx: UserTx, subAccountId: string, id: string) {
   const doc = await loadForAction(tx, subAccountId, id);
   if (!doc.paidAt) return;
+  const [row] = await tx.select({ id: billingDocumentPayments.id }).from(billingDocumentPayments).where(eq(billingDocumentPayments.documentId, doc.id)).limit(1);
+  if (row) throw new UserFacingError("Remove the payments one by one in the Payment card.");
   if (doc.paymentMethod === "razorpay") throw new UserFacingError("This was paid online through Razorpay; refund it from Payments instead.");
   await tx
     .update(billingDocuments)
@@ -515,6 +602,12 @@ export async function voidDocument(tx: UserTx, subAccountId: string, id: string)
   const doc = await loadForAction(tx, subAccountId, id);
   if (doc.status === "draft") throw new UserFacingError("Delete a draft instead.");
   if (doc.paymentMethod === "razorpay" && doc.paidAt) throw new UserFacingError("This was paid online; refund it from Payments first.");
+  const [online] = await tx
+    .select({ id: billingDocumentPayments.id })
+    .from(billingDocumentPayments)
+    .where(and(eq(billingDocumentPayments.documentId, doc.id), sql`${billingDocumentPayments.orderId} is not null`))
+    .limit(1);
+  if (online) throw new UserFacingError("Part of this was paid online; refund it from Payments first.");
   await tx.update(billingDocuments).set({ status: "void" }).where(eq(billingDocuments.id, doc.id)).catch(friendly);
 }
 
@@ -667,6 +760,12 @@ export type PublicDocument = {
   respondedAt: string | null;
   declineReason: string | null;
   paidAt: string | null;
+  /** Paise paid so far (all of it once paid). */
+  amountPaid: number;
+  /** What the client pays now (the next part of the schedule, or what's left); 0 once paid. */
+  dueNow: number;
+  /** An invoice's payment schedule with each part's amount and what's left of it. */
+  schedule: SchedulePart[] | null;
   business: string;
   bank: { accountName: string | null; accountNumber: string | null; ifsc: string | null; bankName: string | null; branch: string | null; upiId: string | null; note: string | null } | null;
 };

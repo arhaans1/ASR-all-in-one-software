@@ -106,7 +106,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                   </td>
                   <td className={table.td}>{d.client.companyName || d.client.name || <span className="text-muted">—</span>}</td>
                   <td className={table.td}>
-                    <StatusBadge status={d.status} paid={Boolean(d.paidAt)} />
+                    <StatusBadge status={d.status} paid={Boolean(d.paidAt)} partlyPaid={d.amountPaid > 0} />
                   </td>
                   <td className={`${table.td} text-muted`}>{DATE.format(new Date(`${d.issueDate}T12:00:00+05:30`))}</td>
                   <td className={`${table.td} text-right tabular-nums`}>{formatMoney(d.total, d.currency)}</td>

@@ -120,3 +120,29 @@ export type DocumentRecurring =
 export function everyLabel(interval: string, count: number) {
   return count === 1 ? `every ${interval}` : `every ${count} ${interval}s`;
 }
+
+/** One part of an invoice's payment schedule as typed: a share of the total due by a date. */
+export type ScheduleItem = { percent: number; dueDate: string; label?: string | null };
+/** A part with its amount (paise) and what's left of it after the payments so far. */
+export type SchedulePart = ScheduleItem & { amount: number; left: number };
+
+/**
+ * The parts of a schedule with their amounts (the last part takes the rounding) and what's left of each, filling parts
+ * in order with what's been paid. The same as the database's app.document_schedule.
+ */
+export function scheduleParts(total: number, schedule: ScheduleItem[] | null | undefined, paid: number): SchedulePart[] | null {
+  if (!schedule?.length) return null;
+  let sum = 0;
+  return schedule.map((s, i) => {
+    const amount = i === schedule.length - 1 ? total - sum : round((total * s.percent) / 100);
+    sum += amount;
+    return { ...s, label: s.label ?? null, amount, left: Math.max(0, Math.min(amount, sum - paid)) };
+  });
+}
+
+/** What the client pays now: the next unpaid part of the schedule, else what's left (app.document_due_now). */
+export function dueNow(total: number, schedule: ScheduleItem[] | null | undefined, paid: number) {
+  const balance = Math.max(0, total - paid);
+  const next = scheduleParts(total, schedule, paid)?.find((p) => p.left > 0);
+  return next ? Math.min(balance, next.left) : balance;
+}

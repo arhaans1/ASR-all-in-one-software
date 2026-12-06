@@ -23,7 +23,7 @@ export function DocumentsCard({ subAccountId, contactId, docs, canCreate }: { su
                 </Link>
                 <span className="flex items-center gap-2">
                   <span className="tabular-nums text-muted">{formatMoney(d.total, d.currency)}</span>
-                  <StatusBadge status={d.status} paid={Boolean(d.paidAt)} />
+                  <StatusBadge status={d.status} paid={Boolean(d.paidAt)} partlyPaid={d.amountPaid > 0} />
                 </span>
               </li>
             ))}

@@ -2346,6 +2346,20 @@
       "when": 1796584607302,
       "tag": "0333_appointment_status_formatter",
       "breakpoints": true
+    },
+    {
+      "idx": 335,
+      "version": "7",
+      "when": 1796586061569,
+      "tag": "0361_invoice_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 336,
+      "version": "7",
+      "when": 1796586191670,
+      "tag": "0362_invoice_payments_fns",
+      "breakpoints": true
     }
   ]
 }
