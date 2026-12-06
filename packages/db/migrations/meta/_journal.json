@@ -2136,6 +2136,13 @@
       "when": 1796554635255,
       "tag": "0314_document_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 305,
+      "version": "7",
+      "when": 1796554693255,
+      "tag": "0315_task_note_triggers",
+      "breakpoints": true
     }
   ]
 }
