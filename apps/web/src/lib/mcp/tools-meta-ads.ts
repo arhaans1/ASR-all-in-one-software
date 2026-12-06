@@ -2,12 +2,17 @@ import "server-only";
 import {
   adsManagerUrl,
   AdsError,
+  getAgencyAccess,
   getMetaLaunch,
   getMetaLink,
   launchBuilderData,
   launchMetaCampaign,
   listAdAccounts,
+  listAgencyMetaLinks,
   listMetaLaunches,
+  listSubAccounts,
+  metaClientState,
+  metaConnectionStatus,
   metaClientFor,
   metaLaunchLiveStatus,
   refreshMetaAssets,
@@ -82,6 +87,37 @@ export function metaAdsTools(tool: ToolFn, ctx: McpCtx) {
         : l.status === "paused"
           ? "Created in Meta, paused. Show the user the settings and ask before calling set_meta_campaign_active (it starts spending)."
           : null;
+
+  if (!ctx.fixedSubAccountId) {
+    tool(
+      "list_meta_clients",
+      "An agency's client accounts with their Meta Ads status (linked, not_linked or token_issue), the linked ad account and which connection it uses " +
+        "(the agency's system user or the client's own). Agency members only. Then call get_meta_ads_report with a client's sub_account_id.",
+      { agency_id: z.uuid() },
+      async ({ agency_id }) => {
+        if (!(await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agency_id)))) throw new UserFacingError("You're not a member of that agency.");
+        const [status, subs, links] = await ctx.as((tx) => Promise.all([metaConnectionStatus(tx, agency_id), listSubAccounts(tx, agency_id), listAgencyMetaLinks(tx, agency_id)]));
+        return {
+          agencyConnected: Boolean(status),
+          clients: subs.map((s) => {
+            const link = links.find((l) => l.subAccountId === s.id) ?? null;
+            const { state, note } = metaClientState(link, Boolean(status));
+            return {
+              subAccountId: s.id,
+              name: s.name,
+              state,
+              note,
+              adAccountId: link?.adAccountId ?? null,
+              adAccountName: link?.accountName ?? null,
+              connection: link?.tokenHint ? (link.tokenSource ?? "system_user") : "agency",
+              appUrl: `${ctx.origin}/agency/${agency_id}/meta-ads?client=${s.id}`,
+            };
+          }),
+        };
+      },
+      { readOnly: true },
+    );
+  }
 
   tool(
     "list_meta_ad_accounts",

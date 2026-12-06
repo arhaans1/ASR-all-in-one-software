@@ -12,6 +12,7 @@ import {
   MODULE_KEYS,
   saveRole,
   sendPlatformEmail,
+  appRoas,
   buildAdsReport,
   clientReport,
   configFromLink,
@@ -27,6 +28,7 @@ import {
   listStudents,
   listSubAccountTeam,
   listWebinars,
+  metaAppResults,
   metaClientFor,
   reportDays,
   selectionFrom,
@@ -90,7 +92,7 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
   // ── Meta ads (read-only) ──
   tool(
     "get_meta_ads_report",
-    "Facebook/Instagram ad results for the linked ad account: spend, results, cost per result, ROAS, by day and campaign.",
+    "Facebook/Instagram ad results for the linked ad account: spend, results, cost per result, ROAS, by day and campaign, plus the app's own leads, sales and revenue for the same dates (app; amounts in minor units) with ROAS from real orders.",
     { ...subArg, range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_7d") },
     async ({ sub_account_id, range }) => {
       const a = await ctx.account(sub_account_id);
@@ -101,8 +103,19 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
         const client = await metaClientFor(tx, a.scope.subAccountId);
         if (!client) throw new UserFacingError("Meta isn't connected for this account.");
         try {
-          const r = await buildAdsReport(client, config, selectionFrom({ range }), a.level === "user" ? "client" : "team");
-          return { account: r.account, range: r.range, resultType: r.resultType, totals: r.totals, previous: r.previous, daily: r.daily, campaigns: r.campaigns };
+          const selection = selectionFrom({ range });
+          const [r, app] = await Promise.all([buildAdsReport(client, config, selection, a.level === "user" ? "client" : "team"), metaAppResults(tx, a.scope.subAccountId, selection)]);
+          return {
+            account: r.account,
+            range: r.range,
+            resultType: r.resultType,
+            totals: r.totals,
+            previous: r.previous,
+            daily: r.daily,
+            campaigns: r.campaigns,
+            // The app's own numbers for the same dates (amounts in minor units, e.g. paise), and ROAS from them.
+            app: { ...app, roasFromAds: appRoas(app.revenueFromAds, r.totals.spend, app.currency, r.account.currency), roasAll: appRoas(app.revenue, r.totals.spend, app.currency, r.account.currency) },
+          };
         } catch (e) {
           if (e instanceof AdsError) throw new UserFacingError(e.message);
           throw e;

@@ -1,4 +1,4 @@
-import { AdsError, buildAdsReport, formatAdMoney, formatCount, formatRange, metaClientFor, metricDefs, type AdsConfig, type AdsReport, type DateSelection, type MetricKey } from "@asr/core";
+import { AdsError, appRoas, buildAdsReport, formatAdMoney, formatCount, formatMoney, formatRange, formatRoas, metaAppResults, metaClientFor, metricDefs, type AdsConfig, type AdsReport, type DateSelection, type MetaAppResults, type MetricKey } from "@asr/core";
 import { ExternalLink } from "lucide-react";
 import { DailyBars, StatTile } from "@/components/charts";
 import { Card, CardBody, CardHeader, table } from "@/components/ui";
@@ -6,9 +6,13 @@ import { asUser } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 
 /** The report, read from Meta. Streamed into the page (Suspense) so the header and range picker show at once. */
-export async function AdsDashboard({ subAccountId, config, selection, audience, timeZone }: { subAccountId: string; config: AdsConfig; selection: DateSelection; audience: "team" | "client"; timeZone: string }) {
+export async function AdsDashboard({ subAccountId, config, selection, audience, timeZone, appResults = false }: { subAccountId: string; config: AdsConfig; selection: DateSelection; audience: "team" | "client"; timeZone: string; /** Also show the app's own leads, sales and revenue for the same dates (the agency view). */ appResults?: boolean }) {
   // The token is read in a short transaction; Meta is called after it ends, not while it holds a connection.
-  const client = await asUser((tx) => metaClientFor(tx, subAccountId));
+  // The app's own numbers are read side by side with Meta's report.
+  const [client, app] = await Promise.all([
+    asUser((tx) => metaClientFor(tx, subAccountId)),
+    appResults ? asUser((tx) => metaAppResults(tx, subAccountId, selection)) : null,
+  ]);
   let report: AdsReport | null = null;
   let error: string | null = client ? null : "Meta isn't connected for this account yet.";
   if (client) {
@@ -30,7 +34,10 @@ export async function AdsDashboard({ subAccountId, config, selection, audience, 
         </p>
       ) : null}
       {error ? (
-        <p className="rounded-lg bg-warning/10 p-4 text-sm text-warning">{error}</p>
+        <div className="space-y-6">
+          <p className="rounded-lg bg-warning/10 p-4 text-sm text-warning">{error}</p>
+          {app ? <AppResults app={app} spend={null} adCurrency={app.currency} /> : null}
+        </div>
       ) : report && defs ? (
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -49,6 +56,7 @@ export async function AdsDashboard({ subAccountId, config, selection, audience, 
               );
             })}
           </div>
+          {app ? <AppResults app={app} spend={report.totals.spend} adCurrency={report.account.currency} /> : null}
           {report.breakdown.length > 1 ? (
             <p className="text-sm text-muted">
               {report.breakdown.map((b) => `${formatCount(b.count)} ${b.label.toLowerCase()}`).join(" · ")}
@@ -132,6 +140,30 @@ export async function AdsDashboard({ subAccountId, config, selection, audience, 
         </div>
       ) : null}
     </>
+  );
+}
+
+/** Leads, sales and revenue recorded in the app over the same dates, with ROAS from real orders. */
+function AppResults({ app, spend, adCurrency }: { app: MetaAppResults; spend: number | null; adCurrency: string }) {
+  const roasAds = appRoas(app.revenueFromAds, spend, app.currency, adCurrency);
+  const roasAll = appRoas(app.revenue, spend, app.currency, adCurrency);
+  const perLead = spend && app.leadsFromAds ? spend / app.leadsFromAds : null;
+  return (
+    <Card>
+      <CardHeader
+        title="From this app"
+        description="New contacts and paid orders recorded here over the same dates. “From ads” means the visitor's tracking shows a Meta ad (fbclid or a Facebook / Instagram UTM source)."
+      />
+      <CardBody>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <StatTile label="Leads" value={formatCount(app.leads)} hint={`${formatCount(app.leadsFromAds)} from ads`} />
+          <StatTile label="Cost per lead from ads" value={formatAdMoney(perLead, adCurrency)} hint="Meta spend ÷ leads from ads" />
+          <StatTile label="Sales" value={formatCount(app.sales)} hint={`${formatCount(app.salesFromAds)} from ads`} />
+          <StatTile label="Revenue" value={formatMoney(app.revenue, app.currency)} hint={`${formatMoney(app.revenueFromAds, app.currency)} from ads, before refunds`} />
+          <StatTile label="ROAS from ads" value={formatRoas(roasAds)} hint={roasAll != null ? `${formatRoas(roasAll)} on all revenue` : app.currency !== adCurrency.toUpperCase() ? `Orders are in ${app.currency}, the ad account in ${adCurrency}` : "No Meta spend to compare"} />
+        </div>
+      </CardBody>
+    </Card>
   );
 }
 

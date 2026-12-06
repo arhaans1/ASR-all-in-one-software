@@ -109,6 +109,7 @@ export * from "./whatsapp-template-schema";
 export * from "./preferences";
 export * from "./deal-card";
 export * from "./meta-ads";
+export * from "./meta-ads-agency";
 export * from "./meta-ads-metrics";
 export * from "./meta-ads-launch-spec";
 export * from "./meta-ads-launch";

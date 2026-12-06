@@ -61,6 +61,30 @@ token paths work today for ad accounts in our business portfolio.
 an Instagram account (the Page's own, or the ad account's `instagram_accounts`). The builder starts from it and can
 change it per campaign. Ads use `instagram_user_id` (not the old `instagram_actor_id`).
 
+## Agency view
+
+`/agency/<id>/meta-ads` is a split view for the agency's team:
+
+- **Left**: every client account with a status dot (`metaClientState` in `packages/core/src/meta-ads-agency.ts`):
+  - green **Linked**;
+  - grey **Not linked**;
+  - amber **Connection problem**: the client's own Facebook token has expired, or the account uses the agency's token
+    and the agency disconnected it.
+- **Right**: the selected client (`?client=<id>`; else the first linked one). One client is loaded at a time, so only
+  one report is read from Meta (the same 5-minute report cache as the account's own page).
+  - **Dashboard**: the account's full dashboard, with the range presets and the previous-period comparison.
+  - **From this app**, for the same dates (`metaAppResults`, RLS applies):
+    - new contacts (leads) and paid orders (sales, revenue before refunds, in the main order currency);
+    - each also counted "from ads", meaning the contact's or order's tracking has an `fbclid` or a Facebook /
+      Instagram `utm_source`;
+    - cost per lead from ads;
+    - **ROAS from ads** (revenue from ads ÷ Meta spend) and ROAS on all revenue. Both are shown only when the orders
+      and the ad account use the same currency.
+  - **Campaigns**: the launcher's campaigns for that client.
+  - **New campaign** opens the builder in the client account. It shows only to people with `meta_ads.launch` there.
+  - **Link ad account** is for agency owners and admins with the agency's token.
+- The agency's token form sits under the **Connection** button, open only while nothing is connected.
+
 ## Launcher
 
 Pages: Meta Ads → **Campaigns** → New campaign (`/s/<sub>/meta-ads/launch/new`), a campaign's page
@@ -192,6 +216,8 @@ person (RLS applies) and use the same core functions as the app, so the rules, c
 | `create_meta_campaign` | `meta_ads.launch` | the builder's payload (`campaign`, `budget`, `adset`, `ad`, optional `identity`); saved, then created in Meta **paused** (`create_in_meta: false` only saves a draft) |
 | `launch_meta_campaign` | `meta_ads.launch` | create a saved draft in Meta, or carry on after a failure / while a video is processing; safe to repeat |
 | `set_meta_campaign_active` | `meta_ads.launch` | activate (starts spending) or pause; marked destructive so clients ask first |
+| `list_meta_clients` | agency member | an agency's client accounts with their Meta status (`linked`, `not_linked`, `token_issue`), the linked ad account and which connection it uses |
+| `get_meta_ads_report` | the module | the report (spend, results, ROAS, by day and campaign) plus `app`: the app's leads, sales and revenue for the same dates and ROAS from them (in `tools-more.ts`) |
 
 Results include the app link and the Ads Manager link, and a `next` hint (for example "ask the user before
 activating"). Tokens are never returned.
