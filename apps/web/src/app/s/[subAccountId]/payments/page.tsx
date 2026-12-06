@@ -322,7 +322,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {p.planGroup ? <span className="block text-xs text-muted">Plan group: {p.planGroup}</span> : null}
                   </td>
                   <td className={table.td}>{p.sales} · {formatMoney(p.revenue, p.currency)}</td>
-                  <td className={table.td}><CopyLink url={`${origin}/pay/${p.id}`} /></td>
+                  <td className={table.td}><CopyLink url={`${origin}/pay/${p.id}`} qrName={p.name} /></td>
                   <td className={`${table.td} text-right`}>
                     {manager ? (
                       <div className="flex items-center justify-end gap-1">

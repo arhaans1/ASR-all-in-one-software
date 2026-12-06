@@ -1,4 +1,4 @@
-import { canManage, isPaused, listTeamNotifications, MODULES, modulePath, PAUSE_REASONS, visibleModules } from "@asr/core";
+import { canManage, isPaused, listTeamNotifications, menuLinkUrl, MODULES, modulePath, PAUSE_REASONS, visibleModules } from "@asr/core";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavIcon, NavSection } from "@/components/shell/icons";
@@ -62,6 +62,17 @@ export default async function SubAccountLayout({
     sections.push({
       label: "Upgrade",
       items: locked.map((m) => ({ href: `${base}/upgrade?feature=${m.key}`, label: `${m.label} (locked)`, icon: "usage" as NavIcon })),
+    });
+  }
+  // The agency's custom menu links meant for this account (docs/HIERARCHY.md "Custom menu links").
+  if (ctx.menuLinks.length) {
+    sections.push({
+      label: "Links",
+      items: ctx.menuLinks.map((l) =>
+        l.openIn === "embed"
+          ? { href: `${base}/links/${l.id}`, label: l.label, icon: "link" as NavIcon }
+          : { href: menuLinkUrl(l.url, ctx.subAccount), label: l.label, icon: "link" as NavIcon, external: true },
+      ),
     });
   }
   if (!canManage(ctx.level) && ctx.permissions.includes("users.view")) {

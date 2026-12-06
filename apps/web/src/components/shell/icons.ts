@@ -31,6 +31,7 @@ import {
   FolderKanban,
   Rocket,
   Star,
+  Link2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -68,9 +69,11 @@ export const NAV_ICONS = {
   project_studio: PenTool,
   media: Images,
   email: AtSign,
+  link: Link2,
 } satisfies Record<string, LucideIcon>;
 
 export type NavIcon = keyof typeof NAV_ICONS;
 
-export type NavItem = { href: string; label: string; icon: NavIcon; exact?: boolean };
+/** `external`: opens in a new tab (an agency's custom menu link). */
+export type NavItem = { href: string; label: string; icon: NavIcon; exact?: boolean; external?: boolean };
 export type NavSection = { label?: string; items: NavItem[] };

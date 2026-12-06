@@ -520,6 +520,25 @@ changes, through `app.review_guest_open`, `app.review_guest_comment` and `app.re
 **Notifying reviewers:** "Send for review" emails reviewers a sign-in link and the no-login link.
 WhatsApp is a share link (wa.me) for now.
 
+## Custom menu links
+
+An agency adds links to its client accounts' menus (agency Settings → Menu links): a report, its help desk, a
+booking page. They show under **Links** in the sidebar, for everyone in those accounts.
+
+| Column (`agency_menu_links`) | What |
+|---|---|
+| `label` | The name in the menu (up to 40 characters) |
+| `url` | https only. `{{account.id}}` and `{{account.name}}` are filled in for the account it's opened from |
+| `open_in` | `new_tab`, or `embed`: shown inside the app on `/s/<account>/links/<id>` in a frame (some sites refuse to be framed; the page says so and links out) |
+| `sub_account_ids` | The client accounts it shows in; null = all of them, including new ones |
+| `position` | Menu order (up / down arrows in Settings) |
+
+Agency-owned (no `sub_account_id`), audited. Whoever has `white_label.manage` (owners) adds, edits, reorders and
+removes them, up to 20 per agency. RLS: the agency's team reads them all; a client account's people read the ones for
+all accounts and the ones listing an account they can open, never another client's. A trigger keeps a link with its
+agency and only accepts that agency's own client accounts. The sub-account access query
+(`getSubAccountAccess`) returns the account's links with everything else, so the menu costs no extra round trip.
+
 ## Deleting an agency or client account
 
 Deleting never removes data straight away. It archives the place, which can be restored for 30 days

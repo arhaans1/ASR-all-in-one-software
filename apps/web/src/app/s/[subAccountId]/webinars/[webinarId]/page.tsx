@@ -122,7 +122,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
               <Card>
                 <CardHeader title="Registration page" description="Share it, use it in ads, or link a page's button to it." />
                 <CardBody className="space-y-2 text-sm">
-                  <CopyLink url={url} />
+                  <CopyLink url={url} qrName={w.title} />
                   <p className="text-xs text-muted">Registrants get emails from your connected email account: confirmation, 24 hours, 1 hour and 15 minutes before, "we're live", and a replay email (worded for attended or missed).</p>
                 </CardBody>
               </Card>

@@ -2290,6 +2290,20 @@
       "when": 1796555658255,
       "tag": "0357_free_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 327,
+      "version": "7",
+      "when": 1796583754361,
+      "tag": "0358_menu_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 328,
+      "version": "7",
+      "when": 1796583790617,
+      "tag": "0359_menu_links_fns",
+      "breakpoints": true
     }
   ]
 }

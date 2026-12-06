@@ -194,7 +194,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             </Card>
             <Card>
               <CardHeader title="Student portal" description="Students enter their email here to get a sign-in link." />
-              <CardBody><CopyLink url={`${await requestOrigin()}/learn/${subAccountId}`} /></CardBody>
+              <CardBody><CopyLink url={`${await requestOrigin()}/learn/${subAccountId}`} qrName="Course portal" /></CardBody>
             </Card>
           </div>
         </div>

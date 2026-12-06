@@ -56,6 +56,7 @@ Disqualify rules are done (tag, alternate message/redirect, optional booking blo
 to do: file upload on public forms (ever) and CAPTCHA (lead validation instead). Survey "jump to"
 between steps is done too: an answer can skip ahead to a later step or finish the form (docs/FORMS.md "Jump to a step").
 Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "Rating questions").
+QR codes for share links (forms, funnel and website pages, payment links, webinars) are done too (docs/FORMS.md "QR codes").
 
 ## Conversations
 
@@ -85,3 +86,9 @@ Rating questions (1 to 5 stars, or 0 to 10 / NPS) are done too (docs/FORMS.md "R
 | Numbering | Prefix and next number | Per type, with separate GST and non-GST invoice series, manual numbers with a duplicate check |
 | Payment | Online payment, record manual payments | Bank details and UPI on the document, record bank / UPI / cash / cheque payments, a Razorpay payment link per document that marks it paid and emails the paid invoice, and recurring estimates: a Razorpay subscription with a paid invoice per charge |
 | Client details | Typed in | Prefilled from the contact and company; a hosted form asks the client for them |
+
+## Agency white-label
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Custom menu links | Links in sub-account menus, per account or all, opened in a new tab or inside the app | Same, with `{{account.id}}` / `{{account.name}}` in the link and up / down ordering (docs/HIERARCHY.md "Custom menu links") |

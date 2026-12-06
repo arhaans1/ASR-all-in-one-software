@@ -4,8 +4,11 @@ import {
   addDomainToVercel,
   agencyAppDomain,
   checkDomainOnVercel,
+  createMenuLink,
+  deleteMenuLink,
   LOGO_MAX_BYTES,
   LOGO_TYPES,
+  moveMenuLink,
   removeAgencyAppDomain,
   removeDomainFromVercel,
   saveMailboxChecker,
@@ -13,6 +16,7 @@ import {
   setAgencyAppDomainStatus,
   setAgencyLogo,
   updateAgencySettings,
+  updateMenuLink,
   updateOnboardingSettings,
   UserFacingError,
 } from "@asr/core";
@@ -169,5 +173,42 @@ export async function removeAppDomainAction(agencyId: string, _: ActionState): P
     if (removed) await removeDomainFromVercel(removed);
     refresh(agencyId);
     return { message: "App domain removed." };
+  });
+}
+
+/** Custom menu links in client accounts' sidebars (docs/HIERARCHY.md "Custom menu links"). */
+function menuLinkForm(form: FormData) {
+  const ids = form.getAll("subAccountIds").filter((v): v is string => typeof v === "string" && v !== "");
+  return {
+    label: formText(form, "label"),
+    url: formText(form, "url"),
+    openIn: formText(form, "openIn") === "embed" ? ("embed" as const) : ("new_tab" as const),
+    subAccountIds: formText(form, "scope") === "some" ? ids : null,
+  };
+}
+
+export async function saveMenuLinkAction(agencyId: string, linkId: string | null, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireOwner(agencyId);
+    const input = menuLinkForm(form);
+    await asUser((tx) => (linkId ? updateMenuLink(tx, agencyId, linkId, input) : createMenuLink(tx, agencyId, input).then(() => undefined)));
+    refresh(agencyId);
+    return { message: linkId ? "Link saved." : "Link added to the menu." };
+  });
+}
+
+export async function deleteMenuLinkAction(agencyId: string, linkId: string): Promise<ActionState> {
+  return runAction(async () => {
+    await requireOwner(agencyId);
+    await asUser((tx) => deleteMenuLink(tx, agencyId, linkId));
+    refresh(agencyId);
+  });
+}
+
+export async function moveMenuLinkAction(agencyId: string, linkId: string, direction: "up" | "down"): Promise<ActionState> {
+  return runAction(async () => {
+    await requireOwner(agencyId);
+    await asUser((tx) => moveMenuLink(tx, agencyId, linkId, direction === "up" ? "up" : "down"));
+    refresh(agencyId);
   });
 }

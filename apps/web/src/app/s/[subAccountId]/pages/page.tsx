@@ -2,7 +2,9 @@ import { canManage, listAiCredentials, listPages } from "@asr/core";
 import { Activity, ExternalLink, FileText, Globe, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
+import { QrButton } from "@/components/qr-code";
 import { Badge, ButtonLink, EmptyState, formatDate, Input, Label, PageHeader, table, Textarea } from "@/components/ui";
+import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { createHtmlPageAction, createPageAction } from "./actions";
 import { NewPageFields } from "./new-page-fields";
@@ -17,6 +19,7 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
     list: await listPages(tx, subAccountId),
     keys: canManage(ctx.level) ? await listAiCredentials(tx, subAccountId) : null,
   }));
+  const origin = await requestOrigin();
   // Non-admins can't list keys; they find out when they try AI.
   const hasAiKey = keys === null ? true : keys.length > 0;
 
@@ -130,9 +133,12 @@ export default async function PagesPage({ params }: { params: Promise<{ subAccou
                   <td className={`${table.td} text-muted`}>{formatDate(p.updatedAt)}</td>
                   <td className={`${table.td} text-right`}>
                     {p.publishedAt ? (
-                      <a href={`/p/${subAccountId}/${p.slug}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
-                        View <ExternalLink className="size-3.5" />
-                      </a>
+                      <span className="inline-flex items-center gap-3 text-sm">
+                        <QrButton url={`${origin}/p/${subAccountId}/${p.slug}`} name={p.title} iconOnly />
+                        <a href={`/p/${subAccountId}/${p.slug}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-muted hover:text-ink">
+                          View <ExternalLink className="size-3.5" />
+                        </a>
+                      </span>
                     ) : null}
                   </td>
                 </tr>

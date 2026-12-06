@@ -23,6 +23,7 @@ import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { PublicForm, type PublicFormData } from "@/components/forms/public-form";
+import { QrButton } from "@/components/qr-code";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { cn } from "@/components/ui/cn";
@@ -441,7 +442,7 @@ export function FormBuilder({
           <Card>
             <CardHeader title="Share" description={dirty ? "Save first so visitors see your changes." : "Use it on a page (Form section), as a link, or on any website."} />
             <CardBody className="space-y-3 text-sm">
-              <CopyRow label="Link" value={shareUrl} />
+              <CopyRow label="Link" value={shareUrl} qrName={name} />
               <CopyRow label="Embed code" value={embed} />
               <CopyRow label="Pop-up button" value={popupCode} />
               <CopyRow label="Embed (fits its height)" value={scriptEmbed} />
@@ -473,7 +474,7 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
   );
 }
 
-function CopyRow({ label, value }: { label: string; value: string }) {
+function CopyRow({ label, value, qrName }: { label: string; value: string; qrName?: string }) {
   const [copied, setCopied] = useState(false);
   const id = useId();
   return (
@@ -493,6 +494,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
         >
           {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy"}
         </Button>
+        {qrName ? <QrButton url={value} name={qrName} iconOnly className="h-9 border border-line px-2.5 hover:bg-surface-muted [&_svg]:size-4" /> : null}
       </div>
     </div>
   );

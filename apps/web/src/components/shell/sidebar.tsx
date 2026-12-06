@@ -1,7 +1,7 @@
 "use client";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Menu, X } from "lucide-react";
+import { ExternalLink, Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -20,17 +20,29 @@ function NavList({ sections, onNavigate }: { sections: NavSection[]; onNavigate?
           <ul className="flex flex-col gap-0.5">
             {section.items.map((item) => {
               const Icon = NAV_ICONS[item.icon];
-              const active = item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
+              const active = !item.external && (item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`));
+              const itemClass = cn(
+                "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors",
+                active ? "bg-brand-soft text-brand" : "text-muted hover:bg-surface-muted hover:text-ink",
+              );
+              if (item.external) {
+                return (
+                  <li key={item.href}>
+                    <a href={item.href} target="_blank" rel="noopener noreferrer" onClick={onNavigate} className={itemClass}>
+                      <Icon className="size-4 shrink-0" />
+                      <span className="min-w-0 truncate">{item.label}</span>
+                      <ExternalLink className="ml-auto size-3 shrink-0 opacity-60" aria-label="(opens in a new tab)" />
+                    </a>
+                  </li>
+                );
+              }
               return (
                 <li key={item.href}>
                   <Link
                     href={item.href}
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors",
-                      active ? "bg-brand-soft text-brand" : "text-muted hover:bg-surface-muted hover:text-ink",
-                    )}
+                    className={itemClass}
                   >
                     <Icon className="size-4 shrink-0" />
                     {item.label}
