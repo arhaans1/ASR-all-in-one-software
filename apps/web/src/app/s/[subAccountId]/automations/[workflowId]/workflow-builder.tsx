@@ -194,6 +194,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, pipelineId: null, status: "won" }
               : type === "customer_replied"
                 ? { type, channel: null }
+              : type === "document_status_changed"
+                ? { type, kind: "invoice", status: "paid" }
               : type === "trigger_link_clicked"
                 ? { type, linkId: null }
                 : type === "date_reminder"
@@ -389,6 +391,33 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   ) : (
                     <p className="text-xs text-muted">Runs when a deal is created in the stage or moved to it (by hand, on the board, or by another automation).</p>
                   )}
+                </>
+              ) : null}
+              {trigger.type === "document_status_changed" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-doc-kind">Document</Label>
+                    <Select id="trig-doc-kind" value={trigger.kind ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, kind: (e.target.value || null) as typeof trigger.kind }); touch(); }}>
+                      <option value="invoice">Invoice</option>
+                      <option value="estimate">Estimate</option>
+                      <option value="proposal">Proposal</option>
+                      <option value="contract">Contract</option>
+                      <option value="">Any document</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="trig-doc-status">When it&apos;s</Label>
+                    <Select id="trig-doc-status" value={trigger.status ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, status: (e.target.value || null) as typeof trigger.status }); touch(); }}>
+                      <option value="paid">Paid</option>
+                      <option value="accepted">Accepted</option>
+                      <option value="signed">Signed</option>
+                      <option value="declined">Declined</option>
+                      <option value="viewed">Viewed</option>
+                      <option value="sent">Sent</option>
+                      <option value="">Any of these</option>
+                    </Select>
+                  </div>
+                  <p className="w-full text-xs text-muted">Runs for the document&apos;s contact. Paid means the payment went through (online, or marked paid by hand), so an estimate or contract paid online counts too.</p>
                 </>
               ) : null}
               {trigger.type === "customer_replied" ? (
