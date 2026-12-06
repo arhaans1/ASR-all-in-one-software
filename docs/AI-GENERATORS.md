@@ -162,6 +162,17 @@ Complimentary 1:1 Assessment Call) are always added. They get no product box and
 - A stalled job (no progress for 15 minutes) is picked up again.
 - At the budget cap the job stops with a clear error.
 
+**Runs, pauses and retries** (migration 0354):
+- A run stops starting new steps when less than 100 seconds of its 4 minutes are left and puts the job back in the
+  queue (`app.ai_job_requeue`). That pause is not a failed try: `attempts` goes back down by one.
+- The same run doesn't pick that job up again (`app.ai_jobs_claim(limit, skip)` skips the jobs it paused); the next
+  run carries on from the saved `state`. Before this, a run re-claimed the job it had just paused, paused it at once
+  and burned all 8 tries, so multi-image jobs stopped part way.
+- A job that has used its 8 tries (`attempts >= 8`) is **stuck**: still queued or revising, or running with no
+  progress for 15 minutes. The Studio list and the job page show it as "stuck" with **Retry** (`app.retry_ai_job`,
+  `project_studio.generate` and the budget checked): tries go back to 0 and it carries on from where it stopped;
+  nothing it made is lost.
+
 **Revise** takes free-text feedback and re-runs from the last accepted copy, not from scratch.
 
 | Generator | Steps | Output |
@@ -328,6 +339,8 @@ budget, and the runs are paid with the account's own AI keys (the tool descripti
 | `revise_generator_job` | A revision of a copy or page-build run with feedback |
 | `redo_generator_images` / `approve_generator_images` | Remake some images with a note / approve them for the high-quality version |
 | `cancel_generator_job` | Stops a queued or running job |
+| `retry_generator_job` | Puts a stuck job (all tries used) back in the queue; it carries on from where it stopped |
+| `send_document_for_review` / `review_document` | Sends a generated document (e.g. ad copy) for review / approves it or asks for changes, as on the document's page (approved ad copy is what the image-ad generator reads) |
 | `create_nurture_automations` | Draft (off) automations from a nurture document: recovery, buyer, assessment unlock, call booking |
 
 Every job tool checks the job is in the client account it was asked about.

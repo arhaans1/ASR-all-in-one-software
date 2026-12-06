@@ -103,6 +103,25 @@ account with views (all open, overdue, due today, upcoming, no due date, done) a
 - MCP connector: `list_tasks` (view, assignee "me" / "unassigned" / id, contact), `create_task`, `update_task`
   (fields, or `done: true/false`), `delete_task`, and `list_account_people` for assignee ids.
 
+## Lead score
+
+Each contact has a **lead score**, a whole number (0 for new contacts) that goes up as they show interest, for
+example +10 for a form, +20 for a booking, −5 when an email bounces. Nothing changes it by itself: automations do.
+
+- Change it on the contact's page (**Lead score** card) or with the **Change lead score** automation step (add,
+  subtract or set). `{{contact.lead_score}}` works in messages.
+- **Lead score reached** (automation trigger) starts when the score rises to a level or past it, e.g. 50 to hand a
+  hot lead to sales. It starts only on the way up through the level, so a contact already above it, or whose score
+  falls, isn't started again. An **If / else** step can check it too (Lead score at least 50).
+- The contacts filter has **Lead score** (more than, less than, is), so a smart list can show the hottest leads.
+- A custom field can't take the key `lead_score` (one named "Lead score" gets `lead_score_2`), so filters and
+  merge fields always mean the contact's own score.
+- Database: `contacts.lead_score` (migrations 0350/0351). The trigger `enroll_on_contact_score` calls
+  `app.enroll_contact(..., 'lead_score_reached', 'old:new')`; automation steps use `app.workflow_adjust_score` (server
+  only).
+- MCP connector: `get_contact` and `search_contacts` return `leadScore`; `update_contact` takes `lead_score`;
+  `search_contacts` filters on it with `field_conditions` (`gt`, `lt`, `is`).
+
 ## Do not disturb
 
 Do not disturb is set per channel (**Email**, **WhatsApp**) on a contact's page. While a channel is ticked nothing is

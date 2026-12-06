@@ -1,4 +1,4 @@
-import { budgetStatus, getCamInputs, getSubAccountRouting, listFunnels, listJobs, listStudioItems } from "@asr/core";
+import { budgetStatus, getCamInputs, getSubAccountRouting, isStuckJob, listFunnels, listJobs, listStudioItems } from "@asr/core";
 import { PenTool } from "lucide-react";
 import Link from "next/link";
 import { BudgetBanner } from "@/components/ai-spend";
@@ -53,7 +53,7 @@ export default async function ProjectStudioPage({ params, searchParams }: { para
         funnels={funnels.map((f) => ({ id: f.id, name: f.name, type: f.type }))}
         funnelId={cam.funnelId}
         inputs={cam.inputs}
-        jobs={jobs.map((j) => ({ id: j.id, kind: j.kind, status: j.status, costUsd: j.costUsd, itemId: j.itemId, funnelId: j.funnelId, error: j.error, createdAt: j.createdAt.toISOString() }))}
+        jobs={jobs.map((j) => ({ id: j.id, kind: j.kind, status: isStuckJob(j) ? "stuck" : j.status, costUsd: j.costUsd, itemId: j.itemId, funnelId: j.funnelId, error: j.error, createdAt: j.createdAt.toISOString() }))}
         canGenerate={has("generate")}
         canEdit={has("edit")}
         imageProvider={imageProvider}

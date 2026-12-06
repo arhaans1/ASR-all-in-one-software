@@ -1,6 +1,6 @@
 "use server";
 
-import { approveImages, cancelJob, enqueueJob, redoImages, getCamInputs, editSkillPrompt, restoreStudioVersion, reviseJob, saveCamInputs, type CamInputs, type JobKind } from "@asr/core";
+import { approveImages, cancelJob, retryJob, enqueueJob, redoImages, getCamInputs, editSkillPrompt, restoreStudioVersion, reviseJob, saveCamInputs, type CamInputs, type JobKind } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { runDataAction, type DataResult } from "@/lib/actions";
@@ -66,6 +66,18 @@ export async function cancelJobAction(subAccountId: string, jobId: string): Prom
     await requireModule(subAccountId, "project_studio");
     await asUser((tx) => cancelJob(tx, jobId));
     revalidatePath(`${studio(subAccountId)}/jobs/${jobId}`);
+    return null;
+  });
+}
+
+/** A stuck job (all attempts used): back in the queue, keeping what it already made. */
+export async function retryJobAction(subAccountId: string, jobId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireModule(subAccountId, "project_studio");
+    await asUser((tx) => retryJob(tx, jobId));
+    after(kickAiJobs);
+    revalidatePath(`${studio(subAccountId)}/jobs/${jobId}`);
+    revalidatePath(studio(subAccountId));
     return null;
   });
 }
