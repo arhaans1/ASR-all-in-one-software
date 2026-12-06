@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -583,6 +583,30 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
             <div className="w-32"><Label htmlFor={f("to")} hint={`in ${timeZone}`}>Until</Label><Input id={f("to")} type="time" value={s.to === "24:00" ? "23:59" : s.to} disabled={disabled} onChange={(e) => onChange({ to: e.target.value || "18:00" })} /></div>
           </div>
           <p className="text-xs text-muted">Carries straight on inside this window; otherwise waits until it next opens. Handy before a message so it doesn&apos;t go out at night or on Sunday.</p>
+        </div>
+      );
+    case "wait_until":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <Label htmlFor={f("until")}>Wait until</Label>
+              <Select id={f("until")} value={s.condition} disabled={disabled} onChange={(e) => onChange({ condition: e.target.value as "replied" })}>
+                {Object.entries(WAIT_UNTIL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Select>
+            </div>
+            {s.condition === "has_tag" ? <div><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} /></div> : null}
+            <div className="w-24">
+              <Label htmlFor={f("amt")}>At most</Label>
+              <Input id={f("amt")} type="number" min={1} max={365} value={s.amount} disabled={disabled} onChange={(e) => onChange({ amount: Number(e.target.value) })} />
+            </div>
+            <Select value={s.unit} disabled={disabled} aria-label="Unit" onChange={(e) => onChange({ unit: e.target.value as "days" })} className="w-32">
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </Select>
+          </div>
+          <p className="text-xs text-muted">Carries on as soon as it happens (counted from when this step starts; checked every few minutes), or when the time runs out. Add an “If / else” on the same thing next to send each outcome its own way.</p>
         </div>
       );
     case "wait":

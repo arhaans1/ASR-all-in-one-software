@@ -35,6 +35,7 @@ export const workflowInput = z
     const ids = new Set<string>();
     allSteps(v.steps).forEach((s) => {
       if (ids.has(s.id)) ctx.addIssue({ code: "custom", message: "Two steps have the same id", path: ["steps"] });
+      if (s.type === "wait_until" && s.condition === "has_tag" && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Wait until” step", path: ["steps"] });
       if (s.type === "stop_if" && s.condition.endsWith("tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Stop if” step", path: ["steps"] });
       if (s.type === "wait_event" && s.source === "custom_value" && !/^[a-z0-9_]{1,60}$/.test(s.ref)) ctx.addIssue({ code: "custom", message: "Choose the custom value that holds the event time", path: ["steps"] });
       if (s.type === "wait_event" && s.source === "date" && Number.isNaN(Date.parse(s.ref))) ctx.addIssue({ code: "custom", message: "Enter the event date and time", path: ["steps"] });
@@ -426,7 +427,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             const t = zonedTimeToUtc(ymdInZone(event, tz), step.time, tz);
             at = t.getTime() < event.getTime() ? t : null;
           } else if (event) {
-            const offset = waitMs({ id: step.id, type: "wait", amount: step.amount, unit: step.unit }) * (step.when === "before" ? -1 : 1);
+            const offset = waitMs(step) * (step.when === "before" ? -1 : 1);
             at = new Date(event.getTime() + offset);
           }
           if (!at || at.getTime() <= now().getTime() + 30_000) {
@@ -438,6 +439,27 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           skipMessages = false;
           const due = new Date(at.getTime() - 5_000);
           await advance(i + 1, "active", due, null, "waiting", `${describeStep(step)} (until ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
+          return "waiting";
+        }
+        case "wait_until": {
+          const [row] = await run((tx) => tx.execute<{ s: { since: string; done: boolean; first: boolean } | null }>(sql`select app.workflow_wait_state(${e.id}, ${i}, ${step.condition}, ${render(step.tag).trim()}) as s`));
+          const state = row?.s;
+          if (!state) throw new Error("wait state missing");
+          const deadline = new Date(new Date(state.since).getTime() + waitMs(step));
+          if (state.done) {
+            detail = `${describeStep(step)}: ${step.condition === "has_tag" ? "they have it" : "they did"}`;
+            break;
+          }
+          if (now() >= deadline) {
+            detail = `${describeStep(step)}: time ran out`;
+            break;
+          }
+          skipMessages = false;
+          // The claim leased the run for 5 minutes, so it's checked again then. Only the first check is logged.
+          if (state.first) {
+            const next = new Date(Math.min(deadline.getTime(), now().getTime() + 5 * 60_000));
+            await advance(i, "active", next, null, "waiting", `${describeStep(step)} (until ${deadline.toISOString().slice(0, 16).replace("T", " ")} UTC at the latest)`);
+          }
           return "waiting";
         }
         case "wait_window": {

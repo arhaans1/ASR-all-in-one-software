@@ -207,6 +207,7 @@ export const STEP_TYPES = {
   wait: "Wait",
   wait_event: "Wait until event time",
   wait_window: "Wait for a time window",
+  wait_until: "Wait until they reply, book, pay… (or time runs out)",
   register_webinar: "Register for webinar",
   send_email: "Send email",
   send_whatsapp: "Send WhatsApp message",
@@ -348,6 +349,19 @@ const simpleSteps = [
       to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, "Use a time like 18:00").default("18:00"),
     })
     .refine((s) => s.from < s.to, { path: ["to"], message: "The window must end after it starts" }),
+  /**
+   * Waits until the contact replies, books, pays or has a tag (since this step began; a tag counts if they have it),
+   * or until the time-out passes, whichever comes first. Checked every few minutes. Follow with an If / else to send
+   * the two paths different ways.
+   */
+  z.object({
+    id,
+    type: z.literal("wait_until"),
+    condition: z.enum(["replied", "booked", "paid", "has_tag"]),
+    tag: z.string().trim().max(50).default(""),
+    amount: z.coerce.number().int().min(1).max(365),
+    unit: z.enum(["minutes", "hours", "days"]),
+  }),
   /** Registers the contact for a webinar's next session (live: its start time), so they get a room link and attendance is tracked. */
   z.object({ id, type: z.literal("register_webinar"), webinarId: z.string().min(1, "Choose a webinar") }),
   /** Moves the contact's deal in this pipeline to a stage (creates the deal if they have none there). */
@@ -574,6 +588,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, webinarId: "" };
     case "wait_window":
       return { id: stepId, type, days: ["mon", "tue", "wed", "thu", "fri"], from: "09:00", to: "18:00" };
+    case "wait_until":
+      return { id: stepId, type, condition: "replied", tag: "", amount: 2, unit: "days" };
     case "move_opportunity":
       return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}" };
     case "set_opportunity_status":
@@ -628,7 +644,10 @@ export function metaActionSource(step: { actionSource: MetaActionSource | "auto"
   return step.actionSource === "auto" ? defaultActionSource(triggerType) : step.actionSource;
 }
 
-export function waitMs(step: Extract<WorkflowStep, { type: "wait" }>) {
+/** What a "Wait until…" step waits for. */
+export const WAIT_UNTIL = { replied: "they reply", booked: "they book", paid: "they pay", has_tag: "they have the tag" } as const;
+
+export function waitMs(step: { amount: number; unit: "minutes" | "hours" | "days" }) {
   return step.amount * { minutes: 60_000, hours: 3_600_000, days: 86_400_000 }[step.unit];
 }
 
@@ -678,6 +697,8 @@ export function describeStep(s: WorkflowStep): string {
     }
     case "wait_window":
       return `Wait for ${windowDays(s.days)} ${s.from}–${s.to}`;
+    case "wait_until":
+      return `Wait until ${WAIT_UNTIL[s.condition]}${s.condition === "has_tag" ? ` “${s.tag}”` : ""} (at most ${s.amount} ${s.amount === 1 ? s.unit.slice(0, -1) : s.unit})`;
     case "move_opportunity":
       return "Move deal to a stage";
     case "set_opportunity_status":

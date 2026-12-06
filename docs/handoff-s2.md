@@ -204,5 +204,6 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #340 | Remove course / community access steps | Automation steps that take away a course (and the courses only that bundle gave) or a community, e.g. after a failed payment and a grace wait; skipped when they had no access (docs/AUTOMATIONS-MCP.md) | 0316 (functions) |
 | (this PR) | More If / else conditions | A field contains a text (any case, multi-choice too), Do not disturb is on (email / WhatsApp / either), an open deal in a stage, access to a course right now (docs/AUTOMATIONS-MCP.md) | 0317 (function) |
 | (this PR) | Math operation step | Add to, take away from, multiply or divide a number or money custom field (blank = 0; amount may use merge fields such as {{webhook.amount}}); skipped for other fields, non-numbers and dividing by 0 (docs/AUTOMATIONS-MCP.md) | — |
+| (this PR) | Wait until they reply, book, pay… | Automation step that carries on as soon as the contact replies, books, pays or has a tag (counted from when the step began), or when its time-out passes; re-checked every few minutes without a log row per check (docs/AUTOMATIONS-MCP.md) | 0318 (function) |
 
-Migration numbers used by this session: 0306–0317 (next free: 0318).
+Migration numbers used by this session: 0306–0318 (next free: 0319).
