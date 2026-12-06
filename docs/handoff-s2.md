@@ -192,6 +192,8 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #317 | Media | `upload_media` from links (Google Drive, Dropbox) or base64, single and bulk → public URLs; server-key exception in CLAUDE.md | — |
 | #318 | Goals | Goals card on Reporting, `opportunities.won_at`, `list_goals` / `create_goal` / `update_goal` / `delete_goal` (docs/GOALS.md) | 0307, 0308 (applied) |
 | #321 | Offers, coupons, Meta tracking, funnel settings and publishing | `update_funnel`, `publish_funnel`, `order_bump` / `upsell` / `downsell` on products, `create_coupon` / `update_coupon` / `list_coupons`, `save_meta_dataset` (write-only token), `send_meta_test_event`, `get_tracking` / `set_tracking` | — |
-| (this PR) | Coupons per product | A coupon tied to products discounts only those products' lines (GHL-style); no products = whole order; a bump-only code needs the bump ticked; GST lines follow (docs/PAYMENTS.md) | 0309 (functions only) |
+| #325 | Coupons per product | A coupon tied to products discounts only those products' lines (GHL-style); no products = whole order; a bump-only code needs the bump ticked; GST lines follow (docs/PAYMENTS.md) | 0309 (functions only) |
+| #326 | First touch per client account | `_asr_t_<account>` for `/p/<account>` and `/site/<account>` pages on the shared app address; submissions read it by Referer (docs/FORMS.md "Tracking") | — |
+| (this PR) | Locked features stop background jobs | Automations pause and start no new runs, broadcasts / Send later / webinar reminders / scheduled social posts wait while their feature is locked or hidden (docs/HIERARCHY.md) | 0310 (functions and a trigger) |
 
-Migration numbers used by this session: 0306–0309 (next free: 0310).
+Migration numbers used by this session: 0306–0310 (next free: 0311).
