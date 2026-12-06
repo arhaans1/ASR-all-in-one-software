@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cleanPopupImage } from "./popup-header";
 import { cleanButtonEvents, POPUP_HREF, type ButtonEvents } from "./page-links";
 
 export { buttonEventOf, cleanButtonEvents, HEX_COLOR, POPUP_HREF, safeHref, safeImageUrl, timeLeft } from "./page-links";
@@ -215,8 +216,19 @@ export type StoredSection = Section & { id: string; events?: ButtonEvents };
 /** A page's popup form: buttons linking to "#popup" open it (a dialog on desktop, a bottom sheet on phones). */
 export const popupSchema = z.object({
   formId: z.string().max(64).nullable(),
+  /** The program's title in the pop-up header (docs/FORMS.md "Pop-up header"). */
   heading: z.string().max(200).nullable(),
   subheading: z.string().max(500).nullable(),
+  /** The rest of the header; empty ones fall back to the form's own pop-up header. */
+  image: z
+    .string()
+    .max(1000)
+    .refine((v) => v.trim() === "" || cleanPopupImage(v) !== null, "Use an https:// image link")
+    .nullable()
+    .optional(),
+  kicker: z.string().max(120).nullable().optional(),
+  price: z.string().max(40).nullable().optional(),
+  offer: z.string().max(160).nullable().optional(),
 });
 export type PagePopup = z.infer<typeof popupSchema>;
 

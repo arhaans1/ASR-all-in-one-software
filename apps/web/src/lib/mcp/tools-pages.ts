@@ -10,7 +10,9 @@ import {
   funnelSettingsSchema,
   getBrandKit,
   getFunnel,
+  getForm,
   getPage,
+  cleanPopupImage,
   instantiateFunnelTemplate,
   listDomains,
   listFunnels,
@@ -89,6 +91,51 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     return { id: created.id, slug: created.slug, editorUrl: urls(a.scope.subAccountId).editor(created.id), sectionIds: content.sections.map((s) => s.id) };
   });
 
+  tool(
+    "set_page_popup",
+    'Set a section page\'s pop-up form: buttons linking to "#popup" open it (a dialog on computers, a sheet on phones). The header above the form follows the GHL sales page layout: heading (the program\'s title), the bundle or collage image, the kicker line ("Take your next step" by default), then "Get <heading> for ₹<price>" (or your offer line), then the form in its own theme. Fields you leave out keep their value; null clears one (empty ones fall back to the form\'s popup_header). form_id null removes the pop-up.',
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      form_id: z.uuid().nullable().optional().describe("The form to open (create_form); null removes the pop-up"),
+      heading: z.string().max(200).nullable().optional().describe("The program's title"),
+      subheading: z.string().max(500).nullable().optional().describe("Optional small text under the offer line; usually left empty"),
+      image_url: z.string().max(1000).nullable().optional().describe("https link to the mega bundle or collage (transparent PNG); it shrinks so the pop-up fits a phone screen"),
+      kicker: z.string().max(120).nullable().optional().describe('Line above the offer; "Take your next step" when empty'),
+      price: z.string().max(40).nullable().optional().describe('e.g. "1999" (shown as ₹1,999)'),
+      offer: z.string().max(160).nullable().optional().describe('Instead of "Get <heading> for ₹<price>"'),
+    },
+    async ({ sub_account_id, page_id, form_id, heading, subheading, image_url, kicker, price, offer }) => {
+      const a = await ctx.account(sub_account_id);
+      if (image_url && !cleanPopupImage(image_url)) throw new UserFacingError("image_url must be an https:// link to an image.");
+      const popup = await ctx.as(async (tx) => {
+        const current = await getPage(tx, a.scope.subAccountId, page_id);
+        if (!current) throw new UserFacingError("No page with that id.");
+        if (current.content.html !== undefined) throw new UserFacingError('This is an HTML page: give its buttons data-asr-popup="<form id>" with data-asr-popup-title, -image, -kicker and -price instead.');
+        const formId = form_id === undefined ? (current.content.popup?.formId ?? null) : form_id;
+        if (formId && !(await getForm(tx, a.scope.subAccountId, formId))) throw new UserFacingError("No form with that id in this account.");
+        const keep = <T,>(given: T | null | undefined, old: T | null | undefined) => (given === undefined ? (old ?? null) : given || null);
+        const was = current.content.popup;
+        const next = formId
+          ? {
+              formId,
+              heading: keep(heading, was?.heading),
+              subheading: keep(subheading, was?.subheading),
+              image: keep(image_url, was?.image),
+              kicker: keep(kicker, was?.kicker),
+              price: keep(price, was?.price),
+              offer: keep(offer, was?.offer),
+            }
+          : null;
+        // The page's own tracking code is left alone (savePageContent keeps it when it isn't sent).
+        const { headCode: _head, bodyCode: _body, ...content } = current.content;
+        await savePageContent(tx, a.scope.subAccountId, page_id, { ...content, popup: next });
+        return next;
+      });
+      return { ok: true, popup, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
+    },
+  );
+
   tool("update_page", "Replace a page's whole draft (theme, SEO and all sections). Prefer update_section for small changes.", { ...subArg, page_id: z.uuid(), page: pageBody }, async ({ sub_account_id, page_id, page }) => {
     const a = await ctx.account(sub_account_id);
     await ctx.as(async (tx) => {
@@ -132,7 +179,7 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
       'Forms: <form method="post" action="{{form_action}}"> with inputs named name (or first_name/last_name), email and phone; any other fields are saved as a note. ' +
       'Optional hidden inputs: _redirect (a page path such as /thank-you, or an https link, to go to after sending) and _hp (an empty, hidden honeypot). ' +
       'Each lead becomes or updates a contact and gets a deal at "New Lead" in the "Website Leads" pipeline. Link to other pages of the site by their web address alone, e.g. href="about". Use https image URLs. ' +
-      'To send leads into one of the account\'s forms instead (its fields, tags, "Form submitted" automations and Meta event): <form data-asr-form="<form id>"> with inputs named email, phone, name and each question\'s label in snake_case, no action; buttons with data-asr-popup="<form id>" open that form in a pop-up. The forms script is added automatically (docs/CUSTOM-PAGES.md).',
+      'To send leads into one of the account\'s forms instead (its fields, tags, "Form submitted" automations and Meta event): <form data-asr-form="<form id>"> with inputs named email, phone, name and each question\'s label in snake_case, no action; buttons with data-asr-popup="<form id>" open that form in a pop-up, with a header from data-asr-popup-title (program title), data-asr-popup-image (https bundle image), data-asr-popup-kicker (default "Take your next step"), data-asr-popup-price ("1999" → "Get <title> for ₹1,999") and data-asr-popup-offer. The forms script is added automatically (docs/CUSTOM-PAGES.md).',
   );
 
   tool(

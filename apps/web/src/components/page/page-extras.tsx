@@ -4,15 +4,51 @@ import { videoEmbed } from "@asr/core/course-video";
 import { POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
 import { hasFormTheme, resolveFormTheme, type PageLook } from "@asr/core/form-theme";
 import type { PagePopup } from "@asr/core/page-schema";
+import { layerPopupHeader, popupHeaderLines } from "@asr/core/popup-header";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { PlayCircle, X } from "lucide-react";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 
 /** Opens the page's popup form (no-op when the page has none). */
 export const PopupContext = createContext<{ open: () => void; enabled: boolean }>({ open: () => {}, enabled: false });
 export const usePopup = () => useContext(PopupContext);
+
+/**
+ * Shrinks the pop-up header's image so the whole pop-up fits the screen without scrolling (as far as an image of at
+ * least 48px allows); forms.js does the same for pop-ups on other sites.
+ */
+function useFitImage(active: boolean) {
+  const cleanup = useRef<(() => void) | undefined>(undefined);
+  return useCallback(
+    (el: HTMLElement | null) => {
+      cleanup.current?.();
+      cleanup.current = undefined;
+      if (!el || !active) return;
+      const run = () => {
+        const img = el.querySelector<HTMLImageElement>("img[data-asr-popup-image]");
+        if (!img) return;
+        img.style.maxHeight = "220px";
+        const max = parseFloat(getComputedStyle(el).maxHeight) || window.innerHeight;
+        const room = max - (el.scrollHeight - img.offsetHeight);
+        img.style.maxHeight = `${Math.max(48, Math.min(220, Math.floor(room)))}px`;
+      };
+      const ro = new ResizeObserver(run);
+      for (const c of Array.from(el.children)) ro.observe(c);
+      const img = el.querySelector("img[data-asr-popup-image]");
+      img?.addEventListener("load", run);
+      window.addEventListener("resize", run);
+      run();
+      cleanup.current = () => {
+        ro.disconnect();
+        img?.removeEventListener("load", run);
+        window.removeEventListener("resize", run);
+      };
+    },
+    [active],
+  );
+}
 
 /**
  * A page's popup form. Any link to "#popup" opens it: a centred dialog on desktop and a bottom
@@ -63,6 +99,14 @@ export function PopupProvider({
   // The pop-up takes the form's background and text colour (white with dark text for a form without a theme).
   const primary = form?.settings.primaryColor && /^#[0-9a-f]{6}$/i.test(form.settings.primaryColor) ? form.settings.primaryColor : color;
   const look = form && hasFormTheme(form.settings.theme) ? resolveFormTheme(form.settings.theme, primary, pageLook) : null;
+  // The header above the form: the page's popup settings, then the form's own (docs/FORMS.md "Pop-up header").
+  const header = popupHeaderLines(
+    layerPopupHeader(
+      popup ? { title: popup.heading, image: popup.image, kicker: popup.kicker, price: popup.price, offer: popup.offer } : null,
+      form?.settings.popup,
+    ),
+  );
+  const fitRef = useFitImage(Boolean(header?.image));
   const shell = look ? { backgroundColor: look.background === "transparent" ? (look.dark ? "#0b0b10" : "#ffffff") : look.background, color: look.text } : undefined;
 
   return (
@@ -73,6 +117,7 @@ export function PopupProvider({
           <DialogPrimitive.Portal>
             <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-[2px] animate-in" />
             <DialogPrimitive.Content
+              ref={fitRef}
               aria-describedby={popup!.subheading ? "popup-sub" : undefined}
               onOpenAutoFocus={(e) => {
                 // Desktop: straight into the first field. Phones: don't pop the keyboard over the sheet.
@@ -102,13 +147,32 @@ export function PopupProvider({
               <DialogPrimitive.Close aria-label="Close" className="absolute top-3 right-3 rounded-full p-2 opacity-60 hover:bg-current/10 hover:opacity-100">
                 <X className="size-5" />
               </DialogPrimitive.Close>
-              <DialogPrimitive.Title className="pr-8 text-xl font-bold tracking-tight">{popup!.heading || "Your details"}</DialogPrimitive.Title>
-              {popup!.subheading ? (
-                <DialogPrimitive.Description id="popup-sub" className="mt-1 text-sm opacity-70">
-                  {popup!.subheading}
-                </DialogPrimitive.Description>
-              ) : null}
-              <div className="mt-5">
+              {header ? (
+                <div data-asr-popup-header="" className="text-center">
+                  <DialogPrimitive.Title className={cn("px-8 text-xl leading-tight font-bold tracking-tight sm:text-2xl", !header.title && "sr-only")}>{header.title || "Your details"}</DialogPrimitive.Title>
+                  {header.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- any https image (the bundle or collage), sized to fit
+                    <img data-asr-popup-image="" src={header.image} alt={header.title ?? ""} className="mx-auto mt-2 block h-auto w-auto max-w-full bg-transparent object-contain" style={{ maxHeight: 220 }} />
+                  ) : null}
+                  {header.kicker ? <p className="mt-2 text-[13px] tracking-[0.06em] uppercase opacity-75">{header.kicker}</p> : null}
+                  {header.offer ? <p className="mt-0.5 text-lg leading-snug font-bold">{header.offer}</p> : null}
+                  {popup!.subheading ? (
+                    <DialogPrimitive.Description id="popup-sub" className="mt-1 text-sm opacity-70">
+                      {popup!.subheading}
+                    </DialogPrimitive.Description>
+                  ) : null}
+                </div>
+              ) : (
+                <>
+                  <DialogPrimitive.Title className="pr-8 text-xl font-bold tracking-tight">Your details</DialogPrimitive.Title>
+                  {popup!.subheading ? (
+                    <DialogPrimitive.Description id="popup-sub" className="mt-1 text-sm opacity-70">
+                      {popup!.subheading}
+                    </DialogPrimitive.Description>
+                  ) : null}
+                </>
+              )}
+              <div className={header ? "mt-4" : "mt-5"}>
                 <PublicForm form={form!} color={color} theme={look} />
               </div>
             </DialogPrimitive.Content>

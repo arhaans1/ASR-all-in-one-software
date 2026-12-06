@@ -129,7 +129,14 @@ Any button or link with `data-asr-popup="FORM_ID"`, or a link to `#popup:FORM_ID
 works on HTML pages, on section pages (set a button's link to `#popup:FORM_ID`) and on outside sites with the script.
 An address ending in `#popup:FORM_ID` opens it when the page loads.
 
-- `data-asr-popup-heading="Apply now"` adds a heading; `data-asr-popup-width="640px"` changes the width (520px by default).
+- A header above the form, in the GHL sales page order (title, image, kicker line, offer line, then the form):
+  `data-asr-popup-title="Hair Growth Blueprint"` (`data-asr-popup-heading` still works),
+  `data-asr-popup-image="https://…/bundle.png"` (a transparent bundle or collage; https only),
+  `data-asr-popup-kicker` ("Take your next step" by default when there's an image or price; `""` hides it),
+  `data-asr-popup-price="1999"` (shows "Get Hair Growth Blueprint for ₹1,999") and `data-asr-popup-offer` to write that
+  line yourself. Empty attributes fall back to the form's own Pop-up header (docs/FORMS.md). The image shrinks so the
+  whole pop-up fits the screen without scrolling (375px phones and 1366×768 laptops included).
+- `data-asr-popup-width="640px"` changes the width (520px by default).
 - Multi-step forms, lead validation, the one-question-per-screen layout and the form's own CSS all work in the pop-up.
 - The pop-up carries the page's tracking into the form: the latest and first ad visit (utm_source, utm_medium,
   utm_campaign, utm_term, utm_content, fbclid, gclid…), `fbc` / `fbp`, the landing page and the first referrer.
@@ -139,7 +146,7 @@ An address ending in `#popup:FORM_ID` opens it when the page loads.
   hidden on the page) and puts it back when closed.
 - Escape, the × button or a click outside closes it. From your own code: `asrForms.open("FORM_ID")`, `asrForms.close()`.
 
-The section page's own popup form (any button linking to plain `#popup`) still works as before.
+The section page's own popup form (any button linking to plain `#popup`) still works as before, and has the same header: the page editor's Popup form dialog (heading = program title, image, line above the offer, price, offer line), or MCP `set_page_popup`; empty fields fall back to the form's Pop-up header.
 
 The pop-up's box takes the form's background and text colour and fits the form's height. A form whose theme has
 **Match page** on takes this page's look (background, heading colour, font, and the main button's colours, border,
@@ -210,7 +217,8 @@ the ASR CRM forms script. Rules:
    <button type="button" data-asr-back>; use <p data-asr-progress></p> or the CSS variable --asr-progress for progress.
 7. Every call-to-action button that should open the form in a pop-up gets data-asr-popup="FORM_ID" (for the built-in
    form) or data-asr-popup="#apply" to open your own form kept in a hidden element with id="apply". Optional:
-   data-asr-popup-heading="..." and data-asr-popup-width="600px".
+   data-asr-popup-title="<program>", data-asr-popup-image="<https bundle image>", data-asr-popup-price="1999"
+   (kicker and offer line are filled in) and data-asr-popup-width="600px".
 8. No file uploads and no CAPTCHA. No other form or tracking libraries. Don't add the Meta Pixel base code: the CRM
    adds it from the account's tracking settings.
 9. Mobile first, fast: compress images, lazy-load below the fold, no external fonts unless asked.

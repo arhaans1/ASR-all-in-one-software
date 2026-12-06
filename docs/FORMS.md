@@ -363,3 +363,20 @@ custom name). After a successful submit on the client's own domain the page fire
 the submission's `event_id`, and the server sends the same event (automatic Meta events, see
 `docs/FUNNELS.md` "Automatic Meta events"), so Meta counts it once. The site's or funnel's "Lead on form
 submit" switch turns both off.
+## Pop-up header
+
+When a button opens a form in a pop-up, a header can sit above it, in the order of our GHL sales page pop-up: the
+program's **title**, the mega bundle or collage **image** (a transparent PNG; https only), a short **kicker** line
+("Take your next step"), then the **offer** line ("Get <title> for ₹<price>"), then the form in its theme. Nothing
+else. Set it in three places; per field, the first one that has a value wins:
+
+1. the button: `data-asr-popup-title`, `-image`, `-kicker`, `-price`, `-offer` (forms.js, any site);
+2. the page: the section page's Popup form dialog (or MCP `set_page_popup`);
+3. the form: form builder → Pop-up header (`settings.popup`; MCP `create_form` / `update_form` `settings.popup_header`).
+
+A price of digits is shown as rupees (`1999` → `₹1,999`); anything else is shown as written. The kicker appears by
+default once there is an image or a price; an empty kicker hides it. The header takes the form's background, text colour
+and font (or the page's, with Match page), so the pop-up box is one colour with no white frame. The image scales down
+(from 220px tall to as little as 48px) so the whole pop-up fits without scrolling. Code: `packages/core/src/popup-header.ts`
+(rules), `forms-script.ts` (other sites), `components/page/page-extras.tsx` (section pages).
+

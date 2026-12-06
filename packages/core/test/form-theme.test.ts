@@ -123,7 +123,7 @@ describe("the forms script: reading the page's look", () => {
 
   it("sends the look with pop-ups and embeds", () => {
     expect(js).toContain("'&asr_style='+b64(look(at,popup))");
-    expect(js).toContain("frames[frames.length-1].box=box");
+    expect(js).toContain("var fr=frames[frames.length-1];fr.box=box;");
     expect(js).not.toContain("min-height:'+(popup");
   });
 });
