@@ -1,4 +1,4 @@
-import { calendars, communities, courses, forms, pipelineStages, pipelines, products, webinars, type UserTx } from "@asr/db";
+import { calendars, communities, courses, forms, pipelineStages, pipelines, products, webinars, workflows, type UserTx } from "@asr/db";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import { oneByOne } from "./one-by-one";
 
@@ -31,6 +31,11 @@ export async function communityChoices(tx: UserTx, subAccountId: string) {
     .from(communities)
     .where(eq(communities.subAccountId, subAccountId))
     .orderBy(sql`(communities.kind = 'general') desc`, asc(communities.position), asc(communities.createdAt));
+}
+
+/** Automations of the account, by name (the "Start / End another automation" steps). */
+export async function workflowChoices(tx: UserTx, subAccountId: string) {
+  return tx.select({ id: workflows.id, name: workflows.name, status: workflows.status }).from(workflows).where(eq(workflows.subAccountId, subAccountId)).orderBy(asc(workflows.name));
 }
 
 export async function webinarChoices(tx: UserTx, subAccountId: string) {
