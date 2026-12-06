@@ -2,6 +2,7 @@
 
 import {
   addPopupForm,
+  AI_PROVIDERS,
   canManage,
   openRouterAuthUrl,
   aiPromptInput,
@@ -21,6 +22,7 @@ import {
   rewriteSection,
   saveAiCredential,
   saveHtmlPage,
+  setAiModel,
   savePageContent,
   unpublishPage,
   updatePageDetails,
@@ -191,14 +193,18 @@ export async function deletePageAction(subAccountId: string, pageId: string, _: 
 export async function saveAiKeyAction(subAccountId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const ctx = await requireSubAccount(subAccountId);
-    await asUser((tx) =>
-      saveAiCredential(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, {
-        provider: formText(form, "provider") as AiProvider,
-        model: formText(form, "model"),
-        apiKey: formText(form, "apiKey"),
-      }),
-    );
+    const provider = formText(form, "provider") as AiProvider;
+    const apiKey = formText(form, "apiKey");
+    const label = AI_PROVIDERS[provider]?.label ?? "AI";
+    // A saved key's model can be changed without pasting the key again.
+    if (!apiKey && form.get("keepKey") === "1") {
+      await asUser((tx) => setAiModel(tx, subAccountId, provider, formText(form, "model")));
+      revalidatePath(`${base(subAccountId)}/ai-settings`);
+      return { message: `${label} model saved.` };
+    }
+    await asUser((tx) => saveAiCredential(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, { provider, model: formText(form, "model"), apiKey }));
     revalidatePath(`${base(subAccountId)}/ai-settings`);
+    return { message: `${label} key saved.` };
   });
 }
 

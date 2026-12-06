@@ -81,12 +81,20 @@ export async function saveAiCredential(
   }
 }
 
+/** Changes the model of a saved key, keeping the key (it then counts as the most recently saved). */
 export async function setAiModel(tx: UserTx, subAccountId: string, provider: string, model: string) {
   const m = aiCredentialInput.shape.model.parse(model);
-  await tx
-    .update(aiCredentials)
-    .set({ model: m })
-    .where(and(eq(aiCredentials.subAccountId, subAccountId), eq(aiCredentials.provider, provider)));
+  try {
+    const rows = await tx
+      .update(aiCredentials)
+      .set({ model: m })
+      .where(and(eq(aiCredentials.subAccountId, subAccountId), eq(aiCredentials.provider, provider)))
+      .returning({ id: aiCredentials.id });
+    if (!rows.length) throw new UserFacingError("Paste the API key first.");
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can manage AI keys.");
+    throw error;
+  }
 }
 
 export async function deleteAiCredential(tx: UserTx, subAccountId: string, provider: string) {
