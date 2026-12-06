@@ -93,6 +93,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
           bookingQuestions: cal.bookingQuestions,
           location: cal.location,
           confirmationMessage: cal.confirmationMessage,
+          redirectUrl: cal.redirectUrl,
           tags: cal.tags,
           blockedTags: cal.blockedTags,
           meetingLink: cal.meetingLink === "google_meet" || cal.meetingLink === "zoom" ? cal.meetingLink : "none",

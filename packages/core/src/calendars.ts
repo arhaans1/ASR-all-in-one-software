@@ -104,6 +104,11 @@ export const calendarInput = z.object({
   bookingQuestions: bookingQuestionsSchema.optional(),
   location: z.string().trim().max(500).nullable(),
   confirmationMessage: z.string().trim().max(1000).nullable(),
+  /** Free bookings: the https page the visitor goes to once booked (empty = show the confirmation). Left out = unchanged. */
+  redirectUrl: z
+    .preprocess((v) => (typeof v === "string" && !v.trim() ? null : v), z.string().trim().max(500, "Keep the link under 500 characters").nullable())
+    .refine((v) => v == null || /^https:\/\/[^\s/]+\.[^\s]+$/.test(v), "The page after booking must be a full https:// link")
+    .optional(),
   tags: z.array(z.string().trim().min(1).max(50)).max(20),
   blockedTags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
   meetingLink: z.string().default("none").pipe(z.enum(["none", "google_meet", "zoom"], "Choose a meeting link option")),
@@ -356,6 +361,8 @@ export type PublicCalendar = AvailabilitySettings & {
   description: string | null;
   location: string | null;
   confirmationMessage: string | null;
+  /** Free bookings: where the visitor goes once booked (null = show the confirmation). */
+  redirectUrl: string | null;
   status: string;
   businessName: string;
   branding: { primaryColor?: string; logoUrl?: string };
@@ -385,6 +392,7 @@ export async function getPublicCalendar(tx: UserTx, calendarId: string): Promise
     seatsPerSlot: Math.max(1, Number(r.seats_per_slot ?? 1) || 1),
     location: r.location as string | null,
     confirmationMessage: r.confirmation_message as string | null,
+    redirectUrl: (r.redirect_url as string | null) ?? null,
     status: r.status as string,
     businessName: r.business_name as string,
     branding: (r.branding as PublicCalendar["branding"]) ?? {},

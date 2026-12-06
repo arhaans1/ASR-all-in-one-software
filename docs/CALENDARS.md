@@ -107,6 +107,22 @@ weekday's usual hours, which you then change. Untick **Open** to close the whole
 - Database: `calendars.date_hours` (jsonb, `{"2026-12-24": [{"start": "10:00", "end": "13:00"}]}`),
   returned to visitors by `app.get_public_calendar`.
 
+## After booking
+
+Calendar → Settings has two optional settings for what a visitor sees once booked:
+
+- **Message after booking** (`confirmation_message`): shown under "You're booked!" with the time, the
+  Meet or Zoom link, "Add to Google Calendar" and the reschedule / cancel link.
+- **Page after booking** (`redirect_url`): a full https:// link, e.g. a funnel's thank-you page. Free
+  bookings go straight there instead of the confirmation (the Meta Schedule event still fires first).
+  When the booking widget is embedded on another site, the whole window goes there if the site
+  allows it, otherwise the frame does. Moving a booking through the manage link never redirects.
+- Paid bookings ignore it: the visitor goes to the payment page, then to the product's own page
+  after paying (Payments → product → redirect), or the booking's manage page.
+- MCP connector: `redirect_url` on `create_calendar` / `update_calendar` (`null` turns it off).
+- Database: `calendars.redirect_url`, https only and up to 500 characters
+  (`calendars_redirect_url_https`), returned to visitors by `app.get_public_calendar` (migration 0306).
+
 ## Paid bookings
 
 A calendar can charge for bookings (calendar → Settings → **Payment**). Pick an active one-time

@@ -8,7 +8,7 @@ const CAL = "11111111-1111-4111-8111-111111111111";
 const row = () => ({
   id: CAL, name: "Strategy call", status: "active", description: null, durationMinutes: 30, slotIntervalMinutes: 30, bufferMinutes: 0, minNoticeMinutes: 120,
   maxDaysAhead: 60, timezone: "Asia/Kolkata", weeklyHours: { mon: [{ start: "10:00", end: "18:00" }] }, blockedDates: [], dateHours: {}, bookingQuestions: [],
-  location: null, confirmationMessage: null, tags: [], blockedTags: [], meetingLink: "none", productId: null, seatsPerSlot: 1, kind: "single",
+  location: null, confirmationMessage: null, redirectUrl: null as string | null, tags: [], blockedTags: [], meetingLink: "none", productId: null, seatsPerSlot: 1, kind: "single",
   distribution: "availability", ownerUserId: "u", notifications: { reminders: [60], confirmBody: "Stored body" },
 });
 let cals: ReturnType<typeof row>[] = [];
@@ -62,6 +62,7 @@ describe("MCP calendar tools", () => {
       duration_minutes: 45,
       weekly_hours: { tue: [{ start: "11:00", end: "17:00" }] },
       confirmation_message: "See you soon!",
+      redirect_url: "https://coach.example.test/thank-you",
       booking_questions: [{ id: "goal", label: "Your goal?", kind: "text", required: true, options: [] }],
       team: { kind: "round_robin", members: [{ user: "Priya@example.test" }, { user: "u-ravi", priority: 1 }] },
       notifications: { reminders: [1440, 60], allow_cancel: false },
@@ -70,7 +71,7 @@ describe("MCP calendar tools", () => {
     expect(calls[0]).toEqual(["create", "Discovery call", "Asia/Dubai"]);
     expect(calls[1]).toEqual(["update", "new-cal", expect.objectContaining({
       name: "Discovery call", durationMinutes: 45, slotIntervalMinutes: 45, weeklyHours: { tue: [{ start: "11:00", end: "17:00" }] },
-      confirmationMessage: "See you soon!", minNoticeMinutes: 120, bookingQuestions: [{ id: "goal", label: "Your goal?", kind: "text", required: true, options: [] }],
+      confirmationMessage: "See you soon!", redirectUrl: "https://coach.example.test/thank-you", minNoticeMinutes: 120, bookingQuestions: [{ id: "goal", label: "Your goal?", kind: "text", required: true, options: [] }],
     })]);
     expect(calls[2]).toEqual(["team", "new-cal", expect.objectContaining({ kind: "round_robin", members: [{ userId: "u-priya", priority: 2, weeklyHours: null }, { userId: "u-ravi", priority: 1, weeklyHours: null }] })]);
     // Messages keep what's stored and change only what's passed.

@@ -30,6 +30,8 @@ type Settings = {
   bookingQuestions: BookingQuestion[];
   location: string | null;
   confirmationMessage: string | null;
+  /** Free bookings: the https page visitors go to once booked (null = show the confirmation). */
+  redirectUrl: string | null;
   tags: string[];
   blockedTags: string[];
   meetingLink: "none" | "google_meet" | "zoom";
@@ -316,6 +318,15 @@ export function CalendarSettings({
               <div>
                 <Label htmlFor="conf" hint="optional">Message after booking</Label>
                 <Textarea id="conf" rows={2} value={s.confirmationMessage ?? ""} onChange={(e) => set("confirmationMessage", e.target.value || null)} placeholder="Please arrive 10 minutes early." />
+              </div>
+              <div>
+                <Label htmlFor="redirect" hint="optional">Page after booking</Label>
+                <Input id="redirect" type="url" inputMode="url" value={s.redirectUrl ?? ""} onChange={(e) => set("redirectUrl", e.target.value.trim() || null)} placeholder="https://example.com/thank-you" />
+                <p className="mt-1 text-xs text-muted">
+                  {s.productId
+                    ? "Paid bookings go to the payment page, then to the product's own page after paying (set it in Payments)."
+                    : "Visitors go to this page once booked, instead of seeing the message above. Leave empty to show the message."}
+                </p>
               </div>
               <div>
                 <Label htmlFor="tags" hint="comma-separated">Tag contacts who book</Label>

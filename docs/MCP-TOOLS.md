@@ -59,7 +59,8 @@ Admin-only, with the Calendars module (the same as the calendar settings page).
 Settings: `description`, `duration_minutes`, `slot_interval_minutes`, `buffer_minutes`, `min_notice_minutes`,
 `max_days_ahead`, `timezone` (IANA), `weekly_hours` (`{"mon":[{"start":"10:00","end":"13:00"}, …]}`; a day left out
 is closed), `blocked_dates`, `date_hours`, `booking_questions`, `location`, `confirmation_message` (shown after
-booking), `tags`, `blocked_tags`, `meeting_link` (none / google_meet / zoom), `product_id` (paid bookings: an
+booking), `redirect_url` (free bookings: an https page visitors go to once booked, e.g. a funnel's thank-you page;
+`null` turns it off), `tags`, `blocked_tags`, `meeting_link` (none / google_meet / zoom), `product_id` (paid bookings: an
 active one-time product), `seats_per_slot`, `status` (active / paused), and:
 
 - `team`: `kind` single (one `host`), round_robin or collective (everyone attends), with `members` given by user
