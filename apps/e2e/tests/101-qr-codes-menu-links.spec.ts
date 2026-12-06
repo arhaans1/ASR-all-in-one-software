@@ -44,15 +44,15 @@ test("agency menu links: the owner adds one in Settings and it shows in the clie
   await page.getByRole("button", { name: "Add link" }).click();
   let dialog = page.getByRole("dialog", { name: "Add a menu link" });
   await dialog.getByLabel("Name in the menu").fill("Help desk");
-  await dialog.getByLabel("Link", { exact: true }).fill("https://example.com/help?account={{account.id}}");
+  await dialog.getByRole("textbox", { name: /^Link/ }).fill("https://example.com/help?account={{account.id}}");
   await dialog.getByRole("button", { name: "Add link" }).click();
   await expect(page.locator("[data-menu-links]")).toContainText("Help desk");
 
   await page.getByRole("button", { name: "Add link" }).click();
   dialog = page.getByRole("dialog", { name: "Add a menu link" });
   await dialog.getByLabel("Name in the menu").fill("Reports");
-  await dialog.getByLabel("Link", { exact: true }).fill("https://example.com/");
-  await dialog.getByLabel("Opens").selectOption("embed");
+  await dialog.getByRole("textbox", { name: /^Link/ }).fill("https://example.com/");
+  await dialog.getByLabel("Opens", { exact: true }).selectOption("embed");
   await dialog.getByRole("radio", { name: "Only these accounts" }).check();
   await dialog.getByRole("checkbox", { name: "Links Clinic" }).check();
   await dialog.getByRole("button", { name: "Add link" }).click();
