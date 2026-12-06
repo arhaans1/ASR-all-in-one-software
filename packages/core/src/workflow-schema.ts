@@ -207,6 +207,7 @@ export const STEP_TYPES = {
   wait: "Wait",
   wait_event: "Wait until event time",
   wait_window: "Wait for a time window",
+  wait_until: "Wait until they reply, book, pay… (or time runs out)",
   register_webinar: "Register for webinar",
   send_email: "Send email",
   send_whatsapp: "Send WhatsApp message",
@@ -217,6 +218,7 @@ export const STEP_TYPES = {
   move_opportunity: "Move deal to stage",
   set_opportunity_status: "Set deal status",
   update_field: "Update contact field",
+  number_math: "Math operation (number field)",
   assign_owner: "Assign owner",
   set_dnd: "Set Do not disturb",
   add_note: "Add note",
@@ -231,6 +233,8 @@ export const STEP_TYPES = {
   stop_if: "Stop if…",
   start_workflow: "Start another automation",
   end_workflow: "End another automation",
+  go_to: "Go to step",
+  update_custom_value: "Update custom value",
   if_else: "If / else",
   webhook: "Send webhook",
   meta_event: "Send Meta event",
@@ -347,6 +351,19 @@ const simpleSteps = [
       to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, "Use a time like 18:00").default("18:00"),
     })
     .refine((s) => s.from < s.to, { path: ["to"], message: "The window must end after it starts" }),
+  /**
+   * Waits until the contact replies, books, pays or has a tag (since this step began; a tag counts if they have it),
+   * or until the time-out passes, whichever comes first. Checked every few minutes. Follow with an If / else to send
+   * the two paths different ways.
+   */
+  z.object({
+    id,
+    type: z.literal("wait_until"),
+    condition: z.enum(["replied", "booked", "paid", "has_tag"]),
+    tag: z.string().trim().max(50).default(""),
+    amount: z.coerce.number().int().min(1).max(365),
+    unit: z.enum(["minutes", "hours", "days"]),
+  }),
   /** Registers the contact for a webinar's next session (live: its start time), so they get a room link and attendance is tracked. */
   z.object({ id, type: z.literal("register_webinar"), webinarId: z.string().min(1, "Choose a webinar") }),
   /** Moves the contact's deal in this pipeline to a stage (creates the deal if they have none there). */
@@ -375,6 +392,14 @@ const simpleSteps = [
     type: z.literal("update_field"),
     field: z.string().trim().min(1, "Choose a field").max(60),
     value: z.string().max(5000).default(""),
+  }),
+  /** Adds, takes away, multiplies or divides a number / money custom field (blank counts as 0). `amount` may use merge fields. */
+  z.object({
+    id,
+    type: z.literal("number_math"),
+    field: z.string().trim().min(1, "Choose a number field").max(60),
+    op: z.enum(["add", "subtract", "multiply", "divide"]),
+    amount: z.string().trim().min(1, "Enter the amount").max(200),
   }),
   /** Turns Do not disturb on or off for email and / or WhatsApp (nothing is sent on a channel that's on). */
   z.object({
@@ -428,6 +453,21 @@ const simpleSteps = [
   z.object({ id, type: z.literal("start_workflow"), workflowId: z.string().trim().min(1, "Choose the automation to start").max(40) }),
   /** Ends the contact's runs of another automation; "" = every other automation they're in. */
   z.object({ id, type: z.literal("end_workflow"), workflowId: z.string().trim().max(40).default("") }),
+  /**
+   * Jumps to a top-level step of this automation (back, to repeat steps, or ahead), at most `times` times per run;
+   * after that the run carries on with the next step. Jumping back over a "Wait until…" starts its wait afresh.
+   */
+  /**
+   * Sets one of the client account's custom values ({{custom_values.<key>}}, shared by every contact), e.g. the next
+   * webinar date from {{webhook.date}}. Merge fields work. Skipped when the account has no value with that key.
+   */
+  z.object({
+    id,
+    type: z.literal("update_custom_value"),
+    key: z.string().trim().regex(/^[a-z0-9_]{1,60}$/, "Choose the custom value"),
+    value: z.string().max(5000, "Keep it under 5,000 characters").default(""),
+  }),
+  z.object({ id, type: z.literal("go_to"), stepId: z.string().trim().min(1, "Choose the step to go to").max(40), times: z.coerce.number().int().min(1).max(100).default(3) }),
   /** POSTs the contact (JSON) to another system, e.g. Zapier, Make or your own server. HTTPS only. */
   z.object({
     id,
@@ -565,12 +605,16 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, webinarId: "" };
     case "wait_window":
       return { id: stepId, type, days: ["mon", "tue", "wed", "thu", "fri"], from: "09:00", to: "18:00" };
+    case "wait_until":
+      return { id: stepId, type, condition: "replied", tag: "", amount: 2, unit: "days" };
     case "move_opportunity":
       return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}" };
     case "set_opportunity_status":
       return { id: stepId, type, pipelineId: "", status: "won", lostReason: "" };
     case "update_field":
       return { id: stepId, type, field: "", value: "" };
+    case "number_math":
+      return { id: stepId, type, field: "", op: "add", amount: "1" };
     case "assign_owner":
       return { id: stepId, type, userIds: [], keepExisting: true };
     case "set_dnd":
@@ -599,6 +643,10 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, workflowId: "" };
     case "end_workflow":
       return { id: stepId, type, workflowId: "" };
+    case "go_to":
+      return { id: stepId, type, stepId: "", times: 3 };
+    case "update_custom_value":
+      return { id: stepId, type, key: "", value: "" };
     case "webhook":
       return { id: stepId, type, url: "", secret: "" };
     case "meta_event":
@@ -617,7 +665,10 @@ export function metaActionSource(step: { actionSource: MetaActionSource | "auto"
   return step.actionSource === "auto" ? defaultActionSource(triggerType) : step.actionSource;
 }
 
-export function waitMs(step: Extract<WorkflowStep, { type: "wait" }>) {
+/** What a "Wait until…" step waits for. */
+export const WAIT_UNTIL = { replied: "they reply", booked: "they book", paid: "they pay", has_tag: "they have the tag" } as const;
+
+export function waitMs(step: { amount: number; unit: "minutes" | "hours" | "days" }) {
   return step.amount * { minutes: 60_000, hours: 3_600_000, days: 86_400_000 }[step.unit];
 }
 
@@ -667,12 +718,16 @@ export function describeStep(s: WorkflowStep): string {
     }
     case "wait_window":
       return `Wait for ${windowDays(s.days)} ${s.from}–${s.to}`;
+    case "wait_until":
+      return `Wait until ${WAIT_UNTIL[s.condition]}${s.condition === "has_tag" ? ` “${s.tag}”` : ""} (at most ${s.amount} ${s.amount === 1 ? s.unit.slice(0, -1) : s.unit})`;
     case "move_opportunity":
       return "Move deal to a stage";
     case "set_opportunity_status":
       return `Mark deal ${OPPORTUNITY_STATUS_WORDS[s.status]}`;
     case "update_field":
       return s.value.trim() ? `Set ${fieldName(s.field)} to “${s.value.trim().slice(0, 40)}”` : `Clear ${fieldName(s.field)}`;
+    case "number_math":
+      return s.op === "add" ? `Add ${s.amount} to ${s.field}` : s.op === "subtract" ? `Take ${s.amount} from ${s.field}` : s.op === "multiply" ? `Multiply ${s.field} by ${s.amount}` : `Divide ${s.field} by ${s.amount}`;
     case "assign_owner":
       return s.userIds.length > 1 ? `Assign owner (shared between ${s.userIds.length} people)` : "Assign owner";
     case "set_dnd":
@@ -703,6 +758,10 @@ export function describeStep(s: WorkflowStep): string {
       return "Start another automation";
     case "end_workflow":
       return s.workflowId ? "End another automation" : "End all their other automations";
+    case "update_custom_value":
+      return `Set {{custom_values.${s.key || "…"}}}`;
+    case "go_to":
+      return `Go to another step (at most ${s.times} ${s.times === 1 ? "time" : "times"})`;
     case "webhook":
       return s.url ? `Webhook: ${s.url.replace(/^https:\/\//, "").slice(0, 60)}` : "Webhook (add the address)";
     case "meta_event":
