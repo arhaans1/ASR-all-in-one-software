@@ -1,5 +1,4 @@
 import { parseYouTubeLive, youtubeConfigured, youtubeConnection, youtubeLiveDetails } from "@asr/core";
-import type { UserTx } from "@asr/db";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CopyText } from "@/components/copy-text";
 import { buttonClass, Card, CardBody, CardHeader } from "@/components/ui";
@@ -13,8 +12,7 @@ const NOTICES: Record<string, string> = {
 };
 
 /** "Connect YouTube" for live webinars, or paste a stream link by hand (Video link above). */
-export async function YouTubeCard({ tx, subAccountId, webinar, notice }: { tx: UserTx; subAccountId: string; webinar: { id: string; youtube: unknown }; notice?: string }) {
-  const conn = await youtubeConnection(tx, subAccountId);
+export function YouTubeCard({ conn, subAccountId, webinar, notice }: { conn: Awaited<ReturnType<typeof youtubeConnection>>; subAccountId: string; webinar: { id: string; youtube: unknown }; notice?: string }) {
   const live = parseYouTubeLive(webinar.youtube);
   const details = live ? youtubeLiveDetails(live) : null;
   return (
