@@ -85,7 +85,7 @@ export default async function EmailServicesPage({ params }: { params: Promise<{ 
                     </Select>
                   </div>
                 ) : null}
-                <p className="mt-1.5 text-xs text-muted">Without your own domain, emails come from <span className="font-mono">{settings.fallbackAddress}</span> and replies go to your reply-to address.</p>
+                <p className="mt-1.5 text-xs text-muted">Without your own domain, emails come from <span className="break-all font-mono">{settings.fallbackAddress}</span> and replies go to your reply-to address.</p>
               </div>
               <Field
                 label="Reply-to address"
@@ -126,7 +126,7 @@ export default async function EmailServicesPage({ params }: { params: Promise<{ 
                   <input type="checkbox" name="createContacts" defaultChecked={settings.inbound.createContacts} className="mt-0.5" />
                   <span>
                     Add unknown senders as contacts
-                    <span className="block text-xs text-muted">For emails to your account address{settings.inbound.accountAddress ? <> (<span className="font-mono">{settings.inbound.accountAddress}</span>)</> : null}. Replies to an email sent to a contact always go to that contact.</span>
+                    <span className="block text-xs text-muted">For emails to your account address{settings.inbound.accountAddress ? <> (<span className="break-all font-mono">{settings.inbound.accountAddress}</span>)</> : null}. Replies to an email sent to a contact always go to that contact.</span>
                   </span>
                 </label>
                 <p className="text-xs text-muted">Spam and emails with viruses are dropped. Out-of-office replies are skipped.</p>
