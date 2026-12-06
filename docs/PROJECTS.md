@@ -92,6 +92,15 @@ Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSectio
 - **Board** (`?layout=board`): one column per status except Archived. Drag a card to another column (mouse, touch or
   keyboard), or use the status menu on the card, to change its status (`setProjectStatus`, needs `projects.edit`; RLS
   applies). The move shows at once and is undone with a message if it's refused.
+- **Side panel** (`?open=<project id>`): pressing a client's name in the table or on a board card opens the project in a
+  panel instead of leaving the page: progress, manager, next due date, the team's next steps (with who each is assigned
+  to), what's waiting on the client, the client links and the full board (tick, assign, add and edit tasks; changes go
+  through `agencyBoardAction`, the same `applyBoardOp` and RLS as the project page). "Open full project" goes to the
+  project page. Closing the panel goes back to the list.
+- **Operator** (`?layout=operator`): a left list of **My clients** (active projects you manage, or where a task is
+  assigned to you) or **Everyone's** (`&who=all`, every active project), with each client's stage, progress, what's
+  with the client and an Overdue flag; the chosen project (the first one by default) shows on the right, same as the
+  side panel.
 - The client's onboarding page stops showing a project once it's Closed or Archived.
 - **New project** (button on the page): pick the client account, the template (VSL, Webinar, CAM or an empty board),
   status, manager and client links. It's created as the signed-in person, so RLS needs the Projects module and

@@ -1,11 +1,11 @@
 "use server";
 
-import { createProject, isFunnelType, listSubAccounts, setProjectStatus, UserFacingError } from "@asr/core";
+import { applyBoardOp, createProject, isFunnelType, listSubAccounts, setProjectStatus, UserFacingError, type BoardOp } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { projectDetails } from "@/lib/project-form";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgency, requireModule } from "@/lib/session";
 
 /** The project board: a card dragged to another column (or moved with its menu). RLS checks the projects module. */
 export async function setProjectStatusAction(agencyId: string, subAccountId: string, projectId: string, status: string): Promise<DataResult<null>> {
@@ -36,4 +36,15 @@ export async function createAgencyProjectAction(agencyId: string, _: ActionState
   });
   if (state?.error) return state;
   redirect(target);
+}
+
+/** A board change made from the project panel on the agency's Projects page (same checks as on the project page). */
+export async function agencyBoardAction(agencyId: string, subAccountId: string, projectId: string, op: BoardOp): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "projects");
+    const id = await asUser((tx) => applyBoardOp(tx, { agencyId: ctx.agency.id, subAccountId }, projectId, op));
+    revalidatePath(`/agency/${agencyId}/projects`);
+    revalidatePath(`/s/${subAccountId}/projects/${projectId}`);
+    return id;
+  });
 }
