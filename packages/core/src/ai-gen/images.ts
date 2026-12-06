@@ -152,6 +152,7 @@ export async function fitSafeZone(image: Buffer, w: number, h: number): Promise<
   const scale = Math.min(band / h, (w - 2 * Math.ceil(w * STORY_SAFE.side)) / w);
   const iw = Math.floor(w * scale);
   const ih = Math.floor(h * scale);
+  const sharp = await loadSharp();
   const bg = await sharp(image).resize(w, h, { fit: "cover" }).blur(40).modulate({ brightness: 0.75 }).png().toBuffer();
   const fg = await sharp(image).resize(iw, ih, { fit: "fill", kernel: "lanczos3" }).png().toBuffer();
   return sharp(bg).composite([{ input: fg, left: Math.round((w - iw) / 2), top: top + Math.floor((band - ih) / 2) }]).png().toBuffer();
