@@ -3,7 +3,7 @@ import { INTAKE_UPLOAD_KINDS, INTAKE_UPLOADS, type IntakeCamField, type IntakeSe
 import { CheckCircle2, Circle, ExternalLink, FileVideo, Lock } from "lucide-react";
 import Link from "next/link";
 import { Badge, Card, CardBody, CardHeader } from "@/components/ui";
-import { CamFromIntake, SecretReveal, TeamActionButton } from "./intake-team";
+import { CamFromIntake, SecretReveal, SendFormLink, TeamActionButton } from "./intake-team";
 
 type Result<T> = { ok: true; data: T } | { ok?: false; error: string };
 
@@ -23,13 +23,17 @@ export function IntakeOverviewView({
   intake,
   funnels,
   defaultFunnelId,
+  recipients,
   actions,
 }: {
   subAccountId: string;
   intake: IntakeOverview;
   funnels: { id: string; name: string }[];
   defaultFunnelId: string | null;
+  /** The client's people who can be emailed a sign-in link to the form; null when the viewer can't send one. */
+  recipients: { userId: string; name: string | null; email: string }[] | null;
   actions: {
+    sendLink: (userId: string) => Promise<Result<null>>;
     reveal: (kind: IntakeSecretKind) => Promise<Result<string>>;
     applyTax: () => Promise<Result<null>>;
     connectGateway: () => Promise<Result<null>>;
@@ -109,6 +113,7 @@ export function IntakeOverviewView({
             <Link href={`/s/${subAccountId}/onboarding/intake`} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
               Open the form <ExternalLink className="size-3.5" />
             </Link>
+            {recipients && intake.status !== "submitted" ? <SendFormLink recipients={recipients} onSend={actions.sendLink} /> : null}
           </CardBody>
         </Card>
 

@@ -25,6 +25,7 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 import { getTaxProfile, isValidGstin, saveTaxProfile } from "./gst";
 import { verifyCredentials } from "./payment-providers";
 import { getCamInputs, patchCamInputs } from "./ai-gen/jobs";
+import { listSubAccountTeam } from "./team";
 import { MEDIA_MAX_BYTES, MEDIA_MIME, MEDIA_VIDEO_MAX_BYTES, MEDIA_VIDEO_MIME } from "./media";
 import { connectPaymentAccount } from "./payments";
 
@@ -304,6 +305,22 @@ export async function removeIntakeUpload(tx: UserTx, subAccountId: string, id: s
 export async function canViewIntakeSecrets(tx: UserTx, subAccountId: string): Promise<boolean> {
   const [row] = await tx.execute<{ ok: boolean }>(sql`select app.can(${subAccountId}::uuid, 'onboarding.view_secrets') as ok`);
   return row?.ok === true;
+}
+
+/** A client person the team can email a sign-in link to the onboarding form. */
+export type IntakeLinkRecipient = { userId: string; name: string | null; email: string };
+
+/**
+ * The client account's own people who can open the onboarding form (its admins, and members with Client onboarding),
+ * for the team's "Email the form link". Null for people who can't edit projects; read as the signed-in person (RLS).
+ */
+export async function intakeLinkRecipients(tx: UserTx, subAccountId: string): Promise<IntakeLinkRecipient[] | null> {
+  const [row] = await tx.execute<{ ok: boolean }>(sql`select app.can(${subAccountId}::uuid, 'projects.edit') as ok`);
+  if (row?.ok !== true) return null;
+  const team = await listSubAccountTeam(tx, subAccountId);
+  return team
+    .filter((m) => m.email && (m.role === "admin" || m.modules.includes("onboarding")))
+    .map((m) => ({ userId: m.userId, name: m.name, email: m.email! }));
 }
 
 /** Everything the team's Intake tab shows, without login values (those are read one at a time, by people allowed to). */

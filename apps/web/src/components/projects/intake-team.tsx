@@ -1,7 +1,7 @@
 "use client";
 
 import type { IntakeCamField, IntakeSecretKind } from "@asr/core/client-intake-form";
-import { Check, Copy, Eye, EyeOff, Loader2, Sparkles } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Loader2, Mail, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -139,6 +139,46 @@ export function CamFromIntake({
           <Link href={`/s/${subAccountId}/project-studio${funnelId ? `?funnel=${funnelId}` : ""}`} className="inline-block font-medium text-brand hover:underline">Open the CAM inputs</Link>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** "Email the form link": a one-time sign-in link to the form, for one of the client's own people. */
+export function SendFormLink({
+  recipients,
+  onSend,
+}: {
+  recipients: { userId: string; name: string | null; email: string }[];
+  onSend: (userId: string) => Promise<Result<null>>;
+}) {
+  const [userId, setUserId] = useState(recipients[0]?.userId ?? "");
+  const [pending, start] = useTransition();
+  if (!recipients.length) return <p className="text-xs text-muted">Invite the client from Team (with Client onboarding) to email them a sign-in link to the form.</p>;
+  return (
+    <div className="space-y-2">
+      {recipients.length > 1 ? (
+        <Select aria-label="Send the link to" value={userId} onChange={(e) => setUserId(e.target.value)}>
+          {recipients.map((r) => <option key={r.userId} value={r.userId}>{r.name ? `${r.name} (${r.email})` : r.email}</option>)}
+        </Select>
+      ) : (
+        <p className="truncate text-xs text-muted">To {recipients[0]!.name ? `${recipients[0]!.name} (${recipients[0]!.email})` : recipients[0]!.email}</p>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={pending || !userId}
+        onClick={() =>
+          start(async () => {
+            const res = await onSend(userId);
+            if (!res.ok) return void toast.error(res.error);
+            toast.success("Sign-in link sent. It opens the form and works once.");
+          })
+        }
+      >
+        {pending ? <Loader2 className="animate-spin" /> : <Mail />}
+        Email the form link
+      </Button>
     </div>
   );
 }

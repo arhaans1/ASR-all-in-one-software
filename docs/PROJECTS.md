@@ -75,12 +75,31 @@ section (pillar table included), how far the form is, and what's waiting for the
   intake: coach name, story, credentials, guarantee, buyer notes (audience, method and positioning answers), logo and
   coach photos. It fills only empty fields, so nothing the team wrote is overwritten.
 
+- **Email the form link** (people who can edit projects, while the form isn't submitted): sends one of the client
+  account's own people (its admins, and members with Client onboarding) a one-time sign-in link that opens the form.
+  It's Supabase's magic link with `shouldCreateUser: false`, so it never creates an account: someone who hasn't
+  accepted their invitation yet gets "resend their invitation from Team" instead. The person signs in as themselves,
+  so RLS applies as usual and nothing about the form is public (it has file uploads, which public forms never get).
+  No MCP tool sends it, since it emails a client.
+
+### Sign-in links
+
+Anyone can ask for one on the sign-in page: **Email me a sign-in link** (`/login?mode=link`, keeps `next`). The answer
+is the same whether or not the address has an account. Links are sent from a client without session storage, so they
+work on whichever device they're opened (no PKCE verifier needed): with the Send Email Hook on, the link carries a
+`token_hash` and `/auth/confirm` verifies it; without it, Supabase puts the session in the address's #fragment, which
+`/auth/confirm` passes to `/auth/link`, where the browser hands the tokens to the server (`adoptLinkSession`, which
+checks them with Supabase) and then opens `next`. Code: `apps/web/src/lib/supabase/sign-in-link.ts`.
+
+A first-time prompt for accounts with no project isn't needed: the Projects page's empty state offers "New project",
+and the client's Client onboarding page links to the form before any project exists.
+
 MCP tools: `get_client_intake` (answers, completion, files, what's waiting; logins are listed by kind only, never their
 values) and `use_intake_for_cam_inputs`.
 
 Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSection`, `submitIntake`, `saveIntakeSecret`,
 `readIntakeSecrets`, `listIntakeUploads`, `registerIntakeUpload`, `removeIntakeUpload`, `getIntakeOverview`,
-`readIntakeSecret`, `teamConnectIntakeGateway`, `applyIntakeToCamInputs`). Migrations 0282, 0283 and 0284.
+`readIntakeSecret`, `teamConnectIntakeGateway`, `applyIntakeToCamInputs`, `intakeLinkRecipients`). Migrations 0282, 0283 and 0284.
 
 ## Agency projects page
 

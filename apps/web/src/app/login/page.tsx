@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { cn, Field } from "@/components/ui";
-import { sendPasswordReset, signIn, signInWithGoogle, signUp } from "./actions";
+import { sendPasswordReset, sendSignInLinkAction, signIn, signInWithGoogle, signUp } from "./actions";
 import { ForwardLinkHash } from "../auth/set-password/forward-hash";
 import { GoogleButton } from "@/components/google-button";
 import { appMetadata } from "@/lib/pwa";
@@ -44,6 +44,7 @@ export default async function LoginPage({
   );
   const signup = mode === "signup";
   const forgot = mode === "forgot";
+  const emailLink = mode === "link";
   const tab = (m: "signin" | "signup") => {
     const q = new URLSearchParams();
     if (m === "signup") q.set("mode", "signup");
@@ -99,6 +100,21 @@ export default async function LoginPage({
               <ActionForm action={sendPasswordReset} className="mt-6 space-y-4">
                 <Field label="Email" name="email" type="email" autoComplete="email" required />
                 <SubmitButton className="w-full">Email me a link</SubmitButton>
+              </ActionForm>
+              <p className="mt-6 text-center text-sm">
+                <Link href={tab("signin")} className="font-medium text-brand hover:underline">
+                  Back to sign in
+                </Link>
+              </p>
+            </>
+          ) : emailLink ? (
+            <>
+              <h2 className="text-2xl font-semibold tracking-tight text-ink">Sign in with an email link</h2>
+              <p className="mt-1 text-sm text-muted">We&apos;ll email you a link that signs you in, no password needed. It works once and expires soon.</p>
+              <ActionForm action={sendSignInLinkAction} className="mt-6 space-y-4">
+                <input type="hidden" name="next" value={next} />
+                <Field label="Email" name="email" type="email" autoComplete="email" required />
+                <SubmitButton className="w-full">Email me a sign-in link</SubmitButton>
               </ActionForm>
               <p className="mt-6 text-center text-sm">
                 <Link href={tab("signin")} className="font-medium text-brand hover:underline">
@@ -163,9 +179,12 @@ export default async function LoginPage({
               <Field label="Email" name="email" type="email" autoComplete="email" required />
               <Field label="Password" name="password" type="password" autoComplete="current-password" required />
               <SubmitButton className="w-full">Sign in</SubmitButton>
-              <p className="text-center text-sm">
+              <p className="flex justify-center gap-4 text-center text-sm">
                 <Link href="/login?mode=forgot" className="text-muted hover:text-ink hover:underline">
                   Forgot password?
+                </Link>
+                <Link href={`/login?mode=link${next !== "/" ? `&next=${encodeURIComponent(next)}` : ""}`} className="text-muted hover:text-ink hover:underline">
+                  Email me a sign-in link
                 </Link>
               </p>
             </ActionForm>
