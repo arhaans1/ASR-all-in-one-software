@@ -195,6 +195,10 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             ? { type, courseId: null, moduleNumber: null }
           : type === "course_completed"
             ? { type, courseId: null }
+          : type === "checkout_abandoned"
+            ? { type, productId: null, minutes: 60 }
+          : type === "invoice_overdue"
+            ? { type, days: 1 }
           : isProductTrigger(type)
             ? { type, productId: null }
             : type === "tag_added" || type === "tag_removed"
@@ -337,6 +341,29 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               ) : null}
               {isProductTrigger(trigger.type) && "productId" in trigger ? refMulti("Products", options.products, "Any product") : null}
               {"webinarId" in trigger ? refMulti("Webinars", options.webinars, "Any webinar") : null}
+              {trigger.type === "invoice_overdue" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-overdue-days" hint="0 = on the due date">Days after the due date</Label>
+                    <Input id="trig-overdue-days" type="number" min={0} max={365} className="w-28" value={trigger.days} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, days: Math.max(0, Number(e.target.value) || 0) }); touch(); }} />
+                  </div>
+                  <p className="w-full text-xs text-muted">
+                    Runs for the invoice&apos;s contact when a sent invoice is still unpaid that many days after its due date (by your account&apos;s time zone). Once per invoice; moving the due date starts it again. Use {"{{invoice.number}}"}, {"{{invoice.amount_due}}"}, {"{{invoice.due_date}}"} and {"{{invoice.link}}"} (to view and pay) in your messages. Add a few of these automations (0, 3 and 7 days) for a reminder series.
+                  </p>
+                </>
+              ) : null}
+              {trigger.type === "checkout_abandoned" ? (
+                <>
+                  {refMulti("Products", options.products, "Any product")}
+                  <div>
+                    <Label htmlFor="trig-abandon-min" hint="10 to 10,080 (7 days)">Not paid after (minutes)</Label>
+                    <Input id="trig-abandon-min" type="number" min={10} max={10080} className="w-28" value={trigger.minutes} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, minutes: Number(e.target.value) || 10 }); touch(); }} />
+                  </div>
+                  <p className="w-full text-xs text-muted">
+                    Runs when someone fills in their details on the product&apos;s checkout but hasn&apos;t paid after that long. They become a contact (source &ldquo;Checkout: product&rdquo;). Only their latest try counts, and not once they&apos;ve paid. Use {"{{order.product_name}}"}, {"{{order.amount}}"} and {"{{order.checkout_link}}"} (back to the checkout) in your messages. Checked every few minutes.
+                  </p>
+                </>
+              ) : null}
               {trigger.type === "webinar_watch_minutes" ? (
                 <div>
                   <Label htmlFor="trigger-minutes" hint="on our own webinar page; once per webinar">Minutes watched</Label>
@@ -653,6 +680,29 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
             <option value="hours">hours</option>
             <option value="days">days</option>
           </Select>
+        </div>
+      );
+    case "drip":
+      return (
+        <div className={box}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-32">
+              <Label htmlFor={f("drip-n")}>Contacts per batch</Label>
+              <Input id={f("drip-n")} type="number" min={1} max={100000} value={s.batchSize} disabled={disabled} onChange={(e) => onChange({ batchSize: Number(e.target.value) })} />
+            </div>
+            <div className="w-24">
+              <Label htmlFor={f("drip-every")}>Every</Label>
+              <Input id={f("drip-every")} type="number" min={1} max={720} value={s.every} disabled={disabled} onChange={(e) => onChange({ every: Number(e.target.value) })} />
+            </div>
+            <Select value={s.unit} disabled={disabled} aria-label="Drip interval unit" onChange={(e) => onChange({ unit: e.target.value as "hours" })} className="w-32">
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </Select>
+          </div>
+          <p className="text-xs text-muted">
+            Lets at most {s.batchSize || "…"} contacts through every {s.every === 1 ? s.unit.replace(/s$/, "") : `${s.every || "…"} ${s.unit}`}. The first ones carry on straight away; the rest wait for the next batch. Handy after a big import, so emails and calls are spread out.
+          </p>
         </div>
       );
     case "send_email":

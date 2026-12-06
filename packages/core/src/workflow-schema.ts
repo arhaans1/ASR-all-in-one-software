@@ -14,6 +14,7 @@ export const TRIGGER_TYPES = {
   appointment_cancelled: "Appointment cancelled",
   appointment_rescheduled: "Appointment rescheduled (moved to another time)",
   order_paid: "Payment received",
+  checkout_abandoned: "Checkout abandoned (details filled in, not paid)",
   order_refunded: "Payment refunded in full",
   subscription_renewed: "Subscription or instalment renewed",
   subscription_payment_failed: "Subscription payment failed",
@@ -31,6 +32,7 @@ export const TRIGGER_TYPES = {
   customer_replied: "Customer replied (email or WhatsApp)",
   email_event: "Email opened or link clicked",
   document_status_changed: "Proposal, estimate, contract or invoice accepted, signed, paid…",
+  invoice_overdue: "Invoice overdue (unpaid X days after its due date)",
   task_completed: "Task completed",
   note_added: "Note added (by a team member)",
   contact_changed: "Contact changed (a field got a new value)",
@@ -77,6 +79,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable(), productIds: refIds }),
   /** The order was refunded in full (from the app or in the provider's dashboard). */
+  z.object({ type: z.literal("invoice_overdue"), days: z.coerce.number().int().min(0).max(365, "At most 365 days").default(1) }),
+  z.object({ type: z.literal("checkout_abandoned"), productId: z.string().nullable(), productIds: refIds, minutes: z.coerce.number().int().min(10, "At least 10 minutes").max(10080, "At most 7 days (10,080 minutes)").default(60) }),
   z.object({ type: z.literal("order_refunded"), productId: z.string().nullable(), productIds: refIds }),
   /** A later charge of a subscription or instalment plan went through (the first one is "Payment received"). */
   z.object({ type: z.literal("subscription_renewed"), productId: z.string().nullable(), productIds: refIds }),
@@ -247,6 +251,7 @@ export const STEP_TYPES = {
   wait_event: "Wait until event time",
   wait_window: "Wait for a time window",
   wait_until: "Wait until they reply, book, pay… (or time runs out)",
+  drip: "Drip (let contacts through in batches)",
   register_webinar: "Register for webinar",
   send_email: "Send email",
   send_whatsapp: "Send WhatsApp message",
@@ -393,6 +398,17 @@ const simpleSteps = [
       to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, "Use a time like 18:00").default("18:00"),
     })
     .refine((s) => s.from < s.to, { path: ["to"], message: "The window must end after it starts" }),
+  /**
+   * Lets contacts through in batches (GHL's Drip mode): at most batchSize every `every` `unit`. The first ones go
+   * straight on; the rest wait for the next batch. Useful after a big import or a broadcast-style automation.
+   */
+  z.object({
+    id,
+    type: z.literal("drip"),
+    batchSize: z.coerce.number().int().min(1, "At least 1 contact per batch").max(100000).default(50),
+    every: z.coerce.number().int().min(1).max(720).default(1),
+    unit: z.enum(["minutes", "hours", "days"]).default("hours"),
+  }),
   /**
    * Waits until the contact replies, books, pays or has a tag (since this step began; a tag counts if they have it),
    * or until the time-out passes, whichever comes first. Checked every few minutes. Follow with an If / else to send
@@ -688,6 +704,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, days: ["mon", "tue", "wed", "thu", "fri"], from: "09:00", to: "18:00" };
     case "wait_until":
       return { id: stepId, type, condition: "replied", tag: "", amount: 2, unit: "days" };
+    case "drip":
+      return { id: stepId, type, batchSize: 50, every: 1, unit: "hours" };
     case "move_opportunity":
       return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}" };
     case "set_opportunity_status":
@@ -806,6 +824,8 @@ export function describeStep(s: WorkflowStep): string {
     }
     case "wait_window":
       return `Wait for ${windowDays(s.days)} ${s.from}–${s.to}`;
+    case "drip":
+      return `Drip: ${s.batchSize} ${s.batchSize === 1 ? "contact" : "contacts"} every ${s.every === 1 ? s.unit.replace(/s$/, "") : `${s.every} ${s.unit}`}`;
     case "wait_until":
       return `Wait until ${WAIT_UNTIL[s.condition]}${s.condition === "has_tag" ? ` “${s.tag}”` : ""} (at most ${s.amount} ${s.amount === 1 ? s.unit.slice(0, -1) : s.unit})`;
     case "move_opportunity":

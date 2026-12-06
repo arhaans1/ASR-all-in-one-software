@@ -28,6 +28,8 @@ import { roomToken, webinarJoinPath } from "./webinars";
 import { runMetaEventStep } from "./meta-events";
 import { DEFAULT_REVIEW_MESSAGE, DEFAULT_REVIEW_SUBJECT, newReviewToken, reviewLinkPath, reviewMessage } from "./reputation";
 import { descNullsLast } from "./sql-order";
+import { formatMoney } from "./payments";
+import { documentLink } from "./documents";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
@@ -441,6 +443,48 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       .then(([row]) => ((ctx as Record<string, unknown>).webhook = row?.w ?? {}))
       .catch((error) => console.error("webhook merge fields", error));
   }
+  // {{order.*}}: the order this run started from (a "Checkout abandoned" run), with a link back to its checkout.
+  if (/\{\{\s*order\./.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ o: { product_id: string | null; product_name: string; amount: number; currency: string; coupon_code: string | null } | null }>(sql`select app.workflow_order(${e.id}) as o`))
+      .then(([row]) => {
+        const o = row?.o;
+        let amount = "";
+        try {
+          amount = o ? formatMoney(o.amount, o.currency) : "";
+        } catch {
+          amount = o ? `${o.currency} ${(o.amount / 100).toFixed(2)}` : "";
+        }
+        (ctx as Record<string, unknown>).order = o
+          ? { product_name: o.product_name, amount, currency: o.currency, coupon_code: o.coupon_code ?? "", checkout_link: o.product_id && origin ? `${origin}/pay/${o.product_id}` : "" }
+          : {};
+      })
+      .catch((error) => console.error("order merge fields", error));
+  }
+  // {{invoice.*}}: the invoice this run started from (an "Invoice overdue" run), with the client's link to pay it.
+  if (/\{\{\s*invoice\./.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ d: { id: string; number: string; title: string | null; total: number; paid_amount: number; currency: string; due_date: string | null } | null }>(sql`select app.workflow_invoice(${e.id}) as d`))
+      .then(([row]) => {
+        const d = row?.d;
+        const money = (n: number) => {
+          try {
+            return formatMoney(n, d!.currency);
+          } catch {
+            return `${d!.currency} ${(n / 100).toFixed(2)}`;
+          }
+        };
+        const due = d?.due_date ? new Date(`${d.due_date}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
+        let link = "";
+        try {
+          link = d && origin ? documentLink(origin, d.id) : "";
+        } catch {
+          link = "";
+        }
+        (ctx as Record<string, unknown>).invoice = d
+          ? { number: d.number, title: d.title ?? "", total: money(d.total), amount_due: money(Math.max(0, d.total - d.paid_amount)), due_date: due, link }
+          : {};
+      })
+      .catch((error) => console.error("invoice merge fields", error));
+  }
   // {{ai.answer}}: the last "Ask AI" answer of this run (kept on the enrollment across waits).
   if (/\{\{\s*ai\./.test(JSON.stringify(e.steps))) {
     await run((tx) => tx.execute<{ c: { answer?: string } | null }>(sql`select app.workflow_ai_context(${e.id}) as c`))
@@ -493,6 +537,19 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           // on the tick at its minute instead of one tick later.
           const at = new Date((deps.now?.() ?? new Date()).getTime() + waitMs(step) - 5_000);
           await advance(i + 1, "active", at, null, "waiting", `${describeStep(step)} (until ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
+          return "waiting";
+        }
+        case "drip": {
+          // Its batch's release time; the first ones in a batch go straight on, the rest wait (GHL's Drip mode).
+          const seconds = Math.round(waitMs({ amount: step.every, unit: step.unit }) / 1000);
+          const [row] = await run((tx) => tx.execute<{ at: string | Date | null }>(sql`select app.workflow_drip_slot(${e.id}, ${step.id}, ${step.batchSize}, ${seconds}) as at`));
+          const at = row?.at ? new Date(row.at) : null;
+          if (!at || at.getTime() <= now().getTime() + 30_000) {
+            detail = `${describeStep(step)}: let through now`;
+            break;
+          }
+          skipMessages = false;
+          await advance(i + 1, "active", new Date(at.getTime() - 5_000), null, "waiting", `${describeStep(step)} (next batch at ${at.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
           return "waiting";
         }
         case "wait_event": {
