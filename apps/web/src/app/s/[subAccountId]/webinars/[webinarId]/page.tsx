@@ -11,12 +11,14 @@ import { Badge, buttonClass, Card, CardBody, CardHeader, EmptyState, PageHeader,
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
+import { zoneTime } from "@/lib/zone-time";
 import { answerQuestionAction, deleteWebinarAction, saveWebinarAction } from "../actions";
 import { WebinarEditor, type EditorWebinar } from "./editor";
 import { YouTubeCard } from "./youtube-card";
 
 export const metadata = { title: "Webinar" };
-const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+// Times on this page are in the webinar's own time zone, the one its sessions are set in.
+const TIME: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
 const TABS = [
   { key: "setup", label: "Setup" },
   { key: "moments", label: "Moments" },
@@ -146,7 +148,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
                       <span className="font-medium text-ink">{q.name}</span>
                       <span className="text-muted">
                         {" "}
-                        · {TIME.format(q.sessionAt)} session · at {formatClock(q.atSecond)}
+                        · {zoneTime(q.sessionAt, w.timezone, TIME)} session · at {formatClock(q.atSecond)}
                       </span>
                     </p>
                     {q.answer ? <Badge tone="success">Answered</Badge> : q.hidden ? <Badge>Hidden</Badge> : <Badge tone="warning">Waiting</Badge>}
@@ -195,7 +197,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
                     <tbody>
                       {a.sessions.map((x) => (
                         <tr key={x.at.toISOString()} className={table.row}>
-                          <td className={`${table.td} text-muted`}>{TIME.format(x.at)}</td>
+                          <td className={`${table.td} text-muted`}>{zoneTime(x.at, w.timezone, TIME)}</td>
                           <td className={`${table.td} tabular-nums`}>{x.registered}</td>
                           <td className={`${table.td} tabular-nums`}>{x.attended} <span className="text-xs text-muted">({x.registered ? Math.round((x.attended / x.registered) * 100) : 0}%)</span></td>
                           <td className={`${table.td} tabular-nums`}>{x.clicked}</td>
@@ -271,7 +273,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
                               <td className={table.td}>{r.reachedPitch ? <Badge tone="success">Stayed</Badge> : r.leftEarly ? <Badge tone="warning">Left before</Badge> : "—"}</td>
                               <td className={`${table.td} tabular-nums`}>{r.sessions}</td>
                               <td className={`${table.td} tabular-nums`}>{r.skips || "—"}</td>
-                              <td className={`${table.td} text-muted`}>{r.lastSeenAt ? TIME.format(r.lastSeenAt) : "—"}</td>
+                              <td className={`${table.td} text-muted`}>{r.lastSeenAt ? zoneTime(r.lastSeenAt, w.timezone, TIME) : "—"}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -325,7 +327,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
                     </Link>
                     <p className="text-xs text-muted">{r.email}</p>
                   </td>
-                  <td className={`${table.td} text-muted`}>{TIME.format(r.sessionAt)}</td>
+                  <td className={`${table.td} text-muted`}>{zoneTime(r.sessionAt, w.timezone, TIME)}</td>
                   <td className={table.td}>{r.attendedAt ? "Yes" : "—"}</td>
                   <td className={table.td}>{r.offerClickedAt ? "Clicked" : "—"}</td>
                 </tr>

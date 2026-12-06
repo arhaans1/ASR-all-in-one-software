@@ -4,10 +4,12 @@ import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
+import { zoneTime } from "@/lib/zone-time";
 import { createWebinarAction } from "./actions";
 
 export const metadata = { title: "Webinars" };
-const TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+// A live webinar's start in its own time zone, the one its times are set in.
+const TIME: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
 
 export default async function WebinarsPage({ params }: { params: Promise<{ subAccountId: string }> }) {
   const { subAccountId } = await params;
@@ -31,7 +33,7 @@ export default async function WebinarsPage({ params }: { params: Promise<{ subAc
               {list.map((w) => (
                 <tr key={w.id} className={table.row}>
                   <td className={table.td}><Link href={`/s/${subAccountId}/webinars/${w.id}`} className="font-medium text-ink hover:underline">{w.title}</Link> {w.status === "published" ? <Badge tone="success">Live</Badge> : <Badge>Draft</Badge>}</td>
-                  <td className={`${table.td} text-muted`}>{w.kind === "live" ? (w.startsAt ? TIME.format(w.startsAt) : "—") : `Daily ${w.dailyTimes.join(", ")}`}</td>
+                  <td className={`${table.td} text-muted`}>{w.kind === "live" ? (w.startsAt ? zoneTime(w.startsAt, w.timezone, TIME) : "—") : `Daily ${w.dailyTimes.join(", ")}`}</td>
                   <td className={table.td}>{w.registered}</td>
                   <td className={table.td}>{w.attended}{w.registered ? ` (${Math.round((w.attended / w.registered) * 100)}%)` : ""}</td>
                   <td className={table.td}>{w.clicked}</td>

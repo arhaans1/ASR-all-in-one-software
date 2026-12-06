@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { usd } from "@/components/ai-spend";
 import { Badge, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
+import { zoneTime } from "@/lib/zone-time";
 import { ImageGrid } from "./image-grid";
 import { JobActions } from "./job-actions";
 
@@ -26,7 +27,7 @@ export default async function JobPage({ params }: { params: Promise<{ subAccount
   return (
     <>
       {live ? <meta httpEquiv="refresh" content="8" /> : null}
-      <PageHeader title={JOB_KIND_LABELS[job.kind as JobKind] ?? job.kind} description={`Started ${job.createdAt.toLocaleString("en-IN")} · cost so far $${Number(job.costUsd).toFixed(2)}`} />
+      <PageHeader title={JOB_KIND_LABELS[job.kind as JobKind] ?? job.kind} description={`Started ${zoneTime(job.createdAt, ctx.subAccount.timezone)} · cost so far $${Number(job.costUsd).toFixed(2)}`} />
       <Card className="max-w-3xl">
         <CardBody className="space-y-3 text-sm">
           <p>

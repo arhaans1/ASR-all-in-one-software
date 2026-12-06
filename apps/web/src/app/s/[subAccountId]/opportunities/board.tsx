@@ -25,24 +25,24 @@ import { Dialog, Sheet } from "@/components/ui/overlay";
 import { openConversationAction } from "../conversations/actions";
 import { addDealNoteAction, createOpportunityAction, dealNotesAction, deleteOpportunityAction, moveOpportunityAction, saveCardFieldsAction, updateOpportunityAction, type DealNote } from "./actions";
 import { CardIcon } from "./card-icons";
-import { SHORT_TIME, zoneTime, DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 
 export type ContactOption = { id: string; name: string };
 
 const STATUS_TONE = { open: "brand", won: "success", lost: "danger", abandoned: "neutral" } as const;
 
-function ago(d: Date) {
+function ago(d: Date, timeZone: string | null | undefined) {
   const days = Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000);
   if (days <= 0) return "today";
   if (days === 1) return "yesterday";
   if (days < 30) return `${days}d ago`;
-  return DAY_MONTH.format(new Date(d));
+  return zoneTime(d, timeZone, DAY_MONTH);
 }
-// Made once: a formatter costs 30-70 µs to make, and the board formats a few values per card.
-const DAY_MONTH = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short" });
-const DATE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", year: "numeric" });
+// Dates in the account's time zone (zoneTime reuses one formatter per zone and format).
+const DAY_MONTH: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+const DATE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
 
-type CardCtx = { fields: string[]; dealFields: CustomFieldDef[] };
+type CardCtx = { fields: string[]; dealFields: CustomFieldDef[]; timeZone?: string | null };
 
 function customText(v: unknown) {
   if (v == null || v === "") return null;
@@ -97,9 +97,9 @@ function DealCardBody({ deal, dragging, card }: { deal: BoardDeal; dragging?: bo
             case "owner":
               return <div key={k}>{line(<CardIcon name="user" className="size-3.5" />, deal.ownerName, "Owner")}</div>;
             case "created":
-              return <div key={k}>{line(<CardIcon name="calendar-plus" className="size-3.5" />, `Created ${DATE.format(new Date(deal.createdAt))}`, "Created on")}</div>;
+              return <div key={k}>{line(<CardIcon name="calendar-plus" className="size-3.5" />, `Created ${zoneTime(deal.createdAt, card.timeZone, DATE)}`, "Created on")}</div>;
             case "updated":
-              return <div key={k}>{line(<CardIcon name="clock" className="size-3.5" />, `Updated ${ago(deal.updatedAt)}`, `Updated ${DATE.format(new Date(deal.updatedAt))}`)}</div>;
+              return <div key={k}>{line(<CardIcon name="clock" className="size-3.5" />, `Updated ${ago(deal.updatedAt, card.timeZone)}`, `Updated ${zoneTime(deal.updatedAt, card.timeZone, DATE)}`)}</div>;
             case "tags":
               return deal.tags.length ? (
                 <div key={k} className="flex flex-wrap gap-1">
@@ -430,7 +430,7 @@ export function Board({
   const [, startTransition] = useTransition();
   useEffect(() => setColumns(stages), [stages]);
   useEffect(() => setFields(cardFields), [cardFields]);
-  const card: CardCtx = { fields, dealFields };
+  const card: CardCtx = { fields, dealFields, timeZone };
   const saveFields = (next: string[]) =>
     startSaving(async () => {
       const before = fields;

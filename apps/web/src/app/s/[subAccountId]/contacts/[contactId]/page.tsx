@@ -343,6 +343,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
               canSend={ctx.level === "platform_admin" || ctx.permissions.includes("reputation.send")}
               hasEmail={Boolean(c.email)}
               hasPhone={Boolean(c.phone)}
+              timeZone={ctx.subAccount.timezone}
             />
           ) : null}
 
