@@ -7,6 +7,7 @@ import { z } from "zod";
 import { formText, runAction, type ActionState } from "@/lib/actions";
 import { safeNext } from "@/lib/safe-next";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { sendSignInLink } from "@/lib/supabase/sign-in-link";
 
 const credentials = z.object({
   email: z.email("Enter a valid email"),
@@ -86,5 +87,18 @@ export async function sendPasswordReset(_: ActionState, form: FormData): Promise
     if (error && /rate limit|too many|seconds/i.test(error.message)) throw new UserFacingError("Please wait a minute before asking again.");
     if (error) console.warn("password reset email failed", error.message);
     return { message: "If that email has an account, a link to set a new password is on its way. Check your inbox (and spam)." };
+  });
+}
+
+/**
+ * "Email me a sign-in link": a one-time link that signs an existing person in (no password), back to `next`.
+ * Always answers the same way, so it doesn't tell anyone which emails have accounts.
+ */
+export async function sendSignInLinkAction(_: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const email = z.email("Enter a valid email").parse(formText(form, "email").trim().toLowerCase());
+    const r = await sendSignInLink(email, safeNext(formText(form, "next")));
+    if (r === "rate_limited") throw new UserFacingError("Please wait a minute before asking again.");
+    return { message: "If that email has an account, a sign-in link is on its way. Check your inbox (and spam)." };
   });
 }

@@ -3,13 +3,21 @@ import { NextResponse, type NextRequest } from "next/server";
 import { safeNext } from "@/lib/safe-next";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-/** Landing page for email confirmation / magic links (both the PKCE `code` and `token_hash` styles). */
+/** Landing page for email confirmation / magic links (the PKCE `code` and `token_hash` styles; a #fragment session goes on to /auth/link). */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get("code");
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type") as EmailOtpType | null;
   const supabase = await createSupabaseServerClient();
+
+  // Neither: the link may carry the session in the address's #fragment (links sent without session storage,
+  // when the Send Email Hook isn't on). The fragment never reaches the server but survives the redirect.
+  if (!code && !(tokenHash && type)) {
+    const link = new URL("/auth/link", origin);
+    link.searchParams.set("next", safeNext(searchParams.get("next")));
+    return NextResponse.redirect(link);
+  }
 
   let ok = false;
   if (code) {

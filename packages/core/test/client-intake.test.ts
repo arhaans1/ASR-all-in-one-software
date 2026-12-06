@@ -9,6 +9,7 @@ import {
   checkIntakeUpload,
   getCamInputs,
   getIntakeOverview,
+  intakeLinkRecipients,
   intakeAnswersView,
   intakeCamPatch,
   intakeCamValues,
@@ -405,6 +406,20 @@ describe("intake for the team (database)", () => {
     const after = await as(owner, (tx) => getIntakeOverview(tx, sub3));
     expect(after.pending).toEqual({ taxProfile: false, gatewayKey: false });
     expect(after.secretsSaved.map((s) => s.kind)).toEqual(["domain_login"]);
+  });
+
+  it("lists the client's own people who can open the form for the team's sign-in link, and nobody else", async () => {
+    const bookkeeper = await t.createUser("bookkeeper@example.com");
+    const clientAdmin = await t.createUser("client-admin@example.com");
+    await t.admin.insert(subAccountMembers).values([
+      { subAccountId: sub3, agencyId, userId: bookkeeper, role: "user", modules: ["payments"] },
+      { subAccountId: sub3, agencyId, userId: clientAdmin, role: "admin", modules: [] },
+    ]);
+    const list = await as(owner, (tx) => intakeLinkRecipients(tx, sub3));
+    expect(list?.map((r) => r.email).sort()).toEqual(["client-admin@example.com", "client@example.com"]);
+    // People who can't edit projects (the client themselves, outsiders) get nothing to send.
+    expect(await as(client, (tx) => intakeLinkRecipients(tx, sub3))).toBeNull();
+    expect(await as(outsider, (tx) => intakeLinkRecipients(tx, sub3))).toBeNull();
   });
 
   it("fills the CAM inputs from the intake without overwriting what the team wrote", async () => {

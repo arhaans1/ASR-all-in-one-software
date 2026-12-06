@@ -1,4 +1,4 @@
-import { buildJourney, funnelLabel, getClientIntake, getIntakeOverview, getProject, listAgencyTeam, listFunnels, projectStatusLabel, summarizeProject } from "@asr/core";
+import { buildJourney, funnelLabel, getClientIntake, getIntakeOverview, getProject, intakeLinkRecipients, listAgencyTeam, listFunnels, projectStatusLabel, summarizeProject } from "@asr/core";
 import { FUNNEL_TYPES } from "@asr/core/project-templates";
 import { formatProjectDate } from "@asr/core/project-progress";
 import { ArrowLeft, ExternalLink, FolderOpen, Image as ImageIcon, PlayCircle, FileText } from "lucide-react";
@@ -15,7 +15,7 @@ import { cn } from "@/components/ui/cn";
 import { Badge, buttonClass, Card, CardBody, CardHeader, Checkbox, Label, PageHeader, SelectField, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
 import { applyTemplateAction, boardAction, deleteProjectAction, saveNotesAction, updateProjectAction } from "../actions";
-import { applyIntakeTaxAction, connectIntakeGatewayTeamAction, intakeToCamAction, revealIntakeSecretAction } from "../intake-actions";
+import { applyIntakeTaxAction, connectIntakeGatewayTeamAction, intakeToCamAction, revealIntakeSecretAction, sendIntakeLinkAction } from "../intake-actions";
 
 export const metadata = { title: "Project" };
 
@@ -24,13 +24,14 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   if (!/^[0-9a-f-]{36}$/i.test(projectId)) notFound();
   const tab = (await searchParams).tab === "intake" ? "intake" : "board";
   const ctx = await requireModule(subAccountId, "projects");
-  const [project, operators, intake, overview, funnels] = await asUser((tx) =>
+  const [project, operators, intake, overview, funnels, recipients] = await asUser((tx) =>
     Promise.all([
       getProject(tx, subAccountId, projectId),
       listAgencyTeam(tx, ctx.agency.id),
       getClientIntake(tx, subAccountId),
       tab === "intake" ? getIntakeOverview(tx, subAccountId) : null,
       tab === "intake" ? listFunnels(tx, subAccountId) : [],
+      tab === "intake" ? intakeLinkRecipients(tx, subAccountId) : null,
     ]),
   );
   if (!project) notFound();
@@ -87,7 +88,9 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           intake={overview}
           funnels={funnels.map((f) => ({ id: f.id, name: f.name }))}
           defaultFunnelId={funnels.find((f) => f.type === "cam")?.id ?? funnels[0]?.id ?? null}
+          recipients={recipients}
           actions={{
+            sendLink: sendIntakeLinkAction.bind(null, subAccountId),
             reveal: revealIntakeSecretAction.bind(null, subAccountId),
             applyTax: applyIntakeTaxAction.bind(null, subAccountId, projectId),
             connectGateway: connectIntakeGatewayTeamAction.bind(null, subAccountId, projectId),

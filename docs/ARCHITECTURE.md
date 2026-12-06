@@ -64,6 +64,9 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
   `EMAIL_FROM`'s), logo and colour, with no mention of ASR, and its link opens `/auth/confirm` on that
   domain so the session is set there. Otherwise it's ASR's look on `APP_URL`. Links use `token_hash`, so
   they skip Supabase's own verify page. Code in `packages/core/src/auth-emails.ts`.
+- Sign-in links ("Email me a sign-in link", the Intake tab's "Email the form link") are magic links that never
+  create an account. Without the hook, Supabase returns the session in the #fragment: `/auth/confirm` sends it on to
+  `/auth/link`, which hands the tokens to the server to check and set. See docs/PROJECTS.md "Sign-in links".
 - Team invitations (agency and client teams, new client owners) use the same brand once the agency's
   app domain is live (`agencyEmailBrand`).
 - Email change with "Secure email change" sends two emails; Supabase's hash names are swapped
