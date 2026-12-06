@@ -27,6 +27,7 @@ export const TRIGGER_TYPES = {
   tag_removed: "Tag removed",
   opportunity_stage_changed: "Deal moved to a stage (or created in it)",
   opportunity_status_changed: "Deal won, lost or abandoned (status changed)",
+  opportunity_stale: "Deal stuck in a stage (no changes for X days)",
   customer_replied: "Customer replied (email or WhatsApp)",
   email_event: "Email opened or link clicked",
   document_status_changed: "Proposal, estimate, contract or invoice accepted, signed, paid…",
@@ -92,6 +93,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("opportunity_stage_changed"), pipelineId: z.string().nullable(), stageId: z.string().nullable() }),
   /** A deal's status changed to `status` (null = any change; "open" = reopened); a new deal that isn't open counts too. */
   z.object({ type: z.literal("opportunity_status_changed"), pipelineId: z.string().nullable(), status: z.enum(["open", "won", "lost", "abandoned"]).nullable() }),
+  /** An open deal nobody has changed (moved, renamed, value, owner, status) for `days` days; null pipeline / stage = any. Once per quiet spell. */
+  z.object({ type: z.literal("opportunity_stale"), pipelineId: z.string().nullable(), stageId: z.string().nullable(), days: z.coerce.number().int().min(1, "At least 1 day").max(365).default(7) }),
   /** kind / status null = any. "paid": the payment went through (an estimate or contract paid online too). */
   z.object({
     type: z.literal("document_status_changed"),

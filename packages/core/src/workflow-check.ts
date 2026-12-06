@@ -92,6 +92,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "tag_removed", tag: "lead" },
   { type: "opportunity_stage_changed", pipelineId: "<pipeline id or null>", stageId: "<stage id or null>" },
   { type: "opportunity_status_changed", pipelineId: "<pipeline id or null>", status: "won" },
+  { type: "opportunity_stale", pipelineId: "<pipeline id or null>", stageId: "<stage id or null>", days: 14 },
   { type: "document_status_changed", kind: "invoice", status: "paid" },
   { type: "task_completed", assignedUserId: null },
   { type: "note_added", keyword: "callback" },

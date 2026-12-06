@@ -203,6 +203,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, pipelineId: null, stageId: null }
               : type === "opportunity_status_changed"
                 ? { type, pipelineId: null, status: "won" }
+              : type === "opportunity_stale"
+                ? { type, pipelineId: null, stageId: null, days: 7 }
               : type === "customer_replied"
                 ? { type, channel: null }
               : type === "email_event"
@@ -419,6 +421,17 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   ) : (
                     <p className="text-xs text-muted">Runs when a deal is created in the stage or moved to it (by hand, on the board, or by another automation).</p>
                   )}
+                </>
+              ) : null}
+              {trigger.type === "opportunity_stale" ? (
+                <>
+                  {refSelect("Pipeline", trigger.pipelineId, options.pipelines, (v) => setTrigger({ ...trigger, pipelineId: v, stageId: null }), "Any pipeline")}
+                  {trigger.pipelineId ? refSelect("Stage", trigger.stageId, options.pipelines.find((p) => p.id === trigger.pipelineId)?.stages ?? [], (v) => setTrigger({ ...trigger, stageId: v }), "Any stage") : null}
+                  <div>
+                    <Label htmlFor="trig-stale-days">No changes for (days)</Label>
+                    <Input id="trig-stale-days" type="number" min={1} max={365} className="w-28" value={trigger.days} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, days: Number(e.target.value) || 1 }); touch(); }} />
+                  </div>
+                  <p className="w-full text-xs text-muted">Runs for the deal&apos;s contact when an open deal hasn&apos;t been moved, renamed, re-valued, reassigned or had its status changed for that many days. Once per quiet spell: if the deal changes and goes quiet again, it runs again. Checked every few minutes.</p>
                 </>
               ) : null}
               {trigger.type === "document_status_changed" ? (

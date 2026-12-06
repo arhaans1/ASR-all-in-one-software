@@ -56,7 +56,7 @@ export const workflowInput = z
       ids.add(s.id);
     });
       if (v.trigger.type === "date_reminder" && !v.trigger.field) ctx.addIssue({ code: "custom", message: "Choose the date field for the reminder", path: ["trigger"] });
-      if (v.trigger.type === "opportunity_stage_changed" && v.trigger.stageId && !v.trigger.pipelineId) ctx.addIssue({ code: "custom", message: "Choose the pipeline of the stage", path: ["trigger"] });
+      if ((v.trigger.type === "opportunity_stage_changed" || v.trigger.type === "opportunity_stale") && v.trigger.stageId && !v.trigger.pipelineId) ctx.addIssue({ code: "custom", message: "Choose the pipeline of the stage", path: ["trigger"] });
       if (v.trigger.type === "email_event" && v.trigger.source === "workflow" && !v.trigger.workflowId) ctx.addIssue({ code: "custom", message: "Choose the automation whose emails count", path: ["trigger"] });
       if (v.trigger.type === "email_event" && v.trigger.source === "template" && !v.trigger.templateId) ctx.addIssue({ code: "custom", message: "Choose the email template", path: ["trigger"] });
   if (allSteps(v.steps).length > 120) ctx.addIssue({ code: "custom", message: "That's too many steps for one workflow", path: ["steps"] });

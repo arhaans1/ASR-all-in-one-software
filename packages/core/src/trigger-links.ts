@@ -124,6 +124,12 @@ export async function clickTriggerLink(tx: UserTx, token: string, trackingFor?: 
 }
 
 /** Date reminders: enrolls contacts whose date field is due today (run from the jobs tick). */
+/** "Deal stuck in a stage" automations (app.run_stale_deal_triggers, 0327): open deals unchanged for X days. */
+export async function runStaleDealTriggers(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>) {
+  const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.run_stale_deal_triggers() as n`));
+  return row?.n ?? 0;
+}
+
 export async function runDateTriggers(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>) {
   const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.run_date_triggers() as n`));
   return row?.n ?? 0;
