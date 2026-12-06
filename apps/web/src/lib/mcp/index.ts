@@ -12,6 +12,7 @@ import { moreTools } from "./tools-more";
 import { pageTools } from "./tools-pages";
 import { pipelineTools } from "./tools-pipelines";
 import { productTools } from "./tools-products";
+import { paymentGatewayTools } from "./tools-payment-gateway";
 import { projectTools } from "./tools-projects";
 import { studioTools } from "./tools-studio";
 import { whatsappTools } from "./tools-whatsapp";
@@ -51,6 +52,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   moreTools(tool, ctx);
   lmsTools(tool, ctx);
   productTools(tool, ctx);
+  paymentGatewayTools(tool, ctx);
   documentTools(tool, ctx);
   projectTools(tool, ctx);
   studioTools(tool, ctx);
