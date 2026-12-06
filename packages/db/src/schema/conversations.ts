@@ -143,6 +143,9 @@ export const messages = pgTable(
     status: text("status").notNull().default("sent"),
     providerMessageId: text("provider_message_id"),
     error: text("error"),
+    /** Built-in email: when the recipient first opened the email and first clicked a link in it (Amazon SES events). */
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    clickedAt: timestamp("clicked_at", { withTimezone: true }),
     sentBy: uuid("sent_by").references(() => profiles.id, { onDelete: "set null" }),
     /** Files sent with the message: [{ path, name, size, type }] in the private "attachments" bucket (path starts with the sub-account id). */
     attachments: jsonb("attachments").$type<MessageAttachment[]>().notNull().default([]),

@@ -39,7 +39,9 @@ can switch to their own SMTP mailbox under **Conversations → Channels**. Platf
 - **Events.** SES sends events to SNS, which posts them to `https://crm.asrmediapro.com/api/email/ses-events`.
   - Only messages signed by SNS for a topic listed in `AWS_SES_SNS_TOPIC_ARN` are accepted. The
     subscription confirmation is accepted automatically.
-  - Delivery, Open and Click update the message and the day's counts.
+  - Delivery, Open and Click update the message and the day's counts. The first open and the first click are kept on
+    the message (`messages.opened_at` / `clicked_at`; a click also counts as opened), so each email broadcast shows
+    Sent / Delivered / Opened / Clicked / Bounced / Unsubscribed (`broadcastEmailStats`).
   - A hard bounce (including "on the account suppression list") or a complaint marks the contact's
     email as `bounced` / `complained`. Nothing is sent to that address again; a complaint also
     unsubscribes the contact.
