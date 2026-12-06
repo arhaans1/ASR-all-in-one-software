@@ -131,12 +131,54 @@ describe("coupons", () => {
     expect(await q("FLAT100")).toMatchObject({ discount: 10000, amount: 11800 });
     expect(await q("NOPE")).toMatchObject({ discount: 0, amount: 21800, couponCode: null, couponError: "That code isn't valid." });
     expect(await q("OLD")).toMatchObject({ discount: 0, couponError: "That code has expired." });
-    expect(await q("WORKBOOKONLY")).toMatchObject({ couponError: "That code doesn't apply to this product." });
+    // A code for the bump product only takes its share off the bump, once it's ticked.
+    expect(await q("WORKBOOKONLY")).toMatchObject({ subtotal: 21800, discount: 1990, amount: 19810, couponError: null });
+    expect(await q("WORKBOOKONLY", false)).toMatchObject({ discount: 0, amount: 1900, couponError: "That code is for the add-on: tick it to use the code." });
     expect(await q("WORKBOOKONLY", false, workbook)).toMatchObject({ discount: 1990, amount: 17910 });
     expect(await q("FLAT100", false, usd)).toMatchObject({ couponError: "That code doesn't apply to this product." });
     // ₹100 off a ₹19 ticket would leave nothing to charge.
     expect(await q("FLAT100", false)).toMatchObject({ discount: 0, amount: 1900, couponError: "That code can't be used on this order." });
     expect(await q("FREE")).toMatchObject({ couponError: "That code can't be used on this order." });
+  });
+
+  it("a code tied to products discounts only those products' lines; one without products the whole order", async () => {
+    const scope = { agencyId, subAccountId, userId: owner };
+    await as((tx) => createCoupon(tx, scope, { code: "TICKET20", kind: "percent", value: 20, productIds: [ticket] }));
+    await as((tx) => createCoupon(tx, scope, { code: "TICKET5", kind: "fixed", value: 5, currency: "INR", productIds: [ticket] }));
+    await as((tx) => createCoupon(tx, scope, { code: "TICKET50", kind: "fixed", value: 50, currency: "INR", productIds: [ticket] }));
+    await as((tx) => createCoupon(tx, scope, { code: "BOTH10", kind: "percent", value: 10, productIds: [ticket, workbook] }));
+    const q = (coupon: string, bump = true) => visitor((tx) => quoteCheckout(tx, ticket, { bump, coupon }));
+    // 20% of the ₹19 ticket, not of the ₹218 order.
+    expect(await q("TICKET20")).toMatchObject({ subtotal: 21800, discount: 380, amount: 21420 });
+    expect(await q("TICKET20", false)).toMatchObject({ discount: 380, amount: 1520 });
+    expect(await q("TICKET5")).toMatchObject({ discount: 500, amount: 21300 });
+    // A fixed amount is capped at the lines it applies to: ₹50 off a ₹19 ticket takes ₹19.
+    expect(await q("TICKET50")).toMatchObject({ discount: 1900, amount: 19900 });
+    // Both products listed: the whole order.
+    expect(await q("BOTH10")).toMatchObject({ discount: 2180, amount: 19620 });
+    // No products: the whole order.
+    expect(await q("launch20")).toMatchObject({ discount: 4360, amount: 17440 });
+    // The order records the same price.
+    const rzp = fakeRazorpay();
+    const { orderId } = await visitor((tx) => startCheckout(tx, ticket, { ...buyer, email: "lines@buyer.test", bump: true, coupon: "TICKET20" }, "https://app.test", rzp.f));
+    expect(rzp.state.sent[0]).toMatchObject({ amount: 21420 });
+    const [row] = await t.admin.execute<{ discount: number; amount: number; tax_lines: { product_id: string; taxable: number }[] }>(
+      sql`select discount, amount, tax_lines from orders where id = ${orderId}`,
+    );
+    expect(row).toMatchObject({ discount: 380, amount: 21420 });
+    await t.admin.execute(sql`delete from orders where id = ${orderId}`);
+  });
+
+  it("a code for the bump product alone shows the coupon box on the main product", async () => {
+    const solo = await product("Solo ticket", 29);
+    const extra = await product("Solo extra", 99);
+    await as((tx) => setOrderBump(tx, subAccountId, solo, { bumpProductId: extra }));
+    expect((await visitor((tx) => getPublicProduct(tx, solo)))!.hasCoupons).toBe(true); // codes without products exist
+    await t.admin.execute(sql`update coupons set status = 'archived' where sub_account_id = ${subAccountId} and cardinality(product_ids) = 0`);
+    expect((await visitor((tx) => getPublicProduct(tx, solo)))!.hasCoupons).toBe(false);
+    await as((tx) => createCoupon(tx, { agencyId, subAccountId, userId: owner }, { code: "EXTRAONLY", kind: "percent", value: 10, productIds: [extra] }));
+    expect((await visitor((tx) => getPublicProduct(tx, solo)))!.hasCoupons).toBe(true);
+    await t.admin.execute(sql`update coupons set status = 'active' where sub_account_id = ${subAccountId} and cardinality(product_ids) = 0`);
   });
 
   it("archived codes stop working and can be restored", async () => {

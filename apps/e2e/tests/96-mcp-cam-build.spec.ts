@@ -77,7 +77,7 @@ test("MCP: a CAM funnel with bump, upsell, downsell, coupon and Meta tracking, b
   const firstPage = live.steps.find((s) => s.liveUrl)!.liveUrl!;
   expect((await request.get(new URL(firstPage).pathname)).status()).toBe(200);
 
-  // A buyer on the checkout: bump ticked and the coupon (it applies to the whole order, docs/PAYMENTS.md) → (699 + 199) − 20% = ₹718.40.
+  // A buyer on the checkout: bump ticked and the coupon, which is for the course only (docs/PAYMENTS.md) → 699 − 20% + 199 = ₹758.20.
   const buyer = await browser.newPage();
   await buyer.goto(new URL(course.checkoutUrl).pathname);
   await buyer.getByLabel("Your name").fill("Meera Iyer");
@@ -87,8 +87,8 @@ test("MCP: a CAM funnel with bump, upsell, downsell, coupon and Meta tracking, b
   await buyer.getByRole("button", { name: "Have a coupon code?" }).click();
   await buyer.getByLabel("Coupon code").fill("launch20");
   await buyer.getByRole("button", { name: "Apply" }).click();
-  await expect(buyer.getByText(/LAUNCH20: ₹179\.60 off/)).toBeVisible();
-  await expect(buyer.getByRole("button", { name: /Pay ₹718\.40/ })).toBeVisible();
+  await expect(buyer.getByText(/LAUNCH20: ₹139\.80 off/)).toBeVisible();
+  await expect(buyer.getByRole("button", { name: /Pay ₹758\.20/ })).toBeVisible();
 
   // Every change was made as the person (audit log).
   const audited = await db<{ entity_type: string }[]>`select distinct entity_type from audit_log where sub_account_id = ${sub} and actor_user_id is not null and entity_type in ('products', 'coupons', 'meta_datasets', 'funnels')`;
