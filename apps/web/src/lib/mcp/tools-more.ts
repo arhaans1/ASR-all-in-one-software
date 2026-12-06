@@ -15,11 +15,11 @@ import {
   appRoas,
   buildAdsReport,
   clientReport,
-  configFromLink,
+  combineAdsReports,
+  configFromAccount,
   createCustomValue,
   enrollByEmail,
   getCourse,
-  getMetaLink,
   listCourses,
   listCustomValues,
   listOrders,
@@ -29,7 +29,10 @@ import {
   listSubAccountTeam,
   listWebinars,
   metaAppResults,
-  metaClientFor,
+  listMetaAdAccounts,
+  metaAccountClient,
+  requireMetaAdAccount,
+  type AdsReport,
   reportDays,
   selectionFrom,
   updateCustomValue,
@@ -38,6 +41,7 @@ import {
 } from "@asr/core";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
+import { adAccountArg } from "./tools-meta-ads";
 
 /** Courses, webinars, payments, Meta ads, settings and reports. */
 export function moreTools(tool: ToolFn, ctx: McpCtx) {
@@ -92,35 +96,57 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
   // ── Meta ads (read-only) ──
   tool(
     "get_meta_ads_report",
-    "Facebook/Instagram ad results for the linked ad account: spend, results, cost per result, ROAS, by day and campaign, plus the app's own leads, sales and revenue for the same dates (app; amounts in minor units) with ROAS from real orders.",
-    { ...subArg, range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_7d") },
-    async ({ sub_account_id, range }) => {
+    "Facebook/Instagram ad results: spend, results, cost per result, ROAS, by day and campaign, plus the app's own leads, sales and revenue for the same dates (app; amounts in minor units) with ROAS from real orders. " +
+      "With several linked ad accounts, leave out ad_account_id for all of them added up (one group per currency: spend in different currencies isn't summed; campaigns name their account), or pass one (list_meta_ad_accounts).",
+    { ...subArg, ...adAccountArg, range: z.enum(["today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month", "maximum"]).default("last_7d") },
+    async ({ sub_account_id, ad_account_id, range }) => {
       const a = await ctx.account(sub_account_id);
-      return ctx.as(async (tx) => {
-        const link = await getMetaLink(tx, a.scope.subAccountId);
-        const config = link ? configFromLink(link) : null;
-        if (!config) throw new UserFacingError("No Meta ad account is linked to this client account yet.");
-        const client = await metaClientFor(tx, a.scope.subAccountId);
-        if (!client) throw new UserFacingError("Meta isn't connected for this account.");
-        try {
-          const selection = selectionFrom({ range });
-          const [r, app] = await Promise.all([buildAdsReport(client, config, selection, a.level === "user" ? "client" : "team"), metaAppResults(tx, a.scope.subAccountId, selection)]);
-          return {
-            account: r.account,
-            range: r.range,
-            resultType: r.resultType,
-            totals: r.totals,
-            previous: r.previous,
-            daily: r.daily,
-            campaigns: r.campaigns,
-            // The app's own numbers for the same dates (amounts in minor units, e.g. paise), and ROAS from them.
-            app: { ...app, roasFromAds: appRoas(app.revenueFromAds, r.totals.spend, app.currency, r.account.currency), roasAll: appRoas(app.revenue, r.totals.spend, app.currency, r.account.currency) },
-          };
-        } catch (e) {
-          if (e instanceof AdsError) throw new UserFacingError(e.message);
-          throw e;
-        }
+      const sub = a.scope.subAccountId;
+      const selection = selectionFrom({ range });
+      // Tokens and the app's numbers are read in the transaction; Meta is called after it ends.
+      const { accounts, clients, app } = await ctx.as(async (tx) => {
+        const all = await listMetaAdAccounts(tx, sub);
+        const accounts = ad_account_id ? [requireMetaAdAccount(all, ad_account_id)] : all;
+        if (!accounts.length) throw new UserFacingError("No Meta ad account is linked to this client account yet.");
+        const sources = [...new Set(accounts.map((x) => x.source))];
+        const clients = new Map(await Promise.all(sources.map(async (s) => [s, await metaAccountClient(tx, sub, s)] as const)));
+        return { accounts, clients, app: await metaAppResults(tx, sub, selection) };
       });
+      const errors: { adAccountId: string; error: string }[] = [];
+      const reports = (
+        await Promise.all(
+          accounts.map(async (x) => {
+            const client = clients.get(x.source);
+            if (!client) return void errors.push({ adAccountId: x.adAccountId, error: "Meta isn't connected for this ad account." });
+            try {
+              return await buildAdsReport(client, configFromAccount(x), selection, a.level === "user" ? "client" : "team");
+            } catch (e) {
+              if (!(e instanceof AdsError)) throw e;
+              errors.push({ adAccountId: x.adAccountId, error: e.message });
+            }
+          }),
+        )
+      ).filter((r): r is AdsReport => !!r);
+      if (!reports.length) throw new UserFacingError(errors.map((e) => `${e.adAccountId}: ${e.error}`).join(" ") || "Meta returned nothing.");
+      const groups = combineAdsReports(reports).map((g) => ({
+        currency: g.currency,
+        adAccounts: g.accounts,
+        account: g.report.account,
+        range: g.report.range,
+        resultType: g.report.resultType,
+        totals: g.report.totals,
+        previous: g.report.previous,
+        daily: g.report.daily,
+        campaigns: g.report.campaigns,
+      }));
+      // The app's orders are compared with the spend in the same currency (else the biggest spender's).
+      const main = groups.find((g) => g.currency === app.currency.toUpperCase()) ?? groups[0]!;
+      return {
+        ...(groups.length === 1 ? groups[0] : { currencies: groups }),
+        ...(errors.length ? { errors } : {}),
+        // The app's own numbers for the same dates (amounts in minor units, e.g. paise), and ROAS from them.
+        app: { ...app, comparedWith: main.currency, roasFromAds: appRoas(app.revenueFromAds, main.totals.spend, app.currency, main.currency), roasAll: appRoas(app.revenue, main.totals.spend, app.currency, main.currency) },
+      };
     },
     { readOnly: true },
   );

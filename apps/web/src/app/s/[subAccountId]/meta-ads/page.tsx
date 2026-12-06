@@ -1,7 +1,8 @@
 import {
   canManage,
-  configFromLink,
+  configFromAccount,
   getMetaLink,
+  listMetaAdAccounts,
   listMetaLaunches,
   metaAdsLoginEnabled,
   metaConnectionStatus,
@@ -15,6 +16,7 @@ import { Badge, ButtonLink, cn, EmptyState, PageHeader, table } from "@/componen
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import { LAUNCH_STATUS } from "./launch/status";
+import { AccountFilter } from "./account-filter";
 import { AdsDashboard, DashboardSkeleton } from "./dashboard";
 import { MetaSettings } from "./settings";
 
@@ -22,11 +24,11 @@ export const metadata = { title: "Meta Ads" };
 
 const AGENCY_LEVELS = ["platform_admin", "agency_owner", "agency_staff"];
 
-export default async function MetaAdsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ range?: string; since?: string; until?: string; tab?: string; connect?: string; msg?: string; accounts?: string }> }) {
+export default async function MetaAdsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ range?: string; since?: string; until?: string; tab?: string; connect?: string; msg?: string; accounts?: string; account?: string }> }) {
   const { subAccountId } = await params;
   const sp = await searchParams;
   // The account's Meta link: started while the access check runs (RLS applies).
-  const linkLoad = startLoading(asUser((tx) => getMetaLink(tx, subAccountId)));
+  const linkLoad = startLoading(asUser((tx) => Promise.all([getMetaLink(tx, subAccountId), listMetaAdAccounts(tx, subAccountId)])));
   const ctx = await requireModule(subAccountId, "meta_ads");
   const admin = canManage(ctx.level);
   const agencyMember = AGENCY_LEVELS.includes(ctx.level);
@@ -36,12 +38,14 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
   const canLaunch = ctx.level === "platform_admin" || ctx.permissions.includes("meta_ads.launch");
   const showCampaigns = sp.tab === "campaigns";
 
-  const link = await linkLoad();
+  const [link, accounts] = await linkLoad();
+  const linked = accounts.length > 0;
+  const accountName = (a: { accountName: string | null; adAccountId: string }) => a.accountName ?? a.adAccountId;
   // Only the settings view needs this (a database read). The report comes from Meta and is streamed below,
   // so the page shows at once instead of waiting for Meta (often several seconds).
-  const agencyConnected = admin && (showSettings || !link?.adAccountId) ? await asUser((tx) => metaConnectionStatus(tx, ctx.agency.id)).then(Boolean).catch(() => false) : false;
+  const agencyConnected = admin && (showSettings || !linked) ? await asUser((tx) => metaConnectionStatus(tx, ctx.agency.id)).then(Boolean).catch(() => false) : false;
 
-  const tabs = admin || link?.adAccountId ? (
+  const tabs = admin || linked ? (
     <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label="Meta Ads">
       {[
         { href: base, label: "Dashboard", on: !showSettings && !showCampaigns },
@@ -55,13 +59,13 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
     </nav>
   ) : null;
 
-  if (showCampaigns && link?.adAccountId) {
+  if (showCampaigns && linked) {
     const launches = await asUser((tx) => listMetaLaunches(tx, subAccountId));
     return (
       <>
         <PageHeader
           title="Meta Ads"
-          description={`Campaigns made here for ${link.accountName ?? link.adAccountId}. They're created paused; nothing spends until someone activates it.`}
+          description={`Campaigns made here for ${accounts.map(accountName).join(", ")}. They're created paused; nothing spends until someone activates it.`}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               {tabs}
@@ -112,10 +116,10 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
     );
   }
 
-  if (showSettings || !link?.adAccountId) {
+  if (showSettings || !linked) {
     const notice =
       sp.connect === "ok"
-        ? { tone: "success", text: `Connected with Facebook. Meta shows ${sp.accounts ?? "0"} ad account(s) for it${link?.adAccountId ? "." : "; pick one below."}` }
+        ? { tone: "success", text: `Connected with Facebook. Meta shows ${sp.accounts ?? "0"} ad account(s) for it${linked ? "." : "; add the ones to show below."}` }
         : sp.connect === "error"
           ? { tone: "danger", text: sp.msg ? sp.msg.slice(0, 200) : "Couldn't connect with Facebook. Try again." }
           : sp.connect === "cancelled"
@@ -126,7 +130,7 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
         <PageHeader title="Meta Ads" description="Facebook and Instagram ad results, read straight from Meta." actions={tabs} />
         {notice ? <p className={cn("mb-4 rounded-lg p-3 text-sm", notice.tone === "success" ? "bg-success/10 text-success" : notice.tone === "danger" ? "bg-danger/10 text-danger" : "bg-warning/10 text-warning")}>{notice.text}</p> : null}
         {admin ? (
-          <MetaSettings subAccountId={subAccountId} link={link} agencyConnected={agencyConnected} agencyMember={agencyMember} loginEnabled={metaAdsLoginEnabled()} justConnected={sp.connect === "ok"} />
+          <MetaSettings subAccountId={subAccountId} link={link} accounts={accounts} selected={sp.account ?? null} agencyConnected={agencyConnected} agencyMember={agencyMember} loginEnabled={metaAdsLoginEnabled()} justConnected={sp.connect === "ok"} />
         ) : (
           <EmptyState icon={Target} title="No ad account linked yet">Your agency will link your Meta ad account here.</EmptyState>
         )}
@@ -134,28 +138,33 @@ export default async function MetaAdsPage({ params, searchParams }: { params: Pr
     );
   }
 
-  const config = configFromLink(link);
-  const presetHref = (id: string) => `${base}?range=${id}`;
+  // The dashboard: every linked ad account added up ("All accounts"), or the one picked.
+  const picked = accounts.find((a) => a.id === sp.account) ?? null;
+  const shown = (picked ? [picked] : accounts).map((a) => ({ id: a.id, source: a.source, name: accountName(a), config: configFromAccount(a) }));
+  const q = (o: { range?: string; account?: string | null }) => {
+    const u = new URLSearchParams();
+    const range = o.range ?? (selection.preset !== "custom" ? selection.preset : null);
+    if (range) u.set("range", range);
+    else u.set("since", selection.since), u.set("until", selection.until);
+    const account = o.account === undefined ? picked?.id : o.account;
+    if (account) u.set("account", account);
+    return `${base}?${u.toString()}`;
+  };
 
   return (
     <>
-      <PageHeader
-        title="Meta Ads"
-        description={link.accountName ?? undefined}
-        actions={tabs}
-      />
+      <PageHeader title="Meta Ads" description={picked ? accountName(picked) : accounts.length > 1 ? `${accounts.length} ad accounts` : accountName(accounts[0]!)} actions={tabs} />
+      <AccountFilter accounts={accounts.map((a) => ({ id: a.id, name: accountName(a) }))} selected={picked?.id ?? null} href={(account) => q({ account })} />
       <nav className="mb-5 flex flex-wrap gap-1.5" aria-label="Date range">
         {PRESETS.map((p) => (
-          <Link key={p.id} href={presetHref(p.id)} aria-current={selection.preset === p.id ? "page" : undefined} className={cn("rounded-full border px-3 py-1 text-xs font-medium", selection.preset === p.id ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:text-ink")}>
+          <Link key={p.id} href={q({ range: p.id })} aria-current={selection.preset === p.id ? "page" : undefined} className={cn("rounded-full border px-3 py-1 text-xs font-medium", selection.preset === p.id ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:text-ink")}>
             {p.label}
           </Link>
         ))}
       </nav>
-      {config ? (
-        <Suspense key={JSON.stringify(selection)} fallback={<DashboardSkeleton />}>
-          <AdsDashboard subAccountId={subAccountId} config={config} selection={selection} audience={admin ? "team" : "client"} timeZone={ctx.subAccount.timezone} />
-        </Suspense>
-      ) : null}
+      <Suspense key={`${picked?.id ?? "all"}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
+        <AdsDashboard subAccountId={subAccountId} accounts={shown} selection={selection} audience={admin ? "team" : "client"} timeZone={ctx.subAccount.timezone} />
+      </Suspense>
     </>
   );
 }

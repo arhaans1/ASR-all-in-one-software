@@ -45,6 +45,8 @@ export interface CampaignRow extends AdMetrics {
   name: string;
   /** What its results are, e.g. "Purchases"; "Mixed" for several kinds. */
   resultLabel: string | null;
+  /** The ad account's name, in the "All accounts" view. */
+  account?: string;
 }
 
 export interface AdRow extends AdMetrics {
@@ -57,6 +59,8 @@ export interface AdRow extends AdMetrics {
   isVideo: boolean;
   previewUrl: string | null;
   managerUrl: string;
+  /** The ad account's name, in the "All accounts" view. */
+  account?: string;
 }
 
 export interface AdsReport {
@@ -244,4 +248,113 @@ export function metricDefs(type: ResultType): Record<MetricKey, MetricDef> {
     outboundClicks: { key: "outboundClicks", label: "Outbound clicks", hint: "Clicks that led off Facebook and Instagram.", format: (v) => formatCount(v), daily: (p) => p.outboundClicks },
     revenue: { key: "revenue", label: "Purchase value", hint: "Value of purchases reported by the pixel.", format: money, daily: (p) => p.revenue },
   };
+}
+
+// ── Several ad accounts (docs/META_ADS.md "Several ad accounts") ───────────────────────────────
+
+const div = (a: number, b: number) => (b > 0 ? a / b : null);
+/** A rate averaged over its parts, weighted by impressions (parts without it are left out). */
+function weighted(parts: { value: number | null; weight: number }[]): number | null {
+  const known = parts.filter((p) => p.value != null && p.weight > 0);
+  const w = known.reduce((s, p) => s + p.weight, 0);
+  return w > 0 ? known.reduce((s, p) => s + p.value! * p.weight, 0) / w : null;
+}
+
+/** Adds up metrics of the same currency; costs and rates are worked out again from the sums. */
+export function sumAdMetrics(list: AdMetrics[], showRoas: boolean): AdMetrics {
+  const total = (k: "spend" | "impressions" | "reach" | "linkClicks" | "outboundClicks" | "lpv" | "results" | "revenue") => list.reduce((s, m) => s + (m[k] ?? 0), 0);
+  const spend = total("spend");
+  const impressions = total("impressions");
+  const lpv = total("lpv");
+  const results = total("results");
+  const revenue = total("revenue");
+  return {
+    spend,
+    impressions,
+    reach: total("reach"),
+    // Clients don't see CPM (null on every part): keep it hidden.
+    cpm: list.some((m) => m.cpm != null) && impressions > 0 ? (spend / impressions) * 1000 : null,
+    linkClicks: total("linkClicks"),
+    outboundClicks: total("outboundClicks"),
+    uniqueOutboundCtr: weighted(list.map((m) => ({ value: m.uniqueOutboundCtr, weight: m.impressions }))),
+    lpv,
+    costPerLpv: div(spend, lpv),
+    results,
+    costPerResult: div(spend, results),
+    revenue,
+    roas: showRoas ? div(revenue, spend) : null,
+  };
+}
+
+/** One currency's ad accounts, added together. */
+export interface AdsCurrencyGroup {
+  currency: string;
+  accounts: { id: string; name: string }[];
+  report: AdsReport;
+}
+
+/**
+ * The "All accounts" view: reports of several ad accounts added together. Amounts in different currencies are never
+ * added up, so there is one group per currency (most spend first); a single account's report is returned as it is.
+ */
+export function combineAdsReports(reports: AdsReport[]): AdsCurrencyGroup[] {
+  const byCurrency = new Map<string, AdsReport[]>();
+  for (const r of reports) {
+    const cur = (r.account.currency || "INR").toUpperCase();
+    byCurrency.set(cur, [...(byCurrency.get(cur) ?? []), r]);
+  }
+  const groups = [...byCurrency.entries()].map(([currency, list]): AdsCurrencyGroup => ({
+    currency,
+    accounts: list.map((r) => ({ id: r.account.id, name: r.account.name })),
+    report: list.length === 1 ? list[0]! : mergeReports(currency, list),
+  }));
+  return groups.sort((a, b) => b.report.totals.spend - a.report.totals.spend);
+}
+
+function mergeReports(currency: string, list: AdsReport[]): AdsReport {
+  const first = list[0]!;
+  const showRoas = list.some((r) => r.showRoas);
+  const same = <T>(pick: (r: AdsReport) => T) => (list.every((r) => pick(r) === pick(first)) ? pick(first) : null);
+  const breakdown = new Map<string, ResultBreakdown>();
+  for (const b of list.flatMap((r) => r.breakdown)) {
+    const e = breakdown.get(b.key) ?? { ...b, count: 0 };
+    e.count += b.count;
+    breakdown.set(b.key, e);
+  }
+  const days = new Map<string, DailyPoint[]>();
+  for (const p of list.flatMap((r) => r.daily)) days.set(p.date, [...(days.get(p.date) ?? []), p]);
+  const daily = [...days.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, ps]): DailyPoint => ({
+      date,
+      spend: ps.reduce((s, p) => s + p.spend, 0),
+      results: ps.reduce((s, p) => s + p.results, 0),
+      revenue: ps.reduce((s, p) => s + p.revenue, 0),
+      lpv: ps.reduce((s, p) => s + p.lpv, 0),
+      impressions: ps.reduce((s, p) => s + p.impressions, 0),
+      outboundClicks: ps.reduce((s, p) => s + p.outboundClicks, 0),
+      uniqueOutboundCtr: weighted(ps.map((p) => ({ value: p.uniqueOutboundCtr, weight: p.impressions }))),
+    }));
+  const since = list.map((r) => r.range.since).sort()[0]!;
+  const until = list.map((r) => r.range.until).sort().pop()!;
+  const bySpend = <T extends { spend: number }>(rows: T[]) => rows.sort((a, b) => b.spend - a.spend);
+  const report: AdsReport = {
+    audience: first.audience,
+    account: { id: "all", name: `${list.length} ad accounts`, currency, timezone: same((r) => r.account.timezone) },
+    resultType: same((r) => r.resultType) ?? "auto",
+    showRoas,
+    breakdown: [...breakdown.values()].sort((a, b) => b.count - a.count),
+    granularity: list.some((r) => r.granularity === "week") ? "week" : "day",
+    campaignFilter: same((r) => r.campaignFilter),
+    campaignCount: list.reduce((s, r) => s + r.campaignCount, 0),
+    range: { since, until, preset: first.range.preset },
+    previousRange: same((r) => JSON.stringify(r.previousRange)) ? first.previousRange : null,
+    totals: sumAdMetrics(list.map((r) => r.totals), showRoas),
+    previous: list.every((r) => r.previous) ? sumAdMetrics(list.map((r) => r.previous!), showRoas) : null,
+    daily,
+    updatedAt: list.map((r) => r.updatedAt).sort()[0]!,
+  };
+  if (list.some((r) => r.campaigns)) report.campaigns = bySpend(list.flatMap((r) => (r.campaigns ?? []).map((c) => ({ ...c, account: r.account.name }))));
+  if (list.some((r) => r.ads)) report.ads = bySpend(list.flatMap((r) => (r.ads ?? []).map((a) => ({ ...a, account: r.account.name }))));
+  return report;
 }

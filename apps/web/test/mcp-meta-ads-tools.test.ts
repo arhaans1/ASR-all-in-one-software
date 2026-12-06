@@ -26,22 +26,44 @@ const view = (status: string) => ({
   activatedAt: null,
 });
 const link = { adAccountId: "act_123456", accountName: "Shop", tokenHint: "abcd", tokenSource: "facebook_login", pageId: "111", pageName: "Shop page", instagramUserId: null, instagramUsername: null };
+const acc = (id: string, adAccountId: string, name: string, source: string, pageId: string | null) => ({
+  id,
+  agencyId: "a",
+  subAccountId: "11111111-2222-4333-8444-555555555555",
+  adAccountId,
+  accountName: name,
+  currency: "INR",
+  source,
+  resultType: "auto",
+  resultEvents: [],
+  campaignFilter: null,
+  pageId,
+  pageName: pageId ? `${name} page` : null,
+  instagramUserId: null,
+  instagramUsername: null,
+  position: 0,
+  updatedAt: new Date(),
+});
+// Two linked ad accounts: the client's own (Facebook Login) and one through the agency.
+const accounts = [acc("r1", "act_123456", "Shop", "client", "111"), acc("r2", "act_777777", "Courses", "agency", "555")];
 
 vi.mock("@asr/core", async (importOriginal) => {
   const real = await importOriginal<typeof import("@asr/core")>();
   return {
     ...real,
     getMetaLink: async () => link,
-    metaClientFor: async () => ({ fake: true }),
+    listMetaAdAccounts: async () => accounts,
+    metaAccountClient: async (_tx: unknown, _sub: string, source: string) => (calls.push(["client", source]), { fake: true }),
+    metaClientForAdAccount: async () => ({ fake: true }),
     listAdAccounts: async () => [{ id: "act_123456", name: "Shop", currency: "INR" }],
     launchBuilderData: async () => ({ account: { id: "act_123456", name: "Shop", currency: "INR", timezone: null }, pages: [{ id: "111", name: "Shop page", instagram: null }], instagram: [], pixels: [] }),
     searchTargeting: async (_c: unknown, acct: string, q: string) => (calls.push(["search", acct, q]), [{ id: "6003", name: "Yoga", type: "interests", path: ["Yoga"], audience: 1000 }]),
     searchLocations: async () => [],
-    refreshMetaAssets: async () => (calls.push(["refresh"]), { accounts: [{ id: "act_123456", name: "Shop" }, { id: "act_999999", name: "New" }], linkedVisible: true, pages: [{ id: "222", name: "New page", instagram: null }], instagram: [] }),
+    refreshMetaAssets: async (_tx: unknown, _sub: string, _c: unknown, id: string) => (calls.push(["refresh", id]), { accounts: [{ id: "act_123456", name: "Shop" }, { id: "act_999999", name: "New" }], linkedVisible: true, pages: [{ id: "222", name: "New page", instagram: null }], instagram: [] }),
     listMetaLaunches: async () => [view("draft")],
     getMetaLaunch: async () => view("paused"),
     metaLaunchLiveStatus: async () => ({ campaign: "PAUSED", adset: "PAUSED", ad: "PAUSED", review: [] }),
-    saveMetaLaunchDraft: async (_tx: unknown, scope: unknown, input: unknown) => (calls.push(["draft", scope, input]), { launch: view("draft"), problems: draftProblems }),
+    saveMetaLaunchDraft: async (_tx: unknown, scope: unknown, input: unknown, _id: unknown, act: unknown) => (calls.push(["draft", scope, input, act]), { launch: view("draft"), problems: draftProblems }),
     launchMetaCampaign: async (_run: unknown, sub: string, id: string) => (calls.push(["launch", sub, id]), view(launchStatus)),
     setMetaLaunchActive: async (_run: unknown, sub: string, id: string, active: boolean) => (calls.push(["active", sub, id, active]), view(active ? "active" : "paused")),
   };
@@ -83,11 +105,24 @@ describe("MCP Meta Ads launcher tools", () => {
     const draft = calls.find((c) => c[0] === "draft")!;
     expect(draft[1]).toEqual({ agencyId: "a", subAccountId: SUB, userId: "u" });
     expect((draft[2] as { identity: unknown }).identity).toEqual({ pageId: "111", pageName: "Shop page", instagramUserId: null, instagramUsername: null });
+    expect(draft[3]).toBe("act_123456"); // no ad_account_id: the first linked one
     expect(calls.find((c) => c[0] === "launch")).toEqual(["launch", SUB, LAUNCH]);
     expect(calls.some((c) => c[0] === "active")).toBe(false);
     expect(out).toMatchObject({ status: "paused", appUrl: `https://crm.example.test/s/${SUB}/meta-ads/launch/${LAUNCH}` });
     expect(String(out.adsManagerUrl)).toContain("selected_campaign_ids=c1");
     expect(String(out.next)).toMatch(/ask before calling set_meta_campaign_active/);
+  });
+
+  it("launches in the ad account asked for, with that account's identity; refuses one that isn't linked", async () => {
+    const run = setup()("create_meta_campaign");
+    await run({ sub_account_id: SUB, ad_account_id: "777777", ...input, create_in_meta: false });
+    const draft = calls.find((c) => c[0] === "draft")!;
+    expect(draft[3]).toBe("act_777777");
+    expect((draft[2] as { identity: { pageId: string } }).identity.pageId).toBe("555");
+    await expect(run({ sub_account_id: SUB, ad_account_id: "act_404", ...input })).rejects.toThrow(/isn't linked.*Shop \(act_123456\), Courses \(act_777777\)/);
+    await setup()("search_meta_interests")({ sub_account_id: SUB, ad_account_id: "act_777777", q: "yoga" });
+    expect(calls).toContainEqual(["search", "act_777777", "yoga"]);
+    expect(calls).toContainEqual(["client", "agency"]);
   });
 
   it("only saves a draft when asked, or when the settings have problems", async () => {
@@ -120,9 +155,11 @@ describe("MCP Meta Ads launcher tools", () => {
     expect(await run({ sub_account_id: SUB, refresh: false })).toMatchObject({ accounts: [{ id: "act_123456" }] });
     expect(calls.some((c) => c[0] === "refresh")).toBe(false);
     const r = (await run({ sub_account_id: SUB, refresh: true })) as Record<string, unknown>;
-    expect(r).toMatchObject({ linked: { id: "act_123456" }, linkedVisible: true, pages: [{ id: "222" }] });
+    expect(r).toMatchObject({ linked: [{ id: "act_123456" }, { id: "act_777777" }], assetsFor: "act_123456", linkedVisible: true, pages: [{ id: "222" }] });
     expect((r.accounts as unknown[]).length).toBe(2);
-    expect(calls).toContainEqual(["refresh"]);
+    expect(calls).toContainEqual(["refresh", "r1"]);
+    expect(await run({ sub_account_id: SUB, ad_account_id: "act_777777", refresh: true })).toMatchObject({ assetsFor: "act_777777" });
+    expect(calls).toContainEqual(["refresh", "r2"]);
   });
 
   it("needs the module to look and meta_ads.launch to create, activate or read the connection", async () => {
@@ -159,7 +196,13 @@ describe("MCP Meta Ads launcher tools", () => {
     expect(tools.find((t) => t.name === "set_meta_campaign_active")!.annotations).toMatchObject({ destructiveHint: true });
     const res = await client.callTool({ name: "list_meta_ad_accounts", arguments: { sub_account_id: SUB } });
     const text = (res.content as { text: string }[])[0]!.text;
-    expect(JSON.parse(text)).toMatchObject({ linked: { id: "act_123456", tokenSource: "facebook_login" } });
+    expect(JSON.parse(text)).toMatchObject({
+      linked: [
+        { id: "act_123456", name: "Shop", connection: "facebook_login" },
+        { id: "act_777777", name: "Courses", connection: "agency" },
+      ],
+    });
+    expect(Object.keys(create.inputSchema.properties ?? {})).toContain("ad_account_id");
     expect(text).not.toContain("abcd");
     await client.close();
   });

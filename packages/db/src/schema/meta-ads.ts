@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { agencies, profiles, subAccounts } from "./tenancy";
 
 /**
@@ -119,5 +119,46 @@ export const metaAdLaunches = pgTable(
     check("meta_ad_launches_account_check", sql`${t.adAccountId} ~ '^act_[0-9]{5,20}$'`),
     check("meta_ad_launches_status_check", sql`${t.status} in ('draft', 'launching', 'processing', 'paused', 'active', 'failed')`),
     check("meta_ad_launches_step_check", sql`${t.step} in ('media', 'campaign', 'adset', 'creative', 'ad', 'done')`),
+  ],
+);
+
+/**
+ * The Meta ad accounts linked to a client account (docs/META_ADS.md "Several ad accounts"), any number of them. Each is
+ * read with the agency's connection (source 'agency') or the client's own (source 'client': the token on
+ * meta_ad_links), and has its own result settings and ad identity (the Page / Instagram account ads run as).
+ */
+export const metaAdAccounts = pgTable(
+  "meta_ad_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id").notNull(),
+    subAccountId: uuid("sub_account_id").notNull(),
+    adAccountId: text("ad_account_id").notNull(),
+    accountName: text("account_name"),
+    /** The account's currency as Meta reports it (amounts in different currencies are never added together). */
+    currency: text("currency"),
+    source: text("source").notNull().default("agency"),
+    resultType: text("result_type").notNull().default("auto"),
+    resultEvents: text("result_events").array().notNull().default(sql`'{}'::text[]`),
+    campaignFilter: text("campaign_filter"),
+    pageId: text("page_id"),
+    pageName: text("page_name"),
+    instagramUserId: text("instagram_user_id"),
+    instagramUsername: text("instagram_username"),
+    position: integer("position").notNull().default(0),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "meta_ad_accounts_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("meta_ad_accounts_sub_account_key").on(t.subAccountId, t.adAccountId),
+    index("meta_ad_accounts_agency_idx").on(t.agencyId),
+    check("meta_ad_accounts_account_check", sql`${t.adAccountId} ~ '^act_[0-9]{5,20}$'`),
+    check("meta_ad_accounts_source_check", sql`${t.source} in ('agency', 'client')`),
+    check("meta_ad_accounts_result_type_check", sql`${t.resultType} in ('purchase', 'schedule', 'auto')`),
+    check("meta_ad_accounts_currency_check", sql`${t.currency} is null or ${t.currency} ~ '^[A-Z]{3}$'`),
+    check("meta_ad_accounts_page_check", sql`${t.pageId} is null or ${t.pageId} ~ '^[0-9]{1,30}$'`),
+    check("meta_ad_accounts_instagram_check", sql`${t.instagramUserId} is null or ${t.instagramUserId} ~ '^[0-9]{1,30}$'`),
   ],
 );

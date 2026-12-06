@@ -1,6 +1,7 @@
 import {
-  configFromLink,
+  configFromAccount,
   getSubAccountAccess,
+  listAgencyMetaAdAccounts,
   listAgencyMetaLinks,
   listMetaLaunches,
   listSubAccounts,
@@ -20,18 +21,19 @@ import { zoneTime } from "@/lib/zone-time";
 import { AdsDashboard, DashboardSkeleton } from "@/app/s/[subAccountId]/meta-ads/dashboard";
 import { LAUNCH_STATUS } from "@/app/s/[subAccountId]/meta-ads/launch/status";
 import { removeAgencyMetaAction, saveAgencyMetaAction } from "./actions";
-import { LinkClientAccount } from "./link-row";
+import { AccountFilter } from "@/app/s/[subAccountId]/meta-ads/account-filter";
+import { LinkClientAccount, UnlinkClientAccount } from "./link-row";
 
 export const metadata = { title: "Meta Ads" };
 
 const DOT: Record<MetaClientState, string> = { linked: "bg-success", not_linked: "bg-line-strong", token_issue: "bg-warning" };
 const STATE_LABEL: Record<MetaClientState, string> = { linked: "Linked", not_linked: "Not linked", token_issue: "Connection problem" };
 
-type Search = { client?: string; range?: string; since?: string; until?: string; tab?: string };
+type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string };
 
 /**
  * The agency's Meta Ads view (docs/META_ADS.md "Agency view"): every client account on the left with its status,
- * the selected client's full dashboard on the right (one client at a time, so only one report is read from Meta),
+ * the selected client's full dashboard on the right (one client at a time: its ad accounts added up, or one picked),
  * with the app's own leads, sales and revenue next to Meta's spend, and its campaigns.
  */
 export default async function AgencyMetaAdsPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<Search> }) {
@@ -39,26 +41,33 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
   const sp = await searchParams;
   // Started while the access check runs (RLS applies).
   const load = startLoading(
-    asUser((tx) => Promise.all([metaConnectionStatus(tx, agencyId), listSubAccounts(tx, agencyId), listAgencyMetaLinks(tx, agencyId)])),
+    asUser((tx) => Promise.all([metaConnectionStatus(tx, agencyId), listSubAccounts(tx, agencyId), listAgencyMetaLinks(tx, agencyId), listAgencyMetaAdAccounts(tx, agencyId)])),
   );
   const ctx = await requireAgency(agencyId);
   const owner = ctx.role !== "staff";
-  const [status, subs, links] = await load();
+  const [status, subs, links, allAccounts] = await load();
   const now = new Date();
+  const nameOf = (a: { accountName: string | null; adAccountId: string }) => a.accountName ?? a.adAccountId;
   const rows = subs.map((s) => {
     const link = links.find((l) => l.subAccountId === s.id) ?? null;
-    return { sub: s, link, ...metaClientState(link, Boolean(status), now) };
+    const accounts = allAccounts.filter((a) => a.subAccountId === s.id);
+    const summary = accounts.length > 1 ? `${accounts.length} ad accounts` : accounts[0] ? nameOf(accounts[0]) : null;
+    return { sub: s, link, accounts, summary, ...metaClientState(link, Boolean(status), now, accounts) };
   });
   // The selected client: from the address, else the first linked one, else the first.
-  const selected = rows.find((r) => r.sub.id === sp.client) ?? rows.find((r) => r.state === "linked") ?? rows.find((r) => r.link?.adAccountId) ?? rows[0] ?? null;
+  const selected = rows.find((r) => r.sub.id === sp.client) ?? rows.find((r) => r.state === "linked") ?? rows.find((r) => r.accounts.length) ?? rows[0] ?? null;
   const selection = selectionFrom(sp);
   const tab = sp.tab === "campaigns" ? "campaigns" : "dashboard";
   const base = `/agency/${agencyId}/meta-ads`;
   /** Links keep the client, tab and dates unless one of them changes. */
-  const hrefFor = (o: { client?: string; tab?: string; range?: string }) => {
+  const picked = selected?.accounts.find((a) => a.id === sp.account) ?? null;
+  const hrefFor = (o: { client?: string; tab?: string; range?: string; account?: string | null }) => {
     const q = new URLSearchParams();
     const client = o.client ?? selected?.sub.id;
     if (client) q.set("client", client);
+    // The account filter belongs to the selected client.
+    const account = o.account !== undefined ? o.account : !o.client || o.client === selected?.sub.id ? (picked?.id ?? null) : null;
+    if (account) q.set("account", account);
     if ((o.tab ?? tab) === "campaigns") q.set("tab", "campaigns");
     if (o.range) q.set("range", o.range);
     else if (selection.preset !== "custom") q.set("range", selection.preset);
@@ -74,7 +83,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
     : [null, null];
   const canView = !!access && (access.level === "platform_admin" || access.modules.includes("meta_ads"));
   const canLaunch = !!access && (access.level === "platform_admin" || access.permissions.includes("meta_ads.launch"));
-  const config = selected?.link ? configFromLink(selected.link) : null;
+  const shown = selected ? (picked ? [picked] : selected.accounts).map((a) => ({ id: a.id, source: a.source, name: nameOf(a), config: configFromAccount(a) })) : [];
   const linked = rows.filter((r) => r.state === "linked").length;
 
   const connection = (
@@ -130,7 +139,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                       <span className="block truncate font-medium">{r.sub.name}</span>
                       <span className="block truncate text-xs text-muted">
                         <span className="sr-only">{STATE_LABEL[r.state]}: </span>
-                        {r.link?.adAccountId ? (r.link.accountName ?? r.link.adAccountId) : r.note}
+                        {r.summary ?? r.note}
                       </span>
                     </span>
                   </Link>
@@ -146,19 +155,18 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                   <h2 className="truncate text-lg font-semibold text-ink">{selected.sub.name}</h2>
                   <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
                     <Badge tone={selected.state === "linked" ? "success" : selected.state === "token_issue" ? "warning" : "neutral"}>{STATE_LABEL[selected.state]}</Badge>
-                    {selected.link?.adAccountId ? (selected.link.accountName ?? selected.link.adAccountId) : null}
-                    <span>· {selected.note}</span>
+                    <span>{selected.note}</span>
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {status && !selected.link?.tokenHint && owner ? <LinkClientAccount agencyId={agencyId} subAccountId={selected.sub.id} current={selected.link?.adAccountId ?? null} /> : null}
+                  {status && owner ? <LinkClientAccount agencyId={agencyId} subAccountId={selected.sub.id} linked={selected.accounts.map((a) => a.adAccountId)} /> : null}
                   {canView ? (
                     <Link href={`/s/${selected.sub.id}/meta-ads`} className={buttonClass("ghost", "sm")}>
                       Open in the account <ExternalLink />
                     </Link>
                   ) : null}
-                  {canLaunch && config ? (
-                    <ButtonLink href={`/s/${selected.sub.id}/meta-ads/launch/new`} size="sm">
+                  {canLaunch && shown.length ? (
+                    <ButtonLink href={`/s/${selected.sub.id}/meta-ads/launch/new${picked ? `?account=${picked.adAccountId}` : ""}`} size="sm">
                       <Plus /> New campaign
                     </ButtonLink>
                   ) : null}
@@ -167,12 +175,33 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
 
               {!canView ? (
                 <EmptyState icon={Target} title="Meta Ads isn't open to you in this account">Ask the agency owner to give you the Meta Ads module in this client account.</EmptyState>
-              ) : !config ? (
+              ) : !shown.length ? (
                 <EmptyState icon={Target} title="No ad account linked yet">
                   {status ? "Link one of your agency's ad accounts with the button above, or connect the client's own Meta in their Meta Ads settings." : "Connect your agency's Meta token (Connection, above), then link an ad account."}
                 </EmptyState>
               ) : (
                 <>
+                  <details className="mb-4 rounded-lg border border-line bg-surface text-sm">
+                    <summary className="cursor-pointer px-3 py-2 text-muted hover:text-ink">
+                      Ad accounts ({selected.accounts.length}): {selected.accounts.map(nameOf).join(", ")}
+                    </summary>
+                    <ul className="divide-y divide-line border-t border-line">
+                      {selected.accounts.map((a) => (
+                        <li key={a.id} className="flex items-center gap-3 px-3 py-2">
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium text-ink">{nameOf(a)}</span>
+                            <span className="block truncate text-xs text-muted">
+                              {a.adAccountId}
+                              {a.currency ? ` · ${a.currency}` : ""}
+                            </span>
+                          </span>
+                          <Badge tone={a.source === "client" ? "brand" : "neutral"}>{a.source === "client" ? "Client's connection" : "Agency"}</Badge>
+                          {owner ? <UnlinkClientAccount agencyId={agencyId} subAccountId={selected.sub.id} accountRowId={a.id} name={nameOf(a)} /> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                  {tab === "dashboard" ? <AccountFilter accounts={selected.accounts.map((a) => ({ id: a.id, name: nameOf(a) }))} selected={picked?.id ?? null} href={(account) => hrefFor({ account })} /> : null}
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <nav className="inline-flex rounded-lg bg-surface-muted p-1 text-sm font-medium" aria-label="Meta Ads">
                       {(
@@ -202,8 +231,8 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                     ) : null}
                   </div>
                   {tab === "dashboard" ? (
-                    <Suspense key={`${selected.sub.id}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
-                      <AdsDashboard subAccountId={selected.sub.id} config={config} selection={selection} audience="team" timeZone={selected.sub.timezone} appResults />
+                    <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
+                      <AdsDashboard subAccountId={selected.sub.id} accounts={shown} selection={selection} audience="team" timeZone={selected.sub.timezone} appResults />
                     </Suspense>
                   ) : !launches?.length ? (
                     <EmptyState icon={Megaphone} title="No campaigns yet">

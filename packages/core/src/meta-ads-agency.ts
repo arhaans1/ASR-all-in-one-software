@@ -11,19 +11,24 @@ import { istStart } from "./revenue-range";
 
 export type MetaClientState = "linked" | "not_linked" | "token_issue";
 
-/** Linked, not linked, or a connection problem (the client's own token expired, or the agency's token is missing). */
+/**
+ * Linked, not linked, or a connection problem (the client's own token expired, or the agency's token is missing) for
+ * the ad accounts linked to a client account. `accounts` defaults to the link's first account.
+ */
 export function metaClientState(
   link: Pick<MetaLink, "adAccountId" | "tokenHint" | "tokenExpiresAt"> | null | undefined,
   agencyConnected: boolean,
   now = new Date(),
+  accounts?: { source: string }[],
 ): { state: MetaClientState; note: string } {
-  if (!link?.adAccountId) return { state: "not_linked", note: link?.tokenHint ? "Own Meta connection, no ad account picked" : "No ad account linked" };
-  if (link.tokenHint) {
-    if (link.tokenExpiresAt && link.tokenExpiresAt.getTime() <= now.getTime()) return { state: "token_issue", note: "The client's Facebook connection has expired" };
-    return { state: "linked", note: "Client's own Meta connection" };
-  }
-  if (!agencyConnected) return { state: "token_issue", note: "The agency's Meta token isn't connected" };
-  return { state: "linked", note: "Agency's Meta connection" };
+  const list = accounts ?? (link?.adAccountId ? [{ source: link.tokenHint ? "client" : "agency" }] : []);
+  if (!list.length) return { state: "not_linked", note: link?.tokenHint ? "Own Meta connection, no ad account picked" : "No ad account linked" };
+  const own = list.some((a) => a.source === "client");
+  const agency = list.some((a) => a.source !== "client");
+  const count = list.length > 1 ? `${list.length} ad accounts · ` : "";
+  if (own && (!link?.tokenHint || (link.tokenExpiresAt && link.tokenExpiresAt.getTime() <= now.getTime()))) return { state: "token_issue", note: `${count}The client's Facebook connection has expired` };
+  if (agency && !agencyConnected) return { state: "token_issue", note: `${count}The agency's Meta token isn't connected` };
+  return { state: "linked", note: count + (own && agency ? "Client's and agency's Meta connections" : own ? "Client's own Meta connection" : "Agency's Meta connection") };
 }
 
 /** utm_source values that mean the visit came from a Meta ad. */

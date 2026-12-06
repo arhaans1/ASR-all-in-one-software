@@ -37,16 +37,18 @@ const toLocal = (iso: string | null | undefined) => (iso ? new Date(new Date(iso
 const fromLocal = (v: string) => (v ? new Date(v).toISOString() : null);
 const AGES = Array.from({ length: 53 }, (_, i) => i + 13);
 
-export function LaunchBuilder({ subAccountId, initial, id }: { subAccountId: string; initial: Input; id: string | null }) {
+export function LaunchBuilder({ subAccountId, initial, id, adAccountId = null }: { subAccountId: string; initial: Input; id: string | null; /** The linked ad account to launch in (null: the first linked). */ adAccountId?: string | null }) {
   const router = useRouter();
   const [v, setV] = useState<Input>(initial);
+  const [act, setAct] = useState<string | null>(adAccountId);
   const [data, setData] = useState<BuilderData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [metaCheck, setMetaCheck] = useState<{ unavailable: string[]; recommendations: string[] } | null | "none">(null);
 
   useEffect(() => {
-    void builderDataAction(subAccountId).then((r) => {
+    setData(null);
+    void builderDataAction(subAccountId, act).then((r) => {
       if (!r.ok) return setLoadError(r.error);
       setData(r.data);
       setV((cur) =>
@@ -55,7 +57,16 @@ export function LaunchBuilder({ subAccountId, initial, id }: { subAccountId: str
           : { ...cur, identity: { pageId: r.data.identity.pageId!, pageName: r.data.identity.pageName ?? "", instagramUserId: r.data.identity.instagramUserId, instagramUsername: r.data.identity.instagramUsername } },
       );
     });
-  }, [subAccountId]);
+  }, [subAccountId, act]);
+
+  /** Another ad account: its own Pages, Instagram accounts and pixels load, so the old picks are cleared. */
+  const current = act ?? data?.adAccountId ?? null;
+  const switchAccount = (next: string) => {
+    if (next === current) return;
+    setV((cur) => ({ ...cur, identity: { pageId: "", pageName: "", instagramUserId: null, instagramUsername: null }, adset: { ...cur.adset, pixelId: null } }));
+    setMetaCheck(null);
+    setAct(next);
+  };
 
   const set = <K extends keyof Input>(k: K, patch: Partial<Input[K]>) => setV((cur) => ({ ...cur, [k]: { ...(cur[k] as object), ...patch } }));
   const adset = v.adset as Required<Adset>;
@@ -74,7 +85,7 @@ export function LaunchBuilder({ subAccountId, initial, id }: { subAccountId: str
 
   const save = (andLaunch: boolean) =>
     start(async () => {
-      const r = await saveLaunchDraftAction(subAccountId, v, id);
+      const r = await saveLaunchDraftAction(subAccountId, v, id, current);
       if (!r.ok) return void toast.error(r.error);
       if (!andLaunch) {
         toast.success(r.data.problems.length ? "Saved as a draft. Fix the highlighted items before creating it in Meta." : "Saved as a draft.");
@@ -90,7 +101,7 @@ export function LaunchBuilder({ subAccountId, initial, id }: { subAccountId: str
 
   const checkWithMeta = () =>
     start(async () => {
-      const r = await checkPlacementsAction(subAccountId, v);
+      const r = await checkPlacementsAction(subAccountId, v, current);
       if (!r.ok) return void toast.error(r.error);
       setMetaCheck(r.data ?? "none");
     });
@@ -104,6 +115,20 @@ export function LaunchBuilder({ subAccountId, initial, id }: { subAccountId: str
         <Card>
           <CardHeader title="Campaign" description="What you want, and how much to spend." />
           <CardBody className="space-y-4 text-sm">
+            {data && data.adAccounts.length > 1 ? (
+              <div>
+                <Label htmlFor="c-account">Ad account</Label>
+                <Select id="c-account" value={current ?? ""} disabled={pending} onChange={(e) => switchAccount(e.target.value)}>
+                  {data.adAccounts.map((a) => (
+                    <option key={a.adAccountId} value={a.adAccountId}>
+                      {a.name}
+                      {a.currency ? ` · ${a.currency}` : ""}
+                    </option>
+                  ))}
+                </Select>
+                <p className="mt-1 text-xs text-muted">Pages, Instagram accounts and pixels below are this ad account&apos;s.</p>
+              </div>
+            ) : null}
             <div>
               <Label htmlFor="c-name">Campaign name</Label>
               <Input id="c-name" value={v.campaign.name} maxLength={200} onChange={(e) => set("campaign", { name: e.target.value })} />
@@ -225,7 +250,7 @@ export function LaunchBuilder({ subAccountId, initial, id }: { subAccountId: str
                 <Input id="s-end" type="datetime-local" value={toLocal(adset.endTime)} onChange={(e) => set("adset", { endTime: fromLocal(e.target.value) })} />
               </div>
             </div>
-            <LocationPicker subAccountId={subAccountId} value={adset.locations} onChange={(locations) => set("adset", { locations })} />
+            <LocationPicker subAccountId={subAccountId} adAccountId={current} value={adset.locations} onChange={(locations) => set("adset", { locations })} />
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <Label htmlFor="s-amin">Age from</Label>
@@ -256,7 +281,7 @@ export function LaunchBuilder({ subAccountId, initial, id }: { subAccountId: str
                 </Select>
               </div>
             </div>
-            <InterestPicker subAccountId={subAccountId} value={adset.interests ?? []} onChange={(interests) => set("adset", { interests })} />
+            <InterestPicker subAccountId={subAccountId} adAccountId={current} value={adset.interests ?? []} onChange={(interests) => set("adset", { interests })} />
             <Checkbox
               label="Advantage+ audience: let Meta reach beyond these settings when it's likely to get better results (age from 25 or lower, to 65+)"
               checked={!!adset.advantageAudience}
@@ -462,8 +487,8 @@ function useSearch<T>(search: (q: string) => Promise<{ ok: true; data: T[] } | {
   return { q, setQ, results, busy, clear: () => (setQ(""), setResults([])) };
 }
 
-function LocationPicker({ subAccountId, value, onChange }: { subAccountId: string; value: Adset["locations"]; onChange: (v: Required<Adset>["locations"]) => void }) {
-  const s = useSearch<Loc>((q) => searchLocationsAction(subAccountId, q));
+function LocationPicker({ subAccountId, adAccountId, value, onChange }: { subAccountId: string; adAccountId: string | null; value: Adset["locations"]; onChange: (v: Required<Adset>["locations"]) => void }) {
+  const s = useSearch<Loc>((q) => searchLocationsAction(subAccountId, q, adAccountId));
   const loc = { countries: value?.countries ?? [], regions: value?.regions ?? [], cities: value?.cities ?? [] };
   const all = [...loc.countries.map((c) => ({ kind: "countries" as const, label: c })), ...loc.regions.map((r) => ({ kind: "regions" as const, label: r.name })), ...loc.cities.map((c) => ({ kind: "cities" as const, label: `${c.name}${c.radiusKm ? ` +${c.radiusKm} km` : ""}` }))];
   const add = (l: Loc) => {
@@ -504,8 +529,8 @@ function LocationPicker({ subAccountId, value, onChange }: { subAccountId: strin
   );
 }
 
-function InterestPicker({ subAccountId, value, onChange }: { subAccountId: string; value: NonNullable<Adset["interests"]>; onChange: (v: NonNullable<Adset["interests"]>) => void }) {
-  const s = useSearch<{ id: string; name: string; type: string; path: string[]; audience: number | null }>((q) => searchTargetingAction(subAccountId, q));
+function InterestPicker({ subAccountId, adAccountId, value, onChange }: { subAccountId: string; adAccountId: string | null; value: NonNullable<Adset["interests"]>; onChange: (v: NonNullable<Adset["interests"]>) => void }) {
+  const s = useSearch<{ id: string; name: string; type: string; path: string[]; audience: number | null }>((q) => searchTargetingAction(subAccountId, q, adAccountId));
   const KNOWN = ["interests", "behaviors", "life_events", "industries", "income", "family_statuses", "user_device", "user_os", "work_employers", "work_positions", "education_schools", "education_majors"];
   return (
     <div>

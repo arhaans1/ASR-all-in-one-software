@@ -2066,6 +2066,20 @@
       "when": 1796540117729,
       "tag": "0285_project_statuses",
       "breakpoints": true
+    },
+    {
+      "idx": 295,
+      "version": "7",
+      "when": 1796540177729,
+      "tag": "0286_meta_ad_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 296,
+      "version": "7",
+      "when": 1796540237729,
+      "tag": "0287_meta_ad_accounts_fns",
+      "breakpoints": true
     }
   ]
 }

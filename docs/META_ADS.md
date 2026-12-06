@@ -16,8 +16,9 @@ the client's own ad account by Meta.
 
 ## Connecting
 
-`meta_ad_links` holds one row per client account: the linked ad account, an encrypted token (or none, to use the
-agency's), and the Page / Instagram identity ads run as. Three ways to get a token, newest first:
+`meta_ad_links` holds one row per client account: the client's own encrypted token (or none). The linked ad accounts
+are rows of `meta_ad_accounts` (see "Several ad accounts" below), each read with the client's own token or the
+agency's. Three ways to get a token, newest first:
 
 | Source (`token_source`) | How | Lifetime |
 |---|---|---|
@@ -57,7 +58,36 @@ portfolio later don't appear by themselves.
 business portfolio) can finish Facebook Login, and only for those ad accounts. The Settings tab says so. The system-user
 token paths work today for ad accounts in our business portfolio.
 
-**Ad identity**: Settings → Ad identity picks the Facebook Page (from the ad account's `promote_pages`) and, optionally,
+## Several ad accounts
+
+A client account can link any number of ad accounts (`meta_ad_accounts`, `packages/core/src/meta-ad-accounts.ts`).
+
+- **Each row** has the ad account (`act_…`), its name and currency (from Meta), its own result settings (what counts
+  as a result, custom conversions, campaign name filter), its own ad identity (Page / Instagram), and `source`: the
+  connection it is read with, `agency` (the agency's system user) or `client` (the client's own token on
+  `meta_ad_links`). `app.get_meta_account_credentials(sub, source)` hands out that token to people with the module.
+- **Linking adds, never replaces.** Settings → **Ad accounts** lists them with a connection badge and **Unlink**;
+  **Add ad account** offers what the client's own connection sees and, for agency members, what the agency's sees
+  (an account both can see is offered with the client's own). An account is only linked if the chosen connection
+  can see it (`linkVisibleMetaAdAccount`), and only agency members can link with the agency's connection. Clicking an
+  account opens its **Results** and **Ad identity** cards.
+- **Changing the client's connection** unlinks only the `client` accounts the new token can't see (all of them when
+  the connection is removed, or when Meta's data deletion callback clears it). Accounts on the agency's connection stay.
+- **Dashboard**: **All accounts** (default) builds every account's report in parallel and adds them up
+  (`combineAdsReports`): spend, impressions, clicks, landing page views, results and revenue are summed; costs, CPM,
+  CTR (weighted by impressions) and ROAS are worked out again; days, breakdowns, campaigns and ads are merged (each
+  campaign and ad names its account). **Currencies are never added together**: there is one section per currency
+  with a note. A pill per account shows one at a time (`?account=<row id>`). An account Meta refuses is named above the
+  rest. **From this app** (agency view) compares the orders with the spend in the same currency.
+- **Launcher**: the builder has an **Ad account** select when several are linked; Pages, Instagram accounts and
+  pixels load for the chosen one and are cleared when it changes. The draft records its ad account
+  (`meta_ad_launches.ad_account_id`), and launching, activating and live status use that account's connection
+  (`metaClientForAdAccount`). `launch/new?account=act_…` preselects one.
+- **Migration** 0286/0287 copied every existing link (ad account, result settings, identity, creator) into
+  `meta_ad_accounts` (`client` when the link had the client's own token). `meta_ad_links`' old ad-account columns are
+  no longer read. `getMetaLink` still returns the connection plus the first linked account for older callers.
+
+**Ad identity**: Settings → Ad identity (per linked ad account) picks the Facebook Page (from the ad account's `promote_pages`) and, optionally,
 an Instagram account (the Page's own, or the ad account's `instagram_accounts`). The builder starts from it and can
 change it per campaign. Ads use `instagram_user_id` (not the old `instagram_actor_id`).
 
@@ -70,9 +100,11 @@ change it per campaign. Ads use `instagram_user_id` (not the old `instagram_acto
   - grey **Not linked**;
   - amber **Connection problem**: the client's own Facebook token has expired, or the account uses the agency's token
     and the agency disconnected it.
-- **Right**: the selected client (`?client=<id>`; else the first linked one). One client is loaded at a time, so only
-  one report is read from Meta (the same 5-minute report cache as the account's own page).
-  - **Dashboard**: the account's full dashboard, with the range presets and the previous-period comparison.
+- **Right**: the selected client (`?client=<id>`; else the first linked one). One client is loaded at a time (the same
+  5-minute report cache as the account's own page).
+  - **Ad accounts**: the client's linked accounts with their connection and **Unlink** (agency owners and admins).
+  - **Dashboard**: the client's full dashboard (all its ad accounts added up, or one picked with the pills), with the
+    range presets and the previous-period comparison.
   - **From this app**, for the same dates (`metaAppResults`, RLS applies):
     - new contacts (leads) and paid orders (sales, revenue before refunds, in the main order currency);
     - each also counted "from ads", meaning the contact's or order's tracking has an `fbclid` or a Facebook /
@@ -82,7 +114,8 @@ change it per campaign. Ads use `instagram_user_id` (not the old `instagram_acto
       and the ad account use the same currency.
   - **Campaigns**: the launcher's campaigns for that client.
   - **New campaign** opens the builder in the client account. It shows only to people with `meta_ads.launch` there.
-  - **Link ad account** is for agency owners and admins with the agency's token.
+  - **Link ad account** / **Add ad account** adds one of the agency's ad accounts (never replaces); for agency owners
+    and admins with the agency's token.
 - The agency's token form sits under the **Connection** button, open only while nothing is connected.
 
 ## Launcher
@@ -208,16 +241,20 @@ person (RLS applies) and use the same core functions as the app, so the rules, c
 
 | Tool | Needs | What it does |
 |---|---|---|
-| `list_meta_ad_accounts` | `meta_ads.launch` | the linked ad account (and which kind of token) and every ad account the connection sees; `refresh: true` skips the cache and adds the linked account's Pages and Instagram accounts (Refresh accounts) |
-| `list_meta_pages` | `meta_ads.launch` | Pages, Instagram accounts and pixels the ad account can use, plus the saved ad identity |
+| `list_meta_ad_accounts` | `meta_ads.launch` | every linked ad account (`linked`: id, name, currency, connection) and every ad account the connections see; `refresh: true` skips the cache and adds one linked account's Pages and Instagram accounts (Refresh accounts) |
+| `list_meta_pages` | `meta_ads.launch` | Pages, Instagram accounts and pixels a linked ad account can use, plus its saved ad identity |
 | `search_meta_interests` | `meta_ads.launch` | detailed targeting search (`targetingsearch`) |
 | `search_meta_locations` | `meta_ads.launch` | country / region / city search |
 | `list_meta_campaigns`, `get_meta_campaign` | the module | launcher campaigns, status, Meta ids, errors, live status and review notes |
-| `create_meta_campaign` | `meta_ads.launch` | the builder's payload (`campaign`, `budget`, `adset`, `ad`, optional `identity`); saved, then created in Meta **paused** (`create_in_meta: false` only saves a draft) |
+| `create_meta_campaign` | `meta_ads.launch` | the builder's payload (`campaign`, `budget`, `adset`, `ad`, optional `identity`) in the chosen ad account; saved, then created in Meta **paused** (`create_in_meta: false` only saves a draft) |
 | `launch_meta_campaign` | `meta_ads.launch` | create a saved draft in Meta, or carry on after a failure / while a video is processing; safe to repeat |
 | `set_meta_campaign_active` | `meta_ads.launch` | activate (starts spending) or pause; marked destructive so clients ask first |
-| `list_meta_clients` | agency member | an agency's client accounts with their Meta status (`linked`, `not_linked`, `token_issue`), the linked ad account and which connection it uses |
-| `get_meta_ads_report` | the module | the report (spend, results, ROAS, by day and campaign) plus `app`: the app's leads, sales and revenue for the same dates and ROAS from them (in `tools-more.ts`) |
+| `list_meta_clients` | agency member | an agency's client accounts with their Meta status (`linked`, `not_linked`, `token_issue`) and every linked ad account with the connection it uses |
+| `get_meta_ads_report` | the module | the report (spend, results, ROAS, by day and campaign) plus `app`: the app's leads, sales and revenue for the same dates and ROAS from them (in `tools-more.ts`); without `ad_account_id`, all linked accounts added up (`currencies` when they spend in more than one) |
+
+Every tool that works in one ad account takes an optional `ad_account_id` (`act_…` or digits, from
+`list_meta_ad_accounts`); left out, it's the first linked one. An id that isn't linked is refused with the list of
+linked ones.
 
 Results include the app link and the Ads Manager link, and a `next` hint (for example "ask the user before
 activating"). Tokens are never returned.
