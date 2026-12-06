@@ -25,6 +25,11 @@ export const workflows = pgTable(
     dateCheckedOn: date("date_checked_on"),
     /** Goals that end a contact's run early: [{ type: "appointment_booked" | "order_paid" | "replied" | "tag_added", tag? }] */
     exitOn: jsonb("exit_on").$type<Record<string, unknown>[]>().notNull().default([]),
+    /** "Inbound webhook" trigger: the secret part of this workflow's own URL (/api/hooks/workflows/<key>). */
+    inboundKey: text("inbound_key"),
+    /** The last request the webhook received (its fields, for building the steps) and when. */
+    inboundSample: jsonb("inbound_sample").$type<Record<string, string>>(),
+    inboundAt: timestamp("inbound_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -34,6 +39,7 @@ export const workflows = pgTable(
     unique("workflows_id_sub_account_key").on(t.id, t.subAccountId),
     check("workflows_status_check", sql`${t.status} in ('draft', 'active', 'paused')`),
     index("workflows_trigger_idx").on(t.subAccountId, t.status),
+    unique("workflows_inbound_key_key").on(t.inboundKey),
   ],
 );
 

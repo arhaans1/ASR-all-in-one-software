@@ -12,6 +12,7 @@ import type { TemplateChoice } from "@asr/core";
 import { TemplatePicker } from "@/components/whatsapp/template-picker";
 import { EmailDesigner } from "@/components/email-designer";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
+import { InboundWebhookPanel } from "./inbound-webhook";
 import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-event-step";
 import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-activity";
 import { fromLocalInput, toLocalInput, zoneTime } from "@/lib/zone-time";
@@ -53,6 +54,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   const [exitOn, setExitOn] = useState<ExitGoal[]>(workflow.exitOn);
   const [status, setStatus] = useState(workflow.status);
   const [dirty, setDirty] = useState(false);
+  const [savedTick, setSavedTick] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, start] = useTransition();
@@ -152,6 +154,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
       const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
       if (!res.ok) return void toast.error(res.error);
       setDirty(false);
+      setSavedTick((n) => n + 1);
       if (res.data.warning) toast.warning(`Workflow saved, but it can't be turned on yet. ${res.data.warning}`, { duration: 12_000 });
       else toast.success("Workflow saved.");
     });
@@ -161,6 +164,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         const saved = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
         if (!saved.ok) return void toast.error(saved.error);
         setDirty(false);
+        setSavedTick((n) => n + 1);
       }
       const next = status === "active" ? "paused" : "active";
       const res = await setWorkflowStatusAction(subAccountId, workflow.id, next);
@@ -327,6 +331,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               {trigger.type === "webinar_reached_pitch" || trigger.type === "webinar_left_before_pitch" ? (
                 <p className="text-xs text-muted">The pitch is the time set in the webinar&apos;s Setup, or its first offer. Contacts also get the fields &ldquo;Webinar watch minutes&rdquo; and &ldquo;Webinar reached pitch&rdquo; for If / else steps.</p>
               ) : null}
+              {trigger.type === "inbound_webhook" ? <InboundWebhookPanel subAccountId={subAccountId} workflowId={workflow.id} canEdit={canEdit} savedTick={savedTick} dirty={dirty} /> : null}
               {trigger.type === "trigger_link_clicked" ? refSelect("Link", trigger.linkId, options.links, (v) => setTrigger({ ...trigger, linkId: v }), "Any trigger link") : null}
               {trigger.type === "date_reminder" ? (
                 <>
