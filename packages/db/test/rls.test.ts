@@ -3604,3 +3604,86 @@ describe("client account roles (Team → Roles)", () => {
     ).toBe("42501");
   });
 });
+
+describe("client onboarding intake", () => {
+  it("the client and the team read and fill the answers; nobody else does", async () => {
+    const { clientIntake } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const portal = await t.createUser("intake-portal@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: portal, role: "user", modules: ["onboarding"] }));
+
+    // A client with the onboarding module starts it, as themselves only.
+    expect(await pgError(as(portal, (tx) => tx.insert(clientIntake).values({ ...base, answers: { contact: { firstName: "Asha" } }, updatedBy: ids.ownerA })))).toBe("42501");
+    const [row] = await as(portal, (tx) => tx.insert(clientIntake).values({ ...base, answers: { contact: { firstName: "Asha" } }, status: "in_progress", completion: 5, updatedBy: portal }).returning());
+    expect(row).toMatchObject({ status: "in_progress", completion: 5 });
+    // The team sees and corrects it; the client sees the change.
+    expect(await as(ids.ownerA, (tx) => tx.update(clientIntake).set({ completion: 6, updatedBy: ids.ownerA }).where(eq(clientIntake.id, row!.id)).returning())).toHaveLength(1);
+    expect((await as(portal, (tx) => tx.select().from(clientIntake)))[0]).toMatchObject({ completion: 6 });
+    // Without onboarding or projects: nothing. Another agency, visitors: nothing, and no writes.
+    expect(await as(ids.clientUser, (tx) => tx.select().from(clientIntake))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.update(clientIntake).set({ completion: 0, updatedBy: ids.clientUser }).returning())).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(clientIntake))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(clientIntake).values({ ...base, updatedBy: ids.ownerB })))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(clientIntake)))).toBe("42501");
+    // One per account; a client can't delete it, the agency can.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(clientIntake).values({ ...base, updatedBy: ids.ownerA })))).toBe("23505");
+    expect(await as(portal, (tx) => tx.delete(clientIntake).returning())).toEqual([]);
+    // Changes are audited (which columns, not the answers).
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "client_intake"), eq(auditLog.entityId, row!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["insert", "update"]);
+    expect(JSON.stringify(audits)).not.toContain("Asha");
+    expect(await as(ids.ownerA, (tx) => tx.delete(clientIntake).where(eq(clientIntake.id, row!.id)).returning())).toHaveLength(1);
+  });
+
+  it("shared logins: the client saves them but can't read them back; only agency owners and admins can", async () => {
+    const { clientIntakeSecrets, memberships, agencyMembers: am } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const save = (who: string, kind: string, sealed: string | null, sub = ids.subA1) => as(who, (tx) => tx.execute(sql`select app.save_intake_secret(${sub}::uuid, ${kind}, ${sealed})`));
+    const readable = (who: string) => as(who, async (tx) => (await tx.select({ kind: clientIntakeSecrets.kind, value: clientIntakeSecrets.encryptedValue }).from(clientIntakeSecrets)).map((r) => `${r.kind}=${r.value}`).sort());
+    const saved = (who: string) => as(who, async (tx) => (await tx.execute<{ kind: string }>(sql`select kind from app.intake_secrets_saved(${ids.subA1}::uuid)`)).map((r) => r.kind));
+
+    // Agency staff: an admin and a manager (added as staff, then given those roles).
+    const admin = await t.createUser("intake-agency-admin@example.com");
+    const manager = await t.createUser("intake-agency-manager@example.com");
+    await t.admin.insert(am).values([{ agencyId: ids.agencyA, userId: admin, role: "staff" }, { agencyId: ids.agencyA, userId: manager, role: "staff" }]);
+    const roleId = async (key: string) => (await t.admin.execute<{ id: string }>(sql`select id from roles where key = ${key} and is_system`))[0]!.id;
+    await t.admin.update(memberships).set({ roleId: await roleId("agency_admin") }).where(and(eq(memberships.userId, admin), eq(memberships.agencyId, ids.agencyA)));
+    await t.admin.update(memberships).set({ roleId: await roleId("agency_manager") }).where(and(eq(memberships.userId, manager), eq(memberships.agencyId, ids.agencyA)));
+
+    // The client account's admin saves logins (sealed by the app; the database only takes sealed values).
+    await save(ids.clientAdmin, "domain_login", "v1.aaa.bbb.ccc");
+    await save(ids.clientAdmin, "domain_password", "v1.ddd.eee.fff");
+    expect(await pgError(save(ids.clientAdmin, "domain_password", "hunter2"))).toBe("22023");
+    expect(await pgError(save(ids.clientAdmin, "bank_pin", "v1.x.y.z"))).toBe("22023");
+    // ...and can't read them back, not even through a direct write (none are granted).
+    expect(await readable(ids.clientAdmin)).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(clientIntakeSecrets).values({ ...base, kind: "gateway_login", encryptedValue: "v1.a.b.c" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(clientIntakeSecrets).set({ encryptedValue: "v1.a.b.c" })))).toBe("42501");
+    // Both sides see which logins are saved, never the values.
+    expect(await saved(ids.clientAdmin)).toEqual(["domain_login", "domain_password"]);
+    expect(await saved(ids.ownerA)).toEqual(["domain_login", "domain_password"]);
+    // Agency owner and admin read them; a manager, a client member, another agency and visitors don't.
+    expect(await readable(ids.ownerA)).toEqual(["domain_login=v1.aaa.bbb.ccc", "domain_password=v1.ddd.eee.fff"]);
+    expect(await readable(admin)).toEqual(["domain_login=v1.aaa.bbb.ccc", "domain_password=v1.ddd.eee.fff"]);
+    expect(await readable(manager)).toEqual([]);
+    expect(await readable(ids.clientUser)).toEqual([]);
+    expect(await readable(ids.ownerB)).toEqual([]);
+    expect(await saved(ids.ownerB)).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(clientIntakeSecrets)))).toBe("42501");
+    // Saving needs the onboarding form: a client member without it and another agency are refused.
+    expect(await pgError(save(ids.clientUser, "gateway_login", "v1.a.b.c"))).toBe("42501");
+    expect(await pgError(save(ids.ownerB, "gateway_login", "v1.a.b.c"))).toBe("42501");
+    // A new value replaces the old one; an empty one removes it.
+    await save(ids.clientAdmin, "domain_login", "v1.new.new.new");
+    await save(ids.clientAdmin, "domain_password", "");
+    expect(await readable(ids.ownerA)).toEqual(["domain_login=v1.new.new.new"]);
+    // The audit log names the change, never the value.
+    const audits = await t.admin.select().from(auditLog).where(eq(auditLog.entityType, "client_intake_secrets"));
+    expect(audits.length).toBeGreaterThanOrEqual(3);
+    expect(JSON.stringify(audits)).not.toMatch(/v1\.(aaa|ddd|new)/);
+    // Client-side roles never hold the key (it's an agency-level permission).
+    const clientRoles = await t.admin.execute<{ key: string }>(sql`select r.key from roles r join role_permissions rp on rp.role_id = r.id where rp.permission_key = 'onboarding.view_secrets' order by 1`);
+    expect(clientRoles.map((r) => r.key)).toEqual(["agency_admin", "agency_owner"]);
+    await save(ids.ownerA, "domain_login", null);
+  });
+});

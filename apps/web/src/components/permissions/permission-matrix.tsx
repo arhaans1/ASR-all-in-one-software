@@ -15,6 +15,7 @@ const AGENCY_GROUPS: Record<string, string> = {
   ai_settings: "AI settings",
   api: "MCP and API",
   tenant: "Agency data",
+  onboarding: "Client onboarding",
 };
 
 export type MatrixMode =

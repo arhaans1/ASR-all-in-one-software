@@ -36,6 +36,7 @@
     "./project-templates": "./src/project-templates.ts",
     "./project-updates": "./src/project-updates.ts",
     "./project-guides": "./src/project-guides.ts",
+    "./client-intake-form": "./src/client-intake-form.ts",
     "./webinar-interactions": "./src/webinar-interactions.ts",
     "./webinar-live-state": "./src/webinar-live-state.ts",
     "./whatsapp-template-schema": "./src/whatsapp-template-schema.ts",

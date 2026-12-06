@@ -148,6 +148,7 @@ export const PERMISSIONS: PermissionDef[] = [
   agency("api", "write_tokens", "MCP and API write tokens", { superadminOnly: true }),
   agency("tenant", "export", "Export all agency data", { superadminOnly: true }),
   agency("tenant", "hard_delete", "Permanently delete agency data", { superadminOnly: true }),
+  agency("onboarding", "view_secrets", "See logins clients share in onboarding", { sensitive: true }),
   // ── Platform ────────────────────────────────────────────────────────────────────────
   platform("platform", "agencies", "Manage agencies"),
   platform("platform", "plans", "Manage plans and entitlements"),

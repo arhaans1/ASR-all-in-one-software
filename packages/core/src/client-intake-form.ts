@@ -1,0 +1,300 @@
+/**
+ * The onboarding intake form (replaces the On-Boarding Worksheet in Google Drive): its sections and questions, how
+ * answers are checked, and how complete it is. Browser-safe, so the form, the team's Intake tab and the MCP connector
+ * all read the same definition. Answers are stored as { [section]: { [field]: value } } in client_intake.answers.
+ * Logins (kind "secret") are never part of the answers: they are sealed into client_intake_secrets.
+ */
+import { z } from "zod";
+
+export type IntakeSecretKind = "domain_login" | "domain_password" | "gateway_login" | "gateway_password" | "gateway_key_secret";
+
+export type IntakeColumn = { key: string; label: string };
+export type IntakeField = {
+  key: string;
+  label: string;
+  help?: string;
+  placeholder?: string;
+  /** Counted in the completion percent (optional questions aren't). */
+  counted?: boolean;
+  /** Shown only when another field of the same section has one of these values. */
+  showIf?: { field: string; equals: string[] };
+} & (
+  | { kind: "text" | "email" | "tel" | "url" | "textarea" }
+  | { kind: "select"; options: { value: string; label: string }[]; defaultValue?: string }
+  | { kind: "checkbox" }
+  | { kind: "table"; columns: IntakeColumn[]; maxRows: number }
+  /** A login: sealed into client_intake_secrets, never stored with the answers or shown again. */
+  | { kind: "secret"; secret: IntakeSecretKind; password?: boolean }
+  /** The payment gateway's secret key: saved with the account's payment keys (Payments › Connect), not here. */
+  | { kind: "gateway_secret" }
+);
+export type IntakeSection = {
+  key: string;
+  title: string;
+  description?: string;
+  /** Only for people without a paid programme (Section E), or only for people with one. */
+  showIf?: { section: string; field: string; equals: string[] };
+  fields: IntakeField[];
+};
+
+const t = (key: string, label: string, extra: Partial<IntakeField> = {}): IntakeField => ({ key, label, kind: "text", counted: true, ...extra }) as IntakeField;
+const long = (key: string, label: string, extra: Partial<IntakeField> = {}): IntakeField => ({ key, label, kind: "textarea", counted: true, ...extra }) as IntakeField;
+const opt = (key: string, label: string, kind: "text" | "url" | "textarea" = "text", extra: Partial<IntakeField> = {}): IntakeField => ({ key, label, kind, ...extra }) as IntakeField;
+
+export const INTAKE_SECTIONS: IntakeSection[] = [
+  {
+    key: "contact",
+    title: "Your details",
+    description: "How we reach you and where to send anything physical.",
+    fields: [
+      t("firstName", "First name"),
+      t("lastName", "Last name"),
+      { key: "email", label: "Email", kind: "email", counted: true },
+      { key: "whatsapp", label: "WhatsApp number", kind: "tel", counted: true, placeholder: "+91 98765 43210" },
+      long("address", "Address"),
+      t("city", "City"),
+      t("state", "State"),
+      t("pincode", "Pincode"),
+    ],
+  },
+  {
+    key: "business",
+    title: "Your business",
+    description: "The brand name exactly as it should appear on your pages, and where people find you today.",
+    fields: [
+      t("brandName", "Exact brand name", { help: "Spelled and capitalised exactly as it should appear everywhere." }),
+      opt("instagram", "Instagram", "url"),
+      opt("facebook", "Facebook page", "url"),
+      opt("youtube", "YouTube", "url"),
+      opt("website", "Website", "url"),
+      opt("landingPage", "Current landing page", "url"),
+      opt("otherLinks", "Other links", "textarea"),
+      opt("gstin", "GSTIN (if registered)", "text", { help: "We add it to your invoices. Leave it empty if you aren't registered for GST." }),
+      opt("legalName", "Legal name on the GST registration"),
+    ],
+  },
+  {
+    key: "domain",
+    title: "Your domain",
+    description: "The web address your pages will live on, for example yourname.com.",
+    fields: [
+      t("domainName", "Domain name", { placeholder: "yourname.com" }),
+      opt("registrarUrl", "Where you bought it (GoDaddy, Hostinger, Namecheap...)", "url"),
+      {
+        key: "access",
+        label: "How should we connect it?",
+        kind: "select",
+        counted: true,
+        defaultValue: "dns",
+        options: [
+          { value: "dns", label: "Send me the DNS records and I'll add them" },
+          { value: "login", label: "I'll share my registrar login" },
+        ],
+      },
+      { key: "loginId", label: "Registrar login (email or user ID)", kind: "secret", secret: "domain_login", showIf: { field: "access", equals: ["login"] } },
+      { key: "password", label: "Registrar password", kind: "secret", secret: "domain_password", password: true, showIf: { field: "access", equals: ["login"] } },
+    ],
+  },
+  {
+    key: "payment",
+    title: "Payment gateway",
+    description: "So buyers can pay on your pages. Your keys are encrypted; nobody, including you, can read the secret back here.",
+    fields: [
+      {
+        key: "provider",
+        label: "Gateway",
+        kind: "select",
+        counted: true,
+        defaultValue: "razorpay",
+        options: [
+          { value: "razorpay", label: "Razorpay" },
+          { value: "instamojo", label: "Instamojo" },
+          { value: "cashfree", label: "Cashfree" },
+        ],
+      },
+      opt("keyId", "Key ID", "text", { placeholder: "rzp_live_...", showIf: { field: "provider", equals: ["razorpay"] } }),
+      { key: "keySecret", label: "Key secret", kind: "gateway_secret", showIf: { field: "provider", equals: ["razorpay"] } },
+      { key: "loginId", label: "Gateway login (if you can't find the keys)", kind: "secret", secret: "gateway_login" },
+      { key: "password", label: "Gateway password", kind: "secret", secret: "gateway_password", password: true },
+    ],
+  },
+  {
+    key: "meta",
+    title: "Meta (Facebook and Instagram) access",
+    description: "Add us as a partner on your Meta Business account so we can set up and run your ads.",
+    fields: [
+      { key: "partnerAccess", label: "I've added you as a partner with full control of my Page, Instagram, ad account and dataset", kind: "checkbox", counted: true },
+      opt("businessName", "Meta Business account name"),
+      opt("notes", "Anything we should know (no ad account yet, someone else manages it...)", "textarea"),
+    ],
+  },
+  {
+    key: "audience",
+    title: "A. Who you help",
+    fields: [
+      long("whoYouHelp", "1. Who do you help, and with what?"),
+      long("realClients", "2. Tell us about 2 or 3 real clients you've helped", { help: "Who they were, where they started and what changed." }),
+      long("pointA", "3a. Point A: where are your clients when they come to you?"),
+      long("pointB", "3b. Point B: where are they when you're done?"),
+    ],
+  },
+  {
+    key: "method",
+    title: "B. How you get them there",
+    fields: [
+      {
+        key: "pillars",
+        label: "4. Your pillar map: the main steps from Point A to Point B",
+        kind: "table",
+        counted: true,
+        maxRows: 12,
+        columns: [
+          { key: "pillar", label: "Pillar" },
+          { key: "outcome", label: "Outcome" },
+          { key: "time", label: "Time it takes" },
+          { key: "alone", label: "Alone or with help?" },
+          { key: "prereqs", label: "Prerequisites" },
+          { key: "tools", label: "Tools and costs" },
+        ],
+      },
+      long("fastestWins", "5. What are the fastest wins you can give a new client?"),
+      long("biggestStruggle", "6. What do your clients struggle with most?"),
+      long("existingTools", "7. Tools, templates or worksheets you already use with clients"),
+    ],
+  },
+  {
+    key: "positioning",
+    title: "C. What makes you different",
+    fields: [
+      long("differentiation", "8. What do you do differently from others in your space?"),
+      long("competitors", "9. Who are your competitors? Names, links and what they charge"),
+    ],
+  },
+  {
+    key: "offer",
+    title: "D. Your offer and proof",
+    fields: [
+      {
+        key: "hasPaidProgramme",
+        label: "Do you already sell a paid programme?",
+        kind: "select",
+        counted: true,
+        defaultValue: "yes",
+        options: [
+          { value: "yes", label: "Yes" },
+          { value: "no", label: "Not yet" },
+        ],
+      },
+      t("programmePrice", "10a. Main programme: price", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      t("programmeFormat", "10b. Format (live, recorded, 1:1, group...) and length", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("programmeModules", "10c. Modules", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("programmeInclusions", "10d. What's included (calls, community, bonuses...)", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("programmeGuarantee", "10e. Guarantee", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("programmeBuyers", "10f. How many people have bought it so far?", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("programmeHowSold", "10g. How do you sell it today (calls, webinar, DMs...)?", { showIf: { field: "hasPaidProgramme", equals: ["yes"] } }),
+      long("existingOffers", "11. Other offers you sell, and any funnel assets (webinar or VSL recordings, decks, sales-call recordings)"),
+      long("testimonials", "12. Testimonials and case studies", { help: "Links, or paste them here. You can also upload them below." }),
+      long("story", "13a. Your story: how you got here"),
+      long("credentials", "13b. Credentials, results and media mentions"),
+      t("capacity", "13c. Your limits: hours per week you can give clients", { placeholder: "e.g. 10 hours a week" }),
+    ],
+  },
+  {
+    key: "starting",
+    title: "E. If you don't have a paid programme yet",
+    showIf: { section: "offer", field: "hasPaidProgramme", equals: ["no"] },
+    fields: [
+      long("passion", "14a. Passion: what could you talk about for hours?"),
+      long("problem", "14b. Problem: what problem do people bring to you?"),
+      long("proficiency", "14c. Proficiency: what are you trained or experienced in?"),
+      long("proprietary", "14d. Proprietary: a method, framework or approach that's yours"),
+      long("withAClient", "15. What do you do with a client, step by step?"),
+      long("progressMarkers", "16. How do you and the client know they're making progress?"),
+      long("whereStuck", "17. Where do clients usually get stuck?"),
+      long("charged", "18. What have you charged so far (even informally)?"),
+    ],
+  },
+];
+
+export const INTAKE_SECTION_KEYS = INTAKE_SECTIONS.map((s) => s.key);
+
+export type IntakeAnswers = Record<string, Record<string, unknown>>;
+
+const fieldSchema = (f: IntakeField): z.ZodTypeAny | null => {
+  switch (f.kind) {
+    case "text":
+    case "tel":
+      return z.string().trim().max(500);
+    case "email":
+      return z.string().trim().max(320).refine((v) => v === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "Enter a valid email");
+    case "url":
+      return z.string().trim().max(1000);
+    case "textarea":
+      return z.string().trim().max(8000);
+    case "select":
+      return z.enum(["", ...f.options.map((o) => o.value)] as [string, ...string[]]);
+    case "checkbox":
+      return z.boolean();
+    case "table": {
+      const row = z.object(Object.fromEntries(f.columns.map((c) => [c.key, z.string().trim().max(1000).default("")])));
+      return z.array(row).max(f.maxRows).transform((rows) => rows.filter((r) => Object.values(r).some((v) => v !== "")));
+    }
+    default:
+      return null; // logins and the gateway secret are never stored with the answers
+  }
+};
+
+/** Checks one section's answers: known fields only, each the right type and length. Logins are dropped. */
+export function parseIntakeSection(sectionKey: string, values: unknown): Record<string, unknown> {
+  const section = INTAKE_SECTIONS.find((s) => s.key === sectionKey);
+  if (!section) throw new Error(`Unknown intake section: ${sectionKey}`);
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const f of section.fields) {
+    const s = fieldSchema(f);
+    if (s) shape[f.key] = s.optional();
+  }
+  const parsed = z.object(shape).strip().parse(values ?? {});
+  return Object.fromEntries(Object.entries(parsed).filter(([, v]) => v !== undefined));
+}
+
+const filled = (v: unknown) => (typeof v === "string" ? v.trim() !== "" : typeof v === "boolean" ? v : Array.isArray(v) ? v.length > 0 : v != null);
+
+const valueOf = (answers: IntakeAnswers, section: IntakeSection, field: IntakeField) => {
+  const v = answers[section.key]?.[field.key];
+  return v === undefined && field.kind === "select" ? field.defaultValue : v;
+};
+
+/** Whether a section applies to these answers (Section E only without a paid programme). */
+export function sectionShown(section: IntakeSection, answers: IntakeAnswers): boolean {
+  if (!section.showIf) return true;
+  const other = INTAKE_SECTIONS.find((s) => s.key === section.showIf!.section);
+  const field = other?.fields.find((f) => f.key === section.showIf!.field);
+  const v = other && field ? valueOf(answers, other, field) : undefined;
+  return section.showIf.equals.includes(String(v ?? ""));
+}
+
+/** Whether a question applies (e.g. the registrar login only when they chose to share it). */
+export function fieldShown(section: IntakeSection, field: IntakeField, answers: IntakeAnswers): boolean {
+  if (!field.showIf) return true;
+  const other = section.fields.find((f) => f.key === field.showIf!.field);
+  const v = other ? valueOf(answers, section, other) : undefined;
+  return field.showIf.equals.includes(String(v ?? ""));
+}
+
+export type SectionProgress = { key: string; title: string; answered: number; total: number; complete: boolean };
+
+/** How much of each section that applies is answered, and the overall percent. */
+export function intakeProgress(answers: IntakeAnswers): { percent: number; sections: SectionProgress[] } {
+  const sections: SectionProgress[] = [];
+  let answered = 0;
+  let total = 0;
+  for (const s of INTAKE_SECTIONS) {
+    if (!sectionShown(s, answers)) continue;
+    const counted = s.fields.filter((f) => f.counted && fieldShown(s, f, answers));
+    const done = counted.filter((f) => filled(valueOf(answers, s, f))).length;
+    sections.push({ key: s.key, title: s.title, answered: done, total: counted.length, complete: done === counted.length });
+    answered += done;
+    total += counted.length;
+  }
+  return { percent: total ? Math.round((answered / total) * 100) : 0, sections };
+}
