@@ -14,7 +14,7 @@ import { accountTimeZones } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { newInboundKey } from "./inbound-webhook";
 import { queueLimit } from "./plans";
-import { allSteps, compileWorkflow, describeStep, exitGoalSchema, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
+import { allSteps, compileWorkflow, describeStep, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
 import { sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
@@ -43,6 +43,7 @@ export const workflowInput = z
         if ((s.condition === "has_tag" || s.condition === "missing_tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “If / else” step", path: ["steps"] });
         if ((s.condition === "field_equals" || s.condition === "field_not_empty" || s.condition === "field_at_least") && !s.field) ctx.addIssue({ code: "custom", message: "Choose the field for the “If / else” step", path: ["steps"] });
         if (s.condition === "field_at_least" && !/^-?\d+(\.\d+)?$/.test(s.value)) ctx.addIssue({ code: "custom", message: "Enter a number for “is at least” in the “If / else” step", path: ["steps"] });
+        if (s.condition === "random" && !(/^\d{1,2}$/.test(s.value) && Number(s.value) >= 1)) ctx.addIssue({ code: "custom", message: "Enter the percent (1-99) that goes down “Yes” in the “If / else” step", path: ["steps"] });
       }
       ids.add(s.id);
     });
@@ -223,10 +224,20 @@ type Claimed = {
   custom_values: Record<string, string>;
 };
 
-export type RunDeps = { fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup; notify?: typeof sendPlatformEmail; metaTimeoutMs?: number };
+export type RunDeps = { fetch?: typeof fetch; transport?: TransportFactory; now?: () => Date; lookup?: Lookup; notify?: typeof sendPlatformEmail; metaTimeoutMs?: number; random?: () => number };
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Why "Start another automation" didn't start one (app.workflow_start_other). */
+const START_SKIPPED = {
+  already: "they're already in it",
+  not_started: "automations are paused for this account",
+  inactive: "that automation isn't active",
+  missing: "automation not found",
+  self: "an automation can't start itself",
+  loop: "automations started each other 5 times in a row",
+} as const;
 
 type FieldDefRow = { key: string; label: string; type: CustomFieldType; options: string[]; read_only: boolean };
 
@@ -333,8 +344,11 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
     if (op.op === "if") {
       const b = op.step;
       try {
-        const [row] = await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.workflow_check(${e.id}, ${b.condition}, ${render(b.tag).trim()}, ${b.field}, ${render(b.value).trim()}) as ok`));
-        const yes = row?.ok === true;
+        // A random split (A/B test) is decided here; everything else is checked in the database.
+        const yes =
+          b.condition === "random"
+            ? (deps.random?.() ?? Math.random()) * 100 < randomPercent(b.value)
+            : (await run((tx) => tx.execute<{ ok: boolean }>(sql`select app.workflow_check(${e.id}, ${b.condition}, ${render(b.tag).trim()}, ${b.field}, ${render(b.value).trim()}) as ok`)))[0]?.ok === true;
         i = yes ? i + 1 : op.elseAt;
         await advance(i, "active", null, null, "step", `${describeStep(b)}: ${yes ? "yes" : "no"}`);
       } catch (error) {
@@ -530,6 +544,22 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           detail = `${describeStep(step)}: ${reg?.id ? `registered for ${session.toISOString().slice(0, 16).replace("T", " ")} UTC` : "couldn't register"}`;
           // Their room link is known now.
           if (reg?.id && usesFunnel) await loadFunnel().catch(() => {});
+          break;
+        }
+        case "start_workflow": {
+          const [row] = UUID.test(step.workflowId) ? await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_start_other(${e.id}, ${step.workflowId}::uuid) as r`)) : [];
+          const r = row?.r ?? "missing";
+          if (r !== "started") {
+            kind = "skipped";
+            detail = `${detail}: ${START_SKIPPED[r as keyof typeof START_SKIPPED] ?? r}`;
+          }
+          break;
+        }
+        case "end_workflow": {
+          const target = UUID.test(step.workflowId) ? step.workflowId : null;
+          const [row] = step.workflowId && !target ? [] : await run((tx) => tx.execute<{ n: number }>(sql`select app.workflow_end_other(${e.id}, ${target}::uuid) as n`));
+          const n = Number(row?.n ?? 0);
+          detail = `${detail}: ${n === 0 ? "no runs to end" : n === 1 ? "ended 1 run" : `ended ${n} runs`}`;
           break;
         }
         case "grant_community": {

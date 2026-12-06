@@ -100,3 +100,43 @@ test("Automation builder: a tag starts a workflow of note, task, field update an
   const done = await db<{ n: number }[]>`select count(*)::int n from workflow_events where workflow_id = ${workflowId} and kind = 'completed'`;
   expect(done[0]!.n).toBe(2);
 });
+
+test("Automation builder: Start another automation and a random A/B split", async ({ page }) => {
+  const { agencyId, subAccountId } = await newWorkspace(page, "Handoff");
+  await db`insert into workflows (agency_id, sub_account_id, name, status, trigger, steps)
+    values (${agencyId}, ${subAccountId}, 'Nurture', 'active', '{"type":"tag_added","tag":"never"}'::jsonb, '[{"id":"n","type":"add_tag","tag":"nurtured"}]'::jsonb)`;
+  await page.goto(`/s/${subAccountId}/automations`);
+  await page.getByRole("button", { name: "New workflow" }).first().click();
+  await page.getByRole("dialog").getByLabel("Name").fill("Hand-off");
+  await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+  await page.waitForURL(/automations\/[0-9a-f-]{36}/);
+  const workflowId = page.url().split("/").pop()!;
+  await page.getByLabel("Trigger").selectOption({ label: "Tag added" });
+  await page.locator("#trig-tag").fill("hot");
+
+  await addStep(page, "Start another automation");
+  // The list has the account's other automations, not this one.
+  await expect(page.getByLabel("Automation").locator("option")).toHaveText(["Choose…", "Nurture"]);
+  await page.getByLabel("Automation").selectOption({ label: "Nurture" });
+  await addStep(page, "If / else");
+  await page.getByLabel("If", { exact: true }).selectOption({ label: "a random split (A/B test)" });
+  await expect(page.getByLabel(/^Split/)).toHaveValue("50");
+  await addStep(page, "Add tag", "Add step (yes)");
+  await page.getByLabel("Tag", { exact: true }).last().fill("version-a");
+  await addStep(page, "Add tag", "Add step (no)");
+  await page.getByLabel("Tag", { exact: true }).last().fill("version-b");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Workflow saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await expect(page.getByText("Workflow is on. New events will enroll contacts.")).toBeVisible();
+
+  const [wf] = await db<{ steps: { type: string; workflowId?: string; condition?: string; value?: string }[] }[]>`select steps from workflows where id = ${workflowId}`;
+  expect(wf!.steps.map((s) => [s.type, s.condition ?? null, s.value ?? null])).toEqual([["start_workflow", null, null], ["if_else", "random", "50"]]);
+
+  const lead = await addContact(page, subAccountId, "Hari", "hot");
+  await tick();
+  await tick();
+  const [c] = await db<{ tags: string[] }[]>`select tags from contacts where id = ${lead}`;
+  expect(c!.tags).toContain("nurtured");
+  expect(c!.tags.filter((t) => t.startsWith("version-"))).toHaveLength(1);
+});
