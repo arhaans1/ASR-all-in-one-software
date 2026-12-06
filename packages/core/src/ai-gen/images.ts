@@ -22,6 +22,17 @@ export type AdRatio = keyof typeof AD_RATIOS;
 
 export const MAX_REPAIRS = 2;
 
+/**
+ * Meta Stories and Reels cover the top 14% (profile name) and the bottom 20% (caption, CTA button) of a 9:16 ad,
+ * and the edges. Key text must stay inside; the background can run underneath.
+ */
+export const STORY_SAFE = { top: 0.14, bottom: 0.2, side: 0.06 } as const;
+/** Extra tries for a 9:16 that puts text in those areas, before it is shrunk into the safe area instead. */
+export const SAFE_ZONE_RETRIES = 2;
+export const isStoryItem = (item: Pick<ImageItem, "key">) => item.key.endsWith(":9x16");
+const SAFE_ZONE_FIX =
+  "Safe zone: move every word, the price and the CTA button into the middle band; the top 15% and bottom 25% must be background only, and keep 13% clear at the left and right edges";
+
 export type ImageItem = {
   /** Also the asset's role tag: module_box:1, bonus_box:2, mega_bundle, lms_banner:course, lms_banner:module:3, ad:2:4x5. */
   key: string;
@@ -47,6 +58,9 @@ export type ImageItem = {
   rawPath?: string;
   quality?: "medium" | "high";
   assetId?: string;
+  /** 9:16 only: tries used on the safe-zone check, and whether the design was shrunk into the safe area. */
+  safeRetries?: number;
+  safeFit?: boolean;
 };
 
 type AdConcept = z.infer<typeof adCopySchema>["concepts"][number];
@@ -127,6 +141,21 @@ export async function placeLogo(image: Buffer, logo: Buffer, w: number, h: numbe
   const mark = await sharp(logo).resize(b.maxW, b.maxH, { fit: "inside", kernel: "lanczos3" }).png().toBuffer();
   return sharp(image).composite([{ input: mark, left: b.left, top: b.top }]).png().toBuffer();
 }
+/**
+ * Last resort for a 9:16 that keeps putting text where Stories and Reels cover it: the whole design (logo included)
+ * is scaled down into the safe area, over a blurred, darker copy of itself that fills the covered bands.
+ */
+export async function fitSafeZone(image: Buffer, w: number, h: number): Promise<Buffer> {
+  const top = Math.ceil(h * STORY_SAFE.top);
+  const band = h - top - Math.ceil(h * STORY_SAFE.bottom);
+  const scale = Math.min(band / h, (w - 2 * Math.ceil(w * STORY_SAFE.side)) / w);
+  const iw = Math.floor(w * scale);
+  const ih = Math.floor(h * scale);
+  const bg = await sharp(image).resize(w, h, { fit: "cover" }).blur(40).modulate({ brightness: 0.75 }).png().toBuffer();
+  const fg = await sharp(image).resize(iw, ih, { fit: "fill", kernel: "lanczos3" }).png().toBuffer();
+  return sharp(bg).composite([{ input: fg, left: Math.round((w - iw) / 2), top: top + Math.floor((band - ih) / 2) }]).png().toBuffer();
+}
+
 /** A small JPEG for the vision check (cheaper tokens). */
 export const thumb = async (data: Buffer, max = 768) => (await sharp(data).resize(max, max, { fit: "inside" }).jpeg({ quality: 80 }).toBuffer()).toString("base64");
 export async function dimensions(data: Buffer) {
@@ -152,7 +181,7 @@ const RULES: Record<ImageKind, string> = {
   image_ads: [
     "META IMAGE ADS: each concept is designed three times, recomposed for 1:1 (1080x1080), 4:5 (1080x1350) and 9:16 (1080x1920). Never a crop of the square: rearrange the layout for each shape.",
     "Show the exact on-image copy: the headline, then the other lines given, the course name and price, and one CTA. Spell every word exactly as given.",
-    "On 9:16 keep the headline, price, CTA, logo and any face out of the top 14% and the bottom 35% (Meta's interface covers them).",
+    "On 9:16 (Meta Stories and Reels) the top 15% and the bottom 25% are background only: no words, price, button, logo or face there, and keep 13% clear at the left and right edges. Stack the headline, the other lines, the price and the CTA inside the middle band; the background may run into the top and bottom.",
     "If a coach photo is given, keep the person's likeness exactly (face, age, skin tone); never invent a face. With no coach photo, show no person.",
     "Use the accepted mockups or bundle (reference) for the product. Leave the top-left area empty for the real logo (placed afterwards); draw no logo.",
   ].join("\n"),
@@ -181,10 +210,18 @@ export function imagePrompt(item: ImageItem, kind: ImageKind, style: string) {
   const exact = [`Exact title, spelled exactly: "${item.title}"`, ...item.text.map((t) => `Exact text: "${t}"`)].join("\n");
   const fixes = item.issues.length ? `\nFix these problems from the last attempt: ${item.issues.join("; ")}` : "";
   const note = item.note ? `\nThe client asked: ${item.note}` : "";
-  return `${style}\n\n${item.prompt ?? item.label}\n\n${exact}\n\n${RULES[kind]}${fixes}${note}`;
+  const story = isStoryItem(item)
+    ? "\n\nTHIS IMAGE IS 9:16 FOR META STORIES AND REELS. Their interface covers the top and bottom of the screen, so: the top 15% and the bottom 25% of the image hold only background (colour, texture or the scene continuing), with no words, no price, no button, no logo and no face. Every line of text, the price and the CTA button sit in the middle band, at least 13% in from the left and right edges, with the CTA as the last element of that band. Leave a clear spot at the top-left of the middle band for the logo."
+    : "";
+  return `${style}\n\n${item.prompt ?? item.label}\n\n${exact}\n\n${RULES[kind]}${story}${fixes}${note}`;
 }
 
-export const qaSchema = z.object({ pass: z.boolean(), issues: z.array(z.string()).max(10).default([]) });
+export const qaSchema = z.object({
+  pass: z.boolean(),
+  issues: z.array(z.string()).max(10).default([]),
+  /** 9:16 only: false when text, the price, the CTA, the logo or a face sits where Stories/Reels cover it. */
+  safe_zone: z.boolean().optional(),
+});
 
 export function qaPrompt(item: ImageItem, kind: ImageKind, has: { logo: boolean; master: boolean }) {
   return [
@@ -195,8 +232,12 @@ export function qaPrompt(item: ImageItem, kind: ImageKind, has: { logo: boolean;
     has.master ? `- It doesn't match the style, colours and type of image ${has.logo ? 3 : 2} (the accepted master).` : "",
     "- Visible artifacts: warped faces or hands, melted letters, duplicated or cut-off products.",
     kind === "lms_banners" ? "- It shows a price, a button or a call to action." : "",
-    item.key.endsWith(":9x16") ? "- The headline, price, CTA, logo or a face sits in the top 14% or bottom 35%." : "",
-    'Reply with JSON only: {"pass": true|false, "issues": ["short, specific fix", ...]}',
+    isStoryItem(item)
+      ? `- Safe zone (Meta Stories and Reels): any word, the price, the CTA button, the logo or a face sits in the top 14% (above y=${Math.round(item.h * STORY_SAFE.top)}px), the bottom 20% (below y=${Math.round(item.h * (1 - STORY_SAFE.bottom))}px) or within 6% of the left or right edge. Background, scenery and the coach's body may run into those areas.`
+      : "",
+    isStoryItem(item)
+      ? 'Reply with JSON only: {"pass": true|false, "safe_zone": true|false, "issues": ["short, specific fix", ...]}. "safe_zone" is false only for the safe-zone problem above; say where the text is in the issue.'
+      : 'Reply with JSON only: {"pass": true|false, "issues": ["short, specific fix", ...]}',
   ]
     .filter(Boolean)
     .join("\n");
@@ -364,11 +405,11 @@ export async function runImageJob(r: ImageRunner): Promise<"finished" | "paused"
   if (s.mode === "revise" && !s.revising) {
     for (const k of (s.redo as string[] | undefined) ?? []) {
       const it = byKey.get(k);
-      if (it) Object.assign(it, { status: "pending", repairs: 0, issues: [], note: r.feedback ?? undefined, hq: false });
+      if (it) Object.assign(it, { status: "pending", repairs: 0, issues: [], note: r.feedback ?? undefined, hq: false, safeRetries: 0, safeFit: false });
     }
     for (const k of (s.hq as string[] | undefined) ?? []) {
       const it = byKey.get(k);
-      if (it && (it.status === "done" || it.status === "flagged") && it.quality !== "high") Object.assign(it, { hq: true, repairs: 0, issues: [] });
+      if (it && (it.status === "done" || it.status === "flagged") && it.quality !== "high") Object.assign(it, { hq: true, repairs: 0, issues: [], safeRetries: 0, safeFit: false });
     }
     Object.assign(s, { redo: [], hq: [], revising: true });
   }
@@ -521,8 +562,20 @@ export async function runImageJob(r: ImageRunner): Promise<"finished" | "paused"
     const masterSrc = sources.find((src) => !src.startsWith("skill:") && src !== r.inputs.logoUrl && !r.inputs.coachPhotoUrls.includes(src));
     const qaImages = [{ b64: await thumb(final), mime: "image/jpeg" }, { b64: await thumb(await getLogo(), 256), mime: "image/jpeg" }];
     if (masterSrc) qaImages.push({ b64: await thumb(await load(masterSrc), 512), mime: "image/jpeg" });
-    const qa = await r.json("vision_qa", qaSchema, qaPrompt(item, r.kind, { logo: true, master: !!masterSrc }), qaImages);
-    if (!qa.pass && item.repairs < MAX_REPAIRS) {
+    let qa = await r.json("vision_qa", qaSchema, qaPrompt(item, r.kind, { logo: true, master: !!masterSrc }), qaImages);
+    // 9:16 text under Meta's Stories/Reels interface: its own retries, then the design is shrunk into the safe area.
+    if (isStoryItem(item) && qa.safe_zone === false) {
+      if ((item.safeRetries ?? 0) < SAFE_ZONE_RETRIES) {
+        Object.assign(item, { safeRetries: (item.safeRetries ?? 0) + 1, issues: [SAFE_ZONE_FIX, ...qa.issues.filter((i) => i !== SAFE_ZONE_FIX)], status: item.status === "raw" ? "pending" : item.status, rawPath: item.status === "raw" ? undefined : item.rawPath });
+        await r.save();
+        continue;
+      }
+      final = await fitSafeZone(final, item.w, item.h);
+      item.safeFit = true;
+      qaImages[0] = { b64: await thumb(final), mime: "image/jpeg" };
+      qa = await r.json("vision_qa", qaSchema, qaPrompt(item, r.kind, { logo: true, master: !!masterSrc }), qaImages);
+    }
+    if (!qa.pass && item.repairs < MAX_REPAIRS && !item.safeFit) {
       Object.assign(item, { repairs: item.repairs + 1, issues: qa.issues, status: item.status === "raw" ? "pending" : item.status, rawPath: item.status === "raw" ? undefined : item.rawPath });
       await r.save();
       continue;
@@ -530,7 +583,7 @@ export async function runImageJob(r: ImageRunner): Promise<"finished" | "paused"
     const path = `${r.subAccountId}/${item.folder}/${r.jobId}/${item.key.replace(/:/g, "-")}-${hq ? "hq" : "draft"}-${Date.now().toString(36)}.png`;
     await r.storage.put(path, final, "image/png");
     item.assetId = await r.saveAsset(item, path, final.length, hq);
-    Object.assign(item, { path, quality: hq ? "high" : "medium", status: qa.pass ? "done" : "flagged", issues: qa.pass ? [] : qa.issues, repairs: 0, hq: false, note: undefined, rawPath: undefined });
+    Object.assign(item, { path, quality: hq ? "high" : "medium", status: qa.pass ? "done" : "flagged", issues: qa.pass ? [] : qa.issues, repairs: 0, safeRetries: 0, hq: false, note: undefined, rawPath: undefined });
     await r.save();
   }
   await r.save();

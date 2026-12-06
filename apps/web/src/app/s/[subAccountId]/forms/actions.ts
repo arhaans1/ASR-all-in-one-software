@@ -1,6 +1,6 @@
 "use server";
 
-import { createForm, deleteForm, saveForm, setFormStatus, type FormField, type FormSettings } from "@asr/core";
+import { canManage, createForm, deleteForm, ensureNumberContactField, saveForm, setFormStatus, UserFacingError, type FormField, type FormSettings } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -48,4 +48,15 @@ export async function deleteFormAction(subAccountId: string, formId: string, _: 
   if (state?.error) return state;
   revalidatePath(base(subAccountId));
   redirect(base(subAccountId));
+}
+
+/** The scoring card's "New Number field": makes (or finds) a Number contact field to save the score in. Admins only, like Contacts → Fields. */
+export async function createScoreFieldAction(subAccountId: string, label: string) {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "funnels");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can add contact fields. Ask an admin, or pick an existing Number field.");
+    const def = await asUser((tx) => ensureNumberContactField(tx, { agencyId: ctx.agency.id, subAccountId }, label));
+    revalidatePath(`/s/${subAccountId}/contacts/fields`);
+    return def;
+  });
 }

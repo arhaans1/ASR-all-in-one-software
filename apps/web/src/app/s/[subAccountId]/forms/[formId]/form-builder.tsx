@@ -27,7 +27,7 @@ import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textar
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
-import { deleteFormAction, saveFormAction, setFormStatusAction } from "../actions";
+import { createScoreFieldAction, deleteFormAction, saveFormAction, setFormStatusAction } from "../actions";
 
 type Def = PublicFormData["customDefs"][number];
 
@@ -46,7 +46,7 @@ const newId = () => Math.random().toString(16).slice(2, 10);
 export function FormBuilder({
   subAccountId,
   form,
-  customDefs,
+  customDefs: initialDefs,
   shareUrl,
   brandColor,
   team,
@@ -59,6 +59,8 @@ export function FormBuilder({
   team: { userId: string; name: string; email: string }[];
 }) {
   const [name, setName] = useState(form.name);
+  // Grows when the scoring card adds a Number field inline.
+  const [customDefs, setCustomDefs] = useState(initialDefs);
   const [fields, setFields] = useState(form.fields);
   const [settings, setSettings] = useState(form.settings);
   const [status, setStatus] = useState(form.status);
@@ -220,7 +222,14 @@ export function FormBuilder({
             onChange={(disqualify) => setS({ ...settings, disqualify })}
           />
 
-          <ScoringCard fields={fields} defs={customDefs} value={settings.scoring} onChange={(scoring) => setS({ ...settings, scoring })} />
+          <ScoringCard
+            subAccountId={subAccountId}
+            fields={fields}
+            defs={customDefs}
+            value={settings.scoring}
+            onChange={(scoring) => setS({ ...settings, scoring })}
+            onFieldAdded={(d) => setCustomDefs((all) => (all.some((x) => x.key === d.key) ? all : [...all, d]))}
+          />
 
           <Card>
             <CardHeader title="Notify the team" description="Each new response is emailed to the people you tick (from this account's team and the agency team)." />
@@ -685,8 +694,36 @@ function DisqualifyCard({ fields, defs, value, onChange }: { fields: FormField[]
   );
 }
 
-function ScoringCard({ fields, defs, value, onChange }: { fields: FormField[]; defs: Def[]; value: FormSettings["scoring"]; onChange: (v: FormSettings["scoring"]) => void }) {
+function ScoringCard({
+  subAccountId,
+  fields,
+  defs,
+  value,
+  onChange,
+  onFieldAdded,
+}: {
+  subAccountId: string;
+  fields: FormField[];
+  defs: Def[];
+  value: FormSettings["scoring"];
+  onChange: (v: FormSettings["scoring"]) => void;
+  onFieldAdded: (d: Def) => void;
+}) {
   const set = (patch: Partial<FormSettings["scoring"]>) => onChange({ ...value, ...patch });
+  const [newField, setNewField] = useState<string | null>(null);
+  const [adding, startAdding] = useTransition();
+  const addField = () =>
+    startAdding(async () => {
+      const r = await createScoreFieldAction(subAccountId, newField ?? "");
+      if ("error" in r) {
+        toast.error(r.error);
+        return;
+      }
+      onFieldAdded(r.data);
+      set({ scoreFieldKey: r.data.key });
+      setNewField(null);
+      toast.success(`"${r.data.label}" added. Save the form to keep the choice.`);
+    });
   const choiceFields = fields.filter((f) => f.kind !== "consent" && choicesFor(f, defs)?.length);
   const numberDefs = defs.filter((d) => d.type === "number");
   const setPoints = (fieldId: string, option: string, n: number | null) => {
@@ -789,13 +826,52 @@ function ScoringCard({ fields, defs, value, onChange }: { fields: FormField[]; d
 
             <div className="border-t border-line pt-4">
               <Label htmlFor="sc-field">Save the score on the contact</Label>
-              <Select id="sc-field" value={value.scoreFieldKey ?? ""} onChange={(e) => set({ scoreFieldKey: e.target.value || null })}>
+              <Select
+                id="sc-field"
+                value={newField !== null ? "__new" : (value.scoreFieldKey ?? "")}
+                onChange={(e) => {
+                  if (e.target.value === "__new") return setNewField(numberDefs.some((d) => d.label === "Assessment score") ? "" : "Assessment score");
+                  setNewField(null);
+                  set({ scoreFieldKey: e.target.value || null });
+                }}
+              >
                 <option value="">Don&apos;t save it in a field</option>
                 {numberDefs.map((d) => (
                   <option key={d.key} value={d.key}>{d.label}</option>
                 ))}
+                <option value="__new">+ New Number field…</option>
               </Select>
-              <p className="mt-1 text-xs text-muted">A Number contact field (make one under Contacts → Fields). Smart lists and automations can then use the score.</p>
+              {newField !== null ? (
+                <div className="mt-2 flex items-end gap-2">
+                  <div className="flex-1">
+                    <Label htmlFor="sc-new-field">New field name</Label>
+                    <Input
+                      id="sc-new-field"
+                      value={newField}
+                      maxLength={60}
+                      placeholder="Assessment score"
+                      onChange={(e) => setNewField(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addField();
+                        }
+                      }}
+                    />
+                  </div>
+                  <Button type="button" size="sm" onClick={addField} disabled={adding || !newField.trim()}>
+                    {adding ? <Loader2 className="animate-spin" /> : <Plus />} Add field
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setNewField(null)} disabled={adding}>
+                    Cancel
+                  </Button>
+                </div>
+              ) : null}
+              <p className="mt-1 text-xs text-muted">
+                {numberDefs.length
+                  ? "A Number contact field. Smart lists and automations can then use the score."
+                  : "There's no Number contact field yet: pick “New Number field…” to add one here (for example “Assessment score”). Smart lists and automations can then use the score."}
+              </p>
             </div>
           </>
         ) : null}

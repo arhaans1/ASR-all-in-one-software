@@ -106,7 +106,9 @@ their answer. Open the question → **Jump ahead**, and for each answer pick one
   form's usual thank-you.
 - Disqualify rules win: a disqualified lead sees the disqualify message and gets no outcome tags.
 - The total is added to the response ("Score: 7 (Warm)", also in the contact note and the team email) and,
-  when a Number contact field is chosen, saved there for smart lists and automation conditions.
+  when a Number contact field is chosen, saved there for smart lists and automation conditions. With no Number
+  field yet, "New Number field…" in that list adds one on the spot (default name "Assessment score"; admins only,
+  `ensureNumberContactField`, which reuses a Number field of the same name).
 - How it's stored: `settings.scoring` (`scoringSchema` in `packages/core/src/form-schema.ts`). The server works
   out the score, puts `survey_score` / `survey_outcome` (an index into the form's own outcomes) in the
   response's meta after dropping any `survey_*` keys the visitor sent, and `app.submit_form` adds that

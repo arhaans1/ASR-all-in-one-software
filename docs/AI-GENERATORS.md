@@ -245,6 +245,13 @@ invented. The four standard inclusions get no box and no banner.
       checks the exact title and text, the logo, consistency, artifacts and (for 9:16) the safe zones.
    5. If the check fails, the image is redone with the problems listed (up to 2 repairs). After that
       it's saved and **flagged** for the user.
+   6. **9:16 safe zone** (Meta Stories and Reels cover the top 14%, the bottom 20% and the edges, `STORY_SAFE`):
+      the 9:16 prompt asks for background only in the top 15% and bottom 25%, with every word, the price and the
+      CTA in the middle band at least 13% in from the sides (OpenAI draws 2:3, so about 8% of each side is trimmed
+      when it's fitted to 9:16). The check answers `safe_zone` separately. A 9:16 that fails it is remade with the
+      fix up to 2 more times (`SAFE_ZONE_RETRIES`, not counted as repairs). If it still fails, the whole design,
+      logo included, is shrunk into the safe area over a blurred, darker copy of itself (`fitSafeZone`, `safeFit`
+      on the item), checked once more, and saved.
 3. Images are saved to the `media` bucket and the library (`app.ai_job_save_asset`). Progress is
    saved after each image.
 
