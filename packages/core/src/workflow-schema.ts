@@ -28,6 +28,7 @@ export const TRIGGER_TYPES = {
   opportunity_stage_changed: "Deal moved to a stage (or created in it)",
   opportunity_status_changed: "Deal won, lost or abandoned (status changed)",
   customer_replied: "Customer replied (email or WhatsApp)",
+  document_status_changed: "Proposal, estimate, contract or invoice accepted, signed, paid…",
   webinar_registered: "Registered for a webinar",
   webinar_attended: "Attended a webinar",
   webinar_missed: "Missed a webinar (no-show)",
@@ -86,6 +87,12 @@ export const triggerSchema = z.discriminatedUnion("type", [
   /** A deal created in a stage or moved to another one; null pipeline / stage = any. */
   z.object({ type: z.literal("opportunity_stage_changed"), pipelineId: z.string().nullable(), stageId: z.string().nullable() }),
   /** A deal's status changed to `status` (null = any change; "open" = reopened); a new deal that isn't open counts too. */
+  /** kind / status null = any. "paid": the payment went through (an estimate or contract paid online too). */
+  z.object({
+    type: z.literal("document_status_changed"),
+    kind: z.enum(["proposal", "estimate", "contract", "invoice"]).nullable(),
+    status: z.enum(["sent", "viewed", "accepted", "declined", "signed", "paid"]).nullable(),
+  }),
   z.object({ type: z.literal("opportunity_status_changed"), pipelineId: z.string().nullable(), status: z.enum(["open", "won", "lost", "abandoned"]).nullable() }),
   /** An incoming email or WhatsApp message (Cloud API or QR) from the contact; null = either. */
   z.object({ type: z.literal("customer_replied"), channel: z.enum(["email", "whatsapp"]).nullable() }),

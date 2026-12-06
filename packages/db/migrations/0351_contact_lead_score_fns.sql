@@ -1,4 +1,4 @@
--- Lead score (docs/CONTACTS.md "Lead score"): the "Lead score reached" trigger (enroll_contact as of 0312, plus one
+-- Lead score (docs/CONTACTS.md "Lead score"): the "Lead score reached" trigger (enroll_contact as of 0314, plus one
 -- case), the lead score in If / else, and the "Change lead score" step.
 CREATE INDEX contacts_lead_score_idx ON public.contacts (sub_account_id, lead_score);
 --> statement-breakpoint
@@ -68,6 +68,9 @@ BEGIN
         WHEN 'tag_removed' THEN lower(w.trigger ->> 'tag') = lower(p_tag)
         -- p_ref is the channel: 'email' or 'whatsapp' (Cloud API or QR).
         WHEN 'customer_replied' THEN coalesce(w.trigger ->> 'channel', '') IN ('', p_ref)
+        -- p_ref is "<kind>:<event>" (proposal / estimate / contract / invoice : sent / viewed / accepted / declined / signed / paid).
+        WHEN 'document_status_changed' THEN coalesce(w.trigger ->> 'kind', '') IN ('', split_part(p_ref, ':', 1))
+          AND coalesce(w.trigger ->> 'status', '') IN ('', split_part(p_ref, ':', 2))
         -- p_ref is "<old score>:<new score>": the score crossed the trigger's number on the way up.
         WHEN 'lead_score_reached' THEN coalesce(nullif(w.trigger ->> 'score', ''), '0')::numeric > split_part(p_ref, ':', 1)::numeric
           AND coalesce(nullif(w.trigger ->> 'score', ''), '0')::numeric <= split_part(p_ref, ':', 2)::numeric
