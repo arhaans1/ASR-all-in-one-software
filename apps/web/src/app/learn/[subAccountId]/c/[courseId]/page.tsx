@@ -1,5 +1,6 @@
 import { formatCertificateCode, studentBundles, studentCertificate, studentCourse, studentLesson, studentLessonComments, videoEmbed } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
+import { isImageUrl } from "@asr/core/lesson-images";
 import { ArrowLeft, Award, CheckCircle2, Circle, Download, Library, Lock, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -149,9 +150,13 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                 <h1 className="text-2xl font-bold">{lesson.title}</h1>
                 {embed?.kind === "link" ? <a href={embed.href} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color }}>Watch the video</a> : null}
                 {lesson.body ? <div className="whitespace-pre-wrap text-[15px] leading-relaxed text-black/80">{lesson.body}</div> : null}
-                {lesson.attachments.length ? (
+                {lesson.attachments.filter((a) => isImageUrl(a.url)).map((a) => (
+                  // eslint-disable-next-line @next/next/no-img-element -- client images from any https host
+                  <img key={a.url} src={a.url} alt={a.name} loading="lazy" className="w-full rounded-xl" />
+                ))}
+                {lesson.attachments.some((a) => !isImageUrl(a.url)) ? (
                   <div className="flex flex-wrap gap-2">
-                    {lesson.attachments.map((a) => (
+                    {lesson.attachments.filter((a) => !isImageUrl(a.url)).map((a) => (
                       <a key={a.url} href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 px-3 py-1.5 text-sm hover:bg-black/5"><Download className="size-4" /> {a.name}</a>
                     ))}
                   </div>

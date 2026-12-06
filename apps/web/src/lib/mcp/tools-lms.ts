@@ -1,0 +1,267 @@
+import "server-only";
+import {
+  addLesson,
+  addModule,
+  createCommunity,
+  createCourse,
+  createCourseGroup,
+  getCommunity,
+  getCourse,
+  linkGroupToCourse,
+  listCommunities,
+  listCourses,
+  saveChannel,
+  updateCommunity,
+  updateCourse,
+  updateLesson,
+  updateModule,
+  UserFacingError,
+} from "@asr/core";
+import { isImageUrl } from "@asr/core/lesson-images";
+import type { UserTx } from "@asr/db";
+import { z } from "zod";
+import { requireModuleAccess } from "./access";
+import { subArg, type McpCtx, type ToolFn } from "./context";
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+const lessonShape = z.object({
+  title: z.string().trim().min(1).max(200),
+  video_url: z.string().max(1000).optional().describe("https link: YouTube, Vimeo, Loom, Wistia, Bunny, Google Drive or a video file"),
+  body: z.string().max(20_000).optional().describe("The lesson text (plain text; line breaks are kept)"),
+  attachments: z.array(z.object({ name: z.string().min(1).max(120), url: z.string().max(1000) })).max(20).optional().describe("Downloads (https links); replaces the lesson's attachments"),
+  images: z.array(z.string().max(1000)).max(10).optional().describe("Image links (https, e.g. from upload_media) shown in the lesson under the text"),
+  quiz: z
+    .object({
+      questions: z.array(z.object({ prompt: z.string(), options: z.array(z.string()).min(2).max(8), correct: z.array(z.number().int().min(0)).min(1) })).min(1).max(30),
+      pass_percent: z.number().int().min(0).max(100).optional(),
+      required: z.boolean().optional().describe("Completing the lesson needs a pass"),
+    })
+    .nullable()
+    .optional()
+    .describe("null removes the quiz"),
+});
+const moduleShape = z.object({
+  title: z.string().trim().min(1).max(200),
+  drip_days: z.number().int().min(0).max(3650).optional().describe("Days after enrolling before this module opens (0 = straight away)"),
+  lessons: z.array(lessonShape).max(100).optional(),
+});
+const courseShape = {
+  description: z.string().max(3000).optional(),
+  cover_image_url: z.string().max(1000).optional().describe("https image link, e.g. from upload_media"),
+  status: z.enum(["draft", "published"]).optional().describe("published shows it in the student portal"),
+  certificate_enabled: z.boolean().optional(),
+  certificate_signer: z.string().max(120).optional(),
+  comments_enabled: z.boolean().optional(),
+  modules: z.array(moduleShape).max(50).optional().describe("Modules and lessons in order. Matched by title: missing ones are added, existing ones updated; nothing is deleted."),
+  group: z.boolean().optional().describe("true: give the course its own discussion group (its students join it)"),
+};
+type CourseArgs = { title?: string } & { [K in keyof typeof courseShape]?: z.infer<(typeof courseShape)[K]> };
+type Lesson = z.infer<typeof lessonShape>;
+
+const isImage = (a: { url: string }) => isImageUrl(a.url);
+
+/**
+ * Courses and communities as tools: one call builds a course with its modules, lessons, drip and
+ * status, or a community with its channels. Admin-only like the app (courses_write and the community
+ * policies are can_manage_sub_account); runs as the person, so RLS applies and the audit trigger logs it.
+ */
+export function lmsTools(tool: ToolFn, ctx: McpCtx) {
+  async function admin(subAccountId: string | undefined, module: "courses" | "community") {
+    const a = await ctx.account(subAccountId);
+    requireModuleAccess(a, module, { admin: module === "courses" ? "Only admins can change courses." : "Only admins can change the community settings." });
+    return a;
+  }
+  type Access = Awaited<ReturnType<typeof admin>>;
+
+  async function courseOut(tx: UserTx, sub: string, courseId: string) {
+    const c = await getCourse(tx, sub, courseId);
+    if (!c) throw new UserFacingError("No course with that id in this client account.");
+    return {
+      id: c.id,
+      title: c.title,
+      status: c.status,
+      coverImageUrl: c.coverImageUrl,
+      adminUrl: `${ctx.origin}/s/${sub}/courses/${c.id}`,
+      portalUrl: `${ctx.origin}/learn/${sub}/c/${c.id}`,
+      group: c.group ? { ...c.group, adminUrl: `${ctx.origin}/s/${sub}/community/${c.group.id}`, portalUrl: `${ctx.origin}/learn/${sub}/community/${c.group.id}` } : null,
+      modules: c.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl, hasQuiz: !!l.quiz })) })),
+    };
+  }
+
+  async function saveLesson(tx: UserTx, sub: string, stored: { id: string; title: string; videoUrl: string | null; body: string | null; attachments: { name: string; url: string }[] }, l: Lesson) {
+    const changed = l.video_url !== undefined || l.body !== undefined || l.attachments !== undefined || l.images !== undefined || l.quiz !== undefined || l.title !== stored.title;
+    if (!changed) return;
+    // Images are kept as attachments (the portal shows image links as pictures); passing images replaces only those.
+    const files = l.attachments ?? stored.attachments.filter((a) => !isImage(a));
+    const images = l.images ? l.images.map((url, i) => ({ name: `Image ${i + 1}`, url })) : stored.attachments.filter(isImage);
+    const attachments = [...files, ...images].filter((f, i, all) => all.findIndex((x) => x.url === f.url) === i);
+    await updateLesson(tx, sub, stored.id, {
+      title: l.title,
+      videoUrl: l.video_url ?? stored.videoUrl ?? "",
+      body: l.body ?? stored.body ?? "",
+      attachments,
+      ...(l.quiz === undefined
+        ? {}
+        : {
+            quiz: l.quiz && {
+              questions: l.quiz.questions.map((q, i) => ({ id: `q${i + 1}`, prompt: q.prompt, options: q.options, correct: q.correct })),
+              passPercent: l.quiz.pass_percent ?? 70,
+              required: l.quiz.required ?? false,
+            },
+          }),
+    });
+  }
+
+  /** Details first, then modules and lessons matched by title (added or updated, never deleted), then the group. */
+  async function applyCourse(tx: UserTx, a: Access, courseId: string, args: CourseArgs, isNew: boolean) {
+    const sub = a.scope.subAccountId;
+    const t = { agencyId: a.scope.agencyId, subAccountId: sub };
+    let c = await getCourse(tx, sub, courseId);
+    if (!c) throw new UserFacingError("No course with that id in this client account.");
+    const details = [args.title, args.description, args.cover_image_url, args.status, args.certificate_enabled, args.certificate_signer, args.comments_enabled];
+    if (details.some((v) => v !== undefined)) {
+      await updateCourse(tx, sub, courseId, {
+        title: args.title ?? c.title,
+        description: args.description ?? c.description ?? "",
+        coverImageUrl: args.cover_image_url ?? c.coverImageUrl ?? "",
+        status: args.status ?? (c.status as "draft" | "published"),
+        certificateEnabled: args.certificate_enabled,
+        certificateSigner: args.certificate_signer,
+        commentsEnabled: args.comments_enabled,
+      });
+    }
+    // A new course starts with an empty "Module 1": it becomes the first module asked for.
+    const starter = isNew && args.modules?.length && c.modules.length === 1 && c.modules[0]!.lessons.length === 0 ? c.modules[0]! : null;
+    for (const [i, m] of (args.modules ?? []).entries()) {
+      let mod = c.modules.find((x) => same(x.title, m.title));
+      if (!mod && i === 0 && starter) {
+        await updateModule(tx, sub, starter.id, { title: m.title, dripDays: m.drip_days ?? 0 });
+        mod = { ...starter, title: m.title, dripDays: m.drip_days ?? 0 };
+      } else if (!mod) {
+        await addModule(tx, t, courseId, m.title);
+        c = (await getCourse(tx, sub, courseId))!;
+        mod = c.modules.filter((x) => same(x.title, m.title)).at(-1)!;
+        if (m.drip_days) await updateModule(tx, sub, mod.id, { title: m.title, dripDays: m.drip_days });
+      } else if ((m.drip_days !== undefined && m.drip_days !== mod.dripDays) || m.title !== mod.title) {
+        await updateModule(tx, sub, mod.id, { title: m.title, dripDays: m.drip_days ?? mod.dripDays });
+      }
+      for (const l of m.lessons ?? []) {
+        const found = mod.lessons.find((x) => same(x.title, l.title));
+        const id = found?.id ?? (await addLesson(tx, t, courseId, mod.id, l.title));
+        await saveLesson(tx, sub, found ?? { id, title: l.title, videoUrl: null, body: null, attachments: [] }, l);
+      }
+      c = (await getCourse(tx, sub, courseId))!;
+    }
+    if (args.group && !c.group) await createCourseGroup(tx, a.scope, courseId);
+  }
+
+  tool(
+    "create_course",
+    "Create a course in one call: details, cover image, modules (with drip days) and lessons (text, video link, images, attachments, quiz), and publish it. Idempotent: a course with the same title is updated instead (created: false); modules and lessons are matched by title, added if missing and updated if there. Returns course, module and lesson ids, and the admin and student portal links.",
+    { ...subArg, title: z.string().trim().min(1).max(200), ...courseShape },
+    async ({ sub_account_id, ...args }) => {
+      const a = await admin(sub_account_id, "courses");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const existing = (await listCourses(tx, sub)).find((c) => same(c.title, args.title));
+        const id = existing?.id ?? (await createCourse(tx, a.scope, args.title));
+        await applyCourse(tx, a, id, args, !existing);
+        return { created: !existing, ...(await courseOut(tx, sub, id)) };
+      });
+    },
+  );
+
+  tool(
+    "update_course",
+    "Change a course: details, status (publish), modules and lessons (matched by title: added if missing, updated if there; nothing is deleted). Only what's passed changes.",
+    { ...subArg, course_id: z.uuid(), title: z.string().trim().min(1).max(200).optional(), ...courseShape },
+    async ({ sub_account_id, course_id, ...args }) => {
+      const a = await admin(sub_account_id, "courses");
+      return ctx.as(async (tx) => {
+        await applyCourse(tx, a, course_id, args, false);
+        return courseOut(tx, a.scope.subAccountId, course_id);
+      });
+    },
+  );
+
+  async function communityOut(tx: UserTx, sub: string, id: string) {
+    const c = await getCommunity(tx, sub, id);
+    if (!c) throw new UserFacingError("No community with that id in this client account.");
+    return {
+      id: c.id,
+      name: c.name,
+      kind: c.kind,
+      status: c.status,
+      courseId: c.courseId,
+      adminUrl: `${ctx.origin}/s/${sub}/community/${c.id}`,
+      portalUrl: `${ctx.origin}/learn/${sub}/community/${c.id}`,
+      channels: c.channels.map((ch) => ({ id: ch.id, name: ch.name, teamOnly: ch.teamOnly })),
+    };
+  }
+
+  const communityShape = {
+    description: z.string().max(2000).optional(),
+    status: z.enum(["draft", "published"]).optional().describe("published shows it to members in the portal"),
+    channels: z.array(z.object({ name: z.string().trim().min(1).max(60), team_only: z.boolean().optional().describe("Only the team can post (e.g. Announcements)") })).max(30).optional().describe("Channels matched by name: missing ones are added; nothing is deleted. New communities start with Announcements, General and Wins."),
+    course_id: z.uuid().nullable().optional().describe("Make this a course's group (its students join); null unlinks"),
+  };
+  type CommunityArgs = { name?: string } & { [K in keyof typeof communityShape]?: z.infer<(typeof communityShape)[K]> };
+
+  async function applyCommunity(tx: UserTx, a: Access, id: string, args: CommunityArgs) {
+    const sub = a.scope.subAccountId;
+    const c = await getCommunity(tx, sub, id);
+    if (!c) throw new UserFacingError("No community with that id in this client account.");
+    if (args.name !== undefined || args.description !== undefined || args.status !== undefined) {
+      await updateCommunity(tx, sub, id, { name: args.name ?? c.name, description: args.description ?? c.description ?? "", status: args.status ?? (c.status as "draft" | "published") });
+    }
+    for (const ch of args.channels ?? []) {
+      const found = c.channels.find((x) => same(x.name, ch.name));
+      if (!found) await saveChannel(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, id, { name: ch.name, teamOnly: ch.team_only ?? false });
+      else if (ch.team_only !== undefined && ch.team_only !== found.teamOnly) await saveChannel(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, id, { id: found.id, name: found.name, teamOnly: ch.team_only });
+    }
+    if (args.course_id !== undefined && args.course_id !== c.courseId) await linkGroupToCourse(tx, sub, id, args.course_id);
+  }
+
+  tool(
+    "create_community",
+    "Create a community group with its channels, optionally as a course's group (its students join), and publish it. Idempotent: a community with the same name is updated instead (created: false). Returns the id, channel ids and the admin and portal links. To sell access, link it to a product with set_product_access.",
+    { ...subArg, name: z.string().trim().min(1).max(120), ...communityShape },
+    async ({ sub_account_id, name, ...args }) => {
+      const a = await admin(sub_account_id, "community");
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const existing = (await listCommunities(tx, sub)).find((c) => same(c.name, name));
+        const id = existing?.id ?? (await createCommunity(tx, a.scope, name));
+        await applyCommunity(tx, a, id, args);
+        return { created: !existing, ...(await communityOut(tx, sub, id)) };
+      });
+    },
+  );
+
+  tool(
+    "update_community",
+    "Change a community: name, description, status, channels (matched by name: added if missing; nothing is deleted) and its course link. Only what's passed changes.",
+    { ...subArg, community_id: z.uuid(), name: z.string().trim().min(1).max(120).optional(), ...communityShape },
+    async ({ sub_account_id, community_id, ...args }) => {
+      const a = await admin(sub_account_id, "community");
+      return ctx.as(async (tx) => {
+        await applyCommunity(tx, a, community_id, args);
+        return communityOut(tx, a.scope.subAccountId, community_id);
+      });
+    },
+  );
+
+  tool(
+    "list_communities",
+    "Communities and course groups with member and post counts, and their portal links.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "community");
+      const sub = a.scope.subAccountId;
+      return (await ctx.as((tx) => listCommunities(tx, sub))).map((c) => ({ ...c, portalUrl: `${ctx.origin}/learn/${sub}/community/${c.id}` }));
+    },
+    { readOnly: true },
+  );
+}

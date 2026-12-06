@@ -72,6 +72,42 @@ active one-time product), `seats_per_slot`, `status` (active / paused), and:
 Every reply has `bookingUrl` (`/book/<id>`), `embedCode` (the same iframe as the Share card) and `settingsUrl`.
 Use the calendar id in a page's booking section or a funnel's booking step.
 
+## Courses and communities
+
+Admin-only, with the Courses or Community module (the same as the course builder and the community settings).
+
+| Tool | What it does |
+|---|---|
+| `create_course` | `title` and any of the course settings below, in one call. A course with the same title (any case) is updated instead (`created: false`). |
+| `update_course` | `course_id` and only what changes. |
+| `list_courses`, `get_course`, `enroll_student` | Unchanged. |
+| `create_community` | `name`, `description`, `status`, `channels`, `course_id`. A community with the same name is updated instead. New ones start with Announcements (team only), General and Wins. |
+| `update_community` | `community_id` and only what changes. |
+| `list_communities` | Communities and course groups with counts and portal links. |
+
+Course settings: `description`, `cover_image_url` (https, e.g. from `upload_media`), `status` (`published` shows it
+in the student portal), `certificate_enabled`, `certificate_signer`, `comments_enabled`, `group: true` (the course
+gets its own discussion group; its students join it), and `modules`:
+
+```json
+{ "modules": [
+  { "title": "Start here", "lessons": [{ "title": "Welcome", "video_url": "https://youtu.be/…", "body": "…", "images": ["https://…/roadmap.png"] }] },
+  { "title": "The method", "drip_days": 7, "lessons": [{ "title": "Step 1", "attachments": [{ "name": "Workbook", "url": "https://…/workbook.pdf" }],
+    "quiz": { "questions": [{ "prompt": "…", "options": ["A", "B"], "correct": [1] }], "pass_percent": 70, "required": true } }] }
+] }
+```
+
+Modules and lessons are matched by title: missing ones are added, existing ones updated (only the fields passed),
+and nothing is deleted, so the same build can run again. A new course's empty "Module 1" becomes the first
+module. `drip_days` opens a module that many days after enrolling. Lesson text is plain text (line breaks kept);
+`images` are stored with the lesson's attachments and shown as pictures under the text in the portal.
+
+Channels are matched by name (missing ones added, `team_only` updated). `course_id` makes the community that
+course's group (null unlinks). To sell access, link a product with `set_product_access` (Products below).
+
+Replies carry `adminUrl` and `portalUrl` (`/learn/<account>/c/<course>`, `/learn/<account>/community/<id>`), and
+the module and lesson ids.
+
 ## Goals
 
 The app has no separate Goals feature. Goals exist inside automations (the workflow `goal` step and exit
