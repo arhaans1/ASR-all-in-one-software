@@ -87,9 +87,9 @@ test("contacts: add, edit, tag, note, search, then a deal moved through the pipe
   await page.goto(`/s/${subAccountId}/contacts/${c!.id}`);
   await expect(page.getByText("Implants package")).toBeVisible();
 
-  // Delete the contact.
-  page.once("dialog", (d) => d.accept());
+  // Delete the contact (confirmed in the app's dialog).
   await page.getByRole("button", { name: "Delete contact" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete contact" }).click();
   await page.waitForURL(/\/contacts(\?|$)/);
   await eventually(async () => (await db`select id from contacts where id = ${c!.id}`).length === 0, "contact deleted");
   // Her deal goes with her (or loses its contact) rather than blocking the delete.

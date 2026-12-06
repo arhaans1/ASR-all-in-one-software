@@ -126,7 +126,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
           )}
           {owner && status ? (
             <ActionForm action={removeAgencyMetaAction.bind(null, agencyId)}>
-              <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
+              <SubmitButton variant="ghost" size="sm" className="text-danger" confirm="Disconnect the agency's Meta connection? Client ad accounts linked through it are unlinked.">Disconnect</SubmitButton>
             </ActionForm>
           ) : null}
         </CardBody>
