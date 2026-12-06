@@ -8,6 +8,7 @@ import { engageTools } from "./tools-engage";
 import { metaAdsTools } from "./tools-meta-ads";
 import { moreTools } from "./tools-more";
 import { pageTools } from "./tools-pages";
+import { pipelineTools } from "./tools-pipelines";
 import { projectTools } from "./tools-projects";
 import { studioTools } from "./tools-studio";
 import { whatsappTools } from "./tools-whatsapp";
@@ -39,6 +40,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   };
   workspaceTools(tool, ctx);
   crmTools(tool, ctx);
+  pipelineTools(tool, ctx);
   engageTools(tool, ctx);
   emailTools(tool, ctx);
   pageTools(tool, ctx);
