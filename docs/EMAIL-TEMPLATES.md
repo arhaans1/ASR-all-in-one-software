@@ -14,6 +14,9 @@ start from one. Find it under **Broadcasts → Email templates** (`/s/<account>/
 - **Save as template:** saves the email you're designing (its design and subject) under a name.
 - **The library page** lists saved templates. You can create one (blank, or by customising a starter), edit its name,
   subject and design, or delete it.
+- **Placeholder links:** the starter designs' buttons (and a new button or image block) start with a bare `https://`.
+  Until a real link is added, the designer says so under the field and the button or image is left out of the email
+  (and its preview), so nobody gets a button that goes nowhere.
 - **Templates are copied, not linked.** Changing or deleting a template never changes broadcasts or automation emails
   already made from it.
 

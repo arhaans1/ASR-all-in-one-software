@@ -10,6 +10,8 @@ import {
   createSubAccount,
   createWorkflow,
   emailDesignSchema,
+  linkMissing,
+  STARTER_EMAIL_TEMPLATES,
   getWorkflow,
   sanitizeEmailHtml,
   fillDesign,
@@ -86,6 +88,19 @@ describe("designed emails", () => {
       "Hi Asha <3\n\n20% off whitening.\nSee our prices (https://smile.example.com/prices) or https://smile.example.com.\n\nBook now: https://smile.example.com/book?c=Asha\n\nSmiling patient: https://smile.example.com\n\n—",
     );
     expect(() => emailDesignSchema.parse({ blocks: [{ id: "x", type: "button", label: "x", url: "javascript:alert(1)" }] })).toThrow();
+  });
+
+  it("a button or image still on the bare https:// placeholder is left out (the starter designs' buttons until their link is added)", () => {
+    const welcome = STARTER_EMAIL_TEMPLATES.find((t) => t.key === "welcome")!.design;
+    const html = renderEmailHtml(welcome, (s) => s, { subject: "Welcome" });
+    expect(html).not.toContain("Get started");
+    expect(html).not.toContain('href="https://"');
+    expect(renderEmailText(welcome)).not.toContain("Get started");
+    const linked = { ...welcome, blocks: welcome.blocks.map((b) => (b.type === "button" ? { ...b, url: "https://smile.example.com/start" } : b)) };
+    expect(renderEmailHtml(linked, (s) => s, { subject: "Welcome" })).toContain('href="https://smile.example.com/start"');
+    const image = { ...welcome, blocks: [{ id: "i", type: "image" as const, src: "https://", alt: "Banner", link: "", width: 100, align: "center" as const }] };
+    expect(renderEmailHtml(image, (s) => s, { subject: "x" })).not.toContain("<img");
+    expect([linkMissing("https://"), linkMissing(" "), linkMissing("https://a.in"), linkMissing("{{trigger_link.book}}"), linkMissing("tel:+919845012345")]).toEqual([true, true, false, false, false]);
   });
 
   it("broadcasts send the design as HTML per contact, with the address and unsubscribe link in the HTML footer", async () => {
