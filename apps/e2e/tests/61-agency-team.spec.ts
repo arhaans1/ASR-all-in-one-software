@@ -21,6 +21,7 @@ test("agency team: invite an admin, limit them to chosen client accounts, make t
   await ravi.goto(new URL((await linkIn())!).pathname);
   await ravi.getByRole("button", { name: "Accept invitation" }).click();
   await ravi.waitForURL(new RegExp(`/agency/${agencyId}`));
+  await ravi.waitForLoadState("networkidle"); // the agency page settles first, or the next goto can be cut short
   for (const id of [clinic, gym]) {
     await ravi.goto(`/s/${id}`);
     await expect(ravi.getByRole("heading", { name: "Page not found" })).toHaveCount(0);
