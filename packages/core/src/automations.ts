@@ -28,6 +28,7 @@ import { roomToken, webinarJoinPath } from "./webinars";
 import { runMetaEventStep } from "./meta-events";
 import { DEFAULT_REVIEW_MESSAGE, DEFAULT_REVIEW_SUBJECT, newReviewToken, reviewLinkPath, reviewMessage } from "./reputation";
 import { descNullsLast } from "./sql-order";
+import { formatMoney } from "./payments";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
@@ -440,6 +441,23 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
     await run((tx) => tx.execute<{ w: Record<string, string> | null }>(sql`select app.workflow_webhook(${e.id}) as w`))
       .then(([row]) => ((ctx as Record<string, unknown>).webhook = row?.w ?? {}))
       .catch((error) => console.error("webhook merge fields", error));
+  }
+  // {{order.*}}: the order this run started from (a "Checkout abandoned" run), with a link back to its checkout.
+  if (/\{\{\s*order\./.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ o: { product_id: string | null; product_name: string; amount: number; currency: string; coupon_code: string | null } | null }>(sql`select app.workflow_order(${e.id}) as o`))
+      .then(([row]) => {
+        const o = row?.o;
+        let amount = "";
+        try {
+          amount = o ? formatMoney(o.amount, o.currency) : "";
+        } catch {
+          amount = o ? `${o.currency} ${(o.amount / 100).toFixed(2)}` : "";
+        }
+        (ctx as Record<string, unknown>).order = o
+          ? { product_name: o.product_name, amount, currency: o.currency, coupon_code: o.coupon_code ?? "", checkout_link: o.product_id && origin ? `${origin}/pay/${o.product_id}` : "" }
+          : {};
+      })
+      .catch((error) => console.error("order merge fields", error));
   }
   // {{ai.answer}}: the last "Ask AI" answer of this run (kept on the enrollment across waits).
   if (/\{\{\s*ai\./.test(JSON.stringify(e.steps))) {

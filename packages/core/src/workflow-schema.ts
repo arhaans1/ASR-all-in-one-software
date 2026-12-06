@@ -14,6 +14,7 @@ export const TRIGGER_TYPES = {
   appointment_cancelled: "Appointment cancelled",
   appointment_rescheduled: "Appointment rescheduled (moved to another time)",
   order_paid: "Payment received",
+  checkout_abandoned: "Checkout abandoned (details filled in, not paid)",
   order_refunded: "Payment refunded in full",
   subscription_renewed: "Subscription or instalment renewed",
   subscription_payment_failed: "Subscription payment failed",
@@ -77,6 +78,7 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable(), productIds: refIds }),
   /** The order was refunded in full (from the app or in the provider's dashboard). */
+  z.object({ type: z.literal("checkout_abandoned"), productId: z.string().nullable(), productIds: refIds, minutes: z.coerce.number().int().min(10, "At least 10 minutes").max(10080, "At most 7 days (10,080 minutes)").default(60) }),
   z.object({ type: z.literal("order_refunded"), productId: z.string().nullable(), productIds: refIds }),
   /** A later charge of a subscription or instalment plan went through (the first one is "Payment received"). */
   z.object({ type: z.literal("subscription_renewed"), productId: z.string().nullable(), productIds: refIds }),

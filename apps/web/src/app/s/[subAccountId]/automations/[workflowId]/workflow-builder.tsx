@@ -195,6 +195,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             ? { type, courseId: null, moduleNumber: null }
           : type === "course_completed"
             ? { type, courseId: null }
+          : type === "checkout_abandoned"
+            ? { type, productId: null, minutes: 60 }
           : isProductTrigger(type)
             ? { type, productId: null }
             : type === "tag_added" || type === "tag_removed"
@@ -337,6 +339,18 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               ) : null}
               {isProductTrigger(trigger.type) && "productId" in trigger ? refMulti("Products", options.products, "Any product") : null}
               {"webinarId" in trigger ? refMulti("Webinars", options.webinars, "Any webinar") : null}
+              {trigger.type === "checkout_abandoned" ? (
+                <>
+                  {refMulti("Products", options.products, "Any product")}
+                  <div>
+                    <Label htmlFor="trig-abandon-min" hint="10 to 10,080 (7 days)">Not paid after (minutes)</Label>
+                    <Input id="trig-abandon-min" type="number" min={10} max={10080} className="w-28" value={trigger.minutes} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, minutes: Number(e.target.value) || 10 }); touch(); }} />
+                  </div>
+                  <p className="w-full text-xs text-muted">
+                    Runs when someone fills in their details on the product&apos;s checkout but hasn&apos;t paid after that long. They become a contact (source &ldquo;Checkout: product&rdquo;). Only their latest try counts, and not once they&apos;ve paid. Use {"{{order.product_name}}"}, {"{{order.amount}}"} and {"{{order.checkout_link}}"} (back to the checkout) in your messages. Checked every few minutes.
+                  </p>
+                </>
+              ) : null}
               {trigger.type === "webinar_watch_minutes" ? (
                 <div>
                   <Label htmlFor="trigger-minutes" hint="on our own webinar page; once per webinar">Minutes watched</Label>
