@@ -70,9 +70,10 @@ export default async function AiSettingsPage({ params, searchParams }: { params:
                 }
               />
               <CardBody>
-                <ActionForm action={saveAiKeyAction.bind(null, subAccountId)} successMessage={`${info.label} key saved.`} resetOnSuccess className="space-y-4">
+                <ActionForm action={saveAiKeyAction.bind(null, subAccountId)} resetOnSuccess className="space-y-4">
                   <input type="hidden" name="provider" value={provider} />
-                  <SelectField label="Model" name="model" defaultValue={saved?.model ?? info.defaultModel}>
+                  {saved ? <input type="hidden" name="keepKey" value="1" /> : null}
+                  <SelectField label="Model" id={`${provider}-model`} aria-label={`${info.label} model`} name="model" defaultValue={saved?.model ?? info.defaultModel}>
                     {info.models.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.label}
@@ -80,14 +81,24 @@ export default async function AiSettingsPage({ params, searchParams }: { params:
                     ))}
                     {saved && !info.models.some((m) => m.id === saved.model) ? <option value={saved.model}>{saved.model}</option> : null}
                   </SelectField>
-                  <Field label={saved ? "Replace key" : "API key"} name="apiKey" type="password" autoComplete="off" required placeholder={info.keyHint} />
-                  <SubmitButton size="sm">
-                    <KeyRound /> {saved ? "Replace key" : "Save key"}
+                  <Field
+                    label={saved ? "Replace key" : "API key"}
+                    id={`${provider}-key`}
+                    aria-label={`${info.label} ${saved ? "replacement key" : "API key"}`}
+                    hint={saved ? "leave blank to keep it" : undefined}
+                    name="apiKey"
+                    type="password"
+                    autoComplete="off"
+                    required={!saved}
+                    placeholder={info.keyHint}
+                  />
+                  <SubmitButton size="sm" aria-label={`Save ${info.label}${saved ? "" : " key"}`}>
+                    <KeyRound /> {saved ? "Save" : "Save key"}
                   </SubmitButton>
                 </ActionForm>
                 {saved ? (
-                  <ActionForm action={deleteAiKeyAction.bind(null, subAccountId, provider)} successMessage="Key removed." className="mt-3">
-                    <SubmitButton size="sm" variant="ghost" className="text-danger">
+                  <ActionForm action={deleteAiKeyAction.bind(null, subAccountId, provider)} successMessage={`${info.label} key removed.`} className="mt-3">
+                    <SubmitButton size="sm" variant="ghost" className="text-danger" aria-label={`Remove ${info.label} key`}>
                       Remove key
                     </SubmitButton>
                   </ActionForm>
@@ -140,8 +151,8 @@ export default async function AiSettingsPage({ params, searchParams }: { params:
                       Created by {c.ownerName ?? "someone"} on {formatDate(c.createdAt)} · {c.lastUsedAt ? `last used ${formatDate(c.lastUsedAt)}` : "not used yet"}
                     </p>
                   </div>
-                  <ActionForm action={revokeMcpKeyAction.bind(null, subAccountId, c.id)} successMessage="Connection revoked.">
-                    <SubmitButton size="sm" variant="ghost" className="text-danger">
+                  <ActionForm action={revokeMcpKeyAction.bind(null, subAccountId, c.id)} successMessage={`${c.name} revoked.`}>
+                    <SubmitButton size="sm" variant="ghost" className="text-danger" aria-label={`Revoke ${c.name}`}>
                       Revoke
                     </SubmitButton>
                   </ActionForm>
