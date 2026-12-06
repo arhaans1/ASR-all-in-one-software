@@ -1,14 +1,14 @@
 "use client";
 
-import { RotateCcw, X } from "lucide-react";
+import { RefreshCw, RotateCcw, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { cancelJobAction, reviseJobAction } from "@/app/generator-actions";
+import { cancelJobAction, retryJobAction, reviseJobAction } from "@/app/generator-actions";
 import { Button, Textarea } from "@/components/ui";
 
-/** Revise (free-text feedback; re-runs from the last accepted point) or cancel. */
-export function JobActions({ subAccountId, jobId, status, cancelOnly }: { subAccountId: string; jobId: string; status: string; cancelOnly?: boolean }) {
+/** Revise (free-text feedback; re-runs from the last accepted point), retry a stuck job, or cancel. */
+export function JobActions({ subAccountId, jobId, status, cancelOnly, stuck }: { subAccountId: string; jobId: string; status: string; cancelOnly?: boolean; stuck?: boolean }) {
   const [feedback, setFeedback] = useState("");
   const [busy, start] = useTransition();
   const router = useRouter();
@@ -34,6 +34,22 @@ export function JobActions({ subAccountId, jobId, status, cancelOnly }: { subAcc
             <RotateCcw /> Revise
           </Button>
         </>
+      ) : null}
+      {stuck ? (
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={() =>
+            start(async () => {
+              const res = await retryJobAction(subAccountId, jobId);
+              if (!res.ok) return void toast.error(res.error);
+              toast.success("Back in the queue. It carries on from where it stopped.");
+              router.refresh();
+            })
+          }
+        >
+          <RefreshCw /> Retry
+        </Button>
       ) : null}
       {canCancel ? (
         <Button

@@ -18,6 +18,7 @@ import {
   logoBox,
   parseBatchOutput,
   redoImages,
+  retryJob,
   reviewDecide,
   runAiJobs,
   saveAgencyAiKey,
@@ -320,5 +321,33 @@ describe("image generators", () => {
     expect(usage!.batched).toBe(2);
     expect(Number(usage!.cost)).toBeCloseTo(2 * 0.03 * 0.5, 6); // GPT Image medium at half price
     expect((await as(u.staff, (tx) => listMedia(tx, subA, { folder: "image_ads" }))).map((m) => m.role).sort()).toEqual(["ad:1:1x1", "ad:1:4x5", "ad:1:9x16"]);
+  });
+});
+
+describe("pauses at the run's deadline", () => {
+  it("a paused job waits for the next run instead of burning its attempts; a stuck job can be retried", async () => {
+    const store = fakeStorage();
+    const id = await as(u.staff, (tx) => enqueueJob(tx, subA, { kind: "mockups", funnelId, inputs }));
+    const f = fakes([plan(["module_box:1", "module_box:2", "bonus_box:1", "mega_bundle"])]);
+    // 90 s left: enough to claim (more than 60 s) but not for an image step (100 s), so the job pauses at once.
+    const r = await runAiJobs(service, { text: f.text, image: f.image, storage: store.storage, env: {}, deadline: Date.now() + 90_000 });
+    expect(r).toMatchObject({ claimed: 1, paused: 1, failed: 0 });
+    let job = (await t.admin.select().from(aiJobs).where(eq(aiJobs.id, id)))[0]!;
+    expect(job).toMatchObject({ status: "queued", attempts: 0 });
+    // Many short runs in a row never use up the attempts.
+    for (let i = 0; i < 10; i++) await runAiJobs(service, { text: f.text, image: f.image, storage: store.storage, env: {}, deadline: Date.now() + 90_000 });
+    job = (await t.admin.select().from(aiJobs).where(eq(aiJobs.id, id)))[0]!;
+    expect(job).toMatchObject({ status: "queued", attempts: 0 });
+
+    // Runs that crashed used all 8 attempts: not claimed any more; Retry puts it back with its progress.
+    expect(await errorOf(as(u.staff, (tx) => retryJob(tx, id)))).toMatch(/isn't stuck/);
+    await t.admin.update(aiJobs).set({ attempts: 8 }).where(eq(aiJobs.id, id));
+    expect(await runAiJobs(service, { text: f.text, image: f.image, storage: store.storage, env: {}, deadline: Date.now() + 90_000 })).toMatchObject({ claimed: 0 });
+    expect(await errorOf(as(u.clientAdmin, (tx) => retryJob(tx, id)))).toMatch(/permission/);
+    await as(u.staff, (tx) => retryJob(tx, id));
+    job = (await t.admin.select().from(aiJobs).where(eq(aiJobs.id, id)))[0]!;
+    expect(job).toMatchObject({ status: "queued", attempts: 0, error: null });
+    expect((job.state as { items?: unknown[] }).items?.length).toBeGreaterThan(0);
+    await t.admin.update(aiJobs).set({ status: "cancelled" }).where(eq(aiJobs.id, id));
   });
 });

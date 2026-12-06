@@ -2150,6 +2150,13 @@
       "when": 1796554637255,
       "tag": "0351_contact_lead_score_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 307,
+      "version": "7",
+      "when": 1796554638255,
+      "tag": "0354_ai_job_pauses",
+      "breakpoints": true
     }
   ]
 }
