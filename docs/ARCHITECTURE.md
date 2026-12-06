@@ -81,9 +81,10 @@ Super admin (platform)       sees and manages every agency; creates agencies at 
 - The proxy enforces it on every signed-in, non-public request: when the session is password-level
   (`aal` claim not `aal2`), it asks the database `app.mfa_required()` (reads `auth.mfa_factors` for the
   caller, so an edited session cookie can't hide a factor) and sends people who have one to `/auth/mfa`
-  (keeping `next`, e.g. an AI app's OAuth consent); API routes answer 401. People without a factor are
-  remembered for 30 seconds per server instance, so most requests don't ask. `/auth/*` and `/login` stay
-  open (code page, sign-out, links).
+  (keeping `next`, e.g. an AI app's OAuth consent); API routes answer 401. Sessions of people without a factor
+  are remembered for 30 seconds per server instance, so most requests don't ask (per session, so a new
+  sign-in right after adding an authenticator still asks). Password sign-in goes straight to the code page
+  when the new session needs one. `/auth/*` and `/login` stay open (code page, sign-out, links).
 - The code page confirms with `challengeAndVerify`; the session becomes `aal2`. A password reset that
   Supabase refuses at `aal1` sends the person to the code page first.
 - Not covered: the MCP endpoint and webhooks (their own keys and tokens), and Supabase's own APIs with a
@@ -133,9 +134,14 @@ have to be cheap. Keep these rules when adding or changing one (migration 0274):
   (`patches/postgres@3.4.9.patch`) remembers the answer per query text in each client, so later runs send the types with
   the query and take one. If a column's type changes while the app runs, a query using it can fail once before it asks
   again (migrations are additive, so this should not happen). When upgrading postgres.js, port the patch or drop it.
+- **Each transaction sets its claims and role in one statement**: `withUser`, `withAnon` and `withService` use
+  `set_config('role', ..., true)`, which is `SET LOCAL ROLE` (same permission check: only logins granted `app_service` can
+  use it; `packages/db/test/role-helpers.test.ts`).
 - **Start a page's data before its access check** with `startLoading(asUser(...))` and await it after `requireModule` /
   `requireAgency`. RLS applies to the early load and nothing renders before the check passes, so the page no longer waits
   for the check and then for its data. Work that writes, or that the check decides (a manager-only list), stays after it.
+  A cheap read-only list the check only filters may start early and be dropped afterwards (the page editor loads its
+  calendar picker with the forms, and shows it only to people who may see calendars).
 - **Heavy independent queries go in separate `asUser` calls** in one `Promise.all`: each transaction has its own
   connection (the pool holds 5), so they run side by side in the database. Inside one transaction run queries one by one
   (`oneByOne` from `@asr/core`, or plain `await`s): `Promise.all` there was measured slower (the /admin pages took 100-140 ms

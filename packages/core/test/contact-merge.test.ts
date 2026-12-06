@@ -1,5 +1,16 @@
 import {
+  billingDocuments,
+  broadcastRecipients,
+  broadcasts,
   contactNotes,
+  courseLessons,
+  courseModules,
+  courses,
+  customObjectRecordContacts,
+  customObjectRecords,
+  customObjects,
+  lessonComments,
+  reputationRequests,
   contacts,
   conversations,
   messages,
@@ -14,7 +25,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createSubAccount, createWorkflow, findDuplicateGroups, mergeContacts, saveWorkflow, setWorkflowStatus } from "../src";
+import { createAgency, createSubAccount, createWorkflow, deleteContact, findDuplicateGroups, mergeContacts, saveWorkflow, setWorkflowStatus } from "../src";
 
 let t: TestDb;
 let owner: string;
@@ -126,6 +137,79 @@ describe("duplicate contacts", () => {
     expect((await t.admin.select().from(workflowEnrollments).where(eq(workflowEnrollments.workflowId, onTag))).length).toBe(1);
 
     expect((await as(owner, (tx) => findDuplicateGroups(tx, subAccountId))).map((g) => g.reason)).toEqual(["name"]);
+  });
+
+  it("moves the duplicate's documents, object record links, lesson comments and review requests too", async () => {
+    const [a, b] = await t.admin
+      .insert(contacts)
+      .values([
+        { agencyId, subAccountId, firstName: "Kavya", phone: "+919840000004" },
+        { agencyId, subAccountId, firstName: "Kavya", lastName: "Iyer", email: "kavya@example.com", phone: "98400 00004" },
+      ])
+      .returning({ id: contacts.id });
+    const [doc] = await t.admin.insert(billingDocuments).values({ agencyId, subAccountId, kind: "estimate", contactId: b!.id }).returning({ id: billingDocuments.id });
+    const [obj] = await t.admin.insert(customObjects).values({ agencyId, subAccountId, key: "pets", name: "Pet", pluralName: "Pets" }).returning({ id: customObjects.id });
+    const [rec] = await t.admin.insert(customObjectRecords).values({ agencyId, subAccountId, objectId: obj!.id, name: "Bruno" }).returning({ id: customObjectRecords.id });
+    const [rec2] = await t.admin.insert(customObjectRecords).values({ agencyId, subAccountId, objectId: obj!.id, name: "Coco" }).returning({ id: customObjectRecords.id });
+    // Bruno is linked to both (kept once); Coco only to the duplicate.
+    await t.admin.insert(customObjectRecordContacts).values([
+      { agencyId, subAccountId, recordId: rec!.id, contactId: a!.id },
+      { agencyId, subAccountId, recordId: rec!.id, contactId: b!.id },
+      { agencyId, subAccountId, recordId: rec2!.id, contactId: b!.id },
+    ]);
+    const [course] = await t.admin.insert(courses).values({ agencyId, subAccountId, title: "Yoga basics" }).returning({ id: courses.id });
+    const [mod] = await t.admin.insert(courseModules).values({ agencyId, subAccountId, courseId: course!.id, title: "Week 1" }).returning({ id: courseModules.id });
+    const [lesson] = await t.admin.insert(courseLessons).values({ agencyId, subAccountId, courseId: course!.id, moduleId: mod!.id, title: "Breathing" }).returning({ id: courseLessons.id });
+    await t.admin.insert(lessonComments).values({ agencyId, subAccountId, lessonId: lesson!.id, authorContactId: b!.id, body: "How long should I hold?" });
+    await t.admin.insert(reputationRequests).values({ agencyId, subAccountId, contactId: b!.id, channel: "email", token: "mergetest".padEnd(43, "x") });
+
+    expect(await as(owner, (tx) => mergeContacts(tx, a!.id, [b!.id]))).toBe(1);
+    expect(await t.admin.select({ c: billingDocuments.contactId }).from(billingDocuments).where(eq(billingDocuments.id, doc!.id))).toEqual([{ c: a!.id }]);
+    const links = await t.admin.select({ r: customObjectRecordContacts.recordId }).from(customObjectRecordContacts).where(eq(customObjectRecordContacts.contactId, a!.id));
+    expect(links.map((l) => l.r).sort()).toEqual([rec!.id, rec2!.id].sort());
+    expect(await t.admin.select({ c: lessonComments.authorContactId, body: lessonComments.body }).from(lessonComments)).toEqual([{ c: a!.id, body: "How long should I hold?" }]);
+    expect(await t.admin.select({ c: reputationRequests.contactId }).from(reputationRequests)).toEqual([{ c: a!.id }]);
+  });
+
+  it("deleting a contact cancels its automation runs and skips its unsent broadcast messages", async () => {
+    const [gone, stays] = await t.admin
+      .insert(contacts)
+      .values([
+        { agencyId, subAccountId, firstName: "Gone", email: "gone@example.com" },
+        { agencyId, subAccountId, firstName: "Stays", email: "stays@example.com" },
+      ])
+      .returning({ id: contacts.id });
+    const scope = { agencyId, subAccountId, userId: owner };
+    const wf = await as(owner, (tx) => createWorkflow(tx, scope, "Drip"));
+    await t.admin.insert(workflowEnrollments).values([
+      { agencyId, subAccountId, workflowId: wf, contactId: gone!.id },
+      { agencyId, subAccountId, workflowId: wf, contactId: stays!.id },
+    ]);
+    // Broadcast A: Stays already got it, Gone is the last one waiting. Broadcast B: both waiting.
+    const [a, b] = await t.admin
+      .insert(broadcasts)
+      .values([
+        { agencyId, subAccountId, name: "A", status: "sending" },
+        { agencyId, subAccountId, name: "B", status: "sending" },
+      ])
+      .returning({ id: broadcasts.id });
+    await t.admin.insert(broadcastRecipients).values([
+      { agencyId, subAccountId, broadcastId: a!.id, contactId: stays!.id, email: "stays@example.com", status: "sent" },
+      { agencyId, subAccountId, broadcastId: a!.id, contactId: gone!.id, email: "gone@example.com", status: "sending" },
+      { agencyId, subAccountId, broadcastId: b!.id, contactId: stays!.id, email: "stays@example.com" },
+      { agencyId, subAccountId, broadcastId: b!.id, contactId: gone!.id, email: "gone@example.com" },
+    ]);
+
+    expect(await as(owner, (tx) => deleteContact(tx, subAccountId, gone!.id))).toBe(true);
+    const runs = await t.admin.select({ c: workflowEnrollments.contactId, status: workflowEnrollments.status }).from(workflowEnrollments).where(eq(workflowEnrollments.workflowId, wf));
+    expect(runs.find((r) => r.c === gone!.id)?.status).toBe("cancelled");
+    expect(runs.find((r) => r.c === stays!.id)?.status).toBe("active");
+    const rec = await t.admin.select({ b: broadcastRecipients.broadcastId, c: broadcastRecipients.contactId, status: broadcastRecipients.status }).from(broadcastRecipients);
+    expect(rec.filter((r) => r.c === gone!.id).map((r) => r.status)).toEqual(["skipped", "skipped"]);
+    expect(rec.find((r) => r.b === b!.id && r.c === stays!.id)?.status).toBe("queued");
+    const bs = await t.admin.select({ id: broadcasts.id, status: broadcasts.status }).from(broadcasts);
+    expect(bs.find((x) => x.id === a!.id)?.status).toBe("sent");
+    expect(bs.find((x) => x.id === b!.id)?.status).toBe("sending");
   });
 
   it("merges a name group, filling the phone", async () => {

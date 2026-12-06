@@ -118,8 +118,8 @@ function StepRow({ subAccountId, funnelId, origin, canEdit, live, step: s, index
           ) : (
             <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
               <span className="truncate font-mono">/{s.slug}</span>
-              <CopyButton value={pageUrl!} />
-              <a href={pageUrl!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-ink" aria-label="Open the page in a new tab">
+              <CopyButton value={pageUrl!} name={s.name} />
+              <a href={pageUrl!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-ink" aria-label={`Open the page "${s.name}" in a new tab`}>
                 <ExternalLink className="size-3.5" /> {s.publishedAt ? "Open" : "Open (drafts show a 404)"}
               </a>
               {canEdit ? (
@@ -235,7 +235,7 @@ function InlineEdit({
   );
 }
 
-function CopyButton({ value }: { value: string }) {
+function CopyButton({ value, name }: { value: string; name: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -247,7 +247,7 @@ function CopyButton({ value }: { value: string }) {
         });
       }}
       className="inline-flex items-center gap-1 hover:text-ink"
-      aria-label="Copy the page address"
+      aria-label={`Copy the address of "${name}"`}
     >
       {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />} {copied ? "Copied" : "Copy"}
     </button>

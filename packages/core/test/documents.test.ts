@@ -100,6 +100,22 @@ describe("numbering", () => {
   });
 });
 
+describe("place of supply", () => {
+  it("follows the client's state until someone picks one", async () => {
+    // No client state yet: the database fills in ours (Maharashtra), so CGST + SGST.
+    const id = await as((tx) => createDocument(tx, scope(), { kind: "estimate", lines: [{ name: "Logo", qty: 1, unitPrice: 100_000, rate: 18 }] }));
+    expect((await as((tx) => getDocument(tx, subAccountId, id)))!).toMatchObject({ placeOfSupply: "27", cgst: 9_000, igst: 0 });
+    // The client turns out to be in Karnataka: IGST.
+    await as((tx) => updateDocument(tx, subAccountId, id, { client: { name: "Neha Joshi", stateCode: "29" } }));
+    expect((await as((tx) => getDocument(tx, subAccountId, id)))!).toMatchObject({ placeOfSupply: "29", cgst: 0, igst: 18_000 });
+    // A state picked by hand stays when the client's state changes again.
+    await as((tx) => updateDocument(tx, subAccountId, id, { placeOfSupply: "27" }));
+    await as((tx) => updateDocument(tx, subAccountId, id, { client: { name: "Neha Joshi", stateCode: "07" } }));
+    expect((await as((tx) => getDocument(tx, subAccountId, id)))!).toMatchObject({ placeOfSupply: "27", cgst: 9_000, igst: 0 });
+    await as((tx) => deleteDocument(tx, subAccountId, id));
+  });
+});
+
 describe("proposal → estimate → contract → invoice", () => {
   it("prefills the client, keeps per-client prices, and records answers, signatures and payment", async () => {
     const contact = await as((tx) => createContact(tx, scope(), { firstName: "Ravi", lastName: "Kumar", phone: "+919811111111" }));

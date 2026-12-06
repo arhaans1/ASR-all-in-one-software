@@ -318,6 +318,11 @@ export async function updateDocument(tx: UserTx, subAccountId: string, id: strin
   if (data.client) set.client = data.client;
   if (data.gstMode) set.gstMode = data.gstMode;
   if (data.placeOfSupply !== undefined) set.placeOfSupply = data.placeOfSupply;
+  else if (data.client) {
+    // A place of supply nobody picked (the client's old state, or ours) follows the client's new state.
+    const [old] = await tx.select({ client: billingDocuments.client, seller: billingDocuments.seller, placeOfSupply: billingDocuments.placeOfSupply }).from(billingDocuments).where(and(eq(billingDocuments.subAccountId, subAccountId), eq(billingDocuments.id, id)));
+    if (old && old.placeOfSupply === (old.client.stateCode || (old.seller as DocumentSeller).stateCode || null)) set.placeOfSupply = null;
+  }
   if (data.issueDate) set.issueDate = data.issueDate;
   if (data.dueDate !== undefined) set.dueDate = data.dueDate;
   if (data.lines) set.lines = data.lines as unknown as DocumentLine[];

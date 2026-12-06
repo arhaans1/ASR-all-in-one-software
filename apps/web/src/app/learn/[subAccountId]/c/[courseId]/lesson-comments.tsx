@@ -49,7 +49,7 @@ function Comment({ subAccountId, courseId, comment, color, onReply }: { subAccou
       </p>
       <p className="mt-1 text-[15px] whitespace-pre-wrap text-black/80">{comment.body}</p>
       <div className="mt-1 flex gap-3 text-xs font-medium text-black/50">
-        {onReply ? <button type="button" onClick={onReply} className="hover:text-black">Reply</button> : null}
+        {onReply ? <button type="button" onClick={onReply} aria-label={`Reply to ${comment.author.name}`} className="hover:text-black">Reply</button> : null}
         {comment.mine ? (
           <button
             type="button"
