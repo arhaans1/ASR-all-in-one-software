@@ -10,6 +10,7 @@ import { sendPlatformEmail } from "./platform-email";
 import { fillDesign, isHtmlDesign, renderEmailText } from "./email-design";
 import { cleanDesign, designBody } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { accountTimeZones } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { queueLimit } from "./plans";
 import { allSteps, compileWorkflow, describeStep, exitGoalSchema, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
@@ -240,13 +241,14 @@ export async function runUpdateField(run: Runner, enrollmentId: string, field: s
   return { skipped: false, detail: row?.r === "cleared" ? "cleared" : "done", shown };
 }
 
-function mergeContext(e: Claimed): MergeContext {
+function mergeContext(e: Claimed, timeZone?: string): MergeContext {
   const c = e.contact;
   const name = [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || c.phone || "";
   return {
     contact: { id: e.contact_id, first_name: c.first_name ?? "", last_name: c.last_name ?? "", name, email: c.email ?? "", phone: c.phone ?? "", company_name: c.company_name ?? "", ...Object.fromEntries(Object.entries(c.custom_fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : String(v ?? "")])) },
     custom_values: e.custom_values ?? {},
     location: { name: e.location_name },
+    timeZone,
   };
 }
 
@@ -267,9 +269,10 @@ export function appointmentMergeFields(a: AppointmentRow | null): Record<string,
 const MAX_STEPS_PER_RUN = 25;
 
 /** Runs one claimed enrollment until it waits, finishes or fails. */
-async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"waiting" | "completed" | "failed"> {
+async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string): Promise<"waiting" | "completed" | "failed"> {
   const program = compileWorkflow(z.array(stepSchema).catch([]).parse(e.steps));
-  const ctx = mergeContext(e);
+  const ctx = mergeContext(e, timeZone);
+  if (deps.now) ctx.now = deps.now();
   // {{trigger_link.<slug>}}: this contact's own tracked link (loaded only when a step uses one).
   const links = JSON.stringify(e.steps).includes("trigger_link.") ? await run((tx) => loadTriggerLinks(tx, e.sub_account_id)).catch(() => new Map<string, string>()) : new Map<string, string>();
   const origin = appOrigin();
@@ -686,8 +689,9 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps): Promise<"w
 export async function runDueWorkflows(run: Runner, deps: RunDeps = {}, limit = 50) {
   const due = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_due_enrollments(${limit})`));
   const results = { claimed: due.length, completed: 0, waiting: 0, failed: 0 };
+  const zones = await accountTimeZones(run, due.map((e) => e.sub_account_id)).catch(() => new Map<string, string>());
   for (const e of due) {
-    const r = await runEnrollment(run, e, deps).catch((error) => {
+    const r = await runEnrollment(run, e, deps, zones.get(e.sub_account_id)).catch((error) => {
       console.error("workflow run crashed", error);
       return "failed" as const;
     });

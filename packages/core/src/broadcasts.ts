@@ -7,6 +7,7 @@ import { builtinEmailReady, getEmailSettings } from "./email-service";
 import { designText, emailDesignSchema, fillDesign, renderEmailText, type EmailDesign } from "./email-design";
 import { cleanDesign } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { accountTimeZones } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { appOrigin, fillTriggerLinks, hasTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
@@ -149,12 +150,13 @@ type Claimed = {
 };
 type Runner = <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>;
 
-function ctxFor(r: Claimed): MergeContext {
+function ctxFor(r: Claimed, timeZone?: string): MergeContext {
   const c = r.contact;
   return {
     contact: { first_name: c.first_name ?? "", last_name: c.last_name ?? "", name: [c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || "", email: c.email ?? "", phone: c.phone ?? "", company_name: c.company_name ?? "", ...Object.fromEntries(Object.entries(c.custom_fields ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : String(v ?? "")])) },
     custom_values: r.custom_values ?? {},
     location: { name: r.location_name },
+    timeZone,
   };
 }
 
@@ -162,6 +164,7 @@ function ctxFor(r: Claimed): MergeContext {
 export async function runBroadcasts(run: Runner, deps: { transport?: TransportFactory; fetch?: typeof fetch } = {}, limit = 60) {
   const batch = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_broadcast_batch(${limit})`));
   const result = { claimed: batch.length, sent: 0, failed: 0, skipped: 0 };
+  const zones = await accountTimeZones(run, batch.map((r) => r.sub_account_id)).catch(() => new Map<string, string>());
   // Designed emails: one read for the broadcasts in this batch.
   const ids = [...new Set(batch.map((r) => r.broadcast_id))];
   const designs = new Map<string, EmailDesign>();
@@ -189,7 +192,7 @@ export async function runBroadcasts(run: Runner, deps: { transport?: TransportFa
     }
     if (r.channel === "whatsapp") {
       try {
-        const ctx = ctxFor(r);
+        const ctx = ctxFor(r, zones.get(r.sub_account_id));
         const t = broadcastTemplate.parse(r.template);
         const links = await linksFor(r, JSON.stringify(t));
         const fill = (x: string) => renderTemplate(fillTriggerLinks(x, links, r.contact_id, r.origin ?? appOrigin()), ctx);
@@ -215,7 +218,7 @@ export async function runBroadcasts(run: Runner, deps: { transport?: TransportFa
       continue;
     }
     try {
-      const ctx = ctxFor(r);
+      const ctx = ctxFor(r, zones.get(r.sub_account_id));
       const design = designs.get(r.broadcast_id);
       const links = await linksFor(r, `${r.subject} ${r.body} ${design ? designText(design) : ""}`);
       const fill = (x: string) => renderTemplate(fillTriggerLinks(x, links, r.contact_id, r.origin ?? appOrigin()), ctx);

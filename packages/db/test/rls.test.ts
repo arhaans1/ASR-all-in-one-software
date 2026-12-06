@@ -2890,6 +2890,20 @@ describe("message snippets", () => {
   });
 });
 
+describe("account time zones for the runners", () => {
+  it("only the server reads client accounts' time zones (for {{right_now.*}})", async () => {
+    const fn = "app.account_time_zones(uuid[])";
+    for (const role of ["anon", "authenticated"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+      expect(r[0]!.ok).toBe(false);
+    }
+    const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
+    expect(s[0]!.ok).toBe(true);
+    const rows = await withService(t.admin, (tx) => tx.execute<{ id: string; timezone: string }>(sql`select * from app.account_time_zones(${`{${ids.subA1}}`}::uuid[])`));
+    expect(rows).toEqual([{ id: ids.subA1, timezone: "Asia/Kolkata" }]);
+  });
+});
+
 describe("client billing details", () => {
   it("only the server reads and saves the billing details form; bad GSTIN, PAN or state are refused", async () => {
     for (const fn of ["app.billing_details_form(uuid)", "app.billing_details_submit(uuid, jsonb)"]) {

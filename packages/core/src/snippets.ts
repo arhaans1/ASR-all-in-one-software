@@ -77,7 +77,7 @@ export async function fillSnippet(tx: UserTx, subAccountId: string, snippetId: s
     .where(and(eq(messageSnippets.subAccountId, subAccountId), eq(messageSnippets.id, snippetId)));
   if (!snip) throw new UserFacingError("That snippet is gone.");
   const [account] = await tx
-    .select({ name: subAccounts.name, agencyName: agencies.name })
+    .select({ name: subAccounts.name, agencyName: agencies.name, timezone: subAccounts.timezone })
     .from(subAccounts)
     .innerJoin(agencies, eq(agencies.id, subAccounts.agencyId))
     .where(eq(subAccounts.id, subAccountId));
@@ -92,6 +92,7 @@ export async function fillSnippet(tx: UserTx, subAccountId: string, snippetId: s
   });
   const fullName = me?.fullName?.trim() || "";
   ctx.user = { name: fullName, first_name: fullName.split(/\s+/)[0] ?? "", email: me?.email ?? "" };
+  ctx.timeZone = account?.timezone;
   if (opts.now) ctx.now = opts.now;
   return { subject: renderTemplate(snip.subject, ctx).trim(), body: renderTemplate(snip.body, ctx).trim() };
 }

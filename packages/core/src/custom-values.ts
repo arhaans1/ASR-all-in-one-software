@@ -1,5 +1,5 @@
 import { customValues, type UserTx } from "@asr/db";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { contactDisplayName } from "./contacts";
 import { fieldKey, formatCustomValue, type CustomFieldDef } from "./custom-fields";
@@ -9,6 +9,14 @@ import { STANDARD_CONTACT_TAGS, type MergeContext, type MergeTag } from "./merge
 export { renderTemplate, unknownTags, STANDARD_CONTACT_TAGS, type MergeContext, type MergeTag } from "./merge-fields";
 
 const MANAGE_ONLY = "Only admins can change custom values.";
+
+/** Each client account's time zone, for {{right_now.*}} in a batch the runners send (app_service). */
+export async function accountTimeZones(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, subAccountIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(subAccountIds)];
+  if (!ids.length) return new Map();
+  const rows = await run((tx) => tx.execute<{ id: string; timezone: string }>(sql`select * from app.account_time_zones(${`{${ids.join(",")}}`}::uuid[])`));
+  return new Map(rows.map((r) => [r.id, r.timezone]));
+}
 
 export type CustomValue = { id: string; key: string; name: string; value: string; folder: string | null };
 
@@ -110,11 +118,13 @@ export function buildMergeContext(input: {
   values?: CustomValue[];
   locationName?: string;
   agencyName?: string;
+  timeZone?: string | null;
 }): MergeContext {
   const ctx: MergeContext = {
     custom_values: Object.fromEntries((input.values ?? []).map((v) => [v.key, v.value])),
     location: { name: input.locationName },
     agency: { name: input.agencyName },
+    timeZone: input.timeZone,
   };
   const c = input.contact;
   if (c) {

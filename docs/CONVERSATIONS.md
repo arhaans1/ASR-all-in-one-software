@@ -60,7 +60,7 @@ the cursor, with merge fields filled for that contact, and you can edit it befor
 fills the subject only when it is empty.
 
 - Merge fields: `{{contact.*}}` (including custom fields), `{{custom_values.*}}`, `{{location.name}}`,
-  `{{agency.name}}`, `{{right_now.*}}`, and the person inserting it: `{{user.name}}`, `{{user.first_name}}`,
+  `{{agency.name}}`, `{{right_now.*}}` (in the account's time zone), and the person inserting it: `{{user.name}}`, `{{user.first_name}}`,
   `{{user.email}}`. Fallbacks work: `{{contact.first_name | there}}`.
 - Table `message_snippets` (migrations 0232/0233), shared by the account's team: **Open conversations**
   (`conversations.view`) reads them, **Send messages** (`conversations.send`) adds, changes and deletes them. The

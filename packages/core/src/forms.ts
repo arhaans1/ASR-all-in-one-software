@@ -34,6 +34,7 @@ import { answerText, signaturePath } from "./form-signature";
 import { cleanTracking, fillFromBrowser, sanitizeIncoming, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 import { deliverMessage } from "./conversations";
+import { accountTimeZones } from "./custom-values";
 import { renderTemplate } from "./merge-fields";
 import { descNullsLast } from "./sql-order";
 
@@ -543,12 +544,13 @@ type DueConfirmation = {
 };
 
 /** The confirmation's subject and text: merge tags filled ({{contact.first_name}}, {{form.answers}}, …). */
-export function formConfirmationEmail(c: Omit<DueConfirmation, "submission_id" | "sub_account_id" | "form_id" | "contact_id">) {
+export function formConfirmationEmail(c: Omit<DueConfirmation, "submission_id" | "sub_account_id" | "form_id" | "contact_id">, timeZone?: string) {
   const answers = (c.answers ?? []).map((a) => `${a.label}: ${answerText(a.value)}`).join("\n");
   const ctx = {
     contact: { first_name: c.first_name ?? "", last_name: c.last_name ?? "", name: [c.first_name, c.last_name].filter(Boolean).join(" "), email: c.email },
     location: { name: c.account_name },
     form: { name: c.form_name, answers },
+    timeZone,
   };
   const subject = renderTemplate(c.subject, ctx).replace(/\s+/g, " ").trim().slice(0, 200);
   const text = renderTemplate(c.body, ctx).replace(/\n{3,}/g, "\n\n").trim().slice(0, 5000);
@@ -559,9 +561,10 @@ export function formConfirmationEmail(c: Omit<DueConfirmation, "submission_id" |
 export async function runFormConfirmations(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>, opts: { limit?: number; deps?: Parameters<typeof deliverMessage>[2] } = {}) {
   const due = await run((tx) => tx.execute<DueConfirmation>(sql`select * from app.form_confirmations_due(${opts.limit ?? 50}::int)`));
   let sent = 0;
+  const zones = await accountTimeZones(run, due.map((c) => c.sub_account_id)).catch(() => new Map<string, string>());
   for (const c of due) {
     try {
-      const email = formConfirmationEmail(c);
+      const email = formConfirmationEmail(c, zones.get(c.sub_account_id));
       const status = await run(async (tx) => {
         const [row] = await tx.execute<{ id: string | null }>(sql`select app.queue_system_email(${c.sub_account_id}::uuid, ${c.contact_id}::uuid, ${email.subject}, ${email.text}) as id`);
         if (!row?.id) return "failed" as const;
