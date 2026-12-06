@@ -38,7 +38,8 @@ the current list.
 | `create_opportunity` (Create deal) | `{"type":"create_opportunity","pipelineId":"<pipeline id>","stageId":"<stage id>","title":"{{contact.name}}","value":0}` |  |
 | `move_opportunity` (Move deal to stage) | `{"type":"move_opportunity","pipelineId":"<pipeline id>","stageId":"<stage id>","createIfMissing":true}` |  |
 | `set_opportunity_status` (Set deal status) | `{"type":"set_opportunity_status","pipelineId":"<pipeline id or empty for any>","status":"won"}` | status: open \| won \| lost \| abandoned (lostReason for lost); applies to the contact's latest deal in the pipeline. |
-| `update_field` (Update contact field) | `{"type":"update_field","field":"lead_score","value":"10"}` | field: first_name, last_name, company_name, source or a contact custom field key (list_custom_fields). value: text with merge fields, turned into the field's type (numbers, yes / no, 30/11/2026, choices by name, several choices comma-separated); empty clears it. {{right_now.date}} is today in the client account's time zone. |
+| `update_field` (Update contact field) | `{"type":"update_field","field":"city","value":"{{webhook.city}}"}` | field: first_name, last_name, company_name, source or a contact custom field key (list_custom_fields). value: text with merge fields, turned into the field's type (numbers, yes / no, 30/11/2026, choices by name, several choices comma-separated); empty clears it. {{right_now.date}} is today in the client account's time zone. |
+| `adjust_score` (Change lead score) | `{"type":"adjust_score","mode":"add","amount":10}` | mode: add \| subtract \| set; amount 0-100000. Raising the score can start "Lead score reached" automations. |
 | `assign_owner` (Assign owner) | `{"type":"assign_owner","userIds":["<user id>"],"keepExisting":true}` | userIds: people on the account's team (list_team); with several, whoever owns the fewest contacts. keepExisting: leave an existing owner alone. |
 | `set_dnd` (Set Do not disturb) | `{"type":"set_dnd","channels":["whatsapp"],"on":true}` | channels: email and / or whatsapp (WhatsApp covers the Cloud API and QR numbers); on: true turns Do not disturb on (nothing is sent there, by people, automations or broadcasts), false turns it off. A note on the contact says which automation did it. |
 | `add_note` (Add note) | `{"type":"add_note","body":"Came in from the {{contact.source}} form"}` |  |
@@ -50,7 +51,7 @@ the current list.
 | `stop_if` (Stop if…) | `{"type":"stop_if","condition":"has_tag","tag":"buyer"}` | condition: booked \| paid \| replied \| has_tag \| missing_tag (tag). |
 | `start_workflow` (Start another automation) | `{"type":"start_workflow","workflowId":"<workflow id>"}` | Starts the contact in another active workflow of the account (list_workflows); this one carries on. Skipped if they're already in it, it isn't active, or workflows have started each other 5 times in a row. |
 | `end_workflow` (End another automation) | `{"type":"end_workflow","workflowId":"<workflow id>"}` | Ends the contact's run of that workflow; workflowId '' ends every other workflow they're in (never this one). |
-| `if_else` (If / else) | `{"type":"if_else","condition":"has_tag","tag":"vip","yes":[{"type":"add_tag","tag":"priority"}],"no":[{"type":"wait","amount":1,"unit":"days"}]}` | condition: has_tag \| missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source or a contact custom field key. |
+| `if_else` (If / else) | `{"type":"if_else","condition":"has_tag","tag":"vip","yes":[{"type":"add_tag","tag":"priority"}],"no":[{"type":"wait","amount":1,"unit":"days"}]}` | condition: has_tag \| missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source, lead_score or a contact custom field key. |
 | `webhook` (Send webhook) | `{"type":"webhook","url":"https://hooks.example.com/lead","secret":""}` |  |
 | `meta_event` (Send Meta event) | `{"type":"meta_event","datasetId":"","event":"Lead","actionSource":"auto","value":"","currency":"INR"}` | datasetId '' uses the funnel's dataset; event: a standard event (Lead, Purchase, CompleteRegistration, Schedule…) or a custom name; a Purchase needs value. |
 
@@ -66,6 +67,8 @@ What the contact-record steps do:
 - **Set deal status**: the contact's most recent deal in the pipeline (or any pipeline); skipped when they have none.
   It fires "Deal status changed" automations like a change made by hand.
 - **Add note**: shows in the contact's Notes with no author (written by the automation).
+- **Change lead score**: adds to, takes from or sets the contact's lead score (docs/CONTACTS.md "Lead score"). The history
+  shows the new score, and later steps' `{{contact.lead_score}}` sees it.
 - **Create task**: adds a task on the contact (docs/CONTACTS.md "Tasks"). The due time counts from when the step runs.
   "The contact's owner" leaves it unassigned when the contact has no owner; a chosen person who has left the account
   also leaves it unassigned.
@@ -107,6 +110,8 @@ work in texts and parameters.
 - `{"type":"trigger_link_clicked","linkId":"<link id>"}`
 - `{"type":"website_form_submitted"}`
 - `{"type":"date_reminder","field":"birthday","offsetDays":0,"annual":true,"hour":9}`
+- `{"type":"lead_score_reached","score":50}`: the contact's lead score rises to the level or past it (only when it
+  goes up through it: a score that was already above, or falls, doesn't start it)
 - `{"type":"inbound_webhook"}`: another app posts to the workflow's own URL (see "Inbound webhook" below)
 
 Empty id lists mean any form, calendar, product or webinar. The single-id key (`formId`, …) can be left out.

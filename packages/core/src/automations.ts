@@ -317,6 +317,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       .then(([row]) => ((ctx as Record<string, unknown>).appointment = appointmentMergeFields(row?.a ?? null)))
       .catch((error) => console.error("appointment merge fields", error));
   }
+  // {{contact.lead_score}}: loaded only when a step uses it (kept up to date by "Change lead score" steps below).
+  const usesScore = JSON.stringify(e.steps).includes("contact.lead_score");
+  if (usesScore) {
+    const [row] = await run((tx) => tx.execute<{ s: number | null }>(sql`select app.workflow_lead_score(${e.id}) as s`)).catch(() => []);
+    ctx.contact = { ...ctx.contact, lead_score: String(row?.s ?? 0) };
+  }
   // {{webhook.*}}: the fields of the inbound webhook request that started this run.
   if (JSON.stringify(e.steps).includes("webhook.")) {
     await run((tx) => tx.execute<{ w: Record<string, string> | null }>(sql`select app.workflow_webhook(${e.id}) as w`))
@@ -493,6 +499,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
         case "remove_tag": {
           const tag = render(step.tag).trim();
           await run((tx) => tx.execute(sql`select app.workflow_set_tags(${e.id}, ${textArray(step.type === "add_tag" ? [tag] : [])}, ${textArray(step.type === "remove_tag" ? [tag] : [])})`));
+          break;
+        }
+        case "adjust_score": {
+          const [row] = await run((tx) => tx.execute<{ score: number | null }>(sql`select app.workflow_adjust_score(${e.id}, ${step.mode}, ${step.amount}) as score`));
+          detail = `${describeStep(step)}: now ${row?.score ?? "?"}`;
+          if (usesScore && row?.score != null) ctx.contact = { ...ctx.contact, lead_score: String(row.score) };
           break;
         }
         case "create_opportunity": {

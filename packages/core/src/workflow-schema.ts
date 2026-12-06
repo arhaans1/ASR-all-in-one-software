@@ -43,6 +43,7 @@ export const TRIGGER_TYPES = {
   social_dm: "New Facebook / Instagram DM",
   instagram_story: "Instagram story reply or mention",
   inbound_webhook: "Inbound webhook (Zapier, Make, Pabbly, your website…)",
+  lead_score_reached: "Lead score reached",
 } as const;
 export type TriggerType = keyof typeof TRIGGER_TYPES;
 
@@ -102,6 +103,8 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("website_form_submitted") }),
   /** Another app posts to this workflow's own URL (/api/hooks/workflows/<key>, made when the trigger is saved). */
   z.object({ type: z.literal("inbound_webhook") }),
+  /** The contact's lead score went from below `score` to `score` or more (fires again only after it drops below and rises again). */
+  z.object({ type: z.literal("lead_score_reached"), score: z.coerce.number().int().min(-100000).max(100000).default(50) }),
   /** Daily from `hour` (client's time zone): contacts whose date field is `offsetDays` away (−1 = the day before); `annual` every year. */
   z.object({
     type: z.literal("date_reminder"),
@@ -209,6 +212,7 @@ export const STEP_TYPES = {
   grant_course: "Give course access",
   grant_community: "Give community access",
   request_review: "Ask for a review",
+  adjust_score: "Change lead score",
   stop_if: "Stop if…",
   start_workflow: "Start another automation",
   end_workflow: "End another automation",
@@ -237,7 +241,7 @@ export const BRANCH_CONDITIONS = {
 } as const;
 export type BranchCondition = keyof typeof BRANCH_CONDITIONS;
 /** Standard contact fields an If / else can compare (custom fields use their key). */
-export const BRANCH_FIELDS = { first_name: "First name", last_name: "Last name", email: "Email", phone: "Phone", company_name: "Company", source: "Source" } as const;
+export const BRANCH_FIELDS = { first_name: "First name", last_name: "Last name", email: "Email", phone: "Phone", company_name: "Company", source: "Source", lead_score: "Lead score" } as const;
 
 const id = z.string().min(1).max(40);
 const simpleSteps = [
@@ -396,6 +400,8 @@ const simpleSteps = [
   z.object({ id, type: z.literal("grant_community"), communityId: z.string().min(1, "Choose a community") }),
   /** Sends a review request (docs/REPUTATION.md) with the account's Reputation message and a private rating link. */
   z.object({ id, type: z.literal("request_review"), channel: z.enum(["email", "whatsapp_qr", "whatsapp"]).default("whatsapp_qr") }),
+  /** Adds points to, takes points from, or sets the contact's lead score (whole numbers; can go below 0). */
+  z.object({ id, type: z.literal("adjust_score"), mode: z.enum(["add", "subtract", "set"]).default("add"), amount: z.coerce.number().int().min(0).max(100000).default(10) }),
   z.object({ id, type: z.literal("stop_if"), condition: z.enum(["booked", "paid", "replied", "has_tag", "missing_tag"]), tag: z.string().trim().max(50) }),
   /** Starts the contact in another active automation of the account (this one carries on). */
   z.object({ id, type: z.literal("start_workflow"), workflowId: z.string().trim().min(1, "Choose the automation to start").max(40) }),
@@ -560,6 +566,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, communityId: "" };
     case "request_review":
       return { id: stepId, type, channel: "whatsapp_qr" };
+    case "adjust_score":
+      return { id: stepId, type, mode: "add", amount: 10 };
     case "stop_if":
       return { id: stepId, type, condition: "booked", tag: "" };
     case "start_workflow":
@@ -658,6 +666,8 @@ export function describeStep(s: WorkflowStep): string {
       return "Give community access";
     case "request_review":
       return `Ask for a review (${s.channel === "email" ? "email" : s.channel === "whatsapp_qr" ? "WhatsApp (QR)" : "WhatsApp"})`;
+    case "adjust_score":
+      return s.mode === "set" ? `Set lead score to ${s.amount}` : `${s.mode === "add" ? "Add" : "Take"} ${s.amount} ${s.mode === "add" ? "to" : "from"} lead score`;
     case "stop_if":
       return `Stop if ${STOP_CONDITIONS[s.condition]}${s.condition.endsWith("tag") ? ` “${s.tag}”` : ""}`;
     case "start_workflow":
