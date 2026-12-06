@@ -5,12 +5,11 @@ import type { TeamTaskStatus } from "@asr/core";
 import { ArrowRightLeft, CalendarDays, FolderKanban, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, Button, cn, Input, Label, Select, Textarea } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { addTeamTaskAction, deleteTeamTaskAction, handTeamTaskAction, moveTeamTaskAction, saveTeamTaskAction } from "./actions";
-import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
 type Opt = { id: string; name: string };
 type Task = { id: string; title: string; notes: string; status: string; position: number; dueOn: string | null; subAccountId: string | null; clientName: string | null; createdBy: string | null; createdByName: string | null; completedAt: string | null };
@@ -21,9 +20,14 @@ const COLUMNS: { key: TeamTaskStatus; label: string }[] = [
   { key: "doing", label: "Doing" },
   { key: "done", label: "Done" },
 ];
-/** Today in the viewer's own time zone (YYYY-MM-DD), not UTC: in India a UTC date is yesterday until 5:30 am. */
-const today = () => new Date().toLocaleDateString("en-CA");
-const DUE = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short" });
+const noSubscribe = () => () => {};
+/**
+ * Today in the viewer's own time zone (YYYY-MM-DD), not UTC: in India a UTC date is yesterday until 5:30 am. The server
+ * can't know it, so it's null until the page has hydrated (overdue shows then; the two renders never disagree).
+ */
+const useToday = () => useSyncExternalStore(noSubscribe, () => new Date().toLocaleDateString("en-CA"), () => null);
+/** A due date is a calendar day: read and shown as that day in UTC, so it's the same day on every device. */
+const DUE = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short" });
 
 export function TeamBoardView({ agencyId, boardUserId, me, canSeeAll, team, clients, tasks: initial, projectWork }: { agencyId: string; boardUserId: string; me: string; canSeeAll: boolean; team: Opt[]; clients: Opt[]; tasks: Task[]; projectWork: ProjectTask[] }) {
   const router = useRouter();
@@ -115,14 +119,15 @@ function Column({ status, label, tasks, me, onOpen }: { status: TeamTaskStatus; 
 
 function Card({ task: t, me, onOpen }: { task: Task; me: string; onOpen: () => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: t.id });
-  const overdue = t.dueOn && t.status !== "done" && t.dueOn < today();
+  const today = useToday();
+  const overdue = today !== null && t.dueOn && t.status !== "done" && t.dueOn < today;
   return (
     <button ref={setNodeRef} type="button" onClick={onOpen} {...listeners} {...attributes} className={cn("rounded-lg border border-line bg-surface p-3 text-left shadow-xs hover:border-line-strong", isDragging && "opacity-40")}>
       <p className={cn("text-sm font-medium text-ink", t.status === "done" && "text-muted line-through")}>{t.title}</p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
         {t.clientName ? <Badge>{t.clientName}</Badge> : null}
         {t.dueOn ? (
-          <span className={cn("inline-flex items-center gap-1", overdue && "font-medium text-danger")}><CalendarDays className="size-3" /> {DUE.format(new Date(`${t.dueOn}T00:00:00`))}</span>
+          <span className={cn("inline-flex items-center gap-1", overdue && "font-medium text-danger")}><CalendarDays className="size-3" /> {DUE.format(new Date(`${t.dueOn}T00:00:00Z`))}</span>
         ) : null}
         {t.createdBy && t.createdBy !== me && t.createdByName ? <span>from {t.createdByName}</span> : null}
       </div>
