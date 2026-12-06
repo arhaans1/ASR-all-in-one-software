@@ -2234,6 +2234,13 @@
       "when": 1796555178255,
       "tag": "0323_contact_changed",
       "breakpoints": true
+    },
+    {
+      "idx": 319,
+      "version": "7",
+      "when": 1796555238255,
+      "tag": "0324_update_deal",
+      "breakpoints": true
     }
   ]
 }
