@@ -45,6 +45,8 @@ export const calendars = pgTable(
     bookingQuestions: jsonb("booking_questions").$type<BookingQuestion[]>().notNull().default([]),
     location: text("location"),
     confirmationMessage: text("confirmation_message"),
+    /** Free bookings: the https page the visitor goes to once booked (e.g. a funnel's thank-you page) instead of the confirmation. */
+    redirectUrl: text("redirect_url"),
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     /** Contacts with any of these tags (e.g. "disqualified") can't book online. */
     blockedTags: text("blocked_tags").array().notNull().default(sql`'{}'::text[]`),

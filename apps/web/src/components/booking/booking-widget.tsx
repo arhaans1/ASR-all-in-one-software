@@ -14,6 +14,8 @@ export type BookingCalendarData = AvailabilitySettings & {
   description: string | null;
   location: string | null;
   confirmationMessage: string | null;
+  /** Free bookings: the https page the visitor goes to once booked, instead of the confirmation. */
+  redirectUrl?: string | null;
   status: string;
   /** Booked times as [startISO, endISO] (on a team calendar: times that block everyone). */
   busy: [string, string][];
@@ -35,6 +37,19 @@ function googleLink(cal: BookingCalendarData, start: Date) {
   const f = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const p = new URLSearchParams({ action: "TEMPLATE", text: cal.name, dates: `${f(start)}/${f(end)}`, details: cal.description ?? "", location: cal.location ?? "" });
   return `https://calendar.google.com/calendar/render?${p}`;
+}
+
+/** The page after booking: the whole window when the widget is embedded on another site (falls back to the frame). */
+function goTo(url: string) {
+  try {
+    if (window.top && window.top !== window) {
+      window.top.location.href = url;
+      return;
+    }
+  } catch {
+    // The embedding page doesn't allow it: open it in the frame instead.
+  }
+  window.location.href = url;
 }
 
 /** Pick a day and time, then enter details. Times are shown in the visitor's own time zone. */
@@ -123,6 +138,11 @@ export function BookingWidget({
         }
         firePixelEvent(autoEventName("Schedule"), tracking.event_id);
         window.location.href = body.checkoutUrl; // the slot is held while they pay
+        return;
+      }
+      if (res.ok && !reschedule && calendar.redirectUrl?.startsWith("https://")) {
+        firePixelEvent(autoEventName("Schedule"), tracking.event_id);
+        goTo(calendar.redirectUrl);
         return;
       }
       if (res.ok) {
