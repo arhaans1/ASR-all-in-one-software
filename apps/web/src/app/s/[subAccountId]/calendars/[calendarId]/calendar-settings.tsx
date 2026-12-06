@@ -3,7 +3,7 @@
 import { WEEKDAYS, weekdayOf, type DateHours, type WeeklyHours } from "@asr/core/availability";
 import type { BookingQuestion } from "@asr/db";
 import { ArrowDown, ArrowUp, Check, Copy, Loader2, Plus, Trash2, X } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } from "@/components/ui";
@@ -403,11 +403,12 @@ export function CalendarSettings({
 
 function CopyRow({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
+  const id = useId();
   return (
     <div>
-      <p className="mb-1 text-xs font-medium text-muted">{label}</p>
+      <label htmlFor={id} className="mb-1 block text-xs font-medium text-muted">{label}</label>
       <div className="flex gap-2">
-        <input readOnly value={value} onFocus={(e) => e.currentTarget.select()} className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface-muted px-2 font-mono text-xs text-ink" />
+        <input id={id} readOnly value={value} onFocus={(e) => e.currentTarget.select()} className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface-muted px-2 font-mono text-xs text-ink" />
         <Button type="button" size="sm" variant="secondary" onClick={async () => { await navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
           {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy"}
         </Button>
