@@ -258,6 +258,20 @@ describe("built-in email", () => {
     expect(await as(owner, (tx) => listSendingDomains(tx, subAccountId))).toEqual([]);
   });
 
+  it("refuses only the platform's own domain, not every domain with the same ending (.co.in)", async () => {
+    const before = process.env.EMAIL_SHARED_DOMAIN;
+    process.env.EMAIL_SHARED_DOMAIN = "mail.asrpro.co.in";
+    try {
+      await expect(as(owner, (tx) => addSendingDomain(tx, scope(), "news.asrpro.co.in", ses))).rejects.toThrow("belongs to the platform");
+      // Another .co.in domain gets past the check (SES refusing it here, so nothing is left behind).
+      const down = { ...ses, createDomain: async () => Promise.reject(new Error("SES is down")) } as SesApi;
+      await expect(as(owner, (tx) => addSendingDomain(tx, scope(), "smileclinic.co.in", down))).rejects.toThrow("couldn't add the domain: SES is down");
+    } finally {
+      if (before === undefined) delete process.env.EMAIL_SHARED_DOMAIN;
+      else process.env.EMAIL_SHARED_DOMAIN = before;
+    }
+  });
+
   it("an agency domain, once verified and chosen, is shared by client accounts without their own", async () => {
     identity = { verified: false, dkimStatus: "PENDING", dkimTokens: ["tok1", "tok2", "tok3"], mailFromDomain: null, mailFromStatus: null };
     const { id } = await as(owner, (tx) => addAgencySendingDomain(tx, { agencyId, userId: owner }, "Mail.ASRclients.in", ses));

@@ -10,6 +10,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { decryptSecret } from "./ai";
 import { toCsv } from "./contacts";
+import { registrableDomain } from "./domains";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { smtpTransport, type SmtpSettings, type TransportFactory } from "./messaging-providers";
 import { planOf } from "./plans";
@@ -181,7 +182,8 @@ const sesRegion = () => sesConfig()?.region ?? process.env.AWS_SES_REGION ?? "ap
 function checkedDomain(rawDomain: string) {
   const domain = normalizeDomain(rawDomain);
   if (!DOMAIN.test(domain) || domain.length > 253) throw new UserFacingError("Enter a domain like yourclinic.in");
-  const platform = sharedEmailDomain().split(".").slice(-2).join(".");
+  // The registrable part (asrmediapro.com; for a mail.example.co.in, example.co.in, not every .co.in domain).
+  const platform = registrableDomain(sharedEmailDomain());
   if (domain === platform || domain.endsWith(`.${platform}`)) throw new UserFacingError("That domain belongs to the platform. Use your own domain.");
   return domain;
 }

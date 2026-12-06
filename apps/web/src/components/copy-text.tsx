@@ -19,7 +19,7 @@ export function CopyText({ text }: { text: string }) {
         }
       }}
       className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-muted hover:text-ink"
-      title="Copy merge tag"
+      title="Copy"
     >
       {text}
       {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}

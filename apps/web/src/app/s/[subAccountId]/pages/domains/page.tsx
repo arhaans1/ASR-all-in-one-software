@@ -1,4 +1,4 @@
-import { canManage, dnsRecordsFor, listDomains, listPages, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
+import { canManage, dnsRecordsFor, listDomains, listPages, registrableDomain, vercelDomainsConfigured, type DnsRecord } from "@asr/core";
 import { ArrowLeft, Globe } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -78,10 +78,10 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                     </div>
                     <div className="flex items-center gap-2">
                       <ActionForm action={checkDomainAction.bind(null, subAccountId, d.id)}>
-                        <SubmitButton size="sm" variant="secondary">Check now</SubmitButton>
+                        <SubmitButton size="sm" variant="secondary" aria-label={`Check ${d.hostname} now`}>Check now</SubmitButton>
                       </ActionForm>
                       <ActionForm action={removeDomainAction.bind(null, subAccountId, d.id)} successMessage="Domain removed.">
-                        <SubmitButton size="sm" variant="ghost" className="text-danger" confirm={`Remove ${d.hostname}? Pages on it stop opening at this address.`}>
+                        <SubmitButton size="sm" variant="ghost" className="text-danger" aria-label={`Remove ${d.hostname}`} confirm={`Remove ${d.hostname}? Pages on it stop opening at this address.`}>
                           Remove
                         </SubmitButton>
                       </ActionForm>
@@ -96,7 +96,7 @@ export default async function DomainsPage({ params }: { params: Promise<{ subAcc
                   </ActionForm>
                   {records.length ? (
                     <div>
-                      <p className="mb-2 text-sm font-medium text-ink">Add {records.length === 1 ? "this record" : "these records"} where you manage DNS for {d.hostname.split(".").slice(-2).join(".")}:</p>
+                      <p className="mb-2 text-sm font-medium text-ink">Add {records.length === 1 ? "this record" : "these records"} where you manage DNS for {registrableDomain(d.hostname)}:</p>
                       <div className={table.wrap}>
                         <table className={table.table}>
                           <thead className={table.head}>
