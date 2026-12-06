@@ -115,6 +115,7 @@ export * from "./meta-ads-launch-spec";
 export * from "./meta-ads-launch";
 export * from "./meta-ads-auth";
 export * from "./meta-ad-accounts";
+export * from "./meta-ads-summary";
 export * from "./meta-capi";
 export * from "./meta-datasets";
 export * from "./meta-event-schema";

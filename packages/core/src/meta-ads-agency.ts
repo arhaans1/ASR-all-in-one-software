@@ -62,34 +62,49 @@ export function appResultsRange(since: string, until: string): { from: Date | nu
 
 /** The app's own leads, sales and revenue for a client account over a Meta report's range (RLS applies). */
 export async function metaAppResults(tx: UserTx, subAccountId: string, range: { since: string; until: string }): Promise<MetaAppResults> {
+  return (await metaAppResultsMany(tx, [subAccountId], range)).get(subAccountId)!;
+}
+
+/** The same for several client accounts in one statement (the agency's all-clients summary). RLS applies. */
+export async function metaAppResultsMany(tx: UserTx, subAccountIds: string[], range: { since: string; until: string }): Promise<Map<string, MetaAppResults>> {
+  const out = new Map<string, MetaAppResults>();
+  if (!subAccountIds.length) return out;
   const { from, to } = appResultsRange(range.since, range.until);
   const within = (col: SQL) => (from && to ? sql`${col} >= ${from.toISOString()}::timestamptz and ${col} < ${to.toISOString()}::timestamptz` : sql`${col} is not null`);
-  const [row] = await tx.execute<Record<string, unknown>>(sql`
+  const ids = sql`array[${sql.join(subAccountIds.map((id) => sql`${id}::uuid`), sql`, `)}]`;
+  const rows = await tx.execute<Record<string, unknown>>(sql`
     with c as (
-      select count(*) as leads, count(*) filter (where ${fromMeta(sql`c.custom_fields`)}) as leads_ads
-      from contacts c where c.sub_account_id = ${subAccountId} and ${within(sql`c.created_at`)}
+      select c.sub_account_id, count(*) as leads, count(*) filter (where ${fromMeta(sql`c.custom_fields`)}) as leads_ads
+      from contacts c where c.sub_account_id = any(${ids}) and ${within(sql`c.created_at`)}
+      group by c.sub_account_id
     ),
     o as (
-      select o.currency, o.amount, ${fromMeta(sql`o.tracking`)} as ads from orders o
-      where o.sub_account_id = ${subAccountId} and o.status in ('paid', 'refunded') and ${within(sql`o.paid_at`)}
+      select o.sub_account_id, o.currency, count(*) as sales, count(*) filter (where ${fromMeta(sql`o.tracking`)}) as sales_ads,
+        coalesce(sum(o.amount), 0) as revenue, coalesce(sum(o.amount) filter (where ${fromMeta(sql`o.tracking`)}), 0) as revenue_ads
+      from orders o
+      where o.sub_account_id = any(${ids}) and o.status in ('paid', 'refunded') and ${within(sql`o.paid_at`)}
+      group by o.sub_account_id, o.currency
     ),
-    cur as (select currency from o group by currency order by sum(amount) desc, (currency = 'INR') desc limit 1)
-    select c.leads, c.leads_ads, coalesce((select currency from cur), 'INR') as currency,
-      (select count(*) from o where o.currency = (select currency from cur)) as sales,
-      (select count(*) from o where o.ads and o.currency = (select currency from cur)) as sales_ads,
-      (select coalesce(sum(amount), 0) from o where o.currency = (select currency from cur)) as revenue,
-      (select coalesce(sum(amount), 0) from o where o.ads and o.currency = (select currency from cur)) as revenue_ads
-    from c`);
+    cur as (select distinct on (sub_account_id) sub_account_id, currency from o order by sub_account_id, revenue desc, (currency = 'INR') desc)
+    select s.id, coalesce(c.leads, 0) as leads, coalesce(c.leads_ads, 0) as leads_ads, coalesce(cur.currency, 'INR') as currency,
+      coalesce(o.sales, 0) as sales, coalesce(o.sales_ads, 0) as sales_ads, coalesce(o.revenue, 0) as revenue, coalesce(o.revenue_ads, 0) as revenue_ads
+    from unnest(${ids}) as s(id)
+    left join c on c.sub_account_id = s.id
+    left join cur on cur.sub_account_id = s.id
+    left join o on o.sub_account_id = s.id and o.currency = cur.currency`);
   const n = (v: unknown) => Number(v ?? 0);
-  return {
-    currency: String(row?.currency ?? "INR"),
-    leads: n(row?.leads),
-    leadsFromAds: n(row?.leads_ads),
-    sales: n(row?.sales),
-    salesFromAds: n(row?.sales_ads),
-    revenue: n(row?.revenue),
-    revenueFromAds: n(row?.revenue_ads),
-  };
+  for (const row of rows) {
+    out.set(String(row.id), {
+      currency: String(row.currency ?? "INR"),
+      leads: n(row.leads),
+      leadsFromAds: n(row.leads_ads),
+      sales: n(row.sales),
+      salesFromAds: n(row.sales_ads),
+      revenue: n(row.revenue),
+      revenueFromAds: n(row.revenue_ads),
+    });
+  }
+  return out;
 }
 
 /** ROAS from the app's orders: revenue ÷ Meta spend, when both are in the same currency and something was spent. */

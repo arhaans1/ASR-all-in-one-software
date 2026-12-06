@@ -11,7 +11,7 @@ import {
   selectionFrom,
   type MetaClientState,
 } from "@asr/core";
-import { ExternalLink, Megaphone, Plus, Settings2, Target } from "lucide-react";
+import { ExternalLink, LayoutList, Megaphone, Plus, Settings2, Target } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -23,18 +23,20 @@ import { LAUNCH_STATUS } from "@/app/s/[subAccountId]/meta-ads/launch/status";
 import { removeAgencyMetaAction, saveAgencyMetaAction } from "./actions";
 import { AccountFilter } from "@/app/s/[subAccountId]/meta-ads/account-filter";
 import { LinkClientAccount, UnlinkClientAccount } from "./link-row";
+import { AllClientsSummary, SUMMARY_SORTS, type SummarySort } from "./summary";
 
 export const metadata = { title: "Meta Ads" };
 
 const DOT: Record<MetaClientState, string> = { linked: "bg-success", not_linked: "bg-line-strong", token_issue: "bg-warning" };
 const STATE_LABEL: Record<MetaClientState, string> = { linked: "Linked", not_linked: "Not linked", token_issue: "Connection problem" };
 
-type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string };
+type Search = { client?: string; account?: string; range?: string; since?: string; until?: string; tab?: string; sort?: string };
 
 /**
  * The agency's Meta Ads view (docs/META_ADS.md "Agency view"): every client account on the left with its status,
  * the selected client's full dashboard on the right (one client at a time: its ad accounts added up, or one picked),
- * with the app's own leads, sales and revenue next to Meta's spend, and its campaigns.
+ * with the app's own leads, sales and revenue next to Meta's spend, and its campaigns. "All clients" (client=all) is
+ * a summary of every client's spend, results, leads, sales and ROAS for the same dates.
  */
 export default async function AgencyMetaAdsPage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<Search> }) {
   const { agencyId } = await params;
@@ -54,21 +56,24 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
     const summary = accounts.length > 1 ? `${accounts.length} ad accounts` : accounts[0] ? nameOf(accounts[0]) : null;
     return { sub: s, link, accounts, summary, ...metaClientState(link, Boolean(status), now, accounts) };
   });
-  // The selected client: from the address, else the first linked one, else the first.
-  const selected = rows.find((r) => r.sub.id === sp.client) ?? rows.find((r) => r.state === "linked") ?? rows.find((r) => r.accounts.length) ?? rows[0] ?? null;
+  const all = sp.client === "all" && rows.length > 0;
+  const sort: SummarySort = (SUMMARY_SORTS as readonly string[]).includes(sp.sort ?? "") ? (sp.sort as SummarySort) : "spend";
+  // The selected client: from the address, else the first linked one, else the first (none on "All clients").
+  const selected = all ? null : rows.find((r) => r.sub.id === sp.client) ?? rows.find((r) => r.state === "linked") ?? rows.find((r) => r.accounts.length) ?? rows[0] ?? null;
   const selection = selectionFrom(sp);
   const tab = sp.tab === "campaigns" ? "campaigns" : "dashboard";
   const base = `/agency/${agencyId}/meta-ads`;
   /** Links keep the client, tab and dates unless one of them changes. */
   const picked = selected?.accounts.find((a) => a.id === sp.account) ?? null;
-  const hrefFor = (o: { client?: string; tab?: string; range?: string; account?: string | null }) => {
+  const hrefFor = (o: { client?: string; tab?: string; range?: string; account?: string | null; sort?: SummarySort }) => {
     const q = new URLSearchParams();
-    const client = o.client ?? selected?.sub.id;
+    const client = o.client ?? (all ? "all" : selected?.sub.id);
     if (client) q.set("client", client);
+    if (client === "all" && (o.sort ?? sort) !== "spend") q.set("sort", o.sort ?? sort);
     // The account filter belongs to the selected client.
-    const account = o.account !== undefined ? o.account : !o.client || o.client === selected?.sub.id ? (picked?.id ?? null) : null;
+    const account = client === "all" ? null : o.account !== undefined ? o.account : !o.client || o.client === selected?.sub.id ? (picked?.id ?? null) : null;
     if (account) q.set("account", account);
-    if ((o.tab ?? tab) === "campaigns") q.set("tab", "campaigns");
+    if (client !== "all" && (o.tab ?? tab) === "campaigns") q.set("tab", "campaigns");
     if (o.range) q.set("range", o.range);
     else if (selection.preset !== "custom") q.set("range", selection.preset);
     else q.set("since", selection.since), q.set("until", selection.until);
@@ -85,6 +90,21 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
   const canLaunch = !!access && (access.level === "platform_admin" || access.permissions.includes("meta_ads.launch"));
   const shown = selected ? (picked ? [picked] : selected.accounts).map((a) => ({ id: a.id, source: a.source, name: nameOf(a), config: configFromAccount(a) })) : [];
   const linked = rows.filter((r) => r.state === "linked").length;
+
+  const ranges = (
+    <nav className="flex flex-wrap gap-1.5" aria-label="Date range">
+      {PRESETS.map((p) => (
+        <Link
+          key={p.id}
+          href={hrefFor({ range: p.id })}
+          aria-current={selection.preset === p.id ? "page" : undefined}
+          className={cn("rounded-full border px-3 py-1 text-xs font-medium", selection.preset === p.id ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:text-ink")}
+        >
+          {p.label}
+        </Link>
+      ))}
+    </nav>
+  );
 
   const connection = (
     <details className="group" open={!status}>
@@ -127,6 +147,16 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
         <div className="grid gap-6 lg:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
           <nav aria-label="Client accounts" className="h-fit rounded-xl border border-line bg-surface p-1.5 lg:sticky lg:top-4">
             <ul className="max-h-[70vh] space-y-0.5 overflow-y-auto">
+              <li className="mb-1 border-b border-line pb-1">
+                <Link
+                  href={hrefFor({ client: "all" })}
+                  aria-current={all ? "page" : undefined}
+                  className={cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium", all ? "bg-brand-soft text-ink" : "text-ink hover:bg-surface-muted")}
+                >
+                  <LayoutList className="size-4 shrink-0 text-muted" aria-hidden />
+                  All clients
+                </Link>
+              </li>
               {rows.map((r) => (
                 <li key={r.sub.id}>
                   <Link
@@ -148,7 +178,17 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
             </ul>
           </nav>
 
-          {selected ? (
+          {all ? (
+            <section aria-label="All clients" className="min-w-0">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold text-ink">All clients</h2>
+                {ranges}
+              </div>
+              <Suspense key={`all:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>
+                <AllClientsSummary agencyId={agencyId} selection={selection} sort={sort} clientHref={(id) => hrefFor({ client: id })} sortHref={(s) => hrefFor({ sort: s })} />
+              </Suspense>
+            </section>
+          ) : selected ? (
             <section aria-label={selected.sub.name} className="min-w-0">
               <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -215,20 +255,7 @@ export default async function AgencyMetaAdsPage({ params, searchParams }: { para
                         </Link>
                       ))}
                     </nav>
-                    {tab === "dashboard" ? (
-                      <nav className="flex flex-wrap gap-1.5" aria-label="Date range">
-                        {PRESETS.map((p) => (
-                          <Link
-                            key={p.id}
-                            href={hrefFor({ range: p.id })}
-                            aria-current={selection.preset === p.id ? "page" : undefined}
-                            className={cn("rounded-full border px-3 py-1 text-xs font-medium", selection.preset === p.id ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:text-ink")}
-                          >
-                            {p.label}
-                          </Link>
-                        ))}
-                      </nav>
-                    ) : null}
+                    {tab === "dashboard" ? ranges : null}
                   </div>
                   {tab === "dashboard" ? (
                     <Suspense key={`${selected.sub.id}:${picked?.id ?? "all"}:${JSON.stringify(selection)}`} fallback={<DashboardSkeleton />}>

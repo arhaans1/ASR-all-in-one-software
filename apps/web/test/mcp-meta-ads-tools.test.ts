@@ -44,6 +44,29 @@ const acc = (id: string, adAccountId: string, name: string, source: string, page
   position: 0,
   updatedAt: new Date(),
 });
+const AGENCY = "33333333-2222-4333-8444-555555555555";
+const appNumbers = { currency: "INR", leads: 10, leadsFromAds: 8, sales: 2, salesFromAds: 1, revenue: 500000, revenueFromAds: 200000 };
+const summary = {
+  range: { since: "2026-11-27", until: "2026-12-03" },
+  clients: [
+    {
+      subAccountId: SUB,
+      name: "Shop",
+      state: "linked",
+      accounts: [{ id: "r1", name: "Shop" }],
+      meta: [{ currency: "INR", spend: 1000, results: 4, costPerResult: 250, impressions: 5000, resultType: "auto" }],
+      errors: [],
+      app: appNumbers,
+      spendForOrders: 1000,
+      roasFromAds: 2,
+      roas: 5,
+      costPerLeadFromAds: 125,
+    },
+  ],
+  unlinked: [{ subAccountId: "s2", name: "New client" }],
+  meta: [{ currency: "INR", spend: 1000, results: 4, costPerResult: 250, impressions: 5000, resultType: "auto" }],
+  app: { leads: 10, leadsFromAds: 8, byCurrency: [{ currency: "INR", sales: 2, salesFromAds: 1, revenue: 500000, revenueFromAds: 200000, spend: 1000, roasFromAds: 2, roas: 5 }] },
+};
 // Two linked ad accounts: the client's own (Facebook Login) and one through the agency.
 const accounts = [acc("r1", "act_123456", "Shop", "client", "111"), acc("r2", "act_777777", "Courses", "agency", "555")];
 
@@ -66,6 +89,8 @@ vi.mock("@asr/core", async (importOriginal) => {
     saveMetaLaunchDraft: async (_tx: unknown, scope: unknown, input: unknown, _id: unknown, act: unknown) => (calls.push(["draft", scope, input, act]), { launch: view("draft"), problems: draftProblems }),
     launchMetaCampaign: async (_run: unknown, sub: string, id: string) => (calls.push(["launch", sub, id]), view(launchStatus)),
     setMetaLaunchActive: async (_run: unknown, sub: string, id: string, active: boolean) => (calls.push(["active", sub, id, active]), view(active ? "active" : "paused")),
+    getAgencyAccess: async (_tx: unknown, _user: string, agencyId: string) => (agencyId === AGENCY ? { role: "owner" } : null),
+    agencyMetaAdsSummary: async (_run: unknown, agencyId: string, selection: { preset: string }) => (calls.push(["summary", agencyId, selection.preset]), summary),
   };
 });
 
@@ -160,6 +185,16 @@ describe("MCP Meta Ads launcher tools", () => {
     expect(calls).toContainEqual(["refresh", "r1"]);
     expect(await run({ sub_account_id: SUB, ad_account_id: "act_777777", refresh: true })).toMatchObject({ assetsFor: "act_777777" });
     expect(calls).toContainEqual(["refresh", "r2"]);
+  });
+
+  it("summarises every client's spend next to the app's sales, in rupees, for agency members only", async () => {
+    const run = setup()("get_meta_agency_summary");
+    const out = (await run({ agency_id: AGENCY, range: "last_7d" })) as { clients: unknown[]; app: { byCurrency: unknown[] } };
+    expect(calls).toContainEqual(["summary", AGENCY, "last_7d"]);
+    expect(out.clients[0]).toMatchObject({ name: "Shop", roasFromAds: 2, app: { revenue: 5000, revenueFromAds: 2000 }, appUrl: `https://crm.example.test/agency/${AGENCY}/meta-ads?client=${SUB}&range=last_7d` });
+    expect(out.app.byCurrency[0]).toMatchObject({ revenue: 5000, spend: 1000 });
+    expect(out).toMatchObject({ unlinked: [{ name: "New client" }], appUrl: `https://crm.example.test/agency/${AGENCY}/meta-ads?client=all&range=last_7d` });
+    await expect(run({ agency_id: "44444444-2222-4333-8444-555555555555", range: "last_7d" })).rejects.toThrow(/not a member/);
   });
 
   it("needs the module to look and meta_ads.launch to create, activate or read the connection", async () => {
