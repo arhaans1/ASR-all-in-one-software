@@ -21,6 +21,9 @@ import {
   getProject,
   listProjects,
   PROJECT_TEMPLATES,
+  BOARD_PROJECT_STATUSES,
+  projectStatusLabel,
+  setProjectStatus,
   saveProjectNotes,
   setClientTaskDone,
   summarizeProject,
@@ -233,6 +236,24 @@ describe("projects", () => {
     expect((await as(client, (tx) => clientProject(tx, subAccountId)))!.id).toBe(row!.id);
     // The client only sees their own account's project.
     expect(await as(client, (tx) => listProjects(tx, { agencyId }))).toHaveLength(1);
+  });
+
+  it("moves a project between the board's statuses; archived and closed projects leave the client's page", async () => {
+    const [row] = await as(owner, (tx) => listProjects(tx, { subAccountId }));
+    const id = row!.id;
+    await as(owner, (tx) => setProjectStatus(tx, subAccountId, id, "pending_approval"));
+    expect((await as(owner, (tx) => getProject(tx, subAccountId, id)))!.status).toBe("pending_approval");
+    await expect(as(owner, (tx) => setProjectStatus(tx, subAccountId, id, "done"))).rejects.toThrow("That isn't a project status.");
+    await expect(as(owner, (tx) => setProjectStatus(tx, subAccountId, "00000000-0000-4000-8000-000000000000", "closed"))).rejects.toThrow("Project not found.");
+    // The client (onboarding module only) can't move it.
+    await expect(as(client, (tx) => setProjectStatus(tx, subAccountId, id, "launched"))).rejects.toThrow();
+    expect((await as(owner, (tx) => getProject(tx, subAccountId, id)))!.status).toBe("pending_approval");
+    await as(owner, (tx) => setProjectStatus(tx, subAccountId, id, "archived"));
+    expect(await as(client, (tx) => clientProject(tx, subAccountId))).toBeNull();
+    await as(owner, (tx) => setProjectStatus(tx, subAccountId, id, "in_progress"));
+    expect((await as(client, (tx) => clientProject(tx, subAccountId)))!.id).toBe(id);
+    expect(BOARD_PROJECT_STATUSES).not.toContain("archived");
+    expect(projectStatusLabel("pending_approval")).toBe("Pending approval");
   });
 });
 

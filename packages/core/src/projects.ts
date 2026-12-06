@@ -1,10 +1,10 @@
 import { projectNotes, projectPhases, projects, projectTasks, projectUpdateReads, profiles, subAccounts, type UserTx } from "@asr/db";
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { safeHref } from "./page-schema";
 import { summarizeProject } from "./project-progress";
-import { isFunnelType, PROJECT_STATUSES, PROJECT_TEMPLATES, type FunnelType } from "./project-templates";
+import { FINISHED_PROJECT_STATUSES, isFunnelType, isProjectStatus, PROJECT_STATUSES, PROJECT_TEMPLATES, type FunnelType } from "./project-templates";
 
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 
@@ -147,6 +147,18 @@ export async function updateProject(tx: UserTx, subAccountId: string, projectId:
       startVideoUrl: orNull(v.startVideoUrl),
       worksheetUrl: orNull(v.worksheetUrl),
     })
+    .where(and(eq(projects.subAccountId, subAccountId), eq(projects.id, projectId)))
+    .returning({ id: projects.id })
+    .catch(denied);
+  if (rows.length === 0) throw new UserFacingError("Project not found.");
+}
+
+/** Moves a project to another status (the agency's board: drag a card to a column). */
+export async function setProjectStatus(tx: UserTx, subAccountId: string, projectId: string, status: string) {
+  if (!isProjectStatus(status)) throw new UserFacingError("That isn't a project status.");
+  const rows = await tx
+    .update(projects)
+    .set({ status })
     .where(and(eq(projects.subAccountId, subAccountId), eq(projects.id, projectId)))
     .returning({ id: projects.id })
     .catch(denied);
@@ -318,7 +330,7 @@ export async function clientProject(tx: UserTx, subAccountId: string, projectId?
     const [row] = await tx
       .select({ id: projects.id })
       .from(projects)
-      .where(and(eq(projects.subAccountId, subAccountId), ne(projects.status, "closed")))
+      .where(and(eq(projects.subAccountId, subAccountId), notInArray(projects.status, [...FINISHED_PROJECT_STATUSES])))
       .orderBy(desc(projects.createdAt))
       .limit(1);
     id = row?.id ?? null;

@@ -18,15 +18,22 @@ export const funnelLabel = (v?: string | null) => FUNNEL_TYPES.find((f) => f.val
 export const PROJECT_STATUSES = [
   { value: "onboarding", label: "Onboarding" },
   { value: "in_progress", label: "In progress" },
+  { value: "pending_approval", label: "Pending approval" },
+  { value: "launched", label: "Launched" },
   { value: "on_hold", label: "On hold" },
-  { value: "launched", label: "Ads launched" },
   { value: "closed", label: "Closed" },
+  { value: "archived", label: "Archived" },
 ] as const;
 
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number]["value"];
+export const isProjectStatus = (v: unknown): v is ProjectStatus => PROJECT_STATUSES.some((s) => s.value === v);
 export const projectStatusLabel = (v: string) => PROJECT_STATUSES.find((s) => s.value === v)?.label ?? v;
 /** Statuses that count as active work (the rest are paused or finished). */
-export const ACTIVE_PROJECT_STATUSES: readonly string[] = ["onboarding", "in_progress", "launched"];
+export const ACTIVE_PROJECT_STATUSES: readonly string[] = ["onboarding", "in_progress", "pending_approval", "launched"];
+/** The agency's project board, left to right (archived projects aren't on it). */
+export const BOARD_PROJECT_STATUSES: readonly ProjectStatus[] = ["onboarding", "in_progress", "pending_approval", "launched", "on_hold", "closed"];
+/** Projects the client no longer sees on their onboarding page. */
+export const FINISHED_PROJECT_STATUSES: readonly ProjectStatus[] = ["closed", "archived"];
 
 export interface TemplateTask {
   name: string;

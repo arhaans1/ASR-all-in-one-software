@@ -81,3 +81,17 @@ values) and `use_intake_for_cam_inputs`.
 Code: `packages/core/src/client-intake.ts` (`getClientIntake`, `saveIntakeSection`, `submitIntake`, `saveIntakeSecret`,
 `readIntakeSecrets`, `listIntakeUploads`, `registerIntakeUpload`, `removeIntakeUpload`, `getIntakeOverview`,
 `readIntakeSecret`, `teamConnectIntakeGateway`, `applyIntakeToCamInputs`). Migrations 0282, 0283 and 0284.
+
+## Agency projects page
+
+`/agency/<id>/projects` lists every client's project. Statuses: **Onboarding**, **In progress**, **Pending approval**,
+**Launched**, **On hold**, **Closed** and **Archived** (migration 0285 widened `projects_status_check`).
+
+- **Table** (default): tabs Active (onboarding, in progress, pending approval, launched), Launched, On hold, Closed,
+  Archived and All (everything but archived), plus "Managed by me".
+- **Board** (`?layout=board`): one column per status except Archived. Drag a card to another column (mouse, touch or
+  keyboard), or use the status menu on the card, to change its status (`setProjectStatus`, needs `projects.edit`; RLS
+  applies). The move shows at once and is undone with a message if it's refused.
+- The client's onboarding page stops showing a project once it's Closed or Archived.
+
+MCP tool: `set_project_status`; `create_project` accepts the new statuses.
