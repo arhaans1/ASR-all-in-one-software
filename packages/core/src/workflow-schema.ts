@@ -199,6 +199,7 @@ export const STEP_TYPES = {
   set_opportunity_status: "Set deal status",
   update_field: "Update contact field",
   assign_owner: "Assign owner",
+  set_dnd: "Set Do not disturb",
   add_note: "Add note",
   create_task: "Create task",
   notify_team: "Notify team",
@@ -348,6 +349,13 @@ const simpleSteps = [
     type: z.literal("update_field"),
     field: z.string().trim().min(1, "Choose a field").max(60),
     value: z.string().max(5000).default(""),
+  }),
+  /** Turns Do not disturb on or off for email and / or WhatsApp (nothing is sent on a channel that's on). */
+  z.object({
+    id,
+    type: z.literal("set_dnd"),
+    channels: z.array(z.enum(["email", "whatsapp"])).min(1, "Pick email, WhatsApp or both").max(2),
+    on: z.boolean().default(true),
   }),
   /** Makes one of these people the contact's owner (with several, whoever owns the fewest contacts). */
   z.object({
@@ -535,6 +543,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, field: "", value: "" };
     case "assign_owner":
       return { id: stepId, type, userIds: [], keepExisting: true };
+    case "set_dnd":
+      return { id: stepId, type, channels: ["email", "whatsapp"], on: true };
     case "add_note":
       return { id: stepId, type, body: "Automation: {{contact.name}} " };
     case "create_task":
@@ -629,6 +639,8 @@ export function describeStep(s: WorkflowStep): string {
       return s.value.trim() ? `Set ${fieldName(s.field)} to “${s.value.trim().slice(0, 40)}”` : `Clear ${fieldName(s.field)}`;
     case "assign_owner":
       return s.userIds.length > 1 ? `Assign owner (shared between ${s.userIds.length} people)` : "Assign owner";
+    case "set_dnd":
+      return `Do not disturb ${s.on ? "on" : "off"} for ${s.channels.map((c) => (c === "email" ? "email" : "WhatsApp")).join(" and ")}`;
     case "add_note":
       return `Add note: ${s.body.slice(0, 60)}`;
     case "create_task":
