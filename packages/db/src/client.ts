@@ -51,8 +51,12 @@ export async function withUser<T>(db: Database, claims: UserClaims, fn: (tx: Use
   if (!claims.sub) throw new Error("withUser: claims.sub is required");
   return db.transaction(async (tx) => {
     // One statement (one round trip fewer): set_config('role', ..., true) is the same as SET LOCAL ROLE.
+    // request.jwt.claim.sub holds the same id as the claims' "sub". auth.uid() reads it first, so it no longer parses the
+    // claims JSON on every call. Row-level security calls auth.uid() for every row it checks, so this made each row
+    // cost about twice as much. Nothing a person can call changes the claims inside this transaction: the one function
+    // that does is app.resolve_api_token, which only anon can run (withAnon). packages/db/test/claim-sub.test.ts checks this.
     await tx.execute(
-      sql`select set_config('request.jwt.claims', ${JSON.stringify({ ...claims, role: "authenticated" })}, true), set_config('role', 'authenticated', true)`,
+      sql`select set_config('request.jwt.claims', ${JSON.stringify({ ...claims, role: "authenticated" })}, true), set_config('request.jwt.claim.sub', ${claims.sub}, true), set_config('role', 'authenticated', true)`,
     );
     // An impersonated request only runs while its session is live (checked in the database).
     if (claims.imp) await tx.execute(sql`select app.assert_impersonation()`);
