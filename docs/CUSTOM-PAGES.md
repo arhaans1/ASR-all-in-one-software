@@ -153,11 +153,6 @@ The pop-up's box takes the form's background and text colour and fits the form's
 corners and shadow, read from the button that opened it or the page's first solid button); see docs/FORMS.md
 "Design (theme)". Forms never follow a visitor's dark mode.
 
-The pop-up's box takes the form's background and text colour and fits the form's height. A form whose theme has
-**Match page** on takes this page's look (background, heading colour, font, and the main button's colours, border,
-corners and shadow, read from the button that opened it or the page's first solid button); see docs/FORMS.md
-"Design (theme)". Forms never follow a visitor's dark mode.
-
 ## 3. Embeds
 
 `<div data-asr-embed="FORM_ID"></div>` puts the built-in form in the page in a frame that grows and shrinks with the
