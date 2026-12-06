@@ -579,6 +579,14 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           detail = `${detail}: ${n === 0 ? "no runs to end" : n === 1 ? "ended 1 run" : `ended ${n} runs`}`;
           break;
         }
+        case "set_dnd": {
+          const [row] = await run((tx) => tx.execute<{ c: string[] }>(sql`select app.workflow_set_dnd(${e.id}, ${textArray(step.channels)}::text[], ${step.on}) as c`));
+          if (!row?.c?.length) {
+            kind = "skipped";
+            detail = `${detail}: it already was`;
+          }
+          break;
+        }
         case "grant_community": {
           await run((tx) => tx.execute(sql`select app.workflow_grant_community(${e.id}, ${step.communityId}::uuid)`));
           break;
