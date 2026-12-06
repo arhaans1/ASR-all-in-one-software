@@ -25,6 +25,8 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   update_opportunity: { type: "update_opportunity", pipelineId: "", openOnly: true, title: "", value: "{{webhook.amount}}", valueMode: "add", owner: "keep", userId: "" },
   update_field: { type: "update_field", field: "city", value: "{{webhook.city}}" },
   number_math: { type: "number_math", field: "visits", op: "add", amount: "1" },
+  update_appointment: { type: "update_appointment", status: "no_show", calendarIds: [] },
+  formatter: { type: "formatter", action: "date_format", input: "{{contact.date_of_birth}}", option: "d MMMM yyyy", field: "" },
   assign_owner: { type: "assign_owner", userIds: ["<user id>"], keepExisting: true },
   set_dnd: { type: "set_dnd", channels: ["whatsapp"], on: true },
   add_note: { type: "add_note", body: "Came in from the {{contact.source}} form" },
@@ -73,6 +75,10 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
     "Sets one of the client account's custom values (key as in {{custom_values.<key>}}; shared by every contact, so later messages to anyone use it). value takes merge fields, up to 5,000 characters. Skipped when the account has no custom value with that key (create it first).",
   ai_prompt:
     "Asks the client account's own AI (its key under Pages → AI settings; billed to the client, counted in the plan's AI requests) the prompt, with merge fields filled in (up to 4,000 characters). The answer is {{ai.answer}} in later steps of this run (e.g. a send_email body or an if_else). saveTo: none | field (target = a contact field key: first_name, last_name, company_name, source or a custom field key; checked against its type) | custom_value (target = the custom value key). Skipped, and the run carries on, with no AI key, at the AI limit or when the AI fails. Ask for plain text and say how long.",
+  update_appointment:
+    "Changes the status of the contact's appointment, as the team can: status completed (showed) | no_show apply to the latest booked appointment that has started (last 30 days); cancelled to the next upcoming booked one (and removes it from the connected Google / Outlook calendar). calendarIds: only these calendars ([] = any, or the calendars an appointment trigger is narrowed to). Starts appointment_completed / appointment_no_show / appointment_cancelled workflows. Skipped when there's no such appointment. E.g. appointment_booked → wait_event (after, 1 hour, source appointment) → if_else … → update_appointment no_show.",
+  formatter:
+    "Formats input (merge fields allowed) with action: upper | lower | title (capitalise each word) | trim (remove extra spaces) | first_word | replace (option = text to find, option2 = replace with) | truncate (option = characters to keep) | number_format (option = decimals 0-6; Indian commas 1,23,456) | currency (option = currency code, default INR: ₹1,999.00) | round (option = decimals) | date_format (option: 'd MMM yyyy' (4 Dec 2026) | 'd MMMM yyyy' | 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy-MM-dd' | 'EEEE' (Friday) | 'EEEE, d MMMM') | date_add (option = whole number, negative takes away; option2 = days | weeks | months; gives yyyy-MM-dd). Dates may be 2026-12-04, 04/12/2026 (day first), 4 Dec 2026 or a date-time. The result is {{formatter.result}} in later steps of the run; field (a contact field key) also saves it there. Skipped when the input isn't a number / date.",
   drip:
     "Lets contacts through in batches (GHL's Drip mode): at most batchSize (1-100000) contacts every `every` (1-720) unit (minutes | hours | days). The first batch goes straight on; later contacts wait for the next free batch, then carry on. Batches are counted per step, across all runs of this workflow.",
   go_to:
