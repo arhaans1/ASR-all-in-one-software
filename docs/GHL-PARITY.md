@@ -84,7 +84,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Line prices | Products with per-line overrides | Same; prices before GST, the product's price unchanged |
 | Tax | Tax rates | GST bills (CGST + SGST or IGST by place of supply, GSTINs, HSN/SAC) or non-GST bills |
 | Numbering | Prefix and next number | Per type, with separate GST and non-GST invoice series, manual numbers with a duplicate check |
-| Payment | Online payment, record manual payments | Bank details and UPI on the document, record bank / UPI / cash / cheque payments, a Razorpay payment link per document that marks it paid and emails the paid invoice, and recurring estimates: a Razorpay subscription with a paid invoice per charge |
+| Payment | Online payment, record manual payments | Bank details and UPI on the document, record bank / UPI / cash / cheque payments, a Razorpay payment link per document that marks it paid and emails the paid invoice, recurring estimates: a Razorpay subscription with a paid invoice per charge, and invoices paid in parts with an optional payment schedule (advance / balance, each part paid online in turn) |
 | Client details | Typed in | Prefilled from the contact and company; a hosted form asks the client for them |
 
 ## Agency white-label

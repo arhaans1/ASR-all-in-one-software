@@ -20,6 +20,9 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
   const doc = await withService(getDatabase(), (tx) => getPublicDocument(tx, token));
   if (!doc) notFound();
   const rec = doc.recurring && doc.recurring.error === undefined ? doc.recurring : null;
+  // The schedule's next part ("Part 2 of 3" or its label), for the Pay button.
+  const nextIndex = doc.schedule?.findIndex((p) => p.left > 0) ?? -1;
+  const nextPart = nextIndex >= 0 ? doc.schedule![nextIndex]!.label || `part ${nextIndex + 1} of ${doc.schedule!.length}` : null;
   const canRespond = doc.kind !== "invoice" && (doc.status === "sent" || doc.status === "viewed");
   return (
     <main data-light-page="" className="min-h-dvh bg-neutral-100 py-6 text-neutral-900 sm:py-10 print:bg-white print:py-0">
@@ -48,7 +51,13 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
             <h2 className="mb-3 text-lg font-semibold">Pay online</h2>
             <PayButton
               token={token}
-              label={rec ? `Start ${rec.billing === "instalments" ? "instalments" : "subscription"}: pay ${formatMoney(rec.firstAmount, doc.currency)}` : `Pay ${formatMoney(doc.total, doc.currency)} online`}
+              label={
+                rec
+                  ? `Start ${rec.billing === "instalments" ? "instalments" : "subscription"}: pay ${formatMoney(rec.firstAmount, doc.currency)}`
+                  : doc.dueNow < doc.total
+                    ? `Pay ${formatMoney(doc.dueNow, doc.currency)} now${nextPart ? ` (${nextPart})` : ""}`
+                    : `Pay ${formatMoney(doc.total, doc.currency)} online`
+              }
             />
           </div>
         ) : null}

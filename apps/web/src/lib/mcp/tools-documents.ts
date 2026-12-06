@@ -96,6 +96,13 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       show_bank_details: z.boolean().optional(),
       requires_signature: z.boolean().optional(),
       payment_link: z.boolean().optional().describe("Let the client pay online with the account's Razorpay (estimates, contracts and invoices)"),
+      payment_schedule: z
+        .array(z.object({ percent: z.number().positive().lt(100), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), label: z.string().max(60).optional() }))
+        .min(2)
+        .max(12)
+        .nullable()
+        .optional()
+        .describe("Invoices: split the total into 2-12 parts (percent of the total, adding up to 100, due dates in order). The client's Pay button pays the next part. null removes it."),
     },
     async (i) => {
       const a = await ctx.account(i.sub_account_id);
@@ -116,6 +123,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
           showBankDetails: i.show_bank_details,
           requiresSignature: i.requires_signature,
           paymentLink: i.payment_link,
+          paymentSchedule: i.payment_schedule === undefined ? undefined : i.payment_schedule && i.payment_schedule.map((x) => ({ percent: x.percent, dueDate: x.due_date, label: x.label ?? null })),
         }),
       );
       return { id, url: url(a.scope.subAccountId, id) };
@@ -141,6 +149,13 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       show_bank_details: z.boolean().optional(),
       requires_signature: z.boolean().optional(),
       payment_link: z.boolean().optional().describe("Let the client pay online with the account's Razorpay (estimates, contracts and invoices)"),
+      payment_schedule: z
+        .array(z.object({ percent: z.number().positive().lt(100), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), label: z.string().max(60).optional() }))
+        .min(2)
+        .max(12)
+        .nullable()
+        .optional()
+        .describe("Invoices: split the total into 2-12 parts (percent of the total, adding up to 100, due dates in order). The client's Pay button pays the next part. null removes it."),
     },
     async (i) => {
       const a = await ctx.account(i.sub_account_id);
@@ -159,6 +174,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
           showBankDetails: i.show_bank_details,
           requiresSignature: i.requires_signature,
           paymentLink: i.payment_link,
+          paymentSchedule: i.payment_schedule === undefined ? undefined : i.payment_schedule && i.payment_schedule.map((x) => ({ percent: x.percent, dueDate: x.due_date, label: x.label ?? null })),
         }),
       );
       return { ok: true, url: url(a.scope.subAccountId, i.document_id) };
@@ -190,7 +206,7 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "record_document_payment",
-    "Record a payment received outside the app (bank transfer, UPI, cash, cheque). An invoice turns paid. Amount in rupees; the document's total when left out.",
+    "Record a payment received outside the app (bank transfer, UPI, cash, cheque). Invoices take payments in parts and turn paid once they add up to the total; estimates and contracts are paid in one go. Amount in rupees; what's left (invoices) or the total when left out.",
     { ...subArg, document_id: z.uuid(), method: z.enum(PAYMENT_METHODS).default("bank"), amount: z.number().positive().optional(), reference: z.string().max(200).optional(), paid_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() },
     async ({ sub_account_id, document_id, method, amount, reference, paid_on }) => {
       const a = await ctx.account(sub_account_id);

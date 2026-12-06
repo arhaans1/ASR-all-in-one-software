@@ -40,6 +40,7 @@ export function DocumentView({ doc: d }: { doc: ViewDocument }) {
           <p className="font-semibold">{d.number}</p>
           <p className="text-black/60">Date: {day(d.issueDate)}</p>
           {d.dueDate ? <p className="text-black/60">{d.kind === "invoice" ? "Due" : d.kind === "contract" ? "Starts" : "Valid until"}: {day(d.dueDate)}</p> : null}
+          {!d.paidAt && d.amountPaid > 0 && d.status !== "void" ? <p className="mt-1 font-semibold text-[#b54708]">Part paid · {money(d.total - d.amountPaid)} due</p> : null}
           {d.paidAt ? <p className="mt-1 font-semibold text-[#067647]">Paid {DATE.format(new Date(d.paidAt))}{d.paymentMethod ? ` · ${PAYMENT_METHOD_LABEL[d.paymentMethod as PaymentMethod] ?? d.paymentMethod}` : ""}</p> : null}
         </div>
       </div>
@@ -120,7 +121,41 @@ export function DocumentView({ doc: d }: { doc: ViewDocument }) {
             <div className="flex justify-between border-t border-black/15 pt-1 text-base font-semibold"><span>Total</span><span>{money(d.total)}</span></div>
           </div>
           {d.currency === "INR" ? <p className="mt-4 text-black/70">{amountInWords(d.total)}</p> : null}
+          {!d.paidAt && d.amountPaid > 0 ? (
+            <div className="mt-2 ml-auto w-full max-w-xs space-y-1">
+              <div className="flex justify-between"><span>Paid so far</span><span>{money(d.amountPaid)}</span></div>
+              <div className="flex justify-between font-semibold"><span>Balance due</span><span>{money(d.total - d.amountPaid)}</span></div>
+            </div>
+          ) : null}
         </>
+      ) : null}
+
+      {d.schedule && d.status !== "void" ? (
+        <div className="mt-6" data-payment-schedule="">
+          <p className="mb-1 text-xs font-semibold tracking-wide text-black/50 uppercase">Payment schedule</p>
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-y border-black/15 text-xs text-black/60">
+                <th className="py-2 pr-2 font-medium">Part</th>
+                <th className="px-2 py-2 font-medium">Due</th>
+                <th className="px-2 py-2 text-right font-medium">Amount</th>
+                <th className="py-2 pl-2 text-right font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.schedule.map((p, n) => (
+                <tr key={n} className="border-b border-black/10">
+                  <td className="py-2 pr-2">{p.label || `Part ${n + 1}`} <span className="text-black/50">({p.percent}%)</span></td>
+                  <td className="px-2 py-2">{day(p.dueDate)}</td>
+                  <td className="px-2 py-2 text-right">{money(p.amount)}</td>
+                  <td className="py-2 pl-2 text-right">
+                    {p.left === 0 ? <span className="text-[#067647]">Paid</span> : p.left < p.amount ? `${money(p.left)} left` : "Due"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
 
       {d.notes ? <div className="mt-6"><p className="mb-1 text-xs font-semibold tracking-wide text-black/50 uppercase">Notes</p><p className="whitespace-pre-line">{d.notes}</p></div> : null}

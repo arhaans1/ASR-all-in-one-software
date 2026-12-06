@@ -3001,6 +3001,36 @@ describe("proposals, estimates, contracts and invoices", () => {
   });
 });
 
+describe("invoice payments in parts", () => {
+  it("payments users read them; payments.manage records and removes the team's own; online ones only come from the database", async () => {
+    const { billingDocuments, billingDocumentPayments } = await import("../src/schema");
+    for (const fn of ["app.document_paid_so_far(uuid)", "app.billing_document_payment_check()", "app.billing_document_payments_sync()", "app.billing_document_schedule_check()"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('authenticated', ${fn}, 'execute') as ok`);
+      expect(r[0]!.ok).toBe(false);
+    }
+    const [inv] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(billingDocuments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "invoice", status: "sent", lines: [{ name: "Ads", qty: 1, unitPrice: 10000, rate: 18 }] as never }).returning(),
+    );
+    const pay = { agencyId: ids.agencyA, subAccountId: ids.subA1, documentId: inv!.id, amount: 5000, method: "bank" };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(billingDocumentPayments).values(pay)))).toBe("42501"); // no payments module
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(billingDocumentPayments).values(pay)))).toBe("42501"); // another agency
+    // Online payments (Razorpay, or with an order) are added only by the database.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentPayments).values({ ...pay, method: "razorpay" })))).toBe("42501");
+    const [row] = await as(ids.clientAdmin, (tx) => tx.insert(billingDocumentPayments).values(pay).returning());
+    expect(await as(ids.ownerB, (tx) => tx.select().from(billingDocumentPayments).where(eq(billingDocumentPayments.id, row!.id)))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(billingDocumentPayments).where(eq(billingDocumentPayments.id, row!.id)))).toEqual([]);
+    // No edits: remove and record again. More than what's left is refused.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocumentPayments).set({ amount: 1 }).where(eq(billingDocumentPayments.id, row!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentPayments).values({ ...pay, amount: 7000 })))).toBe("P0001");
+    await as(ids.ownerB, (tx) => tx.delete(billingDocumentPayments).where(eq(billingDocumentPayments.id, row!.id)));
+    expect(await t.admin.select({ id: billingDocumentPayments.id }).from(billingDocumentPayments).where(eq(billingDocumentPayments.id, row!.id))).toHaveLength(1);
+    await as(ids.clientAdmin, (tx) => tx.insert(billingDocumentPayments).values({ ...pay, amount: 6800 }));
+    const [paid] = await t.admin.select().from(billingDocuments).where(eq(billingDocuments.id, inv!.id));
+    expect(paid).toMatchObject({ status: "paid", paidAmount: 11800, paymentMethod: "bank" });
+    await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, inv!.id));
+  });
+});
+
 describe("contact Do not disturb", () => {
   it("only the server can ask whether a message is blocked; the STOP trigger isn't callable; bad channels are refused", async () => {
     for (const role of ["anon", "authenticated"]) {

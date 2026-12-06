@@ -1,7 +1,7 @@
 "use client";
 
 import type { DocumentClient, DocumentLine } from "@asr/db";
-import { computeLines, GST_RATES, type DocumentKind, type LineInput } from "@asr/core/document-math";
+import { computeLines, GST_RATES, scheduleParts, type DocumentKind, type LineInput, type ScheduleItem } from "@asr/core/document-math";
 import { GST_STATES } from "@asr/core/gst-states";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -27,6 +27,7 @@ export type EditableDocument = {
   showBankDetails: boolean;
   requiresSignature: boolean;
   paymentLink: boolean;
+  paymentSchedule?: ScheduleItem[] | null;
   currency: string;
   sellerState: string | null;
 };
@@ -41,7 +42,11 @@ const toPaise = (v: string) => {
 };
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 
+/** A schedule part as typed. */
+type Part = { key: number; percent: string; dueDate: string; label: string };
+
 let nextKey = 1;
+const part = (p: Partial<ScheduleItem> = {}): Part => ({ key: nextKey++, percent: p.percent ? String(p.percent) : "", dueDate: p.dueDate ?? "", label: p.label ?? "" });
 const row = (l: Partial<LineInput> & { name: string }): Row => ({
   key: nextKey++,
   productId: l.productId ?? null,
@@ -70,6 +75,7 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
     return p && p !== (doc.client.stateCode || doc.sellerState) ? p : "";
   });
   const gst = gstMode === "gst";
+  const [parts, setParts] = useState<Part[]>(() => (doc.paymentSchedule?.length ? doc.paymentSchedule.map((p) => part(p)) : []));
 
   const lines: LineInput[] = rows
     .filter((r) => r.name.trim())
@@ -84,6 +90,10 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
     if (p) setRows((rs) => [...rs, row({ productId: p.id, name: p.name, description: p.description, hsnSac: p.hsnSac, qty: 1, unitPrice: p.unitPrice, rate: p.rate || 18 })]);
   };
   const textKinds = doc.kind === "proposal" || doc.kind === "contract";
+  const schedule: ScheduleItem[] = parts.map((p) => ({ percent: Number(p.percent) || 0, dueDate: p.dueDate, label: p.label.trim() || null }));
+  const scheduleTotal = Math.round(schedule.reduce((a, p) => a + p.percent, 0) * 100) / 100;
+  const amounts = scheduleParts(totals.total, schedule, 0);
+  const updatePart = (key: number, patch: Partial<Part>) => setParts((ps) => ps.map((p) => (p.key === key ? { ...p, ...patch } : p)));
 
   return (
     <ActionForm action={action} successMessage="Saved." className="space-y-6">
@@ -222,6 +232,56 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
           </dl>
         </CardBody>
       </Card>
+
+      {doc.kind === "invoice" ? (
+        <Card data-schedule-editor="">
+          <CardHeader title="Payment schedule" description="Split the total into parts due by dates, like 50% now and 50% on delivery. The client's Pay button pays the next part." />
+          <CardBody className="space-y-3">
+            <input type="hidden" name="paymentSchedule" value={parts.length ? JSON.stringify(schedule) : "null"} />
+            {parts.length === 0 ? (
+              <>
+                <p className="text-sm text-muted">Paid in one go. Payments can still be recorded in parts.</p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setParts([part({ percent: 50, dueDate: doc.issueDate, label: "Advance" }), part({ percent: 50, dueDate: doc.dueDate ?? doc.issueDate, label: "Balance" })])}
+                >
+                  <Plus /> Split into parts
+                </Button>
+              </>
+            ) : (
+              <>
+                {parts.map((p, i) => (
+                  <fieldset key={p.key} className="grid items-center gap-2 sm:grid-cols-12">
+                    <legend className="sr-only">Part {i + 1}</legend>
+                    <Input className="sm:col-span-4" aria-label={`Part ${i + 1} name`} placeholder={`Part ${i + 1}`} maxLength={60} value={p.label} onChange={(e) => updatePart(p.key, { label: e.target.value })} />
+                    <div className="flex items-center gap-1 sm:col-span-2">
+                      <Input aria-label={`Part ${i + 1} percent`} inputMode="decimal" value={p.percent} onChange={(e) => updatePart(p.key, { percent: e.target.value })} />
+                      <span className="text-sm text-muted">%</span>
+                    </div>
+                    <Input className="sm:col-span-3" type="date" aria-label={`Part ${i + 1} due date`} value={p.dueDate} onChange={(e) => updatePart(p.key, { dueDate: e.target.value })} />
+                    <p className="text-right text-sm tabular-nums text-muted sm:col-span-2">{money.format((amounts?.[i]?.amount ?? 0) / 100)}</p>
+                    <Button type="button" variant="ghost" size="sm" className="sm:col-span-1" aria-label={`Remove part ${i + 1}`} onClick={() => setParts((ps) => (ps.length <= 2 ? [] : ps.filter((x) => x.key !== p.key)))}>
+                      <Trash2 />
+                    </Button>
+                  </fieldset>
+                ))}
+                <div className="flex flex-wrap items-center gap-3">
+                  {parts.length < 12 ? (
+                    <Button type="button" variant="secondary" size="sm" onClick={() => setParts((ps) => [...ps, part({ dueDate: ps.at(-1)?.dueDate })])}>
+                      <Plus /> Add a part
+                    </Button>
+                  ) : null}
+                  <p className={scheduleTotal === 100 ? "text-sm text-muted" : "text-sm text-danger"}>
+                    {scheduleTotal === 100 ? "Adds up to 100%." : `Adds up to ${scheduleTotal}%; it needs to add up to 100%.`}
+                  </p>
+                </div>
+              </>
+            )}
+          </CardBody>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader title="Notes, terms and payment" />

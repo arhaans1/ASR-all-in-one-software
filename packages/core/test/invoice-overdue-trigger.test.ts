@@ -39,7 +39,9 @@ async function invoice(daysAgo: number | null, status: "draft" | "sent" | "viewe
   // Totals are worked out from the lines; set them directly here.
   await t.admin.transaction(async (tx) => {
     await tx.execute(sql`set local session_replication_role = replica`);
-    await tx.execute(sql`update billing_documents set total = 1180000, paid_amount = 180000 where id = ${d!.id}`);
+    await tx.execute(sql`update billing_documents set total = 1180000 where id = ${d!.id}`);
+    // ₹1,800 paid in part, so {{invoice.amount_due}} is what's left.
+    await tx.execute(sql`insert into billing_document_payments (agency_id, sub_account_id, document_id, amount, method) values (${agencyId}, ${subAccountId}, ${d!.id}, 180000, 'upi')`);
   });
   return { id: d!.id, contactId };
 }
@@ -76,7 +78,10 @@ describe("Invoice overdue", () => {
     expect(note!.body).toBe(`INV-${n - 7}: ₹10,000.00 of ₹11,800.00 due ${due!.d} ${documentLink("https://app.example.com", late.id)}`);
 
     // A new due date (moved, then missed again) starts it again.
-    await t.admin.execute(sql`update billing_documents set due_date = due_date - 1 where id = ${late.id}`);
+    await t.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`); // no lines here: keep the total set above
+      await tx.execute(sql`update billing_documents set due_date = due_date - 1 where id = ${late.id}`);
+    });
     expect(await runInvoiceOverdueTriggers(run)).toBe(1);
   });
 
