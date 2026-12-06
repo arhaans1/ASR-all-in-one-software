@@ -1,5 +1,4 @@
-import { pruneMetaEventLog, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runDocumentEmails, runInvoiceEmails,
-  runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
+import { pruneMetaEventLog, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runDocumentEmails, runInvoiceEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -23,6 +22,7 @@ async function tick(request: Request) {
   const run = <T,>(fn: (tx: UserTx) => Promise<T>) => withService(db, fn);
   // Date reminders (birthdays, renewals…) enroll their contacts first, once a day per workflow.
   await runDateTriggers(run).catch((error) => console.error("date triggers failed", error));
+  await runStaleDealTriggers(run).catch((error) => console.error("stale deal triggers failed", error));
   // AI generator jobs run in their own, longer request.
   await kickAiJobs();
   const started = Date.now();
