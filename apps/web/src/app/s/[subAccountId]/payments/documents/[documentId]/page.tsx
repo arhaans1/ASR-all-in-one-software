@@ -24,6 +24,8 @@ const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0,
 
 export default async function DocumentPage({ params }: { params: Promise<{ subAccountId: string; documentId: string }> }) {
   const { subAccountId, documentId } = await params;
+  // A malformed id would fail the uuid cast in the query (the error page): it's simply not found.
+  if (!/^[0-9a-f-]{36}$/i.test(documentId)) notFound();
   const loaded = startLoading(
     asUser((tx) => oneByOne(() => getDocument(tx, subAccountId, documentId), () => getBillingSettings(tx, subAccountId), () => documentRecurring(tx, subAccountId, documentId))),
   );
