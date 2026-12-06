@@ -12,6 +12,7 @@ import { cleanDesign, designBody } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { accountTimeZones } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
+import { newInboundKey } from "./inbound-webhook";
 import { queueLimit } from "./plans";
 import { allSteps, compileWorkflow, describeStep, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
 import { sendWebhook, type Lookup } from "./webhook-out";
@@ -134,7 +135,17 @@ export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId:
   const d = workflowInput.parse(input);
   const problem = await metaStepProblem(tx, subAccountId, workflowId, d.steps, false);
   if (problem) throw new UserFacingError(problem);
-  await tx.update(workflows).set({ name: d.name, trigger: withTriggerRefs(d.trigger, triggerRefs(d.trigger)), steps: cleanStepDesigns(d.steps), exitOn: d.exitOn }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
+  await tx
+    .update(workflows)
+    .set({
+      name: d.name,
+      trigger: withTriggerRefs(d.trigger, triggerRefs(d.trigger)),
+      steps: cleanStepDesigns(d.steps),
+      exitOn: d.exitOn,
+      // "Inbound webhook": the workflow gets its own URL the first time the trigger is saved (kept if it changes back).
+      ...(d.trigger.type === "inbound_webhook" ? { inboundKey: sql`coalesce(${workflows.inboundKey}, ${newInboundKey()})` } : {}),
+    })
+    .where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
   return { warning: await metaStepProblem(tx, subAccountId, workflowId, d.steps, true) };
 }
 
@@ -305,6 +316,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
     await run((tx) => tx.execute<{ a: AppointmentRow | null }>(sql`select app.workflow_appointment(${e.id}) as a`))
       .then(([row]) => ((ctx as Record<string, unknown>).appointment = appointmentMergeFields(row?.a ?? null)))
       .catch((error) => console.error("appointment merge fields", error));
+  }
+  // {{webhook.*}}: the fields of the inbound webhook request that started this run.
+  if (JSON.stringify(e.steps).includes("webhook.")) {
+    await run((tx) => tx.execute<{ w: Record<string, string> | null }>(sql`select app.workflow_webhook(${e.id}) as w`))
+      .then(([row]) => ((ctx as Record<string, unknown>).webhook = row?.w ?? {}))
+      .catch((error) => console.error("webhook merge fields", error));
   }
   const render = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx);
   const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
