@@ -1,8 +1,9 @@
-import { clientReportParallel, formatMoney, reportDays } from "@asr/core";
+import { canManage, clientReportParallel, formatMoney, goalFilterOptions, listGoals, reportDays } from "@asr/core";
 import { DailyBars, RankedBars, StatTile } from "@/components/charts";
 import { RangeTabs } from "@/components/range-tabs";
 import { Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
+import { GoalsCard } from "./goals-card";
 
 export const metadata = { title: "Reporting" };
 const num = (v: number) => v.toLocaleString("en-IN");
@@ -12,8 +13,10 @@ export default async function ReportingPage({ params, searchParams }: { params: 
   const days = reportDays((await searchParams).days);
   // The report's two halves load side by side, and alongside the access check (which still decides first).
   const report = startLoading(clientReportParallel(asUser, subAccountId, days));
-  await requireModule(subAccountId, "reporting");
-  const r = await report();
+  const goalsList = startLoading(asUser((tx) => listGoals(tx, subAccountId, { archived: true })));
+  const ctx = await requireModule(subAccountId, "reporting");
+  const canEdit = canManage(ctx.level);
+  const [r, goals, options] = await Promise.all([report(), goalsList(), canEdit ? asUser((tx) => goalFilterOptions(tx, subAccountId)) : null]);
   const currency = r.kpis.revenue?.currency ?? "INR";
   const money = (v: number) => formatMoney(v, currency);
   const k = r.kpis;
@@ -21,6 +24,7 @@ export default async function ReportingPage({ params, searchParams }: { params: 
   return (
     <>
       <PageHeader title="Reporting" description="How leads, bookings, sales and follow-up are doing." actions={<RangeTabs base={`/s/${subAccountId}/reporting`} days={days} />} />
+      <GoalsCard subAccountId={subAccountId} goals={goals} canEdit={canEdit} options={options} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="New leads" value={num(k.newContacts)} current={k.newContacts} previous={r.previous.newContacts} />
         <StatTile label="Appointments booked" value={num(k.appointmentsBooked)} hint={k.appointmentsCompleted + k.noShows ? `${pct(k.noShows, k.appointmentsCompleted + k.noShows)} no-shows` : undefined} />

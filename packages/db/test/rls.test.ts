@@ -3740,3 +3740,46 @@ describe("client onboarding intake", () => {
     await save(ids.ownerA, "domain_login", null);
   });
 });
+
+describe("goals", () => {
+  it("everyone with Reporting reads them, only admins write, nobody else sees them; changes are audited", async () => {
+    const { goals, opportunities, pipelines, pipelineStages, contacts } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const reporter = await t.createUser("goals-reporter@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: reporter, role: "user", modules: ["reporting"] }));
+    const goal = { ...base, name: "Revenue (RLS)", metric: "revenue", target: 5_00_000_00 };
+
+    // Admins of the account (and the agency) write; a member with Reporting reads but can't write.
+    const [g] = await as(ids.clientAdmin, (tx) => tx.insert(goals).values({ ...goal, createdBy: ids.clientAdmin }).returning());
+    expect(await as(reporter, (tx) => tx.select().from(goals))).toHaveLength(1);
+    expect(await pgError(as(reporter, (tx) => tx.insert(goals).values({ ...goal, name: "Mine" })))).toBe("42501");
+    expect(await as(reporter, (tx) => tx.update(goals).set({ target: 1 }).returning())).toEqual([]);
+    expect(await as(reporter, (tx) => tx.delete(goals).returning())).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.update(goals).set({ target: 6_00_000_00 }).where(eq(goals.id, g!.id)).returning())).toHaveLength(1);
+    // Without Reporting, from another agency, signed out: nothing.
+    expect(await as(ids.clientUser, (tx) => tx.select().from(goals))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(goals))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(goals).values(goal)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(goals)))).toBe("42501");
+    // The database checks what a goal can be.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(goals).values({ ...goal, name: "Bad metric", metric: "vibes" })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(goals).values({ ...goal, name: "No dates", period: "custom" })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(goals).values({ ...goal, name: "Dates on a month", startsOn: "2026-01-01", endsOn: "2026-01-31" })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(goals).values(goal)))).toBe("23505");
+    // Audited; updated_at moves.
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "goals"), eq(auditLog.entityId, g!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["insert", "update"]);
+    const [after] = await t.admin.select().from(goals).where(eq(goals.id, g!.id));
+    expect(+after!.updatedAt).toBeGreaterThanOrEqual(+g!.updatedAt);
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(goals).where(eq(goals.id, g!.id)).returning())).toHaveLength(1);
+
+    // Deals get the time they were won, whoever marks them won; it can't be written by hand.
+    const [pipe] = await t.admin.insert(pipelines).values({ ...base, name: "Goals pipe" }).returning();
+    const [stage] = await t.admin.insert(pipelineStages).values({ ...base, pipelineId: pipe!.id, name: "New", position: 0 }).returning();
+    const [c] = await t.admin.insert(contacts).values({ ...base, firstName: "Won" }).returning();
+    const [o] = await as(ids.clientAdmin, (tx) => tx.insert(opportunities).values({ ...base, pipelineId: pipe!.id, stageId: stage!.id, contactId: c!.id, title: "Deal", status: "won", wonAt: new Date("2001-01-01") }).returning());
+    expect(+o!.wonAt!).toBeGreaterThan(Date.now() - 60_000);
+    const [lost] = await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ status: "lost" }).where(eq(opportunities.id, o!.id)).returning());
+    expect(lost!.wonAt).toBeNull();
+  });
+});
