@@ -56,6 +56,12 @@ export const captureSnapshot = (tx: UserTx, agencyId: string, input: z.input<typ
     (await tx.execute<{ id: string }>(sql`select app.capture_snapshot(${agencyId}::uuid, ${d.name}, ${d.description ?? null}, ${d.sourceSubAccountId}::uuid, ${`{${d.categories.join(",")}}`}::text[]) as id`))[0]!.id,
   );
 };
+/**
+ * Loads a template into an existing client account (Agency → Templates → "Load into an account"): copies are added as
+ * drafts and nothing in the account is changed or removed (docs/HIERARCHY.md "Templates"). Returns what was copied.
+ */
+export const loadSnapshot = (tx: UserTx, snapshotId: string, subAccountId: string) =>
+  templateGuarded(async () => (await tx.execute<{ counts: Record<string, number> }>(sql`select app.load_snapshot(${snapshotId}::uuid, ${subAccountId}::uuid) as counts`))[0]!.counts ?? {});
 export const deleteSnapshot = (tx: UserTx, snapshotId: string) => templateGuarded(async () => void (await tx.execute(sql`select app.delete_snapshot(${snapshotId}::uuid)`)));
 export const setPlanSnapshot = (tx: UserTx, planId: string, snapshotId: string | null) =>
   templateGuarded(async () => void (await tx.execute(sql`select app.set_plan_snapshot(${planId}::uuid, ${snapshotId}::uuid)`)));

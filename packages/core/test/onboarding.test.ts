@@ -17,6 +17,7 @@ import {
   listOnboardings,
   listSnapshots,
   listUpgradeRequests,
+  loadSnapshot,
   onboardClient,
   requestUpgrade,
   resolveOnboarding,
@@ -104,6 +105,60 @@ describe("snapshots", () => {
     expect(JSON.stringify(raw!.contents)).not.toContain("lead@example.com");
     // Client members can't see the agency's snapshots.
     expect(await as(u.member, (tx) => listSnapshots(tx, agencyId))).toEqual([]);
+  });
+});
+
+describe("loading a template into an existing account", () => {
+  it("adds drafts next to what's there: taken page addresses and funnel names get a number, the account's own values stay", async () => {
+    const existing = await as(u.owner, (tx) => createSubAccount(tx, { agencyId, name: "Existing clinic" }));
+    const tenant = { agencyId, subAccountId: existing };
+    await t.admin.insert(pages).values({ ...tenant, title: "My webinar", slug: "webinar", content: { blocks: [] } });
+    await t.admin.insert(funnels).values({ ...tenant, name: "Free webinar", type: "free_webinar" });
+    await t.admin.insert(customValues).values({ ...tenant, key: "join_link", name: "Join link", value: "https://mine.example" });
+    await t.admin.insert(contacts).values({ ...tenant, firstName: "Their lead" });
+
+    // Only people who manage templates, only into this agency's accounts.
+    expect(await errorOf(as(u.member, (tx) => loadSnapshot(tx, snapshotId, templateSub)))).toMatch(/permission/);
+    const other = await as(u.platform, (tx) => createAgency(tx, { name: "Other", slug: "other-load" }));
+    const otherSub = await as(u.platform, (tx) => createSubAccount(tx, { agencyId: other, name: "Not yours" }));
+    expect(await errorOf(as(u.staff, (tx) => loadSnapshot(tx, snapshotId, otherSub)))).toMatch(/client accounts/);
+
+    expect(await as(u.staff, (tx) => loadSnapshot(tx, snapshotId, existing))).toMatchObject({ funnels: 1, pages: 1 });
+    const slugs = (await t.admin.select().from(pages).where(eq(pages.subAccountId, existing))).map((p) => p.slug).sort();
+    expect(slugs).toEqual(["webinar", "webinar-2"]);
+    const names = (await t.admin.select().from(funnels).where(eq(funnels.subAccountId, existing))).map((f) => f.name).sort();
+    expect(names).toEqual(["Free webinar", "Free webinar (2)"]);
+    const [copy] = await t.admin.select().from(funnels).where(and(eq(funnels.subAccountId, existing), eq(funnels.name, "Free webinar (2)")));
+    expect(copy!.status).toBe("draft");
+    const [page] = await t.admin.select().from(pages).where(and(eq(pages.subAccountId, existing), eq(pages.slug, "webinar-2")));
+    const [step] = await t.admin.select().from(funnelSteps).where(eq(funnelSteps.funnelId, copy!.id));
+    expect(step!.pageId).toBe(page!.id);
+    expect(page!.publishedAt).toBeNull();
+    expect((await t.admin.select().from(customValues).where(eq(customValues.subAccountId, existing))).map((v) => v.value)).toEqual(["https://mine.example"]);
+    expect(await t.admin.select().from(contacts).where(eq(contacts.subAccountId, existing))).toHaveLength(1);
+
+    // Loading again adds another copy (webinar-3, Free webinar (3)).
+    await as(u.owner, (tx) => loadSnapshot(tx, snapshotId, existing));
+    expect((await t.admin.select().from(pages).where(eq(pages.subAccountId, existing))).map((p) => p.slug).sort()).toEqual(["webinar", "webinar-2", "webinar-3"]);
+
+    // An automation with an inbound webhook gets its own key in each copy (the key is unique everywhere).
+    const [hook] = await t.admin
+      .insert(workflows)
+      .values({ agencyId, subAccountId: templateSub, name: "From Zapier", trigger: { type: "inbound_webhook" }, steps: [], inboundKey: "templatekey_templatekey_1", inboundSample: { email: "x@example.com" } })
+      .returning();
+    const hooks = await as(u.owner, (tx) => captureSnapshot(tx, agencyId, { name: "Webhook starter", sourceSubAccountId: templateSub, categories: ["workflows"] }));
+    await as(u.owner, (tx) => loadSnapshot(tx, hooks, existing));
+    await as(u.owner, (tx) => loadSnapshot(tx, hooks, existing));
+    const copies = await t.admin.select().from(workflows).where(and(eq(workflows.subAccountId, existing), eq(workflows.name, "From Zapier")));
+    expect(copies).toHaveLength(2);
+    expect(new Set(copies.map((c) => c.inboundKey)).size).toBe(2);
+    for (const c of copies) {
+      expect(c.inboundKey).toMatch(/^[A-Za-z0-9_-]{20,64}$/);
+      expect(c.inboundKey).not.toBe("templatekey_templatekey_1");
+      expect(c.inboundSample).toBeNull();
+    }
+    await t.admin.delete(workflows).where(eq(workflows.id, hook!.id));
+    await as(u.owner, (tx) => deleteSnapshot(tx, hooks));
   });
 });
 

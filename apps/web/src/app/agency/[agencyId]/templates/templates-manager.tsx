@@ -1,10 +1,10 @@
 "use client";
 
-import { Camera, Layers, Trash2 } from "lucide-react";
+import { Camera, Download, Layers, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { captureSnapshotAction, deleteSnapshotAction } from "@/app/permission-actions";
+import { captureSnapshotAction, deleteSnapshotAction, loadSnapshotAction } from "@/app/permission-actions";
 import { Badge, Button, Card, Checkbox, EmptyState, Input, Label, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
@@ -28,6 +28,8 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
   const [picked, setPicked] = useState<string[]>(categories.map((c) => c.key));
   const [busy, start] = useTransition();
   const router = useRouter();
+  const [loading, setLoading] = useState<Snapshot | null>(null);
+  const [target, setTarget] = useState("");
 
   const create = canManage ? (
     <Button onClick={() => setOpen(true)}>
@@ -76,6 +78,11 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
                 ) : null}
               </div>
               {s.description ? <p className="mt-2 text-sm text-muted">{s.description}</p> : null}
+              {canManage && accounts.length ? (
+                <Button size="sm" variant="secondary" className="mt-3" onClick={() => (setLoading(s), setTarget(""))}>
+                  <Download /> Load into an account
+                </Button>
+              ) : null}
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {Object.entries(LABELS)
                   .filter(([k]) => s.counts[k])
@@ -89,6 +96,49 @@ export function TemplatesManager({ agencyId, snapshots, accounts, categories, ca
           ))}
         </div>
       )}
+      <Dialog
+        open={loading !== null}
+        onOpenChange={(o) => (o ? null : setLoading(null))}
+        title={`Load “${loading?.name ?? ""}” into an account`}
+        description="Adds the template's items to the account as drafts: pages unpublished, automations and funnels off. Nothing in the account is changed or removed."
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const snap = loading;
+            if (!snap || !target) return;
+            start(async () => {
+              const res = await loadSnapshotAction(agencyId, snap.id, target);
+              if (!res.ok) return void toast.error(res.error);
+              toast.success(`Loaded into ${accounts.find((a) => a.id === target)?.name ?? "the account"}.`);
+              setLoading(null);
+              router.refresh();
+            });
+          }}
+        >
+          <div>
+            <Label htmlFor="load-target">Client account</Label>
+            <Select id="load-target" value={target} onChange={(e) => setTarget(e.target.value)} required>
+              <option value="">Pick an account…</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <p className="text-xs text-muted">
+            Custom fields and values the account already has (same key) keep the account&apos;s own. A page address or funnel name that&apos;s taken gets a number added.
+            Loading twice adds a second copy.
+          </p>
+          <div className="flex justify-end">
+            <Button type="submit" disabled={busy || !target}>
+              Load template
+            </Button>
+          </div>
+        </form>
+      </Dialog>
       <Dialog open={open} onOpenChange={setOpen} title="New template" description="What to copy from the account, as it is right now. New accounts get drafts: pages unpublished, automations off.">
         <form
           className="space-y-4"

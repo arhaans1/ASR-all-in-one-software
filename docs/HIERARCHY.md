@@ -386,8 +386,13 @@ The template is a frozen copy (`snapshots.contents`, max 5 MB). Deleting one is 
 **Never copied:** contacts, conversations, payments, orders, connected accounts, domains, calendars,
 courses, webinars, products, WhatsApp templates.
 
+**Loading into an existing account** (Templates → "Load into an account", `app.load_snapshot`, people with
+`snapshots.manage`): the same copy, added next to what the account has. Nothing there is changed or removed:
+custom fields and custom values whose key the account already has keep the account's own; a page address that's taken
+gets `-2`, `-3`…; a taken funnel name gets `(2)`, `(3)`…. Loading twice adds a second copy. Automations with an inbound
+webhook get a new key in every copy (keys are unique everywhere), in new accounts too.
+
 **v1 gaps:**
-- Templates load only into a new account.
 - Push-updates to accounts made from a template aren't supported.
 - Copied automations and pages that point at things that aren't copied keep pointing at the template
   account's items, so re-pick them before switching on. These include calendars, products, courses,
