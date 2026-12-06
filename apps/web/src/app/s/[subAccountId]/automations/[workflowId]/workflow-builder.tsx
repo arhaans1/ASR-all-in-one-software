@@ -14,7 +14,7 @@ import { EmailDesigner } from "@/components/email-designer";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-event-step";
 import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-activity";
-import { zoneTime } from "@/lib/zone-time";
+import { fromLocalInput, toLocalInput, zoneTime } from "@/lib/zone-time";
 import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 
 type Opt = { id: string; name: string };
@@ -79,6 +79,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   const add = (key: ListKey, type: StepType) => {
     let st = key.parent === null ? newStep(type, newId()) : newSimpleStep(type as Exclude<StepType, "if_else">, newId());
     if (st.type === "send_whatsapp" && options.whatsapp.includes("api") && !options.whatsapp.includes("qr")) st = { ...st, channel: "api" };
+    // "On the day of" an event: at a time on the account's clock unless changed.
+    if (st.type === "wait_event") st = { ...st, timezone: timeZone };
     setSteps((all) => editList(all, key, (list) => [...list, st]));
     setOpen(st.id);
     touch();
@@ -117,7 +119,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               </>
             ) : null}
           </div>
-          {open === s.id ? <StepEditor step={s} options={options} triggerType={trigger.type} disabled={!canEdit} onChange={(p) => update(s.id, p)} /> : null}
+          {open === s.id ? <StepEditor step={s} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} onChange={(p) => update(s.id, p)} /> : null}
           {s.type === "if_else" ? (
             <div className="grid gap-3 border-t border-line p-3 md:grid-cols-2">
               {(["yes", "no"] as const).map((branch) => (
@@ -475,7 +477,7 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
   );
 }
 
-function StepEditor({ step: s, options, triggerType, disabled, onChange }: { step: WorkflowStep; options: Options; triggerType: TriggerType; disabled: boolean; onChange: (p: Partial<WorkflowStep>) => void }) {
+function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChange }: { step: WorkflowStep; options: Options; triggerType: TriggerType; disabled: boolean; timeZone: string; onChange: (p: Partial<WorkflowStep>) => void }) {
   const box = "space-y-3 border-t border-line bg-surface-muted/50 px-5 py-4";
   const f = (id: string) => `${s.id}-${id}`;
   switch (s.type) {
@@ -736,7 +738,7 @@ function StepEditor({ step: s, options, triggerType, disabled, onChange }: { ste
             <div><Label htmlFor={f("cv")} hint="its value must be a date-time like 2026-12-20T19:00+05:30">Custom value key</Label><Input id={f("cv")} value={s.ref} disabled={disabled} placeholder="funnel_event_start" onChange={(e) => onChange({ ref: e.target.value.trim().toLowerCase() })} /></div>
           ) : null}
           {s.source === "date" ? (
-            <div><Label htmlFor={f("dt")}>Event date and time</Label><Input id={f("dt")} type="datetime-local" value={s.ref ? s.ref.slice(0, 16) : ""} disabled={disabled} onChange={(e) => onChange({ ref: e.target.value ? new Date(e.target.value).toISOString() : "" })} /></div>
+            <div><Label htmlFor={f("dt")} hint={`in ${timeZone}`}>Event date and time</Label><Input id={f("dt")} type="datetime-local" value={toLocalInput(s.ref, timeZone)} disabled={disabled} onChange={(e) => onChange({ ref: fromLocalInput(e.target.value, timeZone) })} /></div>
           ) : null}
           <div>
             <Label htmlFor={f("past")}>If that time has already passed</Label>

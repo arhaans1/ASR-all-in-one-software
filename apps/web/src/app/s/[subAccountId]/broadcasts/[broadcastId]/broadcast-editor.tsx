@@ -10,6 +10,7 @@ import { Button, Card, CardBody, CardHeader, Input, Label, Select, Textarea } fr
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
 import { Dialog } from "@/components/ui/overlay";
 import { designIsEmpty, EmailDesigner } from "@/components/email-designer";
+import { fromLocalInput } from "@/lib/zone-time";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
 import { deleteBroadcastAction, saveBroadcastAction, startBroadcastAction } from "../actions";
 
@@ -53,7 +54,7 @@ function TagPicker({ label, value, onChange, all }: { label: string; value: stri
   );
 }
 
-export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, templates, hasWhatsApp }: { subAccountId: string; broadcast: B; tags: string[]; initialSize: number; templates: TemplateChoice[]; hasWhatsApp: boolean }) {
+export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, templates, hasWhatsApp, timeZone }: { subAccountId: string; broadcast: B; tags: string[]; initialSize: number; templates: TemplateChoice[]; hasWhatsApp: boolean; timeZone: string }) {
   const router = useRouter();
   const [b, setB] = useState(broadcast);
   const [size, setSize] = useState(initialSize);
@@ -101,7 +102,7 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, te
     });
   const send = () =>
     start(async () => {
-      const res = await startBroadcastAction(subAccountId, b.id, payload(b), when ? new Date(when).toISOString() : null);
+      const res = await startBroadcastAction(subAccountId, b.id, payload(b), when ? fromLocalInput(when, timeZone) : null);
       setConfirmSend(false);
       if (!res.ok) return void toast.error(res.error);
       toast.success(when ? `Scheduled for ${res.data} contacts.` : `Sending to ${res.data} contacts.`);
@@ -182,7 +183,7 @@ export function BroadcastEditor({ subAccountId, broadcast, tags, initialSize, te
       <Dialog open={confirmSend} onOpenChange={setConfirmSend} title={`Send to ${size} ${size === 1 ? "contact" : "contacts"}?`} description={b.channel === "whatsapp" ? "Messages go out through your WhatsApp API number in batches every minute. You can cancel the rest while it's sending." : "Emails go out from your connected email account in batches every minute. You can cancel the rest while it's sending."}>
         <div className="space-y-4">
           <div>
-            <Label htmlFor="when" hint="optional">Schedule for later</Label>
+            <Label htmlFor="when" hint={`optional, in ${timeZone}`}>Schedule for later</Label>
             <Input id="when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
           </div>
           <div className="flex justify-end gap-2">
