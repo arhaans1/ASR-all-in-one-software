@@ -2,7 +2,8 @@ import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { planPriceLabels, type PaidPlan } from "./agency-billing";
 import { change, IST, istStart, rangeMonths, type RevenueRange } from "./revenue-range";
-import { planSummary, type PlanRow } from "./revenue";
+import type { ReportRunner } from "./reports";
+import { oneAfterAnother, planSummary, sideBySide, type Parts, type PlanRow } from "./revenue";
 
 /**
  * The platform owner's view of ASR's own income from agencies: agencies sold, billing revenue from
@@ -42,11 +43,19 @@ type SubRow = {
 };
 
 export async function platformRevenue(tx: UserTx, range: RevenueRange, now = new Date(), env: Record<string, string | undefined> = process.env) {
-  const subs = await tx.execute<SubRow>(sql`select * from app.platform_agency_subscriptions()`);
+  return platformRevenueIn(oneAfterAnother(tx), range, now, env);
+}
+
+/** The same report, its three independent groups of queries side by side (each as the signed-in person, with RLS). */
+export async function platformRevenueParallel(run: ReportRunner, range: RevenueRange, now = new Date(), env: Record<string, string | undefined> = process.env) {
+  return platformRevenueIn(sideBySide(run), range, now, env);
+}
+
+async function platformRevenueIn(parts: Parts, range: RevenueRange, now: Date, env: Record<string, string | undefined>) {
   const months = rangeMonths(range);
   const monthsFrom = istStart(`${months[0]}-01`);
 
-  const totals = async (from: Date, to: Date) => {
+  const totals = async (tx: UserTx, from: Date, to: Date) => {
     const [t] = await tx.execute<Record<string, unknown>>(sql`
       with first as (select agency_id, min(issued_at) as at from agency_invoices group by agency_id)
       select count(*) as invoices, coalesce(sum(i.total), 0) as gross, coalesce(sum(i.taxable), 0) as taxable,
@@ -70,30 +79,40 @@ export async function platformRevenue(tx: UserTx, range: RevenueRange, now = new
       payingAgencies: n(t!.paying_agencies),
     };
   };
-  const [cur, prev] = await Promise.all([totals(range.from, range.to), totals(range.previous.from, range.previous.to)]);
+  // Agency plans and what each one charges: the agency's latest invoice, else the latest invoice for that plan, else the price label.
+  const planData = async (tx: UserTx) =>
+    [
+      await tx.execute<SubRow>(sql`select * from app.platform_agency_subscriptions()`),
+      await tx.execute<{ agency_id: string; plan: string; total: unknown }>(sql`
+        select distinct on (agency_id) agency_id, plan, total from agency_invoices order by agency_id, issued_at desc`),
+      await tx.execute<{ plan: string; total: unknown }>(sql`
+        select distinct on (plan) plan, total from agency_invoices order by plan, issued_at desc`),
+    ] as const;
+  // The monthly chart, and agencies: how many, new in the range, and on which plan.
+  const monthsAndAgencies = async (tx: UserTx) =>
+    [
+      await tx.execute<Record<string, unknown>>(sql`
+        select to_char(issued_at at time zone ${IST}, 'YYYY-MM') as m, count(*) as invoices, sum(total) as gross, sum(taxable) as taxable, sum(cgst + sgst + igst) as gst
+        from agency_invoices where issued_at >= ${ts(monthsFrom)}::timestamptz and issued_at < ${ts(range.to)}::timestamptz group by 1`),
+      await tx.execute<Record<string, unknown>>(sql`
+        select count(*) as agencies,
+          count(*) filter (where created_at >= ${ts(range.from)}::timestamptz and created_at < ${ts(range.to)}::timestamptz) as new_agencies,
+          count(*) filter (where created_at >= ${ts(range.previous.from)}::timestamptz and created_at < ${ts(range.previous.to)}::timestamptz) as prev_new_agencies
+        from agencies`),
+      await tx.execute<{ plan: string; agencies: unknown }>(sql`select plan, count(*) as agencies from agencies group by plan order by 2 desc, 1`),
+    ] as const;
+  const [[subs, latest, latestByPlan], [cur, prev], [monthRows, [a], byPlanRows]] = await parts([
+    planData,
+    async (tx: UserTx) => [await totals(tx, range.from, range.to), await totals(tx, range.previous.from, range.previous.to)] as const,
+    monthsAndAgencies,
+  ] as const);
 
-  const monthRows = await tx.execute<Record<string, unknown>>(sql`
-    select to_char(issued_at at time zone ${IST}, 'YYYY-MM') as m, count(*) as invoices, sum(total) as gross, sum(taxable) as taxable, sum(cgst + sgst + igst) as gst
-    from agency_invoices where issued_at >= ${ts(monthsFrom)}::timestamptz and issued_at < ${ts(range.to)}::timestamptz group by 1`);
   const byMonth = new Map(monthRows.map((r) => [String(r.m), r]));
   const monthly = months.map((m) => {
     const r = byMonth.get(m);
     return { month: m, invoices: n(r?.invoices), gross: n(r?.gross), taxable: n(r?.taxable), gst: n(r?.gst) };
   });
 
-  // Agencies: how many, new in the range, and on which plan.
-  const [a] = await tx.execute<Record<string, unknown>>(sql`
-    select count(*) as agencies,
-      count(*) filter (where created_at >= ${ts(range.from)}::timestamptz and created_at < ${ts(range.to)}::timestamptz) as new_agencies,
-      count(*) filter (where created_at >= ${ts(range.previous.from)}::timestamptz and created_at < ${ts(range.previous.to)}::timestamptz) as prev_new_agencies
-    from agencies`);
-  const byPlanRows = await tx.execute<{ plan: string; agencies: unknown }>(sql`select plan, count(*) as agencies from agencies group by plan order by 2 desc, 1`);
-
-  // What each plan charges: the agency's latest invoice, else the latest invoice for that plan, else the price label.
-  const latest = await tx.execute<{ agency_id: string; plan: string; total: unknown }>(sql`
-    select distinct on (agency_id) agency_id, plan, total from agency_invoices order by agency_id, issued_at desc`);
-  const latestByPlan = await tx.execute<{ plan: string; total: unknown }>(sql`
-    select distinct on (plan) plan, total from agency_invoices order by plan, issued_at desc`);
   const labels = planPriceLabels(env);
   const byAgency = new Map(latest.map((r) => [r.agency_id, { plan: r.plan, total: n(r.total) }]));
   const planInvoice = new Map(latestByPlan.map((r) => [r.plan, n(r.total)]));
