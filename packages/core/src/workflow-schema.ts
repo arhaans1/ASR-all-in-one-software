@@ -194,6 +194,8 @@ export const STEP_TYPES = {
   grant_community: "Give community access",
   request_review: "Ask for a review",
   stop_if: "Stop if…",
+  start_workflow: "Start another automation",
+  end_workflow: "End another automation",
   if_else: "If / else",
   webhook: "Send webhook",
   meta_event: "Send Meta event",
@@ -215,6 +217,7 @@ export const BRANCH_CONDITIONS = {
   field_equals: "a field equals",
   field_not_empty: "a field is filled in",
   field_at_least: "a number field is at least",
+  random: "a random split (A/B test)",
 } as const;
 export type BranchCondition = keyof typeof BRANCH_CONDITIONS;
 /** Standard contact fields an If / else can compare (custom fields use their key). */
@@ -358,6 +361,10 @@ const simpleSteps = [
   /** Sends a review request (docs/REPUTATION.md) with the account's Reputation message and a private rating link. */
   z.object({ id, type: z.literal("request_review"), channel: z.enum(["email", "whatsapp_qr", "whatsapp"]).default("whatsapp_qr") }),
   z.object({ id, type: z.literal("stop_if"), condition: z.enum(["booked", "paid", "replied", "has_tag", "missing_tag"]), tag: z.string().trim().max(50) }),
+  /** Starts the contact in another active automation of the account (this one carries on). */
+  z.object({ id, type: z.literal("start_workflow"), workflowId: z.string().trim().min(1, "Choose the automation to start").max(40) }),
+  /** Ends the contact's runs of another automation; "" = every other automation they're in. */
+  z.object({ id, type: z.literal("end_workflow"), workflowId: z.string().trim().max(40).default("") }),
   /** POSTs the contact (JSON) to another system, e.g. Zapier, Make or your own server. HTTPS only. */
   z.object({
     id,
@@ -515,6 +522,10 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, channel: "whatsapp_qr" };
     case "stop_if":
       return { id: stepId, type, condition: "booked", tag: "" };
+    case "start_workflow":
+      return { id: stepId, type, workflowId: "" };
+    case "end_workflow":
+      return { id: stepId, type, workflowId: "" };
     case "webhook":
       return { id: stepId, type, url: "", secret: "" };
     case "meta_event":
@@ -541,6 +552,12 @@ export function waitMs(step: Extract<WorkflowStep, { type: "wait" }>) {
 export const UPDATABLE_FIELDS = { first_name: "First name", last_name: "Last name", company_name: "Company", source: "Source" } as const;
 const OPPORTUNITY_STATUS_WORDS = { open: "open", won: "won", lost: "lost", abandoned: "abandoned" } as const;
 const fieldName = (key: string) => (UPDATABLE_FIELDS as Record<string, string>)[key] ?? (key || "a field");
+
+/** The share (1-99 %) of contacts a random split sends down "Yes"; anything else is 50. */
+export function randomPercent(value: string): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 99 ? n : 50;
+}
 
 export function describeStep(s: WorkflowStep): string {
   switch (s.type) {
@@ -589,6 +606,10 @@ export function describeStep(s: WorkflowStep): string {
       return `Ask for a review (${s.channel === "email" ? "email" : s.channel === "whatsapp_qr" ? "WhatsApp (QR)" : "WhatsApp"})`;
     case "stop_if":
       return `Stop if ${STOP_CONDITIONS[s.condition]}${s.condition.endsWith("tag") ? ` “${s.tag}”` : ""}`;
+    case "start_workflow":
+      return "Start another automation";
+    case "end_workflow":
+      return s.workflowId ? "End another automation" : "End all their other automations";
     case "webhook":
       return s.url ? `Webhook: ${s.url.replace(/^https:\/\//, "").slice(0, 60)}` : "Webhook (add the address)";
     case "meta_event":
@@ -609,7 +630,9 @@ export function describeStep(s: WorkflowStep): string {
               ? `${s.field || "a field"} is at least ${s.value || "0"}`
               : s.condition === "field_not_empty"
                 ? `${s.field || "a field"} is filled in`
-                : BRANCH_CONDITIONS[s.condition];
+                : s.condition === "random"
+                  ? `random ${randomPercent(s.value)}% (A/B split)`
+                  : BRANCH_CONDITIONS[s.condition];
       return `If ${what}`;
     }
   }

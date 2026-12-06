@@ -22,7 +22,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -656,6 +656,26 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
           <p className="text-xs text-muted">The contact can then sign in to the student portal with their email.</p>
         </div>
       );
+    case "start_workflow":
+    case "end_workflow": {
+      const start = s.type === "start_workflow";
+      return (
+        <div className={box}>
+          <div className="max-w-sm">
+            <Label htmlFor={f("wf")}>Automation</Label>
+            <Select id={f("wf")} value={s.workflowId} disabled={disabled} onChange={(e) => onChange({ workflowId: e.target.value })}>
+              <option value="">{start ? "Choose…" : "All their other automations"}</option>
+              {options.workflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </Select>
+          </div>
+          <p className="text-xs text-muted">
+            {start
+              ? "Starts the contact in that automation (it must be active) and carries on here. Skipped if they're already in it."
+              : "Stops the contact's run of that automation, or of every other automation they're in. This one carries on."}
+          </p>
+        </div>
+      );
+    }
     case "webhook":
       return (
         <div className={box}>
@@ -674,7 +694,7 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
         <div className={cn(box, "flex flex-wrap items-end gap-3")}>
           <div>
             <Label htmlFor={f("cond")}>If</Label>
-            <Select id={f("cond")} value={s.condition} disabled={disabled} onChange={(e) => onChange({ condition: e.target.value as BranchCondition })}>
+            <Select id={f("cond")} value={s.condition} disabled={disabled} onChange={(e) => { const condition = e.target.value as BranchCondition; onChange(condition === "random" && !/^\d{1,2}$/.test(s.value) ? { condition, value: "50" } : { condition }); }}>
               {Object.entries(BRANCH_CONDITIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </Select>
           </div>
@@ -691,8 +711,9 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
             </div>
           ) : null}
           {s.condition === "field_equals" ? <div><Label htmlFor={f("val")}>Equals</Label><Input id={f("val")} value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
+          {s.condition === "random" ? <div className="w-28"><Label htmlFor={f("val")} hint="% go to Yes">Split</Label><Input id={f("val")} type="number" min={1} max={99} value={s.value} disabled={disabled} placeholder="50" onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
           {s.condition === "field_at_least" ? <div className="w-28"><Label htmlFor={f("val")}>At least</Label><Input id={f("val")} type="number" value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
-          <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. Booked, paid and replied count since they entered. Comparisons ignore capitals; yes / no fields match “yes” or “no”.</p>
+          <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. A random split sends that share of contacts down “Yes” (e.g. 50 for an A/B test). Booked, paid and replied count since they entered. Comparisons ignore capitals; yes / no fields match “yes” or “no”.</p>
         </div>
       );
     case "wait_event":
