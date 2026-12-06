@@ -82,11 +82,11 @@ describe("Email opened or link clicked: which email", () => {
     );
 
     const any = await listener("Any open (saved before filters)", { type: "email_event", event: "opened", broadcastId: null });
-    const second = await listener("Opened email 2", { type: "email_event", event: "opened", source: "workflow", workflowId: seq, stepId: "e2" });
-    const anyOfSeq = await listener("Clicked any of the series", { type: "email_event", event: "clicked", source: "workflow", workflowId: seq, stepId: null });
-    const byTemplate = await listener("Opened the Welcome template", { type: "email_event", event: "opened", source: "template", templateId: template });
-    const anyBroadcast = await listener("Opened any broadcast", { type: "email_event", event: "opened", source: "broadcast", broadcastId: null });
-    const otherWf = await listener("Opened another automation's email", { type: "email_event", event: "opened", source: "workflow", workflowId: any, stepId: null });
+    const second = await listener("Opened email 2", { type: "email_event", event: "opened", broadcastId: null, source: "workflow", workflowId: seq, stepId: "e2" });
+    const anyOfSeq = await listener("Clicked any of the series", { type: "email_event", event: "clicked", broadcastId: null, source: "workflow", workflowId: seq, stepId: null });
+    const byTemplate = await listener("Opened the Welcome template", { type: "email_event", event: "opened", broadcastId: null, source: "template", templateId: template });
+    const anyBroadcast = await listener("Opened any broadcast", { type: "email_event", event: "opened", broadcastId: null, source: "broadcast" });
+    const otherWf = await listener("Opened another automation's email", { type: "email_event", event: "opened", broadcastId: null, source: "workflow", workflowId: any, stepId: null });
 
     await as(owner, (tx) => setWorkflowStatus(tx, subAccountId, seq, "active"));
     const asha = (await as(owner, (tx) => createContact(tx, scope(), { firstName: "Asha", email: "asha@example.com", tags: ["welcome"] }))).id;
