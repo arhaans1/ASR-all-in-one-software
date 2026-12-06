@@ -5,7 +5,7 @@ import { SOCIAL_STATUS_LABELS } from "@asr/core/social-client";
 import { ChevronLeft, ChevronRight, Film, Images } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { toast } from "sonner";
 import { Badge, ButtonLink, cn } from "@/components/ui";
 import { rescheduleSocialPostAction } from "./actions";
@@ -23,6 +23,7 @@ const TONE: Record<string, "neutral" | "brand" | "success" | "danger" | "warning
   failed: "danger",
 };
 const DOT: Record<string, string> = { facebook: "bg-[#1877F2]", instagram: "bg-[#E1306C]" };
+const noSubscribe = () => () => {};
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -58,6 +59,10 @@ export function PlannerCalendar({ subAccountId, posts, view, anchor, canMove }: 
     return m;
   }, [posts]);
   const undated = posts.filter((p) => !p.scheduledAt);
+  // Days and times are the device's own, which the server can't know: the calendar renders in the browser only (the server's
+  // version would never match it, so React would throw it away with an error and a flash of times in the server's zone).
+  const inBrowser = useSyncExternalStore(noSubscribe, () => true, () => false);
+  if (!inBrowser) return <div className="h-96 animate-pulse rounded-xl border border-line bg-surface-muted" aria-busy="true" aria-label="Loading the planner" />;
 
   const move = (postId: string, day: Date) => {
     const post = posts.find((p) => p.id === postId);

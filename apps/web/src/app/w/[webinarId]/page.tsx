@@ -33,7 +33,7 @@ export default async function WebinarRegistration({ params }: { params: Promise<
           <p className="mt-6 inline-flex items-center gap-2 text-sm text-black/60"><CalendarClock className="size-4" /> {w.durationMinutes} minutes · {w.host ? `with ${w.host}` : `by ${w.business_name}`}</p>
         </div>
         <div className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-black/5">
-          {sessions.length ? <RegisterForm webinarId={w.id} sessions={sessions} color={color} hasPassword={w.hasPassword} serverNow={now.getTime()} /> : <p className="text-center text-black/60">Registration is closed for now.</p>}
+          {sessions.length ? <RegisterForm webinarId={w.id} sessions={sessions} color={color} hasPassword={w.hasPassword} serverNow={now.getTime()} timeZone={w.timezone} /> : <p className="text-center text-black/60">Registration is closed for now.</p>}
         </div>
       </div>
     </main>
