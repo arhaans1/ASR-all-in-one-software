@@ -1,6 +1,7 @@
 import type { UserTx } from "@asr/db";
 import { sql, type SQL } from "drizzle-orm";
 import { change, expectedCharges, expectedRevenue, IST, istDay, istStart, monthlyValue, rangeMonths, type PlanForecast, type RevenueRange } from "./revenue-range";
+import type { ReportRunner } from "./reports";
 
 /**
  * Revenue reports for a client account, read under the viewer's own permissions (RLS on orders,
@@ -119,15 +120,48 @@ export type ProductRevenue = { productId: string | null; name: string; role: Sal
 /** Which orders (alias o) and plans (alias x) a revenue report covers. */
 export type RevenueScope = { orders: SQL; plans: SQL };
 
+const accountScope = (subAccountId: string): RevenueScope => ({ orders: sql`o.sub_account_id = ${subAccountId}`, plans: sql`x.sub_account_id = ${subAccountId}` });
+
 export async function subAccountRevenue(tx: UserTx, subAccountId: string, range: RevenueRange, now = new Date()) {
-  return revenueReport(tx, { orders: sql`o.sub_account_id = ${subAccountId}`, plans: sql`x.sub_account_id = ${subAccountId}` }, range, now);
+  return revenueReport(tx, accountScope(subAccountId), range, now);
 }
+
+/** The same report, its independent parts side by side in their own transactions (each as the signed-in person, with RLS). */
+export async function subAccountRevenueParallel(run: ReportRunner, subAccountId: string, range: RevenueRange, now = new Date()) {
+  return revenueReportParallel(run, accountScope(subAccountId), range, now);
+}
+
+/**
+ * Runs a report's independent parts: one after another in one transaction, or side by side, each in its own
+ * transaction. Each statement reads its own snapshot either way (read committed), so the answer is the same.
+ */
+export type Parts = <T extends readonly unknown[]>(parts: { [K in keyof T]: (tx: UserTx) => Promise<T[K]> }) => Promise<T>;
+export const oneAfterAnother =
+  (tx: UserTx): Parts =>
+  async (parts) => {
+    const out: unknown[] = [];
+    for (const part of parts) out.push(await part(tx));
+    return out as never;
+  };
+export const sideBySide =
+  (run: ReportRunner): Parts =>
+  (parts) =>
+    Promise.all(parts.map((part) => run(part))) as never;
 
 /** The revenue numbers for any set of orders and plans (a client account, or an agency's client-plan sales). */
 export async function revenueReport(tx: UserTx, scope: RevenueScope, range: RevenueRange, now = new Date()) {
-  const cur = await tx.execute<{ currency: string }>(sql`
+  return revenueReportIn(oneAfterAnother(tx), scope, range, now);
+}
+
+export async function revenueReportParallel(run: ReportRunner, scope: RevenueScope, range: RevenueRange, now = new Date()) {
+  return revenueReportIn(sideBySide(run), scope, range, now);
+}
+
+/** First the main currency (everything else depends on it), then three groups of queries that don't depend on each other. */
+export async function revenueReportIn(parts: Parts, scope: RevenueScope, range: RevenueRange, now = new Date()) {
+  const [cur] = await parts([(tx) => tx.execute<{ currency: string }>(sql`
     select o.currency from orders o where ${scope.orders} and o.paid_at is not null
-    group by o.currency order by sum(o.amount) desc, (o.currency = 'INR') desc limit 5`);
+    group by o.currency order by sum(o.amount) desc, (o.currency = 'INR') desc limit 5`)] as const);
   const currency = cur[0]?.currency ?? "INR";
   const otherCurrencies = cur.slice(1).map((r) => r.currency);
   const paid = (from: Date, to: Date) =>
@@ -136,7 +170,7 @@ export async function revenueReport(tx: UserTx, scope: RevenueScope, range: Reve
     sql`r.currency = ${currency} and r.status = 'succeeded' and r.created_at >= ${ts(from)}::timestamptz and r.created_at < ${ts(to)}::timestamptz
       and exists (select 1 from orders o where o.id = r.order_id and ${scope.orders})`;
 
-  const totals = async (from: Date, to: Date) => {
+  const totals = async (tx: UserTx, from: Date, to: Date) => {
     const [t] = await tx.execute<Record<string, unknown>>(sql`
       select count(*) as orders, coalesce(sum(o.amount), 0) as gross, coalesce(sum(o.tax_amount), 0) as gst,
         coalesce(sum(o.amount) filter (where o.subscription_id is null), 0) as one_time,
@@ -160,19 +194,62 @@ export async function revenueReport(tx: UserTx, scope: RevenueScope, range: Reve
       refundCount: n(t!.refund_count),
     };
   };
-  const [cur0, prev] = await Promise.all([totals(range.from, range.to), totals(range.previous.from, range.previous.to)]);
-
   // Month on month (India time).
   const months = rangeMonths(range);
   const monthsFrom = istStart(`${months[0]}-01`);
-  const monthRows = await tx.execute<Record<string, unknown>>(sql`
+  const monthQuery = sql`
     select m, sum(gross) as gross, sum(one_time) as one_time, sum(recurring) as recurring, sum(orders) as orders, sum(refunds) as refunds from (
       select to_char(o.paid_at at time zone ${IST}, 'YYYY-MM') as m, o.amount as gross, case when o.subscription_id is null then o.amount else 0 end as one_time,
         case when o.subscription_id is null then 0 else o.amount end as recurring, 1 as orders, 0 as refunds
       from orders o where ${paid(monthsFrom, range.to)}
       union all
       select to_char(r.created_at at time zone ${IST}, 'YYYY-MM'), 0, 0, 0, 0, r.amount from refunds r where ${refunded(monthsFrom, range.to)}
-    ) t group by m`);
+    ) t group by m`;
+
+  // Products: the main product and the order bump are separate lines; refunds count against the main product.
+  const productLines = async (tx: UserTx) => {
+    const lines = await tx.execute<{ product_id: string | null; name: string; is_bump: boolean; units: unknown; revenue: unknown; refunds: unknown }>(sql`
+      with o as (select o.* from orders o where ${paid(range.from, range.to)}),
+      l as (
+        select o.product_id, o.product_name as name, false as is_bump, o.amount - o.bump_amount as revenue, o.id as order_id from o
+        union all
+        select o.bump_product_id, coalesce(p.name, 'Order bump'), true, o.bump_amount, o.id from o left join products p on p.id = o.bump_product_id where o.bump_product_id is not null and o.bump_amount > 0
+      ),
+      rf as (select r.order_id, sum(r.amount) as amount from refunds r where ${refunded(range.from, range.to)} group by r.order_id),
+      rfl as (select o.product_id, o.product_name as name, rf.amount from rf join orders o on o.id = rf.order_id)
+      select product_id, max(name) as name, is_bump, sum(units) as units, sum(revenue) as revenue, sum(refunds) as refunds from (
+        select product_id, name, is_bump, 1 as units, revenue, 0 as refunds from l
+        union all select product_id, name, false, 0, 0, amount from rfl
+      ) t group by product_id, is_bump order by sum(revenue) desc limit 200`);
+    const lineIds = [...new Set(lines.flatMap((r) => (r.product_id ? [r.product_id] : [])))];
+    const idList = lineIds.length ? sql.join(lineIds.map((id) => sql`${id}::uuid`), sql`, `) : sql`null::uuid`;
+    const products = await tx.execute<{ id: string; sales_role: string | null; course_id: string | null; billing: string; bump_product_id: string | null }>(sql`
+      select id, sales_role, course_id, billing, bump_product_id from products where id in (${idList})`);
+    const bumpOf = await tx.execute<{ id: string }>(sql`select distinct bump_product_id as id from products where bump_product_id in (${idList})`);
+    const l1 = await tx.execute<{ id: string }>(sql`select distinct settings ->> 'offerProductId' as id from funnels where settings ->> 'offerProductId' in (${lineIds.length ? sql.join(lineIds.map((id) => sql`${id}`), sql`, `) : sql`null`})`);
+    return { lines, products, bumpOf, l1 };
+  };
+  const courseQuery = sql`
+    select count(*) as n from orders o
+    cross join lateral (values (o.product_id), (case when o.bump_amount > 0 then o.bump_product_id end)) v(pid)
+    join products p on p.id = v.pid
+    where ${paid(range.from, range.to)} and p.course_id is not null`;
+
+  // Subscriptions and instalment plans.
+  const planQuery = sql`
+    select x.id, x.status, x.amount, x.interval, x.interval_count, x.total_count, x.paid_count, x.trial_ends_at, x.current_period_end, x.cancel_at_period_end, x.ended_at,
+      x.product_name, x.contact_id, ${name} as buyer, coalesce(c.email, x.customer ->> 'email') as email
+    from subscriptions x left join contacts c on c.id = x.contact_id
+    where ${scope.plans} and x.currency = ${currency}
+      and (x.status in ('active', 'past_due') or (x.status in ('cancelled', 'completed') and x.ended_at >= ${ts(range.from)}::timestamptz))
+    order by x.created_at desc limit 5000`;
+
+  const [[cur0, prev], { lines, products, bumpOf, l1 }, [monthRows, [courses], planRows]] = await parts([
+    async (tx: UserTx) => [await totals(tx, range.from, range.to), await totals(tx, range.previous.from, range.previous.to)] as const,
+    productLines,
+    async (tx: UserTx) => [await tx.execute<Record<string, unknown>>(monthQuery), await tx.execute<{ n: unknown }>(courseQuery), await tx.execute<Record<string, unknown>>(planQuery)] as const,
+  ] as const);
+
   const byMonth = new Map(monthRows.map((r) => [String(r.m), r]));
   const monthly = months.map((m) => {
     const r = byMonth.get(m);
@@ -181,26 +258,6 @@ export async function revenueReport(tx: UserTx, scope: RevenueScope, range: Reve
     return { month: m, gross, refunds, net: gross - refunds, oneTime: n(r?.one_time), recurring: n(r?.recurring), orders: n(r?.orders) };
   });
 
-  // Products: the main product and the order bump are separate lines; refunds count against the main product.
-  const lines = await tx.execute<{ product_id: string | null; name: string; is_bump: boolean; units: unknown; revenue: unknown; refunds: unknown }>(sql`
-    with o as (select o.* from orders o where ${paid(range.from, range.to)}),
-    l as (
-      select o.product_id, o.product_name as name, false as is_bump, o.amount - o.bump_amount as revenue, o.id as order_id from o
-      union all
-      select o.bump_product_id, coalesce(p.name, 'Order bump'), true, o.bump_amount, o.id from o left join products p on p.id = o.bump_product_id where o.bump_product_id is not null and o.bump_amount > 0
-    ),
-    rf as (select r.order_id, sum(r.amount) as amount from refunds r where ${refunded(range.from, range.to)} group by r.order_id),
-    rfl as (select o.product_id, o.product_name as name, rf.amount from rf join orders o on o.id = rf.order_id)
-    select product_id, max(name) as name, is_bump, sum(units) as units, sum(revenue) as revenue, sum(refunds) as refunds from (
-      select product_id, name, is_bump, 1 as units, revenue, 0 as refunds from l
-      union all select product_id, name, false, 0, 0, amount from rfl
-    ) t group by product_id, is_bump order by sum(revenue) desc limit 200`);
-  const lineIds = [...new Set(lines.flatMap((r) => (r.product_id ? [r.product_id] : [])))];
-  const idList = lineIds.length ? sql.join(lineIds.map((id) => sql`${id}::uuid`), sql`, `) : sql`null::uuid`;
-  const products = await tx.execute<{ id: string; sales_role: string | null; course_id: string | null; billing: string; bump_product_id: string | null }>(sql`
-    select id, sales_role, course_id, billing, bump_product_id from products where id in (${idList})`);
-  const bumpOf = await tx.execute<{ id: string }>(sql`select distinct bump_product_id as id from products where bump_product_id in (${idList})`);
-  const l1 = await tx.execute<{ id: string }>(sql`select distinct settings ->> 'offerProductId' as id from funnels where settings ->> 'offerProductId' in (${lineIds.length ? sql.join(lineIds.map((id) => sql`${id}`), sql`, `) : sql`null`})`);
   const used = { l1: new Set(l1.map((r) => r.id)), bumps: new Set(bumpOf.map((r) => r.id)) };
   const productById = new Map(products.map((p) => [p.id, p]));
   const productRows: ProductRevenue[] = lines.map((r) => {
@@ -220,20 +277,6 @@ export async function revenueReport(tx: UserTx, scope: RevenueScope, range: Reve
       return { role, label: SALES_ROLES[role], units: rows.reduce((s, p) => s + p.units, 0), revenue: rows.reduce((s, p) => s + p.revenue, 0), refunds: rows.reduce((s, p) => s + p.refunds, 0) };
     })
     .filter((r) => r.units || r.refunds);
-  const [courses] = await tx.execute<{ n: unknown }>(sql`
-    select count(*) as n from orders o
-    cross join lateral (values (o.product_id), (case when o.bump_amount > 0 then o.bump_product_id end)) v(pid)
-    join products p on p.id = v.pid
-    where ${paid(range.from, range.to)} and p.course_id is not null`);
-
-  // Subscriptions and instalment plans.
-  const planRows = await tx.execute<Record<string, unknown>>(sql`
-    select x.id, x.status, x.amount, x.interval, x.interval_count, x.total_count, x.paid_count, x.trial_ends_at, x.current_period_end, x.cancel_at_period_end, x.ended_at,
-      x.product_name, x.contact_id, ${name} as buyer, coalesce(c.email, x.customer ->> 'email') as email
-    from subscriptions x left join contacts c on c.id = x.contact_id
-    where ${scope.plans} and x.currency = ${currency}
-      and (x.status in ('active', 'past_due') or (x.status in ('cancelled', 'completed') and x.ended_at >= ${ts(range.from)}::timestamptz))
-    order by x.created_at desc limit 5000`);
   const plans: PlanRow[] = planRows.map((r) => ({
     id: String(r.id),
     status: String(r.status),

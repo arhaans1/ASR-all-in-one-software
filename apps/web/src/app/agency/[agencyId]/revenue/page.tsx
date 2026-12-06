@@ -1,10 +1,10 @@
-import { agencySaasRevenue, PAUSE_REASONS, parseRevenueRange, rangeQuery } from "@asr/core";
+import { agencySaasRevenueParallel, PAUSE_REASONS, parseRevenueRange, rangeQuery } from "@asr/core";
 import Link from "next/link";
 import { RankedBars, StatTile } from "@/components/charts";
 import { RevenueMonthly, RevenuePlans, RevenueProducts } from "@/components/revenue-sections";
 import { RevenueRangePicker } from "@/components/revenue-range-picker";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, PageHeader, table } from "@/components/ui";
-import { asUser, requireAgency } from "@/lib/session";
+import { asUser, requireAgency, startLoading } from "@/lib/session";
 
 export const metadata = { title: "SaaS income" };
 export const dynamic = "force-dynamic";
@@ -15,9 +15,11 @@ const num = (v: number) => v.toLocaleString("en-IN");
 /** What the agency earns selling client accounts (products in its own workspace that sell a client plan). */
 export default async function AgencyRevenuePage({ params, searchParams }: { params: Promise<{ agencyId: string }>; searchParams: Promise<{ range?: string; from?: string; to?: string }> }) {
   const { agencyId } = await params;
-  await requireAgency(agencyId);
   const range = parseRevenueRange(await searchParams);
-  const r = await asUser((tx) => agencySaasRevenue(tx, agencyId, range));
+  // Read-only, under row-level security: starts while the access check runs, its parts side by side.
+  const report = startLoading(agencySaasRevenueParallel(asUser, agencyId, range));
+  await requireAgency(agencyId);
+  const r = await report();
   const fmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: r.currency, maximumFractionDigits: 0 });
   const money = (paise: number) => fmt.format(paise / 100);
   const base = `/agency/${agencyId}/revenue`;
