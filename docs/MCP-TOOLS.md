@@ -108,6 +108,28 @@ course's group (null unlinks). To sell access, link a product with `set_product_
 Replies carry `adminUrl` and `portalUrl` (`/learn/<account>/c/<course>`, `/learn/<account>/community/<id>`), and
 the module and lesson ids.
 
+## Products and checkout links
+
+Admin-only, with the Payments module (the same as the Payments page). One product has one price: a second price
+(yearly next to monthly) is a second product, linked with `plan_group` so subscribers can switch.
+
+| Tool | What it does |
+|---|---|
+| `create_product` | `name`, `price` and any settings below. A product with the same name is updated instead (`created: false`). |
+| `update_product` | `product_id` and only what changes. People who already bought keep what they have. |
+| `set_product_access` | `course_id` and/or `community_id` (null removes; left out stays). Applies to new purchases. |
+| `list_products`, `list_orders` | Unchanged. |
+
+Settings: `price` (in rupees, e.g. 699; per period for subscriptions, per instalment for instalments),
+`currency` (default INR), `billing` (one_time / subscription / instalments), `interval` (week / month / year),
+`interval_count`, `instalment_count`, `trial_days`, `end_revokes_access`, `plan_group`, `provider` (default: the
+connected gateway, Razorpay first), `tags`, `success_message`, `redirect_url` (e.g. a funnel's thank-you page),
+`course_id`, `community_id`, `gst_applicable`, `gst_inclusive`, `hsn_sac`, `sales_role`, `status` (archived stops
+new sales).
+
+Replies carry `checkoutUrl` (`/pay/<id>`): use it on pages, buttons, emails and WhatsApp messages. Razorpay
+subscription plans are made at the first checkout.
+
 ## Goals
 
 The app has no separate Goals feature. Goals exist inside automations (the workflow `goal` step and exit
