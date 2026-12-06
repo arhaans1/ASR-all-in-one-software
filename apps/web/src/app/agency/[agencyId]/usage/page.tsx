@@ -169,7 +169,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
         </Card>
       ) : null}
 
-      {canBill && (billingProfile || invoices.length) ? (
+      {canBill ? (
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           <Card>
             <CardHeader
@@ -199,7 +199,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
                   </p>
                 </>
               ) : (
-                <p className="text-muted">Not added yet.</p>
+                <p className="text-muted">Not added yet. They&apos;re asked for when you first pay; add them now with Edit.</p>
               )}
             </CardBody>
           </Card>
@@ -207,7 +207,7 @@ export default async function UsagePage({ params, searchParams }: { params: Prom
             <CardHeader title="Invoices" description="A GST invoice for every payment." />
             <CardBody>
               {invoices.length === 0 ? (
-                <p className="text-sm text-muted">No invoices yet.</p>
+                <p className="text-sm text-muted">No invoices yet. A GST invoice for each payment to ASR shows here.</p>
               ) : (
                 <ul className="divide-y divide-line text-sm">
                   {invoices.map((inv) => (

@@ -45,7 +45,7 @@ import {
 } from "@asr/core";
 import type { UserTx } from "@asr/db";
 import { revalidatePath } from "next/cache";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { rawCustomValues } from "@/components/custom-field-input";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
@@ -103,10 +103,14 @@ export async function updateContactAction(
   });
 }
 
-export async function deleteContactAction(subAccountId: string, contactId: string): Promise<void> {
-  const ctx = await requireModule(subAccountId, "contacts");
-  if (!canManage(ctx.level)) notFound(); // deleting is for admins and agency staff
-  await asUser((tx) => deleteContact(tx, subAccountId, contactId));
+/** From the confirm dialog on the contact page; goes back to the list once it's gone. */
+export async function deleteContactAction(subAccountId: string, contactId: string, _: ActionState): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "contacts");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can delete contacts."); // admins and agency staff
+    await asUser((tx) => deleteContact(tx, subAccountId, contactId));
+  });
+  if (!result?.ok) return result;
   revalidatePath(listPath(subAccountId));
   redirect(listPath(subAccountId));
 }

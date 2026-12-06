@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavIcon, NavSection } from "@/components/shell/icons";
 import { TeamAlerts } from "@/components/team-alerts";
-import { asUser, preloadShellData, requireSubAccount } from "@/lib/session";
+import { asUser, preloadShellData, requireSubAccount, startLoading } from "@/lib/session";
 import { appMetadata } from "@/lib/pwa";
 
 export const metadata = appMetadata;
@@ -26,6 +26,9 @@ export default async function SubAccountLayout({
 }) {
   const { subAccountId } = await params;
   preloadShellData(); // the frame's data loads alongside the access check
+  // The person's unread alerts here (a WhatsApp (QR) number unlinked or disconnected), with a link to fix it. Started
+  // alongside the access check (RLS applies) and only shown once it passed.
+  const alertsLoad = startLoading(asUser((tx, user) => listTeamNotifications(tx, subAccountId, user.sub)).catch(() => []));
   const ctx = await requireSubAccount(subAccountId);
   const base = `/s/${subAccountId}`;
   const visible = visibleModules(ctx.level, ctx.modules);
@@ -90,8 +93,7 @@ export default async function SubAccountLayout({
     </div>
   ) : null;
 
-  // The person's unread alerts here (a WhatsApp (QR) number unlinked or disconnected), with a link to fix it.
-  const alerts = lockedOut ? [] : await asUser((tx) => listTeamNotifications(tx, subAccountId, ctx.userId)).catch(() => []);
+  const alerts = lockedOut ? [] : await alertsLoad();
 
   return (
     <AppShell
