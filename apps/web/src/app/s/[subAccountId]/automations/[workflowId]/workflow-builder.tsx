@@ -1092,6 +1092,55 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           <p className="text-xs text-muted sm:col-span-2">Changes the contact&apos;s most recent deal in this pipeline. Skipped when they have none.</p>
         </div>
       );
+    case "update_opportunity":
+      return (
+        <div className={cn(box, "grid gap-3 sm:grid-cols-2")}>
+          <div>
+            <Label htmlFor={f("pipeline")}>Pipeline</Label>
+            <Select id={f("pipeline")} value={s.pipelineId} disabled={disabled} onChange={(e) => onChange({ pipelineId: e.target.value })}>
+              <option value="">Any pipeline (their latest deal)</option>
+              {options.pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          </div>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm">
+            <input type="checkbox" checked={s.openOnly} disabled={disabled} onChange={(e) => onChange({ openOnly: e.target.checked })} />
+            Only open deals
+          </label>
+          <div>
+            <Label htmlFor={f("title")} hint="empty keeps it">Deal name</Label>
+            <Input id={f("title")} value={s.title} maxLength={200} disabled={disabled} placeholder="e.g. {{contact.name}} – Gold plan" onChange={(e) => onChange({ title: e.target.value })} />
+          </div>
+          <div className="flex items-end gap-2">
+            <div>
+              <Label htmlFor={f("vmode")}>Value</Label>
+              <Select id={f("vmode")} value={s.valueMode} disabled={disabled} onChange={(e) => onChange({ valueMode: e.target.value as "set" | "add" })}>
+                <option value="set">Set to</option>
+                <option value="add">Add</option>
+              </Select>
+            </div>
+            <Input aria-label="Amount" value={s.value} maxLength={200} disabled={disabled} placeholder="empty keeps it, e.g. {{webhook.amount}}" onChange={(e) => onChange({ value: e.target.value })} />
+          </div>
+          <div>
+            <Label htmlFor={f("owner")}>Owner</Label>
+            <Select id={f("owner")} value={s.owner} disabled={disabled} onChange={(e) => onChange({ owner: e.target.value as "keep" | "contact" | "user" })}>
+              <option value="keep">Keep the deal&apos;s owner</option>
+              <option value="contact">The contact&apos;s owner</option>
+              <option value="user">A team member…</option>
+            </Select>
+          </div>
+          {s.owner === "user" ? (
+            <div>
+              <Label htmlFor={f("user")}>Team member</Label>
+              <Select id={f("user")} value={s.userId} disabled={disabled} onChange={(e) => onChange({ userId: e.target.value })}>
+                <option value="">Choose…</option>
+                {options.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {s.userId && !options.people.some((p) => p.id === s.userId) ? <option value={s.userId}>Someone no longer on the team</option> : null}
+              </Select>
+            </div>
+          ) : null}
+          <p className="text-xs text-muted sm:col-span-2">Changes the contact&apos;s most recent deal in this pipeline. &ldquo;Add&rdquo; with a minus amount takes away; the value never goes below 0. Skipped when they have no such deal.</p>
+        </div>
+      );
     case "number_math": {
       const numberFields = options.contactFields.filter((c) => c.type === "number" || c.type === "monetary");
       const known = s.field === "" || numberFields.some((c) => c.id === s.field);

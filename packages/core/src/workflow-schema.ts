@@ -227,6 +227,7 @@ export const STEP_TYPES = {
   create_opportunity: "Create deal",
   move_opportunity: "Move deal to stage",
   set_opportunity_status: "Set deal status",
+  update_opportunity: "Update deal (name, value, owner)",
   update_field: "Update contact field",
   number_math: "Math operation (number field)",
   assign_owner: "Assign owner",
@@ -392,6 +393,21 @@ const simpleSteps = [
     pipelineId: z.string().max(40).default(""),
     status: z.enum(["open", "won", "lost", "abandoned"]),
     lostReason: z.string().trim().max(500).default(""),
+  }),
+  /**
+   * Changes the contact's latest deal in a pipeline ("" = any; only open deals unless `openOnly` is off): its name, its
+   * value (set to or add to; merge fields such as {{webhook.amount}}) and its owner. Blank name / value = keep.
+   */
+  z.object({
+    id,
+    type: z.literal("update_opportunity"),
+    pipelineId: z.union([z.literal(""), z.string().uuid()]).default(""),
+    openOnly: z.boolean().default(true),
+    title: z.string().trim().max(200).default(""),
+    value: z.string().trim().max(200).default(""),
+    valueMode: z.enum(["set", "add"]).default("set"),
+    owner: z.enum(["keep", "contact", "user"]).default("keep"),
+    userId: z.string().max(40).default(""),
   }),
   /**
    * Sets a contact field: first_name, last_name, company_name, source or a custom field's key. `value` may use
@@ -621,6 +637,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, pipelineId: "", stageId: "", createIfMissing: true, title: "{{contact.name}}" };
     case "set_opportunity_status":
       return { id: stepId, type, pipelineId: "", status: "won", lostReason: "" };
+    case "update_opportunity":
+      return { id: stepId, type, pipelineId: "", openOnly: true, title: "", value: "", valueMode: "set", owner: "keep", userId: "" };
     case "update_field":
       return { id: stepId, type, field: "", value: "" };
     case "number_math":
@@ -737,6 +755,14 @@ export function describeStep(s: WorkflowStep): string {
       return "Move deal to a stage";
     case "set_opportunity_status":
       return `Mark deal ${OPPORTUNITY_STATUS_WORDS[s.status]}`;
+    case "update_opportunity": {
+      const parts = [
+        s.title ? `name “${s.title.slice(0, 30)}”` : "",
+        s.value ? (s.valueMode === "add" ? `add ${s.value} to the value` : `value ${s.value}`) : "",
+        s.owner === "contact" ? "owner = the contact's owner" : s.owner === "user" ? "new owner" : "",
+      ].filter(Boolean);
+      return parts.length ? `Update deal: ${parts.join(", ")}` : "Update deal";
+    }
     case "update_field":
       return s.value.trim() ? `Set ${fieldName(s.field)} to “${s.value.trim().slice(0, 40)}”` : `Clear ${fieldName(s.field)}`;
     case "number_math":
