@@ -287,6 +287,12 @@ the form builder shows a locked row "Tracking fields are captured automatically"
     `_fbp` only if missing (both 90 days, readable by Meta's Pixel), and HttpOnly `_asr_vid` (1 year),
     `_asr_sid` (30 minutes, rolling) and `_asr_t` (the first/latest touch, landing page and referrer).
     All `Path=/; Secure; SameSite=Lax`. No cookies for prefetches, prerenders or bots.
+  - On the shared app address (and agencies' app domains) each client account's pages keep their own
+    touch cookie, `_asr_t_<account id without dashes>`, for `/p/<account>/…` and `/site/<account>/…`, so a
+    visitor's ad click on one client's page never becomes another client's first touch. A submission
+    reads the cookie of the page it came from (its Referer); anything else (hosted forms, booking,
+    checkout, webinar pages, clients' own domains) uses `_asr_t`. `stateCookieFor` in
+    `packages/core/src/tracking.ts`.
   - It passes the fields to the page in the `x-asr-trk` request header (any copy sent by the visitor
     is removed). Pages put them in `window.asrTracking`; website (HTML) pages also get hidden inputs
     added to their forms, without touching inputs the author filled.

@@ -18,6 +18,24 @@ export type TrackingValues = Record<string, string>;
 export const COOKIE = { fbc: "_fbc", fbp: "_fbp", visitor: "_asr_vid", session: "_asr_sid", state: "_asr_t" } as const;
 export const DAY = 86_400;
 export const COOKIE_MAX_AGE = { fbc: 90 * DAY, fbp: 90 * DAY, visitor: 365 * DAY, session: 30 * 60, state: 365 * DAY } as const;
+/**
+ * Which cookie holds the visit state for a page. On the shared app address every client account's pages live under
+ * `/p/<account id>/…` (and `/site/<account id>/…`), so the state is kept per account there (`_asr_t_<id without
+ * dashes>`): one visitor's first touch on one client's page never shows up on another client's lead. Everything else
+ * (custom domains, which already have their own cookies, and hosted forms, booking and checkout pages) uses `_asr_t`.
+ */
+export function stateCookieFor(url: string | null | undefined): string {
+  if (!url) return COOKIE.state;
+  let path: string;
+  try {
+    path = new URL(url, "https://x.invalid").pathname;
+  } catch {
+    return COOKIE.state;
+  }
+  const m = /^\/(?:p|site)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i.exec(path);
+  return m ? `${COOKIE.state}_${m[1]!.replace(/-/g, "").toLowerCase()}` : COOKIE.state;
+}
+
 /** The state cookie stays under this many bytes (values are dropped from the latest touch, then the first). */
 export const STATE_MAX_BYTES = 3000;
 
@@ -304,7 +322,9 @@ export type CookieReader = (name: string) => string | undefined;
 export function captureRequestTracking(input: { headers: { get(name: string): string | null }; cookie: CookieReader; body: unknown; nowMs: number }): TrackingValues {
   const { headers, cookie, nowMs } = input;
   const browser = sanitizeIncoming(input.body);
-  const state = decodeState(cookie(COOKIE.state));
+  // A submission from a client account's page on the shared address reads that account's state (stateCookieFor).
+  const scoped = stateCookieFor(headers.get("referer"));
+  const state = decodeState((scoped !== COOKIE.state ? cookie(scoped) : undefined) ?? cookie(COOKIE.state));
   const server = trackingToFields(state, { fbc: cookie(COOKIE.fbc), fbp: cookie(COOKIE.fbp), visitorId: cookie(COOKIE.visitor), sessionId: cookie(COOKIE.session) });
   const out = fillFromBrowser(server, browser);
   // An fbclid without an fbc: make one (we're the first to see it).
@@ -369,11 +389,12 @@ export function visitTracking(input: { url: string; cookie: CookieReader; referr
   const set: CookieSpec[] = [];
   const touch = parseTouch(input.url);
 
-  const prevState = decodeState(input.cookie(COOKIE.state));
+  const stateCookie = stateCookieFor(input.url);
+  const prevState = decodeState(input.cookie(stateCookie));
   const state = mergeTracking(prevState, { touch, url: input.url, referrer: input.referrer, host: input.host });
   if (state !== prevState) {
     const value = encodeState(state);
-    if (value) set.push({ name: COOKIE.state, value, maxAge: COOKIE_MAX_AGE.state, httpOnly: true });
+    if (value) set.push({ name: stateCookie, value, maxAge: COOKIE_MAX_AGE.state, httpOnly: true });
   }
 
   const oldFbc = input.cookie(COOKIE.fbc);

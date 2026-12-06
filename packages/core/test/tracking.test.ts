@@ -23,6 +23,7 @@ import {
   requestIp,
   sanitizeIncoming,
   shouldTrack,
+  stateCookieFor,
   STATE_MAX_BYTES,
   trackerCode,
   trackerScript,
@@ -186,6 +187,43 @@ describe("visitTracking (the proxy's cookie rules)", () => {
     expect(again.fields.fbp).toBe(cookies._fbp);
     const other = visit("https://x.in/p/a?utm_source=fb&fbclid=New9", cookies);
     expect(other.set.find((c) => c.name === "_fbc")!.value).toBe(`fb.1.${NOW}.New9`);
+  });
+});
+
+describe("first touch per client account on the shared address", () => {
+  const A = "0b5e8c1a-1111-4aaa-8bbb-000000000001";
+  const B = "0b5e8c1a-2222-4aaa-8bbb-000000000002";
+  const cookieA = `_asr_t_${A.replace(/-/g, "")}`;
+  const cookieB = `_asr_t_${B.replace(/-/g, "")}`;
+  const visit = (url: string, cookies: Record<string, string> = {}) =>
+    visitTracking({ url, cookie: jar(cookies), host: "app.test", nowMs: NOW, rand: () => "1234567890", id: () => "11111111-2222-4333-8444-555555555555" });
+  const jarOf = (...visits: ReturnType<typeof visit>[]) => Object.fromEntries(visits.flatMap((v) => v.set.map((c) => [c.name, c.value])));
+
+  it("pages under /p/<account> and /site/<account> keep their own state cookie; everything else shares _asr_t", () => {
+    expect(stateCookieFor(`https://app.test/p/${A}/offer?utm_source=fb`)).toBe(cookieA);
+    expect(stateCookieFor(`https://app.test/site/${B.toUpperCase()}/home`)).toBe(cookieB);
+    for (const url of ["https://clientdomain.in/offer", "https://app.test/f/abc", `https://app.test/book/${A}`, "https://app.test/p/not-an-id/x", null, "::"]) {
+      expect(stateCookieFor(url)).toBe(COOKIE.state);
+    }
+  });
+
+  it("a visitor's ad click on one client's page isn't another client's first touch", () => {
+    const first = visit(`https://app.test/p/${A}/offer?utm_source=fb&utm_campaign=a-launch`);
+    expect(first.set.map((c) => c.name)).toContain(cookieA);
+    expect(first.set.map((c) => c.name)).not.toContain(COOKIE.state);
+    const second = visit(`https://app.test/p/${B}/webinar?utm_source=google&utm_campaign=b-webinar`, jarOf(first));
+    expect(second.fields).toMatchObject({ first_utm_source: "google", first_utm_campaign: "b-webinar", landing_page_url: `https://app.test/p/${B}/webinar?utm_source=google&utm_campaign=b-webinar` });
+    // Back on the first client's page: still its own first touch.
+    const back = visit(`https://app.test/p/${A}/thanks`, jarOf(first, second));
+    expect(back.fields).toMatchObject({ first_utm_campaign: "a-launch" });
+
+    // A submission from B's page reads B's state (the Referer says which page it came from), not A's.
+    const cookies = jarOf(first, second);
+    const sub = (referer: string) => captureRequestTracking({ headers: headers({ referer }), cookie: jar(cookies), body: {}, nowMs: NOW });
+    expect(sub(`https://app.test/p/${B}/webinar`)).toMatchObject({ first_utm_campaign: "b-webinar" });
+    expect(sub(`https://app.test/p/${A}/offer`)).toMatchObject({ first_utm_campaign: "a-launch" });
+    // From anywhere else: the shared cookie (none here), so the browser's values fill in.
+    expect(sub("https://app.test/f/form-1").first_utm_campaign).toBeUndefined();
   });
 });
 
