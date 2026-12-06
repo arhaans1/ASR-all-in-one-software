@@ -12,6 +12,7 @@ import type { TemplateChoice } from "@asr/core";
 import { TemplatePicker } from "@/components/whatsapp/template-picker";
 import { EmailDesigner } from "@/components/email-designer";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
+import { InboundWebhookPanel } from "./inbound-webhook";
 import { WEEKDAYS } from "@asr/core/availability";
 import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-event-step";
 import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-activity";
@@ -54,6 +55,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   const [exitOn, setExitOn] = useState<ExitGoal[]>(workflow.exitOn);
   const [status, setStatus] = useState(workflow.status);
   const [dirty, setDirty] = useState(false);
+  const [savedTick, setSavedTick] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, start] = useTransition();
@@ -153,6 +155,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
       const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
       if (!res.ok) return void toast.error(res.error);
       setDirty(false);
+      setSavedTick((n) => n + 1);
       if (res.data.warning) toast.warning(`Workflow saved, but it can't be turned on yet. ${res.data.warning}`, { duration: 12_000 });
       else toast.success("Workflow saved.");
     });
@@ -162,6 +165,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         const saved = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
         if (!saved.ok) return void toast.error(saved.error);
         setDirty(false);
+        setSavedTick((n) => n + 1);
       }
       const next = status === "active" ? "paused" : "active";
       const res = await setWorkflowStatusAction(subAccountId, workflow.id, next);
@@ -206,7 +210,9 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                             ? { type, platform: null, accountId: null }
                             : type === "instagram_story"
                               ? { type, accountId: null, kind: null }
-                              : { type },
+                              : type === "lead_score_reached"
+                                ? { type, score: 50 }
+                                : { type },
     );
     touch();
   };
@@ -329,6 +335,14 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               {trigger.type === "webinar_reached_pitch" || trigger.type === "webinar_left_before_pitch" ? (
                 <p className="text-xs text-muted">The pitch is the time set in the webinar&apos;s Setup, or its first offer. Contacts also get the fields &ldquo;Webinar watch minutes&rdquo; and &ldquo;Webinar reached pitch&rdquo; for If / else steps.</p>
               ) : null}
+              {trigger.type === "lead_score_reached" ? (
+                <div className="w-32">
+                  <Label htmlFor="trig-score">Score of at least</Label>
+                  <Input id="trig-score" type="number" step={1} value={trigger.score} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, score: Math.round(Number(e.target.value) || 0) }); touch(); }} />
+                </div>
+              ) : null}
+              {trigger.type === "lead_score_reached" ? <p className="text-xs text-muted">Starts when a contact&apos;s score rises to this number or past it (again only after it drops below and rises again).</p> : null}
+              {trigger.type === "inbound_webhook" ? <InboundWebhookPanel subAccountId={subAccountId} workflowId={workflow.id} canEdit={canEdit} savedTick={savedTick} dirty={dirty} /> : null}
               {trigger.type === "trigger_link_clicked" ? refSelect("Link", trigger.linkId, options.links, (v) => setTrigger({ ...trigger, linkId: v }), "Any trigger link") : null}
               {trigger.type === "date_reminder" ? (
                 <>
@@ -688,6 +702,24 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
             </div>
           </fieldset>
           <p className="text-xs text-muted">While it&apos;s on, nothing is sent to the contact there: messages from the team, automations and broadcasts alike. A note on the contact says this automation did it.</p>
+        </div>
+      );
+    case "adjust_score":
+      return (
+        <div className={cn(box, "flex flex-wrap items-end gap-3")}>
+          <div>
+            <Label htmlFor={f("mode")}>Lead score</Label>
+            <Select id={f("mode")} value={s.mode} disabled={disabled} onChange={(e) => onChange({ mode: e.target.value as "add" })}>
+              <option value="add">Add points</option>
+              <option value="subtract">Take points away</option>
+              <option value="set">Set it to</option>
+            </Select>
+          </div>
+          <div className="w-28">
+            <Label htmlFor={f("amount")}>Points</Label>
+            <Input id={f("amount")} type="number" min={0} max={100000} step={1} value={s.amount} disabled={disabled} onChange={(e) => onChange({ amount: Math.max(0, Math.min(100000, Math.round(Number(e.target.value) || 0))) })} />
+          </div>
+          <p className="w-full text-xs text-muted">The score is on the contact page and in contact filters. Use the “Lead score reached” trigger, or an If / else on the field “lead_score”, to act on it.</p>
         </div>
       );
     case "grant_course":

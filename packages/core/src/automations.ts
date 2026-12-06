@@ -12,6 +12,7 @@ import { cleanDesign, designBody } from "./email-html";
 import { isPermissionDenied, UserFacingError } from "./errors";
 import { accountTimeZones } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
+import { newInboundKey } from "./inbound-webhook";
 import { queueLimit } from "./plans";
 import { allSteps, compileWorkflow, describeStep, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
 import { sendWebhook, type Lookup } from "./webhook-out";
@@ -134,7 +135,17 @@ export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId:
   const d = workflowInput.parse(input);
   const problem = await metaStepProblem(tx, subAccountId, workflowId, d.steps, false);
   if (problem) throw new UserFacingError(problem);
-  await tx.update(workflows).set({ name: d.name, trigger: withTriggerRefs(d.trigger, triggerRefs(d.trigger)), steps: cleanStepDesigns(d.steps), exitOn: d.exitOn }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
+  await tx
+    .update(workflows)
+    .set({
+      name: d.name,
+      trigger: withTriggerRefs(d.trigger, triggerRefs(d.trigger)),
+      steps: cleanStepDesigns(d.steps),
+      exitOn: d.exitOn,
+      // "Inbound webhook": the workflow gets its own URL the first time the trigger is saved (kept if it changes back).
+      ...(d.trigger.type === "inbound_webhook" ? { inboundKey: sql`coalesce(${workflows.inboundKey}, ${newInboundKey()})` } : {}),
+    })
+    .where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
   return { warning: await metaStepProblem(tx, subAccountId, workflowId, d.steps, true) };
 }
 
@@ -306,6 +317,18 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       .then(([row]) => ((ctx as Record<string, unknown>).appointment = appointmentMergeFields(row?.a ?? null)))
       .catch((error) => console.error("appointment merge fields", error));
   }
+  // {{contact.lead_score}}: loaded only when a step uses it (kept up to date by "Change lead score" steps below).
+  const usesScore = JSON.stringify(e.steps).includes("contact.lead_score");
+  if (usesScore) {
+    const [row] = await run((tx) => tx.execute<{ s: number | null }>(sql`select app.workflow_lead_score(${e.id}) as s`)).catch(() => []);
+    ctx.contact = { ...ctx.contact, lead_score: String(row?.s ?? 0) };
+  }
+  // {{webhook.*}}: the fields of the inbound webhook request that started this run.
+  if (JSON.stringify(e.steps).includes("webhook.")) {
+    await run((tx) => tx.execute<{ w: Record<string, string> | null }>(sql`select app.workflow_webhook(${e.id}) as w`))
+      .then(([row]) => ((ctx as Record<string, unknown>).webhook = row?.w ?? {}))
+      .catch((error) => console.error("webhook merge fields", error));
+  }
   const render = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx);
   const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
     run((tx) => tx.execute(sql`select app.advance_enrollment(${e.id}, ${step}, ${status}, ${nextRun?.toISOString() ?? null}::timestamptz, ${error}, ${kind}, ${detail})`));
@@ -476,6 +499,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
         case "remove_tag": {
           const tag = render(step.tag).trim();
           await run((tx) => tx.execute(sql`select app.workflow_set_tags(${e.id}, ${textArray(step.type === "add_tag" ? [tag] : [])}, ${textArray(step.type === "remove_tag" ? [tag] : [])})`));
+          break;
+        }
+        case "adjust_score": {
+          const [row] = await run((tx) => tx.execute<{ score: number | null }>(sql`select app.workflow_adjust_score(${e.id}, ${step.mode}, ${step.amount}) as score`));
+          detail = `${describeStep(step)}: now ${row?.score ?? "?"}`;
+          if (usesScore && row?.score != null) ctx.contact = { ...ctx.contact, lead_score: String(row.score) };
           break;
         }
         case "create_opportunity": {

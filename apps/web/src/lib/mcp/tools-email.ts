@@ -18,6 +18,7 @@ import {
   TRIGGER_EXAMPLES,
   UserFacingError,
   visibleModules,
+  workflowInboundInfo,
   type EmailDesign,
 } from "@asr/core";
 import { z } from "zod";
@@ -178,6 +179,12 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
       .describe(`In order; replaces all steps. Every step type with an example and its fields:\n${stepReference()}`),
     exit_on: z.array(z.record(z.string(), z.unknown())).max(10).optional().describe("Goals that take a contact out early, e.g. [{ type: 'order_paid' }, { type: 'replied' }, { type: 'tag_added', tag: 'buyer' }]"),
   };
+  /** The "Inbound webhook" trigger's URL, for the results below (null for other triggers). */
+  const webhookUrl = async (sub: string, id: string, type: string) => {
+    if (type !== "inbound_webhook") return {};
+    const info = await ctx.as((tx) => workflowInboundInfo(tx, sub, id));
+    return info?.key ? { webhook_url: `${ctx.origin}/api/hooks/workflows/${info.key}`, webhook_note: "POST JSON or form fields with an email or phone; fields become {{webhook.<field>}} in the steps. Keep the URL private." } : {};
+  };
   type SeqArgs = { sub_account_id?: string; trigger?: Record<string, unknown>; steps?: StepIn[]; exit_on?: Record<string, unknown>[] };
 
   const createRun = async ({ sub_account_id, name, trigger, steps, exit_on }: SeqArgs & { name: string }) => {
@@ -191,7 +198,7 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
       await saveWorkflow(tx, sub, wid, { name, trigger: t, steps: stored, exitOn: goals });
       return wid;
     });
-    return { id, status: "draft", steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${id}`, next: "Review it, then turn it on with set_workflow_status (ask the user first)." };
+    return { id, status: "draft", steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${id}`, ...(await webhookUrl(sub, id, t.type)), next: "Review it, then turn it on with set_workflow_status (ask the user first)." };
   };
   const updateRun = async ({ sub_account_id, workflow_id, name, trigger, steps, exit_on }: SeqArgs & { workflow_id: string; name?: string }) => {
     const a = await editor(sub_account_id);
@@ -202,7 +209,7 @@ export function emailTools(tool: ToolFn, ctx: McpCtx) {
     const t = trigger ? checkTrigger(trigger) : wf.trigger;
     const goals = exit_on ? checkExitGoals(exit_on) : wf.exitOn;
     await ctx.as((tx) => saveWorkflow(tx, sub, workflow_id, { name: name ?? wf.name, trigger: t, steps: stored, exitOn: goals }));
-    return { ok: true, id: workflow_id, status: wf.status, steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${workflow_id}` };
+    return { ok: true, id: workflow_id, status: wf.status, steps: stored.length, url: `${ctx.origin}/s/${sub}/automations/${workflow_id}`, ...(await webhookUrl(sub, workflow_id, t.type)) };
   };
 
   const createDescription =

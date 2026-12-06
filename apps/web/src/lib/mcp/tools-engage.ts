@@ -1,6 +1,9 @@
 import "server-only";
 import {
   addFormToFunnel,
+  getConversationAi,
+  saveConversationAi,
+  setConversationAi,
   cancelScheduledMessage,
   markConversationUnread,
   setConversationStarred,
@@ -225,6 +228,60 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       );
       const status = channel === "chat" ? "sent" : send_at && channel !== "note" ? "scheduled" : queued ? await ctx.service((tx) => deliverMessage(tx, queued)) : "noted";
       return { conversationId, status, url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations?c=${conversationId}` };
+    },
+  );
+
+  tool(
+    "get_conversation_ai",
+    "AI replies settings: whether the AI answers website chat / WhatsApp (API) / WhatsApp (QR) messages for this client account, its name, instructions, business details, hand-off message and reply limit. It uses the account's own AI key (Pages → AI settings).",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const settings = await ctx.as((tx) => getConversationAi(tx, a.scope.subAccountId));
+      return { ...settings, url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations/channels` };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "update_conversation_ai",
+    "Change AI replies (admins). Fields left out keep their value. Turning it on needs instructions or business details. The AI uses only the business details for facts, hands the conversation to the team (with a note) when it can't help or after max_replies, and stops in a conversation once a team member replies there.",
+    {
+      ...subArg,
+      enabled: z.boolean().optional(),
+      channels: z.array(z.enum(["chat", "whatsapp", "whatsapp_qr"])).max(3).optional(),
+      name: z.string().max(60).optional().describe("What the assistant calls itself, e.g. \"Asha from Smile Dental\""),
+      instructions: z.string().max(4000).optional().describe("Its job and tone, e.g. what to help with and what to aim for (book a call, a link)"),
+      knowledge: z.string().max(20000).optional().describe("Business details: services, prices, hours, address, links, FAQs"),
+      handoff_message: z.string().max(500).optional(),
+      max_replies: z.number().int().min(1).max(50).optional(),
+    },
+    async ({ sub_account_id, enabled, channels, name, instructions, knowledge, handoff_message, max_replies }) => {
+      const a = await ctx.account(sub_account_id);
+      const current = await ctx.as((tx) => getConversationAi(tx, a.scope.subAccountId));
+      const next = {
+        ...current,
+        ...(enabled !== undefined ? { enabled } : {}),
+        ...(channels ? { channels } : {}),
+        ...(name !== undefined ? { name } : {}),
+        ...(instructions !== undefined ? { instructions } : {}),
+        ...(knowledge !== undefined ? { knowledge } : {}),
+        ...(handoff_message !== undefined ? { handoffMessage: handoff_message } : {}),
+        ...(max_replies !== undefined ? { maxReplies: max_replies } : {}),
+      };
+      await ctx.as((tx) => saveConversationAi(tx, a.scope, next));
+      return { ...(await ctx.as((tx) => getConversationAi(tx, a.scope.subAccountId))), url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations/channels` };
+    },
+  );
+
+  tool(
+    "set_conversation_ai",
+    "Stop the AI in one conversation (on: false), or let it reply there again (on: true; its reply count starts over).",
+    { ...subArg, conversation_id: z.uuid(), on: z.boolean() },
+    async ({ sub_account_id, conversation_id, on }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => setConversationAi(tx, a.scope.subAccountId, conversation_id, on));
+      return { ok: true };
     },
   );
 

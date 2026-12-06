@@ -13,7 +13,7 @@ type Option = { value: string; label: string };
 type FieldOption = Option & { type?: string };
 
 /** The value box for a condition: a date, time or number picker when the field is one. */
-const VALUE_INPUT: Record<string, string> = { date: "date", datetime: "datetime-local", time: "time", number: "number", monetary: "number" };
+const VALUE_INPUT: Record<string, string> = { date: "date", datetime: "datetime-local", time: "time", number: "number", monetary: "number", lead_score: "number" };
 
 function TagPicker({ label, value, onChange }: { label: string; value: string[]; onChange: (v: string[]) => void }) {
   const [draft, setDraft] = useState("");
@@ -91,7 +91,7 @@ export function FilterBuilder({
   const conditions = f.fields ?? [];
   const setCondition = (i: number, c: Partial<FieldCondition>) => set("fields", conditions.map((x, j) => (j === i ? { ...x, ...c } : x)));
   const fieldOptions: FieldOption[] = [...Object.entries(STANDARD_FILTER_FIELDS).map(([value, label]) => ({ value, label })), ...fields];
-  const typeOf = (key: string) => fields.find((o) => o.value === key)?.type;
+  const typeOf = (key: string) => (key === "lead_score" ? "lead_score" : fields.find((o) => o.value === key)?.type);
   const pickField = (i: number, key: string) => {
     const ops = fieldOpsFor(typeOf(key));
     const cur = conditions[i]!;

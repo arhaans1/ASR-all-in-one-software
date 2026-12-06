@@ -1,4 +1,4 @@
-import { canManage, chatEmbedCode, chatWidgetInput, embeddedSignupConfig, listChannels, listHostCandidates, listWhatsAppQrNumbers } from "@asr/core";
+import { AI_PROVIDERS, AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetInput, DEFAULT_HANDOFF, embeddedSignupConfig, getConversationAi, listAiCredentials, listChannels, listHostCandidates, listWhatsAppQrNumbers } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -9,7 +9,7 @@ import { Badge, ButtonLink, Card, CardBody, CardHeader, Field, Label, PageHeader
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
-import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, saveChatWidgetAction } from "../actions";
+import { connectEmailAction, connectImapAction, connectWhatsAppAction, disconnectChannelAction, saveChatWidgetAction, saveConversationAiAction } from "../actions";
 import { QrNumbersCard } from "./qr-numbers";
 import { RetryWhatsAppRegistration, WhatsAppEmbeddedSignup } from "./whatsapp-embedded";
 import { WhatsAppGuideBody, WhatsAppGuideCard, WhatsAppGuideLive } from "./whatsapp-guide";
@@ -40,6 +40,9 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
       </>
     );
   }
+  const [ai, aiKeys] = await asUser((tx) => Promise.all([getConversationAi(tx, subAccountId), listAiCredentials(tx, subAccountId).catch(() => [])]));
+  // The AI uses the account's most recently saved key.
+  const aiKey = [...aiKeys].sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt))[0];
   const email = channels.find((c) => c.kind === "email");
   const wa = channels.find((c) => c.kind === "whatsapp");
   const imap = channels.find((c) => c.kind === "imap");
@@ -244,6 +247,58 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" name="askPhone" defaultChecked={chatSettings.askPhone} /> Also ask for a phone number (email or phone is then enough)
               </label>
+            </FormDialog>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="AI replies"
+            description="The AI answers website chat and WhatsApp messages with your business details, and hands the conversation to your team when it can't help. It uses this account's own AI key."
+            actions={<Badge tone={ai.enabled ? "success" : "neutral"}>{ai.enabled ? "On" : "Off"}</Badge>}
+          />
+          <CardBody className="space-y-3 text-sm">
+            {aiKey ? (
+              <p className="text-muted">
+                Uses {AI_PROVIDERS[aiKey!.provider as keyof typeof AI_PROVIDERS]?.label ?? aiKey!.provider} ({aiKey!.model}).{" "}
+                {ai.enabled ? `Answers ${ai.channels.map((c) => AI_REPLY_CHANNELS[c]).join(", ")}; hands off after ${ai.maxReplies} replies.` : null}
+              </p>
+            ) : (
+              <p className="text-muted">
+                Add an AI key first under{" "}
+                <Link href={`/s/${subAccountId}/pages/ai-settings`} className="font-medium text-accent hover:underline">
+                  Pages → AI settings
+                </Link>{" "}
+                (Claude, ChatGPT, Grok or OpenRouter). Without one, conversations go straight to your team.
+              </p>
+            )}
+            <p className="text-muted">A team member&apos;s reply stops the AI in that conversation. Email is never answered by the AI.</p>
+            <FormDialog trigger={ai.enabled ? "Edit" : "Set up AI replies"} triggerVariant={ai.enabled ? "secondary" : "primary"} title="AI replies" action={saveConversationAiAction.bind(null, subAccountId)} submitLabel="Save">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="enabled" defaultChecked={ai.enabled} /> Let the AI reply
+              </label>
+              <fieldset className="space-y-1">
+                <legend className="text-sm font-medium text-ink">Channels</legend>
+                {(Object.keys(AI_REPLY_CHANNELS) as (keyof typeof AI_REPLY_CHANNELS)[]).map((c) => (
+                  <label key={c} className="mr-4 inline-flex items-center gap-2 text-sm">
+                    <input type="checkbox" name="channels" value={c} defaultChecked={ai.channels.includes(c)} /> {AI_REPLY_CHANNELS[c]}
+                  </label>
+                ))}
+              </fieldset>
+              <Field label="Assistant name" name="name" maxLength={60} placeholder="Asha from Smile Dental" defaultValue={ai.name} />
+              <div>
+                <Label htmlFor="ai-instructions">Instructions</Label>
+                <Textarea id="ai-instructions" name="instructions" rows={4} maxLength={4000} placeholder="Help people choose a treatment and get them to book a free consultation: https://…" defaultValue={ai.instructions} />
+              </div>
+              <div>
+                <Label htmlFor="ai-knowledge">Business details</Label>
+                <Textarea id="ai-knowledge" name="knowledge" rows={8} maxLength={20000} placeholder="Services, prices, hours, address, links and common questions. The AI uses only these facts." defaultValue={ai.knowledge} />
+              </div>
+              <div>
+                <Label htmlFor="ai-handoff">Hand-off message</Label>
+                <Textarea id="ai-handoff" name="handoffMessage" rows={2} maxLength={500} placeholder={DEFAULT_HANDOFF} defaultValue={ai.handoffMessage} />
+              </div>
+              <Field label="Hand off after this many AI replies in a conversation" name="maxReplies" type="number" min={1} max={50} defaultValue={String(ai.maxReplies)} />
             </FormDialog>
           </CardBody>
         </Card>

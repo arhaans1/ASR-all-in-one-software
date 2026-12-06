@@ -61,6 +61,7 @@ import {
   setOpportunityStatus,
   updateContact,
   updateContactCustomFields,
+  setLeadScore,
   UserFacingError,
   type DealStatus,
 } from "@asr/core";
@@ -89,7 +90,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       query: z.string().max(200).optional(),
       tag: z.string().max(50).optional(),
       field_conditions: z
-        .array(z.object({ key: z.string().regex(/^[a-z0-9_]{1,64}$/).describe("first_name, last_name, email, phone, company_name, source, or a custom field key"), op: z.enum(FIELD_OPS), value: z.string().max(200).default("") }))
+        .array(z.object({ key: z.string().regex(/^[a-z0-9_]{1,64}$/).describe("first_name, last_name, email, phone, company_name, source, lead_score (gt / lt / is), or a custom field key"), op: z.enum(FIELD_OPS), value: z.string().max(200).default("") }))
         .max(10)
         .optional(),
       deal: z
@@ -104,7 +105,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
       const r = await ctx.as((tx) => listContacts(tx, a.scope.subAccountId, { q: query, tag, fields: field_conditions, deal: deal && { pipelineId: deal.pipeline_id, stageId: deal.stage_id, status: deal.status, none: deal.none }, limit, offset }));
       return {
         total: r.total,
-        contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, companyId: c.companyId, tags: c.tags, dndChannels: c.dndChannels, source: c.source, createdAt: c.createdAt })),
+        contacts: r.rows.map((c) => ({ id: c.id, firstName: c.firstName, lastName: c.lastName, email: c.email, phone: c.phone, company: c.companyName, companyId: c.companyId, tags: c.tags, leadScore: c.leadScore, dndChannels: c.dndChannels, source: c.source, createdAt: c.createdAt })),
       };
     },
     { readOnly: true },
@@ -194,9 +195,9 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "update_contact",
-    "Change a contact's details. Only the fields you pass change. custom_fields sets custom fields by key (list_custom_fields); an empty string clears one. Read-only fields can't be set.",
-    { ...subArg, contact_id: z.uuid(), ...contactFields, custom_fields: z.record(z.string().max(80), z.string().max(10_000)).optional() },
-    async ({ sub_account_id, contact_id, custom_fields, ...f }) => {
+    "Change a contact's details. Only the fields you pass change. custom_fields sets custom fields by key (list_custom_fields); an empty string clears one. Read-only fields can't be set. lead_score sets their lead score (a whole number; raising it can start \"Lead score reached\" automations).",
+    { ...subArg, contact_id: z.uuid(), ...contactFields, custom_fields: z.record(z.string().max(80), z.string().max(10_000)).optional(), lead_score: z.number().int().min(-1_000_000_000).max(1_000_000_000).optional() },
+    async ({ sub_account_id, contact_id, custom_fields, lead_score, ...f }) => {
       const a = await ctx.account(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
@@ -219,6 +220,7 @@ export function crmTools(tool: ToolFn, ctx: McpCtx) {
           if (parsed.errors.length) throw new UserFacingError(parsed.errors[0]!);
           await updateContactCustomFields(tx, sub, contact_id, { set: parsed.set, clear: parsed.clear });
         }
+        if (lead_score !== undefined) await setLeadScore(tx, sub, contact_id, lead_score);
         return { ok: true, url: contactUrl(sub, contact_id) };
       });
     },

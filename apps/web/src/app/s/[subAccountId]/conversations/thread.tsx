@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { fillSnippetAction } from "./snippets/actions";
-import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationStatusAction, setStarredAction, uploadAttachmentAction } from "./actions";
+import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, uploadAttachmentAction } from "./actions";
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -52,6 +52,7 @@ export function Thread({
   timezone = "Asia/Kolkata",
   canManage = false,
   qrNumbers = [],
+  aiChannels = [],
 }: {
   subAccountId: string;
   conversation: Conv;
@@ -68,6 +69,8 @@ export function Thread({
   canManage?: boolean;
   /** WhatsApp (QR) numbers (docs/CONVERSATIONS.md "WhatsApp (QR) numbers"): the composer's "From" picker. */
   qrNumbers?: { id: string; label: string; phone: string | null; linked: boolean }[];
+  /** The channels AI replies are on for (docs/CONVERSATIONS.md "AI replies"); empty when it's off. */
+  aiChannels?: string[];
 }) {
   const router = useRouter();
   // Re-checked every minute and whenever the thread refreshes (a reply opens the window, 24 hours close it).
@@ -290,6 +293,7 @@ export function Thread({
           {c.status === "open" ? "Close" : "Reopen"}
         </Button>
       </header>
+      {c.messages.some((m) => m.direction === "inbound" && aiChannels.includes(m.channel)) ? <AiBanner subAccountId={subAccountId} c={c} /> : null}
       <div className="flex-1 space-y-3 overflow-y-auto bg-surface-muted/40 p-4">
         {c.messages.length === 0 ? <p className="py-10 text-center text-sm text-muted">No messages yet. Say hello below.</p> : null}
         {visible.map((m) => {
@@ -331,6 +335,7 @@ export function Thread({
                     </a>
                   ) : null}
                   {m.channel === "whatsapp_qr" && qrNumbers.length > 1 && qrPhone(m.messagingChannelId) ? <span title={m.direction === "inbound" ? "Received on this number" : "Sent from this number"}>{qrPhone(m.messagingChannelId)} ·</span> : null}
+                  {m.origin === "ai" ? <span title="Written and sent by AI replies">AI ·</span> : null}
                   {m.origin === "mailbox" ? <span title="Sent from the connected mailbox (Gmail, Outlook…), not from this app">Sent from mailbox ·</span> : null}
                   {m.sentByName && mine ? <span>{m.sentByName} ·</span> : null}
                   {zoneTime.format(new Date(m.createdAt))}
@@ -545,5 +550,34 @@ export function Thread({
         )}
       </form>
     </>
+  );
+}
+
+/** AI replies: what the AI is doing in this conversation, with Stop AI / Let AI reply. */
+function AiBanner({ subAccountId, c }: { subAccountId: string; c: Conv }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const on = c.aiStatus === null || c.aiStatus === "active";
+  const text =
+    c.aiStatus === "active" || c.aiPending ? "AI replying" : c.aiStatus === "handed_off" ? "Handed to the team" : c.aiStatus === "off" ? "AI off in this conversation" : "AI replies to new messages";
+  return (
+    <div className="flex items-center gap-2 border-b border-line bg-surface-muted px-4 py-1.5 text-xs text-muted">
+      <span className={cn("size-1.5 rounded-full", on ? "bg-emerald-500" : "bg-zinc-400")} aria-hidden />
+      <span className="flex-1">{text}</span>
+      <button
+        type="button"
+        disabled={pending}
+        className="font-medium text-accent hover:underline disabled:opacity-50"
+        onClick={() =>
+          start(async () => {
+            const res = await setConversationAiAction(subAccountId, c.id, !on);
+            if (!res.ok) toast.error(res.error);
+            else router.refresh();
+          })
+        }
+      >
+        {on ? "Stop AI" : "Let AI reply"}
+      </button>
+    </div>
   );
 }

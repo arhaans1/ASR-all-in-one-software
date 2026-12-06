@@ -1,0 +1,1 @@
+ALTER TABLE "contacts" ADD COLUMN "lead_score" integer DEFAULT 0 NOT NULL;
