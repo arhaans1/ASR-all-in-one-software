@@ -13,6 +13,14 @@ export const GRAPH_PAGE_ID = "111222333";
 /** The Google account every e2e Google Calendar connection signs in as (servers/mocks.ts). */
 export const GOOGLE_ACCOUNT = "dr.priya.calendar@gmail.com";
 
+/** ASR's own Razorpay account, billing agencies for their plan (servers/mocks.ts knows the plans). */
+export const PLATFORM_RAZORPAY = { keyId: "rzp_test_asr", secret: "asr_platform_secret", webhookSecret: "asr_platform_webhook" };
+/** Plan ids → price per charge in paise, GST included (₹2,999 and ₹9,999 a month). */
+export const PLATFORM_PLANS: Record<string, { amount: number; currency: string }> = {
+  plan_asrStarter: { amount: 299_900, currency: "INR" },
+  plan_asrPro: { amount: 999_900, currency: "INR" },
+};
+
 /** The test database (created fresh by servers/start.ts). */
 export function e2eDatabaseUrl() {
   const base = new URL(process.env.TEST_DATABASE_URL ?? "postgres://postgres@localhost:54329/postgres");
@@ -57,5 +65,12 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     // People's own Google calendars (token swaps, free/busy and events go to the mock; the consent screen is stubbed by the tests).
     GOOGLE_OAUTH_CLIENT_ID: "e2e-google-client",
     GOOGLE_OAUTH_CLIENT_SECRET: "e2e-google-secret",
+    // Agencies paying ASR for their plan (subscriptions and payments go to the Razorpay mock; Checkout is stubbed by the tests).
+    PLATFORM_RAZORPAY_KEY_ID: PLATFORM_RAZORPAY.keyId,
+    PLATFORM_RAZORPAY_KEY_SECRET: PLATFORM_RAZORPAY.secret,
+    PLATFORM_RAZORPAY_WEBHOOK_SECRET: PLATFORM_RAZORPAY.webhookSecret,
+    PLATFORM_RAZORPAY_PLAN_STARTER: "plan_asrStarter",
+    PLATFORM_RAZORPAY_PLAN_PRO: "plan_asrPro",
+    PLATFORM_PLAN_PRICES: JSON.stringify({ starter: "₹2,999 / month", pro: "₹9,999 / month" }),
   };
 }
