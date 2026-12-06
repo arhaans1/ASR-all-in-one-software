@@ -132,7 +132,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               </>
             ) : null}
           </div>
-          {open === s.id ? <StepEditor step={s} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} onChange={(p) => update(s.id, p)} /> : null}
+          {open === s.id ? <StepEditor step={s} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} targets={steps.map((t, k) => ({ id: t.id, label: `${k + 1}. ${describeStep(t)}` }))} onChange={(p) => update(s.id, p)} /> : null}
           {s.type === "if_else" ? (
             <div className="grid gap-3 border-t border-line p-3 md:grid-cols-2">
               {(["yes", "no"] as const).map((branch) => (
@@ -560,7 +560,7 @@ function IconBtn({ label, onClick, disabled, children }: { label: string; onClic
   );
 }
 
-function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChange }: { step: WorkflowStep; options: Options; triggerType: TriggerType; disabled: boolean; timeZone: string; onChange: (p: Partial<WorkflowStep>) => void }) {
+function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets, onChange }: { step: WorkflowStep; options: Options; triggerType: TriggerType; disabled: boolean; timeZone: string; targets: { id: string; label: string }[]; onChange: (p: Partial<WorkflowStep>) => void }) {
   const box = "space-y-3 border-t border-line bg-surface-muted/50 px-5 py-4";
   const f = (id: string) => `${s.id}-${id}`;
   switch (s.type) {
@@ -846,6 +846,26 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
             </Select>
           </div>
           <p className="text-xs text-muted">The contact can then sign in to the student portal with their email.</p>
+        </div>
+      );
+    case "go_to":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="max-w-sm min-w-0 flex-1">
+              <Label htmlFor={f("to")}>Go to</Label>
+              <Select id={f("to")} value={s.stepId} disabled={disabled} onChange={(e) => onChange({ stepId: e.target.value })}>
+                <option value="">Choose a step…</option>
+                {targets.filter((t) => t.id !== s.id).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </Select>
+            </div>
+            <div className="w-24">
+              <Label htmlFor={f("times")}>At most</Label>
+              <Input id={f("times")} type="number" min={1} max={100} value={s.times} disabled={disabled} onChange={(e) => onChange({ times: Number(e.target.value) })} />
+            </div>
+            <span className="pb-2 text-sm text-muted">{s.times === 1 ? "time" : "times"}</span>
+          </div>
+          <p className="text-xs text-muted">Jumps to that step (back, to repeat steps, or ahead). After going there this many times, the contact carries on with the next step. Put a wait in the loop, e.g. Wait 1 day → Send email → Go to, for a few daily reminders.</p>
         </div>
       );
     case "start_workflow":

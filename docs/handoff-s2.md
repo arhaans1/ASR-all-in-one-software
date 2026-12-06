@@ -205,5 +205,6 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | (this PR) | More If / else conditions | A field contains a text (any case, multi-choice too), Do not disturb is on (email / WhatsApp / either), an open deal in a stage, access to a course right now (docs/AUTOMATIONS-MCP.md) | 0317 (function) |
 | (this PR) | Math operation step | Add to, take away from, multiply or divide a number or money custom field (blank = 0; amount may use merge fields such as {{webhook.amount}}); skipped for other fields, non-numbers and dividing by 0 (docs/AUTOMATIONS-MCP.md) | — |
 | (this PR) | Wait until they reply, book, pay… | Automation step that carries on as soon as the contact replies, books, pays or has a tag (counted from when the step began), or when its time-out passes; re-checked every few minutes without a log row per check (docs/AUTOMATIONS-MCP.md) | 0318 (function) |
+| (this PR) | Go to step | Automation step that jumps to a main step (back to repeat, or ahead) at most 1-100 times per run, then carries on; a "Wait until…" gone back to starts afresh (docs/AUTOMATIONS-MCP.md) | 0319 (function) |
 
-Migration numbers used by this session: 0306–0318 (next free: 0319).
+Migration numbers used by this session: 0306–0319 (next free: 0320).

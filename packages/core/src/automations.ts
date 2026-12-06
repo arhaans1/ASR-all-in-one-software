@@ -14,7 +14,7 @@ import { accountTimeZones } from "./custom-values";
 import { renderTemplate, type MergeContext } from "./merge-fields";
 import { newInboundKey } from "./inbound-webhook";
 import { queueLimit } from "./plans";
-import { allSteps, compileWorkflow, describeStep, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
+import { allSteps, compileWorkflow, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
 import { sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
@@ -35,6 +35,7 @@ export const workflowInput = z
     const ids = new Set<string>();
     allSteps(v.steps).forEach((s) => {
       if (ids.has(s.id)) ctx.addIssue({ code: "custom", message: "Two steps have the same id", path: ["steps"] });
+      if (s.type === "go_to" && !v.steps.some((t) => t.id === s.stepId && t.id !== s.id)) ctx.addIssue({ code: "custom", message: "Choose the step for “Go to step” (a main step, not this one or one inside an If / else)", path: ["steps"] });
       if (s.type === "wait_until" && s.condition === "has_tag" && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Wait until” step", path: ["steps"] });
       if (s.type === "stop_if" && s.condition.endsWith("tag") && !s.tag) ctx.addIssue({ code: "custom", message: "Choose the tag for the “Stop if” step", path: ["steps"] });
       if (s.type === "wait_event" && s.source === "custom_value" && !/^[a-z0-9_]{1,60}$/.test(s.ref)) ctx.addIssue({ code: "custom", message: "Choose the custom value that holds the event time", path: ["steps"] });
@@ -327,7 +328,8 @@ const MAX_STEPS_PER_RUN = 25;
 
 /** Runs one claimed enrollment until it waits, finishes or fails. */
 async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string): Promise<"waiting" | "completed" | "failed"> {
-  const program = compileWorkflow(z.array(stepSchema).catch([]).parse(e.steps));
+  const steps = z.array(stepSchema).catch([]).parse(e.steps);
+  const program = compileWorkflow(steps);
   const ctx = mergeContext(e, timeZone);
   if (deps.now) ctx.now = deps.now();
   // {{trigger_link.<slug>}}: this contact's own tracked link (loaded only when a step uses one).
@@ -653,6 +655,24 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           const n = Number(row?.n ?? 0);
           detail = `${detail}: ${n === 0 ? "no runs to end" : n === 1 ? "ended 1 run" : `ended ${n} runs`}`;
           break;
+        }
+        case "go_to": {
+          // Only main (top-level) steps can be gone to; the builder and the save check enforce it too.
+          const at = steps.some((t) => t.id === step.stepId && t.id !== step.id) ? programPositions(steps).get(step.stepId) : undefined;
+          if (at === undefined) {
+            kind = "skipped";
+            detail = `${detail}: that step is gone`;
+            break;
+          }
+          const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.workflow_goto(${e.id}, ${step.id}, ${step.times}) as n`));
+          const n = Number(row?.n ?? 0);
+          if (n === 0) {
+            detail = `${detail}: already went ${step.times} ${step.times === 1 ? "time" : "times"}, carrying on`;
+            break;
+          }
+          i = at;
+          await advance(i, "active", null, null, "step", `${detail}: to step ${steps.findIndex((t) => t.id === step.stepId) + 1} (${n} of ${step.times})`);
+          continue;
         }
         case "set_dnd": {
           const [row] = await run((tx) => tx.execute<{ c: string[] }>(sql`select app.workflow_set_dnd(${e.id}, ${textArray(step.channels)}::text[], ${step.on}) as c`));

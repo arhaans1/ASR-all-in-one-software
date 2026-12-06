@@ -233,6 +233,7 @@ export const STEP_TYPES = {
   stop_if: "Stop if…",
   start_workflow: "Start another automation",
   end_workflow: "End another automation",
+  go_to: "Go to step",
   if_else: "If / else",
   webhook: "Send webhook",
   meta_event: "Send Meta event",
@@ -451,6 +452,11 @@ const simpleSteps = [
   z.object({ id, type: z.literal("start_workflow"), workflowId: z.string().trim().min(1, "Choose the automation to start").max(40) }),
   /** Ends the contact's runs of another automation; "" = every other automation they're in. */
   z.object({ id, type: z.literal("end_workflow"), workflowId: z.string().trim().max(40).default("") }),
+  /**
+   * Jumps to a top-level step of this automation (back, to repeat steps, or ahead), at most `times` times per run;
+   * after that the run carries on with the next step. Jumping back over a "Wait until…" starts its wait afresh.
+   */
+  z.object({ id, type: z.literal("go_to"), stepId: z.string().trim().min(1, "Choose the step to go to").max(40), times: z.coerce.number().int().min(1).max(100).default(3) }),
   /** POSTs the contact (JSON) to another system, e.g. Zapier, Make or your own server. HTTPS only. */
   z.object({
     id,
@@ -626,6 +632,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, workflowId: "" };
     case "end_workflow":
       return { id: stepId, type, workflowId: "" };
+    case "go_to":
+      return { id: stepId, type, stepId: "", times: 3 };
     case "webhook":
       return { id: stepId, type, url: "", secret: "" };
     case "meta_event":
@@ -737,6 +745,8 @@ export function describeStep(s: WorkflowStep): string {
       return "Start another automation";
     case "end_workflow":
       return s.workflowId ? "End another automation" : "End all their other automations";
+    case "go_to":
+      return `Go to another step (at most ${s.times} ${s.times === 1 ? "time" : "times"})`;
     case "webhook":
       return s.url ? `Webhook: ${s.url.replace(/^https:\/\//, "").slice(0, 60)}` : "Webhook (add the address)";
     case "meta_event":
