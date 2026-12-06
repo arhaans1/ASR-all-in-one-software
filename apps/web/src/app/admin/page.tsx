@@ -14,12 +14,16 @@ import { DEFAULT_TIME_ZONE, SHORT_TIME, zoneTime } from "@/lib/zone-time";
 
 export const metadata = { title: "Super admin" };
 
-export default async function AdminPage() {
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const q = ((await searchParams).q ?? "").trim();
   // The super-admin check and the page's data in one transaction.
   const me = await requireUser();
   const [all, grants, owner, emailUse] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx)] as const);
   const agencies = all.filter((a) => !a.deletedAt);
   const deleted = all.filter((a) => a.deletedAt);
+  // Search by agency name or address (slug).
+  const needle = q.toLowerCase();
+  const shown = needle ? agencies.filter((a) => a.name.toLowerCase().includes(needle) || a.slug.toLowerCase().includes(needle)) : agencies;
   const openNow = new Set(grants.filter((g) => !g.sub_account_id).map((g) => g.agency_id));
   const totals = {
     agencies: agencies.length,
@@ -121,6 +125,25 @@ export default async function AdminPage() {
           </Card>
         ))}
       </div>
+      <form method="get" className="mb-3 flex flex-wrap items-center gap-2" role="search">
+        <input
+          type="search"
+          name="q"
+          defaultValue={q}
+          placeholder="Search agencies by name or address"
+          aria-label="Search agencies"
+          className={`${inputClass} h-9 max-w-sm`}
+        />
+        <button type="submit" className={buttonClass("secondary", "sm")}>
+          Search
+        </button>
+        {q ? (
+          <Link href="/admin" className="text-sm text-muted hover:text-ink">
+            Clear
+          </Link>
+        ) : null}
+        {q ? <span className="text-sm text-muted">{shown.length === 0 ? `No agencies match "${q}".` : `${shown.length} of ${agencies.length}`}</span> : null}
+      </form>
       <div className={table.wrap}>
         <table className={table.table}>
           <thead className={table.head}>
@@ -137,7 +160,7 @@ export default async function AdminPage() {
             </tr>
           </thead>
           <tbody>
-            {agencies.map((a) => (
+            {shown.map((a) => (
               <tr key={a.id} className={table.row}>
                 <td className={table.td}>
                   <div className="flex flex-wrap items-center gap-2">

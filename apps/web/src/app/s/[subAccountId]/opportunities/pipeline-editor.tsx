@@ -247,7 +247,7 @@ export function PipelineEditor({
           </div>
           {canDelete ? (
             <ActionForm action={deletePipelineAction.bind(null, subAccountId, pipeline.id)}>
-              <SubmitButton variant="danger" size="sm">
+              <SubmitButton variant="danger" size="sm" confirm={`Delete the ${pipeline.name} pipeline for good, with its stages? It can't be undone.`}>
                 Delete pipeline
               </SubmitButton>
             </ActionForm>

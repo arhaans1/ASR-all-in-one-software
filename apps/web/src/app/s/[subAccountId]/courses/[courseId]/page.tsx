@@ -281,7 +281,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
             <CardHeader title="Delete course" description="Removes all modules, lessons, enrollments and progress. Its discussion group stays, unlinked." />
             <CardBody>
               <ActionForm action={deleteCourseAction.bind(null, subAccountId, courseId)}>
-                <SubmitButton variant="danger" size="sm">Delete course</SubmitButton>
+                <SubmitButton variant="danger" size="sm" confirm="Delete this course for good, with its lessons, and remove everyone's access? It can't be undone.">Delete course</SubmitButton>
               </ActionForm>
             </CardBody>
           </Card>
