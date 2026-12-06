@@ -24,7 +24,7 @@ const KIND: Record<CopyKind, { label: string; icon: typeof FileText; help: strin
   nurture: { label: "Nurture sequences", icon: Mail, help: "15 recovery and 20 buyer emails, the assessment unlock and call-booking messages, six weeks of WhatsApp group posts." },
   page_build: { label: "Build sales + thank-you pages", icon: LayoutTemplate, help: "From the APPROVED sales copy, into this funnel's draft pages. Never publishes." },
 };
-const TONE: Record<string, "neutral" | "warning" | "success" | "danger"> = { queued: "neutral", running: "warning", revising: "warning", needs_review: "success", completed: "success", failed: "danger", cancelled: "neutral" };
+const TONE: Record<string, "neutral" | "warning" | "success" | "danger"> = { queued: "neutral", running: "warning", revising: "warning", needs_review: "success", completed: "success", failed: "danger", cancelled: "neutral", stuck: "danger" };
 const lines = (v: string) => v.split("\n").map((x) => x.trim()).filter(Boolean);
 
 const ALL_LABELS: Record<string, string> = { ...Object.fromEntries(Object.entries(KIND).map(([k, v]) => [k, v.label])), ...Object.fromEntries(Object.entries(IMAGE).map(([k, v]) => [k, v.label])) };
