@@ -224,6 +224,8 @@ export const STEP_TYPES = {
   notify_team: "Notify team",
   grant_course: "Give course access",
   grant_community: "Give community access",
+  revoke_course: "Remove course access",
+  revoke_community: "Remove community access",
   request_review: "Ask for a review",
   adjust_score: "Change lead score",
   stop_if: "Stop if…",
@@ -411,6 +413,8 @@ const simpleSteps = [
   }),
   z.object({ id, type: z.literal("grant_course"), courseId: z.string().min(1, "Choose a course") }),
   z.object({ id, type: z.literal("grant_community"), communityId: z.string().min(1, "Choose a community") }),
+  z.object({ id, type: z.literal("revoke_course"), courseId: z.string().min(1, "Choose a course") }),
+  z.object({ id, type: z.literal("revoke_community"), communityId: z.string().min(1, "Choose a community") }),
   /** Sends a review request (docs/REPUTATION.md) with the account's Reputation message and a private rating link. */
   z.object({ id, type: z.literal("request_review"), channel: z.enum(["email", "whatsapp_qr", "whatsapp"]).default("whatsapp_qr") }),
   /** Adds points to, takes points from, or sets the contact's lead score (whole numbers; can go below 0). */
@@ -577,6 +581,10 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, courseId: "" };
     case "grant_community":
       return { id: stepId, type, communityId: "" };
+    case "revoke_course":
+      return { id: stepId, type, courseId: "" };
+    case "revoke_community":
+      return { id: stepId, type, communityId: "" };
     case "request_review":
       return { id: stepId, type, channel: "whatsapp_qr" };
     case "adjust_score":
@@ -677,6 +685,10 @@ export function describeStep(s: WorkflowStep): string {
       return "Give course access";
     case "grant_community":
       return "Give community access";
+    case "revoke_course":
+      return "Remove course access";
+    case "revoke_community":
+      return "Remove community access";
     case "request_review":
       return `Ask for a review (${s.channel === "email" ? "email" : s.channel === "whatsapp_qr" ? "WhatsApp (QR)" : "WhatsApp"})`;
     case "adjust_score":

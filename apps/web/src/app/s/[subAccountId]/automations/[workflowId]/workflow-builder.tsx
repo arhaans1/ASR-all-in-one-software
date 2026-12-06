@@ -709,6 +709,28 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
           <p className="w-full text-xs text-muted">Booked, paid and replied count only since the contact entered this workflow.</p>
         </div>
       );
+    case "revoke_course":
+    case "revoke_community": {
+      const course = s.type === "revoke_course";
+      const list = course ? options.courses : options.communities;
+      const value = s.type === "revoke_course" ? s.courseId : s.communityId;
+      return (
+        <div className={box}>
+          <div className="max-w-sm">
+            <Label htmlFor={f("revoke")}>{course ? "Course" : "Community"}</Label>
+            <Select id={f("revoke")} value={value} disabled={disabled} onChange={(e) => onChange(course ? { courseId: e.target.value } : { communityId: e.target.value })}>
+              <option value="">Choose…</option>
+              {list.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          </div>
+          <p className="text-xs text-muted">
+            {course
+              ? "Their progress is kept, so giving access again later picks up where they left off. Removing a bundle also removes the courses only that bundle gave."
+              : "They lose the community in the student portal; their posts stay."}
+          </p>
+        </div>
+      );
+    }
     case "grant_community":
       return (
         <div className={box}>

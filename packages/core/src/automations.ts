@@ -607,6 +607,20 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           await run((tx) => tx.execute(sql`select app.workflow_grant_course(${e.id}, ${step.courseId}::uuid)`));
           break;
         }
+        case "revoke_course":
+        case "revoke_community": {
+          const course = step.type === "revoke_course";
+          const [row] = await run((tx) =>
+            course
+              ? tx.execute<{ done: boolean }>(sql`select app.workflow_revoke_course(${e.id}, ${step.courseId}::uuid) as done`)
+              : tx.execute<{ done: boolean }>(sql`select app.workflow_revoke_community(${e.id}, ${step.communityId}::uuid) as done`),
+          );
+          if (!row?.done) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: skipped (they didn't have access)`;
+          }
+          break;
+        }
         case "request_review": {
           // Reputation (docs/REPUTATION.md): the account's message with a private rating link, through the chosen channel.
           const channel = step.channel;
