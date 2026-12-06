@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import sharp from "sharp";
 import { UserFacingError } from "./errors";
+import { loadSharp } from "./lazy-modules";
 
 /**
  * Images portal members attach to community posts. Portal members have no Supabase session, so the
@@ -17,6 +17,7 @@ export async function compressCommunityImage(input: Buffer): Promise<{ data: Buf
   if (input.length === 0) throw new UserFacingError("Choose an image.");
   if (input.length > MAX_COMMUNITY_IMAGE_BYTES) throw new UserFacingError("Images can be up to 5 MB.");
   let format: string | undefined;
+  const sharp = await loadSharp();
   try {
     format = (await sharp(input, { limitInputPixels: 50_000_000 }).metadata()).format;
   } catch {

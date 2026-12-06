@@ -6,7 +6,7 @@ import { buttonClass } from "@/components/ui/button";
 import { AppShell } from "@/components/shell/app-shell";
 import { homeSections } from "@/components/shell/home-sections";
 import { Badge, Card, Field, formatDate, inputClass, PageHeader, table } from "@/components/ui";
-import { asSuperAdmin } from "@/lib/session";
+import { asSuperAdmin, requireUser } from "@/lib/session";
 import { BrandColorField } from "@/components/brand-color-field";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { archiveAgencyAction, createAgencyWithOwnerAction, ownerCloseAction, ownerOpenAction, restoreAgencyAction, sendTestEmailAction, setAgencyPlanAction, updateAgencyAction } from "./actions";
@@ -16,6 +16,7 @@ export const metadata = { title: "Super admin" };
 
 export default async function AdminPage() {
   // The super-admin check and the page's data in one transaction.
+  const me = await requireUser();
   const [all, grants, owner, emailUse] = await asSuperAdmin(async (tx) => [await listAllAgencies(tx), await mySupportGrants(tx), await isPlatformOwner(tx), await platformEmailUsage(tx)] as const);
   const agencies = all.filter((a) => !a.deletedAt);
   const deleted = all.filter((a) => a.deletedAt);
@@ -43,9 +44,16 @@ export default async function AdminPage() {
               </Link>
             </>
           ) : null}
-          <ActionForm action={sendTestEmailAction}>
-            <SubmitButton variant="secondary">Send test email</SubmitButton>
-          </ActionForm>
+          <ConfirmDialog
+            trigger="Send test email"
+            triggerVariant="secondary"
+            triggerSize="md"
+            danger={false}
+            title="Send a test email?"
+            description={me.email ? `A test of platform email (invitations) goes to ${me.email}, through Resend.` : "Your account has no email address to send it to."}
+            action={sendTestEmailAction}
+            confirmLabel="Send test email"
+          />
           <FormDialog
             trigger="New agency"
             title="New agency"

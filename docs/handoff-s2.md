@@ -201,6 +201,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #334 | Set Do not disturb step | Automation step that turns DND on or off for email and / or WhatsApp, with a note naming the automation; skipped when nothing changes (docs/AUTOMATIONS-MCP.md) | 0313 (function) |
 | #335 | Document status changed trigger | Starts automations when a contact's proposal, estimate, contract or invoice is sent, viewed, accepted, declined, signed or paid; filter by kind and status (docs/AUTOMATIONS-MCP.md) | 0314 (functions and a trigger) |
 | #337 | Triggers: task completed, note added | A contact's task marked done (optionally only one person's tasks); a note a team member writes (optionally containing a keyword; system and automation notes never count, so automations can't set each other off) (docs/AUTOMATIONS-MCP.md) | 0315 (functions and triggers) |
-| (this PR) | Remove course / community access steps | Automation steps that take away a course (and the courses only that bundle gave) or a community, e.g. after a failed payment and a grace wait; skipped when they had no access (docs/AUTOMATIONS-MCP.md) | 0316 (functions) |
+| #340 | Remove course / community access steps | Automation steps that take away a course (and the courses only that bundle gave) or a community, e.g. after a failed payment and a grace wait; skipped when they had no access (docs/AUTOMATIONS-MCP.md) | 0316 (functions) |
+| (this PR) | More If / else conditions | A field contains a text (any case, multi-choice too), Do not disturb is on (email / WhatsApp / either), an open deal in a stage, access to a course right now (docs/AUTOMATIONS-MCP.md) | 0317 (function) |
 
-Migration numbers used by this session: 0306–0316 (next free: 0317).
+Migration numbers used by this session: 0306–0317 (next free: 0318).

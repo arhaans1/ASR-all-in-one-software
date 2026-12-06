@@ -252,6 +252,10 @@ export const BRANCH_CONDITIONS = {
   field_equals: "a field equals",
   field_not_empty: "a field is filled in",
   field_at_least: "a number field is at least",
+  field_contains: "a field contains",
+  dnd_on: "Do not disturb is on",
+  in_stage: "they have an open deal in a stage",
+  has_course: "they have access to a course",
   random: "a random split (A/B test)",
 } as const;
 export type BranchCondition = keyof typeof BRANCH_CONDITIONS;
@@ -719,6 +723,14 @@ export function describeStep(s: WorkflowStep): string {
               ? `${s.field || "a field"} is at least ${s.value || "0"}`
               : s.condition === "field_not_empty"
                 ? `${s.field || "a field"} is filled in`
+              : s.condition === "field_contains"
+                ? `${s.field || "a field"} contains “${s.value}”`
+              : s.condition === "dnd_on"
+                ? `Do not disturb is on${s.field === "email" ? " for email" : s.field === "whatsapp" ? " for WhatsApp" : ""}`
+              : s.condition === "in_stage"
+                ? "they have an open deal in the stage"
+              : s.condition === "has_course"
+                ? "they have access to the course"
                 : s.condition === "random"
                   ? `random ${randomPercent(s.value)}% (A/B split)`
                   : BRANCH_CONDITIONS[s.condition];

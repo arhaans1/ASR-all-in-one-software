@@ -1,8 +1,9 @@
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import { agencyAiKeys, aiBudgets, type UserTx } from "@asr/db";
 import { and, eq, sql, type SQL } from "drizzle-orm";
-import OpenAI, { toFile } from "openai";
+import type OpenAI from "openai";
 import { z } from "zod";
+import { loadAnthropic, loadOpenAI } from "../lazy-modules";
 import { decryptSecret, encryptSecret } from "../ai";
 import { UserFacingError } from "../errors";
 import { guarded } from "../permissions";
@@ -48,7 +49,17 @@ export async function resolveProviderKey(tx: UserTx, subAccountId: string, provi
 
 // ── Routing ───────────────────────────────────────────────────────────────────────────────
 export async function getRouting(tx: UserTx, agencyId: string): Promise<Record<JobType, { provider: GenProvider; model: string; custom: boolean }>> {
-  const rows = await tx.execute<{ job_type: JobType; provider: GenProvider; model: string }>(sql`select job_type, provider, model from public.agency_ai_routing where agency_id = ${agencyId}::uuid`);
+  return routingFrom(await tx.execute<{ job_type: JobType; provider: GenProvider; model: string }>(sql`select job_type, provider, model from public.agency_ai_routing where agency_id = ${agencyId}::uuid`));
+}
+/** The same routing found from a client account (its agency's), so a page can load it before it knows the agency. */
+export async function getSubAccountRouting(tx: UserTx, subAccountId: string) {
+  return routingFrom(
+    await tx.execute<{ job_type: JobType; provider: GenProvider; model: string }>(sql`
+      select r.job_type, r.provider, r.model from public.agency_ai_routing r
+      join public.sub_accounts s on s.agency_id = r.agency_id where s.id = ${subAccountId}::uuid`),
+  );
+}
+function routingFrom(rows: { job_type: JobType; provider: GenProvider; model: string }[]) {
   return Object.fromEntries(
     JOB_TYPES.map((j) => {
       const r = rows.find((x) => x.job_type === j);
@@ -242,7 +253,7 @@ export type TextResult = { text: string; usage: Usage };
 /** One text call. Anthropic caches the skill prefix (cache hits bill at 0.05x of input on these models' price). */
 export async function generateText(req: TextRequest, deps: { anthropic?: (key: string) => Anthropic; openai?: (key: string, baseURL?: string) => OpenAI } = {}): Promise<TextResult> {
   if (req.provider === "anthropic") {
-    const client = deps.anthropic ? deps.anthropic(req.apiKey) : new Anthropic({ apiKey: req.apiKey, timeout: 600_000, maxRetries: 1 });
+    const client = deps.anthropic ? deps.anthropic(req.apiKey) : new (await loadAnthropic())({ apiKey: req.apiKey, timeout: 600_000, maxRetries: 1 });
     const cached = (req.cachedSystem ?? []).filter(Boolean);
     const system = [
       ...cached.map((text, i) => ({ type: "text" as const, text, ...(i === cached.length - 1 ? { cache_control: { type: "ephemeral" as const } } : {}) })),
@@ -262,7 +273,7 @@ export async function generateText(req: TextRequest, deps: { anthropic?: (key: s
     };
   }
   const baseURL = req.provider === "xai" ? "https://api.x.ai/v1" : req.provider === "openrouter" ? "https://openrouter.ai/api/v1" : undefined;
-  const client = deps.openai ? deps.openai(req.apiKey, baseURL) : new OpenAI({ apiKey: req.apiKey, baseURL, timeout: 600_000, maxRetries: 1 });
+  const client = deps.openai ? deps.openai(req.apiKey, baseURL) : new (await loadOpenAI()).default({ apiKey: req.apiKey, baseURL, timeout: 600_000, maxRetries: 1 });
   const res = await client.chat.completions.create({
     model: req.model,
     max_completion_tokens: req.maxTokens ?? 16000,
@@ -324,7 +335,8 @@ export async function generateImage(req: ImageRequest, deps: { openai?: (key: st
     b64 = ((await res.json()) as { data?: { b64_json?: string }[] }).data?.[0]?.b64_json;
   } else {
     const baseURL = req.provider === "xai" ? "https://api.x.ai/v1" : undefined;
-    const client = deps.openai ? deps.openai(req.apiKey, baseURL) : new OpenAI({ apiKey: req.apiKey, baseURL, timeout: 300_000, maxRetries: 1 });
+    const { default: OpenAIClient, toFile } = await loadOpenAI();
+    const client = deps.openai ? deps.openai(req.apiKey, baseURL) : new OpenAIClient({ apiKey: req.apiKey, baseURL, timeout: 300_000, maxRetries: 1 });
     const common = { model: req.model, prompt: req.prompt, n: 1 };
     const res =
       req.provider === "openai" && refs.length
