@@ -4,10 +4,10 @@ import { formSteps, missingInStep, safeFormCss, type FormValues } from "@asr/cor
 import type { FormField, FormLayout } from "@asr/core/form-schema";
 import type { PopupHeader } from "@asr/core/popup-header";
 import { formButtonStyle, formThemeCss, googleFontFamily, googleFontHref, hasFormTheme, resolveFormTheme, type FormTheme, type PageLook, type ResolvedFormTheme } from "@asr/core/form-theme";
-import { CheckCircle2, Loader2, Star } from "lucide-react";
+import { CheckCircle2, ChevronDown, Loader2, Star } from "lucide-react";
 import { checkEmailTypo, checkLeadPhone, parseEmail, suggestEmail } from "@asr/core/lead-check";
-import { countryOptions, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { countryOptions, flag, getCountryCallingCode, isCountryCode, normalizePhone, type CountryCode } from "@asr/core/phone";
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { browserTracking, firePixelEvent } from "@/lib/tracker-client";
 import { cn } from "../ui/cn";
 import { SignaturePad } from "./signature-pad";
@@ -23,6 +23,14 @@ export type PublicFormData = {
 
 const inputCls =
   "asr-input w-full rounded-xl border border-current/15 bg-white/90 px-3.5 py-2.5 text-[15px] text-[#0b0b10] shadow-xs outline-none placeholder:text-black/35 focus:border-[var(--fp)] focus:ring-2 focus:ring-[var(--fp)]/25";
+
+/**
+ * Runs a field check after the tap that moved focus away has landed. On phones, the blur comes in the middle of a
+ * tap: an error line shown right then pushes what was tapped (the consent box) down, and the tap misses it.
+ */
+type AfterTap = (fn: () => void) => void;
+const AfterTapContext = createContext<AfterTap>((fn) => fn());
+const TAP_WINDOW_MS = 800;
 
 /** The page and referrer (kept on the submission as before; ad parameters now come with `tracking`). */
 function captureMeta(): Record<string, string> {
@@ -97,6 +105,21 @@ export function PublicForm({
   const leads = !!form.settings.validateLeads && !preview;
   const countryOf = (f: FormField) => (values[`${f.id}__country`] as CountryCode | undefined) ?? country;
   const valueOf = (f: FormField) => (Array.isArray(values[f.id]) ? "" : String(values[f.id] ?? "")).trim();
+
+  const pointerAt = useRef(0);
+  const afterTap: AfterTap = (fn) => {
+    if (Date.now() - pointerAt.current > TAP_WINDOW_MS) return fn();
+    let done = false;
+    const run = () => {
+      if (done) return;
+      done = true;
+      document.removeEventListener("click", run, true);
+      // After the click has reached what was tapped.
+      setTimeout(fn, 0);
+    };
+    document.addEventListener("click", run, true);
+    setTimeout(run, 500);
+  };
 
   /** Checks one email or phone field (phones in the browser; emails also on the server: mail servers, throwaway domains). */
   const check = async (f: FormField): Promise<boolean> => {
@@ -250,6 +273,7 @@ export function PublicForm({
     return leads && !errors[f.id] && !!c && c.value === valueOf(f) && c.status === "ok";
   };
   return (
+    <AfterTapContext.Provider value={afterTap}>
     <form
       ref={formRef}
       onSubmit={(e) => {
@@ -259,6 +283,7 @@ export function PublicForm({
         } else void onSubmit(e);
       }}
       noValidate
+      onPointerDownCapture={() => (pointerAt.current = Date.now())}
       className={cn("asr-form space-y-4 text-left", form.settings.layout === "one_per_screen" && "asr-one-per-screen")}
       data-form-id={form.id}
       data-step={at + 1}
@@ -290,7 +315,7 @@ export function PublicForm({
           checking={checks[f.id]?.status === "checking" && checks[f.id]?.value === valueOf(f)}
           verified={verified(f)}
           onChange={(v) => set(f.id, v)}
-          onBlur={leads ? () => void check(f) : undefined}
+          onBlur={leads ? () => afterTap(() => void check(f)) : undefined}
           defs={form.customDefs}
           country={countryOf(f)}
           onCountry={(c) => set(`${f.id}__country`, c)}
@@ -315,6 +340,7 @@ export function PublicForm({
         </button>
       </div>
     </form>
+    </AfterTapContext.Provider>
   );
 }
 
@@ -602,6 +628,7 @@ function PhoneField({
   const [options, setOptions] = useState<ReturnType<typeof countryOptions> | null>(null);
   useEffect(() => setOptions((COUNTRIES ??= countryOptions())), []);
   const [hint, setHint] = useState<string | null>(null);
+  const afterTap = useContext(AfterTapContext);
   const dial = `+${getCountryCallingCode(country)}`;
   const message = error ?? hint;
   return (
@@ -611,6 +638,12 @@ function PhoneField({
         {f.required ? <span className="ml-0.5 text-red-500">*</span> : null}
       </label>
       <div className="flex gap-2">
+        {/* Closed, it shows just the flag and dial code (the names don't fit on a phone); open, the full list. */}
+        <div className={cn(inputCls, "relative flex w-[6.25rem] shrink-0 items-center gap-1 px-2.5 focus-within:border-[var(--fp)] focus-within:ring-2 focus-within:ring-[var(--fp)]/25")}>
+          <span aria-hidden className="asr-dial min-w-0 flex-1 truncate">
+            {flag(country)} {dial}
+          </span>
+          <ChevronDown aria-hidden className="size-3.5 shrink-0 opacity-50" />
         <select
           aria-label="Country"
           value={country}
@@ -618,7 +651,7 @@ function PhoneField({
             onCountry(e.target.value as CountryCode);
             setHint(null);
           }}
-          className={cn(inputCls, "w-[7.5rem] shrink-0 px-2")}
+          className="absolute inset-0 size-full cursor-pointer appearance-none opacity-0"
         >
           {options ? (
             options.map((o) => (
@@ -632,6 +665,7 @@ function PhoneField({
             </option>
           )}
         </select>
+        </div>
         <div className="relative min-w-0 flex-1">
           <input
             id={id}
@@ -651,8 +685,10 @@ function PhoneField({
             onBlur={() => {
               if (!value.trim()) return;
               const r = normalizePhone(value, country);
-              setHint(r.ok ? null : r.error);
-              if (r.ok && r.country !== country) onCountry(r.country);
+              afterTap(() => {
+                setHint(r.ok ? null : r.error);
+                if (r.ok && r.country !== country) onCountry(r.country);
+              });
               onBlur?.();
             }}
             className={stateCls(cn(inputCls, "pr-10"), !!message, verified && !message)}

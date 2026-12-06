@@ -10,6 +10,7 @@ import {
   camInputsSchema,
   createAgency,
   createSubAccount,
+  cutoutBackground,
   enqueueJob,
   fitExact,
   fitSafeZone,
@@ -169,6 +170,47 @@ describe("sizes, fitting and the inventory", () => {
     expect(qaPrompt(story, "image_ads", { logo: true, master: true })).toContain('"safe_zone"');
     expect(qaPrompt(ads[1]!, "image_ads", { logo: true, master: true })).not.toContain("safe_zone");
     expect(parseBatchOutput('{"custom_id":"a","response":{"status_code":200,"body":{"data":[{"b64_json":"QQ=="}]}}}\n{"custom_id":"b","response":{"status_code":400}}')).toEqual(new Map([["a", "QQ=="], ["b", null]]));
+  });
+});
+
+describe("transparent product boxes and bundle", () => {
+  // A white canvas with an orange "box" holding a white label, and a soft grey edge.
+  const scene = (bg = { r: 255, g: 255, b: 255 }) =>
+    sharp({ create: { width: 400, height: 200, channels: 3, background: bg } })
+      .composite([
+        { input: { create: { width: 204, height: 104, channels: 3, background: { r: 245, g: 245, b: 245 } } }, left: 98, top: 48 },
+        { input: { create: { width: 200, height: 100, channels: 3, background: { r: 244, g: 163, b: 0 } } }, left: 100, top: 50 },
+        { input: { create: { width: 60, height: 20, channels: 3, background: { r: 255, g: 255, b: 255 } } }, left: 170, top: 90 },
+      ])
+      .png()
+      .toBuffer();
+  const alphaAt = async (img: Buffer, x: number, y: number) => (await sharp(img).ensureAlpha().extract({ left: x, top: y, width: 1, height: 1 }).raw().toBuffer())[3];
+
+  it("clears the background joined to the edges (white on the box stays) and trims the bundle to its contents", async () => {
+    const out = await cutoutBackground(await scene());
+    expect(out.cut).toBe(true);
+    expect(await sharp(out.data).metadata()).toMatchObject({ width: 400, height: 200, hasAlpha: true });
+    expect(await alphaAt(out.data, 5, 5)).toBe(0);
+    expect(await alphaAt(out.data, 150, 70)).toBe(255); // the box
+    expect(await alphaAt(out.data, 200, 100)).toBe(255); // the white label on it
+    const trimmed = await cutoutBackground(await scene(), { trim: true });
+    expect(trimmed.width).toBeLessThan(230);
+    expect(trimmed.height).toBeLessThan(120);
+    expect(await sharp(trimmed.data).metadata()).toMatchObject({ width: trimmed.width, height: trimmed.height });
+    // Already transparent: kept, and still trimmed.
+    const again = await cutoutBackground(out.data, { trim: true });
+    expect(again).toMatchObject({ cut: true, width: trimmed.width, height: trimmed.height });
+  });
+
+  it("leaves a busy or nearly empty image alone", async () => {
+    const busy = await sharp({ create: { width: 100, height: 100, channels: 3, background: "#ffffff" } })
+      .composite([{ input: { create: { width: 50, height: 100, channels: 3, background: "#123456" } }, left: 0, top: 0 }, { input: { create: { width: 25, height: 100, channels: 3, background: "#ab3456" } }, left: 75, top: 0 }])
+      .png()
+      .toBuffer();
+    expect((await cutoutBackground(busy)).cut).toBe(false);
+    const blank = await sharp({ create: { width: 100, height: 100, channels: 3, background: "#ffffff" } }).png().toBuffer();
+    const r = await cutoutBackground(blank, { trim: true });
+    expect(r).toMatchObject({ cut: false, width: 100, height: 100 });
   });
 });
 

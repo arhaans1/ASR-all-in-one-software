@@ -15,6 +15,7 @@ import {
   funnelMergeFields,
   getFunnel,
   getPublishedPage,
+  idleFormAutomations,
   instantiateFunnelTemplate,
   parseFunnelSettings,
   publishFunnel,
@@ -197,6 +198,21 @@ describe("adding the funnel's own forms", () => {
     const other = await as((tx) => createFormFromSpec(tx, scope(), { name: "Survey", fields: [{ kind: "email", required: true }] }));
     expect((await as((tx) => addFormToFunnel(tx, subAccountId, id, other.id, { wire: false }))).wired).toEqual([]);
     for (const w of await formTriggered()) expect((w.trigger as { formIds?: string[] }).formIds ?? []).not.toContain(other.id);
+  });
+
+  it("reports the draft automations a form starts (it takes submissions, but no deal is made) until the funnel is published", async () => {
+    const { id } = await as((tx) => instantiateFunnelTemplate(tx, scope(), { type: "cam", name: "Course idle" }));
+    const sales = await as((tx) => createFormFromSpec(tx, scope(), { name: "Idle sales form", fields: [{ kind: "email", required: true }] }));
+    const { wired } = await as((tx) => addFormToFunnel(tx, subAccountId, id, sales.id));
+    expect(wired.length).toBeGreaterThan(0);
+    const idle = await as((tx) => idleFormAutomations(tx, subAccountId, [sales.id]));
+    expect(idle.map((w) => w.id).sort()).toEqual(wired.map((w) => w.id).sort());
+    expect(idle.every((w) => w.status === "draft" && w.formIds.includes(sales.id))).toBe(true);
+    // A form no automation names: nothing to report.
+    const other = await as((tx) => createFormFromSpec(tx, scope(), { name: "Idle survey", fields: [{ kind: "email", required: true }] }));
+    expect(await as((tx) => idleFormAutomations(tx, subAccountId, [other.id]))).toEqual([]);
+    await as((tx) => publishFunnel(tx, subAccountId, id, { allowPlaceholders: true }));
+    expect(await as((tx) => idleFormAutomations(tx, subAccountId, [sales.id]))).toEqual([]);
   });
 });
 
