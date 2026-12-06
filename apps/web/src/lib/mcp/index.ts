@@ -11,6 +11,7 @@ import { metaAdsTools } from "./tools-meta-ads";
 import { moreTools } from "./tools-more";
 import { pageTools } from "./tools-pages";
 import { pipelineTools } from "./tools-pipelines";
+import { productTools } from "./tools-products";
 import { projectTools } from "./tools-projects";
 import { studioTools } from "./tools-studio";
 import { whatsappTools } from "./tools-whatsapp";
@@ -49,6 +50,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   pageTools(tool, ctx);
   moreTools(tool, ctx);
   lmsTools(tool, ctx);
+  productTools(tool, ctx);
   documentTools(tool, ctx);
   projectTools(tool, ctx);
   studioTools(tool, ctx);
