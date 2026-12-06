@@ -1,5 +1,7 @@
 import { WEEKDAYS, type Weekday } from "./availability";
 import { emailDesignSchema } from "./email-design";
+import { DATE_FORMATS, FORMATTER_ACTIONS, type FormatterAction } from "./formatter";
+export { DATE_FORMATS, FORMATTER_ACTIONS, type DateFormat, type FormatterAction } from "./formatter";
 import { CUSTOM_EVENT_NAME, defaultActionSource, isValidMetaEventName, META_ACTION_SOURCES, META_IDENTITY_KEYS, type MetaActionSource, type MetaIdentityKey } from "./meta-event-schema";
 import { z } from "zod";
 
@@ -262,8 +264,10 @@ export const STEP_TYPES = {
   move_opportunity: "Move deal to stage",
   set_opportunity_status: "Set deal status",
   update_opportunity: "Update deal (name, value, owner)",
+  update_appointment: "Update appointment status (showed, no-show, cancelled)",
   update_field: "Update contact field",
   number_math: "Math operation (number field)",
+  formatter: "Formatter (text, number, date)",
   assign_owner: "Assign owner",
   set_dnd: "Set Do not disturb",
   add_note: "Add note",
@@ -473,6 +477,31 @@ const simpleSteps = [
     field: z.string().trim().min(1, "Choose a number field").max(60),
     op: z.enum(["add", "subtract", "multiply", "divide"]),
     amount: z.string().trim().min(1, "Enter the amount").max(200),
+  }),
+  /**
+   * Marks the contact's appointment showed (completed), no-show or cancelled: a booked one, for showed / no-show the
+   * latest that has started (last 30 days), for cancelled the next one. `calendarIds` [] = any calendar (or the ones an
+   * appointment trigger is narrowed to). Starts "Appointment marked…" automations; a cancel removes the calendar event.
+   */
+  z.object({
+    id,
+    type: z.literal("update_appointment"),
+    status: z.enum(["completed", "no_show", "cancelled"]).default("completed"),
+    calendarIds: z.array(z.string().min(1).max(64)).max(50).default([]),
+  }),
+  /**
+   * Formats text, a number or a date (`input`, with merge fields) — GHL's Formatter. The result is
+   * {{formatter.result}} in later steps and is saved to a contact field when `field` is set. `option` / `option2`
+   * depend on the action: find / replace with, characters to keep, decimals, currency, date format, amount / unit.
+   */
+  z.object({
+    id,
+    type: z.literal("formatter"),
+    action: z.enum(Object.keys(FORMATTER_ACTIONS) as [FormatterAction, ...FormatterAction[]]),
+    input: z.string().max(5000).default(""),
+    option: z.string().max(200).default(""),
+    option2: z.string().max(200).default(""),
+    field: z.string().trim().max(60).default(""),
   }),
   /** Turns Do not disturb on or off for email and / or WhatsApp (nothing is sent on a channel that's on). */
   z.object({
@@ -716,6 +745,10 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, field: "", value: "" };
     case "number_math":
       return { id: stepId, type, field: "", op: "add", amount: "1" };
+    case "update_appointment":
+      return { id: stepId, type, status: "completed", calendarIds: [] };
+    case "formatter":
+      return { id: stepId, type, action: "title", input: "{{contact.first_name}}", option: "", option2: "", field: "" };
     case "assign_owner":
       return { id: stepId, type, userIds: [], keepExisting: true };
     case "set_dnd":
@@ -844,6 +877,17 @@ export function describeStep(s: WorkflowStep): string {
       return s.value.trim() ? `Set ${fieldName(s.field)} to “${s.value.trim().slice(0, 40)}”` : `Clear ${fieldName(s.field)}`;
     case "number_math":
       return s.op === "add" ? `Add ${s.amount} to ${s.field}` : s.op === "subtract" ? `Take ${s.amount} from ${s.field}` : s.op === "multiply" ? `Multiply ${s.field} by ${s.amount}` : `Divide ${s.field} by ${s.amount}`;
+    case "update_appointment":
+      return s.status === "cancelled" ? "Cancel their next appointment" : `Mark their appointment ${s.status === "no_show" ? "no-show" : "showed"}`;
+    case "formatter": {
+      const what =
+        s.action === "date_format"
+          ? `Date: ${(DATE_FORMATS as Record<string, string>)[s.option] ?? DATE_FORMATS["d MMM yyyy"]}`
+          : s.action === "date_add"
+            ? `Date: ${Number(s.option) < 0 ? "take away" : "add"} ${Math.abs(Number(s.option)) || "?"} ${s.option2 || "days"}`
+            : FORMATTER_ACTIONS[s.action];
+      return `Formatter (${what})${s.field ? ` → ${fieldName(s.field)}` : ""}`;
+    }
     case "assign_owner":
       return s.userIds.length > 1 ? `Assign owner (shared between ${s.userIds.length} people)` : "Assign owner";
     case "set_dnd":

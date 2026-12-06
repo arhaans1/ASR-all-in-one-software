@@ -30,6 +30,8 @@ import { DEFAULT_REVIEW_MESSAGE, DEFAULT_REVIEW_SUBJECT, newReviewToken, reviewL
 import { descNullsLast } from "./sql-order";
 import { formatMoney } from "./payments";
 import { documentLink } from "./documents";
+import { formatValue } from "./formatter";
+import { pushAppointment } from "./calendar-sync";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
@@ -491,6 +493,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       .then(([row]) => ((ctx as Record<string, unknown>).ai = { answer: row?.c?.answer ?? "" }))
       .catch((error) => console.error("ai merge fields", error));
   }
+  // {{formatter.result}}: the last Formatter result of this run (kept on the enrollment across waits).
+  if (/\{\{\s*formatter\./.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ v: string | null }>(sql`select app.workflow_formatter(${e.id}, null) as v`))
+      .then(([row]) => ((ctx as Record<string, unknown>).formatter = { result: row?.v ?? "" }))
+      .catch((error) => console.error("formatter merge fields", error));
+  }
   const render = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx);
   const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
     run((tx) => tx.execute(sql`select app.advance_enrollment(${e.id}, ${step}, ${status}, ${nextRun?.toISOString() ?? null}::timestamptz, ${error}, ${kind}, ${detail})`));
@@ -661,6 +669,42 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           if (r.skipped) kind = "skipped";
           detail = `${describeStep(step)}: ${r.detail}`;
           if (r.shown !== null) (ctx.contact as Record<string, string | undefined>)[step.field] = r.shown;
+          break;
+        }
+        case "update_appointment": {
+          const calendars = step.calendarIds.filter((c) => UUID.test(c));
+          const [row] = await run((tx) => tx.execute<{ id: string | null }>(sql`select app.workflow_set_appointment_status(${e.id}, ${textArray(calendars)}::text[], ${step.status}) as id`));
+          if (!row?.id) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: ${step.status === "cancelled" ? "no upcoming booked appointment" : "no booked appointment that has started (last 30 days)"}`;
+            break;
+          }
+          // A cancel takes the event off the connected Google / Outlook calendar, as when the team cancels.
+          if (step.status === "cancelled") await run((tx) => pushAppointment(tx, row.id!, deps.fetch ?? fetch)).catch((error) => console.error("appointment sync", error));
+          detail = `${describeStep(step)}: done`;
+          break;
+        }
+        case "formatter": {
+          const r = formatValue(step.action, render(step.input), render(step.option), step.option2, timeZone || "Asia/Kolkata");
+          if ("error" in r) {
+            kind = "skipped";
+            detail = `${describeStep(step)}: ${r.error}`;
+            break;
+          }
+          await run((tx) => tx.execute(sql`select app.workflow_formatter(${e.id}, ${r.value})`));
+          (ctx as Record<string, unknown>).formatter = { result: r.value.slice(0, 4000) };
+          detail = `${describeStep(step)}: “${r.value.length > 80 ? `${r.value.slice(0, 80)}…` : r.value}”`;
+          if (step.field) {
+            const u = await runUpdateField(run, e.id, step.field, r.value);
+            if (u.skipped) {
+              kind = "skipped";
+              detail = `${detail} (not saved: ${u.detail})`;
+            } else if (u.shown !== null) {
+              const contact = ctx.contact as Record<string, string | undefined>;
+              contact[step.field] = u.shown;
+              if (step.field === "first_name" || step.field === "last_name") contact.name = [contact.first_name, contact.last_name].filter(Boolean).join(" ") || contact.email || contact.phone || "";
+            }
+          }
           break;
         }
         case "assign_owner": {

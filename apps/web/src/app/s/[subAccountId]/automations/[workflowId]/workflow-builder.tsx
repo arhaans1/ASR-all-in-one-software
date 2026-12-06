@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, EMAIL_SOURCES, UPDATABLE_FIELDS, describeStep, emailEventSource, emailSteps, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, emailEventSource, emailSteps, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -1259,6 +1259,134 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           <p className="text-xs text-muted sm:col-span-2">Changes the contact&apos;s most recent deal in this pipeline. &ldquo;Add&rdquo; with a minus amount takes away; the value never goes below 0. Skipped when they have no such deal.</p>
         </div>
       );
+    case "update_appointment": {
+      const known = new Set(options.calendars.map((o) => o.id));
+      const all = [...options.calendars, ...s.calendarIds.filter((id) => !known.has(id)).map((id) => ({ id, name: "Deleted calendar" }))];
+      const toggle = (id: string) => onChange({ calendarIds: s.calendarIds.includes(id) ? s.calendarIds.filter((x) => x !== id) : [...s.calendarIds, id] });
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div>
+            <Label htmlFor={f("aps")}>Mark the appointment</Label>
+            <Select id={f("aps")} value={s.status} disabled={disabled} onChange={(e) => onChange({ status: e.target.value as "completed" | "no_show" | "cancelled" })}>
+              <option value="completed">Showed (completed)</option>
+              <option value="no_show">No-show</option>
+              <option value="cancelled">Cancelled</option>
+            </Select>
+          </div>
+          {all.length ? (
+            <div>
+              <Label hint={s.calendarIds.length ? `Any of the ${s.calendarIds.length} picked` : "Any calendar (or the trigger's calendars). Pick one or more to narrow it."}>Calendars</Label>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Calendars">
+                {all.map((o) => {
+                  const on = s.calendarIds.includes(o.id);
+                  return (
+                    <button
+                      type="button"
+                      key={o.id}
+                      disabled={disabled}
+                      aria-pressed={on}
+                      onClick={() => toggle(o.id)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-sm transition-colors disabled:opacity-60 ${on ? "border-brand bg-brand/10 font-medium text-brand" : "border-line text-ink hover:bg-surface-muted"}`}
+                    >
+                      {on ? <Check className="size-3.5" /> : null}
+                      {o.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+          <p className="text-xs text-muted">
+            {s.status === "cancelled"
+              ? "Cancels their next booked appointment and removes it from the connected Google / Outlook calendar. No message is sent to them; add an email or WhatsApp step for that."
+              : "Applies to their latest booked appointment that has already started (in the last 30 days)."}{" "}
+            It starts &ldquo;Appointment marked no-show / completed / cancelled&rdquo; automations, as when the team changes it. Skipped when there&apos;s no such appointment.
+          </p>
+        </div>
+      );
+    }
+    case "formatter": {
+      const custom = options.contactFields.find((c) => c.id === s.field);
+      const fieldKnown = s.field === "" || s.field in UPDATABLE_FIELDS || Boolean(custom);
+      const optionInput = (label: string, key: "option" | "option2", placeholder: string, width = "w-40") => (
+        <div className={width}>
+          <Label htmlFor={f(key)}>{label}</Label>
+          <Input id={f(key)} value={s[key]} disabled={disabled} maxLength={200} placeholder={placeholder} onChange={(e) => onChange({ [key]: e.target.value })} />
+        </div>
+      );
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <Label htmlFor={f("fma")}>Action</Label>
+              <Select
+                id={f("fma")}
+                value={s.action}
+                disabled={disabled}
+                onChange={(e) => {
+                  const action = e.target.value as FormatterAction;
+                  onChange({ action, option: action === "date_format" ? "d MMM yyyy" : action === "currency" ? "INR" : "", option2: action === "date_add" ? "days" : "" });
+                }}
+              >
+                {Object.entries(FORMATTER_ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Select>
+            </div>
+            {s.action === "replace" ? (
+              <>
+                {optionInput("Find", "option", "Text to find")}
+                {optionInput("Replace with", "option2", "(nothing)")}
+              </>
+            ) : null}
+            {s.action === "truncate" ? optionInput("Characters to keep", "option", "e.g. 20", "w-36") : null}
+            {s.action === "number_format" || s.action === "round" ? optionInput("Decimals", "option", "0", "w-28") : null}
+            {s.action === "currency" ? optionInput("Currency", "option", "INR", "w-28") : null}
+            {s.action === "date_format" ? (
+              <div>
+                <Label htmlFor={f("fmo")}>Format</Label>
+                <Select id={f("fmo")} value={s.option in DATE_FORMATS ? s.option : "d MMM yyyy"} disabled={disabled} onChange={(e) => onChange({ option: e.target.value })}>
+                  {Object.entries(DATE_FORMATS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </Select>
+              </div>
+            ) : null}
+            {s.action === "date_add" ? (
+              <>
+                {optionInput("Add (minus takes away)", "option", "e.g. 7 or -1", "w-44")}
+                <div>
+                  <Label htmlFor={f("fmu")}>Unit</Label>
+                  <Select id={f("fmu")} value={s.option2 || "days"} disabled={disabled} onChange={(e) => onChange({ option2: e.target.value })}>
+                    <option value="days">Days</option>
+                    <option value="weeks">Weeks</option>
+                    <option value="months">Months</option>
+                  </Select>
+                </div>
+              </>
+            ) : null}
+          </div>
+          <div>
+            <Label htmlFor={f("fmi")} hint="merge fields work">Input</Label>
+            <Input id={f("fmi")} value={s.input} disabled={disabled} maxLength={5000} placeholder={s.action.startsWith("date") ? "{{contact.date_of_birth}} or {{right_now.date}}" : s.action === "currency" || s.action.startsWith("number") || s.action === "round" ? "{{webhook.amount}}" : "{{contact.first_name}}"} onChange={(e) => onChange({ input: e.target.value })} />
+          </div>
+          <div className="min-w-48">
+            <Label htmlFor={f("fmf")}>Also save to</Label>
+            <Select id={f("fmf")} value={s.field} disabled={disabled} onChange={(e) => onChange({ field: e.target.value })}>
+              <option value="">Nowhere (use {"{{formatter.result}}"})</option>
+              <optgroup label="Contact">
+                {Object.entries(UPDATABLE_FIELDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </optgroup>
+              {options.contactFields.length ? (
+                <optgroup label="Custom fields">
+                  {options.contactFields.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </optgroup>
+              ) : null}
+              {!fieldKnown ? <option value={s.field}>{s.field} (not found)</option> : null}
+            </Select>
+          </div>
+          <p className="text-xs text-muted">
+            Later steps can use the result as {"{{formatter.result}}"}. Dates can be written 2026-12-04, 04/12/2026 (day first) or 4 Dec 2026; &ldquo;add&rdquo; gives the new date as 2026-12-11, which date fields accept. Skipped when the input isn&apos;t a number or a date.
+          </p>
+        </div>
+      );
+    }
     case "number_math": {
       const numberFields = options.contactFields.filter((c) => c.type === "number" || c.type === "monetary");
       const known = s.field === "" || numberFields.some((c) => c.id === s.field);
