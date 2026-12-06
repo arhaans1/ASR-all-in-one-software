@@ -1,6 +1,6 @@
-import { documentContactChoices, documentProductChoices, formatMoney, listDocuments } from "@asr/core";
+import { documentContactChoices, documentProductChoices, formatMoney, listDocuments, listDocumentTemplates } from "@asr/core";
 import { DOCUMENT_KINDS, KIND_PLURAL, type DocumentKind, isOverdue } from "@asr/core/document-math";
-import { ArrowLeft, FileText, Search, Settings } from "lucide-react";
+import { ArrowLeft, FileText, LayoutTemplate, Search, Settings } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, EmptyState, Input, PageHeader, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
@@ -22,13 +22,14 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
   const ctx = await requireModule(subAccountId, "payments");
   const canManage = ctx.level === "platform_admin" || ctx.permissions.includes("payments.manage");
   // The contact picker is checked row by row by RLS, so it gets its own transaction next to the list.
-  const [rows, contacts, products] = await Promise.all([
+  const [rows, contacts, products, templates] = await Promise.all([
     documents(),
     canManage ? asUser((tx) => documentContactChoices(tx, subAccountId)) : [],
     canManage ? asUser((tx) => documentProductChoices(tx, subAccountId)) : [],
+    canManage ? asUser((tx) => listDocumentTemplates(tx, subAccountId, { kind })) : [],
   ]);
   const base = `/s/${subAccountId}/payments/documents`;
-  const newButton = canManage ? <NewDocumentButton subAccountId={subAccountId} kind={kind} contacts={contacts} products={products} contactId={sp.contact} /> : null;
+  const newButton = canManage ? <NewDocumentButton subAccountId={subAccountId} kind={kind} contacts={contacts} products={products} contactId={sp.contact} templates={templates.map((t) => ({ id: t.id, name: t.name, kind: t.kind }))} /> : null;
   const tab = (k: DocumentKind | undefined, label: string) => (
     <Link
       key={label}
@@ -49,6 +50,9 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
           <>
             <ButtonLink href={`/s/${subAccountId}/payments`} variant="ghost">
               <ArrowLeft /> Payments
+            </ButtonLink>
+            <ButtonLink href={`${base}/templates`} variant="secondary">
+              <LayoutTemplate /> Templates
             </ButtonLink>
             {canManage ? (
               <ButtonLink href={`${base}/settings`} variant="secondary">

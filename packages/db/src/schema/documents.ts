@@ -269,3 +269,53 @@ export const billingDocumentReminders = pgTable(
     check("billing_document_reminders_offset_check", sql`${t.offsetDays} between -30 and 90`),
   ],
 );
+
+/** A template's schedule part: a share of the total due a number of days after the document's date. */
+export type TemplateScheduleItem = { percent: number; days: number; label?: string | null };
+
+/**
+ * Reusable starting points for documents (docs/DOCUMENTS.md "Templates"): a proposal, estimate, contract or invoice's
+ * lines, text and settings, without a client, number or dates. A new document from a template copies them, with
+ * merge fields filled for its contact.
+ */
+export const billingDocumentTemplates = pgTable(
+  "billing_document_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    kind: text("kind").notNull(),
+    name: text("name").notNull(),
+    title: text("title"),
+    gstMode: text("gst_mode").notNull().default("gst"),
+    lines: jsonb("lines").$type<DocumentLine[]>().notNull().default([]),
+    body: text("body"),
+    notes: text("notes"),
+    terms: text("terms"),
+    showBankDetails: boolean("show_bank_details").notNull().default(true),
+    paymentLink: boolean("payment_link").notNull().default(false),
+    requiresSignature: boolean("requires_signature").notNull().default(false),
+    /** Due (invoices) or valid until (proposals, estimates) this many days after the document's date. */
+    dueDays: integer("due_days"),
+    /** Invoices: the payment schedule, by days after the document's date. */
+    paymentSchedule: jsonb("payment_schedule").$type<TemplateScheduleItem[] | null>(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "billing_document_templates_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    uniqueIndex("billing_document_templates_name_key").on(t.subAccountId, sql`lower(${t.name})`),
+    check("billing_document_templates_kind_check", sql`${t.kind} in ('proposal', 'estimate', 'contract', 'invoice')`),
+    check("billing_document_templates_gst_mode_check", sql`${t.gstMode} in ('gst', 'non_gst')`),
+    check("billing_document_templates_name_check", sql`length(btrim(${t.name})) between 1 and 80`),
+    check("billing_document_templates_due_days_check", sql`${t.dueDays} is null or ${t.dueDays} between 0 and 365`),
+    check("billing_document_templates_lines_check", sql`jsonb_typeof(${t.lines}) = 'array' and jsonb_array_length(${t.lines}) <= 100`),
+    check(
+      "billing_document_templates_schedule_check",
+      sql`${t.paymentSchedule} is null or (${t.kind} = 'invoice' and jsonb_typeof(${t.paymentSchedule}) = 'array' and jsonb_array_length(${t.paymentSchedule}) between 2 and 12)`,
+    ),
+    check(
+      "billing_document_templates_lengths_check",
+      sql`length(${t.title}) <= 200 and length(${t.body}) <= 50000 and length(${t.notes}) <= 5000 and length(${t.terms}) <= 20000`,
+    ),
+  ],
+);

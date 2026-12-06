@@ -2388,6 +2388,20 @@
       "when": 1796595824478,
       "tag": "0364_invoice_reminders_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 341,
+      "version": "7",
+      "when": 1796595984220,
+      "tag": "0365_document_templates",
+      "breakpoints": true
+    },
+    {
+      "idx": 342,
+      "version": "7",
+      "when": 1796595989894,
+      "tag": "0366_document_templates_fns",
+      "breakpoints": true
     }
   ]
 }

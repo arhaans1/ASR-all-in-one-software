@@ -2,17 +2,24 @@ import "server-only";
 import {
   convertDocument,
   createDocument,
+  createDocumentFromTemplate,
+  createDocumentTemplate,
+  deleteDocumentTemplate,
   deliverMessage,
   documentLink,
   getBillingSettings,
   getDocument,
   listDocuments,
+  listDocumentTemplates,
+  saveDocumentAsTemplate,
   publishDocument,
   recordDocumentPayment,
   saveBillingSettings,
   SEND_CHANNELS,
   sendDocument,
   updateDocument,
+  updateDocumentTemplate,
+  getDocumentTemplate,
   UserFacingError,
   voidDocument,
 } from "@asr/core";
@@ -78,9 +85,10 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_document",
-    "Create a draft proposal, estimate, contract or invoice. With contact_id the client details come from the contact and their company. Lines from product_ids start at the product's price; pass lines to set prices for this client. The number comes from the account's series unless given.",
+    "Create a draft proposal, estimate, contract or invoice. With contact_id the client details come from the contact and their company. Lines from product_ids start at the product's price; pass lines to set prices for this client. The number comes from the account's series unless given. With template_id (list_document_templates) the draft starts from that template instead: its kind, GST setting, lines, text, settings and due days, with merge fields filled for the contact; only contact_id and title are used then (change the rest with update_document).",
     {
       ...subArg,
+      template_id: z.uuid().optional().describe("Start from this document template (kind is then taken from the template)"),
       kind: z.enum(DOCUMENT_KINDS),
       contact_id: z.uuid().optional(),
       gst_mode: z.enum(["gst", "non_gst"]).default("gst"),
@@ -107,6 +115,10 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
     },
     async (i) => {
       const a = await ctx.account(i.sub_account_id);
+      if (i.template_id) {
+        const id = await ctx.as((tx) => createDocumentFromTemplate(tx, a.scope, i.template_id!, { contactId: i.contact_id ?? null, title: i.title ?? null }));
+        return { id, url: url(a.scope.subAccountId, id) };
+      }
       const id = await ctx.as((tx) =>
         createDocument(tx, a.scope, {
           kind: i.kind,
@@ -282,5 +294,102 @@ export function documentTools(tool: ToolFn, ctx: McpCtx) {
       });
       return { ok: true };
     },
+  );
+
+  const templateArgs = {
+    name: z.string().min(1).max(80),
+    title: z.string().max(200).nullable().optional().describe("Merge fields like {{contact.first_name}} are filled when a document is made from it"),
+    gst_mode: z.enum(["gst", "non_gst"]).default("gst"),
+    lines: z.array(lineArg).max(100).default([]),
+    body: z.string().max(50000).nullable().optional().describe("Proposal or agreement text (plain text; merge fields work)"),
+    notes: z.string().max(5000).nullable().optional(),
+    terms: z.string().max(20000).nullable().optional(),
+    show_bank_details: z.boolean().default(true),
+    payment_link: z.boolean().default(false),
+    requires_signature: z.boolean().optional().describe("Proposals and estimates; contracts always need one"),
+    due_days: z.number().int().min(0).max(365).nullable().optional().describe("Due date (or 'valid until') as days after the document's date; null for none. Not for contracts."),
+    payment_schedule: z
+      .array(z.object({ percent: z.number().positive().lt(100), days: z.number().int().min(0).max(365), label: z.string().max(60).optional() }))
+      .min(2)
+      .max(12)
+      .nullable()
+      .optional()
+      .describe("Invoices: 2-12 parts (percents adding up to 100), each due this many days after the document's date, in order"),
+  };
+  type TemplateArgs = z.infer<z.ZodObject<typeof templateArgs>>;
+  const toTemplate = (kind: (typeof DOCUMENT_KINDS)[number], i: TemplateArgs) => ({
+    kind,
+    name: i.name,
+    title: i.title ?? null,
+    gstMode: i.gst_mode,
+    lines: toLines(i.lines),
+    body: i.body ?? null,
+    notes: i.notes ?? null,
+    terms: i.terms ?? null,
+    showBankDetails: i.show_bank_details,
+    paymentLink: i.payment_link,
+    requiresSignature: i.requires_signature,
+    dueDays: i.due_days ?? null,
+    paymentSchedule: i.payment_schedule ? i.payment_schedule.map((x) => ({ percent: x.percent, days: x.days, label: x.label ?? null })) : null,
+  });
+
+  tool(
+    "list_document_templates",
+    "The account's document templates (reusable proposals, estimates, contracts and invoices), with their lines (unitPrice in paise), text, settings and due days. Use one with create_document's template_id.",
+    { ...subArg, kind: z.enum(DOCUMENT_KINDS).optional() },
+    async ({ sub_account_id, kind }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as((tx) => listDocumentTemplates(tx, a.scope.subAccountId, { kind }));
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "create_document_template",
+    "Add a document template. Names are unique in the account (any case). Prices in rupees before GST.",
+    { ...subArg, kind: z.enum(DOCUMENT_KINDS), ...templateArgs },
+    async ({ sub_account_id, kind, ...i }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => createDocumentTemplate(tx, a.scope, toTemplate(kind, i)));
+      return { id };
+    },
+  );
+
+  tool(
+    "update_document_template",
+    "Replace a document template's name, lines, text and settings (its kind stays). Send every field you want to keep.",
+    { ...subArg, template_id: z.uuid(), ...templateArgs },
+    async ({ sub_account_id, template_id, ...i }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as(async (tx) => {
+        const t = await getDocumentTemplate(tx, a.scope.subAccountId, template_id);
+        if (!t) throw new UserFacingError("No template with that id in this account.");
+        await updateDocumentTemplate(tx, a.scope.subAccountId, template_id, toTemplate(t.kind, i));
+      });
+      return { ok: true };
+    },
+  );
+
+  tool(
+    "save_document_as_template",
+    "Save a document as a template: its kind, lines, text and settings, with its due date and schedule dates as days after its date (the client, number and dates aren't kept). With replace_template_id it overwrites that template instead.",
+    { ...subArg, document_id: z.uuid(), name: z.string().min(1).max(80), replace_template_id: z.uuid().optional() },
+    async ({ sub_account_id, document_id, name, replace_template_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => saveDocumentAsTemplate(tx, a.scope, document_id, name, { replaceId: replace_template_id ?? null }));
+      return { id };
+    },
+  );
+
+  tool(
+    "delete_document_template",
+    "Remove a document template. Documents made from it stay.",
+    { ...subArg, template_id: z.uuid() },
+    async ({ sub_account_id, template_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as((tx) => deleteDocumentTemplate(tx, a.scope.subAccountId, template_id));
+      return { ok: true };
+    },
+    { destructive: true },
   );
 }

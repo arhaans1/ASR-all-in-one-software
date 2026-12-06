@@ -87,6 +87,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Payment | Online payment, record manual payments | Bank details and UPI on the document, record bank / UPI / cash / cheque payments, a Razorpay payment link per document that marks it paid and emails the paid invoice, recurring estimates: a Razorpay subscription with a paid invoice per charge, and invoices paid in parts with an optional payment schedule (advance / balance, each part paid online in turn) |
 | Reminders | Automatic invoice reminders before / after the due date | Payment reminders by email on the days the account picks (7 days before to 30 days after), per invoice on or off, for the next part of a schedule too; an Overdue badge (docs/DOCUMENTS.md "Payment reminders") |
 | Client details | Typed in | Prefilled from the contact and company; a hosted form asks the client for them |
+| Templates | Document templates | Save any document as a template (lines, text, settings, due days and schedule as days after its date), start new ones from it with merge fields filled for the contact, edit or replace them (docs/DOCUMENTS.md "Templates") |
 
 ## Agency white-label
 
