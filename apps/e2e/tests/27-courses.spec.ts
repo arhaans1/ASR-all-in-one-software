@@ -81,6 +81,12 @@ test("courses: build a course with a required quiz, give a student access; they 
   await anon.goto((await cert.getAttribute("href"))!);
   await expect(anon.getByText("Kavya Iyer").first()).toBeVisible();
   await expect(anon.getByText("Calm Mind in 7 Days").first()).toBeVisible();
+  // Issued at 1:30 am India time on 1 Dec (still 30 Nov in UTC): the page and LinkedIn both say December.
+  await db`update course_certificates set issued_at = '2026-11-30T20:00:00Z' where enrollment_id in (select e.id from course_enrollments e join contacts c on c.id = e.contact_id where c.email = ${email})`;
+  await anon.reload();
+  await expect(anon.getByText("1 December 2026")).toBeVisible();
+  const linkedIn = new URL((await anon.getByRole("link", { name: "Add to LinkedIn" }).getAttribute("href"))!);
+  expect([linkedIn.searchParams.get("issueYear"), linkedIn.searchParams.get("issueMonth")]).toEqual(["2026", "12"]);
 
   // The admin sees the student's progress and quiz result.
   const [progress] = await db`select count(*)::int n from lesson_progress lp join course_enrollments e on e.id = lp.enrollment_id join contacts c on c.id = e.contact_id where c.email = ${email}`;
