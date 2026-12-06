@@ -1,7 +1,7 @@
 import { countryFromHeader } from "@asr/core/phone";
 import { headers } from "next/headers";
 import { getPublicForm } from "@asr/core";
-import { decodePageLook, hasFormTheme, resolveFormTheme } from "@asr/core/form-theme";
+import { decodePageLook, fontStack, googleFontFamily, googleFontHref, hasFormTheme, resolveFormTheme } from "@asr/core/form-theme";
 import { decodeFields } from "@asr/core/tracking";
 import { getDatabase, withAnon } from "@asr/db";
 import type { Metadata } from "next";
@@ -12,6 +12,9 @@ import { PublicForm } from "@/components/forms/public-form";
 import { TrackerScript } from "@/components/tracker-script";
 import { cn } from "@/components/ui/cn";
 import { toClientForm } from "@/lib/page-forms";
+
+/** The header above a pop-up form uses the form's font; without a theme font, a sans-serif like the form's own. */
+const POPUP_DEFAULT_FONT = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 const load = cache((formId: string) => withAnon(getDatabase(), (tx) => getPublicForm(tx, formId)));
 
@@ -25,6 +28,7 @@ export async function generateMetadata({ params }: { params: Promise<{ formId: s
  * embeds, docs/CUSTOM-PAGES.md) it also gets `asr_parent=1` and the page's tracking in `asr_trk`: the page around it
  * fires the Pixel event and follows the redirect, and the form reports its height and background (the pop-up's box takes
  * it). `asr_style` is the page's look (colours, font, main button), used when the form's theme has "Match page" on.
+ * In a pop-up it also sends the form's pop-up header defaults and font (forms.js draws the header).
  * Never in the app's dark mode (data-light-page): the form shows its own theme, light unless it says dark.
  */
 export default async function HostedForm({ params, searchParams }: { params: Promise<{ formId: string }>; searchParams: Promise<{ embed?: string; asr_parent?: string; asr_trk?: string; asr_popup?: string; asr_style?: string }> }) {
@@ -53,7 +57,17 @@ export default async function HostedForm({ params, searchParams }: { params: Pro
       style={{ color: look?.text ?? "#0b0b10", backgroundColor: embed ? (embedBg ?? "transparent") : pageBg }}
     >
       <TrackerScript parent={parentTracking} />
-      {embed ? <EmbedHeight formId={form.id} background={popup ? shellBg : (embedBg ?? null)} text={look?.text ?? "#0b0b10"} /> : null}
+      {embed ? (
+        <EmbedHeight
+          formId={form.id}
+          background={popup ? shellBg : (embedBg ?? null)}
+          text={look?.text ?? "#0b0b10"}
+          // The pop-up's header (forms.js draws it above the frame) in the form's font; the button's attributes win.
+          popupHeader={popup ? (form.settings.popup ?? {}) : null}
+          font={popup ? (look?.font ? fontStack(look.font) : POPUP_DEFAULT_FONT) : null}
+          fontHref={popup && look?.font && googleFontFamily(look.font) ? googleFontHref(googleFontFamily(look.font)!) : null}
+        />
+      ) : null}
       <div className={cn("mx-auto w-full", !embed && "max-w-lg rounded-3xl p-6 shadow-sm ring-1 ring-black/5 sm:p-8")} style={embed ? undefined : { backgroundColor: cardBg }}>
         {!embed ? (
           <div className="mb-6">

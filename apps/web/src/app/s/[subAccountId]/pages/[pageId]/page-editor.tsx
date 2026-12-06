@@ -356,13 +356,32 @@ export function PageEditor({
           {content.popup?.formId ? (
             <>
               <div>
-                <Label htmlFor="popup-heading">Heading</Label>
+                <Label htmlFor="popup-heading" hint="the program's title">Heading</Label>
                 <Input id="popup-heading" value={content.popup.heading ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, heading: e.target.value || null } })} />
+              </div>
+              <div>
+                <Label htmlFor="popup-image" hint="https link, a transparent PNG works best">Image (bundle or collage)</Label>
+                <Input id="popup-image" type="url" placeholder="https://…" value={content.popup.image ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, image: e.target.value.trim() || null } })} />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="popup-kicker">Line above the offer</Label>
+                  <Input id="popup-kicker" placeholder="Take your next step" value={content.popup.kicker ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, kicker: e.target.value || null } })} />
+                </div>
+                <div>
+                  <Label htmlFor="popup-price" hint="e.g. 1999">Price</Label>
+                  <Input id="popup-price" placeholder="1999" value={content.popup.price ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, price: e.target.value || null } })} />
+                </div>
+              </div>
+              <div>
+                <Label htmlFor="popup-offer" hint="instead of “Get <heading> for ₹<price>”">Offer line</Label>
+                <Input id="popup-offer" value={content.popup.offer ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, offer: e.target.value || null } })} />
               </div>
               <div>
                 <Label htmlFor="popup-sub">Text under the heading</Label>
                 <Input id="popup-sub" value={content.popup.subheading ?? ""} onChange={(e) => change({ ...content, popup: { ...content.popup!, subheading: e.target.value || null } })} />
               </div>
+              <p className="text-xs text-muted">Empty fields use the form&apos;s own pop-up header (Forms → the form → Pop-up header).</p>
               {!sections.some((s) => ("ctaHref" in s && s.ctaHref === POPUP_HREF) || (s.type === "pricing" && s.plans.some((p) => p.ctaHref === POPUP_HREF))) ? (
                 <p className="rounded-lg bg-surface-muted p-3 text-xs text-muted">No button opens it yet. Set a button&apos;s link to {POPUP_HREF} in its section settings.</p>
               ) : null}

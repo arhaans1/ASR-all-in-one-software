@@ -4,6 +4,7 @@ import { listCustomFields } from "./custom-fields";
 import { UserFacingError } from "./errors";
 import { CONTACT_FIELD_KINDS, FIELD_KINDS, NEW_FORM_SETTINGS, OPTION_KINDS, RATING_SCALES, newField, type FieldKind, type FormField, type FormSettings } from "./form-schema";
 import { formThemeInputSchema, mergeFormTheme } from "./form-theme";
+import { mergePopupHeader, popupHeaderInputSchema } from "./popup-header";
 import { createForm, getForm, newFieldId, saveForm, saveFormInput, type FormRecord } from "./forms";
 import { headlessNames, labelName, normName, resolveHeadlessField } from "./headless-forms";
 
@@ -83,6 +84,8 @@ export const formSpecSettingsSchema = z
      * given change; null clears one (back to the preset or the page's look).
      */
     theme: z.record(z.string(), z.unknown()),
+    /** The header above the form in a pop-up (docs/FORMS.md "Pop-up header"): title, image, kicker, price, offer. null clears one. */
+    popup: z.record(z.string(), z.unknown()),
   })
   .partial();
 export type FormSpecSettings = z.input<typeof formSpecSettingsSchema>;
@@ -167,7 +170,7 @@ export function headlessFormSnippet(formId: string, fields: FormField[], submitL
 }
 
 function mergeSettings(current: FormSettings, patch: FormSpecSettings | undefined): FormSettings {
-  const { scoring, disqualify, theme, ...p } = formSpecSettingsSchema.parse(patch ?? {});
+  const { scoring, disqualify, theme, popup, ...p } = formSpecSettingsSchema.parse(patch ?? {});
   const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
   const next = { ...current, ...defined(p), ...(p.redirectUrl === "" ? { redirectUrl: null } : {}) } as FormSettings;
   if (scoring) {
@@ -185,6 +188,12 @@ function mergeSettings(current: FormSettings, patch: FormSpecSettings | undefine
     const checked = formThemeInputSchema.strict().safeParse(given);
     if (!checked.success) throw new UserFacingError(`Theme: ${checked.error.issues.map((i) => `${i.path.join(".") || "theme"}: ${i.message}`).join("; ")}`);
     next.theme = mergeFormTheme(current.theme, { ...theme, ...checked.data });
+  }
+  if (popup) {
+    const given = Object.fromEntries(Object.entries(popup).filter(([, v]) => v !== null && v !== undefined));
+    const checked = popupHeaderInputSchema.safeParse(given);
+    if (!checked.success) throw new UserFacingError(`Pop-up header: ${checked.error.issues.map((i) => `${i.path.join(".") || "popup"}: ${i.message}`).join("; ")}`);
+    next.popup = mergePopupHeader(current.popup, { ...popup, ...checked.data });
   }
   if (disqualify) next.disqualify = { ...current.disqualify, ...defined(disqualify), ...(disqualify.redirectUrl === "" ? { redirectUrl: null } : {}) };
   return next;

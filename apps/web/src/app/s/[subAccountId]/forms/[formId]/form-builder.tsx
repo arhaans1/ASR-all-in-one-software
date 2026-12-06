@@ -29,6 +29,7 @@ import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
 import { createScoreFieldAction, deleteFormAction, saveFormAction, setFormStatusAction } from "../actions";
 import { FormThemePanel } from "./form-theme-panel";
+import { PopupHeaderPanel } from "./popup-header-panel";
 import { hasFormTheme, resolveFormTheme } from "@asr/core/form-theme";
 
 type Def = PublicFormData["customDefs"][number];
@@ -367,6 +368,7 @@ export function FormBuilder({
           </Card>
 
           <FormThemePanel theme={settings.theme} onChange={(theme) => setS({ ...settings, theme })} />
+          <PopupHeaderPanel header={settings.popup ?? {}} onChange={(popup) => setS({ ...settings, popup })} />
 
           <Card>
             <CardHeader title="After submitting" />

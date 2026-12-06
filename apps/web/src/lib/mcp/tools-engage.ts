@@ -436,6 +436,18 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     })
     .optional()
     .describe("The form's look. To match a page you built, pass its colours and font, or match_page: true. Only the keys you pass change.");
+  const popupHeaderArg = z
+    .object({
+      title: z.string().max(120).nullable().optional().describe("The program's title, e.g. \"Hair Growth Blueprint\""),
+      image_url: z.string().max(1000).nullable().optional().describe("https link to the mega bundle or collage image (a transparent PNG works best); it shrinks so the pop-up fits the screen"),
+      kicker: z.string().max(120).nullable().optional().describe('The line above the offer; "Take your next step" when left out, "" hides it'),
+      price: z.string().max(40).nullable().optional().describe('e.g. "1999" (shown as ₹1,999) or "₹1,999"'),
+      offer: z.string().max(160).nullable().optional().describe('Instead of "Get <title> for ₹<price>"'),
+    })
+    .optional()
+    .describe("The header above the form when a button opens it in a pop-up: title, image, kicker line, offer line, then the form. A page's popup settings or the button's data-asr-popup-title / -image / -kicker / -price / -offer attributes override each field. null clears one.");
+  const toPopupHeader = (h: z.infer<typeof popupHeaderArg>) =>
+    h && Object.fromEntries(Object.entries({ title: h.title, image: h.image_url, kicker: h.kicker, price: h.price, offer: h.offer }).filter(([, v]) => v !== undefined));
   const toTheme = (t: z.infer<typeof themeArg>) =>
     t &&
     Object.fromEntries(
@@ -469,6 +481,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       validate_leads: z.boolean().optional().describe("Reject fake emails and junk phone numbers (default on)"),
       primary_color: z.string().max(20).optional().describe("Button colour, e.g. #4f46e5"),
       theme: themeArg,
+      popup_header: popupHeaderArg,
       scoring: z
         .object({
           enabled: z.boolean().optional().describe("Scoring on or off (turned on automatically when you pass points)"),
@@ -520,6 +533,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       validateLeads: s.validate_leads,
       primaryColor: s.primary_color,
       theme: toTheme(s.theme),
+      popup: toPopupHeader(s.popup_header),
       scoring: s.scoring && {
         enabled: s.scoring.enabled,
         points: s.scoring.points,
@@ -578,6 +592,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
         button_border: buttonBorder,
         button_shadow: buttonShadow,
       }))(f.settings.theme),
+      popup_header: (({ image, ...rest }) => ({ ...rest, image_url: image }))(f.settings.popup ?? {}),
       scoring: {
         enabled: f.settings.scoring.enabled,
         points: f.settings.scoring.points,
@@ -593,7 +608,7 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "create_form",
-    "Create a lead form: contact fields, questions, contact custom fields (by key), hidden link fields, steps (page_break), tags to add, a thank-you redirect, the Meta event, its look (settings.theme: colours, Google font, corners, button shadow, or match_page to take the page's look), and for assessments scoring (points per answer, tiers with their own tags, message and redirect) and disqualify rules. A funnel_id adds it to that funnel and points the funnel's form automations at it. Each submission becomes or updates a contact and starts \"Form submitted\" automations. Returns the form id and the exact input names (input_name) for a custom-designed page's <form data-asr-form>.",
+    "Create a lead form: contact fields, questions, contact custom fields (by key), hidden link fields, steps (page_break), tags to add, a thank-you redirect, the Meta event, its look (settings.theme: colours, Google font, corners, button shadow, or match_page to take the page's look), the pop-up header (settings.popup_header: program title, bundle image, kicker, price → \"Get <title> for ₹<price>\"), and for assessments scoring (points per answer, tiers with their own tags, message and redirect) and disqualify rules. A funnel_id adds it to that funnel and points the funnel's form automations at it. Each submission becomes or updates a contact and starts \"Form submitted\" automations. Returns the form id and the exact input names (input_name) for a custom-designed page's <form data-asr-form>.",
     {
       ...subArg,
       name: z.string().min(1).max(120),

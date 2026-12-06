@@ -26,11 +26,15 @@ vi.mock("@asr/core", async (importOriginal) => {
     updateFormFromSpec: async (_tx: unknown, _s: string, _id: string, input: unknown) => (calls.push(["update_form", input]), form),
     addFormToFunnel: async (_tx: unknown, _s: string, funnelId: string, formId: string, opts: unknown) => (calls.push(["add_form", funnelId, formId, opts]), { wired: [{ id: "w1", name: "Course: W1" }] }),
     getForm: async () => form,
+    getPage: async () => pageRow,
+    savePageContent: async (_tx: unknown, _s: string, id: string, content: unknown) => void calls.push(["save_page", id, content]),
     listPipelineSummaries: async () => [{ id: "p1", name: "Sales" }, { id: "p2", name: "Coaching" }],
     getBoard: async (_tx: unknown, _s: string, pipelineId: string) => (calls.push(["board", pipelineId]), [{ id: `${pipelineId}-s1`, name: "New", total: 0, opportunities: [] }]),
   };
 });
 
+// A section page with a pop-up (and its own tracking code, which set_page_popup must leave alone).
+let pageRow: unknown = null;
 const real = await vi.importActual<typeof import("@asr/core")>("@asr/core");
 const form = {
   id: "form-1",
@@ -182,6 +186,34 @@ describe("MCP create_custom_field and forms", () => {
     // get_form replies with the theme in the same shape.
     const out = (await setup("user")("get_form")({ sub_account_id: SUB, form_id: PAGE })) as { settings: { theme: Record<string, unknown> } };
     expect(out.settings.theme).toMatchObject({ preset: "light", match_page: false });
+  });
+
+  it("maps the pop-up header (image_url → image, null clears) and get_form returns it", async () => {
+    await setup("user")("update_form")({
+      sub_account_id: SUB,
+      form_id: PAGE,
+      settings: { popup_header: { title: "Hair Growth Blueprint", image_url: "https://cdn.example.test/bundle.png", price: "1999", kicker: null } },
+    });
+    expect((calls[0] as [string, { settings: { popup: unknown } }])[1].settings.popup).toEqual({ title: "Hair Growth Blueprint", image: "https://cdn.example.test/bundle.png", price: "1999", kicker: null });
+    const out = (await setup("user")("get_form")({ sub_account_id: SUB, form_id: PAGE })) as { settings: { popup_header: unknown } };
+    expect(out.settings.popup_header).toEqual({});
+  });
+
+  it("set_page_popup sets the page's pop-up header, keeps fields it isn't given and the page's code, and checks the form", async () => {
+    const content = { theme: {}, seo: {}, sections: [], popup: { formId: "form-1", heading: "Reserve", subheading: null, price: "999" }, headCode: "<script>x</script>" };
+    pageRow = { id: PAGE, content };
+    const out = (await setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, heading: "Hair Growth Blueprint", image_url: "https://cdn.example.test/bundle.png", price: "1999" })) as { popup: unknown };
+    const saved = (calls[0] as [string, string, Record<string, unknown>])[2];
+    expect(saved.popup).toEqual({ formId: "form-1", heading: "Hair Growth Blueprint", subheading: null, image: "https://cdn.example.test/bundle.png", kicker: null, price: "1999", offer: null });
+    expect(saved.headCode).toBeUndefined();
+    expect(out.popup).toEqual(saved.popup);
+    await expect(setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, image_url: "javascript:alert(1)" })).rejects.toThrow(/https/);
+    calls.length = 0;
+    await setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, form_id: null });
+    expect((calls[0] as [string, string, Record<string, unknown>])[2].popup).toBeNull();
+    pageRow = { id: PAGE, content: { html: "<html></html>" } };
+    await expect(setup("admin")("set_page_popup")({ sub_account_id: SUB, page_id: PAGE, heading: "x" })).rejects.toThrow(/data-asr-popup-title/);
+    pageRow = null;
   });
 
   it("list_opportunities without a pipeline lists every pipeline", async () => {
