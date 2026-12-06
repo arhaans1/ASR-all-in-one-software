@@ -33,7 +33,7 @@ import { DEFAULT_ROUTING, type GenProvider, type JobType } from "./catalog";
 import { assembleNurture, NURTURE_PART_LABELS, NURTURE_PARTS, NURTURE_SHAPES, nurturePartPrompt, nurturePartSchemas, nurtureToContent, revisePartsSchema, type NurturePart } from "./nurture";
 import { ImageJobStop, isImageKind, MEDIA_FOLDER_LABELS, mediaPublicUrl, openAiBatchClient, runImageJob, serverMediaStorage, sizeFor, type BatchClient, type FunnelAsset, type ImageItem, type ImageKind, type MediaStorage } from "./images";
 import { generateImage, generateText, type ImageRequest, type ImageResult, type TextRequest, type TextResult, type Usage } from "./providers";
-import OpenAI from "openai";
+import { loadOpenAI } from "../lazy-modules";
 import { descNullsLast } from "../sql-order";
 
 export type JobKind = "sales_copy" | "ad_copy" | "page_build" | "nurture" | ImageKind;
@@ -427,7 +427,7 @@ async function runImages(run: Run, ctx: Ctx, deps: RunnerDeps, deadline: number,
     async wait(seconds) {
       await run((tx) => tx.execute(sql`select app.ai_job_wait(${jobId}::uuid, ${JSON.stringify(state)}::jsonb, ${seconds}::int)`));
     },
-    batch: batchRequested && imageRoute.provider === "openai" ? (deps.batch ?? ((key: string) => openAiBatchClient(new OpenAI({ apiKey: key, timeout: 120_000, maxRetries: 1 }))))(apiKeyFor(ctx, deps, "openai")) : null,
+    batch: batchRequested && imageRoute.provider === "openai" ? (deps.batch ?? ((key: string) => openAiBatchClient(async () => new (await loadOpenAI()).default({ apiKey: key, timeout: 120_000, maxRetries: 1 }))))(apiKeyFor(ctx, deps, "openai")) : null,
     async recordBatchImages(count) {
       for (let i = 0; i < count; i++) await recordUsage(run, ctx, deps, "image", imageRoute, { imageCount: 1, quality: "medium", batch: true });
     },
