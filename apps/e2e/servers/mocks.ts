@@ -23,7 +23,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GOOGLE_ACCOUNT, GRAPH_PAGE_ID } from "./env";
+import { GOOGLE_ACCOUNT, GRAPH_PAGE_ID, PLATFORM_PLANS } from "./env";
 
 type Recorded = { service: string; method: string; path: string; body: unknown; at: number };
 type Sub = { id: string; planId: string; amount: number; currency: string; secret: string; status: "created" | "authenticated" | "active" | "cancelled"; startAt: number | null; payments: string[]; authPayment: string | null };
@@ -40,7 +40,8 @@ function snsKeys() {
 export function startMocks(port: number) {
   const recorded: Recorded[] = [];
   const links = new Map<string, Link>();
-  const plans = new Map<string, { amount: number; currency: string }>();
+  // ASR's own plans for agencies (PLATFORM_RAZORPAY_PLAN_*), made once in ASR's Razorpay dashboard.
+  const plans = new Map<string, { amount: number; currency: string }>(Object.entries(PLATFORM_PLANS));
   const subs = new Map<string, Sub>();
   const sns = snsKeys();
   const google = { busy: [] as { start: string; end: string }[], events: new Map<string, GEvent>() };
@@ -98,11 +99,20 @@ export function startMocks(port: number) {
       subs.set(id, { id, planId: b.plan_id, amount: plan.amount, currency: plan.currency, secret, status: "created", startAt: b.start_at ?? null, payments: [], authPayment: null });
       return json(res, 200, { id, entity: "subscription", plan_id: b.plan_id, status: "created", short_url: `${publicUrl}/rzp-sub/${id}` });
     }
-    const subPath = /^\/v1\/subscriptions\/(sub_\w+)(\/cancel)?$/.exec(path);
+    const subPath = /^\/v1\/subscriptions\/(sub_\w+)(\/cancel|\/cancel_scheduled_changes)?$/.exec(path);
     if (subPath) {
       const sub = subs.get(subPath[1]!);
       if (!sub) return json(res, 400, { error: { description: "The id provided does not exist" } });
-      if (req.method === "POST" && subPath[2]) sub.status = "cancelled";
+      if (req.method === "POST" && subPath[2] === "/cancel") sub.status = "cancelled";
+      if (req.method === "PATCH" && !subPath[2]) {
+        // A plan change (schedule_change_at now or cycle_end): only active subscriptions can change.
+        const b = JSON.parse(raw) as { plan_id?: string };
+        const plan = b.plan_id ? plans.get(b.plan_id) : undefined;
+        if (!plan) return json(res, 400, { error: { description: "The id provided does not exist" } });
+        if (sub.status !== "active") return json(res, 400, { error: { description: "Subscription cannot be updated in its current state" } });
+        sub.planId = b.plan_id!;
+        sub.amount = plan.amount;
+      }
       return json(res, 200, { id: sub.id, entity: "subscription", plan_id: sub.planId, status: sub.status, start_at: sub.startAt, paid_count: sub.payments.length });
     }
     const pay = /^\/v1\/payments\/(pay_\w+)$/.exec(path);
