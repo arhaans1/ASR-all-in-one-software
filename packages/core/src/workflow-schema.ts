@@ -275,6 +275,7 @@ export const STEP_TYPES = {
   end_workflow: "End another automation",
   go_to: "Go to step",
   update_custom_value: "Update custom value",
+  ai_prompt: "Ask AI (your own AI key)",
   if_else: "If / else",
   webhook: "Send webhook",
   meta_event: "Send Meta event",
@@ -523,6 +524,19 @@ const simpleSteps = [
     key: z.string().trim().regex(/^[a-z0-9_]{1,60}$/, "Choose the custom value"),
     value: z.string().max(5000, "Keep it under 5,000 characters").default(""),
   }),
+  /**
+   * Asks the client account's own AI (Pages → AI settings) a question with merge fields. The answer is {{ai.answer}}
+   * in later steps of the run and can be saved to a contact field (saveTo "field", target = its key) or a custom value
+   * (saveTo "custom_value", target = its key). Skipped (the run carries on) with no key, at the plan's AI limit or if
+   * the AI fails.
+   */
+  z.object({
+    id,
+    type: z.literal("ai_prompt"),
+    prompt: z.string().trim().min(1, "Write what to ask the AI").max(4000, "Keep the prompt under 4,000 characters"),
+    saveTo: z.enum(["none", "field", "custom_value"]).default("none"),
+    target: z.string().trim().max(60).default(""),
+  }),
   z.object({ id, type: z.literal("go_to"), stepId: z.string().trim().min(1, "Choose the step to go to").max(40), times: z.coerce.number().int().min(1).max(100).default(3) }),
   /** POSTs the contact (JSON) to another system, e.g. Zapier, Make or your own server. HTTPS only. */
   z.object({
@@ -716,6 +730,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, stepId: "", times: 3 };
     case "update_custom_value":
       return { id: stepId, type, key: "", value: "" };
+    case "ai_prompt":
+      return { id: stepId, type, prompt: "Write a warm one-line opener for {{contact.first_name | there}}, who is interested in {{contact.source | our services}}. Plain text only.", saveTo: "none", target: "" };
     case "webhook":
       return { id: stepId, type, url: "", secret: "" };
     case "meta_event":
@@ -840,6 +856,8 @@ export function describeStep(s: WorkflowStep): string {
       return s.workflowId ? "End another automation" : "End all their other automations";
     case "update_custom_value":
       return `Set {{custom_values.${s.key || "…"}}}`;
+    case "ai_prompt":
+      return s.saveTo === "field" ? `Ask AI → ${fieldName(s.target)}` : s.saveTo === "custom_value" ? `Ask AI → {{custom_values.${s.target || "…"}}}` : "Ask AI";
     case "go_to":
       return `Go to another step (at most ${s.times} ${s.times === 1 ? "time" : "times"})`;
     case "webhook":

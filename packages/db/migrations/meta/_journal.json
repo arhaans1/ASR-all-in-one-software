@@ -2262,6 +2262,13 @@
       "when": 1796555418255,
       "tag": "0327_stale_deals",
       "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "7",
+      "when": 1796555478255,
+      "tag": "0328_ai_step",
+      "breakpoints": true
     }
   ]
 }
