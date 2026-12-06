@@ -1,4 +1,4 @@
-import { canManage, formatWatchTime, getWebinar, listQuestions, listRegistrations, parseReminderSettings, parseRoomSettings, webinarAnalytics, webinarMoments, webinarWatchReport } from "@asr/core";
+import { canManage, formatWatchTime, getWebinarWithAnalytics, listQuestions, listRegistrations, parseReminderSettings, parseRoomSettings, webinarMoments, webinarWatchReport, youtubeConnection } from "@asr/core";
 import { cleanSchedule } from "@asr/core/webinar-schedule";
 import { formatClock } from "@asr/core/webinar-interactions";
 import { ArrowLeft, ExternalLink } from "lucide-react";
@@ -10,7 +10,7 @@ import { CopyLink } from "@/components/copy-link";
 import { Badge, buttonClass, Card, CardBody, CardHeader, EmptyState, PageHeader, Textarea, table } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
 import { answerQuestionAction, deleteWebinarAction, saveWebinarAction } from "../actions";
 import { WebinarEditor, type EditorWebinar } from "./editor";
@@ -38,23 +38,29 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
   const sp = await searchParams;
   const wantedTab = sp.tab;
   const tab = TABS.find((t) => t.key === wantedTab)?.key ?? "setup";
+  const validId = /^[0-9a-f-]{36}$/i.test(webinarId);
+  // Read-only, under row-level security: starts while the access check runs, and the tab's own list loads side by side.
+  const data = startLoading(
+    validId
+      ? Promise.all([
+          asUser((tx) => getWebinarWithAnalytics(tx, subAccountId, webinarId)),
+          tab === "registrants" ? asUser((tx) => listRegistrations(tx, webinarId)) : Promise.resolve([]),
+          tab === "questions" ? asUser((tx) => listQuestions(tx, webinarId)) : Promise.resolve([]),
+          tab === "analytics" ? asUser((tx) => webinarWatchReport(tx, subAccountId, webinarId)) : Promise.resolve(null),
+        ])
+      : Promise.resolve(null),
+  );
+  // The YouTube card (live webinars, Setup tab, admins): its connection loads alongside, and is used only where the card shows.
+  const youtube = startLoading(validId && tab === "setup" ? asUser((tx) => youtubeConnection(tx, subAccountId)) : Promise.resolve(null));
   const ctx = await requireModule(subAccountId, "webinars");
-  if (!/^[0-9a-f-]{36}$/i.test(webinarId)) notFound();
-  const w = await asUser((tx) => getWebinar(tx, subAccountId, webinarId));
-  if (!w) notFound();
+  if (!validId) notFound();
+  const [loaded, regs, questions, watch] = (await data())!;
+  if (!loaded) notFound();
+  const { webinar: w, analytics: a } = loaded;
   const manager = canManage(ctx.level);
   const origin = await requestOrigin();
   const url = `${origin}/w/${w.id}`;
   const base = `/s/${subAccountId}/webinars/${w.id}`;
-  const [regs, questions, analytics, watch] = await asUser((tx) =>
-    Promise.all([
-      tab === "registrants" ? listRegistrations(tx, webinarId) : Promise.resolve([]),
-      tab === "questions" ? listQuestions(tx, webinarId) : Promise.resolve([]),
-      webinarAnalytics(tx, subAccountId, webinarId),
-      tab === "analytics" ? webinarWatchReport(tx, subAccountId, webinarId) : Promise.resolve(null),
-    ]),
-  );
-  const a = analytics!;
   const initial: EditorWebinar = {
     title: w.title,
     description: w.description ?? "",
@@ -112,7 +118,7 @@ export default async function WebinarPage({ params, searchParams }: { params: Pr
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
             <WebinarEditor initial={initial} joinLink={`${origin}/w/join/${w.id}`} tab={tab} onSave={saveWebinarAction.bind(null, subAccountId, w.id)} />
             <div className="space-y-6">
-              {w.kind === "live" && tab === "setup" ? await asUser((tx) => YouTubeCard({ tx, subAccountId, webinar: w, notice: sp.youtube })) : null}
+              {w.kind === "live" && tab === "setup" ? <YouTubeCard conn={await youtube()} subAccountId={subAccountId} webinar={w} notice={sp.youtube} /> : null}
               <Card>
                 <CardHeader title="Registration page" description="Share it, use it in ads, or link a page's button to it." />
                 <CardBody className="space-y-2 text-sm">

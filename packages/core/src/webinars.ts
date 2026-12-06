@@ -431,8 +431,18 @@ export async function answerQuestion(tx: UserTx, subAccountId: string, questionI
 
 /** Registrations, show-up, watch time, drop-off by minute, offer and handout clicks, poll results. */
 export async function webinarAnalytics(tx: UserTx, subAccountId: string, webinarId: string) {
+  return (await getWebinarWithAnalytics(tx, subAccountId, webinarId))?.analytics ?? null;
+}
+
+/** The webinar and its analytics, reading the webinar once (the webinar page needs both). */
+export async function getWebinarWithAnalytics(tx: UserTx, subAccountId: string, webinarId: string) {
   const w = await getWebinar(tx, subAccountId, webinarId);
   if (!w) return null;
+  return { webinar: w, analytics: await analyticsFor(tx, w) };
+}
+
+async function analyticsFor(tx: UserTx, w: NonNullable<Awaited<ReturnType<typeof getWebinar>>>) {
+  const webinarId = w.id;
   const regs = await tx
     .select({ sessionAt: webinarRegistrations.sessionAt, registeredAt: webinarRegistrations.registeredAt, attendedAt: webinarRegistrations.attendedAt, offerClickedAt: webinarRegistrations.offerClickedAt, handoutClickedAt: webinarRegistrations.handoutClickedAt, replayAt: webinarRegistrations.replayAt, watchSeconds: webinarRegistrations.watchSeconds, maxOffsetSeconds: webinarRegistrations.maxOffsetSeconds })
     .from(webinarRegistrations)
