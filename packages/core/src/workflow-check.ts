@@ -80,6 +80,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "webinar_registered", webinarIds: [] },
   { type: "webinar_watch_minutes", webinarIds: [], minutes: 30 },
   { type: "trigger_link_clicked", linkId: "<link id>" },
+  { type: "inbound_webhook" },
   { type: "website_form_submitted" },
   { type: "date_reminder", field: "birthday", offsetDays: 0, annual: true, hour: 9 },
   { type: "social_comment", platform: null, accountId: null, postIds: [] },

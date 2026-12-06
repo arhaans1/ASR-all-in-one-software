@@ -56,6 +56,7 @@ export * from "./auth-emails";
 export * from "./zoom";
 export * from "./webhook-out";
 export * from "./trigger-links";
+export * from "./inbound-webhook";
 export * from "./conversations";
 export * from "./snippets";
 export * from "./messaging-providers";
