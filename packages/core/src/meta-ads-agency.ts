@@ -1,0 +1,94 @@
+import type { UserTx } from "@asr/db";
+import { sql, type SQL } from "drizzle-orm";
+import type { MetaLink } from "./meta-ads";
+import { addDaysIso, ISO_DATE } from "./meta-ads-metrics";
+import { istStart } from "./revenue-range";
+
+/**
+ * The agency's Meta Ads view (docs/META_ADS.md "Agency view"): each client account's status in the list, and the
+ * app's own leads, sales and revenue next to Meta's spend, so the team sees ROAS from real orders.
+ */
+
+export type MetaClientState = "linked" | "not_linked" | "token_issue";
+
+/** Linked, not linked, or a connection problem (the client's own token expired, or the agency's token is missing). */
+export function metaClientState(
+  link: Pick<MetaLink, "adAccountId" | "tokenHint" | "tokenExpiresAt"> | null | undefined,
+  agencyConnected: boolean,
+  now = new Date(),
+): { state: MetaClientState; note: string } {
+  if (!link?.adAccountId) return { state: "not_linked", note: link?.tokenHint ? "Own Meta connection, no ad account picked" : "No ad account linked" };
+  if (link.tokenHint) {
+    if (link.tokenExpiresAt && link.tokenExpiresAt.getTime() <= now.getTime()) return { state: "token_issue", note: "The client's Facebook connection has expired" };
+    return { state: "linked", note: "Client's own Meta connection" };
+  }
+  if (!agencyConnected) return { state: "token_issue", note: "The agency's Meta token isn't connected" };
+  return { state: "linked", note: "Agency's Meta connection" };
+}
+
+/** utm_source values that mean the visit came from a Meta ad. */
+export const META_UTM_SOURCES = ["facebook", "fb", "instagram", "ig", "meta", "messenger", "an", "audience_network"] as const;
+
+/** Did this tracking (a contact's custom fields, or an order's tracking) come from a Meta ad? */
+const fromMeta = (col: SQL) => {
+  const sources = sql.join(META_UTM_SOURCES.map((s) => sql`${s}`), sql`, `);
+  return sql`(coalesce(${col} ->> 'fbclid', '') <> '' or lower(coalesce(${col} ->> 'utm_source', '')) in (${sources}) or lower(coalesce(${col} ->> 'first_utm_source', '')) in (${sources}))`;
+};
+
+export type MetaAppResults = {
+  /** The main currency of the orders counted (the one with the most revenue; INR when none). */
+  currency: string;
+  /** New contacts in the range, and those whose tracking shows a Meta ad (fbclid or a Facebook / Instagram utm_source). */
+  leads: number;
+  leadsFromAds: number;
+  /** Paid orders in the range (main currency), and those from a Meta ad. */
+  sales: number;
+  salesFromAds: number;
+  /** Their amounts in minor units (paise), before refunds. */
+  revenue: number;
+  revenueFromAds: number;
+};
+
+/** The range as instants: India days, until inclusive. Lifetime when since/until are empty. */
+export function appResultsRange(since: string, until: string): { from: Date | null; to: Date | null } {
+  if (!ISO_DATE.test(since) || !ISO_DATE.test(until)) return { from: null, to: null };
+  return { from: istStart(since), to: istStart(addDaysIso(until, 1)) };
+}
+
+/** The app's own leads, sales and revenue for a client account over a Meta report's range (RLS applies). */
+export async function metaAppResults(tx: UserTx, subAccountId: string, range: { since: string; until: string }): Promise<MetaAppResults> {
+  const { from, to } = appResultsRange(range.since, range.until);
+  const within = (col: SQL) => (from && to ? sql`${col} >= ${from.toISOString()}::timestamptz and ${col} < ${to.toISOString()}::timestamptz` : sql`${col} is not null`);
+  const [row] = await tx.execute<Record<string, unknown>>(sql`
+    with c as (
+      select count(*) as leads, count(*) filter (where ${fromMeta(sql`c.custom_fields`)}) as leads_ads
+      from contacts c where c.sub_account_id = ${subAccountId} and ${within(sql`c.created_at`)}
+    ),
+    o as (
+      select o.currency, o.amount, ${fromMeta(sql`o.tracking`)} as ads from orders o
+      where o.sub_account_id = ${subAccountId} and o.status in ('paid', 'refunded') and ${within(sql`o.paid_at`)}
+    ),
+    cur as (select currency from o group by currency order by sum(amount) desc, (currency = 'INR') desc limit 1)
+    select c.leads, c.leads_ads, coalesce((select currency from cur), 'INR') as currency,
+      (select count(*) from o where o.currency = (select currency from cur)) as sales,
+      (select count(*) from o where o.ads and o.currency = (select currency from cur)) as sales_ads,
+      (select coalesce(sum(amount), 0) from o where o.currency = (select currency from cur)) as revenue,
+      (select coalesce(sum(amount), 0) from o where o.ads and o.currency = (select currency from cur)) as revenue_ads
+    from c`);
+  const n = (v: unknown) => Number(v ?? 0);
+  return {
+    currency: String(row?.currency ?? "INR"),
+    leads: n(row?.leads),
+    leadsFromAds: n(row?.leads_ads),
+    sales: n(row?.sales),
+    salesFromAds: n(row?.sales_ads),
+    revenue: n(row?.revenue),
+    revenueFromAds: n(row?.revenue_ads),
+  };
+}
+
+/** ROAS from the app's orders: revenue ÷ Meta spend, when both are in the same currency and something was spent. */
+export function appRoas(revenueMinor: number, spend: number | null | undefined, ordersCurrency: string, adCurrency: string): number | null {
+  if (!spend || spend <= 0 || ordersCurrency.toUpperCase() !== adCurrency.toUpperCase()) return null;
+  return revenueMinor / 100 / spend;
+}
