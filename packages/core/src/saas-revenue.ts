@@ -1,7 +1,8 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { change, type RevenueRange } from "./revenue-range";
-import { revenueReport, type RevenueScope } from "./revenue";
+import { revenueReport, revenueReportParallel, type RevenueScope } from "./revenue";
+import type { ReportRunner } from "./reports";
 import type { PAUSE_REASONS } from "./saas";
 
 /**
@@ -23,6 +24,17 @@ export function saasScope(agencyId: string): RevenueScope {
 
 export async function agencySaasRevenue(tx: UserTx, agencyId: string, range: RevenueRange, now = new Date()) {
   const revenue = await revenueReport(tx, saasScope(agencyId), range, now);
+  return { ...revenue, ...(await clientAccounts(tx, agencyId, range, now)) };
+}
+
+/** The same report, the client account numbers and the revenue's independent parts side by side (each as the signed-in person, with RLS). */
+export async function agencySaasRevenueParallel(run: ReportRunner, agencyId: string, range: RevenueRange, now = new Date()) {
+  const [revenue, accounts] = await Promise.all([revenueReportParallel(run, saasScope(agencyId), range, now), run((tx) => clientAccounts(tx, agencyId, range, now))]);
+  return { ...revenue, ...accounts };
+}
+
+/** Client accounts: counts, sold through a checkout, by plan, and paused ones. */
+async function clientAccounts(tx: UserTx, agencyId: string, range: RevenueRange, now: Date) {
   const inRange = (col: string, from: Date, to: Date) => sql`${sql.raw(col)} >= ${ts(from)}::timestamptz and ${sql.raw(col)} < ${ts(to)}::timestamptz`;
   const [a] = await tx.execute<Record<string, unknown>>(sql`
     select count(*) as clients,
@@ -48,7 +60,6 @@ export async function agencySaasRevenue(tx: UserTx, agencyId: string, range: Rev
     order by s.billing_paused_at desc limit 200`);
   const clientsSold = n(sold?.sold);
   return {
-    ...revenue,
     clients: {
       total: n(a?.clients),
       new: n(a?.new_clients),

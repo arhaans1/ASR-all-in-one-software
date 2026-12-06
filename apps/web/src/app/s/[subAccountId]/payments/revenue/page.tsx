@@ -1,10 +1,10 @@
-import { parseRevenueRange, rangeQuery, subAccountRevenue } from "@asr/core";
+import { parseRevenueRange, rangeQuery, subAccountRevenueParallel } from "@asr/core";
 import Link from "next/link";
 import { StatTile } from "@/components/charts";
 import { RevenueMonthly, RevenuePlans, RevenueProducts } from "@/components/revenue-sections";
 import { RevenueRangePicker } from "@/components/revenue-range-picker";
 import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
-import { asUser, requireModule } from "@/lib/session";
+import { asUser, requireModule, startLoading } from "@/lib/session";
 
 export const metadata = { title: "Revenue" };
 export const dynamic = "force-dynamic";
@@ -14,9 +14,11 @@ const num = (v: number) => v.toLocaleString("en-IN");
 
 export default async function RevenuePage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ range?: string; from?: string; to?: string }> }) {
   const { subAccountId } = await params;
-  await requireModule(subAccountId, "payments");
   const range = parseRevenueRange(await searchParams);
-  const r = await asUser((tx) => subAccountRevenue(tx, subAccountId, range));
+  // Read-only, under row-level security: starts while the access check runs, its parts side by side.
+  const report = startLoading(subAccountRevenueParallel(asUser, subAccountId, range));
+  await requireModule(subAccountId, "payments");
+  const r = await report();
   const fmt = new Intl.NumberFormat("en-IN", { style: "currency", currency: r.currency, maximumFractionDigits: 0 });
   const money = (paise: number) => fmt.format(paise / 100);
   const base = `/s/${subAccountId}/payments/revenue`;
