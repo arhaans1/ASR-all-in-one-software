@@ -99,6 +99,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "opportunity_stage_changed", pipelineId: "<pipeline id or null>", stageId: "<stage id or null>" },
   { type: "opportunity_status_changed", pipelineId: "<pipeline id or null>", status: "won" },
   { type: "checkout_abandoned", productId: null, minutes: 60 },
+  { type: "invoice_overdue", days: 3 },
   { type: "opportunity_stale", pipelineId: "<pipeline id or null>", stageId: "<stage id or null>", days: 14 },
   { type: "document_status_changed", kind: "invoice", status: "paid" },
   { type: "task_completed", assignedUserId: null },

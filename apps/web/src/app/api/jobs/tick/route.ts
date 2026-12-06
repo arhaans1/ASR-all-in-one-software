@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runDocumentEmails, runInvoiceEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
+import { pruneMetaEventLog, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runDocumentEmails, runInvoiceEmails, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -24,6 +24,7 @@ async function tick(request: Request) {
   await runDateTriggers(run).catch((error) => console.error("date triggers failed", error));
   await runStaleDealTriggers(run).catch((error) => console.error("stale deal triggers failed", error));
   await runAbandonedCheckoutTriggers(run).catch((error) => console.error("abandoned checkout triggers failed", error));
+  await runInvoiceOverdueTriggers(run).catch((error) => console.error("invoice overdue triggers failed", error));
   // AI generator jobs run in their own, longer request.
   await kickAiJobs();
   const started = Date.now();

@@ -135,6 +135,12 @@ export async function runAbandonedCheckoutTriggers(run: <T>(fn: (tx: UserTx) => 
   return row?.n ?? 0;
 }
 
+/** "Invoice overdue" automations (app.run_invoice_overdue_triggers, 0331): sent invoices unpaid X days after their due date. */
+export async function runInvoiceOverdueTriggers(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>) {
+  const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.run_invoice_overdue_triggers() as n`));
+  return row?.n ?? 0;
+}
+
 /** Date reminders: enrolls contacts whose date field is due today (run from the jobs tick). */
 export async function runDateTriggers(run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>) {
   const [row] = await run((tx) => tx.execute<{ n: number }>(sql`select app.run_date_triggers() as n`));

@@ -197,6 +197,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
             ? { type, courseId: null }
           : type === "checkout_abandoned"
             ? { type, productId: null, minutes: 60 }
+          : type === "invoice_overdue"
+            ? { type, days: 1 }
           : isProductTrigger(type)
             ? { type, productId: null }
             : type === "tag_added" || type === "tag_removed"
@@ -339,6 +341,17 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               ) : null}
               {isProductTrigger(trigger.type) && "productId" in trigger ? refMulti("Products", options.products, "Any product") : null}
               {"webinarId" in trigger ? refMulti("Webinars", options.webinars, "Any webinar") : null}
+              {trigger.type === "invoice_overdue" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-overdue-days" hint="0 = on the due date">Days after the due date</Label>
+                    <Input id="trig-overdue-days" type="number" min={0} max={365} className="w-28" value={trigger.days} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, days: Math.max(0, Number(e.target.value) || 0) }); touch(); }} />
+                  </div>
+                  <p className="w-full text-xs text-muted">
+                    Runs for the invoice&apos;s contact when a sent invoice is still unpaid that many days after its due date (by your account&apos;s time zone). Once per invoice; moving the due date starts it again. Use {"{{invoice.number}}"}, {"{{invoice.amount_due}}"}, {"{{invoice.due_date}}"} and {"{{invoice.link}}"} (to view and pay) in your messages. Add a few of these automations (0, 3 and 7 days) for a reminder series.
+                  </p>
+                </>
+              ) : null}
               {trigger.type === "checkout_abandoned" ? (
                 <>
                   {refMulti("Products", options.products, "Any product")}

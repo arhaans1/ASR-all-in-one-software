@@ -29,6 +29,7 @@ import { runMetaEventStep } from "./meta-events";
 import { DEFAULT_REVIEW_MESSAGE, DEFAULT_REVIEW_SUBJECT, newReviewToken, reviewLinkPath, reviewMessage } from "./reputation";
 import { descNullsLast } from "./sql-order";
 import { formatMoney } from "./payments";
+import { documentLink } from "./documents";
 
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
@@ -458,6 +459,31 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           : {};
       })
       .catch((error) => console.error("order merge fields", error));
+  }
+  // {{invoice.*}}: the invoice this run started from (an "Invoice overdue" run), with the client's link to pay it.
+  if (/\{\{\s*invoice\./.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ d: { id: string; number: string; title: string | null; total: number; paid_amount: number; currency: string; due_date: string | null } | null }>(sql`select app.workflow_invoice(${e.id}) as d`))
+      .then(([row]) => {
+        const d = row?.d;
+        const money = (n: number) => {
+          try {
+            return formatMoney(n, d!.currency);
+          } catch {
+            return `${d!.currency} ${(n / 100).toFixed(2)}`;
+          }
+        };
+        const due = d?.due_date ? new Date(`${d.due_date}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
+        let link = "";
+        try {
+          link = d && origin ? documentLink(origin, d.id) : "";
+        } catch {
+          link = "";
+        }
+        (ctx as Record<string, unknown>).invoice = d
+          ? { number: d.number, title: d.title ?? "", total: money(d.total), amount_due: money(Math.max(0, d.total - d.paid_amount)), due_date: due, link }
+          : {};
+      })
+      .catch((error) => console.error("invoice merge fields", error));
   }
   // {{ai.answer}}: the last "Ask AI" answer of this run (kept on the enrollment across waits).
   if (/\{\{\s*ai\./.test(JSON.stringify(e.steps))) {

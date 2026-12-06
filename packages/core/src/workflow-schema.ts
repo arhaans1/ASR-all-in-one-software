@@ -32,6 +32,7 @@ export const TRIGGER_TYPES = {
   customer_replied: "Customer replied (email or WhatsApp)",
   email_event: "Email opened or link clicked",
   document_status_changed: "Proposal, estimate, contract or invoice accepted, signed, paid…",
+  invoice_overdue: "Invoice overdue (unpaid X days after its due date)",
   task_completed: "Task completed",
   note_added: "Note added (by a team member)",
   contact_changed: "Contact changed (a field got a new value)",
@@ -78,6 +79,7 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable(), productIds: refIds }),
   /** The order was refunded in full (from the app or in the provider's dashboard). */
+  z.object({ type: z.literal("invoice_overdue"), days: z.coerce.number().int().min(0).max(365, "At most 365 days").default(1) }),
   z.object({ type: z.literal("checkout_abandoned"), productId: z.string().nullable(), productIds: refIds, minutes: z.coerce.number().int().min(10, "At least 10 minutes").max(10080, "At most 7 days (10,080 minutes)").default(60) }),
   z.object({ type: z.literal("order_refunded"), productId: z.string().nullable(), productIds: refIds }),
   /** A later charge of a subscription or instalment plan went through (the first one is "Payment received"). */
