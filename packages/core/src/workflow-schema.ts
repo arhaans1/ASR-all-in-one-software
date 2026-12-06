@@ -310,6 +310,8 @@ export const BRANCH_CONDITIONS = {
   dnd_on: "Do not disturb is on",
   in_stage: "they have an open deal in a stage",
   has_course: "they have access to a course",
+  opened_email: "they opened this automation's email",
+  clicked_email: "they clicked a link in this automation's email",
   random: "a random split (A/B test)",
 } as const;
 export type BranchCondition = keyof typeof BRANCH_CONDITIONS;
@@ -421,8 +423,10 @@ const simpleSteps = [
   z.object({
     id,
     type: z.literal("wait_until"),
-    condition: z.enum(["replied", "booked", "paid", "has_tag"]),
+    condition: z.enum(["replied", "booked", "paid", "has_tag", "opened", "clicked"]),
     tag: z.string().trim().max(50).default(""),
+    /** opened / clicked: the "Send email" step whose email counts ("" = any email this run sent). */
+    stepId: z.string().trim().max(40).default(""),
     amount: z.coerce.number().int().min(1).max(365),
     unit: z.enum(["minutes", "hours", "days"]),
   }),
@@ -732,7 +736,7 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
     case "wait_window":
       return { id: stepId, type, days: ["mon", "tue", "wed", "thu", "fri"], from: "09:00", to: "18:00" };
     case "wait_until":
-      return { id: stepId, type, condition: "replied", tag: "", amount: 2, unit: "days" };
+      return { id: stepId, type, condition: "replied", tag: "", stepId: "", amount: 2, unit: "days" };
     case "drip":
       return { id: stepId, type, batchSize: 50, every: 1, unit: "hours" };
     case "move_opportunity":
@@ -802,7 +806,7 @@ export function metaActionSource(step: { actionSource: MetaActionSource | "auto"
 }
 
 /** What a "Wait until…" step waits for. */
-export const WAIT_UNTIL = { replied: "they reply", booked: "they book", paid: "they pay", has_tag: "they have the tag" } as const;
+export const WAIT_UNTIL = { replied: "they reply", booked: "they book", paid: "they pay", has_tag: "they have the tag", opened: "they open the email", clicked: "they click a link in the email" } as const;
 
 export function waitMs(step: { amount: number; unit: "minutes" | "hours" | "days" }) {
   return step.amount * { minutes: 60_000, hours: 3_600_000, days: 86_400_000 }[step.unit];
@@ -952,6 +956,8 @@ export function describeStep(s: WorkflowStep): string {
                 ? "they have an open deal in the stage"
               : s.condition === "has_course"
                 ? "they have access to the course"
+              : (s.condition === "opened_email" || s.condition === "clicked_email") && s.field
+                ? `${s.condition === "opened_email" ? "they opened" : "they clicked a link in"} the chosen email`
                 : s.condition === "random"
                   ? `random ${randomPercent(s.value)}% (A/B split)`
                   : BRANCH_CONDITIONS[s.condition];

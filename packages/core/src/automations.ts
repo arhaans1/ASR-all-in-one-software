@@ -590,7 +590,7 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
           return "waiting";
         }
         case "wait_until": {
-          const [row] = await run((tx) => tx.execute<{ s: { since: string; done: boolean; first: boolean } | null }>(sql`select app.workflow_wait_state(${e.id}, ${i}, ${step.condition}, ${render(step.tag).trim()}) as s`));
+          const [row] = await run((tx) => tx.execute<{ s: { since: string; done: boolean; first: boolean } | null }>(sql`select app.workflow_wait_state(${e.id}, ${i}, ${step.condition}, ${step.condition === "opened" || step.condition === "clicked" ? step.stepId : render(step.tag).trim()}) as s`));
           const state = row?.s;
           if (!state) throw new Error("wait state missing");
           const deadline = new Date(new Date(state.since).getTime() + waitMs(step));
