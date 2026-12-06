@@ -23,14 +23,16 @@ export default async function CertificatePage({ params }: { params: Promise<{ co
   const color = cert.color && /^#[0-9a-f]{6}$/i.test(cert.color) ? cert.color : "#4f46e5";
   const code = formatCertificateCode(cert.code);
   const issued = new Date(cert.issued_at);
+  // LinkedIn's issue month and year: the same India date the certificate shows (the server runs in UTC).
+  const [issueYear, issueMonth] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "numeric" }).format(issued).split("-");
   const url = `${await requestOrigin()}/certificate/${code}`;
   const linkedIn = new URL("https://www.linkedin.com/profile/add");
   for (const [k, v] of Object.entries({
     startTask: "CERTIFICATION_NAME",
     name: cert.course_title,
     organizationName: cert.business_name,
-    issueYear: String(issued.getFullYear()),
-    issueMonth: String(issued.getMonth() + 1),
+    issueYear: issueYear!,
+    issueMonth: String(Number(issueMonth)),
     certUrl: url,
     certId: code,
   }))
