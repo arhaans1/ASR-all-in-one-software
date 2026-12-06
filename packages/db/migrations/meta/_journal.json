@@ -2227,6 +2227,13 @@
       "when": 1796555118255,
       "tag": "0322_email_opens",
       "breakpoints": true
+    },
+    {
+      "idx": 316,
+      "version": "7",
+      "when": 1796555176255,
+      "tag": "0323_contact_changed",
+      "breakpoints": true
     }
   ]
 }

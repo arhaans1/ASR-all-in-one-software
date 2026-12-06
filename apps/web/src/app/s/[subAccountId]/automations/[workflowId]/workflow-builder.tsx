@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -212,6 +212,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, assignedUserId: null }
               : type === "note_added"
                 ? { type, keyword: null }
+              : type === "contact_changed"
+                ? { type, field: "source", value: null }
               : type === "trigger_link_clicked"
                 ? { type, linkId: null }
                 : type === "date_reminder"
@@ -469,6 +471,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   <p className="w-full text-xs text-muted">Notes a team member writes on the contact page (or through the AI connector). Notes added by the system or by automations never start this automation.</p>
                 </>
               ) : null}
+              {trigger.type === "contact_changed" ? <ContactChangedFields trigger={trigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
               {trigger.type === "customer_replied" ? (
                 <div>
                   <Label htmlFor="trig-channel">Channel</Label>
@@ -1451,6 +1454,44 @@ function SocialTriggerFields({ trigger, options, disabled, onChange }: { trigger
           ? "The contact is matched by their Facebook / Instagram id, or added as a new contact. Reply with the DM step within 24 hours."
           : "The commenter is matched by their Facebook / Instagram id, or added as a new contact. Use the reply and private reply steps to answer the comment."}
       </p>
+    </>
+  );
+}
+
+/** "Contact changed" trigger: the field to watch and, optionally, the new value it must get. */
+function ContactChangedFields({ trigger, options, disabled, onChange }: { trigger: Extract<WorkflowTrigger, { type: "contact_changed" }>; options: Options; disabled: boolean; onChange: (t: WorkflowTrigger) => void }) {
+  const custom = options.contactFields.find((c) => c.id === trigger.field);
+  const known = trigger.field in CHANGE_FIELDS || Boolean(custom);
+  const choices = trigger.field === "owner_user_id" ? options.people : custom?.type === "checkbox" ? [{ id: "yes", name: "Ticked" }, { id: "no", name: "Not ticked" }] : custom && (custom.type === "select" || custom.type === "radio" || custom.type === "multi_select") ? custom.options.map((o) => ({ id: o, name: o })) : null;
+  return (
+    <>
+      <div>
+        <Label htmlFor="trig-change-field">Field</Label>
+        <Select id="trig-change-field" value={trigger.field} disabled={disabled} onChange={(e) => onChange({ ...trigger, field: e.target.value, value: null })}>
+          <optgroup label="Contact">
+            {Object.entries(CHANGE_FIELDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </optgroup>
+          {options.contactFields.length ? (
+            <optgroup label="Custom fields">
+              {options.contactFields.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </optgroup>
+          ) : null}
+          {!known ? <option value={trigger.field}>{trigger.field} (not found)</option> : null}
+        </Select>
+      </div>
+      <div>
+        <Label htmlFor="trig-change-value" hint="optional">Only when the new value is</Label>
+        {choices ? (
+          <Select id="trig-change-value" value={trigger.value ?? ""} disabled={disabled} onChange={(e) => onChange({ ...trigger, value: e.target.value || null })}>
+            <option value="">Any new value</option>
+            {choices.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {trigger.value && !choices.some((c) => c.id === trigger.value) ? <option value={trigger.value}>{trigger.value} (not found)</option> : null}
+          </Select>
+        ) : (
+          <Input id="trig-change-value" value={trigger.value ?? ""} maxLength={200} disabled={disabled} placeholder="Any new value" onChange={(e) => onChange({ ...trigger, value: e.target.value || null })} />
+        )}
+      </div>
+      <p className="w-full text-xs text-muted">Runs when the field changes on an existing contact (by the team, an import, a form, the AI connector or another automation), not when a contact is created. Someone already in this automation isn&apos;t added again until their run ends.</p>
     </>
   );
 }

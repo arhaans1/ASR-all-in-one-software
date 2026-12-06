@@ -94,6 +94,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "document_status_changed", kind: "invoice", status: "paid" },
   { type: "task_completed", assignedUserId: null },
   { type: "note_added", keyword: "callback" },
+  { type: "contact_changed", field: "source", value: "Referral" },
   { type: "customer_replied", channel: "whatsapp" },
   { type: "email_event", event: "clicked", broadcastId: null },
   { type: "contact_created" },
