@@ -29,6 +29,8 @@ export const TRIGGER_TYPES = {
   opportunity_status_changed: "Deal won, lost or abandoned (status changed)",
   customer_replied: "Customer replied (email or WhatsApp)",
   document_status_changed: "Proposal, estimate, contract or invoice accepted, signed, paid…",
+  task_completed: "Task completed",
+  note_added: "Note added (by a team member)",
   webinar_registered: "Registered for a webinar",
   webinar_attended: "Attended a webinar",
   webinar_missed: "Missed a webinar (no-show)",
@@ -87,13 +89,17 @@ export const triggerSchema = z.discriminatedUnion("type", [
   /** A deal created in a stage or moved to another one; null pipeline / stage = any. */
   z.object({ type: z.literal("opportunity_stage_changed"), pipelineId: z.string().nullable(), stageId: z.string().nullable() }),
   /** A deal's status changed to `status` (null = any change; "open" = reopened); a new deal that isn't open counts too. */
+  z.object({ type: z.literal("opportunity_status_changed"), pipelineId: z.string().nullable(), status: z.enum(["open", "won", "lost", "abandoned"]).nullable() }),
   /** kind / status null = any. "paid": the payment went through (an estimate or contract paid online too). */
   z.object({
     type: z.literal("document_status_changed"),
     kind: z.enum(["proposal", "estimate", "contract", "invoice"]).nullable(),
     status: z.enum(["sent", "viewed", "accepted", "declined", "signed", "paid"]).nullable(),
   }),
-  z.object({ type: z.literal("opportunity_status_changed"), pipelineId: z.string().nullable(), status: z.enum(["open", "won", "lost", "abandoned"]).nullable() }),
+  /** A contact's task marked done; assignedUserId = only tasks assigned to that person (null = anyone's). */
+  z.object({ type: z.literal("task_completed"), assignedUserId: z.string().uuid().nullable() }),
+  /** A note a team member wrote on a contact (not system or automation notes); keyword = only notes containing it. */
+  z.object({ type: z.literal("note_added"), keyword: z.string().trim().max(100).nullable() }),
   /** An incoming email or WhatsApp message (Cloud API or QR) from the contact; null = either. */
   z.object({ type: z.literal("customer_replied"), channel: z.enum(["email", "whatsapp"]).nullable() }),
   z.object({ type: z.literal("webinar_registered"), webinarId: z.string().nullable(), webinarIds: refIds }),
