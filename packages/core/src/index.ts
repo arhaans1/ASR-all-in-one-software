@@ -10,6 +10,7 @@ export * from "./custom-objects";
 export * from "./opportunities";
 export * from "./team";
 export * from "./branding";
+export * from "./menu-links";
 export * from "./pipelines";
 export * from "./choices";
 export * from "./one-by-one";

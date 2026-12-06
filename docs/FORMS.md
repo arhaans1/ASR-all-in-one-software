@@ -385,6 +385,13 @@ and font (or the page's, with Match page), so the pop-up box is one colour with 
 (from 220px tall to as little as 48px) so the whole pop-up fits without scrolling. Code: `packages/core/src/popup-header.ts`
 (rules), `forms-script.ts` (other sites), `components/page/page-extras.tsx` (section pages).
 
+## QR codes
+
+Share links have a **QR code** button: a form's link (Share card), funnel pages (next to Copy), published website
+pages, product payment links (Payments → Products), a webinar's registration page and the course portal. It opens the
+code with PNG (1024 px, print size) and SVG downloads, named after the item. The code is made in the browser with the
+`qrcode` package; nothing is sent anywhere. Calendars' booking links don't have one yet.
+
 ## Automations that aren't on
 
 A form keeps taking submissions while the automation it starts (named in its "Form submitted" or "Form

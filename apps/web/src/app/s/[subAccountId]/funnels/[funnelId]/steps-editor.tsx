@@ -7,6 +7,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Badge, Button, Input, Label, Select } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
+import { QrButton } from "@/components/qr-code";
 import {
   addFunnelStepAction,
   funnelStepReferencesAction,
@@ -119,6 +120,7 @@ function StepRow({ subAccountId, funnelId, origin, canEdit, live, step: s, index
             <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
               <span className="truncate font-mono">/{s.slug}</span>
               <CopyButton value={pageUrl!} name={s.name} />
+              <QrButton url={pageUrl!} name={s.name} />
               <a href={pageUrl!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-ink" aria-label={`Open the page "${s.name}" in a new tab`}>
                 <ExternalLink className="size-3.5" /> {s.publishedAt ? "Open" : "Open (drafts show a 404)"}
               </a>

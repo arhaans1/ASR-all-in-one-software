@@ -171,6 +171,8 @@ export type SubAccountAccess = {
   features: Record<string, "enabled" | "locked" | "hidden">;
   /** SaaS mode: when the account is (or will be) paused for its client's people, and why. */
   billing: ClientBilling;
+  /** The agency's custom menu links for this account, in order (docs/HIERARCHY.md "Custom menu links"). */
+  menuLinks: { id: string; label: string; url: string; openIn: "new_tab" | "embed" }[];
 };
 
 export type ClientBilling = { pausedAt: Date | null; reason: "payment_failed" | "cancelled" | "manual" | null };
@@ -198,6 +200,7 @@ export async function getSubAccountAccess(
     permissions: string[];
     features: Record<string, "enabled" | "locked" | "hidden">;
     platform: boolean;
+    menu_links: { id: string; label: string; url: string; openIn: "new_tab" | "embed" }[];
   }>(sql`
     select s.id, s.name, s.timezone, s.kind, s.billing_paused_at, s.billing_pause_reason,
       a.id as agency_id, a.name as agency_name, a.branding,
@@ -206,7 +209,9 @@ export async function getSubAccountAccess(
         where m.user_id = ${userId} and m.agency_id = a.id and m.status = 'active'), '[]'::json) as mine,
       array(select app.my_permissions(s.id)) as permissions,
       coalesce((select json_object_agg(f.feature_key, f.state) from app.sub_account_feature_states(s.id) f), '{}'::json) as features,
-      app.platform_sub_access(s.id) as platform
+      app.platform_sub_access(s.id) as platform,
+      coalesce((select json_agg(json_build_object('id', l.id, 'label', l.label, 'url', l.url, 'openIn', l.open_in) order by l.position, l.created_at)
+        from public.agency_menu_links l where l.agency_id = a.id and (l.sub_account_ids is null or s.id = any(l.sub_account_ids))), '[]'::json) as menu_links
     from public.sub_accounts s join public.agencies a on a.id = s.agency_id
     where s.id = ${subAccountId} and s.deleted_at is null and a.deleted_at is null`);
   if (!row) return null; // not visible, or archived
@@ -230,6 +235,7 @@ export async function getSubAccountAccess(
     permissions,
     features,
     billing: { pausedAt: row.billing_paused_at === null ? null : new Date(row.billing_paused_at), reason: row.billing_pause_reason as ClientBilling["reason"] },
+    menuLinks: row.menu_links,
   };
 }
 

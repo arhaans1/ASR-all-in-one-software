@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { QrButton } from "./qr-code";
 
-/** Shows a link with a copy button (used for invite links, which are only shown once). */
-export function CopyLink({ url, note, label = "Link to copy" }: { url: string; note?: string; label?: string }) {
+/** Shows a link with a copy button (used for invite links, which are only shown once). `qrName` adds a QR code button for share links. */
+export function CopyLink({ url, note, label = "Link to copy", qrName }: { url: string; note?: string; label?: string; qrName?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="mt-3 rounded-md border border-line bg-canvas p-3 text-sm">
@@ -25,6 +26,7 @@ export function CopyLink({ url, note, label = "Link to copy" }: { url: string; n
         >
           {copied ? "Copied" : "Copy"}
         </button>
+        {qrName ? <QrButton url={url} name={qrName} iconOnly className="border border-line px-2 hover:bg-surface" /> : null}
       </div>
     </div>
   );

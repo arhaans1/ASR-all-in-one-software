@@ -1,11 +1,25 @@
-import { agencyAppDomain, DEFAULT_BRAND_COLOR, getMailboxChecker, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
-import { Globe, ImageIcon } from "lucide-react";
+import { agencyAppDomain, DEFAULT_BRAND_COLOR, getMailboxChecker, listMenuLinks, listSubAccounts, MENU_LINK_LIMIT, onboardingSettings, resolveBranding, vercelDomainsConfigured } from "@asr/core";
+import { ArrowDown, ArrowUp, ExternalLink, Globe, ImageIcon, Link2, Pencil, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { BrandColorField } from "@/components/brand-color-field";
+import { FormDialog } from "@/components/form-dialog";
 import { Badge, Card, CardBody, CardHeader, Field, Label, PageHeader, Select } from "@/components/ui";
 import { asUser, requireAgency } from "@/lib/session";
-import { checkAppDomainAction, removeAppDomainAction, removeLogoAction, saveMailboxCheckerAction, setAppDomainAction, updateAgencySettingsAction, updateOnboardingSettingsAction, uploadLogoAction } from "./actions";
+import {
+  checkAppDomainAction,
+  deleteMenuLinkAction,
+  moveMenuLinkAction,
+  removeAppDomainAction,
+  removeLogoAction,
+  saveMailboxCheckerAction,
+  saveMenuLinkAction,
+  setAppDomainAction,
+  updateAgencySettingsAction,
+  updateOnboardingSettingsAction,
+  uploadLogoAction,
+} from "./actions";
+import { MenuLinkFields } from "./menu-link-fields";
 
 export const metadata = { title: "Agency settings" };
 
@@ -15,7 +29,12 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
   if (ctx.role === "staff") notFound();
   const brand = resolveBranding(ctx.agency.branding);
   const canManageTeam = ctx.permissions.includes("team.manage");
-  const checker = canManageTeam ? await asUser((tx) => getMailboxChecker(tx, agencyId)) : null;
+  const canEditLinks = ctx.permissions.includes("white_label.manage");
+  const [checker, menuLinks, accounts] = await asUser((tx) =>
+    Promise.all([canManageTeam ? getMailboxChecker(tx, agencyId) : null, listMenuLinks(tx, agencyId), listSubAccounts(tx, agencyId)]),
+  );
+  const clientAccounts = accounts.filter((a) => a.kind === "client").map((a) => ({ id: a.id, name: a.name }));
+  const accountName = new Map(accounts.map((a) => [a.id, a.name]));
   const appDomain = agencyAppDomain(ctx.agency.branding);
   const automatic = vercelDomainsConfigured();
 
@@ -123,6 +142,69 @@ export default async function AgencySettingsPage({ params }: { params: Promise<{
             </CardBody>
           </Card>
         ) : null}
+
+        <Card>
+          <CardHeader
+            title={<span className="flex items-center gap-2"><Link2 className="size-4 text-muted" /> Menu links</span>}
+            description="Add links to your client accounts' menus: a report, your help desk, a booking page. They show under Links, for everyone in those accounts."
+          />
+          <CardBody className="space-y-3">
+            {menuLinks.length ? (
+              <ul className="divide-y divide-line rounded-lg border border-line" data-menu-links="">
+                {menuLinks.map((l, i) => (
+                  <li key={l.id} className="flex items-center gap-3 px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 text-sm font-medium text-ink">
+                        {l.label}
+                        <Badge>{l.openIn === "embed" ? "Inside the app" : "New tab"}</Badge>
+                      </div>
+                      <div className="truncate font-mono text-xs text-muted">{l.url}</div>
+                      <div className="text-xs text-muted">
+                        {l.subAccountIds ? l.subAccountIds.map((id) => accountName.get(id) ?? "Removed account").join(", ") : "All client accounts"}
+                      </div>
+                    </div>
+                    {l.url.includes("{{") ? null : (
+                      <a href={l.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${l.label}`} className="p-1 text-muted hover:text-ink">
+                        <ExternalLink className="size-4" />
+                      </a>
+                    )}
+                    {canEditLinks ? (
+                      <div className="flex items-center gap-0.5">
+                        <ActionForm action={moveMenuLinkAction.bind(null, agencyId, l.id, "up")}>
+                          <SubmitButton variant="ghost" size="sm" aria-label={`Move ${l.label} up`} className={i === 0 ? "invisible" : ""}><ArrowUp /></SubmitButton>
+                        </ActionForm>
+                        <ActionForm action={moveMenuLinkAction.bind(null, agencyId, l.id, "down")}>
+                          <SubmitButton variant="ghost" size="sm" aria-label={`Move ${l.label} down`} className={i === menuLinks.length - 1 ? "invisible" : ""}><ArrowDown /></SubmitButton>
+                        </ActionForm>
+                        <FormDialog
+                          trigger={<Pencil className="size-4" />}
+                          triggerVariant="ghost"
+                          triggerSize="sm"
+                          triggerLabel={`Edit ${l.label}`}
+                          title="Edit menu link"
+                          action={saveMenuLinkAction.bind(null, agencyId, l.id)}
+                          submitLabel="Save"
+                        >
+                          <MenuLinkFields idPrefix={`ml-${l.id}`} initial={l} accounts={clientAccounts} />
+                        </FormDialog>
+                        <ActionForm action={deleteMenuLinkAction.bind(null, agencyId, l.id)}>
+                          <SubmitButton variant="ghost" size="sm" aria-label={`Remove ${l.label}`} confirm={`Remove "${l.label}" from your client accounts' menus?`}><Trash2 /></SubmitButton>
+                        </ActionForm>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">No menu links yet.</p>
+            )}
+            {canEditLinks && menuLinks.length < MENU_LINK_LIMIT ? (
+              <FormDialog trigger="Add link" triggerSize="sm" title="Add a menu link" action={saveMenuLinkAction.bind(null, agencyId, null)} submitLabel="Add link">
+                <MenuLinkFields idPrefix="ml-new" accounts={clientAccounts} />
+              </FormDialog>
+            ) : null}
+          </CardBody>
+        </Card>
 
         <Card>
           <CardHeader

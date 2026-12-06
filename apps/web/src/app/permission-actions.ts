@@ -4,6 +4,7 @@ import {
   assignStaff,
   captureSnapshot,
   deleteSnapshot,
+  loadSnapshot,
   requestUpgrade,
   resolveOnboarding,
   resolveUpgradeRequest,
@@ -237,6 +238,15 @@ export async function captureSnapshotAction(agencyId: string, input: { name: str
     const id = await asUser((tx) => captureSnapshot(tx, agencyId, input as never));
     revalidatePath(`/agency/${agencyId}/templates`);
     return id;
+  });
+}
+
+export async function loadSnapshotAction(agencyId: string, snapshotId: string, subAccountId: string): Promise<DataResult<null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    await asUser((tx) => loadSnapshot(tx, snapshotId, subAccountId));
+    revalidatePath(`/s/${subAccountId}`, "layout");
+    return null;
   });
 }
 

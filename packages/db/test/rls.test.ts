@@ -3853,3 +3853,30 @@ describe("conversation AI (docs/CONVERSATIONS.md \"AI replies\")", () => {
     await as(ids.ownerA, (tx) => tx.delete(conversationAi).where(eq(conversationAi.id, s!.id)));
   });
 });
+
+describe("custom menu links (docs/HIERARCHY.md \"Custom menu links\")", () => {
+  it("the agency owner writes them; a client account's people read only the ones for them; audited", async () => {
+    const { agencyMenuLinks } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, label: "Report", url: "https://reports.example.com" };
+    const [all] = await as(ids.ownerA, (tx) => tx.insert(agencyMenuLinks).values({ ...base, label: "Help" }).returning());
+    const [onlyA2] = await as(ids.ownerA, (tx) => tx.insert(agencyMenuLinks).values({ ...base, subAccountIds: [ids.subA2] }).returning());
+    // subA1's people see the link for every account, not subA2's.
+    expect((await as(ids.clientAdmin, (tx) => tx.select().from(agencyMenuLinks))).map((l) => l.id)).toEqual([all!.id]);
+    expect((await as(ids.clientUser, (tx) => tx.select().from(agencyMenuLinks))).map((l) => l.id)).toEqual([all!.id]);
+    // Client admins can't write them; another agency and signed-out visitors see nothing.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(agencyMenuLinks).values(base)))).toBe("42501");
+    expect(await as(ids.clientAdmin, (tx) => tx.update(agencyMenuLinks).set({ label: "x" }).returning())).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(agencyMenuLinks).returning())).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(agencyMenuLinks))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(agencyMenuLinks).values(base)))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(agencyMenuLinks)))).toBe("42501");
+    // Only this agency's accounts, https only, a known way to open.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencyMenuLinks).values({ ...base, subAccountIds: [ids.subB1] })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencyMenuLinks).values({ ...base, url: "javascript:alert(1)" })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(agencyMenuLinks).values({ ...base, openIn: "popup" })))).toBe("23514");
+    await as(ids.ownerA, (tx) => tx.update(agencyMenuLinks).set({ label: "Monthly report" }).where(eq(agencyMenuLinks.id, onlyA2!.id)));
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "agency_menu_links"), eq(auditLog.entityId, onlyA2!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["insert", "update"]);
+    await as(ids.ownerA, (tx) => tx.delete(agencyMenuLinks).where(eq(agencyMenuLinks.agencyId, ids.agencyA)));
+  });
+});

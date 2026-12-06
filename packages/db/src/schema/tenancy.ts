@@ -299,3 +299,32 @@ export const userPreferences = pgTable("user_preferences", {
   prefs: jsonb("prefs").$type<Record<string, unknown>>().notNull().default({}),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Custom menu links an agency adds to its client accounts' sidebars (docs/HIERARCHY.md "Custom menu links"): a report,
+ * a help desk, a booking page. Shown in every account, or only the ones chosen; opened in a new tab or inside the app.
+ */
+export const agencyMenuLinks = pgTable(
+  "agency_menu_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    agencyId: uuid("agency_id")
+      .notNull()
+      .references(() => agencies.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    /** https only. May contain {{account.id}} and {{account.name}}, filled in for the account it's opened from. */
+    url: text("url").notNull(),
+    /** "new_tab", or "embed" (shown inside the app in a frame; some sites don't allow that). */
+    openIn: text("open_in").notNull().default("new_tab"),
+    /** The client accounts it shows in; null = all of them. */
+    subAccountIds: uuid("sub_account_ids").array(),
+    position: integer("position").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    index("agency_menu_links_agency_idx").on(t.agencyId, t.position),
+    check("agency_menu_links_label_check", sql`char_length(${t.label}) between 1 and 40`),
+    check("agency_menu_links_url_check", sql`${t.url} ~ '^https://[^\\s]+$' and char_length(${t.url}) <= 2000`),
+    check("agency_menu_links_open_in_check", sql`${t.openIn} in ('new_tab', 'embed')`),
+  ],
+);
