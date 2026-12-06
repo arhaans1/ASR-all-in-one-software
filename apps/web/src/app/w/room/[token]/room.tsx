@@ -146,14 +146,17 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
   };
 
   const [notice, setNotice] = useState<string | null>(null);
+  // False when it wasn't sent (muted, chat closed, too fast): the panel gives the text back and shows why.
   const sendLive = async (text: string, kind: "chat" | "question") => {
     const res = await fetch("/api/webinars/live", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, body: text, kind }) }).catch(() => null);
     const body = (await res?.json().catch(() => null)) as { error?: string } | null;
-    if (!res?.ok) setNotice(body?.error ?? "Couldn't send. Please try again.");
-    else {
-      setNotice(null);
-      void live.refresh();
+    if (!res?.ok) {
+      setNotice(body?.error ?? "Couldn't send. Please try again.");
+      return false;
     }
+    setNotice(null);
+    void live.refresh();
+    return true;
   };
   const send = async (text: string) => {
     if (liveChat) return sendLive(text, ls.chat === "on" ? "chat" : "question");
@@ -362,6 +365,7 @@ export function Room({ token, room, serverNow }: { token: string; room: WebinarR
                 questions={liveChat ? myLiveQuestions.map((q) => ({ id: q.id, body: q.body, answer: live.messages.filter((a) => a.kind === "answer" && a.reply_to === q.id).map((a) => a.body).join("\n") || null, at_second: 0, created_at: q.created_at })) : questions}
                 pending={liveChat ? [] : mine.filter((m) => !questions.some((q) => q.body === m.text))}
                 onAsk={liveChat ? (t) => sendLive(t, "question") : send}
+                notice={liveChat ? notice : null}
               />
             ) : (
               <div className="flex-1 space-y-2 overflow-y-auto p-3">
@@ -445,7 +449,7 @@ function Person({ name, note, hand }: { name: string; note?: string; hand?: bool
   );
 }
 
-function ChatPanel({ lines, onSend, enabled, note, notice, pinned = [] }: { lines: { id: string; name: string; text: string; at: number; host: boolean; me: boolean; highlighted?: boolean; to?: string }[]; onSend: (t: string) => Promise<void>; enabled: boolean; note: string; notice?: string | null; pinned?: { id: string; name: string; text: string }[] }) {
+function ChatPanel({ lines, onSend, enabled, note, notice, pinned = [] }: { lines: { id: string; name: string; text: string; at: number; host: boolean; me: boolean; highlighted?: boolean; to?: string }[]; onSend: (t: string) => Promise<boolean | void>; enabled: boolean; note: string; notice?: string | null; pinned?: { id: string; name: string; text: string }[] }) {
   const [text, setText] = useState("");
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -483,8 +487,9 @@ function ChatPanel({ lines, onSend, enabled, note, notice, pinned = [] }: { line
           onSubmit={(e) => {
             e.preventDefault();
             if (!text.trim()) return;
-            void onSend(text.trim());
+            const t = text.trim();
             setText("");
+            void onSend(t).then((sent) => sent === false && setText((cur) => cur || t));
           }}
         >
           {notice ? <p className="mb-1.5 text-xs text-[#ff8a8a]">{notice}</p> : null}
@@ -515,7 +520,7 @@ function ChatPanel({ lines, onSend, enabled, note, notice, pinned = [] }: { line
   );
 }
 
-function QaPanel({ questions, pending, onAsk }: { questions: Question[]; pending: MyMsg[]; onAsk: (t: string) => Promise<void> }) {
+function QaPanel({ questions, pending, onAsk, notice }: { questions: Question[]; pending: MyMsg[]; onAsk: (t: string) => Promise<boolean | void>; notice?: string | null }) {
   const [text, setText] = useState("");
   return (
     <>
@@ -539,10 +544,12 @@ function QaPanel({ questions, pending, onAsk }: { questions: Question[]; pending
         onSubmit={(e) => {
           e.preventDefault();
           if (!text.trim()) return;
-          void onAsk(text.trim());
+          const t = text.trim();
           setText("");
+          void onAsk(t).then((sent) => sent === false && setText((cur) => cur || t));
         }}
       >
+        {notice ? <p className="mb-1.5 text-xs text-[#ff8a8a]">{notice}</p> : null}
         <div className="flex items-end gap-2 rounded-lg bg-[#2a2a2a] p-2">
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={1000} placeholder="Type your question…" aria-label="Question" className="min-h-0 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-white/40" />
           <button type="submit" className="rounded bg-[#2D8CFF] px-3 py-1.5 text-xs font-semibold disabled:opacity-40" disabled={!text.trim()}>

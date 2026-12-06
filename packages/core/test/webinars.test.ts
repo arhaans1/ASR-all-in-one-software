@@ -264,6 +264,10 @@ describe("live webinars (host console)", () => {
     const r2 = (await as(owner, (tx) => listRegistrations(tx, id))).find((r) => r.name === "Bina Das")!;
     await host({ op: "mute", registrationId: r2.id, muted: true });
     await expect(server((tx) => livePost(tx, t2, "question?", "question"))).rejects.toThrow("can't send");
+    // Muted with chat open: not told to ask a question instead.
+    await host({ op: "chat", mode: "on" });
+    await expect(server((tx) => livePost(tx, t2, "hi", "chat"))).rejects.toThrow("can't send");
+    await host({ op: "chat", mode: "questions" });
     // Pushes, pin, end.
     await host({ op: "offer", id: "offerA" });
     await host({ op: "poll", id: "pollA" });
@@ -273,6 +277,20 @@ describe("live webinars (host console)", () => {
     expect(await server((tx) => voteInPoll(tx, t1, "pollA", 0))).toEqual({ "0": 1 });
     const welcome = f1.messages.find((m) => m.body === "Welcome everyone!")!;
     await host({ op: "flag", id: welcome.id, field: "pinned", value: true });
+    // A room that already has a message learns later flags: hidden, highlighted, unpinned.
+    const pune = f1.messages.find((m) => m.body === "Hello from Pune")!;
+    const before = (await server((tx) => liveFeed(tx, t2, null)))!;
+    expect(before.messages.map((m) => m.body)).toContain("Hello from Pune");
+    expect(before.flags).toEqual({ [welcome.id]: { pinned: true, highlighted: false, hidden: false } });
+    await host({ op: "flag", id: pune.id, field: "hidden", value: true });
+    await host({ op: "flag", id: welcome.id, field: "highlighted", value: true });
+    const later = (await server((tx) => liveFeed(tx, t2, before.now)))!;
+    expect(later.messages.map((m) => m.body)).toEqual(["Welcome everyone!"]); // pinned ones come every time
+    expect(later.flags).toEqual({ [pune.id]: { pinned: false, highlighted: false, hidden: true }, [welcome.id]: { pinned: true, highlighted: true, hidden: false } });
+    await host({ op: "flag", id: welcome.id, field: "pinned", value: false });
+    expect((await server((tx) => liveFeed(tx, t2, before.now)))!.flags[welcome.id]).toEqual({ pinned: false, highlighted: true, hidden: false });
+    await host({ op: "flag", id: welcome.id, field: "pinned", value: true });
+    await host({ op: "flag", id: pune.id, field: "hidden", value: false });
     const console1 = (await as(owner, (tx) => liveConsole(tx, subAccountId, id)))!;
     expect(console1.state).toMatchObject({ status: "live", offerId: "offerA", pollId: "pollA", handoutIds: ["handA"], announcement: "Doors close in 10 minutes", chat: "questions" });
     expect(console1.messages).toHaveLength(4);

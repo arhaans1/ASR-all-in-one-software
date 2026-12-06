@@ -155,7 +155,10 @@ export function HostConsole({ load, act, copy, youtube, timeZone }: { timeZone?:
             </div>
             <div className="h-[420px] space-y-2 overflow-y-auto p-3 text-sm">
               {(tab === "chat" ? data.messages.filter((m) => m.kind === "chat") : questions).length === 0 ? <p className="p-6 text-center text-muted">{tab === "chat" ? "No messages yet." : "No questions yet."}</p> : null}
-              {(tab === "chat" ? data.messages.filter((m) => m.kind === "chat") : questions).map((m) => (
+              {(tab === "chat" ? data.messages.filter((m) => m.kind === "chat") : questions).map((m) => {
+                // Each row's buttons say whose message they act on (screen readers list them out of context).
+                const whose = `${m.host ? "your" : `${m.name}'s`} ${tab === "qa" ? "question" : "message"}`;
+                return (
                 <div key={m.id} className={cn("group rounded-lg px-2 py-1.5", m.highlighted && "bg-warning/10", m.hidden && "opacity-50", m.pinned && "ring-1 ring-brand/40")}>
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1">
@@ -178,20 +181,21 @@ export function HostConsole({ load, act, copy, youtube, timeZone }: { timeZone?:
                     <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
                       {tab === "qa" ? (
                         <>
-                          <Button size="sm" variant="ghost" onClick={() => setAnswering({ id: m.id, private: false })}>Answer</Button>
-                          <Button size="sm" variant="ghost" onClick={() => setAnswering({ id: m.id, private: true })}>Privately</Button>
+                          <Button size="sm" variant="ghost" aria-label={`Answer ${whose}`} onClick={() => setAnswering({ id: m.id, private: false })}>Answer</Button>
+                          <Button size="sm" variant="ghost" aria-label={`Privately answer ${whose}`} onClick={() => setAnswering({ id: m.id, private: true })}>Privately</Button>
                         </>
                       ) : null}
-                      <Icon label={m.pinned ? "Unpin" : "Pin"} on={m.pinned} onClick={() => run({ op: "flag", id: m.id, field: "pinned", value: !m.pinned })}><Pin /></Icon>
-                      <Icon label={m.highlighted ? "Remove highlight" : "Highlight"} on={m.highlighted} onClick={() => run({ op: "flag", id: m.id, field: "highlighted", value: !m.highlighted })}><Highlighter /></Icon>
-                      <Icon label={m.hidden ? "Show" : "Hide"} on={m.hidden} onClick={() => run({ op: "flag", id: m.id, field: "hidden", value: !m.hidden })}><EyeOff /></Icon>
+                      <Icon label={`${m.pinned ? "Unpin" : "Pin"} ${whose}`} on={m.pinned} onClick={() => run({ op: "flag", id: m.id, field: "pinned", value: !m.pinned })}><Pin /></Icon>
+                      <Icon label={m.highlighted ? `Remove the highlight from ${whose}` : `Highlight ${whose}`} on={m.highlighted} onClick={() => run({ op: "flag", id: m.id, field: "highlighted", value: !m.highlighted })}><Highlighter /></Icon>
+                      <Icon label={`${m.hidden ? "Show" : "Hide"} ${whose}`} on={m.hidden} onClick={() => run({ op: "flag", id: m.id, field: "hidden", value: !m.hidden })}><EyeOff /></Icon>
                       {m.registrationId ? (
-                        <Icon label={muted.has(m.registrationId) ? "Unmute person" : "Mute person"} on={muted.has(m.registrationId)} onClick={() => run({ op: "mute", registrationId: m.registrationId!, muted: !muted.has(m.registrationId!) })}><MicOff /></Icon>
+                        <Icon label={`${muted.has(m.registrationId) ? "Unmute" : "Mute"} ${m.name}`} on={muted.has(m.registrationId)} onClick={() => run({ op: "mute", registrationId: m.registrationId!, muted: !muted.has(m.registrationId!) })}><MicOff /></Icon>
                       ) : null}
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
               <div ref={end} />
             </div>
             <form
@@ -249,7 +253,7 @@ export function HostConsole({ load, act, copy, youtube, timeZone }: { timeZone?:
                     <div className="flex items-start gap-2">
                       <BarChart3 className="mt-0.5 size-4 text-muted" />
                       <p className="min-w-0 flex-1 text-sm font-medium text-ink">{p.question}</p>
-                      {openNow ? <Button size="sm" variant="secondary" disabled={pending} onClick={() => run({ op: "poll", id: null })}>Close</Button> : <Button size="sm" disabled={!live || pending} onClick={() => run({ op: "poll", id: p.id })}>Open</Button>}
+                      {openNow ? <Button size="sm" variant="secondary" disabled={pending} aria-label={`Close the poll "${p.question}"`} onClick={() => run({ op: "poll", id: null })}>Close</Button> : <Button size="sm" disabled={!live || pending} aria-label={`Open the poll "${p.question}"`} onClick={() => run({ op: "poll", id: p.id })}>Open</Button>}
                     </div>
                     <ul className="mt-2 space-y-1 text-xs">
                       {p.options.map((o, i) => (
@@ -273,7 +277,7 @@ export function HostConsole({ load, act, copy, youtube, timeZone }: { timeZone?:
                 <div key={h.id} className="flex items-center gap-2 text-sm">
                   <FileText className="size-4 text-muted" />
                   <span className="min-w-0 flex-1 truncate text-ink">{h.type === "handout" ? h.name : ""}</span>
-                  {s.handoutIds.includes(h.id) ? <Badge tone="success">Shared</Badge> : <Button size="sm" disabled={!live || pending} onClick={() => run({ op: "handout", id: h.id })}>Share</Button>}
+                  {s.handoutIds.includes(h.id) ? <Badge tone="success">Shared</Badge> : <Button size="sm" disabled={!live || pending} aria-label={`Share "${h.type === "handout" ? h.name : ""}"`} onClick={() => run({ op: "handout", id: h.id })}>Share</Button>}
                 </div>
               ))}
             </CardBody>
@@ -286,7 +290,7 @@ export function HostConsole({ load, act, copy, youtube, timeZone }: { timeZone?:
                   <span className={cn("size-2 rounded-full", a.online ? "bg-success" : "bg-line")} />
                   <span className="min-w-0 flex-1 truncate text-ink">{a.name}</span>
                   {muted.has(a.id) ? (
-                    <button type="button" className="text-xs text-brand hover:underline" onClick={() => run({ op: "mute", registrationId: a.id, muted: false })}>Unmute</button>
+                    <button type="button" aria-label={`Unmute ${a.name}`} className="text-xs text-brand hover:underline" onClick={() => run({ op: "mute", registrationId: a.id, muted: false })}>Unmute</button>
                   ) : null}
                 </div>
               ))}
@@ -308,7 +312,7 @@ function PushList({ title, icon: I, empty, items, activeId, live, pending, onSho
           <div key={it.id} className={cn("flex items-center gap-2 rounded-lg border px-3 py-2 text-sm", activeId === it.id ? "border-brand bg-brand-soft" : "border-line")}>
             <I className="size-4 text-muted" />
             <span className="min-w-0 flex-1 truncate text-ink">{it.label}</span>
-            {activeId === it.id ? <Button size="sm" variant="secondary" disabled={pending} onClick={onHide}>{hideLabel}</Button> : <Button size="sm" disabled={!live || pending} onClick={() => onShow(it.id)}>{showLabel}</Button>}
+            {activeId === it.id ? <Button size="sm" variant="secondary" disabled={pending} aria-label={`${hideLabel} "${it.label}"`} onClick={onHide}>{hideLabel}</Button> : <Button size="sm" disabled={!live || pending} aria-label={`${showLabel} "${it.label}"`} onClick={() => onShow(it.id)}>{showLabel}</Button>}
           </div>
         ))}
       </CardBody>
