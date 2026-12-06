@@ -48,6 +48,16 @@ function updateDeep(steps: WorkflowStep[], id: string, patch: Partial<WorkflowSt
 }
 const KIND_TONE: Record<string, "success" | "warning" | "danger" | "neutral" | "brand"> = { goal: "success", stopped: "neutral", completed: "success", failed: "danger", send_failed: "warning", skipped: "warning", waiting: "brand", cancelled: "neutral" };
 
+/** Switching an If / else condition: the field / value boxes mean different things per condition, so reset them. */
+const ID_CONDITIONS: BranchCondition[] = ["dnd_on", "in_stage", "has_course"];
+function conditionPatch(s: { condition: BranchCondition; field: string; value: string }, condition: BranchCondition) {
+  const patch: { condition: BranchCondition; field?: string; value?: string } = { condition };
+  if (condition === "dnd_on") patch.field = "whatsapp";
+  else if (ID_CONDITIONS.includes(condition) || ID_CONDITIONS.includes(s.condition)) patch.field = "";
+  if (condition === "random" && !/^\d{1,2}$/.test(s.value)) patch.value = "50";
+  return patch;
+}
+
 export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options, timeZone }: { subAccountId: string; timeZone: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }; canEdit: boolean; progress: Progress; options: Options }) {
   const [name, setName] = useState(workflow.name);
   const [trigger, setTrigger] = useState<WorkflowTrigger>(workflow.trigger);
@@ -700,6 +710,28 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
           <p className="w-full text-xs text-muted">Booked, paid and replied count only since the contact entered this workflow.</p>
         </div>
       );
+    case "revoke_course":
+    case "revoke_community": {
+      const course = s.type === "revoke_course";
+      const list = course ? options.courses : options.communities;
+      const value = s.type === "revoke_course" ? s.courseId : s.communityId;
+      return (
+        <div className={box}>
+          <div className="max-w-sm">
+            <Label htmlFor={f("revoke")}>{course ? "Course" : "Community"}</Label>
+            <Select id={f("revoke")} value={value} disabled={disabled} onChange={(e) => onChange(course ? { courseId: e.target.value } : { communityId: e.target.value })}>
+              <option value="">Choose…</option>
+              {list.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          </div>
+          <p className="text-xs text-muted">
+            {course
+              ? "Their progress is kept, so giving access again later picks up where they left off. Removing a bundle also removes the courses only that bundle gave."
+              : "They lose the community in the student portal; their posts stay."}
+          </p>
+        </div>
+      );
+    }
     case "grant_community":
       return (
         <div className={box}>
@@ -803,12 +835,12 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
         <div className={cn(box, "flex flex-wrap items-end gap-3")}>
           <div>
             <Label htmlFor={f("cond")}>If</Label>
-            <Select id={f("cond")} value={s.condition} disabled={disabled} onChange={(e) => { const condition = e.target.value as BranchCondition; onChange(condition === "random" && !/^\d{1,2}$/.test(s.value) ? { condition, value: "50" } : { condition }); }}>
+            <Select id={f("cond")} value={s.condition} disabled={disabled} onChange={(e) => onChange(conditionPatch(s, e.target.value as BranchCondition))}>
               {Object.entries(BRANCH_CONDITIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </Select>
           </div>
           {s.condition === "has_tag" || s.condition === "missing_tag" ? <div><Label htmlFor={f("tag")}>Tag</Label><Input id={f("tag")} value={s.tag} disabled={disabled} onChange={(e) => onChange({ tag: e.target.value })} /></div> : null}
-          {s.condition === "field_equals" || s.condition === "field_not_empty" || s.condition === "field_at_least" ? (
+          {s.condition === "field_equals" || s.condition === "field_not_empty" || s.condition === "field_at_least" || s.condition === "field_contains" ? (
             <div>
               <Label htmlFor={f("field")} hint="or a custom field key">Field</Label>
               <Input id={f("field")} list={f("fields")} value={s.field} disabled={disabled} placeholder={s.condition === "field_at_least" ? "e.g. webinar_watch_minutes" : "e.g. source"} onChange={(e) => onChange({ field: e.target.value.trim() })} />
@@ -819,10 +851,43 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, onChang
               </datalist>
             </div>
           ) : null}
+          {s.condition === "field_contains" ? <div><Label htmlFor={f("val")}>Contains</Label><Input id={f("val")} value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
+          {s.condition === "dnd_on" ? (
+            <div>
+              <Label htmlFor={f("dndc")}>For</Label>
+              <Select id={f("dndc")} value={s.field} disabled={disabled} onChange={(e) => onChange({ field: e.target.value })}>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="email">Email</option>
+                <option value="any">Either</option>
+              </Select>
+            </div>
+          ) : null}
+          {s.condition === "in_stage" ? (
+            <div>
+              <Label htmlFor={f("stage")}>Stage</Label>
+              <Select id={f("stage")} value={s.field} disabled={disabled} onChange={(e) => onChange({ field: e.target.value })}>
+                <option value="">Choose…</option>
+                {options.pipelines.map((p) => (
+                  <optgroup key={p.id} label={p.name}>
+                    {p.stages.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+                  </optgroup>
+                ))}
+              </Select>
+            </div>
+          ) : null}
+          {s.condition === "has_course" ? (
+            <div>
+              <Label htmlFor={f("course")}>Course</Label>
+              <Select id={f("course")} value={s.field} disabled={disabled} onChange={(e) => onChange({ field: e.target.value })}>
+                <option value="">Choose…</option>
+                {options.courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </Select>
+            </div>
+          ) : null}
           {s.condition === "field_equals" ? <div><Label htmlFor={f("val")}>Equals</Label><Input id={f("val")} value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
           {s.condition === "random" ? <div className="w-28"><Label htmlFor={f("val")} hint="% go to Yes">Split</Label><Input id={f("val")} type="number" min={1} max={99} value={s.value} disabled={disabled} placeholder="50" onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
           {s.condition === "field_at_least" ? <div className="w-28"><Label htmlFor={f("val")}>At least</Label><Input id={f("val")} type="number" value={s.value} disabled={disabled} onChange={(e) => onChange({ value: e.target.value })} /></div> : null}
-          <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. A random split sends that share of contacts down “Yes” (e.g. 50 for an A/B test). Booked, paid and replied count since they entered. Comparisons ignore capitals; yes / no fields match “yes” or “no”.</p>
+          <p className="w-full text-xs text-muted">Contacts go down “Yes” or “No”, then carry on with the steps after this one. A random split sends that share of contacts down “Yes” (e.g. 50 for an A/B test). Booked, paid and replied count since they entered. Comparisons ignore capitals; yes / no fields match “yes” or “no”. A deal counts while it&apos;s open; course access counts however they got it.</p>
         </div>
       );
     case "wait_event":

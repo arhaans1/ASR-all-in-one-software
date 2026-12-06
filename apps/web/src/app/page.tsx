@@ -1,5 +1,5 @@
 import { getMyProfile, getWorkspaces, hasArchivedAccess } from "@asr/core";
-import { ArrowUpRight, Building2, Inbox, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, Inbox, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AppShell } from "@/components/shell/app-shell";
@@ -8,23 +8,9 @@ import { Card, CardBody, EmptyState, Field, PageHeader } from "@/components/ui";
 import { agencySignupAllowed, asUser, isSuperAdmin, requireUser } from "@/lib/session";
 import { createAgencyAction } from "./actions";
 import { appMetadata } from "@/lib/pwa";
+import { WorkspaceList } from "@/components/home/workspace-list";
 
 export const metadata = appMetadata;
-
-function Tile({ href, title, subtitle, icon }: { href: string; title: string; subtitle: string; icon: "agency" | "client" }) {
-  return (
-    <Link href={href} className="group flex items-center gap-4 rounded-xl border border-line bg-surface p-4 shadow-xs transition hover:border-line-strong hover:shadow-sm">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft font-semibold text-brand">
-        {icon === "agency" ? <Building2 className="size-5" /> : title.slice(0, 1).toUpperCase()}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium text-ink">{title}</span>
-        <span className="block truncate text-xs text-muted">{subtitle}</span>
-      </span>
-      <ArrowUpRight className="size-4 shrink-0 text-subtle transition group-hover:text-ink" />
-    </Link>
-  );
-}
 
 /** Workspace chooser: the agencies and client accounts this user can open. */
 export default async function HomePage() {
@@ -59,26 +45,15 @@ export default async function HomePage() {
         </Link>
       ) : null}
 
-      {ws.agencies.length > 0 ? (
-        <section className="mb-8">
-          <h2 className="mb-3 text-sm font-semibold text-ink">Agencies</h2>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {ws.agencies.map((a) => (
-              <Tile key={a.id} href={`/agency/${a.id}`} title={a.name} subtitle={a.role === "owner" ? "Owner" : a.role === "support" ? `Support visit · ends ${a.visitEndsAt?.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}` : "Admin"} icon="agency" />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {ws.subAccounts.length > 0 ? (
-        <section>
-          <h2 className="mb-3 text-sm font-semibold text-ink">Client accounts</h2>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {ws.subAccounts.map((s) => (
-              <Tile key={s.id} href={`/s/${s.id}`} title={s.name} subtitle={s.agencyName} icon="client" />
-            ))}
-          </div>
-        </section>
+      {hasAnything ? (
+        <WorkspaceList
+          agencies={ws.agencies.map((a) => ({
+            id: a.id,
+            name: a.name,
+            subtitle: a.role === "owner" ? "Owner" : a.role === "support" ? `Support visit · ends ${a.visitEndsAt?.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}` : "Admin",
+          }))}
+          clients={ws.subAccounts.map((s) => ({ id: s.id, name: s.name, agencyName: s.agencyName }))}
+        />
       ) : null}
 
       {closed ? (

@@ -7,7 +7,8 @@
 import { messagingChannels, type UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { simpleParser, type AddressObject, type Attachment } from "mailparser";
+import type { AddressObject, Attachment } from "mailparser";
+import { loadMailparser } from "./lazy-modules";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "./ai";
 import { isPermissionDenied, UserFacingError } from "./errors";
@@ -167,7 +168,8 @@ export function stripQuotedReply(text: string) {
 }
 
 export async function parseInboundEmail(raw: Buffer | string): Promise<InboundEmail | null> {
-  const m = await simpleParser(raw, { skipImageLinks: true, skipTextToHtml: true });
+  const { simpleParser } = await loadMailparser();
+  const m = await simpleParser(raw,{ skipImageLinks: true, skipTextToHtml: true });
   const from = m.from?.value?.[0];
   if (!from?.address) return null;
   // Raw header values (mailparser turns some headers into objects).
@@ -209,7 +211,8 @@ export type SentEmail = { recipients: string[]; subject: string; text: string; m
 const MESSAGE_ID = /<[^<>\s]+>/g;
 
 export async function parseSentEmail(raw: Buffer | string): Promise<SentEmail | null> {
-  const m = await simpleParser(raw, { skipImageLinks: true, skipTextToHtml: true });
+  const { simpleParser } = await loadMailparser();
+  const m = await simpleParser(raw,{ skipImageLinks: true, skipTextToHtml: true });
   const addresses = (field: AddressObject | AddressObject[] | undefined) =>
     (Array.isArray(field) ? field : field ? [field] : []).flatMap((a) => a.value).flatMap((v) => (v.group ? v.group : [v])).map((v) => v.address?.toLowerCase() ?? "").filter(Boolean);
   const recipients = [...new Set([...addresses(m.to), ...addresses(m.cc)])];

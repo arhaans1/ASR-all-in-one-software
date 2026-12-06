@@ -29,6 +29,8 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   notify_team: { type: "notify_team", to: "admins", subject: "New lead: {{contact.name}}", body: "{{contact.phone}}" },
   grant_course: { type: "grant_course", courseId: "<course id>" },
   grant_community: { type: "grant_community", communityId: "<community id>" },
+  revoke_course: { type: "revoke_course", courseId: "<course id>" },
+  revoke_community: { type: "revoke_community", communityId: "<community id>" },
   request_review: { type: "request_review", channel: "whatsapp_qr" },
   stop_if: { type: "stop_if", condition: "has_tag", tag: "buyer" },
   start_workflow: { type: "start_workflow", workflowId: "<workflow id>" },
@@ -52,7 +54,7 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
     "channel qr: free text through a linked WhatsApp (QR) number, any time (body); qrFrom: auto (the conversation's number, then the contact owner's, then the default) | owner (the contact owner's number) | a number's id (list_whatsapp_numbers). channel api: the official Cloud API, either an approved template (template = its name, language, params for {{1}}, {{2}}…, header for a header variable, urlButtons [{ index, param }] for link buttons ending in {{1}}) or free text in body (only within 24 hours of the contact's last message).",
   send_whatsapp_template: "Older form of send_whatsapp with channel api + template; params fill {{1}}, {{2}}… in order. list_whatsapp_templates shows each approved template's variables.",
   if_else:
-    "condition: has_tag | missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source or a contact custom field key.",
+    "condition: has_tag | missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), field_contains (field, value), dnd_on (field: email | whatsapp | any), in_stage (field = a stage id: an open deal in that stage), has_course (field = a course id: access right now), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source or a contact custom field key.",
   stop_if: "condition: booked | paid | replied | has_tag | missing_tag (tag).",
   start_workflow: "Starts the contact in another active workflow of the account (list_workflows); this one carries on. Skipped if they're already in it, it isn't active, or workflows have started each other 5 times in a row.",
   end_workflow: "Ends the contact's run of that workflow; workflowId '' ends every other workflow they're in (never this one).",

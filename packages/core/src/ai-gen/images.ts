@@ -1,6 +1,5 @@
 import type OpenAI from "openai";
-import { toFile } from "openai";
-import sharp from "sharp";
+import { loadOpenAI, loadSharp } from "../lazy-modules";
 import { z } from "zod";
 import type { ImageKind, MediaFolder } from "../media-client";
 import type { adCopySchema, CamInputs } from "./cam";
@@ -128,6 +127,7 @@ export function sizeFor(provider: string, model: string, w: number, h: number): 
 
 /** Exactly w x h: Lanczos resize to cover, then centre crop. Never stretched. */
 export async function fitExact(data: Buffer, w: number, h: number): Promise<Buffer> {
+  const sharp = await loadSharp();
   return sharp(data).resize(w, h, { fit: "cover", position: "centre", kernel: "lanczos3" }).png().toBuffer();
 }
 
@@ -138,6 +138,7 @@ export function logoBox(w: number, h: number) {
 }
 export async function placeLogo(image: Buffer, logo: Buffer, w: number, h: number): Promise<Buffer> {
   const b = logoBox(w, h);
+  const sharp = await loadSharp();
   const mark = await sharp(logo).resize(b.maxW, b.maxH, { fit: "inside", kernel: "lanczos3" }).png().toBuffer();
   return sharp(image).composite([{ input: mark, left: b.left, top: b.top }]).png().toBuffer();
 }
@@ -157,9 +158,9 @@ export async function fitSafeZone(image: Buffer, w: number, h: number): Promise<
 }
 
 /** A small JPEG for the vision check (cheaper tokens). */
-export const thumb = async (data: Buffer, max = 768) => (await sharp(data).resize(max, max, { fit: "inside" }).jpeg({ quality: 80 }).toBuffer()).toString("base64");
+export const thumb = async (data: Buffer, max = 768) => (await (await loadSharp())(data).resize(max, max, { fit: "inside" }).jpeg({ quality: 80 }).toBuffer()).toString("base64");
 export async function dimensions(data: Buffer) {
-  const m = await sharp(data).metadata();
+  const m = await (await loadSharp())(data).metadata();
   return { width: m.width ?? 0, height: m.height ?? 0 };
 }
 
@@ -325,20 +326,25 @@ export type BatchClient = {
   status(id: string): Promise<{ status: string; outputFileId: string | null; errorFileId: string | null }>;
   file(id: string): Promise<string>;
 };
-export function openAiBatchClient(client: OpenAI): BatchClient {
+/** OpenAI Batch with this client, or with a client made on first use (the SDK loads only then). */
+export function openAiBatchClient(clientOrMake: OpenAI | (() => Promise<OpenAI>)): BatchClient {
+  let made: Promise<OpenAI> | null = null;
+  const get = () => (typeof clientOrMake === "function" ? (made ??= clientOrMake()) : Promise.resolve(clientOrMake));
   return {
     async submit(endpoint, lines) {
+      const client = await get();
+      const { toFile } = await loadOpenAI();
       const jsonl = lines.map((l) => JSON.stringify({ custom_id: l.custom_id, method: "POST", url: endpoint, body: l.body })).join("\n");
       const file = await client.files.create({ file: await toFile(Buffer.from(jsonl), "images.jsonl", { type: "application/jsonl" }), purpose: "batch" });
       const batch = await client.batches.create({ input_file_id: file.id, endpoint, completion_window: "24h" });
       return batch.id;
     },
     async status(id) {
-      const b = await client.batches.retrieve(id);
+      const b = await (await get()).batches.retrieve(id);
       return { status: b.status, outputFileId: b.output_file_id ?? null, errorFileId: b.error_file_id ?? null };
     },
     async file(id) {
-      return (await client.files.content(id)).text();
+      return (await (await get()).files.content(id)).text();
     },
   };
 }
