@@ -2259,14 +2259,28 @@
     {
       "idx": 322,
       "version": "7",
-      "when": 1796580363280,
-      "tag": "0355_invoice_emails",
+      "when": 1796555418255,
+      "tag": "0327_stale_deals",
       "breakpoints": true
     },
     {
       "idx": 323,
       "version": "7",
-      "when": 1796580423280,
+      "when": 1796555478255,
+      "tag": "0328_ai_step",
+      "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "7",
+      "when": 1796555538255,
+      "tag": "0355_invoice_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1796555598255,
       "tag": "0356_invoice_emails_fns",
       "breakpoints": true
     },
