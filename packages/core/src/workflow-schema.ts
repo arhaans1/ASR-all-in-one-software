@@ -61,6 +61,8 @@ export const TRIGGER_TYPES = {
   instagram_story: "Instagram story reply or mention",
   inbound_webhook: "Inbound webhook (Zapier, Make, Pabbly, your website…)",
   lead_score_reached: "Lead score reached",
+  review_rated: "Rated us in a review request (stars)",
+  review_link_clicked: "Clicked through to the review site",
 } as const;
 export type TriggerType = keyof typeof TRIGGER_TYPES;
 
@@ -100,6 +102,14 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("community_access_removed"), communityId: z.string().nullable() }),
   /** Every sign-in to the student portal (the emailed link or Google). */
   z.object({ type: z.literal("portal_login") }),
+  /** The contact picked minRating..maxRating stars on a review request's private rating page (once per request). */
+  z.object({
+    type: z.literal("review_rated"),
+    minRating: z.coerce.number().int().min(1).max(5).default(1),
+    maxRating: z.coerce.number().int().min(1).max(5).default(5),
+  }),
+  /** The contact went on from a review request to the review site (Google…), once per request. */
+  z.object({ type: z.literal("review_link_clicked") }),
   z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable(), productIds: refIds }),
   /** The order was refunded in full (from the app or in the provider's dashboard). */
@@ -140,7 +150,16 @@ export const triggerSchema = z.discriminatedUnion("type", [
     value: z.string().trim().max(200).nullable().default(null),
   }),
   /** An incoming email or WhatsApp message (Cloud API or QR) from the contact; null = either. */
-  z.object({ type: z.literal("customer_replied"), channel: z.enum(["email", "whatsapp"]).nullable() }),
+  /**
+   * Optional `keywords` (empty = every message): "contains" = one of them appears in the message; "exact" = the whole
+   * message is one of them (any case; spaces and . ! ? at the end ignored).
+   */
+  z.object({
+    type: z.literal("customer_replied"),
+    channel: z.enum(["email", "whatsapp"]).nullable(),
+    keywords: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
+    match: z.enum(["contains", "exact"]).default("contains"),
+  }),
   /**
    * The first time a built-in email is opened / a link in it clicked. `source` picks which emails count:
    * any; broadcast (broadcastId, null = any broadcast); workflow (an automation's emails: workflowId, and stepId = one

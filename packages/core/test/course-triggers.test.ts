@@ -1,4 +1,4 @@
-import { communityMembers, courseEnrollments, courseModules, courses, withService, withUser, workflowEnrollments, type UserTx } from "@asr/db";
+import { communityMembers, courseEnrollments, courseModules, courses, reputationRequests, withAnon, withService, withUser, workflowEnrollments, type UserTx } from "@asr/db";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
@@ -12,6 +12,7 @@ import {
   createSubAccount,
   createWorkflow,
   enrollByEmail,
+  rateReviewRequest,
   saveWorkflow,
   setEnrollmentStatus,
   setLessonDone,
@@ -148,6 +149,34 @@ describe("course triggers", () => {
     expect(g).toEqual({ a: false, s: true });
   });
 
+  it("review request rated (a star range) and clicked through to the review site (0336)", async () => {
+    const unhappy = await workflow("Unhappy", { type: "review_rated", minRating: 1, maxRating: 3 });
+    const happy = await workflow("Happy", { type: "review_rated", minRating: 4, maxRating: 5 });
+    const clicked = await workflow("Went to Google", { type: "review_link_clicked" });
+    let n = 0;
+    const request = async () => {
+      const contact = (await as((tx) => createContact(tx, scope(), { firstName: `R${++n}` }))).id;
+      const token = `tok-${n}-${"x".repeat(24)}`;
+      const [r] = await t.admin.insert(reputationRequests).values({ agencyId, subAccountId, contactId: contact, channel: "email", token }).returning();
+      return { contact, token, id: r!.id };
+    };
+    const a = await request();
+    await withAnon(t.admin, (tx) => rateReviewRequest(tx, a.token, 2, "Waited too long"));
+    expect([await runs(unhappy, a.contact), await runs(happy, a.contact)]).toEqual([1, 0]);
+    await finishRuns(a.contact);
+    await withAnon(t.admin, (tx) => rateReviewRequest(tx, a.token, 5)); // the first rating stays
+    expect([await runs(unhappy, a.contact), await runs(happy, a.contact)]).toEqual([1, 0]);
+
+    const b = await request();
+    await withAnon(t.admin, (tx) => rateReviewRequest(tx, b.token, 5));
+    expect([await runs(unhappy, b.contact), await runs(happy, b.contact), await runs(clicked, b.contact)]).toEqual([0, 1, 0]);
+    await t.admin.update(reputationRequests).set({ reviewClickedAt: new Date() }).where(eq(reputationRequests.id, b.id));
+    expect(await runs(clicked, b.contact)).toBe(1);
+    await finishRuns(b.contact);
+    await t.admin.update(reputationRequests).set({ reviewClickedAt: new Date() }).where(eq(reputationRequests.id, b.id)); // already recorded
+    expect(await runs(clicked, b.contact)).toBe(1);
+  });
+
   it("accepts the trigger settings", () => {
     const base = { name: "x", steps: [] };
     for (const type of ["lesson_completed", "course_started", "course_access_granted", "course_access_removed"])
@@ -155,5 +184,7 @@ describe("course triggers", () => {
     for (const type of ["community_access_granted", "community_access_removed"])
       expect(workflowInput.parse({ ...base, trigger: { type, communityId: null } }).trigger).toEqual({ type, communityId: null });
     expect(workflowInput.parse({ ...base, trigger: { type: "portal_login" } }).trigger).toEqual({ type: "portal_login" });
+    expect(workflowInput.parse({ ...base, trigger: { type: "review_rated" } }).trigger).toEqual({ type: "review_rated", minRating: 1, maxRating: 5 });
+    expect(workflowInput.safeParse({ ...base, trigger: { type: "review_rated", minRating: 0 } }).success).toBe(false);
   });
 });

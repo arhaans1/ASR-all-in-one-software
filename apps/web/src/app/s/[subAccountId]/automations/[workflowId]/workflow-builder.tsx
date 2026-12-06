@@ -211,8 +211,10 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, pipelineId: null, status: "won" }
               : type === "opportunity_stale"
                 ? { type, pipelineId: null, stageId: null, days: 7 }
+              : type === "review_rated"
+                ? { type, minRating: 1, maxRating: 3 }
               : type === "customer_replied"
-                ? { type, channel: null }
+                ? { type, channel: null, keywords: [], match: "contains" }
               : type === "email_event"
                 ? { type, event: "clicked", source: "any", broadcastId: null }
               : type === "document_status_changed"
@@ -516,6 +518,23 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 </>
               ) : null}
               {trigger.type === "contact_changed" ? <ContactChangedFields trigger={trigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
+              {trigger.type === "review_rated" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-min-stars">From</Label>
+                    <Select id="trig-min-stars" value={trigger.minRating} disabled={!canEdit} onChange={(e) => { const v = Number(e.target.value); setTrigger({ ...trigger, minRating: v, maxRating: Math.max(v, trigger.maxRating) }); touch(); }}>
+                      {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} {n === 1 ? "star" : "stars"}</option>)}
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="trig-max-stars">To</Label>
+                    <Select id="trig-max-stars" value={trigger.maxRating} disabled={!canEdit} onChange={(e) => { const v = Number(e.target.value); setTrigger({ ...trigger, maxRating: v, minRating: Math.min(v, trigger.minRating) }); touch(); }}>
+                      {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} {n === 1 ? "star" : "stars"}</option>)}
+                    </Select>
+                    <p className="mt-1 text-xs text-muted">The stars they pick on the private rating page of a review request (“Ask for a review” step or Reputation), once per request.</p>
+                  </div>
+                </>
+              ) : null}
               {trigger.type === "customer_replied" ? (
                 <div>
                   <Label htmlFor="trig-channel">Channel</Label>
@@ -524,8 +543,27 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                     <option value="email">Email</option>
                     <option value="whatsapp">WhatsApp</option>
                   </Select>
-                  <p className="mt-1 text-xs text-muted">Every incoming message counts; someone already in this automation isn&apos;t added again until their run ends.</p>
+                  <p className="mt-1 text-xs text-muted">{trigger.keywords.length ? "Only messages with a keyword count" : "Every incoming message counts"}; someone already in this automation isn&apos;t added again until their run ends.</p>
                 </div>
+              ) : null}
+              {trigger.type === "customer_replied" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-reply-match">Keywords</Label>
+                    <Select id="trig-reply-match" value={trigger.match} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, match: e.target.value as typeof trigger.match }); touch(); }}>
+                      <option value="contains">The message contains a keyword</option>
+                      <option value="exact">The whole message is a keyword</option>
+                    </Select>
+                  </div>
+                  <KeywordList
+                    id="trig-reply-kw"
+                    keywords={trigger.keywords}
+                    disabled={!canEdit}
+                    hint="any of them, not case sensitive; none = every message"
+                    placeholder="e.g. price"
+                    onChange={(keywords) => { setTrigger({ ...trigger, keywords }); touch(); }}
+                  />
+                </>
               ) : null}
               {trigger.type === "email_event" ? (
                 <>
@@ -1874,5 +1912,31 @@ function EmailEventFields({ trigger, options, workflow, disabled, onChange }: { 
       ) : null}
       {source === "template" ? <p className="w-full text-xs text-muted">Counts emails whose design started from this template (“Start from a template” in a broadcast or a “Send email” step).</p> : null}
     </>
+  );
+}
+
+/** Keyword chips with an input (up to 20, no repeats in any case). */
+function KeywordList({ id, keywords, disabled, hint, placeholder, onChange }: { id: string; keywords: string[]; disabled: boolean; hint: string; placeholder: string; onChange: (k: string[]) => void }) {
+  const [value, setValue] = useState("");
+  const add = () => {
+    const v = value.trim().slice(0, 100);
+    if (!v || keywords.length >= 20 || keywords.some((k) => k.toLowerCase() === v.toLowerCase())) return;
+    onChange([...keywords, v]);
+    setValue("");
+  };
+  return (
+    <div className="sm:col-span-2">
+      <Label htmlFor={id} hint={hint}>Keywords</Label>
+      <div className="flex flex-wrap items-center gap-2">
+        {keywords.map((k) => (
+          <span key={k} className="inline-flex items-center gap-1 rounded-full border border-brand bg-brand/10 px-3 py-1 text-sm text-brand">
+            {k}
+            {!disabled ? <button type="button" aria-label={`Remove ${k}`} onClick={() => onChange(keywords.filter((x) => x !== k))}>×</button> : null}
+          </span>
+        ))}
+        <Input id={id} className="h-8 max-w-48" value={value} disabled={disabled} placeholder={placeholder} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+        <Button type="button" size="sm" variant="secondary" disabled={disabled || !value.trim()} onClick={add}>Add</Button>
+      </div>
+    </div>
   );
 }
