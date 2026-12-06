@@ -172,6 +172,30 @@ export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workfl
   await tx.update(workflows).set({ status }).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
 }
 
+export type IdleFormAutomation = { id: string; name: string; status: string; formIds: string[] };
+
+/**
+ * Automations started by these forms (named in their "Form submitted" / "Form started" trigger) that aren't on: the
+ * form still takes submissions, but nothing runs for them (no deal, no messages). Shown as a warning on the form,
+ * the funnel and in the connector's add_form_to_funnel reply.
+ */
+export async function idleFormAutomations(tx: UserTx, subAccountId: string, formIds: string[]): Promise<IdleFormAutomation[]> {
+  if (!formIds.length) return [];
+  const rows = await tx
+    .select({ id: workflows.id, name: workflows.name, status: workflows.status, trigger: workflows.trigger })
+    .from(workflows)
+    .where(and(eq(workflows.subAccountId, subAccountId), sql`${workflows.status} <> 'active'`, sql`${workflows.trigger}->>'type' in ('form_submitted', 'form_started')`));
+  const wanted = new Set(formIds);
+  return rows.flatMap((r) => {
+    const t = r.trigger as { formId?: unknown; formIds?: unknown };
+    const named = [...(Array.isArray(t.formIds) ? t.formIds : []), t.formId].filter((x): x is string => typeof x === "string" && wanted.has(x));
+    return named.length ? [{ id: r.id, name: r.name, status: r.status, formIds: [...new Set(named)] }] : [];
+  });
+}
+
+/** One line for an idle automation: "“W1” is a draft" / "is paused". */
+export const idleAutomationText = (a: { name: string; status: string }) => `“${a.name}” is ${a.status === "paused" ? "paused" : "a draft"}`;
+
 export async function deleteWorkflow(tx: UserTx, subAccountId: string, workflowId: string) {
   await tx.delete(workflows).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
 }

@@ -158,8 +158,94 @@ export async function fitSafeZone(image: Buffer, w: number, h: number): Promise<
   return sharp(bg).composite([{ input: fg, left: Math.round((w - iw) / 2), top: top + Math.floor((band - ih) / 2) }]).png().toBuffer();
 }
 
-/** A small JPEG for the vision check (cheaper tokens). */
-export const thumb = async (data: Buffer, max = 768) => (await (await loadSharp())(data).resize(max, max, { fit: "inside" }).jpeg({ quality: 80 }).toBuffer()).toString("base64");
+/**
+ * Product boxes and the mega bundle are drawn on a plain background; this makes it transparent so they sit on any
+ * page or pop-up without a white box. Flood fill from the edges (only colour joined to the edge goes, so white on
+ * the box itself stays), with a soft, de-fringed edge. Leaves the image alone when the edges aren't one plain colour
+ * or the fill would take nearly everything. With trim, the empty margin is cut down to a small even border.
+ */
+export async function cutoutBackground(data: Buffer, opts: { trim?: boolean } = {}): Promise<{ data: Buffer; width: number; height: number; cut: boolean }> {
+  const sharp = await loadSharp();
+  const { data: px, info } = await sharp(data).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const w = info.width;
+  const h = info.height;
+  const n = w * h;
+  const edge: number[] = [];
+  for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x);
+  for (let y = 1; y < h - 1; y++) edge.push(y * w, y * w + w - 1);
+  const already = edge.filter((i) => px[i * 4 + 3]! < 16).length / edge.length > 0.5;
+  let cut = already;
+  if (!already) {
+    const med = (c: number) => {
+      const v = edge.map((i) => px[i * 4 + c]!).sort((a, b) => a - b);
+      return v[v.length >> 1]!;
+    };
+    const bg = [med(0), med(1), med(2)];
+    const TOL = 26;
+    const diff = (i: number) => Math.max(Math.abs(px[i * 4]! - bg[0]!), Math.abs(px[i * 4 + 1]! - bg[1]!), Math.abs(px[i * 4 + 2]! - bg[2]!));
+    if (edge.filter((i) => diff(i) <= TOL).length / edge.length >= 0.6) {
+      const seen = new Uint8Array(n);
+      const stack = new Int32Array(n);
+      let top = 0;
+      for (const i of edge) if (!seen[i] && diff(i) <= TOL) (seen[i] = 1), (stack[top++] = i);
+      let filled = top;
+      while (top) {
+        const i = stack[--top]!;
+        const x = i % w;
+        for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+          if (j < 0 || j >= n || seen[j] || diff(j) > TOL) continue;
+          seen[j] = 1;
+          stack[top++] = j;
+          filled++;
+        }
+      }
+      if (filled / n < 0.97) {
+        cut = true;
+        for (let i = 0; i < n; i++) {
+          if (seen[i]) {
+            px[i * 4 + 3] = 0;
+            continue;
+          }
+          const x = i % w;
+          const touches = (x > 0 && seen[i - 1]) || (x < w - 1 && seen[i + 1]) || (i >= w && seen[i - w]) || (i + w < n && seen[i + w]);
+          const d = diff(i);
+          if (!touches || d >= 2 * TOL) continue;
+          // Edge pixel: part background. Keep the rest and take the background's colour back out of it.
+          const a = Math.max(0.25, (d - TOL) / TOL);
+          for (let c = 0; c < 3; c++) px[i * 4 + c] = Math.max(0, Math.min(255, Math.round((px[i * 4 + c]! - bg[c]! * (1 - a)) / a)));
+          px[i * 4 + 3] = Math.round(px[i * 4 + 3]! * a);
+        }
+      }
+    }
+  }
+  let img = sharp(px, { raw: { width: w, height: h, channels: 4 } });
+  let out = { width: w, height: h };
+  if (opts.trim && cut) {
+    let x0 = w;
+    let y0 = h;
+    let x1 = -1;
+    let y1 = -1;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        if (px[(y * w + x) * 4 + 3]! > 8) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+    if (x1 >= x0) {
+      const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02);
+      const left = Math.max(0, x0 - pad);
+      const topY = Math.max(0, y0 - pad);
+      out = { width: Math.min(w, x1 + pad + 1) - left, height: Math.min(h, y1 + pad + 1) - topY };
+      img = sharp(await img.png().toBuffer()).extract({ left, top: topY, ...out });
+    }
+  }
+  return { data: await img.png().toBuffer(), ...out, cut };
+}
+
+/** A small JPEG for the vision check (cheaper tokens); see-through parts show as white. */
+export const thumb = async (data: Buffer, max = 768) => (await (await loadSharp())(data).flatten({ background: "#ffffff" }).resize(max, max, { fit: "inside" }).jpeg({ quality: 80 }).toBuffer()).toString("base64");
 export async function dimensions(data: Buffer) {
   const m = await (await loadSharp())(data).metadata();
   return { width: m.width ?? 0, height: m.height ?? 0 };
@@ -168,10 +254,10 @@ export async function dimensions(data: Buffer) {
 // ── Prompts ───────────────────────────────────────────────────────────────────────────────
 const RULES: Record<ImageKind, string> = {
   mockups: [
-    "PRODUCT BOXES: one 3D digital product box per image, portrait, the whole box visible with a soft shadow on a clean background.",
+    "PRODUCT BOXES: one 3D digital product box per image, portrait, the whole box visible, isolated on a plain solid pure white (#FFFFFF) background: no floor, no ground shadow, no reflection, no scenery (the background is removed afterwards so the box sits on any page).",
     "The box face shows the exact title and its label (Module N or Bonus), the real logo from the reference image, and a cover graphic specific to that item.",
     "Every box after the first matches the first (master) box: same box shape, angle, lighting, typography and colour system; only the title, label and cover graphic change.",
-    "MEGA BUNDLE: wide image, one foreground row of upright boxes standing on a shared baseline, devices (laptop, tablet, phone) behind them showing the course, composition taken from the skill's layout reference only.",
+    "MEGA BUNDLE: wide image, one foreground row of upright boxes standing on a shared baseline, devices (laptop, tablet, phone) behind them showing the course, composition taken from the skill's layout reference only, isolated on the same plain solid pure white (#FFFFFF) background with no floor, ground shadow, reflection or scenery (it is cut out afterwards).",
     "Never add prices, badges, people or extra words.",
   ].join("\n"),
   lms_banners: [
@@ -387,7 +473,7 @@ export type ImageRunner = {
   image(req: { prompt: string; w: number; h: number; quality: "medium" | "high"; references: { data: Buffer; mime: string }[] }): Promise<Buffer>;
   assets(): Promise<FunnelAsset[]>;
   approvedAdConcepts(): Promise<AdConcept[] | null>;
-  saveAsset(item: ImageItem, path: string, size: number, hq: boolean): Promise<string>;
+  saveAsset(item: ImageItem, path: string, size: number, hq: boolean, dims?: { width: number; height: number }): Promise<string>;
   finish(status: "needs_review" | "completed", output: Record<string, unknown>): Promise<void>;
   wait(seconds: number): Promise<void>;
   batch: BatchClient | null;
@@ -564,7 +650,14 @@ export async function runImageJob(r: ImageRunner): Promise<"finished" | "paused"
       raw = await r.image({ prompt: imagePrompt(item, r.kind, String(s.style ?? "")), w: item.w, h: item.h, quality: hq ? "high" : "medium", references });
     }
     let final = await fitExact(raw, item.w, item.h);
+    let size = { width: item.w, height: item.h };
     if (item.flat) final = await placeLogo(final, await getLogo(), item.w, item.h);
+    else {
+      // Boxes and the bundle: a transparent PNG (the bundle trimmed to its contents, for pop-up headers and pages).
+      const c = await cutoutBackground(final, { trim: item.key === "mega_bundle" });
+      final = c.data;
+      size = { width: c.width, height: c.height };
+    }
 
     const masterSrc = sources.find((src) => !src.startsWith("skill:") && src !== r.inputs.logoUrl && !r.inputs.coachPhotoUrls.includes(src));
     const qaImages = [{ b64: await thumb(final), mime: "image/jpeg" }, { b64: await thumb(await getLogo(), 256), mime: "image/jpeg" }];
@@ -589,7 +682,7 @@ export async function runImageJob(r: ImageRunner): Promise<"finished" | "paused"
     }
     const path = `${r.subAccountId}/${item.folder}/${r.jobId}/${item.key.replace(/:/g, "-")}-${hq ? "hq" : "draft"}-${Date.now().toString(36)}.png`;
     await r.storage.put(path, final, "image/png");
-    item.assetId = await r.saveAsset(item, path, final.length, hq);
+    item.assetId = await r.saveAsset(item, path, final.length, hq, size);
     Object.assign(item, { path, quality: hq ? "high" : "medium", status: qa.pass ? "done" : "flagged", issues: qa.pass ? [] : qa.issues, repairs: 0, safeRetries: 0, hq: false, note: undefined, rawPath: undefined });
     await r.save();
   }

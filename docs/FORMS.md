@@ -213,6 +213,10 @@ A per-form toggle in the builder: **Lead quality → Validate emails and phone n
     Editing the field clears the tick until it's checked again. "Checking…" (a spinner) and the tick sit
     inside the field, at its right edge, so nothing below moves as the visitor leaves the field: a line
     appearing under it would push the consent box or Submit down mid-click and the click would miss.
+  - An error line can't sit inside the field, so it waits for the tap that moved focus away to land: on a
+    phone the blur comes in the middle of the tap, and a line shown right then would push the consent box
+    down so the tap missed it (the box stayed unticked and Submit stayed off). The form notes each pointer
+    press; a check that blurs within 800 ms shows its result after the next click (or 500 ms).
 - **While a check is running or has failed:** Next and Submit stay disabled.
 - **Clicking Next or Submit on an unchecked field:** the field is checked first.
 - **On submit:** the server runs every check again (`checkLeads` in `submitForm`), so a script
@@ -255,7 +259,8 @@ A per-form toggle in the builder: **Lead quality → Validate emails and phone n
 
 ### Phone
 - **Number check:** `libphonenumber-js` with India as the default country (the visitor can pick
-  another).
+  another). Closed, the country picker shows only the flag and dial code (🇮🇳 +91), so it fits at
+  375px; opened, the browser's own list shows the country names.
   - The number must be valid for its country.
   - Indian numbers must be mobiles (6–9 followed by 9 digits).
   - Saved as E.164.
@@ -380,3 +385,11 @@ and font (or the page's, with Match page), so the pop-up box is one colour with 
 (from 220px tall to as little as 48px) so the whole pop-up fits without scrolling. Code: `packages/core/src/popup-header.ts`
 (rules), `forms-script.ts` (other sites), `components/page/page-extras.tsx` (section pages).
 
+## Automations that aren't on
+
+A form keeps taking submissions while the automation it starts (named in its "Form submitted" or "Form
+started" trigger) is a draft or paused, such as the template automations of a funnel that isn't
+published yet. Those submissions save the contact, but no deal is created and no messages go out. When
+the form is on, the form builder and the funnel page say so (with links to each automation), and the
+connector's `create_form` (with `funnel_id`) and `add_form_to_funnel` replies add a `warning` and
+`inactive_automations` (`idleFormAutomations` in `@asr/core`).

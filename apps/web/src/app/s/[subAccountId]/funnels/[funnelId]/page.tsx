@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { canEditCustomCode, canManage, FUNNEL_KINDS, getFunnel, listCalendars, listDomains, listMetaDatasets, listProducts, oneByOne } from "@asr/core";
+import { canEditCustomCode, canManage, FUNNEL_KINDS, getFunnel, idleFormAutomations, listCalendars, listDomains, listMetaDatasets, listProducts, oneByOne } from "@asr/core";
 import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,6 +8,7 @@ import { Badge, Card, CardBody, CardHeader, formatMoney, PageHeader } from "@/co
 import { cn } from "@/components/ui/cn";
 import type { AutoMetaSettings } from "@asr/core/meta-event-schema";
 import { Dialog } from "@/components/ui/overlay";
+import { IdleAutomationsNotice } from "@/components/automations/idle-automations-notice";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { MetaDatasetsCard, TrackingCodeForm, TrackingDomainNote } from "@/components/tracking/tracking-forms";
@@ -50,6 +51,9 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
   const f = await funnel();
   if (!f) notFound();
   const admin = canManage(ctx.level);
+  // Forms taking submissions whose automations are off (draft or paused): their submissions go nowhere.
+  const liveForms = f.forms.filter((x) => x.status === "active").map((x) => x.id);
+  const idle = liveForms.length ? await asUser((tx) => idleFormAutomations(tx, subAccountId, liveForms)).catch(() => []) : [];
   const [calendars, products] = await lists();
   const origin = await requestOrigin();
   const base = `/s/${subAccountId}`;
@@ -99,6 +103,7 @@ export default async function FunnelPage({ params, searchParams }: { params: Pro
         }
       />
 
+      <IdleAutomationsNotice subAccountId={subAccountId} automations={idle} funnelDraft={f.status !== "published"} />
       <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-line" aria-label="Funnel sections">
         {TABS.map(([key, label]) => (
           <Link key={key} href={key === "overview" ? `${base}/funnels/${f.id}` : `${base}/funnels/${f.id}?tab=${key}`} aria-current={tab === key ? "page" : undefined} className={cn("-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap", tab === key ? "border-brand font-medium text-ink" : "border-transparent text-muted hover:text-ink")}>

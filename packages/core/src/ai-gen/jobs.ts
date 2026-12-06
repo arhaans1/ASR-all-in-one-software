@@ -441,11 +441,11 @@ async function runImages(run: Run, ctx: Ctx, deps: RunnerDeps, deadline: number,
       const d = (await run((tx) => tx.execute<{ d: { data: z.infer<typeof adCopySchema> | null } | null }>(sql`select app.ai_job_approved_doc(${jobId}::uuid, 'ad_copy') as d`)))[0]!.d;
       return d?.data?.concepts ?? null;
     },
-    async saveAsset(item: ImageItem, path: string, size: number, hq: boolean) {
+    async saveAsset(item: ImageItem, path: string, size: number, hq: boolean, dims?: { width: number; height: number }) {
       return (
         await run((tx) =>
           tx.execute<{ id: string }>(sql`select app.ai_job_save_asset(${jobId}::uuid, ${item.key}, ${item.folder}, ${`${item.label}: ${item.title}`.slice(0, 200)}, ${path}, 'image/png',
-            ${size}::int, ${item.w}::int, ${item.h}::int, ${hq ? "high" : "medium"}, ${hq}) as id`),
+            ${size}::int, ${dims?.width ?? item.w}::int, ${dims?.height ?? item.h}::int, ${hq ? "high" : "medium"}, ${hq}) as id`),
         )
       )[0]!.id;
     },
