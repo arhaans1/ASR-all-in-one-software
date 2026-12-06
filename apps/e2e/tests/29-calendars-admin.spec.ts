@@ -69,9 +69,11 @@ test("calendars (staff): see a booking in the list and calendar, move it, mark i
 
   // A day off: that day disappears from the booking page.
   await page.goto(`/s/${subAccountId}/calendars/${calendarId}`);
-  // Filled again until the page has hydrated and the date counts.
+  // Filled again until the page has hydrated and the date counts. Cleared first: filling in the same value again
+  // doesn't count as a change, so a value typed before hydration would never enable the button.
   const addDayOff = page.getByRole("button", { name: "Add", exact: true });
   await expect(async () => {
+    await page.getByLabel("Add a day off").fill("");
     await page.getByLabel("Add a day off").fill(day);
     await expect(addDayOff).toBeEnabled({ timeout: 1000 });
   }).toPass();

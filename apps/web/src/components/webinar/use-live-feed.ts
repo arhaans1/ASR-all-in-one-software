@@ -34,7 +34,11 @@ export function useLiveFeed(token: string, topic: string, enabled: boolean, init
         setMessages((cur) => {
           const map = new Map(cur.map((m) => [m.id, m]));
           for (const m of feed.messages) map.set(m.id, m);
-          return [...map.values()].sort((a, b) => a.created_at.localeCompare(b.created_at));
+          // The host's pin / highlight / hide, also on messages we already have (a message without flags has none).
+          const flags = feed.flags ?? {};
+          return [...map.values()]
+            .map((m) => ({ ...m, pinned: !!flags[m.id]?.pinned, highlighted: !!flags[m.id]?.highlighted, hidden: !!flags[m.id]?.hidden }))
+            .sort((a, b) => a.created_at.localeCompare(b.created_at));
         });
         after.current = feed.now;
       }

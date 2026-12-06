@@ -235,7 +235,7 @@ function Setup({
                 <Label>Daily session times</Label>
                 <div className="flex flex-wrap items-center gap-2">
                   {w.dailyTimes.map((t) => (
-                    <Chip key={t} onRemove={() => set({ dailyTimes: w.dailyTimes.filter((x) => x !== t) })}>{t}</Chip>
+                    <Chip key={t} label={t} onRemove={() => set({ dailyTimes: w.dailyTimes.filter((x) => x !== t) })}>{t}</Chip>
                   ))}
                   <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Add a time" className="h-8 w-32" />
                   <Button size="sm" variant="secondary" disabled={!time} onClick={() => { set({ dailyTimes: [...new Set([...w.dailyTimes, time])].sort() }); setTime(""); }}>
@@ -260,7 +260,7 @@ function Setup({
                 <Label>One-off sessions</Label>
                 <div className="flex flex-wrap items-center gap-2">
                   {w.schedule.specificDates.map((d) => (
-                    <Chip key={d} onRemove={() => setSchedule({ specificDates: w.schedule.specificDates.filter((x) => x !== d) })}>{d.replace("T", " ")}</Chip>
+                    <Chip key={d} label={d.replace("T", " ")} onRemove={() => setSchedule({ specificDates: w.schedule.specificDates.filter((x) => x !== d) })}>{d.replace("T", " ")}</Chip>
                   ))}
                   <Input type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Add a one-off session" className="h-8 w-52" />
                   <Button size="sm" variant="secondary" disabled={!date} onClick={() => { setSchedule({ specificDates: [...new Set([...w.schedule.specificDates, date.slice(0, 16)])].sort() }); setDate(""); }}>
@@ -272,7 +272,7 @@ function Setup({
                 <Label hint="holidays, days off">Blackout dates</Label>
                 <div className="flex flex-wrap items-center gap-2">
                   {w.schedule.blackoutDates.map((d) => (
-                    <Chip key={d} onRemove={() => setSchedule({ blackoutDates: w.schedule.blackoutDates.filter((x) => x !== d) })}>{d}</Chip>
+                    <Chip key={d} label={d} onRemove={() => setSchedule({ blackoutDates: w.schedule.blackoutDates.filter((x) => x !== d) })}>{d}</Chip>
                   ))}
                   <Input type="date" value={blackout} onChange={(e) => setBlackout(e.target.value)} aria-label="Add a blackout date" className="h-8 w-40" />
                   <Button size="sm" variant="secondary" disabled={!blackout} onClick={() => { setSchedule({ blackoutDates: [...new Set([...w.schedule.blackoutDates, blackout])].sort() }); setBlackout(""); }}>
@@ -359,11 +359,12 @@ function Setup({
   );
 }
 
-function Chip({ children, onRemove }: { children: React.ReactNode; onRemove: () => void }) {
+/** `label` names the chip for its remove button (several chips sit side by side). */
+function Chip({ children, label, onRemove }: { children: React.ReactNode; label: string; onRemove: () => void }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2.5 py-1 text-sm text-ink">
       {children}
-      <button type="button" aria-label="Remove" onClick={onRemove} className="text-muted hover:text-danger">
+      <button type="button" aria-label={`Remove ${label}`} onClick={onRemove} className="text-muted hover:text-danger">
         ×
       </button>
     </span>
@@ -479,7 +480,7 @@ function Moments({ w, setItems }: { w: EditorWebinar; setItems: (items: Interact
           return (
             <li key={i.id} className={cn(expanded && "bg-surface-muted/40")}>
               <div className="flex items-center gap-3 px-5 py-2.5">
-                <ClockInput value={i.at} max={w.durationMinutes * 60} onChange={(at) => update(i.id, { at })} />
+                <ClockInput aria-label={`Time of ${M.label.toLowerCase()} "${summary(i)}"`} value={i.at} max={w.durationMinutes * 60} onChange={(at) => update(i.id, { at })} />
                 <Badge tone={M.tone}>
                   <M.icon className="mr-1 inline size-3" />
                   {M.label}
@@ -487,7 +488,7 @@ function Moments({ w, setItems }: { w: EditorWebinar; setItems: (items: Interact
                 <button type="button" onClick={() => setOpen(expanded ? null : i.id)} className="min-w-0 flex-1 truncate text-left text-sm text-ink hover:underline">
                   {summary(i)}
                 </button>
-                <button type="button" aria-label="Remove" onClick={() => remove(i.id)} className="rounded p-1.5 text-muted hover:bg-surface-muted hover:text-danger">
+                <button type="button" aria-label={`Remove ${M.label.toLowerCase()} "${summary(i)}"`} onClick={() => remove(i.id)} className="rounded p-1.5 text-muted hover:bg-surface-muted hover:text-danger">
                   <Trash2 className="size-4" />
                 </button>
               </div>

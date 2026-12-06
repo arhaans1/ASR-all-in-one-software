@@ -201,7 +201,8 @@ export async function liveAttendees(tx: UserTx, webinarId: string) {
 // ── Attendee (server, after checking the signed room link) ───────────────────────────────
 
 export type LiveMessage = { id: string; name: string; kind: "chat" | "question" | "answer"; body: string; host: boolean; me: boolean; reply_to: string | null; private: boolean; pinned: boolean; highlighted: boolean; hidden: boolean; created_at: string };
-export type LiveFeed = { state: LiveState; topic: string; now: string; viewers: number; messages: LiveMessage[] };
+/** `flags`: pinned / highlighted / hidden as they are now for each flagged message (messages themselves come once). */
+export type LiveFeed = { state: LiveState; topic: string; now: string; viewers: number; messages: LiveMessage[]; flags: Record<string, { pinned: boolean; highlighted: boolean; hidden: boolean }> };
 
 export async function liveFeed(tx: UserTx, token: string, after: string | null): Promise<LiveFeed | null> {
   const id = verifyRoomToken(token);
@@ -220,7 +221,9 @@ export async function livePost(tx: UserTx, token: string, body: string, kind: "c
     if (!m) throw new UserFacingError("You're sending messages very quickly. Please wait a moment.");
     return m;
   } catch (error) {
-    if ((error as { cause?: { code?: string } }).cause?.code === "42501") throw new UserFacingError(kind === "chat" ? "Chat is closed right now. You can still ask a question." : "You can't send messages in this webinar.");
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    // Muted by the host (questions too), or chat closed (questions still go to the host).
+    if (cause?.code === "42501") throw new UserFacingError(cause.message === "chat off" ? "Chat is closed right now. You can still ask a question." : "You can't send messages in this webinar.");
     throw error;
   }
 }
