@@ -97,6 +97,9 @@ work in texts and parameters.
 - `{"type":"customer_replied","channel":"whatsapp"}`: an incoming message; channel `email`, `whatsapp` (Cloud API or QR) or null (either)
 - `{"type":"contact_created"}`
 - `{"type":"appointment_booked","calendarIds":[]}`
+- `{"type":"appointment_cancelled","calendarIds":[]}`: a booked appointment cancelled (by the team, the visitor's manage link or the API; an unpaid hold that lapses doesn't count)
+- `{"type":"appointment_rescheduled","calendarIds":[]}`: a booked appointment moved to another time (also when moved in the connected Google / Outlook calendar)
+- `{"type":"course_completed","courseId":null}`: the student finished every lesson of the course (null = any course)
 - `{"type":"order_paid","productIds":["<product id>"]}`
 - `{"type":"webinar_registered","webinarIds":[]}`
 - `{"type":"webinar_watch_minutes","webinarIds":[],"minutes":30}`

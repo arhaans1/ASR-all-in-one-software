@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, UPDATABLE_FIELDS, describeStep, EXIT_GOALS, isAppointmentTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -178,10 +178,12 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     setTrigger(
       type === "form_submitted" || type === "form_started"
         ? { type, formId: null }
-        : type === "appointment_booked" || type === "appointment_no_show" || type === "appointment_completed"
+        : isAppointmentTrigger(type)
           ? { type, calendarId: null }
           : type === "module_completed"
             ? { type, courseId: null, moduleNumber: null }
+          : type === "course_completed"
+            ? { type, courseId: null }
           : isProductTrigger(type)
             ? { type, productId: null }
             : type === "tag_added" || type === "tag_removed"
@@ -286,9 +288,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 </Select>
               </div>
               {trigger.type === "form_submitted" || trigger.type === "form_started" ? refMulti("Forms", options.forms, "Any form") : null}
-              {trigger.type === "appointment_booked" || trigger.type === "appointment_no_show" || trigger.type === "appointment_completed"
-                ? refMulti("Calendars", options.calendars, "Any calendar")
-                : null}
+              {isAppointmentTrigger(trigger.type) ? refMulti("Calendars", options.calendars, "Any calendar") : null}
+              {trigger.type === "course_completed" ? refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any course") : null}
               {trigger.type === "module_completed" ? (
                 <>
                   {refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any course")}

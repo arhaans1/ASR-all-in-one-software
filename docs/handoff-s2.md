@@ -196,6 +196,7 @@ It replaces `get_public_calendar`, `calendar_team_busy`, `pick_calendar_member`,
 | #326 | First touch per client account | `_asr_t_<account>` for `/p/<account>` and `/site/<account>` pages on the shared app address; submissions read it by Referer (docs/FORMS.md "Tracking") | — |
 | #328 | Locked features stop background jobs | Automations pause and start no new runs, broadcasts / Send later / webinar reminders / scheduled social posts wait while their feature is locked or hidden (docs/HIERARCHY.md) | 0310 (functions and a trigger) |
 | #330 | Start / End another automation, random A/B split | GHL's "Add to / Remove from workflow" steps (same account, active only, stops after 5 hops of automations starting each other) and an If / else that sends a percent of contacts down Yes (docs/AUTOMATIONS-MCP.md) | 0311 (functions) |
-| (this PR) | Wait for a time window | Automation step that carries on only on chosen days between two times in the account's time zone, else waits until the window opens (docs/AUTOMATIONS-MCP.md) | — |
+| #332 | Wait for a time window | Automation step that carries on only on chosen days between two times in the account's time zone, else waits until the window opens (docs/AUTOMATIONS-MCP.md) | — |
+| (this PR) | Triggers: appointment cancelled / rescheduled, course completed | A booked appointment cancelled (not a lapsed unpaid hold) or moved to another time, per calendar; every lesson of a course done, per course (docs/AUTOMATIONS-MCP.md) | 0312 (functions and a trigger) |
 
-Migration numbers used by this session: 0306–0311 (next free: 0312).
+Migration numbers used by this session: 0306–0312 (next free: 0313).

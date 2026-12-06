@@ -11,6 +11,8 @@ export const TRIGGER_TYPES = {
   appointment_booked: "Appointment booked",
   appointment_no_show: "Appointment marked no-show",
   appointment_completed: "Appointment completed (call done)",
+  appointment_cancelled: "Appointment cancelled",
+  appointment_rescheduled: "Appointment rescheduled (moved to another time)",
   order_paid: "Payment received",
   order_refunded: "Payment refunded in full",
   subscription_renewed: "Subscription or instalment renewed",
@@ -19,6 +21,7 @@ export const TRIGGER_TYPES = {
   subscription_trial_started: "Free trial started",
   subscription_plan_changed: "Subscription plan changed (to this plan)",
   module_completed: "Course module completed",
+  course_completed: "Course completed (every lesson done)",
   contact_created: "Contact created",
   tag_added: "Tag added",
   tag_removed: "Tag removed",
@@ -60,7 +63,10 @@ export const triggerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("appointment_booked"), calendarId: z.string().nullable(), calendarIds: refIds }),
   z.object({ type: z.literal("appointment_no_show"), calendarId: z.string().nullable(), calendarIds: refIds }),
   z.object({ type: z.literal("appointment_completed"), calendarId: z.string().nullable(), calendarIds: refIds }),
+  z.object({ type: z.literal("appointment_cancelled"), calendarId: z.string().nullable(), calendarIds: refIds }),
+  z.object({ type: z.literal("appointment_rescheduled"), calendarId: z.string().nullable(), calendarIds: refIds }),
   /** Every lesson in the module done. `moduleNumber` 1 = the course's first module; null = any module. */
+  z.object({ type: z.literal("course_completed"), courseId: z.string().nullable() }),
   z.object({ type: z.literal("module_completed"), courseId: z.string().nullable(), moduleNumber: z.coerce.number().int().min(1).max(100).nullable() }),
   z.object({ type: z.literal("order_paid"), productId: z.string().nullable(), productIds: refIds }),
   /** The order was refunded in full (from the app or in the provider's dashboard). */
@@ -123,6 +129,10 @@ export const triggerSchema = z.discriminatedUnion("type", [
 /** Triggers that can be narrowed to one product. */
 export const PRODUCT_TRIGGERS = ["order_paid", "order_refunded", "subscription_renewed", "subscription_payment_failed", "subscription_ended", "subscription_trial_started", "subscription_plan_changed"] as const;
 export const isProductTrigger = (t: string): t is (typeof PRODUCT_TRIGGERS)[number] => (PRODUCT_TRIGGERS as readonly string[]).includes(t);
+
+/** Triggers that can be narrowed to calendars. */
+export const APPOINTMENT_TRIGGERS = ["appointment_booked", "appointment_no_show", "appointment_completed", "appointment_cancelled", "appointment_rescheduled"] as const;
+export const isAppointmentTrigger = (t: string): t is (typeof APPOINTMENT_TRIGGERS)[number] => (APPOINTMENT_TRIGGERS as readonly string[]).includes(t);
 
 /** Triggers that can be narrowed to one webinar. */
 export const WEBINAR_TRIGGERS = ["webinar_registered", "webinar_attended", "webinar_missed", "webinar_offer_clicked", "webinar_watch_minutes", "webinar_reached_pitch", "webinar_left_before_pitch"] as const;
