@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { agencyAiKeys, aiBudgets, type UserTx } from "@asr/db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import OpenAI, { toFile } from "openai";
 import { z } from "zod";
 import { decryptSecret, encryptSecret } from "../ai";
@@ -149,14 +149,31 @@ export async function metered<T extends { usage: Usage }>(tx: UserTx, ctx: Usage
 
 // ── Spend ─────────────────────────────────────────────────────────────────────────────────
 /** Month-to-date spend (India time), for an agency (every client account) or one client account. */
-export async function getSpend(tx: UserTx, scope: { agencyId: string; subAccountId?: string }, month?: string) {
+type SpendScope = { agencyId: string; subAccountId?: string };
+
+function spendWhere(scope: SpendScope, month?: string) {
   const m = month && /^\d{4}-\d{2}$/.test(month) ? month : null;
-  const where = sql`e.agency_id = ${scope.agencyId}::uuid ${scope.subAccountId ? sql`and e.sub_account_id = ${scope.subAccountId}::uuid` : sql``}
+  return sql`e.agency_id = ${scope.agencyId}::uuid ${scope.subAccountId ? sql`and e.sub_account_id = ${scope.subAccountId}::uuid` : sql``}
     and e.created_at >= (${m ? sql`(${m} || '-01')::timestamp` : sql`date_trunc('month', now() at time zone 'Asia/Kolkata')`}) at time zone 'Asia/Kolkata'
     and e.created_at < ((${m ? sql`(${m} || '-01')::timestamp` : sql`date_trunc('month', now() at time zone 'Asia/Kolkata')`}) + interval '1 month') at time zone 'Asia/Kolkata'`;
-  const bySub = await tx.execute<{ sub_account_id: string; name: string; cost: string; calls: number; cap: string | null }>(sql`
+}
+
+/** Spend per client account (the total is their sum). */
+async function spendBySubAccount(tx: UserTx, where: SQL) {
+  const rows = await tx.execute<{ sub_account_id: string; name: string; cost: string; calls: number; cap: string | null }>(sql`
     select e.sub_account_id, s.name, sum(e.cost_usd) as cost, count(*)::int as calls, (select b.monthly_cap_usd from public.ai_budgets b where b.sub_account_id = e.sub_account_id) as cap
     from public.ai_usage_events e join public.sub_accounts s on s.id = e.sub_account_id where ${where} group by e.sub_account_id, s.name order by 3 desc`);
+  return rows.map((r) => ({ ...r, cost: Number(r.cost), cap: r.cap === null ? null : Number(r.cap) }));
+}
+
+/** The same total as getSpend(...).total, in one query instead of six (the spend pages' "last month"). */
+export async function getSpendTotal(tx: UserTx, scope: SpendScope, month?: string) {
+  return (await spendBySubAccount(tx, spendWhere(scope, month))).reduce((a, r) => a + r.cost, 0);
+}
+
+export async function getSpend(tx: UserTx, scope: SpendScope, month?: string) {
+  const where = spendWhere(scope, month);
+  const subs = await spendBySubAccount(tx, where);
   const byUser = await tx.execute<{ user_id: string | null; name: string | null; cost: string; calls: number }>(sql`
     select e.user_id, coalesce(p.full_name, p.email) as name, sum(e.cost_usd) as cost, count(*)::int as calls
     from public.ai_usage_events e left join public.profiles p on p.id = e.user_id where ${where} group by e.user_id, p.full_name, p.email order by 3 desc`);
@@ -174,7 +191,6 @@ export async function getSpend(tx: UserTx, scope: { agencyId: string; subAccount
     select e.provider, e.model, e.job_type, sum(e.cost_usd) as cost, count(*)::int as calls, sum(e.image_count)::int as images
     from public.ai_usage_events e where ${where} group by 1, 2, 3 order by 4 desc`);
   const num = <R extends { cost: string }>(rows: R[]) => rows.map((r) => ({ ...r, cost: Number(r.cost) }));
-  const subs = num(bySub).map((r) => ({ ...r, cap: r.cap === null ? null : Number(r.cap) }));
   return { total: subs.reduce((a, r) => a + r.cost, 0), bySubAccount: subs, byUser: num(byUser), byProject: num(byProject), byModel: num(byModel), byDay: num(byDay), topJobs: num(topJobs) };
 }
 

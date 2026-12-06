@@ -1,4 +1,4 @@
-import { budgetStatus, getSpend } from "@asr/core";
+import { budgetStatus, getSpend, getSpendTotal } from "@asr/core";
 import { BudgetBanner, MonthPicker, previousMonth, recentMonths, SpendDashboard } from "@/components/ai-spend";
 import { PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
@@ -14,7 +14,11 @@ export default async function StudioSpendPage({ params, searchParams }: { params
   const wanted = (await searchParams).month;
   const month = wanted && months.includes(wanted) ? wanted : months[0]!;
   const scope = { agencyId: ctx.agency.id, subAccountId };
-  const { spend, previous, budget } = await asUser(async (tx) => ({ spend: await getSpend(tx, scope, month), previous: await getSpend(tx, scope, previousMonth(month)), budget: await budgetStatus(tx, subAccountId) }));
+  // The month's breakdown, and beside it (its own transaction, so side by side) last month's total and the budget.
+  const [spend, { previousTotal, budget }] = await Promise.all([
+    asUser((tx) => getSpend(tx, scope, month)),
+    asUser(async (tx) => ({ previousTotal: await getSpendTotal(tx, scope, previousMonth(month)), budget: await budgetStatus(tx, subAccountId) })),
+  ]);
   return (
     <>
       <PageHeader title="AI spend" description={`What the generators have cost in ${ctx.subAccount.name}, against the monthly budget the agency set.`} />
@@ -25,7 +29,7 @@ export default async function StudioSpendPage({ params, searchParams }: { params
       <SpendDashboard
         spend={spend}
         month={month}
-        previousTotal={previous.total}
+        previousTotal={previousTotal}
         cap={month === months[0] ? budget.cap : undefined}
         csvHref={`/api/ai/spend/csv?agency=${ctx.agency.id}&sub=${subAccountId}&month=${month}`}
         jobHref={(sub, job) => `/s/${sub}/project-studio/jobs/${job}`}

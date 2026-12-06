@@ -2,7 +2,7 @@ import { agencyMembers, aiJobs, aiUsageEvents, subAccountMembers, withUser, type
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createSubAccount, getSpend, instantiateFunnelTemplate, jobUsage, spendCsv } from "../src";
+import { createAgency, createSubAccount, getSpend, getSpendTotal, instantiateFunnelTemplate, jobUsage, spendCsv } from "../src";
 
 /** The budgets dashboard (AI generators PR D): spend by day, project, person and job; per-job breakdown; CSV. */
 let t: TestDb;
@@ -75,5 +75,39 @@ describe("spend dashboard", () => {
     expect((await as(u.clientAdmin, (tx) => spendCsv(tx, { agencyId }, month))).trim().split("\n")).toHaveLength(3);
     expect((await as(u.outsider, (tx) => spendCsv(tx, { agencyId }, month))).trim().split("\n")).toHaveLength(1);
     await expect(as(u.owner, (tx) => spendCsv(tx, { agencyId }, "2026"))).rejects.toThrow(/Pick a month/);
+  });
+});
+
+describe("last month's total (getSpendTotal)", () => {
+  // The spend pages show last month's total; getSpendTotal works it out with one query instead of getSpend's six.
+  const [y, mo] = month.split("-").map(Number) as [number, number];
+  const prev = `${mo === 1 ? y - 1 : y}-${String(mo === 1 ? 12 : mo - 1).padStart(2, "0")}`;
+  beforeAll(async () => {
+    // Last month, in India time: the first evening (still the 1st in India), a middle day, and odd amounts that don't add up exactly in floating point.
+    const at = (day: string, time: string) => new Date(`${prev}-${day}T${time}+05:30`);
+    await t.admin.insert(aiUsageEvents).values([
+      { agencyId, subAccountId: subA, userId: u.staff, jobType: "copy", provider: "anthropic", model: "m", costUsd: "0.1", createdAt: at("01", "00:10:00") },
+      { agencyId, subAccountId: subA, userId: u.staff, jobType: "copy", provider: "anthropic", model: "m", costUsd: "0.2", createdAt: at("15", "12:00:00") },
+      { agencyId, subAccountId: subB, userId: u.owner, jobType: "image", provider: "openai", model: "m", costUsd: "0.3000001", createdAt: at("20", "23:59:00") },
+      { agencyId, subAccountId: subB, userId: u.owner, jobType: "image", provider: "openai", model: "m", costUsd: "1.7777777", createdAt: at("28", "18:30:00") },
+    ]);
+  });
+
+  it("is exactly getSpend's total, for everyone, every scope and month", async () => {
+    let checked = 0;
+    for (const [who, id] of Object.entries(u)) {
+      for (const scope of [{ agencyId }, { agencyId, subAccountId: subA }, { agencyId, subAccountId: subB }]) {
+        for (const m of [month, prev, undefined, "not-a-month", "2020-01"]) {
+          const [full, total] = await as(id, async (tx) => [await getSpend(tx, scope, m), await getSpendTotal(tx, scope, m)] as const);
+          expect(total, `${who} ${JSON.stringify(scope)} ${m}`).toBe(full.total);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBe(60);
+    // And the numbers are the expected ones (so the comparison isn't between two zeros).
+    expect(await as(u.owner, (tx) => getSpendTotal(tx, { agencyId }, prev))).toBeCloseTo(2.3777778, 6);
+    expect(await as(u.clientAdmin, (tx) => getSpendTotal(tx, { agencyId }, prev))).toBeCloseTo(0.3, 6);
+    expect(await as(u.outsider, (tx) => getSpendTotal(tx, { agencyId }, prev))).toBe(0);
   });
 });
