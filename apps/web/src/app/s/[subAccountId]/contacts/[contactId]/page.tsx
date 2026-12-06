@@ -36,11 +36,12 @@ import { ArrowLeft, Boxes, Building, KanbanSquare, Mail, MessageSquareText, Phon
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Avatar, Badge, Card, CardBody, CardHeader, Checkbox, formatDate, formatMoney, Textarea } from "@/components/ui";
+import { Avatar, Badge, Card, CardBody, CardHeader, Checkbox, formatDate, Input, formatMoney, Textarea } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { OwnerPicker } from "@/components/permissions/owner-picker";
 import { ContactFieldSections } from "@/components/contact-field-sections";
-import { addNoteAction, deleteContactAction, setContactDndAction, updateContactAction, updateContactCustomFieldsAction } from "../actions";
+import { addNoteAction, deleteContactAction, setContactDndAction, setLeadScoreAction,
+  updateContactAction, updateContactCustomFieldsAction } from "../actions";
 import { ContactFields } from "../contact-fields";
 import { BillingCard } from "./billing-card";
 import { DocumentsCard } from "./documents-card";
@@ -207,6 +208,21 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
                 <div className="flex justify-end border-t border-line pt-4">
                   <SubmitButton>Save changes</SubmitButton>
                 </div>
+              </ActionForm>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader title="Lead score" description="Points from automations (“Change lead score”) or set by hand. Raising it can start “Lead score reached” automations." />
+            <CardBody>
+              <ActionForm action={setLeadScoreAction.bind(null, subAccountId, contactId)} className="flex items-end gap-2" successMessage="Lead score saved.">
+                <div className="w-32">
+                  <Input name="score" type="number" step={1} defaultValue={c.leadScore} disabled={!canEdit} aria-label="Lead score" />
+                </div>
+                {canEdit ? (
+                  <SubmitButton size="sm" variant="secondary">
+                    Save
+                  </SubmitButton>
+                ) : null}
               </ActionForm>
             </CardBody>
           </Card>

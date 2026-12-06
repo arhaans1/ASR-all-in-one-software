@@ -6,7 +6,7 @@ import { z } from "zod";
  */
 
 /** Contact columns a field condition can test; anything else is a custom field key (tracking fields included, e.g. utm_source). */
-export const STANDARD_FILTER_FIELDS = { first_name: "First name", last_name: "Last name", email: "Email", phone: "Phone", company_name: "Company", source: "Source" } as const;
+export const STANDARD_FILTER_FIELDS = { first_name: "First name", last_name: "Last name", email: "Email", phone: "Phone", company_name: "Company", source: "Source", lead_score: "Lead score" } as const;
 export const FIELD_OPS = ["is", "is_not", "contains", "empty", "not_empty", "before", "after", "gt", "lt"] as const;
 export type FieldOp = (typeof FIELD_OPS)[number];
 export const FIELD_OP_LABELS: Record<FieldOp, string> = {
@@ -30,6 +30,7 @@ const NUMBER_TYPES = ["number", "monetary"];
 
 /** The conditions that make sense for a field of this type (standard fields and unknown keys are text). */
 export function fieldOpsFor(type: string | undefined): FieldOp[] {
+  if (type === "lead_score") return ["gt", "lt", "is", "is_not"];
   const base: FieldOp[] = ["is", "is_not", "contains", "empty", "not_empty"];
   if (type && DATE_TYPES.includes(type)) return ["before", "after", "is", "is_not", "empty", "not_empty"];
   if (type && NUMBER_TYPES.includes(type)) return ["gt", "lt", "is", "is_not", "empty", "not_empty"];

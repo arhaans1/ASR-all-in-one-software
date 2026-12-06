@@ -1,7 +1,7 @@
 import { contactNotes, contacts, opportunities, profiles, type UserTx } from "@asr/db";
 import { and, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { isUniqueViolation, UserFacingError } from "./errors";
+import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
 import { cleanFilter, dateCompareKind, isNumberValue, type ContactFilter } from "./contact-filter";
 import { assertWithinLimit } from "./plans";
 import { normalizeStoredPhone } from "./phone";
@@ -65,6 +65,8 @@ function fieldValue(key: string): SQL {
       return sql`${contacts.companyName}`;
     case "source":
       return sql`${contacts.source}`;
+    case "lead_score":
+      return sql`(${contacts.leadScore})::text`;
     default:
       return sql`(${contacts.customFields} ->> ${key})`;
   }
@@ -342,6 +344,23 @@ export async function setContactDnd(
   const off = prev.filter((c) => !next.includes(c)).map(label);
   const body = [on.length ? `Do not disturb turned on for ${on.join(" and ")}.` : "", off.length ? `Do not disturb turned off for ${off.join(" and ")}.` : ""].filter(Boolean).join(" ");
   await tx.insert(contactNotes).values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, contactId, body, authorUserId: scope.userId });
+  return next;
+}
+
+/** Sets the lead score by hand (docs/CONTACTS.md "Lead score"); raising it can start "Lead score reached" automations. */
+export async function setLeadScore(tx: UserTx, subAccountId: string, contactId: string, score: number): Promise<number> {
+  const next = z.coerce.number().int("Use a whole number").min(-1_000_000_000).max(1_000_000_000).parse(score);
+  try {
+    const rows = await tx
+      .update(contacts)
+      .set({ leadScore: next })
+      .where(and(eq(contacts.subAccountId, subAccountId), eq(contacts.id, contactId)))
+      .returning({ id: contacts.id });
+    if (!rows.length) throw new UserFacingError("Contact not found.");
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only people who can edit contacts can change the lead score.");
+    throw error;
+  }
   return next;
 }
 

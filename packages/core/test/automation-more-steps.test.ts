@@ -75,13 +75,13 @@ const details = async (wf: string) => (await as(owner, (tx) => workflowProgress(
 
 describe("Update contact field", () => {
   it("types the value like an import, clears on empty, skips what doesn't fit, and later steps see the new value", async () => {
-    await as(owner, (tx) => createCustomField(tx, scope(), { label: "Lead score", type: "number" }));
+    await as(owner, (tx) => createCustomField(tx, scope(), { label: "Points", type: "number" }));
     await as(owner, (tx) => createCustomField(tx, scope(), { label: "Joined on", type: "date" }));
     await as(owner, (tx) => createCustomField(tx, scope(), { label: "Interests", type: "multi_select", options: ["Braces", "Whitening", "Implants"] }));
     await as(owner, (tx) => createCustomField(tx, scope(), { label: "VIP", type: "checkbox" }));
     await as(owner, (tx) => createCustomField(tx, scope(), { label: "Plan", type: "select", options: ["Gold", "Silver"] }));
     const { id: wf, tag } = await workflow("Fields", [
-      { id: "a", type: "update_field", field: "lead_score", value: "1,250" },
+      { id: "a", type: "update_field", field: "points", value: "1,250" },
       { id: "b", type: "update_field", field: "joined_on", value: "30/11/2026" },
       { id: "c", type: "update_field", field: "interests", value: "whitening, braces" },
       { id: "d", type: "update_field", field: "vip", value: "yes" },
@@ -90,13 +90,13 @@ describe("Update contact field", () => {
       { id: "g", type: "update_field", field: "source", value: "" }, // clears
       { id: "h", type: "update_field", field: "first_name", value: "Asha R" },
       { id: "i", type: "update_field", field: "nope", value: "x" }, // no such field: skipped
-      { id: "j", type: "add_note", body: "Now {{contact.name}}, score {{contact.lead_score}}" },
+      { id: "j", type: "add_note", body: "Now {{contact.name}}, score {{contact.points}}" },
     ]);
     const asha = await contact("Asha", [tag], { source: "instagram" });
     expect(await runDueWorkflows(run)).toMatchObject({ completed: 1 });
 
     const c = await row(asha);
-    expect(c.customFields).toMatchObject({ lead_score: 1250, joined_on: "2026-11-30", interests: ["Whitening", "Braces"], vip: true });
+    expect(c.customFields).toMatchObject({ points: 1250, joined_on: "2026-11-30", interests: ["Whitening", "Braces"], vip: true });
     expect(c.customFields).not.toHaveProperty("plan");
     expect(c.companyName).toBe("Asha Clinic");
     expect(c.source).toBeNull();
@@ -106,7 +106,7 @@ describe("Update contact field", () => {
 
     const log = await details(wf);
     expect(log).toEqual(expect.arrayContaining([
-      "Set lead_score to “1,250”: done",
+      "Set points to “1,250”: done",
       "Clear Source: cleared",
       expect.stringMatching(/^Set plan to “Platinum”: Plan: "Platinum" isn't one of the choices/),
       "Set nope to “x”: there's no contact field with that key",
@@ -233,7 +233,7 @@ describe("Set deal status", () => {
 describe("step labels", () => {
   it("describes the new steps", () => {
     expect(describeStep({ id: "a", type: "update_field", field: "first_name", value: "Asha" })).toBe("Set First name to “Asha”");
-    expect(describeStep({ id: "a", type: "update_field", field: "lead_score", value: " " })).toBe("Clear lead_score");
+    expect(describeStep({ id: "a", type: "update_field", field: "points", value: " " })).toBe("Clear points");
     expect(describeStep({ id: "a", type: "assign_owner", userIds: ["x"], keepExisting: true })).toBe("Assign owner");
     expect(describeStep({ id: "a", type: "set_opportunity_status", pipelineId: "", status: "abandoned", lostReason: "" })).toBe("Mark deal abandoned");
     expect(describeStep({ id: "a", type: "add_note", body: "Hello" })).toBe("Add note: Hello");
