@@ -2157,6 +2157,20 @@
       "when": 1796554813255,
       "tag": "0317_more_conditions",
       "breakpoints": true
+    },
+    {
+      "idx": 308,
+      "version": "7",
+      "when": 1796554814255,
+      "tag": "0350_contact_lead_score",
+      "breakpoints": true
+    },
+    {
+      "idx": 309,
+      "version": "7",
+      "when": 1796554815255,
+      "tag": "0351_contact_lead_score_fns",
+      "breakpoints": true
     }
   ]
 }

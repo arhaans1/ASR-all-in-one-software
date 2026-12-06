@@ -3,6 +3,7 @@
 import {
   addNote,
   setContactDnd,
+  setLeadScore,
   bulkAddTag,
   bulkDeleteContacts,
   bulkEnroll,
@@ -119,6 +120,17 @@ export async function setContactDndAction(subAccountId: string, contactId: strin
     const ctx = await requireModule(subAccountId, "contacts");
     const channels = form.getAll("dnd").map(String).filter((c): c is "email" | "whatsapp" => c === "email" || c === "whatsapp");
     await asUser((tx) => setContactDnd(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, contactId, channels));
+  });
+  if (result?.ok) revalidatePath(`${listPath(subAccountId)}/${contactId}`);
+  return result;
+}
+
+export async function setLeadScoreAction(subAccountId: string, contactId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    await requireModule(subAccountId, "contacts");
+    const raw = formText(form, "score");
+    if (!/^-?\d+$/.test(raw)) throw new UserFacingError("Enter a whole number for the lead score.");
+    await asUser((tx) => setLeadScore(tx, subAccountId, contactId, Number(raw)));
   });
   if (result?.ok) revalidatePath(`${listPath(subAccountId)}/${contactId}`);
   return result;

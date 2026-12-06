@@ -114,6 +114,9 @@ export async function listCustomFields(
     .orderBy(asc(customFieldDefinitions.isSystem), asc(customFieldDefinitions.position), asc(customFieldDefinitions.createdAt));
 }
 
+/** Keys a contact custom field can't take: the contact's own fields. */
+export const RESERVED_CONTACT_KEYS = ["first_name", "last_name", "name", "email", "phone", "company_name", "source", "tags", "lead_score"];
+
 export async function createCustomField(
   tx: UserTx,
   scope: { agencyId: string; subAccountId: string },
@@ -126,7 +129,8 @@ export async function createCustomField(
       throw new UserFacingError("A field with that name already exists.");
     }
     await assertGroup(tx, scope.subAccountId, data.object, data.groupId);
-    const taken = new Set(existing.map((f) => f.key));
+    // Contacts' own columns keep their names in filters, If / else and {{contact.*}} (e.g. "Lead score" becomes lead_score_2).
+    const taken = new Set([...existing.map((f) => f.key), ...(data.object === "contact" ? RESERVED_CONTACT_KEYS : [])]);
     const base = fieldKey(data.label);
     let key = base;
     for (let i = 2; taken.has(key); i++) key = `${base}_${i}`;
