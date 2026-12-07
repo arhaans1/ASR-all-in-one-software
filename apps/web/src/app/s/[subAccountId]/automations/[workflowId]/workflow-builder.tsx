@@ -385,7 +385,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         <Input value={name} disabled={!canEdit} onChange={(e) => { setName(e.target.value); touch(); }} aria-label="Workflow name" className="h-10 max-w-sm text-base font-semibold" />
         {status === "active" ? <Badge tone="success">On</Badge> : status === "paused" ? <Badge tone="warning">Paused</Badge> : <Badge>Draft</Badge>}
         {canEdit ? (
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
             <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
             <VersionHistory
               subAccountId={subAccountId}
