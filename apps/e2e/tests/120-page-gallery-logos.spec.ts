@@ -101,3 +101,46 @@ test("pages: Gallery, Logos, Header menu and Footer sections: set up in the edit
   await visitor.locator('summary[aria-label="Menu"]').click();
   await expect(visitor.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Pricing" })).toBeVisible();
 });
+
+test("pages: a Map section shows the address on Google Maps with a directions link; without an address it's left out", async ({ page, browser }) => {
+  const { subAccountId } = await newWorkspace(page, "MapSec");
+  await page.goto(`/s/${subAccountId}/pages`);
+  await page.getByRole("button", { name: "New page" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: "Start blank" }).click();
+  await dialog.getByLabel("Page name").fill("Visit us");
+  await dialog.getByLabel("Web address").fill("visit-map");
+  await dialog.getByRole("button", { name: "Create page" }).click();
+  await page.waitForURL(/pages\/[0-9a-f-]{36}/);
+  const pageId = /pages\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  await db`update pages set content = jsonb_set(content, '{sections}', ${db.json([{ id: "t1", type: "text", heading: "Our clinic", body: "Hello." }])}::jsonb) where id = ${pageId}`;
+  await page.reload();
+
+  await page.getByRole("button", { name: "Add section" }).first().click();
+  await page.getByRole("dialog", { name: "Add a section" }).getByRole("button", { name: "Map", exact: true }).click();
+  const map = page.locator("div.group\\/section").filter({ has: page.getByText("Map", { exact: true }) });
+  await expect(map.getByText("Add the address in section settings")).toBeVisible();
+
+  // An empty map isn't shown to visitors.
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+  const visitor = await browser.newPage();
+  await visitor.goto(`/p/${subAccountId}/visit-map`);
+  await expect(visitor.getByText("Our clinic")).toBeVisible();
+  await expect(visitor.locator("iframe")).toHaveCount(0);
+  await expect(visitor.getByText("Find us")).toHaveCount(0);
+
+  await map.getByRole("button", { name: "Links, images & items" }).click();
+  const sheet = page.getByRole("dialog", { name: "Map settings" });
+  await sheet.getByLabel("Address").fill("12 MG Road, Bengaluru");
+  await sheet.getByLabel("Zoom").selectOption({ label: "Street" });
+  await page.keyboard.press("Escape");
+  await expect(map.locator('iframe[title="Map: 12 MG Road, Bengaluru"]')).toBeAttached();
+  await page.getByRole("button", { name: "Update live page" }).click();
+  await expect(page.getByRole("button", { name: "Live", exact: true })).toBeVisible();
+
+  await visitor.reload();
+  await expect(visitor.getByRole("heading", { name: "Find us" })).toBeVisible();
+  await expect(visitor.locator('iframe[title="Map: 12 MG Road, Bengaluru"]')).toHaveAttribute("src", "https://www.google.com/maps?q=12%20MG%20Road%2C%20Bengaluru&z=17&output=embed");
+  await expect(visitor.getByRole("link", { name: "Get directions" })).toHaveAttribute("href", "https://www.google.com/maps/dir/?api=1&destination=12%20MG%20Road%2C%20Bengaluru");
+});

@@ -1,7 +1,7 @@
 "use client";
 
 import { buttonEventOf, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
-import type { PageContent, StoredSection } from "@asr/core/page-schema";
+import { mapLinks, type PageContent, type StoredSection } from "@asr/core/page-schema";
 import {
   Award, Calendar, Check, Clock, Heart, ImageIcon, Leaf, MapPin, Menu, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, X, Zap,
   type LucideIcon,
@@ -358,6 +358,40 @@ function SectionBody({ s }: { s: StoredSection }) {
           </div>
         </section>
       );
+    case "map": {
+      const links = mapLinks(s.address, s.zoom);
+      if (!links && !editing) return null;
+      return (
+        <section className="py-16">
+          <div className={wrap}>
+            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8 text-center")} />
+            {links ? (
+              <>
+                <iframe
+                  title={`Map: ${s.address}`}
+                  src={links.embed}
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  className={cn("aspect-[16/9] w-full rounded-2xl border-0 ring-1 ring-current/10", editing && "pointer-events-none")}
+                />
+                <p className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm">
+                  <span className="opacity-70">{s.address}</span>
+                  {editing ? null : (
+                    <a href={links.directions} target="_blank" rel="noopener noreferrer" className="font-semibold text-[var(--p-text)] hover:underline">
+                      Get directions
+                    </a>
+                  )}
+                </p>
+              </>
+            ) : (
+              <div className="flex aspect-[16/9] w-full items-center justify-center rounded-2xl border-2 border-dashed border-current/20 bg-current/5 text-sm opacity-60">
+                <MapPin className="mr-2 size-4" /> Add the address in section settings
+              </div>
+            )}
+          </div>
+        </section>
+      );
+    }
     case "header": {
       const logo = safeImageUrl(s.imageUrl);
       const links = s.links.map((l, i) => <MenuLink key={i} label={l.label} href={l.href} path={["links", i, "label"]} />);

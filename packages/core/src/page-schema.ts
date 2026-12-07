@@ -152,6 +152,25 @@ export const logosSection = z.object({
   items: z.array(z.object({ imageUrl, alt: z.string().describe("The company's name") })).max(16).describe("3 to 8 logos"),
 });
 
+/** A Google map of the business's address (no API key: Google's public embed), with a "Get directions" link. */
+export const mapSection = z.object({
+  type: z.literal("map"),
+  heading: z.string().nullable(),
+  address: z.string().max(300).describe("The business's address or Google Maps place name"),
+  zoom: z.number().int().min(3).max(20).describe("15 shows the area, 17 the street, 12 the city"),
+});
+
+/** Google's public map embed and a directions link for an address (no key needed). Null without an address. */
+export function mapLinks(address: string, zoom: number): { embed: string; directions: string } | null {
+  const q = address.trim();
+  if (!q) return null;
+  const z = Math.min(20, Math.max(3, Math.round(zoom) || 15));
+  return {
+    embed: `https://www.google.com/maps?q=${encodeURIComponent(q)}&z=${z}&output=embed`,
+    directions: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`,
+  };
+}
+
 const menuLinks = (max: number) => z.array(z.object({ label: z.string(), href })).max(max);
 
 /** The site's menu bar: logo (or the business name), links to sections or other pages, and an optional button. */
@@ -199,6 +218,7 @@ export const SECTION_SCHEMAS = [
   countdownSection,
   gallerySection,
   logosSection,
+  mapSection,
   headerSection,
   footerSection,
   codeSection,
@@ -207,14 +227,14 @@ export const SECTION_SCHEMAS = [
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
 /**
  * What AI models fill in: every section but custom code (only people add code), the picture-only ones (gallery,
- * logos), which need the account's real pictures, and the site's menu bar and footer (shared across a site's pages).
+ * logos), which need the account's real pictures, the site's menu bar and footer (shared across a site's pages), and the map (a real address).
  */
-const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, headerSection, footerSection];
+const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, headerSection, footerSection, mapSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
 export const SECTION_TYPES = SECTION_SCHEMAS.map((s) => s.shape.type.value) as SectionType[];
-/** The section types the AI page builder can write (not custom code, gallery, logos, header or footer). */
+/** The section types the AI page builder can write (not custom code, gallery, logos, header, footer or map). */
 export const AI_SECTION_TYPES = SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)).map((s) => s.shape.type.value) as SectionType[];
 
 export const SECTION_LABELS: Record<SectionType, string> = {
@@ -233,6 +253,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   countdown: "Countdown",
   gallery: "Gallery",
   logos: "Logos",
+  map: "Map",
   header: "Header menu",
   footer: "Footer",
   code: "Custom code",
@@ -367,6 +388,8 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Gallery", subheading: null, items: [1, 2, 3].map((n) => ({ imageUrl: "", alt: `Picture ${n}`, caption: null })) };
     case "logos":
       return { type, heading: "As featured in", items: [1, 2, 3, 4].map((n) => ({ imageUrl: "", alt: `Company ${n}` })) };
+    case "map":
+      return { type, heading: "Find us", address: "", zoom: 15 };
     case "header":
       return { type, brandName: "Your business", imageUrl: null, links: [{ label: "Services", href: "#features" }, { label: "Pricing", href: "#pricing" }, { label: "FAQ", href: "#faq" }], ctaLabel: "Contact us", ctaHref: "#contact", sticky: true };
     case "footer":

@@ -115,8 +115,9 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Sitemap and robots.txt | Generated sitemap, editable robots.txt | Same: `/sitemap.xml` lists every published page, `/robots.txt` is the domain's own text or "allow all", with the sitemap line added |
 | Page SEO | Title, description, social image, "hide from search engines" per page | Same: share image for WhatsApp / Facebook / LinkedIn previews and a noindex switch that also leaves the page out of the sitemap (docs/FUNNELS.md "Site settings") |
 | Favicon and 404 page | Favicon and a custom 404 page per site | Per connected domain: an https favicon on every page, and one of the account's pages shown at missing addresses, still answering 404 |
-| Image gallery and logos | Gallery and logo-strip page elements | Gallery section (pictures in a grid with captions) and Logos section (a grey row of logos, the name when there is no picture) in the page editor (docs/FUNNELS.md "Gallery, logos, header menu and footer sections") |
+| Image gallery and logos | Gallery and logo-strip page elements | Gallery section (pictures in a grid with captions) and Logos section (a grey row of logos, the name when there is no picture) in the page editor (docs/FUNNELS.md "Gallery, logos, map, header menu and footer sections") |
 | Navigation menu and footer | Menu and footer elements on website pages | Header menu section (logo or name, up to 8 links, a button, sticky by default, a menu button on phones) and Footer section (tagline, contact lines, links, "©" line) (same section of docs/FUNNELS.md) |
+| Map | Google Maps element | Map section: the address on Google Maps (public embed, no key) with a "Get directions" link (same section of docs/FUNNELS.md) |
 
 ## Reporting
 

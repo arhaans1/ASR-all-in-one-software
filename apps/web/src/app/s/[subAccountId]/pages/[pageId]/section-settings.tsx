@@ -333,6 +333,27 @@ function SectionFields({
       </div>
     );
   }
+  if (section.type === "map") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor={`map-address-${section.id}`}>Address</Label>
+          <Input id={`map-address-${section.id}`} value={section.address} maxLength={300} onChange={(e) => set("address", e.target.value)} placeholder="12 MG Road, Bengaluru 560001" />
+          <p className="mt-1 text-xs text-muted">As you&apos;d type it into Google Maps: a street address or your business&apos;s name and city.</p>
+        </div>
+        <div>
+          <Label htmlFor={`map-zoom-${section.id}`}>Zoom</Label>
+          <Select id={`map-zoom-${section.id}`} value={String(section.zoom)} onChange={(e) => set("zoom", Number(e.target.value))}>
+            <option value="12">City</option>
+            <option value="15">Area</option>
+            <option value="17">Street</option>
+            {[12, 15, 17].includes(section.zoom) ? null : <option value={String(section.zoom)}>Custom ({section.zoom})</option>}
+          </Select>
+        </div>
+        {fieldsOf(s, set)}
+      </div>
+    );
+  }
   if (section.type === "countdown") {
     return (
       <div className="space-y-5">
