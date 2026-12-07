@@ -1,4 +1,4 @@
-# Contacts: filters, smart lists, bulk actions, duplicates and tasks
+# Contacts: filters, smart lists, bulk actions, tags, duplicates and tasks
 
 The contacts list (`/s/<account>/contacts`) searches, filters and acts on contacts in bulk. Code:
 `packages/core/src/contact-filter.ts` (the filter, browser-safe), `contacts.ts` (`contactWhere`, bulk helpers),
@@ -54,6 +54,20 @@ Tick rows (or the header box for the page) to:
 With the whole page ticked, **Select all N matching** applies the action to every contact matching the search and
 filters, up to 5,000 at a time (narrow the filters for more). The server works out the contacts again from the filter
 when the action runs, through RLS.
+
+## Manage tags
+
+Contacts › **Tags** (admins only, `/s/<account>/contacts/tags`; GHL's Settings › Tags) lists every tag in the account
+with how many contacts have it. Pick one to see what else uses it (automations, smart lists, broadcasts not sent yet,
+forms, calendars, products, webinars, each linked), and to:
+
+- **Rename** it: on every contact and in everything listed. Renaming into a tag that already exists merges the two
+  (a contact with both keeps one). Only the case can change too ("vip" → "VIP"). Sent broadcasts keep the old name
+  (they're history).
+- **Delete** it: it comes off every contact. What uses it keeps the tag until you change it there.
+
+Neither counts as a tag being added or removed for automations: nobody is enrolled or taken out because of it (the
+same switch the duplicate merge uses, `app.merging`). Code: `packages/core/src/tag-manager.ts`.
 
 ## Duplicates
 

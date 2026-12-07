@@ -295,6 +295,16 @@ Agency settings → **Email checking on forms**:
 - The provider endpoints (`api.zerobounce.net/v2/validate`, `api.neverbounce.com/v4/single/check`)
   follow the providers' public docs. They haven't been tried against a live account.
 
+## Export submissions
+
+The form's Submissions page has **Export CSV** (GHL's submissions export): every submission (newest first, up to
+10,000) in one file that opens in Excel or Google Sheets. One column per question, by its label, in the order the
+questions were asked (one added later goes after the earlier ones); then Disqualified, the page it was sent from,
+the visitor's tracking (UTM, click ids and the rest, only the columns some submission has) and a link to the
+contact. Times are in the account's time zone; signatures read "Signed (drawn signature)"; cells that look like
+formulas are made safe. It's read as the signed-in person (`exportSubmissions`, RLS), so it needs the Funnels
+module like the page.
+
 ## Matching submissions to contacts
 - A submission updates the contact with the same email (any letter case).
 - With no email match, it updates the contact with the same phone number, unless that contact has another email (two people sharing a phone, such as family members, stay two contacts; contacts without an email, like imported or WhatsApp ones, still match). Numbers are compared by their digits (the last 10, or the whole number when shorter), so `+91 98765 43210`, `098765-43210` and `9876543210` match. When several contacts match, the one with the exact same text wins, then the oldest.

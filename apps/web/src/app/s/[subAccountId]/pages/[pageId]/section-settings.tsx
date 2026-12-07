@@ -1,7 +1,7 @@
 "use client";
 
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
-import { buttonEventOf, CODE_SECTION_MAX, ICONS, POPUP_HREF, type ButtonEvent, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, CODE_SECTION_MAX, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
@@ -25,12 +25,16 @@ const LABELS: Record<string, string> = {
   role: "Role / company",
   period: "Period",
   caption: "Caption",
+  href: "Link",
+  sticky: "Stay at the top while scrolling",
+  bio: "Short bio",
+  network: "Network",
 };
 
 /** Fields that are easier to edit in a form than by clicking on the page. */
-const FORM_ONLY = new Set(["ctaHref", "secondaryCtaHref", "imageUrl", "align", "icon", "highlighted", "alt"]);
+const FORM_ONLY = new Set(["ctaHref", "secondaryCtaHref", "imageUrl", "align", "icon", "highlighted", "alt", "href", "network"]);
 /** Optional texts that can be switched on/off here. */
-const OPTIONAL_TEXT = new Set(["eyebrow", "subheading", "secondaryCtaLabel", "role", "period", "caption", "heading"]);
+const OPTIONAL_TEXT = new Set(["eyebrow", "subheading", "secondaryCtaLabel", "role", "period", "caption", "heading", "bio"]);
 
 function FieldEditor({ name, value, onChange, nullable }: { name: string; value: unknown; onChange: (v: unknown) => void; nullable: boolean }) {
   const label = LABELS[name] ?? name;
@@ -53,6 +57,20 @@ function FieldEditor({ name, value, onChange, nullable }: { name: string; value:
           {ICONS.map((i) => (
             <option key={i} value={i}>
               {i}
+            </option>
+          ))}
+        </Select>
+      </div>
+    );
+  }
+  if (name === "network") {
+    return (
+      <div>
+        <Label>{label}</Label>
+        <Select aria-label={label} value={String(value)} onChange={(e) => onChange(e.target.value)}>
+          {SOCIAL_NETWORK_KEYS.map((n) => (
+            <option key={n} value={n}>
+              {SOCIAL_NETWORKS[n].label}
             </option>
           ))}
         </Select>
@@ -86,11 +104,11 @@ function FieldEditor({ name, value, onChange, nullable }: { name: string; value:
       </div>
       {name === "imageUrl" ? (
         <div className="flex items-center gap-1">
-          <Input value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
+          <Input aria-label={label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
           <MediaPicker onPick={(url) => onChange(url)} />
         </div>
       ) : (
-        <Input value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
+        <Input aria-label={label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
       )}
       {name.endsWith("Href") ? <p className="mt-1 text-xs text-muted">Use {POPUP_HREF} to open the page&apos;s popup form.</p> : null}
     </div>
@@ -331,6 +349,27 @@ function SectionFields({
       </div>
     );
   }
+  if (section.type === "map") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor={`map-address-${section.id}`}>Address</Label>
+          <Input id={`map-address-${section.id}`} value={section.address} maxLength={300} onChange={(e) => set("address", e.target.value)} placeholder="12 MG Road, Bengaluru 560001" />
+          <p className="mt-1 text-xs text-muted">As you&apos;d type it into Google Maps: a street address or your business&apos;s name and city.</p>
+        </div>
+        <div>
+          <Label htmlFor={`map-zoom-${section.id}`}>Zoom</Label>
+          <Select id={`map-zoom-${section.id}`} value={String(section.zoom)} onChange={(e) => set("zoom", Number(e.target.value))}>
+            <option value="12">City</option>
+            <option value="15">Area</option>
+            <option value="17">Street</option>
+            {[12, 15, 17].includes(section.zoom) ? null : <option value={String(section.zoom)}>Custom ({section.zoom})</option>}
+          </Select>
+        </div>
+        {fieldsOf(s, set)}
+      </div>
+    );
+  }
   if (section.type === "countdown") {
     return (
       <div className="space-y-5">
@@ -356,7 +395,7 @@ function SectionFields({
             <div key={i} className="space-y-3 rounded-lg border border-line p-3">
               <div className="flex items-center justify-between text-xs font-medium text-muted">
                 <span>
-                  {(item.title ?? item.name ?? item.question ?? item.label ?? `Item ${i + 1}`) as string}
+                  {(item.title ?? item.name ?? item.question ?? item.label ?? (item.network ? SOCIAL_NETWORKS[item.network as SocialNetwork]?.label : null) ?? (item.alt || `Item ${i + 1}`)) as string}
                 </span>
                 <button
                   type="button"

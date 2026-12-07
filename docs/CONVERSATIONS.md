@@ -70,6 +70,22 @@ fills the subject only when it is empty.
 - MCP connector: `list_snippets`, `fill_snippet` (ready to send with `send_message`), `create_snippet`,
   `update_snippet`, `delete_snippet`.
 
+## Insert a link
+
+Like GoHighLevel's payment-link and calendar-link buttons in the inbox, the **Links** menu next to Snippets drops one
+of the account's public links into the message box at the cursor (with a space before it when it would run into the
+text), on any channel, for the contact to open:
+
+- **Payment links:** active products (`/pay/<product>`, the product's checkout);
+- **Booking calendars:** active calendars (`/book/<calendar>`);
+- **Forms:** active forms (`/f/<form>`);
+- **Pages:** published pages (`/p/<account>/<address>`), newest first;
+- **Webinars:** published webinars (`/w/<webinar>`, registration).
+
+Up to 50 of each, on the app's address like the "Copy link" buttons elsewhere. The list is read as the person, so it
+only has links from modules they can open (Payments, Calendars, Pages & websites, Webinars); the menu is hidden when
+there are none, and with an approved WhatsApp template. Code: `listShareLinks` in `packages/core/src/share-links.ts`.
+
 ## Send later
 
 Tick **Send later** in the composer, pick a date and time (in the account's time zone, Settings) and press the
