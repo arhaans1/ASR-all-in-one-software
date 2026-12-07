@@ -32,7 +32,13 @@ export default async function DocumentPage({ params }: { params: Promise<{ token
         </div>
         {canRespond ? (
           <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-black/5 print:hidden">
-            <RespondForm token={token} kind={doc.kind} requiresSignature={doc.requiresSignature} defaultName={doc.client.name ?? ""} />
+            <RespondForm
+              token={token}
+              kind={doc.kind}
+              requiresSignature={doc.requiresSignature}
+              defaultName={doc.client.name ?? ""}
+              pricing={{ lines: doc.lines, gstMode: doc.gstMode, sellerState: doc.seller.stateCode, placeOfSupply: doc.placeOfSupply, currency: doc.currency }}
+            />
           </div>
         ) : null}
         {rec ? (

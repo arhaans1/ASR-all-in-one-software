@@ -46,6 +46,12 @@ export type DocumentLine = {
   sgst: number;
   igst: number;
   total: number;
+  /** Proposals and estimates: the client ticks it or not ("selected": ticked to start); unticked, it isn't in the totals. */
+  optional?: boolean;
+  selected?: boolean;
+  /** Proposals and estimates: the client picks the quantity, from 1 to maxQty (1000 when null). */
+  qtyEditable?: boolean;
+  maxQty?: number | null;
 };
 
 /** One part of an invoice's payment schedule: a share of the total (percent) due by a date. */

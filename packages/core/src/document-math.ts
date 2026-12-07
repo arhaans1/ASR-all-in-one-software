@@ -54,9 +54,23 @@ export type LineInput = {
   /** Before GST, in the smallest unit (paise). */
   unitPrice: number;
   rate: number;
+  /** Proposals and estimates: the client ticks it or not; unticked, it isn't in the totals. */
+  optional?: boolean;
+  /** An optional line's starting tick (and the client's choice once they've picked). */
+  selected?: boolean;
+  /** Proposals and estimates: the client picks the quantity, from 1 to maxQty (1000 when unset). */
+  qtyEditable?: boolean;
+  maxQty?: number | null;
 };
 
-export type ComputedLine = Required<Omit<LineInput, "productId">> & {
+/** Kinds that can have optional lines and quantities the client picks. */
+export const CHOICE_KINDS: readonly DocumentKind[] = ["proposal", "estimate"];
+/** The highest quantity a client can pick when the line has no maximum. */
+export const DEFAULT_MAX_QTY = 1000;
+
+type LineFlags = { optional?: true; selected?: boolean; qtyEditable?: true; maxQty?: number | null };
+
+export type ComputedLine = Required<Omit<LineInput, "productId" | "optional" | "selected" | "qtyEditable" | "maxQty">> & LineFlags & {
   productId: string | null;
   amount: number;
   cgst: number;
@@ -86,7 +100,11 @@ export function computeLines(lines: LineInput[], gstMode: "gst" | "non_gst", sel
     const cgst = intra ? Math.floor(tax / 2) : 0;
     const sgst = intra ? tax - Math.floor(tax / 2) : 0;
     const igst = intra ? 0 : tax;
-    out.push({ productId: l.productId ?? null, name: l.name, description: l.description ?? null, hsnSac: l.hsnSac ?? null, qty, unitPrice: l.unitPrice, rate, amount, cgst, sgst, igst, total: amount + tax });
+    const flags: LineFlags = {};
+    if (l.optional) Object.assign(flags, { optional: true, selected: Boolean(l.selected) });
+    if (l.qtyEditable) Object.assign(flags, { qtyEditable: true, maxQty: l.maxQty ?? null });
+    out.push({ productId: l.productId ?? null, name: l.name, description: l.description ?? null, hsnSac: l.hsnSac ?? null, qty, unitPrice: l.unitPrice, rate, amount, cgst, sgst, igst, total: amount + tax, ...flags });
+    if (l.optional && !l.selected) continue;
     t.subtotal += amount;
     t.cgst += cgst;
     t.sgst += sgst;
@@ -94,6 +112,34 @@ export function computeLines(lines: LineInput[], gstMode: "gst" | "non_gst", sel
   }
   t.total = t.subtotal + t.cgst + t.sgst + t.igst;
   return { lines: out, totals: t };
+}
+
+/** The client's pick for one line on the signed link: ticked or not (optional lines), and a quantity (when theirs to pick). */
+export type LineChoice = { selected?: boolean; qty?: number };
+
+/** Whether a document's lines leave anything for the client to choose. */
+export const hasChoices = (lines: Pick<LineInput, "optional" | "qtyEditable">[]) => lines.some((l) => l.optional || l.qtyEditable);
+
+/**
+ * The lines with the client's choices applied, the same as the database's app.document_chosen_lines when they accept:
+ * unticked optional lines are dropped, chosen quantities set and the flags removed. Throws on a quantity out of range.
+ */
+export function applyChoices<L extends LineInput>(lines: L[], choices: (LineChoice | null | undefined)[] | null): Omit<L, "optional" | "selected" | "qtyEditable" | "maxQty">[] {
+  if (choices && choices.length !== lines.length) throw new Error("this page is out of date: reload it and choose again");
+  const out: Omit<L, "optional" | "selected" | "qtyEditable" | "maxQty">[] = [];
+  lines.forEach((l, i) => {
+    const c = choices?.[i] ?? null;
+    const { optional, selected, qtyEditable, maxQty, ...rest } = l;
+    if (optional && !(c && c.selected !== undefined ? c.selected : selected)) return;
+    let qty = l.qty;
+    if (qtyEditable && c?.qty !== undefined) {
+      const max = maxQty ?? DEFAULT_MAX_QTY;
+      if (!Number.isInteger(c.qty) || c.qty < 1 || c.qty > max) throw new Error(`pick a quantity from 1 to ${max}`);
+      qty = c.qty;
+    }
+    out.push({ ...rest, qty });
+  });
+  return out;
 }
 
 /** A GST-inclusive price worked back to the price before GST (products priced "GST included"). */

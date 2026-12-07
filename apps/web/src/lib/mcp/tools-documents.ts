@@ -42,9 +42,25 @@ const lineArg = z.object({
   qty: z.number().positive().max(1_000_000),
   unit_price: z.number().min(0).describe("Price per unit BEFORE GST, in rupees (e.g. 45000 or 45000.50). Overrides the product's price for this document only."),
   gst_rate: z.number().int().min(0).max(40).default(18),
+  optional: z.boolean().optional().describe("Proposals and estimates only: the client can tick or untick this line on their link; unticked, it isn't in the total."),
+  selected: z.boolean().optional().describe("For an optional line: ticked to start (default false)."),
+  client_picks_qty: z.boolean().optional().describe("Proposals and estimates only: the client picks the quantity on their link (1 to max_qty)."),
+  max_qty: z.number().int().min(1).max(1_000_000).optional().describe("The most the client can pick (default 1000)."),
 });
 const toLines = (lines: z.infer<typeof lineArg>[]) =>
-  lines.map((l) => ({ productId: l.product_id ?? null, name: l.name, description: l.description ?? null, hsnSac: l.hsn_sac ?? null, qty: l.qty, unitPrice: Math.round(l.unit_price * 100), rate: l.gst_rate }));
+  lines.map((l) => ({
+    productId: l.product_id ?? null,
+    name: l.name,
+    description: l.description ?? null,
+    hsnSac: l.hsn_sac ?? null,
+    qty: l.qty,
+    unitPrice: Math.round(l.unit_price * 100),
+    rate: l.gst_rate,
+    optional: l.optional,
+    selected: l.selected,
+    qtyEditable: l.client_picks_qty,
+    maxQty: l.max_qty ?? null,
+  }));
 const clientArg = z
   .object({
     name: z.string().max(200).optional(),

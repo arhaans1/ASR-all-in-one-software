@@ -37,6 +37,27 @@ Lines start at the product's price, and every line's description, quantity, unit
 the document. The product's own price never changes. Prices on documents are **before GST**: a product priced "GST
 included" is worked back to its price before GST. Lines without a product (typed by hand) are fine too.
 
+## Optional items and quantities
+
+On proposals and estimates, each line in the editor has two extra choices:
+
+- **Optional (the client can untick it).** The client ticks or unticks it on their link. **Ticked to start** decides
+  whether it starts in the total. Unticked optional lines show as "Optional · not included" and aren't counted in the
+  totals.
+- **The client picks the quantity**, from 1 up to a maximum (1000 when left blank). The quantity typed on the line is
+  where it starts.
+
+The client's page shows a **Choose your items** box above Accept, with their total (with GST) updating as they pick.
+When they accept, what they picked becomes the document's lines: unticked lines are dropped, their quantities are set,
+and the choices are gone. The totals are worked out again and the document is locked as usual. So the estimate, its
+paid invoice and its recurring charges bill exactly what was agreed. Accepting needs at least one item, and quantities
+outside the limits are refused.
+
+A proposal turned into an estimate keeps its choices open. A contract or invoice made from a document that wasn't
+accepted takes the lines as they stand: unticked lines are left out and the quantities typed are used. Invoices and
+contracts never keep the choices; the database drops them if they're sent through the MCP connector or API. Templates
+keep them. On the MCP connector, lines take `optional`, `selected`, `client_picks_qty` and `max_qty`.
+
 ## GST or non-GST
 
 Each document is a **GST bill** or a **non-GST bill**:
@@ -251,9 +272,11 @@ An invoice template can be sent to a client on a schedule, like GoHighLevel's re
   settings. Only drafts can be deleted (RLS).
 - Contact, company and source document links are cleared (only that column) if those are deleted.
 - `billing_document_prepare` (BEFORE INSERT/UPDATE trigger) assigns numbers, copies the seller, sets the place of
-  supply, works out the lines and totals, keeps the kind fixed, and locks agreed documents.
+  supply, works out the lines and totals, keeps the kind fixed, and locks agreed documents. Optional lines and client
+  quantities (`optional`/`selected`, `qtyEditable`/`maxQty` in `lines`) stay only on proposals and estimates;
+  `app.document_chosen_lines` applies the client's choices (and, on other kinds, the lines as they stand).
 - The client's page goes through `app.document_public` (marks it viewed; no drafts; bank details only when shown) and
-  answers through `app.document_respond`. Both are `app_service` only, called after the server checks the link's
+  answers through `app.document_respond` (with the client's choices: `[{selected, qty}]` per line). Both are `app_service` only, called after the server checks the link's
   signature.
 - Paying online: `app.document_checkout` (the amount, the provider keys and a pending order to reuse) and
   `app.create_document_order` (`app_service`, after the link check). The `document_order_paid` trigger on `orders`

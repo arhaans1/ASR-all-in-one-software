@@ -1,7 +1,7 @@
 "use client";
 
 import type { DocumentClient, DocumentLine } from "@asr/db";
-import { computeLines, GST_RATES, scheduleParts, type DocumentKind, type LineInput, type ScheduleItem } from "@asr/core/document-math";
+import { CHOICE_KINDS, computeLines, DEFAULT_MAX_QTY, GST_RATES, scheduleParts, type DocumentKind, type LineInput, type ScheduleItem } from "@asr/core/document-math";
 import { GST_STATES } from "@asr/core/gst-states";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -34,7 +34,22 @@ export type EditableDocument = {
 };
 
 /** A line as typed: the price in rupees (text), so "1,500.50" can be half-typed. */
-type Row = { key: number; productId: string | null; name: string; description: string; hsnSac: string; qty: string; price: string; rate: number };
+type Row = {
+  key: number;
+  productId: string | null;
+  name: string;
+  description: string;
+  hsnSac: string;
+  qty: string;
+  price: string;
+  rate: number;
+  /** Proposals and estimates: the client ticks it (ticked to start when "selected"). */
+  optional: boolean;
+  selected: boolean;
+  /** Proposals and estimates: the client picks the quantity, up to maxQty (blank: 1000). */
+  qtyEditable: boolean;
+  maxQty: string;
+};
 
 const rupees = (paise: number) => (paise / 100).toFixed(2).replace(/\.00$/, "");
 const toPaise = (v: string) => {
@@ -57,6 +72,10 @@ const row = (l: Partial<LineInput> & { name: string }): Row => ({
   qty: String(l.qty ?? 1),
   price: rupees(l.unitPrice ?? 0),
   rate: l.rate ?? 18,
+  optional: Boolean(l.optional),
+  selected: Boolean(l.selected),
+  qtyEditable: Boolean(l.qtyEditable),
+  maxQty: l.maxQty ? String(l.maxQty) : "",
 });
 
 const states = Object.entries(GST_STATES);
@@ -78,9 +97,20 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
   const gst = gstMode === "gst";
   const [parts, setParts] = useState<Part[]>(() => (doc.paymentSchedule?.length ? doc.paymentSchedule.map((p) => part(p)) : []));
 
+  const choices = CHOICE_KINDS.includes(doc.kind);
   const lines: LineInput[] = rows
     .filter((r) => r.name.trim())
-    .map((r) => ({ productId: r.productId, name: r.name.trim(), description: r.description.trim() || null, hsnSac: r.hsnSac.trim() || null, qty: Number(r.qty) || 0, unitPrice: toPaise(r.price), rate: r.rate }));
+    .map((r) => ({
+      productId: r.productId,
+      name: r.name.trim(),
+      description: r.description.trim() || null,
+      hsnSac: r.hsnSac.trim() || null,
+      qty: Number(r.qty) || 0,
+      unitPrice: toPaise(r.price),
+      rate: r.rate,
+      ...(choices && r.optional ? { optional: true, selected: r.selected } : {}),
+      ...(choices && r.qtyEditable ? { qtyEditable: true, maxQty: Number(r.maxQty) || null } : {}),
+    }));
   const effectivePos = pos || clientState || doc.sellerState;
   const { totals } = computeLines(lines, gst ? "gst" : "non_gst", doc.sellerState, effectivePos);
   const intra = !effectivePos || !doc.sellerState || effectivePos === doc.sellerState;
@@ -161,7 +191,7 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
       <Card>
         <CardHeader
           title="Lines"
-          description="Prices are before GST. Change any price, quantity or description for this client; the product's own price stays as it is."
+          description={`Prices are before GST. Change any price, quantity or description for this client; the product's own price stays as it is.${choices ? " Mark a line optional to let the client tick or untick it, or let them pick its quantity, when they accept." : ""}`}
           actions={
             products.length ? (
               <Select aria-label="Add a product" className="w-auto" value="" onChange={(e) => addProduct(e.target.value)}>
@@ -206,7 +236,34 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
                 ) : (
                   <span className="hidden sm:col-span-2 sm:block" />
                 )}
-                <p className="self-center text-right text-sm tabular-nums text-muted sm:col-span-2">{money.format(amount / 100)}</p>
+                <p className="self-center text-right text-sm tabular-nums text-muted sm:col-span-2">
+                  {choices && r.optional && !r.selected ? <span className="mr-1 text-xs">(not in total)</span> : null}
+                  {money.format(amount / 100)}
+                </p>
+                {choices ? (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm sm:col-span-12">
+                    <label className="flex items-center gap-1.5">
+                      <input type="checkbox" className="size-4" checked={r.optional} onChange={(e) => update(r.key, { optional: e.target.checked, selected: e.target.checked ? true : r.selected })} aria-label={`Line ${i + 1} optional`} />
+                      Optional (the client can untick it)
+                    </label>
+                    {r.optional ? (
+                      <label className="flex items-center gap-1.5">
+                        <input type="checkbox" className="size-4" checked={r.selected} onChange={(e) => update(r.key, { selected: e.target.checked })} aria-label={`Line ${i + 1} ticked to start`} />
+                        Ticked to start
+                      </label>
+                    ) : null}
+                    <label className="flex items-center gap-1.5">
+                      <input type="checkbox" className="size-4" checked={r.qtyEditable} onChange={(e) => update(r.key, { qtyEditable: e.target.checked })} aria-label={`Line ${i + 1} client picks quantity`} />
+                      The client picks the quantity
+                    </label>
+                    {r.qtyEditable ? (
+                      <label className="flex items-center gap-1.5">
+                        up to
+                        <Input className="w-24" aria-label={`Line ${i + 1} most the client can pick`} inputMode="numeric" placeholder={String(DEFAULT_MAX_QTY)} value={r.maxQty} onChange={(e) => update(r.key, { maxQty: e.target.value })} />
+                      </label>
+                    ) : null}
+                  </div>
+                ) : null}
               </fieldset>
             );
           })}

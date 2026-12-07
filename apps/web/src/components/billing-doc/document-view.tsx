@@ -85,9 +85,11 @@ export function DocumentView({ doc: d }: { doc: ViewDocument }) {
               </thead>
               <tbody>
                 {d.lines.map((l, n) => (
-                  <tr key={n} className="border-b border-black/10 align-top">
+                  <tr key={n} className={`border-b border-black/10 align-top${l.optional && !l.selected ? " text-black/50" : ""}`} data-optional-line={l.optional ? (l.selected ? "included" : "not-included") : undefined}>
                     <td className="py-2 pr-2">
                       {l.name}
+                      {l.optional ? <span className="ml-1.5 rounded bg-black/5 px-1.5 py-0.5 text-[11px] font-medium text-black/60">Optional{l.selected ? "" : " · not included"}</span> : null}
+                      {l.qtyEditable ? <span className="ml-1.5 rounded bg-black/5 px-1.5 py-0.5 text-[11px] font-medium text-black/60">You pick the quantity</span> : null}
                       {l.description ? <span className="block whitespace-pre-line text-xs text-black/60">{l.description}</span> : null}
                     </td>
                     {gst ? <td className="px-2 py-2">{l.hsnSac ?? "—"}</td> : null}
