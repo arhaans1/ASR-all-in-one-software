@@ -276,6 +276,15 @@ JSON (an object, or a one-item array) or form fields; query parameters work too.
 
 `appointment_booked`, `order_paid`, `replied`, `tag_added` (with `tag`), `form_submitted`.
 
+### Allow re-entry
+
+On by default: a contact can go through an automation again each time its trigger fires (never twice at the same time).
+Turned off ("Contacts can go through it more than once" under "Stop early when…" in the builder, `allow_reentry: false`
+in `create_workflow` / `update_workflow`), a contact who already went through it once, whatever the outcome (finished,
+stopped early, removed, failed or still in it), isn't started again. Test runs don't count and aren't blocked. The
+database enforces it on every way in (`app.skip_repeat_enrollment`, a BEFORE INSERT trigger on `workflow_enrollments`,
+migration 0827), so triggers, "Add to workflow", inbound webhooks and bulk adds all follow it.
+
 ## WhatsApp templates (Cloud API)
 
 | Tool | What it does |

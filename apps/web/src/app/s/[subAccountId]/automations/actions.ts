@@ -60,7 +60,7 @@ export async function moveWorkflowFolderAction(subAccountId: string, workflowId:
   });
 }
 
-export async function saveWorkflowAction(subAccountId: string, workflowId: string, data: { name: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }): Promise<DataResult<{ warning: string | null }>> {
+export async function saveWorkflowAction(subAccountId: string, workflowId: string, data: { name: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry?: boolean }): Promise<DataResult<{ warning: string | null }>> {
   return runDataAction(async () => {
     await requireModule(subAccountId, "automations");
     const saved = await asUser((tx) => saveWorkflow(tx, subAccountId, workflowId, data));

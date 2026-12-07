@@ -83,11 +83,12 @@ function conditionPatch(s: { condition: BranchCondition; field: string; value: s
   return patch;
 }
 
-export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options, timeZone }: { subAccountId: string; timeZone: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }; canEdit: boolean; progress: Progress; options: Options }) {
+export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options, timeZone }: { subAccountId: string; timeZone: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry?: boolean }; canEdit: boolean; progress: Progress; options: Options }) {
   const [name, setName] = useState(workflow.name);
   const [trigger, setTrigger] = useState<WorkflowTrigger>(workflow.trigger);
   const [steps, setSteps] = useState<WorkflowStep[]>(workflow.steps);
   const [exitOn, setExitOn] = useState<ExitGoal[]>(workflow.exitOn);
+  const [allowReentry, setAllowReentry] = useState(workflow.allowReentry ?? true);
   const [status, setStatus] = useState(workflow.status);
   const [dirty, setDirty] = useState(false);
   const [savedTick, setSavedTick] = useState(0);
@@ -223,7 +224,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   );
   const save = () =>
     start(async () => {
-      const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
+      const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry });
       if (!res.ok) return void toast.error(res.error);
       setDirty(false);
       setSavedTick((n) => n + 1);
@@ -232,7 +233,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     });
   /** Saves unsaved changes before a test run; false (with an error shown) when the save fails. */
   const saveFirst = async () => {
-    const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
+    const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry });
     if (!res.ok) {
       toast.error(res.error);
       return false;
@@ -244,7 +245,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   const toggle = () =>
     start(async () => {
       if (dirty) {
-        const saved = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
+        const saved = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry });
         if (!saved.ok) return void toast.error(saved.error);
         setDirty(false);
         setSavedTick((n) => n + 1);
@@ -800,7 +801,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
 
           {renderList({ parent: null }, steps, "")}
           <Card>
-            <CardHeader title="Stop early when…" description="End a contact's run as soon as they take action, so they don't get the rest of the sequence." />
+            <CardHeader title="Stop early when…" description="End a contact's run as soon as they take action, so they don't get the rest of the sequence. Below: whether a contact can go through it again." />
             <CardBody className="space-y-2 text-sm">
               {(["appointment_booked", "order_paid", "replied", "form_submitted"] as const).map((g) => (
                 <label key={g} className="flex items-center gap-2 text-ink">
@@ -819,6 +820,13 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   onBlur={(e) => { const tag = e.target.value.trim(); setExitOn([...exitOn.filter((x) => x.type !== "tag_added"), ...(tag ? [{ type: "tag_added" as const, tag }] : [])]); touch(); }}
                 />
               </div>
+              <label className="flex items-start gap-2 border-t border-line pt-3 text-ink">
+                <input type="checkbox" disabled={!canEdit} checked={allowReentry} onChange={(e) => { setAllowReentry(e.target.checked); touch(); }} className="mt-0.5 size-4 accent-brand" />
+                <span>
+                  Contacts can go through it more than once
+                  <span className="block text-xs text-muted">Off: a contact who already went through it (finished, stopped or still in it) isn&apos;t started again. Test runs don&apos;t count.</span>
+                </span>
+              </label>
             </CardBody>
           </Card>
           <p className="px-1 text-xs text-muted">Use merge tags like {"{{contact.first_name | there}}"}, {"{{location.name}}"} or {"{{custom_values.phone}}"} in messages, {"{{appointment.start_time}}"} and {"{{appointment.meeting_location}}"} for the contact's next booked appointment, and {"{{trigger_link.<name>}}"} for a tracked link (Automations → Trigger links).</p>

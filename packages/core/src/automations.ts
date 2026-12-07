@@ -38,7 +38,7 @@ import { pushAppointment } from "./calendar-sync";
 // ── Managing workflows (admins; RLS) ─────────────────────────────────────────────────────
 
 export const workflowInput = z
-  .object({ name: z.string().trim().min(1, "Name the workflow").max(120), trigger: triggerSchema, steps: z.array(stepSchema).max(50), exitOn: z.array(exitGoalSchema).max(10).default([]) })
+  .object({ name: z.string().trim().min(1, "Name the workflow").max(120), trigger: triggerSchema, steps: z.array(stepSchema).max(50), exitOn: z.array(exitGoalSchema).max(10).default([]), allowReentry: z.boolean().optional() })
   .superRefine((v, ctx) => {
     const ids = new Set<string>();
     allSteps(v.steps).forEach((s) => {
@@ -115,7 +115,7 @@ export async function workflowEmailChoices(tx: UserTx, subAccountId: string): Pr
   }));
 }
 
-export type WorkflowRecord = { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] };
+export type WorkflowRecord = { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry: boolean };
 
 export async function getWorkflow(tx: UserTx, subAccountId: string, workflowId: string): Promise<WorkflowRecord | null> {
   const [row] = await tx.select().from(workflows).where(and(eq(workflows.subAccountId, subAccountId), eq(workflows.id, workflowId)));
@@ -127,6 +127,7 @@ export async function getWorkflow(tx: UserTx, subAccountId: string, workflowId: 
     trigger: triggerSchema.catch({ type: "contact_created" }).parse(row.trigger),
     steps: z.array(stepSchema).catch([]).parse(row.steps),
     exitOn: z.array(exitGoalSchema).catch([]).parse(row.exitOn),
+    allowReentry: row.allowReentry,
   };
 }
 
@@ -215,6 +216,8 @@ export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId:
       trigger: withTriggerRefs(d.trigger, triggerRefs(d.trigger)),
       steps: cleanStepDesigns(d.steps),
       exitOn: d.exitOn,
+      // "Allow re-entry" (left as it is when not sent, e.g. by older callers).
+      ...(d.allowReentry === undefined ? {} : { allowReentry: d.allowReentry }),
       // "Inbound webhook": the workflow gets its own URL the first time the trigger is saved (kept if it changes back).
       ...(d.trigger.type === "inbound_webhook" ? { inboundKey: sql`coalesce(${workflows.inboundKey}, ${newInboundKey()})` } : {}),
     })
