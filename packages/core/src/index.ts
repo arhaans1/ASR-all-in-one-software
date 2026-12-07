@@ -197,6 +197,7 @@ export * from "./docs";
 export * from "./doc-format";
 export * from "./doc-comments";
 export * from "./doc-import";
+export * from "./doc-export";
 export * from "./share-links";
 export * from "./social-import";
 export * from "./email-signature";
