@@ -227,7 +227,8 @@ export default async function SubAccountLayout({
       sections={sections}
       current={{
         name: ctx.subAccount.name,
-        subtitle: `${ctx.agency.name} · ${LEVEL_LABEL[ctx.level]}`,
+        // People who only work in this account see their role, not the agency behind it (white-label).
+        subtitle: ctx.level === "admin" || ctx.level === "user" ? LEVEL_LABEL[ctx.level] : `${ctx.agency.name} · ${LEVEL_LABEL[ctx.level]}`,
       }}
       currentHref={base}
       branding={ctx.agency.branding}

@@ -3,18 +3,20 @@
 import { assignmentSchema, type Assignment } from "@asr/core/course-assignment";
 import { quizSchema, type Quiz } from "@asr/core/course-quiz";
 import { videoEmbed } from "@asr/core/course-video";
-import { ArrowDown, ArrowUp, Clock, ClipboardPen, ListChecks, Loader2, Plus, Trash2, Video } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, ClipboardPen, Eye, ListChecks, Loader2, Plus, Trash2, Video } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Button, Card, Input, Label, Textarea } from "@/components/ui";
+import { Button, Card, Input, Label, Select, Textarea } from "@/components/ui";
 import { Sheet } from "@/components/ui/overlay";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { courseContentAction } from "../actions";
 import { QuizEditor } from "./quiz-editor";
 
-type Lesson = { id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz: Quiz | null; assignment: Assignment | null };
-type Mod = { id: string; title: string; dripDays: number; lessons: Lesson[] };
+type Lesson = { id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz: Quiz | null; assignment: Assignment | null; freePreview: boolean };
+/** A week from today (YYYY-MM-DD), the first date offered when a module switches to opening on a date. */
+const nextWeek = () => new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+type Mod = { id: string; title: string; dripDays: number; dripOn: string | null; lessons: Lesson[] };
 
 export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { subAccountId: string; courseId: string; modules: Mod[]; canEdit: boolean }) {
   const router = useRouter();
@@ -39,9 +41,22 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { su
               <p className="font-medium text-ink">{m.title}</p>
             )}
             <label className="flex items-center gap-1.5 text-xs text-muted">
-              <Clock className="size-3.5" /> Unlocks after
-              <Input type="number" min={0} defaultValue={m.dripDays} disabled={!canEdit} aria-label="Unlock after days" className="h-7 w-16 text-xs" onBlur={(e) => Number(e.target.value) !== m.dripDays && run({ op: "updateModule", id: m.id, title: m.title, dripDays: Number(e.target.value) })} />
-              days
+              <Clock className="size-3.5" /> Opens
+              <Select
+                aria-label={`When ${m.title} opens`}
+                value={m.dripOn ? "date" : "days"}
+                disabled={!canEdit}
+                className="h-7 w-auto py-0 text-xs"
+                onChange={(e) => run({ op: "updateModule", id: m.id, title: m.title, dripDays: m.dripDays, dripOn: e.target.value === "date" ? nextWeek() : null })}
+              >
+                <option value="days">days after enrolling</option>
+                <option value="date">on a date</option>
+              </Select>
+              {m.dripOn ? (
+                <Input key={m.dripOn} type="date" defaultValue={m.dripOn} disabled={!canEdit} aria-label={`${m.title} opens on`} className="h-7 w-36 text-xs" onBlur={(e) => e.target.value && e.target.value !== m.dripOn && run({ op: "updateModule", id: m.id, title: m.title, dripDays: m.dripDays, dripOn: e.target.value })} />
+              ) : (
+                <Input type="number" min={0} defaultValue={m.dripDays} disabled={!canEdit} aria-label="Unlock after days" className="h-7 w-16 text-xs" onBlur={(e) => Number(e.target.value) !== m.dripDays && run({ op: "updateModule", id: m.id, title: m.title, dripDays: Number(e.target.value) })} />
+              )}
             </label>
             {canEdit ? (
               <div className="ml-auto flex">
@@ -57,6 +72,7 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { su
                 <Video className={l.videoUrl ? "size-4 text-brand" : "size-4 text-muted/40"} />
                 <button type="button" className="min-w-0 flex-1 truncate text-left text-sm text-ink hover:underline" onClick={() => setEditing(l)}>{l.title}</button>
                 {l.quiz ? <span title={`Quiz: ${l.quiz.questions.length} questions`} className="inline-flex items-center gap-1 text-xs text-muted"><ListChecks className="size-3.5" /> Quiz</span> : null}
+                {l.freePreview ? <span title="Anyone signed in to your portal can watch this lesson" className="inline-flex items-center gap-1 text-xs text-muted"><Eye className="size-3.5" /> Free preview</span> : null}
                 {l.assignment ? <span title="This lesson has an assignment" className="inline-flex items-center gap-1 text-xs text-muted"><ClipboardPen className="size-3.5" /> Assignment</span> : null}
                 {canEdit ? (
                   <>
@@ -68,7 +84,7 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { su
             ))}
             {canEdit ? (
               <li className="px-4 py-2">
-                <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => run({ op: "addLesson", moduleId: m.id, title: "New lesson" }, (id) => id && setEditing({ id, title: "New lesson", videoUrl: "", body: "", attachments: [], quiz: null, assignment: null }))}>
+                <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => run({ op: "addLesson", moduleId: m.id, title: "New lesson" }, (id) => id && setEditing({ id, title: "New lesson", videoUrl: "", body: "", attachments: [], quiz: null, assignment: null, freePreview: false }))}>
                   <Plus className="size-3.5" /> Add lesson
                 </button>
               </li>
@@ -115,6 +131,10 @@ function LessonForm({ lesson, canEdit, pending, onSave, onDelete }: { lesson: Le
           {canEdit ? <button type="button" className="text-sm text-brand hover:underline" onClick={() => setL({ ...l, attachments: [...l.attachments, { name: "", url: "" }] })}><Plus className="inline size-3.5" /> Add download</button> : null}
         </div>
       </div>
+      <label className="flex items-start gap-2 text-sm text-ink">
+        <input type="checkbox" className="mt-0.5 size-4" checked={l.freePreview} disabled={!canEdit} onChange={(e) => setL({ ...l, freePreview: e.target.checked })} />
+        <span>Free preview <span className="block text-xs text-muted">Anyone signed in to your portal can watch it before buying.</span></span>
+      </label>
       <div>
         <Label hint="checked on the server; answers stay hidden">Quiz</Label>
         <QuizEditor quiz={l.quiz} canEdit={canEdit} onChange={(quiz) => setL({ ...l, quiz })} />

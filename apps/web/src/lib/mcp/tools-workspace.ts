@@ -2,7 +2,8 @@ import "server-only";
 import {
   agencyReport,
   archiveSubAccount,
-  createStarterProject,
+  FUNNEL_TYPE_VALUES,
+  setFunnelTypeIfAllowed,
   createSubAccount,
   getAgencyAccess,
   getWorkspaces,
@@ -74,17 +75,24 @@ export function workspaceTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "create_client_account",
     "Create a client account (sub-account) under an agency. Agency members only; plan limits apply. " +
-      "project_template (VSL, Webinar or CAM) also starts a project from that template on the agency's Projects board, managed by you; " +
-      "it's skipped (project_id null) when the account has no Projects module.",
-    { agency_id: z.uuid(), name: z.string().min(2).max(100), timezone: z.string().default("Asia/Kolkata"), project_template: z.enum(["VSL", "Webinar", "CAM"]).optional() },
-    async ({ agency_id, name, timezone, project_template }) => {
+      "funnel_type sets the client's funnel (free_webinar, paid_webinar, vsl_call, paid_vsl_call, long_form_call, cam or lead_magnet; " +
+      "the old project_template values VSL, Webinar and CAM still work). No project is started: launch it later with launch_project. " +
+      "The funnel type is skipped (funnel_type null) when the account has no Projects module.",
+    {
+      agency_id: z.uuid(),
+      name: z.string().min(2).max(100),
+      timezone: z.string().default("Asia/Kolkata"),
+      funnel_type: z.enum(FUNNEL_TYPE_VALUES).optional(),
+      project_template: z.enum(["VSL", "Webinar", "CAM"]).optional().describe("Deprecated: use funnel_type."),
+    },
+    async ({ agency_id, name, timezone, funnel_type, project_template }) => {
       await agency(agency_id);
-      const { id, projectId } = await ctx.as(async (tx) => {
+      const { id, funnelType } = await ctx.as(async (tx) => {
         const id = await createSubAccount(tx, { agencyId: agency_id, name, timezone });
-        const projectId = project_template ? await createStarterProject(tx, { agencyId: agency_id, subAccountId: id, userId: ctx.userId }, project_template, ctx.userId) : null;
-        return { id, projectId };
+        const funnelType = await setFunnelTypeIfAllowed(tx, id, funnel_type ?? project_template);
+        return { id, funnelType };
       });
-      return { id, url: `${ctx.origin}/s/${id}`, project_id: projectId, ...(projectId ? { project_url: `${ctx.origin}/s/${id}/projects/${projectId}` } : {}) };
+      return { id, url: `${ctx.origin}/s/${id}`, funnel_type: funnelType };
     },
   );
 

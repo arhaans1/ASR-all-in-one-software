@@ -2,7 +2,7 @@ import { subAccountMembers, withUser, type UserTx } from "@asr/db";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createSubAccount, listShareLinks } from "../src";
+import { createAgency, createSubAccount, listShareLinks, shareLinksForContact, verifyTriggerLinkToken } from "../src";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
@@ -43,6 +43,8 @@ beforeAll(async () => {
     insert into public.webinars (agency_id, sub_account_id, title, status) values
       ('${ids.a}', '${ids.s}', 'Smile masterclass', 'published'),
       ('${ids.a}', '${ids.s}', 'Not ready', 'draft');
+    insert into public.trigger_links (agency_id, sub_account_id, name, slug, destination_url) values
+      ('${ids.a}', '${ids.s}', 'Price list', 'price-list', 'https://example.com/prices');
   `);
 });
 afterAll(async () => {
@@ -58,6 +60,19 @@ describe("Insert a link (conversations)", () => {
     expect(byKind("form")).toEqual([["Contact us", expect.stringMatching(/^\/f\/[0-9a-f-]{36}$/)]]);
     expect(byKind("page")).toEqual([["Home", `/p/${subAccountId}/home`]]);
     expect(byKind("webinar")).toEqual([["Smile masterclass", expect.stringMatching(/^\/w\/[0-9a-f-]{36}$/)]]);
+    expect(byKind("trigger_link")).toEqual([["Price list", expect.stringMatching(/^\/l\//)]]);
+  });
+
+  it("signs each trigger link for the conversation's contact, so the click is recorded on them", async () => {
+    const links = await as(owner, (tx) => listShareLinks(tx, subAccountId));
+    const trigger = links.find((l) => l.kind === "trigger_link")!;
+    const contactId = "11111111-2222-4333-8444-555555555555";
+    expect(verifyTriggerLinkToken(trigger.path.slice(3))).toEqual({ linkId: trigger.id, contactId: null });
+    const mine = shareLinksForContact(links, contactId);
+    expect(verifyTriggerLinkToken(mine.find((l) => l.kind === "trigger_link")!.path.slice(3))).toEqual({ linkId: trigger.id, contactId });
+    // Other links are unchanged; without a contact nothing changes.
+    expect(mine.filter((l) => l.kind !== "trigger_link")).toEqual(links.filter((l) => l.kind !== "trigger_link"));
+    expect(shareLinksForContact(links, null)).toBe(links);
   });
 
   it("only shows links from modules the person can open, and never another account's", async () => {

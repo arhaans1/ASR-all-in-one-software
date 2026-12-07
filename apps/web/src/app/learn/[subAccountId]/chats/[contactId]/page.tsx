@@ -1,0 +1,76 @@
+import { studentChat, studentChatUnread } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
+import { blockMemberAction, sendChatAction } from "../../actions";
+import { AutoRefresh } from "../../_ui/auto-refresh";
+import { ConfirmSubmit } from "../../_ui/confirm-submit";
+import { requirePortal } from "../../_ui/load";
+import { PortalShell } from "../../_ui/shell";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Chat", robots: { index: false } };
+const WHEN = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+/** One member chat: the messages, a box to reply, and Block / Unblock. Opening it marks it read. */
+export default async function Chat({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
+  const { subAccountId: sub, contactId } = await params;
+  const portal = await requirePortal(sub);
+  const { chat, unread } = await withService(getDatabase(), async (tx) => {
+    const chat = await studentChat(tx, sub, portal.contactId, contactId);
+    // Opening the chat read it, so the tab's badge is counted again afterwards.
+    return { chat, unread: chat ? await studentChatUnread(tx, sub, portal.contactId) : null };
+  });
+  if (!chat) notFound();
+  const home = { ...portal.home, unread_chats: unread };
+  return (
+    <PortalShell sub={sub} tab="chats" home={home}>
+      <AutoRefresh seconds={10} />
+      <div className="mx-auto flex max-w-2xl flex-col gap-3 px-4 py-5 sm:px-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <Link href={`/learn/${sub}/chats`} className="text-sm text-black/55 hover:text-black">
+              ← Chats
+            </Link>
+            <h1 className="truncate text-xl font-bold">{chat.other.name}</h1>
+          </div>
+          <form action={blockMemberAction.bind(null, sub, contactId, !chat.blocked_by_me)}>
+            {chat.blocked_by_me ? (
+              <button className="rounded-lg px-3 py-1.5 text-sm text-black/60 ring-1 ring-black/10 hover:text-black">Unblock</button>
+            ) : (
+              <ConfirmSubmit message={`Block ${chat.other.name}? Neither of you will be able to message the other.`} className="rounded-lg px-3 py-1.5 text-sm text-black/60 ring-1 ring-black/10 hover:text-red-700">
+                Block
+              </ConfirmSubmit>
+            )}
+          </form>
+        </div>
+        <ol aria-label={`Messages with ${chat.other.name}`} className="flex min-h-48 flex-col gap-2 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+          {!chat.messages.length ? <li className="m-auto text-sm text-black/50">Say hello to {chat.other.name}.</li> : null}
+          {chat.messages.map((m) => (
+            <li key={m.id} data-chat-message={m.mine ? "mine" : "theirs"} className={`flex max-w-[85%] flex-col ${m.mine ? "self-end items-end" : "self-start items-start"}`}>
+              <p
+                className={`rounded-2xl px-3 py-2 text-[15px] whitespace-pre-wrap break-words ${m.mine ? "text-white" : "bg-black/5 text-black"}`}
+                style={m.mine ? { backgroundColor: portal.color } : undefined}
+              >
+                {m.body}
+              </p>
+              <span className="mt-0.5 text-[11px] text-black/40">{WHEN.format(new Date(m.at))}</span>
+            </li>
+          ))}
+        </ol>
+        {chat.can_send ? (
+          <ActionForm action={sendChatAction.bind(null, sub, contactId)} resetOnSuccess className="flex items-end gap-2 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-black/5">
+            <textarea name="body" rows={2} maxLength={2000} required placeholder={`Message ${chat.other.name}`} aria-label="Message" className="min-w-0 flex-1 rounded-lg border border-black/10 px-3 py-2 text-[15px] outline-none" />
+            <SubmitButton size="sm">Send</SubmitButton>
+          </ActionForm>
+        ) : (
+          <p className="rounded-2xl bg-white p-4 text-center text-sm text-black/60 shadow-sm ring-1 ring-black/5">
+            {chat.blocked_by_me ? `You blocked ${chat.other.name}. Unblock to message them.` : `You can't message ${chat.other.name} right now.`}
+          </p>
+        )}
+      </div>
+    </PortalShell>
+  );
+}

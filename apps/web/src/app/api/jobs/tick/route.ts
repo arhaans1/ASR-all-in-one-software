@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, prunePageVisits, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runRecurringInvoices, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
+import { pruneMetaEventLog, runCommunityEventReminders, prunePageVisits, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runRecurringInvoices, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -48,6 +48,9 @@ async function tick(request: Request) {
   total.emails = b.sent;
   const reminders = await runWebinarReminders(run);
   total.emails += reminders.sent;
+  // Community event reminders (a day / an hour before), from the client's own email.
+  const eventReminders = await runCommunityEventReminders(run).catch((error) => (console.error("event reminders failed", error instanceof Error ? error.message : "error"), null));
+  if (eventReminders) total.emails += eventReminders.sent;
   // Bookings the host moved in their own Google / Outlook calendar move here too (before reminders,
   // so the visitor's fresh confirmation carries the new time).
   const moves = await runExternalMoves(run, { limit: 15, deadline: started + 45_000 }).catch((error) => (console.error("calendar move checks failed", error), null));

@@ -41,6 +41,14 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
       submitLabel="Create"
     >
       <Field label="Business name" name="name" placeholder="Dr. Mehta Clinic" required minLength={2} autoFocus />
+      <SelectField label="Funnel type (you can change it later)" name="funnelType" defaultValue="">
+        <option value="">Decide later</option>
+        {FUNNEL_TYPES.map((f) => (
+          <option key={f.value} value={f.value}>
+            {f.label}
+          </option>
+        ))}
+      </SelectField>
       <div className="grid grid-cols-2 gap-3">
         <SelectField label="Kind" name="kind" defaultValue="client">
           <option value="client">Client business</option>
@@ -68,19 +76,11 @@ export default async function AgencyClientsPage({ params }: { params: Promise<{ 
           ))}
         </SelectField>
       ) : null}
-      <SelectField label="Start a project" name="projectTemplate" defaultValue="CAM">
-        {FUNNEL_TYPES.map((f) => (
-          <option key={f.value} value={f.value}>
-            {f.longName}
-          </option>
-        ))}
-        <option value="">No project</option>
-      </SelectField>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Owner's email" name="ownerEmail" type="email" hint="optional" placeholder="owner@clinic.com" />
         <Field label="Owner's name" name="ownerName" hint="optional" />
       </div>
-      <p className="text-xs text-muted">The project is listed on your Projects board, with the template's phases and tasks (skipped if the plan has no Projects). The owner gets an invitation email and signs in with Google, a password or a magic link as Account owner.</p>
+      <p className="text-xs text-muted">No project is started yet: open the account's Project overview and launch it when you're ready (it's named after the funnel type, with its tasks). The owner gets an invitation email and signs in with Google, a password or a magic link as Account owner.</p>
     </FormDialog>
   ) : null;
 

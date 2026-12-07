@@ -47,8 +47,17 @@ export function CheckoutCard({ p, couponParam = "", back, prefill }: { p: Public
         ) : null}
         <p className={p.billing.billing === "subscription" && p.trialDays > 0 ? "mt-2 text-3xl font-bold" : "mt-4 text-3xl font-bold"}>{price}</p>
         {gstNote ? <p className="mt-1 text-sm text-black/60">{gstNote}</p> : null}
+        {p.stock && !p.stock.soldOut && p.stock.showLeft ? (
+          <p data-stock-left className="mt-3 inline-block rounded-full bg-amber-50 px-3 py-1 text-sm font-semibold text-amber-800">
+            Only {p.stock.left} left
+          </p>
+        ) : null}
         <div className="mt-6">
-          {p.ready ? (
+          {p.stock?.soldOut ? (
+            <p data-sold-out className="rounded-xl bg-black/5 p-5 text-center text-sm font-medium text-black/70">
+              Sold out. All {p.stock.limit} have been taken.
+            </p>
+          ) : p.ready ? (
             <CheckoutForm
               productId={p.id}
               amount={charge}

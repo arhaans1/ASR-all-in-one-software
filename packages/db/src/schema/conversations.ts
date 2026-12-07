@@ -139,6 +139,9 @@ export const messages = pgTable(
     direction: text("direction").notNull(),
     channel: text("channel").notNull(),
     subject: text("subject"),
+    /** Outgoing email from the inbox: copies (Cc shown to everyone, Bcc not). */
+    cc: text("cc").array(),
+    bcc: text("bcc").array(),
     body: text("body").notNull(),
     status: text("status").notNull().default("sent"),
     providerMessageId: text("provider_message_id"),

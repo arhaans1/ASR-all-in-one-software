@@ -48,6 +48,7 @@ import {
   setProductOffersAction,
   setProductGstAction,
   setProductSalesRoleAction,
+  setProductStockAction,
   setProductStatusAction,
   setPlanGroupAction,
   setProductAccessAction,
@@ -187,6 +188,8 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
         provider={accounts[0]?.provider ?? "razorpay"}
       />
       <GstFields profileHref={profileHref} registered={tax.complete} rate={tax.gstRate} />
+      <Field label="Limited stock" name="stockLimit" type="number" min={1} max={1000000} placeholder="Unlimited" hint="optional: how many can be sold, e.g. seats" />
+      <Checkbox label={'Show "Only N left" on the checkout page'} name="showStockLeft" />
       <Field label="Tag buyers" name="tags" hint="comma-separated" placeholder="whitening-customer" />
       {courseList.length ? (
         <SelectField label="Gives access to course" name="courseId" defaultValue="">
@@ -320,6 +323,11 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {p.gstApplicable ? <span className="block text-xs text-muted">{p.gstInclusive ? "incl." : `+ ${tax.gstRate}%`} GST</span> : null}
                     {p.trialDays ? <span className="block text-xs text-muted">{p.trialDays}-day free trial</span> : null}
                     {p.planGroup ? <span className="block text-xs text-muted">Plan group: {p.planGroup}</span> : null}
+                    {p.stockLimit !== null ? (
+                      <span data-product-stock className={`block text-xs ${(p.stockSold ?? 0) >= p.stockLimit ? "font-medium text-red-600" : "text-muted"}`}>
+                        {(p.stockSold ?? 0) >= p.stockLimit ? `Sold out (${p.stockLimit})` : `${p.stockLimit - (p.stockSold ?? 0)} of ${p.stockLimit} left`}
+                      </span>
+                    ) : null}
                   </td>
                   <td className={table.td}>{p.sales} · {formatMoney(p.revenue, p.currency)}</td>
                   <td className={table.td}><CopyLink url={`${origin}/pay/${p.id}`} qrName={p.name} /></td>
@@ -327,7 +335,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {manager ? (
                       <div className="flex items-center justify-end gap-1">
                         <ProductDialogs
-                          p={{ ...choiceOf.get(p.id)!, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup }}
+                          p={{ ...choiceOf.get(p.id)!, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold }}
                           products={productChoices}
                           courses={courseChoices}
                           communities={communityChoices}
@@ -339,6 +347,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                             access: setProductAccessAction.bind(null, subAccountId, p.id),
                             gst: setProductGstAction.bind(null, subAccountId, p.id),
                             salesRole: setProductSalesRoleAction.bind(null, subAccountId, p.id),
+                            stock: setProductStockAction.bind(null, subAccountId, p.id),
                             planGroup: setPlanGroupAction.bind(null, subAccountId, p.id),
                           }}
                         />
