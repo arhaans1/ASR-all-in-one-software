@@ -396,6 +396,35 @@ export const opportunities = pgTable(
 );
 
 /**
+ * Each time a deal enters a stage: added, moved, or moved to another pipeline. Written only by the
+ * app.opportunity_stage_move trigger; read by the pipeline report (docs/REPORTING.md "Pipeline"). No foreign key to
+ * the stage, so a deleted stage's history stays (the report leaves it out).
+ */
+export const dealStageMoves = pgTable(
+  "deal_stage_moves",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    opportunityId: uuid("opportunity_id").notNull().references(() => opportunities.id, { onDelete: "cascade" }),
+    pipelineId: uuid("pipeline_id").notNull(),
+    /** Null when the deal was added (or arrived from another pipeline). */
+    fromStageId: uuid("from_stage_id"),
+    stageId: uuid("stage_id").notNull(),
+    movedBy: uuid("moved_by").references(() => profiles.id, { onDelete: "set null" }),
+    movedAt: timestamp("moved_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "deal_stage_moves_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    index("deal_stage_moves_pipeline_idx").on(t.pipelineId, t.movedAt),
+    index("deal_stage_moves_opportunity_idx").on(t.opportunityId, t.movedAt),
+  ],
+);
+
+/**
  * Account-wide reusable values (support email, booking link, office hours…), inserted into
  * messages and pages as {{custom_values.<key>}}. Change once, updates everywhere.
  */

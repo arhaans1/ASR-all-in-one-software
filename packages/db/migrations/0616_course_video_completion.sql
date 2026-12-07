@@ -1,0 +1,2 @@
+ALTER TABLE "courses" ADD COLUMN "video_completion" text DEFAULT 'manual' NOT NULL;--> statement-breakpoint
+ALTER TABLE "courses" ADD CONSTRAINT "courses_video_completion_check" CHECK ("courses"."video_completion" in ('manual', 'auto', 'required'));

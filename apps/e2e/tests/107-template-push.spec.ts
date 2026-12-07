@@ -20,7 +20,6 @@ test("templates: refresh from the source account and push the update to accounts
   const na = page.getByRole("dialog");
   await na.getByLabel("Business name").fill("Copy Clinic");
   await na.getByLabel("Start from a template").selectOption({ label: "Push starter" });
-  await na.getByLabel("Start a project").selectOption({ label: "No project" });
   await na.getByRole("button", { name: "Create" }).click();
   await page.waitForURL((url) => /\/s\/[0-9a-f-]{36}/.test(url.pathname) && !url.pathname.includes(subAccountId));
   const copyAccount = /\/s\/([0-9a-f-]{36})/.exec(page.url())![1]!;

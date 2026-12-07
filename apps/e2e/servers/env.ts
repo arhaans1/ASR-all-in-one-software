@@ -58,6 +58,7 @@ export function runtimeEnv(preloadPath: string): Record<string, string> {
     SES_INBOUND_DOMAIN: INBOUND_DOMAIN,
     AWS_SES_INBOUND_TOPIC_ARN: INBOUND_TOPIC,
     RESEND_API_KEY: "re_e2e",
+    COMPOSIO_API_KEY: "ak_e2e",
     EMAIL_FROM: "ASR <noreply@e2e.test>",
     // The social planner's Facebook app (Graph calls go to the mock; the login dialog is stubbed by the tests).
     SOCIAL_META_APP_ID: "e2e-social-app",

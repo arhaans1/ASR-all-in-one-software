@@ -15,9 +15,9 @@ type Defaults = {
 export function ProjectFields({ operators, defaults = {}, withTemplate }: { operators: { userId: string; name: string | null; email: string | null }[]; defaults?: Defaults; withTemplate?: boolean }) {
   return (
     <div className="space-y-4">
-      <Field label="Project name" name="name" required autoFocus defaultValue={defaults.name} placeholder="e.g. Webinar funnel launch" />
+      <Field label="Project name" name="name" required autoFocus defaultValue={defaults.name} placeholder="e.g. Free Webinar Funnel" />
       {withTemplate ? (
-        <SelectField label="Start from" name="template" defaultValue="CAM">
+        <SelectField label="Start from" name="template" defaultValue="cam">
           {FUNNEL_TYPES.map((f) => (
             <option key={f.value} value={f.value}>
               {f.longName} ({templateTaskCount(f.value)} tasks)

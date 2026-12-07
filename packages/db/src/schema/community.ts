@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { broadcasts } from "./broadcasts";
+import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
 const tenantColumns = {
@@ -27,6 +28,18 @@ export const communities = pgTable(
     courseId: uuid("course_id"),
     coverImageUrl: text("cover_image_url"),
     position: integer("position").notNull().default(0),
+    /** Main community only: members can message each other in the portal (docs/COMMUNITY.md "Member chat"). */
+    memberChat: boolean("member_chat").notNull().default(false),
+    /** Members' new posts wait for the team's approval before anyone sees them (docs/COMMUNITY.md "Post approval"). */
+    postApproval: boolean("post_approval").notNull().default(false),
+    /**
+     * Who can join a group from the portal (docs/COMMUNITY.md "Joining groups"): closed (the team adds people, or they
+     * buy it), open (any portal member joins with one click) or request (they answer `join_questions`; the team approves).
+     * Groups without a course only: a course's group comes with the course.
+     */
+    joinMode: text("join_mode").notNull().default("closed"),
+    /** Up to 3 questions people answer when they ask to join. */
+    joinQuestions: text("join_questions").array().notNull().default(sql`'{}'::text[]`),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -36,6 +49,10 @@ export const communities = pgTable(
     unique("communities_id_sub_account_key").on(t.id, t.subAccountId),
     check("communities_status_check", sql`${t.status} in ('draft', 'published')`),
     check("communities_kind_check", sql`${t.kind} = 'group' or (${t.kind} = 'general' and ${t.courseId} is null)`),
+    check("communities_member_chat_check", sql`not ${t.memberChat} or ${t.kind} = 'general'`),
+    check("communities_join_mode_check", sql`${t.joinMode} in ('closed', 'open', 'request')`),
+    check("communities_join_group_check", sql`${t.joinMode} = 'closed' or (${t.kind} = 'group' and ${t.courseId} is null)`),
+    check("communities_join_questions_check", sql`cardinality(${t.joinQuestions}) <= 3`),
     uniqueIndex("communities_general_key").on(t.subAccountId).where(sql`kind = 'general'`),
     uniqueIndex("communities_course_key").on(t.courseId).where(sql`course_id is not null`),
   ],
@@ -98,6 +115,10 @@ export const communityPosts = pgTable(
     pinned: boolean("pinned").notNull().default(false),
     commentCount: integer("comment_count").notNull().default(0),
     likeCount: integer("like_count").notNull().default(0),
+    /** A poll on a team post: 2 to 6 answers members pick one of (docs/COMMUNITY.md "Polls"); null = none. Set when posting. */
+    pollOptions: text("poll_options").array(),
+    /** When the team closed the poll (no more votes; results stay). */
+    pollClosedAt: timestamp("poll_closed_at", { withTimezone: true }),
     /** A team post emailed to members goes out as a broadcast (app.community_announce). */
     broadcastId: uuid("broadcast_id").references(() => broadcasts.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -106,9 +127,108 @@ export const communityPosts = pgTable(
   (t) => [
     foreignKey({ name: "community_posts_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     foreignKey({ name: "community_posts_channel_fk", columns: [t.channelId, t.communityId], foreignColumns: [communityChannels.id, communityChannels.communityId] }).onDelete("cascade"),
+    // A post belongs to its community's account (docs/COMMUNITY.md): nobody can hang one on another account's community.
+    foreignKey({ name: "community_posts_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
+    unique("community_posts_id_sub_account_key").on(t.id, t.subAccountId),
     check("community_posts_author_check", sql`num_nonnulls(${t.authorContactId}, ${t.authorUserId}) <= 1`),
     check("community_posts_image_check", sql`${t.imageUrl} is null or (${t.imageUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.imageUrl}) <= 1000)`),
     index("community_posts_feed_idx").on(t.communityId, t.pinned.desc(), t.createdAt.desc()),
+    check("community_posts_poll_check", sql`${t.pollOptions} is null or cardinality(${t.pollOptions}) between 2 and 6`),
+    check("community_posts_poll_closed_check", sql`${t.pollClosedAt} is null or ${t.pollOptions} is not null`),
+  ],
+);
+
+/**
+ * A team post waiting for its time (docs/COMMUNITY.md "Scheduled posts"). The jobs tick turns it into a real
+ * `community_posts` row when `publish_at` passes (app.community_publish_due), so members never see it before then.
+ */
+export const communityScheduledPosts = pgTable(
+  "community_scheduled_posts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    communityId: uuid("community_id").notNull(),
+    channelId: uuid("channel_id").notNull(),
+    authorUserId: uuid("author_user_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    title: text("title"),
+    body: text("body").notNull(),
+    imageUrl: text("image_url"),
+    pollOptions: text("poll_options").array(),
+    publishAt: timestamp("publish_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "community_scheduled_posts_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_scheduled_posts_channel_fk", columns: [t.channelId, t.communityId], foreignColumns: [communityChannels.id, communityChannels.communityId] }).onDelete("cascade"),
+    foreignKey({ name: "community_scheduled_posts_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
+    check("community_scheduled_posts_body_check", sql`char_length(${t.body}) between 1 and 10000`),
+    check("community_scheduled_posts_title_check", sql`${t.title} is null or char_length(${t.title}) <= 200`),
+    check("community_scheduled_posts_image_check", sql`${t.imageUrl} is null or (${t.imageUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.imageUrl}) <= 1000)`),
+    check("community_scheduled_posts_poll_check", sql`${t.pollOptions} is null or cardinality(${t.pollOptions}) between 2 and 6`),
+    index("community_scheduled_posts_due_idx").on(t.publishAt),
+    index("community_scheduled_posts_community_idx").on(t.communityId, t.publishAt),
+  ],
+);
+
+/**
+ * A member's post waiting for the team's approval (docs/COMMUNITY.md "Post approval"). Written only by the portal's
+ * server function; approving turns it into a real `community_posts` row (app.community_approve_post), so the feed,
+ * points, mentions and the bell only ever see approved posts.
+ */
+export const communityPendingPosts = pgTable(
+  "community_pending_posts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    communityId: uuid("community_id").notNull(),
+    channelId: uuid("channel_id").notNull(),
+    authorContactId: uuid("author_contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    title: text("title"),
+    body: text("body").notNull(),
+    imageUrl: text("image_url"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "community_pending_posts_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_pending_posts_channel_fk", columns: [t.channelId, t.communityId], foreignColumns: [communityChannels.id, communityChannels.communityId] }).onDelete("cascade"),
+    foreignKey({ name: "community_pending_posts_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
+    check("community_pending_posts_body_check", sql`char_length(${t.body}) <= 10000`),
+    check("community_pending_posts_title_check", sql`${t.title} is null or char_length(${t.title}) <= 200`),
+    check("community_pending_posts_image_check", sql`${t.imageUrl} is null or (${t.imageUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.imageUrl}) <= 1000)`),
+    index("community_pending_posts_community_idx").on(t.communityId, t.createdAt),
+    index("community_pending_posts_author_idx").on(t.authorContactId),
+  ],
+);
+
+/**
+ * Someone asking to join a group (docs/COMMUNITY.md "Joining groups"), with their answers to the group's questions.
+ * Written only by the portal's server function; the team approves (app.community_approve_join) or declines it.
+ */
+export const communityJoinRequests = pgTable(
+  "community_join_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    communityId: uuid("community_id").notNull(),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    /** The questions as they were asked, and the answers, in order. */
+    questions: text("questions").array().notNull().default(sql`'{}'::text[]`),
+    answers: text("answers").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "community_join_requests_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_join_requests_community_fk", columns: [t.communityId, t.subAccountId], foreignColumns: [communities.id, communities.subAccountId] }).onDelete("cascade"),
+    unique("community_join_requests_contact_key").on(t.communityId, t.contactId),
+    check("community_join_requests_answers_check", sql`cardinality(${t.answers}) <= 3 and cardinality(${t.questions}) <= 3`),
+    index("community_join_requests_contact_idx").on(t.contactId),
   ],
 );
 
@@ -127,7 +247,30 @@ export const communityComments = pgTable(
   },
   (t) => [
     foreignKey({ name: "community_comments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_comments_post_fk", columns: [t.postId, t.subAccountId], foreignColumns: [communityPosts.id, communityPosts.subAccountId] }).onDelete("cascade"),
     index("community_comments_post_idx").on(t.postId, t.createdAt),
+  ],
+);
+
+/** Members' answers to a post's poll: one per member, which can be changed while the poll is open. Written only by the portal. */
+export const communityPollVotes = pgTable(
+  "community_poll_votes",
+  {
+    ...tenantColumns,
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => communityPosts.id, { onDelete: "cascade" }),
+    contactId: uuid("contact_id").notNull(),
+    /** Which answer (0 = the first of the post's poll_options). */
+    choice: smallint("choice").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.postId, t.contactId] }),
+    foreignKey({ name: "community_poll_votes_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_poll_votes_post_fk", columns: [t.postId, t.subAccountId], foreignColumns: [communityPosts.id, communityPosts.subAccountId] }).onDelete("cascade"),
+    check("community_poll_votes_choice_check", sql`${t.choice} between 0 and 5`),
   ],
 );
 
@@ -145,6 +288,7 @@ export const communityLikes = pgTable(
   (t) => [
     primaryKey({ columns: [t.postId, t.contactId] }),
     foreignKey({ name: "community_likes_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "community_likes_post_fk", columns: [t.postId, t.subAccountId], foreignColumns: [communityPosts.id, communityPosts.subAccountId] }).onDelete("cascade"),
   ],
 );
 
@@ -192,6 +336,10 @@ export const communityEvents = pgTable(
     durationMinutes: integer("duration_minutes").notNull().default(60),
     /** A meeting link (Zoom, Meet, a webinar room) or a place. */
     location: text("location"),
+    /** Reminder emails to members before it starts: '1d' (a day) and / or '1h' (an hour) (docs/COMMUNITY.md "Event reminders"). */
+    reminders: text("reminders").array().notNull().default(sql`'{}'::text[]`),
+    /** The app's address when the event was saved, for the link in reminder emails. */
+    origin: text("origin"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -203,7 +351,107 @@ export const communityEvents = pgTable(
     check("community_events_description_check", sql`${t.description} is null or char_length(${t.description}) <= 5000`),
     check("community_events_duration_check", sql`${t.durationMinutes} between 5 and 1440`),
     check("community_events_location_check", sql`${t.location} is null or char_length(${t.location}) <= 500`),
+    check("community_events_reminders_check", sql`${t.reminders} <@ array['1d', '1h']::text[]`),
+    check("community_events_origin_check", sql`${t.origin} is null or ${t.origin} ~ '^https?://[^/]+$'`),
     index("community_events_community_idx").on(t.communityId, t.startsAt),
     index("community_events_sub_account_idx").on(t.subAccountId, t.startsAt),
+  ],
+);
+
+/** Reminder emails sent for community events, one row per member and kind (docs/COMMUNITY.md "Event reminders"). */
+export const communityEventReminders = pgTable(
+  "community_event_reminders",
+  {
+    ...tenantColumns,
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => communityEvents.id, { onDelete: "cascade" }),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    /** '1d' or '1h'. */
+    kind: text("kind").notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.eventId, t.contactId, t.kind] }),
+    foreignKey({ name: "community_event_reminders_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("community_event_reminders_kind_check", sql`${t.kind} in ('1d', '1h')`),
+  ],
+);
+
+/**
+ * Member chat (docs/COMMUNITY.md "Member chat"): one conversation per pair of portal members, `contact_a` < `contact_b`.
+ * Private to the two members: the team can't read it (no RLS policy grants it); the portal functions do the work.
+ */
+export const memberChats = pgTable(
+  "member_chats",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    contactA: uuid("contact_a")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    contactB: uuid("contact_b")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When each side last opened the conversation; newer messages from the other side are unread. */
+    aReadAt: timestamp("a_read_at", { withTimezone: true }),
+    bReadAt: timestamp("b_read_at", { withTimezone: true }),
+    /** When the other side was last emailed about unread messages here (at most every 6 hours). */
+    aEmailedAt: timestamp("a_emailed_at", { withTimezone: true }),
+    bEmailedAt: timestamp("b_emailed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "member_chats_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    unique("member_chats_pair_key").on(t.contactA, t.contactB),
+    check("member_chats_pair_check", sql`${t.contactA} < ${t.contactB}`),
+    index("member_chats_a_idx").on(t.contactA, t.lastMessageAt),
+    index("member_chats_b_idx").on(t.contactB, t.lastMessageAt),
+  ],
+);
+
+export const memberChatMessages = pgTable(
+  "member_chat_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    chatId: uuid("chat_id")
+      .notNull()
+      .references(() => memberChats.id, { onDelete: "cascade" }),
+    senderContactId: uuid("sender_contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "member_chat_messages_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("member_chat_messages_body_check", sql`char_length(${t.body}) between 1 and 2000`),
+    index("member_chat_messages_chat_idx").on(t.chatId, t.createdAt),
+    index("member_chat_messages_sender_idx").on(t.senderContactId, t.createdAt),
+  ],
+);
+
+/** A member who blocked another: neither can message the other while it lasts. */
+export const memberBlocks = pgTable(
+  "member_blocks",
+  {
+    ...tenantColumns,
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    blockedContactId: uuid("blocked_contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.contactId, t.blockedContactId] }),
+    foreignKey({ name: "member_blocks_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("member_blocks_self_check", sql`${t.contactId} <> ${t.blockedContactId}`),
+    index("member_blocks_blocked_idx").on(t.blockedContactId),
   ],
 );
