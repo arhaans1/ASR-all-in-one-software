@@ -46,6 +46,34 @@ export const workflows = pgTable(
   ],
 );
 
+/**
+ * Version history (docs/AUTOMATIONS-MCP.md "Version history"): each save that changes a workflow's name, trigger, steps
+ * or goals keeps what it was before. Written only by the database (the workflows trigger), newest 50 per workflow.
+ */
+export const workflowVersions = pgTable(
+  "workflow_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    workflowId: uuid("workflow_id").notNull(),
+    name: text("name").notNull(),
+    trigger: jsonb("trigger").$type<Record<string, unknown>>().notNull(),
+    steps: jsonb("steps").$type<Record<string, unknown>[]>().notNull(),
+    exitOn: jsonb("exit_on").$type<Record<string, unknown>[]>().notNull(),
+    /** Who saved the change that replaced this version (null: the system, a template push, or a removed person). */
+    replacedBy: uuid("replaced_by").references(() => profiles.id, { onDelete: "set null" }),
+    /** When this version was replaced (the save that came after it). */
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When this version had been saved (the workflow's updated_at at the time). */
+    savedAt: timestamp("saved_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    foreignKey({ name: "workflow_versions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "workflow_versions_workflow_fk", columns: [t.workflowId, t.subAccountId], foreignColumns: [workflows.id, workflows.subAccountId] }).onDelete("cascade"),
+    index("workflow_versions_workflow_idx").on(t.workflowId, t.createdAt),
+  ],
+);
+
 /** A contact's place in a workflow ("who is on step 3?"). Changed only by the server. */
 export const workflowEnrollments = pgTable(
   "workflow_enrollments",

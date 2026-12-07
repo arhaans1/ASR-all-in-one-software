@@ -136,6 +136,9 @@ export function FormBuilder({
           <Link href={`/s/${subAccountId}/forms/${form.id}/submissions`} className="text-sm text-muted hover:text-ink">
             Submissions
           </Link>
+          <Link href={`/s/${subAccountId}/forms/${form.id}/analytics`} className="text-sm text-muted hover:text-ink">
+            Analytics
+          </Link>
           <Button variant="secondary" size="sm" onClick={toggleStatus} disabled={saving}>
             {status === "active" ? "Pause" : "Resume"}
           </Button>
