@@ -422,6 +422,15 @@ Three more sections for pages built from sections, like GoHighLevel's process, t
 Team and Social links need real people and profiles, so the AI page builder doesn't add them; add them in the
 editor or through MCP `update_page`.
 
+## Announcement bar
+
+A thin bar in the page's colour for a short notice (GHL's sticky announcement bar): one line of text ("Limited offer:
+20% off this week only"), an optional **countdown** (days, hours, minutes and seconds on one line, hidden once the time
+has passed) and an optional button (to `#popup`, a section or another page). **Stay at the top while scrolling** is on
+by default; put the bar first. If the page also has a sticky header menu, turn it off on one of them (two sticky bars
+would cover each other). Pages of a site usually share one bar: make it a global section (below). The AI page builder
+doesn't add it; add it in the editor (Add section → Announcement bar) or through MCP `update_page`.
+
 ## Pop-up triggers
 
 A page's pop-up form (More → **Popup form** in the page editor) opens from buttons linking to `#popup`. It can also

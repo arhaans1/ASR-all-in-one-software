@@ -212,6 +212,16 @@ export const headerSection = z.object({
   sticky: z.boolean().describe("Stays at the top of the screen while scrolling"),
 });
 
+/** A thin announcement bar (an offer, an event, a deadline): a short line, an optional countdown and button; can stay at the top. */
+export const barSection = z.object({
+  type: z.literal("bar"),
+  text: z.string().describe("One short line"),
+  endsAt: z.string().describe('Optional countdown to an ISO date-time, or "" for none; the timer is hidden once it has passed'),
+  ctaLabel: z.string().nullable(),
+  ctaHref: href,
+  sticky: z.boolean().describe("Stays at the top of the screen while scrolling"),
+});
+
 /** The site's footer: name or tagline, contact lines and links; "© year business" is added under it. */
 export const footerSection = z.object({
   type: z.literal("footer"),
@@ -252,16 +262,17 @@ export const SECTION_SCHEMAS = [
   mapSection,
   headerSection,
   footerSection,
+  barSection,
   codeSection,
 ] as const;
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
 /**
  * What AI models fill in: every section but custom code (only people add code), the picture-only ones (gallery,
- * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar
- * and footer (shared across a site's pages), and the map (a real address).
+ * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar,
+ * footer and announcement bar (shared across a site's pages), and the map (a real address).
  */
-const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, mapSection];
+const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, mapSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
@@ -291,6 +302,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   map: "Map",
   header: "Header menu",
   footer: "Footer",
+  bar: "Announcement bar",
   code: "Custom code",
 };
 
@@ -450,6 +462,8 @@ export function blankSection(type: SectionType): Section {
       return { type, brandName: "Your business", imageUrl: null, links: [{ label: "Services", href: "#features" }, { label: "Pricing", href: "#pricing" }, { label: "FAQ", href: "#faq" }], ctaLabel: "Contact us", ctaHref: "#contact", sticky: true };
     case "footer":
       return { type, heading: "Your business", body: "Your address\nPhone or email", links: [{ label: "Privacy policy", href: "" }, { label: "Terms", href: "" }] };
+    case "bar":
+      return { type, text: "Limited offer: 20% off this week only", endsAt: "", ctaLabel: "Claim offer", ctaHref: POPUP_HREF, sticky: true };
     case "code":
       return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }

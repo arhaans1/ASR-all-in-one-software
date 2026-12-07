@@ -13,7 +13,7 @@ import type { PageLook } from "@asr/core/form-theme";
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
-import { Countdown, PopupProvider, usePopup, VideoBlock } from "./page-extras";
+import { Countdown, InlineCountdown, PopupProvider, usePopup, VideoBlock } from "./page-extras";
 
 const ICON: Record<string, LucideIcon> = {
   check: Check, star: Star, zap: Zap, shield: Shield, heart: Heart, clock: Clock, phone: Phone, "map-pin": MapPin,
@@ -502,6 +502,20 @@ function SectionBody({ s }: { s: StoredSection }) {
         </header>
       );
     }
+    case "bar":
+      return (
+        <div className="bg-[var(--p)] text-[var(--on-p)]" data-announcement-bar>
+          <div className={cn(wrap, "flex flex-wrap items-center justify-center gap-x-4 gap-y-2 py-2.5 text-center text-sm font-medium")}>
+            <T as="p" value={s.text} path={["text"]} />
+            <InlineCountdown endsAt={s.endsAt} editing={editing} />
+            {s.ctaLabel !== null ? (
+              <div className="[&>*]:bg-[var(--on-p)] [&>*]:px-4 [&>*]:py-1.5 [&>*]:text-sm [&>*]:text-[var(--p)]">
+                <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+              </div>
+            ) : null}
+          </div>
+        </div>
+      );
     case "footer":
       return (
         <footer className="border-t border-current/10 py-12">
@@ -657,8 +671,8 @@ export function PageRenderer({
           </ButtonEventsContext.Provider>
           </SectionIdContext.Provider>
         );
-        // A sticky menu bar sticks to the page (not in the editor, where it would cover the toolbars).
-        const sticky = s.type === "header" && s.sticky && !frame;
+        // A sticky menu bar or announcement bar sticks to the page (not in the editor, where it would cover the toolbars).
+        const sticky = (s.type === "header" || s.type === "bar") && s.sticky && !frame;
         return <div key={s.id} className={sticky ? "sticky top-0 z-40" : undefined}>{frame ? frame(s, i, body) : body}</div>;
       })}
       {content.sections.some((s) => s.type === "footer") ? null : (

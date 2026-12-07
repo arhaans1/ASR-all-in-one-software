@@ -313,6 +313,26 @@ export function VideoBlock({ url, editing, delay, children }: { url: string; edi
 }
 
 /** Counts down to a date-time; shows the "time's up" text once it has passed. */
+/** The announcement bar's timer on one line ("2d 04h 12m 09s"); hidden once the time has passed. */
+export function InlineCountdown({ endsAt, editing }: { endsAt: string; editing: boolean }) {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  if (!endsAt.trim()) return null;
+  if (endsAt.includes("{{")) return editing ? <span className="text-xs opacity-70">(countdown on the live page)</span> : null;
+  const left = timeLeft(endsAt, now ?? Date.parse(endsAt) - 1);
+  if (!left || (left.done && now !== null)) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    <span role="timer" aria-live="off" className="rounded-md bg-black/15 px-2 py-0.5 font-mono text-sm font-bold tabular-nums" suppressHydrationWarning data-bar-timer>
+      {now === null ? "--" : `${left.days ? `${left.days}d ` : ""}${pad(left.hours)}h ${pad(left.minutes)}m ${pad(left.seconds)}s`}
+    </span>
+  );
+}
+
 export function Countdown({ endsAt, expiredText, editing }: { endsAt: string; expiredText: string; editing: boolean }) {
   // Rendered on the server without seconds ticking; the browser takes over after hydration.
   const [now, setNow] = useState<number | null>(null);

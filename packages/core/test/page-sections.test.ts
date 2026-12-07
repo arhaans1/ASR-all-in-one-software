@@ -54,6 +54,13 @@ describe("gallery and logos sections", () => {
     expect(sectionSchema.safeParse(many).success).toBe(false);
   });
 
+  it("announcement bar: blank version passes, sticky, no countdown, and isn't offered to the AI", () => {
+    const bar = sectionSchema.parse(blankSection("bar"));
+    expect(bar).toMatchObject({ type: "bar", endsAt: "", sticky: true, ctaHref: "#popup" });
+    expect(AI_SECTION_TYPES).not.toContain("bar");
+    expect(SECTION_LABELS.bar).toBe("Announcement bar");
+  });
+
   it("map: Google's public embed and a directions link from the address, nothing without one", () => {
     expect(sectionSchema.parse(blankSection("map"))).toMatchObject({ type: "map", address: "", zoom: 15 });
     expect(mapLinks("  ", 15)).toBeNull();

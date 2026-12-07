@@ -370,6 +370,28 @@ function SectionFields({
       </div>
     );
   }
+  if (section.type === "bar") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor={`bar-text-${section.id}`}>Text</Label>
+          <Input id={`bar-text-${section.id}`} value={section.text} maxLength={200} onChange={(e) => set("text", e.target.value)} />
+        </div>
+        <label className="flex items-center gap-2 text-sm font-medium text-ink">
+          <input
+            type="checkbox"
+            checked={section.endsAt !== ""}
+            onChange={(e) => set("endsAt", e.target.checked ? new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3 * 86_400_000).toISOString() : "")}
+            className="size-4 accent-brand"
+          />
+          Show a countdown
+        </label>
+        {section.endsAt !== "" ? <DateTimeInZone value={section.endsAt} onChange={(v) => set("endsAt", v)} /> : null}
+        <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
+        {fieldsOf(withoutLink(s), set)}
+      </div>
+    );
+  }
   if (section.type === "countdown") {
     return (
       <div className="space-y-5">
