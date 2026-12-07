@@ -94,14 +94,16 @@ gets its own discussion group; its students join it), and `modules`:
 { "modules": [
   { "title": "Start here", "lessons": [{ "title": "Welcome", "video_url": "https://youtu.be/…", "body": "…", "images": ["https://…/roadmap.png"] }] },
   { "title": "The method", "drip_days": 7, "lessons": [{ "title": "Step 1", "attachments": [{ "name": "Workbook", "url": "https://…/workbook.pdf" }],
-    "quiz": { "questions": [{ "prompt": "…", "options": ["A", "B"], "correct": [1] }], "pass_percent": 70, "required": true } }] }
+    "quiz": { "questions": [{ "prompt": "…", "options": ["A", "B"], "correct": [1] }], "pass_percent": 70, "required": true },
+    "assignment": { "prompt": "Write your plan for week 1", "required": false } }] }
 ] }
 ```
 
 Modules and lessons are matched by title: missing ones are added, existing ones updated (only the fields passed),
 and nothing is deleted, so the same build can run again. A new course's empty "Module 1" becomes the first
 module. `drip_days` opens a module that many days after enrolling. Lesson text is plain text (line breaks kept);
-`images` are stored with the lesson's attachments and shown as pictures under the text in the portal.
+`images` are stored with the lesson's attachments and shown as pictures under the text in the portal. `assignment`
+adds a written task the team reviews (docs/COURSES.md "Assignments"); null removes it.
 
 Channels are matched by name (missing ones added, `team_only` updated). `course_id` makes the community that
 course's group (null unlinks). To sell access, link a product with `set_product_access` (Products below).

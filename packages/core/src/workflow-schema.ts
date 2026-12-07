@@ -352,6 +352,7 @@ export const STEP_TYPES = {
   formatter: "Formatter (text, number, date)",
   assign_owner: "Assign owner",
   remove_owner: "Remove owner",
+  delete_contact: "Delete contact",
   edit_conversation: "Edit conversation (read, unread, star, close…)",
   set_conversation_ai: "AI replies on / off (for this contact)",
   set_dnd: "Set Do not disturb",
@@ -612,6 +613,8 @@ const simpleSteps = [
   }),
   /** Clears the contact's owner (GHL's "Remove assigned user"). */
   z.object({ id, type: z.literal("remove_owner") }),
+  /** Deletes the contact for good and ends the run (GHL's "Delete contact"). Must be the last step of its list. */
+  z.object({ id, type: z.literal("delete_contact") }),
   /** Marks the contact's conversation read / unread, stars or unstars it, or closes / reopens it. */
   z.object({ id, type: z.literal("set_conversation_ai"), on: z.boolean().default(false) }),
   z.object({ id, type: z.literal("edit_conversation"), action: z.enum(Object.keys(CONVERSATION_ACTIONS) as [ConversationAction, ...ConversationAction[]]).default("read") }),
@@ -897,6 +900,7 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
     case "assign_owner":
       return { id: stepId, type, userIds: [], keepExisting: true };
     case "remove_owner":
+    case "delete_contact":
       return { id: stepId, type };
     case "edit_conversation":
       return { id: stepId, type, action: "read" };
@@ -1045,6 +1049,8 @@ export function describeStep(s: WorkflowStep): string {
     }
     case "remove_owner":
       return "Remove owner";
+    case "delete_contact":
+      return "Delete contact";
     case "edit_conversation":
       return `Conversation: ${CONVERSATION_ACTIONS[s.action].toLowerCase()}`;
     case "set_conversation_ai":

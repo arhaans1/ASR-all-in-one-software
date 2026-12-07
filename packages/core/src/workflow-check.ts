@@ -30,6 +30,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   formatter: { type: "formatter", action: "date_format", input: "{{contact.date_of_birth}}", option: "d MMMM yyyy", field: "" },
   assign_owner: { type: "assign_owner", userIds: ["<user id>"], keepExisting: true },
   remove_owner: { type: "remove_owner" },
+  delete_contact: { type: "delete_contact" },
   edit_conversation: { type: "edit_conversation", action: "unread" },
   set_conversation_ai: { type: "set_conversation_ai", on: false },
   set_dnd: { type: "set_dnd", channels: ["whatsapp"], on: true },
@@ -105,6 +106,8 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
   assign_owner: "userIds: people on the account's team (list_team); with several, whoever owns the fewest contacts. keepExisting: leave an existing owner alone.",
   request_review: "channel: email | whatsapp_qr | whatsapp.",
   remove_owner: "Clears the contact's owner; skipped when they have none.",
+  delete_contact:
+    "Deletes the contact for good (with their deals, notes, tasks and conversations) and ends the run; their other automation runs stop too. Can't be undone. Must be the last step (of the workflow, or of its If / else branch). Only people who can delete contacts can save it.",
   set_conversation_ai: "on: false stops the AI replying in the contact's conversation (Conversations → AI replies), true lets it reply again (its reply count starts over); skipped when they have no conversation yet or it already is.",
   edit_conversation: "action: read | unread | star | unstar | close | open, on the contact's conversation; skipped when they have none yet or it's already so.",
   set_dnd: "channels: email and / or whatsapp (WhatsApp covers the Cloud API and QR numbers); on: true turns Do not disturb on (nothing is sent there, by people, automations or broadcasts), false turns it off. A note on the contact says which automation did it.",
