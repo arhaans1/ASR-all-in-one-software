@@ -2997,6 +2997,20 @@
       "when": 1796671294711,
       "tag": "0632_social_feeds_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 428,
+      "version": "7",
+      "when": 1796671315206,
+      "tag": "0633_reviews_widget",
+      "breakpoints": true
+    },
+    {
+      "idx": 429,
+      "version": "7",
+      "when": 1796671323232,
+      "tag": "0634_reviews_widget_fns",
+      "breakpoints": true
     }
   ]
 }

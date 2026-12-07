@@ -378,7 +378,7 @@ describe("pages and AI keys", () => {
     );
     expect(callable.map((r) => r.name)).toEqual([
       "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_calendar", "get_public_form",
-      "get_published_page", "page_ab_variant", "page_slug_redirect", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
+      "get_published_page", "page_ab_variant", "page_slug_redirect", "public_reviews", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "reputation_testimonial", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
   });
@@ -1575,7 +1575,7 @@ describe("community", () => {
     expect(await pgError(as(ids.ownerA, (tx) => tx.insert(reputationRequests).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, contactId: c!.id, channel: "email", token, sentBy: ids.ownerA })))).toBe("23503");
     const [req] = await as(ids.clientAdmin, (tx) => tx.insert(reputationRequests).values({ ...base, contactId: c!.id, channel: "email", token, sentBy: ids.clientAdmin }).returning());
     // Nobody edits the answers directly; other agencies and anon see nothing.
-    await as(ids.clientAdmin, (tx) => tx.update(reputationRequests).set({ rating: 5 }).where(sql`id = ${req!.id}`));
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(reputationRequests).set({ rating: 5 }).where(sql`id = ${req!.id}`)))).toBe("42501");
     expect((await t.admin.select().from(reputationRequests).where(sql`id = ${req!.id}`))[0]!.rating).toBeNull();
     expect(await as(ids.ownerB, (tx) => tx.select().from(reputationRequests))).toEqual([]);
     expect(await as(ids.ownerB, (tx) => tx.select().from(reputationSettings))).toEqual([]);
@@ -1594,6 +1594,44 @@ describe("community", () => {
     // The rating is audited; opening and clicking aren't.
     const audit = await t.admin.execute<{ action: string }>(sql`select action from public.audit_log where entity_type = 'reputation_requests' and entity_id = ${req!.id} order by created_at`);
     expect(audit.map((a) => a.action)).toEqual(["insert", "update"]);
+  });
+
+  it("reviews widget: contacts allow their words once; the team shows only allowed reviews (shown_at only); visitors get shown ones", async () => {
+    const { reputationRequests } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Asha", lastName: "rao", email: "asha.rw@example.com" }).returning());
+    const mk = async (token: string) => (await as(ids.clientAdmin, (tx) => tx.insert(reputationRequests).values({ ...base, contactId: c!.id, channel: "email", token, sentBy: ids.clientAdmin }).returning()))[0]!;
+    const yes = await mk("rw_yes_" + "a".repeat(25));
+    const no = await mk("rw_no_" + "b".repeat(26));
+    // Words only after rating, once; the first answer counts.
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.reputation_testimonial(${yes.token}, '  ', true)`)))).toBe("22023");
+    await anon((tx) => tx.execute(sql`select app.reputation_testimonial(${yes.token}, 'Too early', true)`));
+    expect((await t.admin.select().from(reputationRequests).where(sql`id = ${yes.id}`))[0]!.testimonial).toBeNull();
+    await anon((tx) => tx.execute(sql`select app.reputation_rate(${yes.token}, 5, '')`));
+    await anon((tx) => tx.execute(sql`select app.reputation_testimonial(${yes.token}, 'Wonderful team', true)`));
+    await anon((tx) => tx.execute(sql`select app.reputation_testimonial(${yes.token}, 'Changed my mind', false)`));
+    await anon((tx) => tx.execute(sql`select app.reputation_rate(${no.token}, 4, '')`));
+    await anon((tx) => tx.execute(sql`select app.reputation_testimonial(${no.token}, 'Keep this private', false)`));
+    const opened = await anon((tx) => tx.execute<{ r: { has_testimonial: boolean; public_ok: boolean } }>(sql`select app.reputation_open(${yes.token}) as r`));
+    expect(opened[0]!.r).toMatchObject({ has_testimonial: true, public_ok: true });
+    expect((await t.admin.select().from(reputationRequests).where(sql`id = ${yes.id}`))[0]).toMatchObject({ testimonial: "Wonderful team", publicOk: true });
+    // The team changes only shown_at, with "Change review settings", and only for reviews the customer allowed.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(reputationRequests).set({ testimonial: "Edited" }).where(sql`id = ${yes.id}`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(reputationRequests).set({ shownAt: new Date() }).where(sql`id = ${no.id}`)))).toBe("23514");
+    expect(await as(ids.ownerB, (tx) => tx.update(reputationRequests).set({ shownAt: new Date() }).where(sql`id = ${yes.id}`).returning())).toEqual([]);
+    await as(ids.clientAdmin, (tx) => tx.update(reputationRequests).set({ shownAt: new Date() }).where(sql`id = ${yes.id}`));
+    // Visitors see the shown review with first name and initial, nothing else; other accounts and unknown ids give nothing.
+    const pub = await anon((tx) => tx.execute<{ r: { business: string; reviews: { name: string; rating: number; text: string }[] } | null }>(sql`select app.public_reviews(${ids.subA1}::uuid, 10) as r`));
+    expect(pub[0]!.r!.reviews).toEqual([expect.objectContaining({ name: "Asha R.", rating: 5, text: "Wonderful team" })]);
+    expect(Object.keys(pub[0]!.r!.reviews[0]!).sort()).toEqual(["date", "name", "rating", "text"]);
+    const none = await anon((tx) => tx.execute<{ r: { reviews: unknown[] } | null }>(sql`select app.public_reviews(${ids.subB1}::uuid, 10) as r`));
+    expect(none[0]!.r?.reviews ?? []).toEqual([]);
+    const unknown = await anon((tx) => tx.execute<{ r: unknown }>(sql`select app.public_reviews(gen_random_uuid(), 10) as r`));
+    expect(unknown[0]!.r).toBeNull();
+    // The words, the permission and showing are audited.
+    const audit = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'reputation_requests' and entity_id = ${yes.id} and action = 'update'`);
+    expect(audit[0]!.n).toBe(3);
   });
 
   it("community post images: plain https links only, and shown to members through the portal functions", async () => {
