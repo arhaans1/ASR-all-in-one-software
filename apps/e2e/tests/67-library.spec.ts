@@ -120,7 +120,7 @@ test("Library: the agency's folder template, tabs and folder tree, custom folder
     { name: "Plan.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: docx() },
   ]);
   await expect(page.getByText("2 files uploaded")).toBeVisible();
-  const docs = await db`select name, bucket, path, folder from media_assets where sub_account_id = ${subAccountId} and bucket = 'library' order by name`;
+  const docs = await db`select name, bucket, path, folder from media_assets where sub_account_id = ${subAccountId} and bucket = 'library' order by name collate "C"`;
   expect(docs.map((d) => d.name)).toEqual(["Plan.docx", "brief.pdf"]);
   expect(docs[1]!.path).toMatch(new RegExp(`^${subAccountId}/docs/.+\\.pdf$`));
 
