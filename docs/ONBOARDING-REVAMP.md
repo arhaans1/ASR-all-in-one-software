@@ -110,8 +110,9 @@ same `LibraryBrowser` component.
 
 ### Fixed structure (managed accounts)
 
-Seeded for every managed account (all existing accounts, and new ones at creation), mirroring the agency's Google Drive
-"Master Folder":
+Comes from the agency's **Library folder template** (Client delivery, §9), applied when a managed account is created.
+Nothing is hard-coded: the built-in starter "Coaching funnels agency" (ASR Media Pro's Google Drive "Master Folder")
+is what existing agencies get, so their behaviour doesn't change:
 
 | Tab | Inner folders |
 |---|---|
@@ -125,7 +126,8 @@ Seeded for every managed account (all existing accounts, and new ones at creatio
 | 08 Nurture | |
 | 09 Onboarding | (plus a read-only "Onboarding responses" item: the intake answers page, not a stored file) |
 
-Fixed folders carry a `system_key` (`ads`, `ads/image_ads`, ...). They can't be deleted or moved. Only agency people
+Fixed folders carry a `system_key` from the template (`ads`, `ads/image_ads`, ...). The template has two levels
+(tabs and their inner folders); deeper folders are made per account. They can't be deleted or moved. Only agency people
 (agency members, or platform staff on a support grant) can rename or hide them; a hidden folder is still there and its
 files keep their place, it just doesn't show as a tab for the client. Everyone else sees them as fixed.
 
@@ -157,7 +159,9 @@ can view, upload, make docs and manage folders; fixed folders keep the rules abo
 
 ### Auto-filing
 
-A trigger files new library rows that have no folder: `brand` → Client Assets/Logos, `coach_images` → Coach Images,
+Each template folder can list the file categories it collects (`files`), and one tab can be the funnels' home
+(`funnels`: a folder per funnel inside it). A trigger files new library rows that have no folder into the account's
+folder for their category. In the starter: `brand` → Client Assets/Logos, `coach_images` → Coach Images,
 `testimonials` → Testimonials, `case_studies` → Case Studies, `product_boxes` → Community Assets/Product Boxes,
 `lms_banners` → LMS Banners, `image_ads` → Ads/Image Ads, `emails` → Nurture; anything else with a funnel → 03
 Funnel/<funnel>. The intake's photos now use the new `coach_images` category (so they land in Coach Images), the logo
@@ -233,6 +237,29 @@ Paths are `/`-joined folder names from the top tab, e.g. `05 Strategy and Copy/L
 - Same checks as the app: the access key's person must pass `app.library_can`; rows are written as them (RLS); files
   go through the same byte checks; storage uses the secret key only after the check, as `upload_media` does.
 
+## 9. Client delivery (per agency)
+
+Everything "managed by agency" is the agency's own process, so it's configured per agency under **Agency settings →
+Client delivery** (people with the new `client_delivery.manage` permission: agency owner and admin). Self-managed
+accounts ignore all of it.
+
+| Part | What the agency sets | Used by |
+|---|---|---|
+| Library folders | top tabs and inner folders, order, which file categories each collects, the funnels tab; "Apply to existing accounts" adds missing folders (never removes or renames) | new managed accounts, auto-filing |
+| Funnel types | its own list (create, rename, archive, reorder) | account creation, Launch project |
+| Task templates | per funnel type: phases, tasks, order, start offset and duration (days), default assignee role, depends on (another task of the template) | the project's tasks and timeline |
+| Onboarding steps | checklist: form / upload to a Library folder / Meta access / payment keys / DNS / link / custom; required or optional | the Onboarding tab; required steps unlock Project overview |
+| Intake form | sections, fields (text, long text, select, multi-select, upload, repeatable rows), placeholders / examples, help, required | the Onboarding wizard |
+| Meta access | its own Business Manager ID, optional instructions and video link | the client's Meta step and partner guide |
+
+- Storage: `agency_delivery` (one row per agency: `library_folders`, `onboarding_steps`, `intake_form` as validated
+  JSON, Meta fields) and `agency_funnel_types` (one row per type, with its task template). Agency members read them;
+  clients read only what their screens need through SECURITY DEFINER functions; `client_delivery.manage` writes.
+- Templates: the built-in starter **"Coaching funnels agency"** is today's ASR Media Pro setup (funnel types, task
+  lists, onboarding steps, intake wizard, folders, BM ID). A new agency picks "Copy the starter" or "Start blank".
+  Every existing agency is migrated to the starter's values, so nothing changes for ASR Media Pro.
+- MCP: read and update funnel types, task templates, the intake form, the folder template and the BM ID.
+
 ## Data kept
 
 - Intake answers, logins, uploads, projects, phases, tasks, notes and update reads are untouched (only renamed
@@ -245,11 +272,16 @@ Paths are `/`-joined folder names from the top tab, e.g. `05 Strategy and Copy/L
 1. Plan + funnel types, no auto project, Launch project, Ready to launch. Migrations 0500, 0501.
 2. Dashboard tabs, sidebar, redirects, Project overview (locked, list / board / timeline).
 3. Intake wizard.
-4. Library: folders, fixed structure, custom folders, documents bucket, auto-filing (replaces the flat Space #428).
-5. Account types (managed / self-managed).
-6. Native docs, DOCX / Google Docs in, DOCX / PDF out, Docs tab.
-7. MCP Library tools.
-8. Import from Google Drive.
+4. Library + Client delivery foundation: `agency_delivery` with the Library folder template (starter for existing
+   agencies), Client delivery settings page (Library folders section), folders tree, fixed / custom folders, private
+   documents bucket, auto-filing. Replaces the flat Space (#428).
+5. Account types (managed / self-managed), chosen at creation, MCP.
+6. Funnel types and task templates per agency (replaces the built-in list and project templates).
+7. Onboarding steps and Meta access per agency.
+8. Intake form builder (the current wizard becomes the starter's form).
+9. Native docs: editor, DOCX / Google Docs in, DOCX / PDF out, Docs tab.
+10. MCP: Library tools by path, Client delivery settings tools.
+11. Import from Google Drive.
 
 Each PR: unit / RLS tests, an e2e spec, typecheck, then merge after its migrations are applied in prod. Migration
 numbers are picked when each PR is opened (the next free number across main and open PRs).
