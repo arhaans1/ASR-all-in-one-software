@@ -286,6 +286,17 @@ stopped early, removed, failed or still in it), isn't started again. Test runs d
 database enforces it on every way in (`app.skip_repeat_enrollment`, a BEFORE INSERT trigger on `workflow_enrollments`,
 migration 0827), so triggers, "Add to workflow", inbound webhooks and bulk adds all follow it.
 
+### Time window
+
+Off by default. Turned on ("Only send messages in a time window" in the builder's **Time window** card, `send_window:
+{ days: ["mon", …], from: "09:00", to: "18:00" }` in `create_workflow` / `update_workflow`; `null` turns it off), the
+automation's email and WhatsApp steps (`send_email`, `send_whatsapp`, `send_whatsapp_template`, in branches too) only
+send on those days between those times, in the client account's time zone. A message step reached outside the window
+waits until it next opens (logged as "outside the time window, waits until …"), then sends and the run carries on; one
+opening within the minute sends straight away. Other steps (tags, deals, waits, webhooks…) aren't held back, and test
+runs send at once. Unlike the "Wait for a time window" step, it covers every message in the automation without adding a
+step before each one. The runner reads it with `app.workflow_send_window` (migrations 0829 column, 0830 function).
+
 ## WhatsApp templates (Cloud API)
 
 | Tool | What it does |
