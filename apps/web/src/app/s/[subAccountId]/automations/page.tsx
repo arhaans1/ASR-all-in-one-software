@@ -1,25 +1,51 @@
 import { canManage, listWorkflows, TRIGGER_TYPES, type TriggerType } from "@asr/core";
-import { Workflow } from "lucide-react";
+import { Folder, Workflow } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
-import { createWorkflowAction } from "./actions";
+import { createWorkflowAction, moveWorkflowFolderAction } from "./actions";
 
 export const metadata = { title: "Automations" };
 const STATUS = { active: ["success", "On"], paused: ["warning", "Paused"], draft: ["neutral", "Draft"] } as const;
 
-export default async function AutomationsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ created?: string }> }) {
+const NO_FOLDER = "none";
+
+export default async function AutomationsPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ created?: string; folder?: string }> }) {
   const { subAccountId } = await params;
-  const { created } = await searchParams;
+  const { created, folder: picked = "" } = await searchParams;
   const workflows = startLoading(asUser((tx) => listWorkflows(tx, subAccountId)));
   const ctx = await requireModule(subAccountId, "automations");
-  const list = await workflows();
-  const create = canManage(ctx.level) ? (
+  const all = await workflows();
+  const manage = canManage(ctx.level);
+  const folders = [...new Set(all.map((w) => w.folder).filter((f): f is string => !!f))].sort((a, b) => a.localeCompare(b));
+  const current = picked === NO_FOLDER || folders.includes(picked) ? picked : "";
+  const list = current === "" ? all : all.filter((w) => (current === NO_FOLDER ? !w.folder : w.folder === current));
+  const folderList = folders.length ? (
+    <datalist id="workflow-folders">
+      {folders.map((f) => (
+        <option key={f} value={f} />
+      ))}
+    </datalist>
+  ) : null;
+  const folderHint = "Group automations, e.g. “Webinar” or “Onboarding”. Leave empty for none.";
+  const create = manage ? (
     <FormDialog trigger="New workflow" title="New workflow" description="Pick a trigger and add steps on the next screen." action={createWorkflowAction.bind(null, subAccountId)} submitLabel="Create">
       <Field label="Name" name="name" required autoFocus placeholder="e.g. New lead follow-up" />
+      <Field label="Folder" name="folder" maxLength={40} list={folderList ? "workflow-folders" : undefined} defaultValue={current === NO_FOLDER ? "" : current} hint={folderHint} />
     </FormDialog>
   ) : null;
+  const chip = (value: string, label: string, count: number) => (
+    <Link
+      key={value || "all"}
+      href={`/s/${subAccountId}/automations${value ? `?folder=${encodeURIComponent(value)}` : ""}`}
+      aria-current={current === value ? "page" : undefined}
+      className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm ${current === value ? "border-brand bg-brand/10 font-medium text-ink" : "border-line text-muted hover:bg-surface-muted"}`}
+    >
+      {value && value !== NO_FOLDER ? <Folder className="size-3.5" aria-hidden /> : null}
+      {label} <span className="text-xs text-muted">{count}</span>
+    </Link>
+  );
   return (
     <>
       <PageHeader
@@ -39,7 +65,15 @@ export default async function AutomationsPage({ params, searchParams }: { params
           Draft automations created from the nurture sequences. They&apos;re off: open each one, check the trigger and messages, fill in the link custom values, then turn it on.
         </p>
       ) : null}
-      {list.length === 0 ? (
+      {folderList}
+      {folders.length ? (
+        <nav aria-label="Folders" className="mb-4 flex flex-wrap gap-2">
+          {chip("", "All", all.length)}
+          {folders.map((f) => chip(f, f, all.filter((w) => w.folder === f).length))}
+          {all.some((w) => !w.folder) ? chip(NO_FOLDER, "No folder", all.filter((w) => !w.folder).length) : null}
+        </nav>
+      ) : null}
+      {all.length === 0 ? (
         <EmptyState icon={Workflow} title="No automations yet" action={create}>
           For example: when the consultation form is submitted, send a thank-you email, wait a day, then a WhatsApp reminder.
         </EmptyState>
@@ -53,20 +87,49 @@ export default async function AutomationsPage({ params, searchParams }: { params
                 <th className={table.th}>Status</th>
                 <th className={table.th}>In progress</th>
                 <th className={table.th}>Completed</th>
+                {manage ? <th className={table.th}><span className="sr-only">Folder</span></th> : null}
               </tr>
             </thead>
             <tbody>
+              {list.length === 0 ? (
+                <tr>
+                  <td colSpan={manage ? 6 : 5} className={`${table.td} text-muted`}>No automations in this folder.</td>
+                </tr>
+              ) : null}
               {list.map((w) => {
                 const [tone, label] = STATUS[w.status as "draft"] ?? STATUS.draft;
                 return (
                   <tr key={w.id} className={table.row}>
                     <td className={table.td}>
                       <Link href={`/s/${subAccountId}/automations/${w.id}`} className="font-medium text-ink hover:underline">{w.name}</Link>
+                      {w.folder && current === "" ? (
+                        <span className="ml-2 inline-flex items-center gap-1 text-xs text-muted">
+                          <Folder className="size-3" aria-hidden /> {w.folder}
+                        </span>
+                      ) : null}
                     </td>
                     <td className={`${table.td} text-muted`}>{TRIGGER_TYPES[(w.trigger as { type: TriggerType }).type] ?? "—"}</td>
                     <td className={table.td}><Badge tone={tone}>{label}</Badge></td>
                     <td className={table.td}>{w.active}</td>
                     <td className={table.td}>{w.completed}</td>
+                    {manage ? (
+                      <td className={`${table.td} text-right`}>
+                        <FormDialog
+                          trigger="Move"
+                          triggerVariant="ghost"
+                          triggerSize="sm"
+                          plusIcon={false}
+                          triggerLabel={`Move ${w.name} to a folder`}
+                          title="Move to folder"
+                          description={w.name}
+                          action={moveWorkflowFolderAction.bind(null, subAccountId, w.id)}
+                          submitLabel="Move"
+                          successMessage="Moved."
+                        >
+                          <Field label="Folder" name="folder" id={`folder-${w.id}`} maxLength={40} autoFocus list={folderList ? "workflow-folders" : undefined} defaultValue={w.folder ?? ""} hint={folderHint} />
+                        </FormDialog>
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}

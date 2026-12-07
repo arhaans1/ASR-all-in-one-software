@@ -1,4 +1,4 @@
-import { canManage, countCourseComments, courseQuizResults, formatCertificateCode, getCourse, listCourseComments, listCourses, listStudents, storedQuiz, oneByOne } from "@asr/core";
+import { ASSIGNMENT_STATUS_LABELS, canManage, countCourseComments, courseAssignmentSubmissions, courseQuizResults, formatCertificateCode, getCourse, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,7 +9,7 @@ import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createCourseGroupAction } from "../../community/actions";
-import { deleteCommentAction, deleteCourseAction, enrollAction, replyCommentAction, setBundleAction, setEnrollmentAction, updateCourseAction } from "../actions";
+import { deleteCommentAction, deleteCourseAction, enrollAction, replyCommentAction, reviewAssignmentAction, setBundleAction, setEnrollmentAction, updateCourseAction } from "../actions";
 import { ContentEditor } from "./content-editor";
 import { plural } from "@/lib/plural";
 import { zoneTime } from "@/lib/zone-time";
@@ -27,14 +27,15 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
       ? asUser(async (tx) => {
           const course = await getCourse(tx, subAccountId, courseId);
           if (!course) return null;
-          const [students, quizResults, comments, commentCount, others] = await oneByOne(
+          const [students, quizResults, assignments, comments, commentCount, others] = await oneByOne(
             () => tab === "students" ? listStudents(tx, courseId) : [],
             () => tab === "quizzes" ? courseQuizResults(tx, courseId) : [],
+            () => tab === "assignments" ? courseAssignmentSubmissions(tx, courseId) : [],
             () => tab === "comments" ? listCourseComments(tx, courseId) : [],
             () => countCourseComments(tx, courseId),
             () => tab === "settings" || course.bundleCourseIds.length || course.inBundles.length ? listCourses(tx, subAccountId).then((all) => all.filter((c) => c.id !== courseId)) : [],
           );
-          return { course, students, quizResults, comments, commentCount, others };
+          return { course, students, quizResults, assignments, comments, commentCount, others };
         })
       : Promise.resolve(null),
   );
@@ -42,13 +43,14 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { course, students, quizResults, comments, commentCount, others } = data;
+  const { course, students, quizResults, assignments, comments, commentCount, others } = data;
   const included = course.bundleCourseIds.map((id) => others.find((c) => c.id === id)).filter((c) => c !== undefined);
   const hasQuizzes = course.modules.some((m) => m.lessons.some((l) => storedQuiz(l.quiz)));
+  const hasAssignments = course.modules.some((m) => m.lessons.some((l) => storedAssignment(l.assignment)));
   const manager = canManage(ctx.level);
   const totalLessons = course.modules.reduce((n, m) => n + m.lessons.length, 0);
   const base = `/s/${subAccountId}/courses/${courseId}`;
-  const tabs = [["content", "Content"], ["students", "Students"], ...(hasQuizzes || tab === "quizzes" ? [["quizzes", "Quiz results"]] : []), ...(course.commentsEnabled || commentCount > 0 || tab === "comments" ? [["comments", `Comments${commentCount ? ` (${commentCount})` : ""}`]] : []), ...(manager ? [["settings", "Settings"]] : [])] as const;
+  const tabs = [["content", "Content"], ["students", "Students"], ...(hasQuizzes || tab === "quizzes" ? [["quizzes", "Quiz results"]] : []), ...(hasAssignments || tab === "assignments" ? [["assignments", "Assignments"]] : []), ...(course.commentsEnabled || commentCount > 0 || tab === "comments" ? [["comments", `Comments${commentCount ? ` (${commentCount})` : ""}`]] : []), ...(manager ? [["settings", "Settings"]] : [])] as const;
 
   return (
     <>
@@ -80,7 +82,7 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
           subAccountId={subAccountId}
           courseId={courseId}
           canEdit={manager}
-          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz) })) }))}
+          modules={course.modules.map((m) => ({ id: m.id, title: m.title, dripDays: m.dripDays, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, videoUrl: l.videoUrl ?? "", body: l.body ?? "", attachments: l.attachments, quiz: storedQuiz(l.quiz), assignment: storedAssignment(l.assignment) })) }))}
         />
       ) : null}
 
@@ -114,6 +116,43 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
               ))}
             </tbody>
           </table>
+        </div>
+      ) : null}
+      {tab === "assignments" ? (
+        <div className="max-w-3xl space-y-4">
+          {assignments.length === 0 ? <Card><CardBody><p className="text-sm text-muted">No answers yet. Students hand in their answer under the lesson in the student portal.</p></CardBody></Card> : null}
+          {assignments.map((a) => (
+            <Card key={a.id}>
+              <CardBody className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <Link href={`/s/${subAccountId}/contacts/${a.contactId}`} className="font-medium text-ink hover:underline">{a.name}</Link>
+                  <span className="text-muted">· {a.lessonTitle} · handed in {zoneTime(a.submittedAt, ctx.subAccount.timezone, DATE)}</span>
+                  <Badge tone={a.status === "approved" ? "success" : a.status === "changes" ? "warning" : "neutral"}>{ASSIGNMENT_STATUS_LABELS[a.status]}</Badge>
+                </div>
+                <p className="rounded-lg bg-surface-muted p-3 text-sm whitespace-pre-wrap text-ink">{a.answer}</p>
+                {a.feedback && a.status !== "submitted" ? <p className="text-sm text-muted"><span className="font-medium text-ink">Your feedback:</span> {a.feedback}</p> : null}
+                {a.feedback && a.status === "submitted" ? <p className="text-sm text-muted"><span className="font-medium text-ink">Last feedback:</span> {a.feedback}</p> : null}
+                {manager && a.status !== "approved" ? (
+                  <ActionForm action={reviewAssignmentAction.bind(null, subAccountId, courseId, a.id)} successMessage="Review saved." className="space-y-2">
+                    <div className="grid gap-2 sm:grid-cols-[12rem_1fr]">
+                      <div>
+                        <Label htmlFor={`decision-${a.id}`}>Decision</Label>
+                        <Select id={`decision-${a.id}`} name="status" defaultValue="approved">
+                          <option value="approved">Approve</option>
+                          <option value="changes">Ask for changes</option>
+                        </Select>
+                      </div>
+                      <div>
+                        <Label htmlFor={`feedback-${a.id}`} hint="the student sees it">Feedback</Label>
+                        <Textarea id={`feedback-${a.id}`} name="feedback" rows={2} maxLength={5000} />
+                      </div>
+                    </div>
+                    <SubmitButton size="sm" aria-label={`Save review for ${a.name}`}>Save review</SubmitButton>
+                  </ActionForm>
+                ) : null}
+              </CardBody>
+            </Card>
+          ))}
         </div>
       ) : null}
       {tab === "comments" ? (

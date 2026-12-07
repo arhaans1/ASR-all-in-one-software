@@ -224,6 +224,33 @@ const toRow = (d: z.infer<typeof productInput>) => ({
   ...(d.salesRole !== undefined ? { salesRole: d.salesRole } : {}),
 });
 
+/** Most products offered in the email designer's Product block. */
+export const EMAIL_PRODUCTS_MAX = 200;
+
+/**
+ * The account's active products for the email designer's Product block (docs/EMAIL-TEMPLATES.md "Product and coupon"):
+ * name, description, price as shown at checkout, and the checkout path (`/pay/<id>`). Read as the person (RLS).
+ */
+export async function listProductsForEmail(tx: UserTx, subAccountId: string) {
+  const rows = await tx
+    .select({
+      id: products.id,
+      name: products.name,
+      description: products.description,
+      amount: products.amount,
+      currency: products.currency,
+      billing: products.billing,
+      interval: products.billingInterval,
+      intervalCount: products.billingIntervalCount,
+      instalmentCount: products.instalmentCount,
+    })
+    .from(products)
+    .where(and(eq(products.subAccountId, subAccountId), eq(products.status, "active")))
+    .orderBy(products.name)
+    .limit(EMAIL_PRODUCTS_MAX);
+  return rows.map((r) => ({ id: r.id, name: r.name, description: r.description ?? "", price: priceLabel(r.amount, r.currency, r), path: `/pay/${r.id}` }));
+}
+
 export async function listProducts(tx: UserTx, subAccountId: string) {
   return tx
     .select({

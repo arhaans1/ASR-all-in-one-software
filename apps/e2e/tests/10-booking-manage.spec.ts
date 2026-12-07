@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db, newWorkspace, unique, openBooking } from "./helpers";
+import { db, newWorkspace, unique, openBooking, pickSlot } from "./helpers";
 
 test("booking: an existing contact books (no duplicate), reschedules and cancels from their link; a taken slot can't be booked twice", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Manage");
@@ -51,7 +51,7 @@ test("booking: an existing contact books (no duplicate), reschedules and cancels
   await visitor.getByRole("link", { name: /Reschedule or cancel/ }).click();
   await expect(visitor.getByRole("heading", { name: "Your booking" })).toBeVisible();
   await visitor.getByRole("button", { name: "Reschedule" }).click();
-  await visitor.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ }).nth(2).click();
+  await pickSlot(visitor, 2);
   await visitor.getByRole("button", { name: /Confirm|Reschedule|Move/ }).last().click();
   await expect.poll(async () => +(await db`select starts_at from appointments where id = ${appt!.id}`)[0]!.starts_at).not.toBe(+appt!.starts_at);
   expect((await db`select status from appointments where id = ${appt!.id}`)[0]!.status).toBe("booked");

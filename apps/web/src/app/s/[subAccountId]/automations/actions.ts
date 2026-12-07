@@ -1,6 +1,6 @@
 "use server";
 
-import { cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
+import { cancelEnrollment, createWorkflow, deleteWorkflow, duplicateWorkflow, moveWorkflowsToFolder, regenerateInboundKey, saveWorkflow, setWorkflowStatus, UserFacingError, workflowInboundInfo, type ExitGoal, type InboundInfo, type WorkflowStep, type WorkflowTrigger } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -13,10 +13,19 @@ export async function createWorkflowAction(subAccountId: string, _: ActionState,
   let id = "";
   const state = await runAction(async () => {
     const ctx = await requireModule(subAccountId, "automations");
-    id = await asUser((tx) => createWorkflow(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name")));
+    id = await asUser((tx) => createWorkflow(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, formText(form, "name"), formText(form, "folder")));
   });
   if (state?.error) return state;
   redirect(`${base(subAccountId)}/${id}`);
+}
+
+/** "Move to folder" on the Automations page (an empty folder takes it out of its folder). */
+export async function moveWorkflowFolderAction(subAccountId: string, workflowId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "automations");
+    await asUser((tx) => moveWorkflowsToFolder(tx, subAccountId, [workflowId], formText(form, "folder")));
+    revalidatePath(base(subAccountId));
+  });
 }
 
 export async function saveWorkflowAction(subAccountId: string, workflowId: string, data: { name: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }): Promise<DataResult<{ warning: string | null }>> {

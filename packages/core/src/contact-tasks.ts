@@ -4,6 +4,7 @@ import { z } from "zod";
 import { zonedTimeToUtc, ymdInZone } from "./availability";
 import { contactDisplayName } from "./contacts";
 import { isPermissionDenied, UserFacingError } from "./errors";
+import { parseTaskRepeat } from "./task-repeat";
 
 /**
  * Contact tasks (docs/CONTACTS.md "Tasks"): follow-ups on a contact with an optional due time and an assignee.
@@ -30,6 +31,13 @@ export const taskInput = z.object({
   body: optionalText(5000),
   dueAt: dueInput,
   assignedUserId: z.string().uuid().nullable().optional(),
+  /** "<every>:<unit>" (e.g. "1:weeks"), "" or null = doesn't repeat. Needs a due time. */
+  repeat: z
+    .string()
+    .trim()
+    .max(20)
+    .nullish()
+    .refine((v) => parseTaskRepeat(v) !== undefined, "Pick how often it repeats"),
 });
 export type TaskInput = z.input<typeof taskInput>;
 
@@ -65,14 +73,21 @@ async function accountZone(tx: UserTx, subAccountId: string): Promise<string> {
 
 function friendly(error: unknown, action: string): never {
   const code = (error as { cause?: { code?: string }; code?: string }).cause?.code ?? (error as { code?: string }).code;
+  const pg = ((error as { cause?: unknown }).cause ?? error) as { constraint_name?: string; constraint?: string };
+  const constraint = pg.constraint_name ?? pg.constraint;
+  if (constraint === "contact_tasks_repeat_due_check") throw new UserFacingError(NEEDS_DUE);
   if (code === "23514") throw new UserFacingError("Pick someone on this account's team.");
   if (code === "23503") throw new UserFacingError("That contact isn't in this account.");
   if (isPermissionDenied(error)) throw new UserFacingError(`You can't ${action} this task.`);
   throw error;
 }
 
+const NEEDS_DUE = "A repeating task needs a due date: the next one is due that much later.";
+
 export async function createTask(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, contactId: string, input: TaskInput) {
   const data = taskInput.parse(input);
+  const repeat = parseTaskRepeat(data.repeat) ?? null;
+  if (repeat && !data.dueAt) throw new UserFacingError(NEEDS_DUE);
   const tz = await accountZone(tx, scope.subAccountId);
   try {
     const [row] = await tx
@@ -85,6 +100,8 @@ export async function createTask(tx: UserTx, scope: { agencyId: string; subAccou
         body: data.body,
         dueAt: data.dueAt ? parseDue(data.dueAt, tz) : null,
         assignedUserId: data.assignedUserId ?? null,
+        repeatEvery: repeat?.every ?? null,
+        repeatUnit: repeat?.unit ?? null,
         createdBy: scope.userId,
       })
       .returning({ id: contactTasks.id });
@@ -94,7 +111,7 @@ export async function createTask(tx: UserTx, scope: { agencyId: string; subAccou
   }
 }
 
-/** Changes a task's title, notes, due time or assignee (only the fields given). */
+/** Changes a task's title, notes, due time, assignee or repeat (only the fields given). */
 export async function updateTask(tx: UserTx, subAccountId: string, taskId: string, input: Partial<TaskInput>) {
   const data = taskInput.partial().parse(input);
   const tz = await accountZone(tx, subAccountId);
@@ -103,6 +120,13 @@ export async function updateTask(tx: UserTx, subAccountId: string, taskId: strin
   if (input.body !== undefined) set.body = data.body ?? "";
   if (input.dueAt !== undefined) set.dueAt = data.dueAt ? parseDue(data.dueAt, tz) : null;
   if (input.assignedUserId !== undefined) set.assignedUserId = data.assignedUserId ?? null;
+  if (input.repeat !== undefined) {
+    const repeat = parseTaskRepeat(data.repeat) ?? null;
+    // Without a due time in this change, the database checks the task already has one.
+    if (repeat && input.dueAt !== undefined && !data.dueAt) throw new UserFacingError(NEEDS_DUE);
+    set.repeatEvery = repeat?.every ?? null;
+    set.repeatUnit = repeat?.unit ?? null;
+  }
   if (!Object.keys(set).length) return;
   try {
     const rows = await tx.update(contactTasks).set(set).where(and(eq(contactTasks.id, taskId), eq(contactTasks.subAccountId, subAccountId))).returning({ id: contactTasks.id });
@@ -113,7 +137,10 @@ export async function updateTask(tx: UserTx, subAccountId: string, taskId: strin
   }
 }
 
-/** Marks a task done or open again (the database records who finished it and when). */
+/**
+ * Marks a task done or open again (the database records who finished it and when). Finishing a repeating task adds
+ * the next one (database trigger contact_task_repeat), once: reopening and finishing it again doesn't add another.
+ */
 export async function setTaskDone(tx: UserTx, subAccountId: string, taskId: string, done: boolean) {
   const rows = await tx
     .update(contactTasks)
@@ -142,6 +169,9 @@ export type TaskRow = {
   contactName: string | null;
   assignedUserId: string | null;
   assigneeName: string | null;
+  /** How often it repeats (null: it doesn't). */
+  repeatEvery: number | null;
+  repeatUnit: string | null;
   createdBy: string | null;
   createdAt: Date;
 };
@@ -162,6 +192,8 @@ const COLUMNS = {
   assignedUserId: contactTasks.assignedUserId,
   assigneeFullName: assignee.fullName,
   assigneeEmail: assignee.email,
+  repeatEvery: contactTasks.repeatEvery,
+  repeatUnit: contactTasks.repeatUnit,
   createdBy: contactTasks.createdBy,
   createdAt: contactTasks.createdAt,
 };

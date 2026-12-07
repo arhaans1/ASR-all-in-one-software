@@ -10,6 +10,7 @@ import { LOCKED_COURSE, Locked } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { setLessonDoneAction } from "../../actions";
 import { LessonComments } from "./lesson-comments";
+import { AssignmentCard } from "./assignment-card";
 import { QuizCard } from "./quiz-card";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
@@ -162,9 +163,12 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                   </div>
                 ) : null}
                 {lesson.quiz ? <QuizCard key={lesson.id} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} quiz={lesson.quiz} color={color} /> : null}
+                {lesson.assignment ? <AssignmentCard key={`a-${lesson.id}`} subAccountId={subAccountId} courseId={courseId} lessonId={lesson.id} assignment={lesson.assignment} color={color} /> : null}
                 <div className="flex flex-wrap items-center gap-3 border-t border-black/5 pt-4">
                   {lesson.quiz?.required && !lesson.completed ? (
                     <p className="text-sm text-black/55">Pass the quiz to complete this lesson.</p>
+                  ) : lesson.assignment?.required && !lesson.completed ? (
+                    <p className="text-sm text-black/55">Your assignment needs to be approved to complete this lesson.</p>
                   ) : (
                     <form action={setLessonDoneAction.bind(null, subAccountId, courseId, lesson.id, !lesson.completed)}>
                       <button className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: lesson.completed ? "#16a34a" : color }}>

@@ -1,5 +1,5 @@
 {
-  "id": "113c3a70-0237-4f88-ab89-c0be2e64a87f",
+  "id": "b9469703-9812-436d-8539-18d52c5c006f",
   "prevId": "c29d2d22-4414-4ffc-b03b-093662645ba1",
   "version": "7",
   "dialect": "postgresql",
@@ -898,6 +898,12 @@
           "notNull": true,
           "default": "'staff'"
         },
+        "email_signature": {
+          "name": "email_signature",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -933,7 +939,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "profiles_email_signature_check": {
+          "name": "profiles_email_signature_check",
+          "value": "\"profiles\".\"email_signature\" IS NULL OR char_length(\"profiles\".\"email_signature\") <= 1000"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.sub_account_members": {
@@ -10008,18 +10019,6 @@
         "subject": {
           "name": "subject",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cc": {
-          "name": "cc",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bcc": {
-          "name": "bcc",
-          "type": "text[]",
           "primaryKey": false,
           "notNull": false
         },
