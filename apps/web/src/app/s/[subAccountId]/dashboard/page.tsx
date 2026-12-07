@@ -30,6 +30,8 @@ import { dashboardTabs, isClientView, loadWorkspace } from "@/lib/dashboard-tabs
 import { asUser, getShellData, requireSubAccount } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { CustomizeDashboard } from "./customize";
+import { ReportView } from "../reporting/custom/report-view";
+import { dashboardReports, describeReport, runCustomReport, type CustomReportResult, type SavedCustomReport } from "@asr/core";
 
 export const metadata = { title: "Dashboard" };
 const num = (v: number) => v.toLocaleString("en-IN");
@@ -53,6 +55,16 @@ export default async function DashboardPage({
   const shown = new Set(slots.filter((s) => s.shown).map((s) => s.key));
   const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const base = `/s/${subAccountId}`;
+  // Saved custom reports the person pinned (docs/REPORTING.md "On your dashboard"), counted now as them (RLS).
+  const pinned: { report: SavedCustomReport; result: CustomReportResult | null }[] = modules.includes("reporting")
+    ? await asUser(async (tx) => {
+        const out: { report: SavedCustomReport; result: CustomReportResult | null }[] = [];
+        for (const report of await dashboardReports(tx, subAccountId, shell.prefs)) {
+          out.push({ report, result: await runCustomReport(tx, subAccountId, report.definition).catch(() => null) });
+        }
+        return out;
+      })
+    : [];
   // The project at a glance (docs/ONBOARDING-REVAMP.md §2), for people with Client onboarding or Projects.
   const ws = dashboardTabs(ctx).includes("project")
     ? await loadWorkspace(subAccountId)
@@ -358,6 +370,30 @@ export default async function DashboardPage({
           {slots.filter((s) => s.shown).map((s) => widgets[s.key]())}
         </div>
       )}
+      {pinned.length ? (
+        <section aria-labelledby="pinned-reports" className="mt-6">
+          <h2 id="pinned-reports" className="mb-4 text-base font-semibold text-ink">
+            My reports
+          </h2>
+          <div className="grid gap-6 lg:grid-cols-2">
+            {pinned.map(({ report, result }) => (
+              <Card key={report.id} data-dashboard-report={report.name}>
+                <CardHeader
+                  title={
+                    <Link href={`${base}/reporting/custom/${report.id}`} className="hover:underline">
+                      {report.name}
+                    </Link>
+                  }
+                  description={describeReport(report.definition)}
+                />
+                <CardBody>
+                  {result ? <ReportView result={result} title={describeReport(report.definition)} /> : <p className="text-sm text-muted">This report couldn&apos;t be counted.</p>}
+                </CardBody>
+              </Card>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </>
   );
 }

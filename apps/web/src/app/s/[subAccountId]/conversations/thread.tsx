@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { fillSnippetAction } from "./snippets/actions";
-import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, suggestReplyAction, uploadAttachmentAction } from "./actions";
+import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, suggestReplyAction, summarizeConversationAction, uploadAttachmentAction } from "./actions";
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -300,6 +300,7 @@ export function Thread({
         >
           <Mail className="size-4" />
         </button>
+        <SummaryButton subAccountId={subAccountId} conversationId={c.id} />
         <Select
           aria-label="Assigned to"
           className="h-8 w-auto max-w-44 text-xs"
@@ -701,5 +702,61 @@ function AiBanner({ subAccountId, c }: { subAccountId: string; c: Conv }) {
         {on ? "Stop AI" : "Let AI reply"}
       </button>
     </div>
+  );
+}
+
+/** "Summarise" (docs/CONVERSATIONS.md): the AI's summary in a panel; "Add as note" keeps it in the conversation. */
+function SummaryButton({ subAccountId, conversationId }: { subAccountId: string; conversationId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ summary: string; nextStep: string } | null>(null);
+  const [saving, startSave] = useTransition();
+  const run = async () => {
+    setBusy(true);
+    const r = await summarizeConversationAction(subAccountId, conversationId);
+    setBusy(false);
+    if (!r.ok) return void toast.error(r.error);
+    setResult(r.data);
+  };
+  const noteText = result ? `Summary (AI):\n${result.summary}${result.nextStep ? `\n\nNext step: ${result.nextStep}` : ""}` : "";
+  return (
+    <>
+      <Button size="sm" variant="secondary" className="h-8 text-xs" disabled={busy} onClick={() => void run()} title="Sum up this conversation with your AI">
+        {busy ? <Loader2 className="animate-spin" /> : <Sparkles />} {busy ? "Reading…" : "Summarise"}
+      </Button>
+      {result ? (
+        <section role="region" aria-label="Conversation summary" className="basis-full rounded-lg border border-line bg-surface-muted p-3 text-sm">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="font-medium text-ink">Summary</h3>
+            <button type="button" aria-label="Close summary" className="rounded p-0.5 text-muted hover:text-ink" onClick={() => setResult(null)}>
+              <X className="size-4" />
+            </button>
+          </div>
+          <p className="mt-1 whitespace-pre-line text-ink">{result.summary}</p>
+          {result.nextStep ? (
+            <p className="mt-2 text-ink">
+              <span className="font-medium">Next step:</span> {result.nextStep}
+            </p>
+          ) : null}
+          <Button
+            size="sm"
+            variant="secondary"
+            className="mt-2"
+            disabled={saving}
+            onClick={() =>
+              startSave(async () => {
+                const r = await sendMessageAction(subAccountId, conversationId, { channel: "note", body: noteText });
+                if (!r.ok) return void toast.error(r.error);
+                toast.success("Added as a note.");
+                setResult(null);
+                router.refresh();
+              })
+            }
+          >
+            Add as note
+          </Button>
+        </section>
+      ) : null}
+    </>
   );
 }

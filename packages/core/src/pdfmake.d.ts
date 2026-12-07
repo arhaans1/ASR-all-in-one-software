@@ -1,14 +1,13 @@
-// Just what doc-export.ts uses of pdfmake (server build). @types/pdfmake isn't used: it pulls the browser's DOM types
-// into the whole package.
+// Just what doc-export.ts uses of pdfmake 0.2 (server build). @types/pdfmake isn't used: it pulls the browser's DOM
+// types into the whole package.
 declare module "pdfmake" {
-  type Pdf = { getBuffer(): Promise<Buffer> };
-  const pdfmake: {
-    setFonts(fonts: Record<string, Record<"normal" | "bold" | "italics" | "bolditalics", string | Buffer>>): void;
-    setUrlAccessPolicy(policy: (url: string) => boolean): void;
-    setLocalAccessPolicy(policy: (path: string) => boolean): void;
-    createPdf(definition: Record<string, unknown>): Pdf;
-  };
-  export default pdfmake;
+  type FontFiles = Record<"normal" | "bold" | "italics" | "bolditalics", Buffer>;
+  type PdfDocument = { on(event: string, listener: (...args: never[]) => void): void; end(): void };
+  export class Printer {
+    constructor(fonts: Record<string, FontFiles>);
+    createPdfKitDocument(definition: Record<string, unknown>): PdfDocument;
+  }
+  export default Printer;
 }
 
 declare module "pdfmake/build/vfs_fonts.js" {

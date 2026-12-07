@@ -5,6 +5,7 @@ import { FormDialog } from "@/components/form-dialog";
 import { Badge, EmptyState, Field, formatDate, PageHeader, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { createFormAction } from "./actions";
+import { BuildFormWithAi } from "./build-with-ai";
 
 export const metadata = { title: "Forms" };
 
@@ -14,9 +15,12 @@ export default async function FormsPage({ params }: { params: Promise<{ subAccou
   await requireModule(subAccountId, "funnels");
   const list = await formList();
   const create = (
-    <FormDialog trigger="New form" title="New form" description="Starts with name, email, phone and a message. Change anything after." action={createFormAction.bind(null, subAccountId)} submitLabel="Create form">
-      <Field label="Form name" name="name" required autoFocus placeholder="e.g. Free consultation request" />
-    </FormDialog>
+    <div className="flex flex-wrap gap-2">
+      <BuildFormWithAi subAccountId={subAccountId} />
+      <FormDialog trigger="New form" title="New form" description="Starts with name, email, phone and a message. Change anything after." action={createFormAction.bind(null, subAccountId)} submitLabel="Create form">
+        <Field label="Form name" name="name" required autoFocus placeholder="e.g. Free consultation request" />
+      </FormDialog>
+    </div>
   );
   return (
     <>
