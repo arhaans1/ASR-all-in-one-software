@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, emailEventSource, emailSteps, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, emailEventSource, emailSteps, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -220,8 +220,12 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, event: "clicked", source: "any", broadcastId: null }
               : type === "document_status_changed"
                 ? { type, kind: "invoice", status: "paid" }
-              : type === "task_completed"
+              : type === "task_completed" || type === "task_added"
                 ? { type, assignedUserId: null }
+              : type === "task_due"
+                ? { type, assignedUserId: null, minutesBefore: 0 }
+              : type === "dnd_changed"
+                ? { type, channel: null, to: "on" }
               : type === "note_added"
                 ? { type, keyword: null }
               : type === "contact_changed"
@@ -494,7 +498,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   <p className="w-full text-xs text-muted">Runs for the document&apos;s contact. Paid means the payment went through (online, or marked paid by hand), so an estimate or contract paid online counts too.</p>
                 </>
               ) : null}
-              {trigger.type === "task_completed" ? (
+              {trigger.type === "task_completed" || trigger.type === "task_added" || trigger.type === "task_due" ? (
                 <>
                   <div>
                     <Label htmlFor="trig-task-user">Assigned to</Label>
@@ -506,7 +510,40 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                       {trigger.assignedUserId && !options.people.some((p) => p.id === trigger.assignedUserId) ? <option value={trigger.assignedUserId}>Someone no longer on the team</option> : null}
                     </Select>
                   </div>
-                  <p className="w-full text-xs text-muted">Runs for the task&apos;s contact when the task is marked done.</p>
+                  {trigger.type === "task_due" ? (
+                    <div className="w-44">
+                      <Label htmlFor="trig-task-before" hint="0 = when it's due">Minutes before</Label>
+                      <Input id="trig-task-before" type="number" min={0} max={10080} value={trigger.minutesBefore} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, minutesBefore: Math.max(0, Math.min(10080, Number(e.target.value) || 0)) }); touch(); }} />
+                    </div>
+                  ) : null}
+                  <p className="w-full text-xs text-muted">
+                    {trigger.type === "task_completed"
+                      ? "Runs for the task's contact when the task is marked done."
+                      : trigger.type === "task_added"
+                        ? "Runs for the task's contact when a team member adds a task (on the contact page, the task list or through the AI connector). Tasks made by automations never start this automation."
+                        : "Runs for the task's contact when an open task with a due time gets that close to it (checked every few minutes), once per task and due time: moving the task to a new time starts it again. Tasks more than a day past that moment are skipped. Later steps can use {{task.title}}, {{task.due}}, {{task.assignee}} and {{task.body}}."}
+                  </p>
+                </>
+              ) : null}
+              {trigger.type === "dnd_changed" ? (
+                <>
+                  <div>
+                    <Label htmlFor="trig-dnd-to">Turned</Label>
+                    <Select id="trig-dnd-to" value={trigger.to ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, to: (e.target.value || null) as "on" | "off" | null }); touch(); }}>
+                      <option value="on">On</option>
+                      <option value="off">Off</option>
+                      <option value="">On or off</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="trig-dnd-channel">For</Label>
+                    <Select id="trig-dnd-channel" value={trigger.channel ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, channel: (e.target.value || null) as "email" | "whatsapp" | null }); touch(); }}>
+                      <option value="">Email or WhatsApp</option>
+                      <option value="email">Email</option>
+                      <option value="whatsapp">WhatsApp</option>
+                    </Select>
+                  </div>
+                  <p className="w-full text-xs text-muted">Runs when Do not disturb changes for the contact: by the team, a &ldquo;Set Do not disturb&rdquo; step or an import. Messages to a channel that&apos;s on are still not sent.</p>
                 </>
               ) : null}
               {trigger.type === "note_added" ? (
@@ -936,6 +973,20 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           <p className="text-xs text-muted">
             Uses the review link and message from Reputation. Skipped when no review link is set, the contact was asked in the last 7 days, or the channel isn&apos;t connected.
           </p>
+        </div>
+      );
+    case "remove_owner":
+      return <div className={box}><p className="text-xs text-muted">Clears the contact&apos;s owner (they show as unassigned). Skipped when they have none.</p></div>;
+    case "edit_conversation":
+      return (
+        <div className={box}>
+          <div className="max-w-xs">
+            <Label htmlFor={f("conv")}>The contact&apos;s conversation</Label>
+            <Select id={f("conv")} value={s.action} disabled={disabled} onChange={(e) => onChange({ action: e.target.value as ConversationAction })}>
+              {Object.entries(CONVERSATION_ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </Select>
+          </div>
+          <p className="text-xs text-muted">Changes it in Conversations for the whole team. Skipped when the contact has no conversation yet or it already is.</p>
         </div>
       );
     case "set_dnd":

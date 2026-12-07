@@ -499,6 +499,23 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       .then(([row]) => ((ctx as Record<string, unknown>).formatter = { result: row?.v ?? "" }))
       .catch((error) => console.error("formatter merge fields", error));
   }
+  // {{task.*}}: the task a "Task due" run was started for (due time in the account's time zone).
+  if (/\{\{\s*task\./i.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ t: { title: string; body: string; due_at: string | null; assignee: string } | null }>(sql`select app.workflow_task_context(${e.id}) as t`))
+      .then(([row]) => {
+        const t = row?.t;
+        let due = "";
+        if (t?.due_at) {
+          try {
+            due = new Date(t.due_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: timeZone || "Asia/Kolkata" });
+          } catch {
+            due = new Date(t.due_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+          }
+        }
+        (ctx as Record<string, unknown>).task = t ? { title: t.title, body: t.body, due, assignee: t.assignee } : {};
+      })
+      .catch((error) => console.error("task merge fields", error));
+  }
   // {{webhook_response.*}}: the last "Custom webhook" response of this run (kept on the enrollment across waits).
   if (/\{\{\s*webhook_response\./i.test(JSON.stringify(e.steps))) {
     await run((tx) => tx.execute<{ v: Record<string, string> | null }>(sql`select app.workflow_webhook_response(${e.id}, null) as v`))
@@ -712,6 +729,22 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
               if (step.field === "first_name" || step.field === "last_name") contact.name = [contact.first_name, contact.last_name].filter(Boolean).join(" ") || contact.email || contact.phone || "";
             }
           }
+          break;
+        }
+        case "remove_owner": {
+          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_clear_owner(${e.id}) as r`));
+          if (row?.r === "cleared") detail = "Remove owner: done";
+          else {
+            kind = "skipped";
+            detail = "Remove owner: they have no owner";
+          }
+          break;
+        }
+        case "edit_conversation": {
+          const [row] = await run((tx) => tx.execute<{ r: string }>(sql`select app.workflow_edit_conversation(${e.id}, ${step.action}) as r`));
+          const r = row?.r ?? "none";
+          if (r !== "done") kind = "skipped";
+          detail = `${describeStep(step)}: ${r === "done" ? "done" : r === "unchanged" ? "it already was" : "they have no conversation yet"}`;
           break;
         }
         case "assign_owner": {

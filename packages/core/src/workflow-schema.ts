@@ -43,6 +43,9 @@ export const TRIGGER_TYPES = {
   document_status_changed: "Proposal, estimate, contract or invoice accepted, signed, paid…",
   invoice_overdue: "Invoice overdue (unpaid X days after its due date)",
   task_completed: "Task completed",
+  task_added: "Task added (by a team member)",
+  task_due: "Task due (X minutes before, or when it's due)",
+  dnd_changed: "Do not disturb turned on or off",
   note_added: "Note added (by a team member)",
   contact_changed: "Contact changed (a field got a new value)",
   webinar_registered: "Registered for a webinar",
@@ -141,6 +144,16 @@ export const triggerSchema = z.discriminatedUnion("type", [
   }),
   /** A contact's task marked done; assignedUserId = only tasks assigned to that person (null = anyone's). */
   z.object({ type: z.literal("task_completed"), assignedUserId: z.string().uuid().nullable() }),
+  /** A team member added a task on the contact (tasks made by automations never count); optionally assigned to one person. */
+  z.object({ type: z.literal("task_added"), assignedUserId: z.string().uuid().nullable() }),
+  /** An open task is due in `minutesBefore` minutes (0 = when it's due); once per task and due time. {{task.*}} in the run. */
+  z.object({
+    type: z.literal("task_due"),
+    assignedUserId: z.string().uuid().nullable(),
+    minutesBefore: z.coerce.number().int().min(0).max(10080, "At most 7 days (10,080 minutes)").default(0),
+  }),
+  /** Do not disturb turned on or off for a channel; null channel = email or WhatsApp, null `to` = either way. */
+  z.object({ type: z.literal("dnd_changed"), channel: z.enum(["email", "whatsapp"]).nullable().default(null), to: z.enum(["on", "off"]).nullable().default(null) }),
   /** A note a team member wrote on a contact (not system or automation notes); keyword = only notes containing it. */
   z.object({ type: z.literal("note_added"), keyword: z.string().trim().max(100).nullable() }),
   /** A contact field (CHANGE_FIELDS or a custom field's key) got a new value; `value` (any case) = only that new value. */
@@ -294,6 +307,10 @@ export const CUSTOM_WEBHOOK_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] 
 const RESERVED_HEADERS = new Set(["host", "content-length", "connection", "transfer-encoding", "keep-alive", "upgrade", "te", "trailer", "expect", "proxy-authorization", "proxy-connection"]);
 export const isReservedHeader = (name: string) => RESERVED_HEADERS.has(name.trim().toLowerCase());
 
+/** What an "Edit conversation" step can do to the contact's conversation. */
+export const CONVERSATION_ACTIONS = { read: "Mark as read", unread: "Mark as unread", star: "Star", unstar: "Remove the star", close: "Close", open: "Reopen" } as const;
+export type ConversationAction = keyof typeof CONVERSATION_ACTIONS;
+
 export const STEP_TYPES = {
   wait: "Wait",
   wait_event: "Wait until event time",
@@ -315,6 +332,8 @@ export const STEP_TYPES = {
   number_math: "Math operation (number field)",
   formatter: "Formatter (text, number, date)",
   assign_owner: "Assign owner",
+  remove_owner: "Remove owner",
+  edit_conversation: "Edit conversation (read, unread, star, close…)",
   set_dnd: "Set Do not disturb",
   add_note: "Add note",
   create_task: "Create task",
@@ -561,6 +580,10 @@ const simpleSteps = [
     channels: z.array(z.enum(["email", "whatsapp"])).min(1, "Pick email, WhatsApp or both").max(2),
     on: z.boolean().default(true),
   }),
+  /** Clears the contact's owner (GHL's "Remove assigned user"). */
+  z.object({ id, type: z.literal("remove_owner") }),
+  /** Marks the contact's conversation read / unread, stars or unstars it, or closes / reopens it. */
+  z.object({ id, type: z.literal("edit_conversation"), action: z.enum(Object.keys(CONVERSATION_ACTIONS) as [ConversationAction, ...ConversationAction[]]).default("read") }),
   /** Makes one of these people the contact's owner (with several, whoever owns the fewest contacts). */
   z.object({
     id,
@@ -840,6 +863,10 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, action: "title", input: "{{contact.first_name}}", option: "", option2: "", field: "" };
     case "assign_owner":
       return { id: stepId, type, userIds: [], keepExisting: true };
+    case "remove_owner":
+      return { id: stepId, type };
+    case "edit_conversation":
+      return { id: stepId, type, action: "read" };
     case "set_dnd":
       return { id: stepId, type, channels: ["email", "whatsapp"], on: true };
     case "add_note":
@@ -979,6 +1006,10 @@ export function describeStep(s: WorkflowStep): string {
             : FORMATTER_ACTIONS[s.action];
       return `Formatter (${what})${s.field ? ` → ${fieldName(s.field)}` : ""}`;
     }
+    case "remove_owner":
+      return "Remove owner";
+    case "edit_conversation":
+      return `Conversation: ${CONVERSATION_ACTIONS[s.action].toLowerCase()}`;
     case "assign_owner":
       return s.userIds.length > 1 ? `Assign owner (shared between ${s.userIds.length} people)` : "Assign owner";
     case "set_dnd":
