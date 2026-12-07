@@ -73,6 +73,35 @@ export const pages = pgTable(
 );
 
 /**
+ * A page's earlier versions (docs/FUNNELS.md "Version history"), written only by the app.page_version trigger on
+ * pages: the draft as it was before an edit (at most one every 10 minutes, or always before a restore) and each
+ * published copy. The newest 50 per page are kept. Restoring copies one back into the draft.
+ */
+export const pageVersions = pgTable(
+  "page_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    pageId: uuid("page_id").notNull(),
+    title: text("title").notNull(),
+    content: jsonb("content").$type<Record<string, unknown>>().notNull(),
+    /** save: the draft before an edit; publish: what went live; restore: the draft before a version was restored. */
+    kind: text("kind").notNull(),
+    /** When this content was saved (for a draft, its last save before it was replaced). */
+    savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ name: "page_versions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "page_versions_page_fk", columns: [t.pageId, t.subAccountId], foreignColumns: [pages.id, pages.subAccountId] }).onDelete("cascade"),
+    index("page_versions_page_idx").on(t.pageId, t.createdAt.desc()),
+    index("page_versions_sub_account_idx").on(t.subAccountId),
+    check("page_versions_kind_check", sql`${t.kind} in ('save', 'publish', 'restore')`),
+  ],
+);
+
+/**
  * A split test (A/B test) on a published page (docs/FUNNELS.md "A/B tests"): visitors to the page's
  * address are split between the page itself (A) and another page of the same kind (B), at the same
  * address. Each visitor keeps their variant (page_ab_visits). One running test per page.

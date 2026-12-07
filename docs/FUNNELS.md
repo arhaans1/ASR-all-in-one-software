@@ -460,6 +460,26 @@ Section pages can hold your own HTML too: the **Custom code** section (sandboxed
 custom forms and pop-up buttons work inside it). Buttons on section pages linking to `#popup:<form id>` open that
 form in a pop-up (plain `#popup` still opens the page's own popup form). See docs/CUSTOM-PAGES.md.
 
+## Version history
+
+Every page (built from sections or HTML) keeps its earlier versions in `page_versions` (migrations 0445/0446). The
+`app.page_version` trigger on `pages` writes them, so every way of changing a page is covered (the editor's autosave,
+the HTML editor, AI rewrites, the MCP connector):
+
+- **Draft**: the draft as it was before an edit, at most one every 10 minutes (so autosave doesn't fill the list), with
+  the time it was last saved.
+- **Published**: each new published copy (publishing the same copy again adds nothing).
+- **Before a restore**: the draft that a restore replaced, always, so a restore can be undone.
+
+The newest 50 per page are kept (older ones are pruned by the trigger, unaudited; people can't insert, change or remove
+versions, and deleting the page removes them, audited). Anyone who can open the account's pages can read them (RLS on
+the `funnels` module).
+
+In the editor: **More → Version history** lists them newest first (when, kind, a short summary of the sections, who).
+**Restore** (`restorePageVersion`, page-versions.ts) copies a version into the draft; the live page changes only when
+it's published. The page's own tracking code is left as it is (it's edited separately and needs the custom code
+permission). MCP: `list_page_versions`, `get_page_version` (with the content) and `restore_page_version`.
+
 ## A/B tests
 
 Any published page (built from sections, or HTML) can split its visitors between itself (A) and another
