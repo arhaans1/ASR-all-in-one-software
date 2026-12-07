@@ -40,6 +40,23 @@ export const broadcastAudience = z
   .refine((a) => !(a.smartListId && a.resend), "Pick a smart list or a resend, not both.");
 export type BroadcastAudience = z.infer<typeof broadcastAudience>;
 
+/** The audience share an A/B test sends to (half get A, half B); 100 = everyone, with no winner phase. */
+export const AB_TEST_PERCENTS = [10, 20, 30, 40, 50, 100] as const;
+export const AB_TEST_WAIT_HOURS = [1, 2, 4, 8, 12, 24, 48, 72] as const;
+/**
+ * GHL's email A/B test: version B's subject (and, for plain-text emails, optionally its message; empty = the same as A).
+ * `testPercent` of the audience gets A or B, half each; after `waitHours` the version with the higher open (or click)
+ * rate goes to everyone else.
+ */
+export const broadcastAbTest = z.object({
+  subject: z.string().trim().min(1, "Add the subject for version B").max(200),
+  body: z.string().max(20_000).default(""),
+  testPercent: z.number().int().refine((n) => (AB_TEST_PERCENTS as readonly number[]).includes(n), "Pick how much of the audience to test on").default(20),
+  winnerBy: z.enum(["opens", "clicks"]).default("opens"),
+  waitHours: z.number().int().min(1).max(72).default(4),
+});
+export type BroadcastAbTest = z.infer<typeof broadcastAbTest>;
+
 export const broadcastInput = z.object({
   name: z.string().trim().min(1, "Name the broadcast").max(120),
   /** "email", or "whatsapp": an approved template through the official API. */
@@ -52,6 +69,8 @@ export const broadcastInput = z.object({
   /** Email: the saved email template the design started from ("Email opened or link clicked" triggers can filter by it). */
   templateId: z.string().uuid().nullable().default(null),
   audience: broadcastAudience,
+  /** Email: an A/B test of two subject lines (and messages), or null. */
+  abTest: broadcastAbTest.nullable().default(null),
 });
 export type BroadcastInput = z.input<typeof broadcastInput>;
 
@@ -94,6 +113,30 @@ export async function broadcastEmailStats(tx: UserTx, subAccountId: string, id: 
     left join public.contacts c on c.id = br.contact_id
     where br.broadcast_id = ${id} and br.sub_account_id = ${subAccountId}`);
   return r ?? { sent: 0, delivered: 0, opened: 0, clicked: 0, bounced: 0, unsubscribed: 0 };
+}
+
+export type AbVariantStats = { variant: "a" | "b"; sent: number; opened: number; clicked: number; openRate: number; clickRate: number };
+
+/**
+ * An A/B test's results: emails sent to each version's test group, with first opens and clicks (the winner's later
+ * sends to everyone else aren't counted, so the comparison stays fair), and how many still wait for the winner. RLS applies.
+ */
+export async function broadcastAbStats(tx: UserTx, subAccountId: string, id: string) {
+  const rows = await tx.execute<{ variant: "a" | "b" | null; sent: number; opened: number; clicked: number; waiting: number }>(sql`
+    select br.variant, count(*) filter (where br.status = 'sent')::int as sent,
+      count(m.opened_at) filter (where br.status = 'sent')::int as opened,
+      count(m.clicked_at) filter (where br.status = 'sent')::int as clicked,
+      count(*) filter (where br.status = 'held')::int as waiting
+    from public.broadcast_recipients br
+    left join public.messages m on m.id = br.message_id
+    where br.broadcast_id = ${id} and br.sub_account_id = ${subAccountId}
+    group by br.variant`);
+  const rate = (n: number, of: number) => (of ? Math.round((n / of) * 1000) / 10 : 0);
+  const variants = (["a", "b"] as const).map((v): AbVariantStats => {
+    const r = rows.find((x) => x.variant === v) ?? { sent: 0, opened: 0, clicked: 0 };
+    return { variant: v, sent: r.sent, opened: r.opened, clicked: r.clicked, openRate: rate(r.opened, r.sent), clickRate: rate(r.clicked, r.sent) };
+  });
+  return { variants, waiting: rows.reduce((n, r) => n + r.waiting, 0) };
 }
 
 export async function createBroadcast(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, name: string) {
@@ -145,6 +188,8 @@ export async function saveBroadcast(tx: UserTx, subAccountId: string, id: string
   d.design = cleanDesign(d.design);
   if (d.design) d.body = renderEmailText(d.design) || " ";
   else d.templateId = null;
+  if (d.channel !== "email") d.abTest = null;
+  else if (d.abTest && d.design) d.abTest.body = ""; // designed emails test the subject line only
   const rows = await tx.update(broadcasts).set(d).where(and(eq(broadcasts.subAccountId, subAccountId), eq(broadcasts.id, id))).returning({ id: broadcasts.id });
   if (rows.length === 0) throw new UserFacingError("This broadcast can't be edited any more.");
 }
@@ -269,6 +314,11 @@ function ctxFor(r: Claimed, timeZone?: string): MergeContext {
     location: { name: r.location_name },
     timeZone,
   };
+}
+
+/** Picks the winner of each A/B test that's due and releases the people waiting for it (jobs tick, before sending). */
+export async function decideBroadcastTests(run: Runner, limit = 20) {
+  return run((tx) => tx.execute<{ broadcast_id: string; winner: "a" | "b"; released: number }>(sql`select * from app.broadcast_ab_decide(${limit})`));
 }
 
 /** Sends the next batch of broadcast emails (called every minute by the jobs tick). */

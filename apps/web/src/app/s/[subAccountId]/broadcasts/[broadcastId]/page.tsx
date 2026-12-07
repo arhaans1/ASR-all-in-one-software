@@ -1,5 +1,5 @@
 import { emailDesignSchema } from "@asr/core/email-design";
-import { audienceSize, broadcastEmailStats, canManage, getBroadcast, listChannels, listSmartLists, listTags, listTemplates, templateChoice } from "@asr/core";
+import { audienceSize, broadcastAbStats, broadcastEmailStats, canManage, getBroadcast, listChannels, listSmartLists, listTags, listTemplates, templateChoice } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -33,6 +33,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
       templates: (await listTemplates(tx, subAccountId, { approvedOnly: true }).catch(() => [])).map(templateChoice),
       hasWhatsApp: (await listChannels(tx, subAccountId)).some((c) => c.kind === "whatsapp"),
       stats: b.channel === "whatsapp" || b.status === "draft" ? null : await broadcastEmailStats(tx, subAccountId, broadcastId).catch(() => null),
+      ab: b.abTest && b.channel === "email" && b.status !== "draft" ? await broadcastAbStats(tx, subAccountId, broadcastId).catch(() => null) : null,
     };
   }) : Promise.resolve(null));
   const ctx = await requireModule(subAccountId, "conversations");
@@ -52,7 +53,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
     return (
       <>
         {back}
-        <BroadcastEditor subAccountId={subAccountId} broadcast={{ id: b.id, name: b.name, channel: b.channel === "whatsapp" ? "whatsapp" : "email", template: b.template ? { header: "", urlButtons: [], ...b.template } : null, subject: b.subject, body: b.body, design: emailDesignSchema.safeParse(b.design).data ?? null, templateId: b.templateId ?? null, audience: b.audience }} tags={data.tags.map((t) => t.tag)} initialSize={data.size} templates={data.templates} hasWhatsApp={data.hasWhatsApp} timeZone={ctx.subAccount.timezone} smartLists={data.smartLists} resendOf={data.resendOf} myEmail={myEmail} />
+        <BroadcastEditor subAccountId={subAccountId} broadcast={{ id: b.id, name: b.name, channel: b.channel === "whatsapp" ? "whatsapp" : "email", template: b.template ? { header: "", urlButtons: [], ...b.template } : null, subject: b.subject, body: b.body, design: emailDesignSchema.safeParse(b.design).data ?? null, templateId: b.templateId ?? null, audience: b.audience, abTest: b.abTest ?? null }} tags={data.tags.map((t) => t.tag)} initialSize={data.size} templates={data.templates} hasWhatsApp={data.hasWhatsApp} timeZone={ctx.subAccount.timezone} smartLists={data.smartLists} resendOf={data.resendOf} myEmail={myEmail} />
       </>
     );
   }
@@ -62,6 +63,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
       {back}
       <PageHeader title={b.name} description={b.channel === "whatsapp" ? `WhatsApp template: ${b.template?.name ?? ""}` : b.subject} actions={<div className="flex items-center gap-2"><Badge tone={tone}>{label}</Badge>{canManage(ctx.level) ? <DuplicateButton action={duplicateBroadcastAction.bind(null, subAccountId, b.id)} /> : null}</div>} />
       {data.stats && data.stats.sent > 0 ? <EmailStats stats={data.stats} /> : null}
+      {b.abTest && data.ab ? <AbResults test={b.abTest} subjectA={b.subject} winner={b.abWinner as "a" | "b" | null} decideAt={b.abDecideAt ? zoneTime(b.abDecideAt, ctx.subAccount.timezone) : null} cancelled={b.status === "cancelled"} stats={data.ab} /> : null}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
         <Card>
           <CardHeader title="Message" />
@@ -124,5 +126,34 @@ function EmailStats({ stats: s }: { stats: NonNullable<Awaited<ReturnType<typeof
       </div>
       <p className="text-xs text-muted">Opens and clicks are counted for emails sent with the built-in email service. Some email apps open every email automatically, so opens are a guide; clicks are firmer.</p>
     </section>
+  );
+}
+
+/** The A/B test: each version's test group side by side, and the winner (or when it's picked). */
+function AbResults({ test, subjectA, winner, decideAt, cancelled, stats }: { test: { subject: string; winnerBy: "opens" | "clicks"; testPercent: number }; subjectA: string; winner: "a" | "b" | null; decideAt: string | null; cancelled: boolean; stats: NonNullable<Awaited<ReturnType<typeof broadcastAbStats>>> }) {
+  const status = winner
+    ? `Version ${winner.toUpperCase()} won${test.testPercent < 100 ? " and went to everyone else" : ""}.`
+    : cancelled
+      ? "Cancelled before a winner was picked."
+      : decideAt
+        ? `The winner is picked by ${test.winnerBy} at ${decideAt}${stats.waiting ? `; ${stats.waiting} ${stats.waiting === 1 ? "contact waits" : "contacts wait"} for it` : ""}.`
+        : "Starts when the broadcast is sent.";
+  return (
+    <Card data-broadcast-ab-results className="mb-6">
+      <CardHeader title="A/B test" description={status} />
+      <CardBody className="grid gap-3 sm:grid-cols-2">
+        {stats.variants.map((v) => (
+          <div key={v.variant} className={`rounded-lg border p-3 ${winner === v.variant ? "border-brand bg-brand/5" : "border-line"}`}>
+            <p className="flex items-center gap-2 text-xs font-medium text-muted">
+              Version {v.variant.toUpperCase()} {winner === v.variant ? <Badge tone="success">Winner</Badge> : null}
+            </p>
+            <p className="mt-1 truncate text-sm font-medium text-ink">{v.variant === "a" ? subjectA : test.subject}</p>
+            <p className="mt-2 text-sm text-ink">
+              {v.sent} sent · {v.openRate}% opened · {v.clickRate}% clicked
+            </p>
+          </div>
+        ))}
+      </CardBody>
+    </Card>
   );
 }

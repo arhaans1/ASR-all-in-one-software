@@ -93,6 +93,7 @@ export async function duplicateBroadcast(tx: UserTx, scope: Scope, broadcastId: 
         design: orig.design,
         templateId: orig.templateId,
         audience: orig.audience,
+        abTest: orig.abTest,
         createdBy: scope.userId,
       })
       .returning({ id: broadcasts.id });
