@@ -276,6 +276,23 @@ Conversations → Channels → **AI replies** (admins).
 - MCP connector: `get_conversation_ai`, `update_conversation_ai` and `set_conversation_ai` (Stop AI / Let AI reply on one conversation).
 - Nothing runs while Conversations is locked or hidden for the account (docs/HIERARCHY.md).
 
+## Suggest a reply
+
+**Suggest reply** next to the message box drafts the next message with the account's own AI key (Pages → AI settings,
+billed to the client's Claude, ChatGPT, Grok or OpenRouter account), so a team member can answer faster. Nothing is
+sent: the draft replaces the text in the box for the person to edit and send.
+
+- It reads the conversation's last 20 messages (team notes as private context it never quotes), the contact's name,
+  the AI replies' **instructions** and **business details** (Conversations → Channels → AI replies, even when AI
+  replies are off) and the brand kit's custom values. It never invents prices, offers or links: a missing fact becomes
+  a placeholder like "[add the price]".
+- Whatever is typed in the box first (up to 500 characters) steers it, e.g. "offer Monday 6 pm" or "say sorry for the delay".
+- It writes for the channel being replied on (a short email body with a sign-off but no signature, or a chat-length
+  message on WhatsApp and website chat) and in the customer's language. Not offered for notes or templates.
+- Counts as one of the plan's monthly AI requests (`usage_events` meter `ai_requests`, feature `reply_suggestion`).
+  The AI key needs access to Funnels & Websites (`app.get_ai_credential`); a teammate without it is told to ask an admin.
+- Code: `suggestReply` in `packages/core/src/ai-writer.ts`, run as the person (RLS) with the model call outside the transaction.
+
 ## Broadcasts
 
 One email (or approved WhatsApp template) to many contacts at once, under **Broadcasts** (`/s/<account>/broadcasts`).

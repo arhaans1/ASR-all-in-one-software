@@ -41,6 +41,7 @@ import {
   setConversationStarred,
   type ChannelKind,
 } from "@asr/core";
+import { suggestReply } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import QRCode from "qrcode";
@@ -429,4 +430,12 @@ export async function bulkConversationsAction(subAccountId: string, _: ActionSta
   });
   if (result?.ok) revalidatePath(path(subAccountId));
   return result;
+}
+
+/** "Suggest a reply": the AI drafts the next message from the conversation, with the account's own AI key (docs/CONVERSATIONS.md "Suggest a reply"). */
+export async function suggestReplyAction(subAccountId: string, conversationId: string, hint: string): Promise<DataResult<{ text: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    return suggestReply(asUser, { agencyId: ctx.agency.id, subAccountId }, conversationId, hint);
+  }, "suggestReply");
 }

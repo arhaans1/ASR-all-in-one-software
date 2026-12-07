@@ -73,6 +73,15 @@ Approval: `none`, `pending`, `approved`, `rejected`, `overridden`.
 - Alerts (bell and email, `team_notifications`): `social_approval_requested` to approvers, `social_approval_decided` to
   the author, `social_post_failed` to the author (then the account's admins) when a post fails fully or partly.
 
+### Write with AI
+
+The composer's **Write with AI** box drafts a post from a short description ("Diwali offer: 20% off whitening until 5
+Nov"); with text already in the box the button reads **Improve with AI** and rewrites it (the description, if any,
+says how). It uses the account's own AI key (billed to the client) and the brand kit's custom values, never invents
+prices, dates or links (placeholders like "[add the date]" instead), keeps Instagram posts under 2,200 characters
+with a few hashtags, and only fills the text box: nothing is saved or posted until the person does it. One monthly AI
+request per use (feature `social_post`); `writeSocialPost` in `packages/core/src/ai-writer.ts`.
+
 ## Bulk upload (CSV)
 
 **Social planner → Bulk upload** (needs `social.create`) adds many posts at once, like GoHighLevel's CSV upload:

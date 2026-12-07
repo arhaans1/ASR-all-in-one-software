@@ -15,11 +15,13 @@ import {
   UserFacingError,
   saveSocialSettings,
   updateSocialPost,
+  writeSocialPost,
   type SocialImportResult,
   type SocialImportRow,
   type SocialPostInput,
   type SocialSaveAction,
 } from "@asr/core";
+import type { SocialPlatform } from "@asr/core/social-client";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { runAction, runDataAction, type DataResult } from "@/lib/actions";
@@ -140,4 +142,12 @@ export async function importSocialPostsAction(subAccountId: string, rows: Social
     revalidatePath(plannerPath(subAccountId), "layout");
     return result;
   }, "importSocialPosts");
+}
+
+/** "Write with AI": a post from a description, or the current text improved, with the account's own AI key (docs/SOCIAL.md "Write with AI"). */
+export async function writeSocialPostAction(subAccountId: string, input: { instruction: string; draft: string; platforms: SocialPlatform[] }): Promise<DataResult<{ text: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "social");
+    return writeSocialPost(asUser, { agencyId: ctx.agency.id, subAccountId }, input);
+  });
 }

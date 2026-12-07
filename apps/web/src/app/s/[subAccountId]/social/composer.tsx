@@ -3,7 +3,7 @@
 import type { SocialAccountItem, SocialPostItem, SocialSaveAction } from "@asr/core";
 import type { MediaItem } from "@asr/core/media-client";
 import { isVideoMime, SOCIAL_LIMITS, SOCIAL_MAX_MEDIA, SOCIAL_PLATFORM_LABELS, socialPostKind, socialPostProblems, type SocialPlatform } from "@asr/core/social-client";
-import { ArrowLeft, ArrowRight, Film, Images, Loader2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Film, Images, Loader2, Sparkles, Upload, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -12,7 +12,7 @@ import { listMediaAction } from "@/app/media-actions";
 import { Badge, Button, Card, CardBody, Checkbox, Input, Label, Select, Textarea, cn } from "@/components/ui";
 import { Dialog } from "@/components/ui/overlay";
 import { uploadToLibrary } from "@/lib/media-upload";
-import { saveSocialPostAction } from "./actions";
+import { saveSocialPostAction, writeSocialPostAction } from "./actions";
 
 type Media = { path: string; url: string; mime: string };
 const ACCEPT = "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime";
@@ -52,6 +52,17 @@ export function SocialComposer({
   const initialOverride = (p: SocialPlatform) => post?.targets.find((t) => t.platform === p && t.bodyOverride)?.bodyOverride ?? "";
   const [custom, setCustom] = useState(() => !!(initialOverride("facebook") || initialOverride("instagram")));
   const [platformText, setPlatformText] = useState<Record<SocialPlatform, string>>(() => ({ facebook: initialOverride("facebook"), instagram: initialOverride("instagram") }));
+  const [aiNote, setAiNote] = useState("");
+  const [writing, setWriting] = useState(false);
+  /** "Write with AI": a post from the note, or the text above improved (the note says how). */
+  const writeWithAi = async () => {
+    setWriting(true);
+    const r = await writeSocialPostAction(subAccountId, { instruction: aiNote, draft: body, platforms });
+    setWriting(false);
+    if (!r.ok) return void toast.error(r.error);
+    setBody(r.data.text);
+    setAiNote("");
+  };
   const [when, setWhen] = useState(toLocalInput(post?.scheduledAt ?? (defaultDate ? `${defaultDate}T10:00:00` : null)));
 
   const selected = accounts.filter((a) => picked.has(a.id));
@@ -141,6 +152,25 @@ export function SocialComposer({
               <p className="mt-1 text-right text-xs text-muted">
                 {body.length} / {platforms.includes("instagram") ? `${SOCIAL_LIMITS.instagramCaption} on Instagram` : SOCIAL_LIMITS.body}
               </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2" data-testid="social-ai">
+              <Input
+                aria-label="Write with AI"
+                value={aiNote}
+                maxLength={1000}
+                onChange={(e) => setAiNote(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (!writing && (aiNote.trim() || body.trim())) void writeWithAi();
+                  }
+                }}
+                placeholder={body.trim() ? "How should the AI change it? (optional)" : "What's the post about? e.g. Diwali offer on whitening"}
+                className="min-w-0 flex-1"
+              />
+              <Button type="button" variant="secondary" size="sm" disabled={writing || (!aiNote.trim() && !body.trim())} onClick={() => void writeWithAi()}>
+                {writing ? <Loader2 className="animate-spin" /> : <Sparkles />} {writing ? "Writing…" : body.trim() ? "Improve with AI" : "Write with AI"}
+              </Button>
             </div>
             {platforms.length > 1 || custom ? <Checkbox label="Different text for Facebook and Instagram" checked={custom} onChange={(e) => setCustom(e.target.checked)} /> : null}
             {custom

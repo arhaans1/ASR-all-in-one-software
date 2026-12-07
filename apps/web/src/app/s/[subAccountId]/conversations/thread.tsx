@@ -2,7 +2,7 @@
 
 import type { getConversation, MessageAttachment, ShareLinkKind, TemplateChoice } from "@asr/core";
 import { emptyTemplateValue, TemplatePicker, type TemplateValue } from "@/components/whatsapp/template-picker";
-import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Star, X } from "lucide-react";
+import { ArrowLeft, CheckCheck, Check, Clock, AlertCircle, Ban, CalendarClock, ExternalLink, Loader2, Lock, Mail, MessageCircle, Paperclip, Reply, Send, Sparkles, Star, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Button, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { fillSnippetAction } from "./snippets/actions";
-import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, uploadAttachmentAction } from "./actions";
+import { assignConversationAction, cancelScheduledAction, markReadAction, markUnreadAction, sendMessageAction, setConversationAiAction, setConversationStatusAction, setStarredAction, suggestReplyAction, uploadAttachmentAction } from "./actions";
 
 type Conv = NonNullable<Awaited<ReturnType<typeof getConversation>>>;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -152,6 +152,16 @@ export function Thread({
     if (!r.ok) return void toast.error(r.error);
     insertText(r.data.body);
     if (channel === "email" && !subject.trim() && r.data.subject) setSubject(r.data.subject);
+  };
+  const [suggesting, setSuggesting] = useState(false);
+  /** "Suggest a reply": the AI drafts the next message; anything already typed is sent as a note on what to say, and replaced. */
+  const suggest = async () => {
+    setSuggesting(true);
+    const r = await suggestReplyAction(subAccountId, c.id, body.trim().slice(0, 500));
+    setSuggesting(false);
+    if (!r.ok) return void toast.error(r.error);
+    setBody(r.data.text);
+    requestAnimationFrame(() => bodyBox.current?.focus());
   };
   /** Puts text in at the cursor (replacing a selection) and leaves the cursor after it. */
   const insertText = (text: string) => {
@@ -517,6 +527,19 @@ export function Thread({
               ))}
               <option value="manage">{snippets.length ? "Manage snippets…" : "Add snippets…"}</option>
             </Select>
+          ) : null}
+          {!templateMode && channel !== "note" ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 px-2 text-xs"
+              disabled={suggesting}
+              onClick={() => void suggest()}
+              title="The AI drafts a reply from this conversation and your business details, using your own AI key. Type a note first (e.g. “offer Saturday”) to steer it. Check it before sending."
+            >
+              {suggesting ? <Loader2 className="animate-spin" /> : <Sparkles />} {suggesting ? "Writing…" : "Suggest reply"}
+            </Button>
           ) : null}
           {!templateMode && links.length ? (
             <Select
