@@ -86,6 +86,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Inbox filters | Filter by channel, status, assignment | Open, mine, unassigned, unread, starred, closed, plus a channel row (email, WhatsApp, website chat, Facebook / Instagram) with search (docs/CONVERSATIONS.md "Filter by channel") |
 | Conversation AI | AI bot replies on chat, SMS, WhatsApp, social DMs; hand-off to a human | AI replies on website chat, WhatsApp (API) and WhatsApp (QR) with the account's own AI key, instructions and business details; hands off with a note (asked for, can't help, reply limit), a team member's reply stops it (docs/CONVERSATIONS.md "AI replies") |
 | Suggestive AI replies | Conversation AI drafts a reply for the team member to edit and send | **Suggest a reply** in the composer: drafts from the last 20 messages, the brand kit and the AI replies settings with the account's own AI key; nothing is sent (docs/CONVERSATIONS.md "Suggest a reply") |
+| Content AI for emails | AI writing help in the email builder | **Write with AI** / **Improve with AI** in the email designer (subject, preview text and words) with the account's own AI key; nothing is sent until the person does (docs/EMAIL-TEMPLATES.md "Write with AI") |
 
 ## Email builder
 
