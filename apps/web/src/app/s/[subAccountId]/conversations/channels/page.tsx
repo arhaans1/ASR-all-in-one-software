@@ -1,4 +1,4 @@
-import { AI_PROVIDERS, AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetInput, DEFAULT_HANDOFF, embeddedSignupConfig, getConversationAi, listAiCredentials, listChannels, listHostCandidates, listWhatsAppQrNumbers } from "@asr/core";
+import { AI_PROVIDERS, AI_REPLY_CHANNELS, canManage, chatEmbedCode, chatWidgetSettings, DEFAULT_HANDOFF, embeddedSignupConfig, getConversationAi, listAiCredentials, listChannels, listHostCandidates, listWhatsAppQrNumbers, WEEKDAYS } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -47,7 +47,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
   const wa = channels.find((c) => c.kind === "whatsapp");
   const imap = channels.find((c) => c.kind === "imap");
   const chat = channels.find((c) => c.kind === "chat");
-  const chatSettings = chatWidgetInput.parse({ ...(chat?.settings ?? {}), color: (chat?.settings as { color?: string } | undefined)?.color || undefined });
+  const chatSettings = chatWidgetSettings(chat?.settings as Record<string, unknown> | undefined);
   const imapSync = (imap?.settings as { lastSyncAt?: string; createContacts?: boolean; sentPath?: string | null } | undefined) ?? {};
   const origin = await requestOrigin();
   const es = embeddedSignupConfig();
@@ -215,7 +215,7 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
 
         {qrCard}
 
-        <Card>
+        <Card data-chat-card="">
           <CardHeader
             title="Website chat"
             description="A chat button on your website. Visitors leave their name and email (or phone) and chat with you; it all lands here in Conversations."
@@ -247,6 +247,36 @@ export default async function ChannelsPage({ params }: { params: Promise<{ subAc
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" name="askPhone" defaultChecked={chatSettings.askPhone} /> Also ask for a phone number (email or phone is then enough)
               </label>
+              <fieldset className="flex items-center gap-4 text-sm">
+                <legend className="mb-1 font-medium text-ink">Button on the</legend>
+                {(["right", "left"] as const).map((side) => (
+                  <label key={side} className="flex items-center gap-2">
+                    <input type="radio" name="position" value={side} defaultChecked={chatSettings.position === side} /> {side === "right" ? "Right" : "Left"}
+                  </label>
+                ))}
+              </fieldset>
+              <fieldset className="space-y-2 rounded-lg border border-line p-3 text-sm" data-chat-hours="">
+                <legend className="px-1 font-medium text-ink">Office hours</legend>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" name="hoursOn" defaultChecked={chatSettings.hours.on} /> Show when you&apos;re away (in this account&apos;s time zone)
+                </label>
+                <div className="flex flex-wrap gap-x-3 gap-y-1" role="group" aria-label="Open on">
+                  {WEEKDAYS.map((d) => (
+                    <label key={d} className="flex items-center gap-1 capitalize">
+                      <input type="checkbox" name="hoursDays" value={d} defaultChecked={chatSettings.hours.days.includes(d)} /> {d}
+                    </label>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-end gap-3">
+                  <Field label="From" name="hoursFrom" type="time" defaultValue={chatSettings.hours.from} className="w-32" />
+                  <Field label="Until" name="hoursTo" type="time" defaultValue={chatSettings.hours.to} className="w-32" />
+                </div>
+                <div>
+                  <Label htmlFor="chat-away">Away message</Label>
+                  <Textarea id="chat-away" name="awayMessage" rows={2} maxLength={300} placeholder="We're away right now. Leave a message and we'll reply when we're back, tomorrow at 10:00 am." defaultValue={chatSettings.awayMessage} />
+                  <p className="mt-1 text-xs text-muted">Shown in the chat outside office hours. Visitors can still write; the AI still answers if AI replies are on.</p>
+                </div>
+              </fieldset>
             </FormDialog>
           </CardBody>
         </Card>

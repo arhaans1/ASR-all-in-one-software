@@ -3018,6 +3018,13 @@
       "when": 1796676697964,
       "tag": "0634_reviews_widget_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 431,
+      "version": "7",
+      "when": 1796676834168,
+      "tag": "0811_chat_widget_hours_fns",
+      "breakpoints": true
     }
   ]
 }

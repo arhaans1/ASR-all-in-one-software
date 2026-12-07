@@ -45,6 +45,7 @@ import {
   markConversationUnread,
   setConversationStarred,
   type ChannelKind,
+  type Weekday,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
@@ -385,6 +386,14 @@ export async function saveChatWidgetAction(subAccountId: string, _: ActionState,
         greeting: formText(form, "greeting"),
         color: formText(form, "color") || undefined,
         askPhone: form.get("askPhone") === "on",
+        hours: {
+          on: form.get("hoursOn") === "on",
+          days: form.getAll("hoursDays").map(String) as Weekday[],
+          from: formText(form, "hoursFrom") || undefined,
+          to: formText(form, "hoursTo") || undefined,
+        },
+        awayMessage: formText(form, "awayMessage"),
+        position: formText(form, "position") === "left" ? "left" : "right",
       }),
     );
     revalidatePath(`${path(subAccountId)}/channels`);
