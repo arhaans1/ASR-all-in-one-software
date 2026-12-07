@@ -1,9 +1,10 @@
 import { docMentionCandidates, getDoc, listDocComments } from "@asr/core";
-import { ArrowLeft, FileDown, History, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, FileDown, FileText, FileType, History, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DocEditor } from "@/components/docs/doc-editor";
 import { buttonClass, ButtonLink } from "@/components/ui";
+import { DropdownItem, DropdownMenu } from "@/components/ui/overlay";
 import { canOpenMedia } from "@/lib/dashboard-tabs";
 import { docAccess } from "@/lib/docs";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -50,6 +51,24 @@ export default async function DocPage({ params, searchParams }: { params: Promis
               <FileDown /> Original {doc.source === "google_doc" ? "(Google Doc as Word)" : "Word file"}
             </a>
           ) : null}
+          <DropdownMenu
+            trigger={
+              <button type="button" className={buttonClass("ghost", "sm")}>
+                <Download /> Download
+              </button>
+            }
+          >
+            <DropdownItem asChild>
+              <a href={`${base}/${doc.id}/export?format=docx`} download>
+                <FileType /> Word (.docx)
+              </a>
+            </DropdownItem>
+            <DropdownItem asChild>
+              <a href={`${base}/${doc.id}/export?format=pdf`} download>
+                <FileText /> PDF
+              </a>
+            </DropdownItem>
+          </DropdownMenu>
           <ButtonLink href={`${base}/${doc.id}/history`} variant="ghost" size="sm">
             <History /> Version history
           </ButtonLink>
