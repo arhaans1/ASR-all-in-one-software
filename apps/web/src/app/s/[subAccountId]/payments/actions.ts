@@ -20,6 +20,7 @@ import {
   setProductGst,
   setProductSalesRole,
   setCollectAddress,
+  setPaymentOptions,
   setProductStock,
   setProductPlanGroup,
   setProductStatus,
@@ -259,6 +260,19 @@ export async function setCollectAddressAction(subAccountId: string, productId: s
     await asUser((tx) => setCollectAddress(tx, subAccountId, productId, form.get("collectAddress") === "on"));
     revalidatePath(path(subAccountId));
     return { message: "Saved." };
+  });
+}
+
+export async function setPaymentOptionsAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    const options = [1, 2, 3]
+      .map((n) => ({ productId: formText(form, `option${n}`), label: formText(form, `label${n}`) }))
+      .filter((o) => o.productId);
+    const raw = options.length ? { label: formText(form, "label"), options } : null;
+    await asUser((tx) => setPaymentOptions(tx, subAccountId, productId, raw));
+    revalidatePath(path(subAccountId));
+    return { message: options.length ? "Payment options saved." : "Payment options removed." };
   });
 }
 

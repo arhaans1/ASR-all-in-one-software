@@ -1,4 +1,4 @@
-import { getDoc } from "@asr/core";
+import { docMentionCandidates, getDoc, listDocComments } from "@asr/core";
 import { ArrowLeft, History, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -8,6 +8,7 @@ import { canOpenMedia } from "@/lib/dashboard-tabs";
 import { docAccess } from "@/lib/docs";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { binDocAction, restoreDocAction } from "../actions";
+import { commentsView } from "../comments-view";
 
 export async function generateMetadata({ params }: { params: Promise<{ subAccountId: string; docId: string }> }) {
   const { subAccountId, docId } = await params;
@@ -16,14 +17,23 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
   return { title: doc?.title ?? "Doc" };
 }
 
-/** One doc in the editor (or read-only for people with docs.view only, and for docs in the bin). */
-export default async function DocPage({ params }: { params: Promise<{ subAccountId: string; docId: string }> }) {
+/** One doc in the editor (or read-only for people with docs.view only, and for docs in the bin), with its comments. */
+export default async function DocPage({ params, searchParams }: { params: Promise<{ subAccountId: string; docId: string }>; searchParams: Promise<{ comment?: string }> }) {
   const { subAccountId, docId } = await params;
+  const { comment } = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(docId)) notFound();
-  const load = startLoading(asUser((tx) => getDoc(tx, subAccountId, docId)));
+  const load = startLoading(
+    asUser(async (tx) => {
+      const d = await getDoc(tx, subAccountId, docId);
+      if (!d) return null;
+      const [threads, people] = await Promise.all([listDocComments(tx, subAccountId, docId, { html: d.html }), docMentionCandidates(tx, subAccountId)]);
+      return { doc: d, threads, people };
+    }),
+  );
   const ctx = await requireModule(subAccountId, "docs");
-  const doc = await load();
-  if (!doc) notFound();
+  const loaded = await load();
+  if (!loaded) notFound();
+  const { doc, threads, people } = loaded;
   const can = docAccess(ctx);
   const base = `/s/${subAccountId}/docs`;
   const binned = !!doc.archivedAt;
@@ -62,9 +72,16 @@ export default async function DocPage({ params }: { params: Promise<{ subAccount
       <DocEditor
         key={`${doc.id}:${doc.revision}`}
         subAccountId={subAccountId}
-        doc={{ id: doc.id, title: doc.title, html: doc.html, revision: doc.revision, updatedAt: doc.updatedAt.toISOString(), updatedByName: doc.updatedByName }}
+        doc={{ id: doc.id, title: doc.title, html: doc.html, revision: doc.revision, updatedAt: doc.editedAt.toISOString(), updatedByName: doc.updatedByName }}
         canEdit={can.edit && !binned}
         canPickMedia={canOpenMedia(ctx)}
+        comments={{
+          initial: { threads: commentsView(threads), revision: doc.revision, allowComments: doc.allowComments && !binned },
+          people,
+          me: ctx.userId,
+          canModerate: can.delete,
+          openThread: comment && /^[0-9a-f-]{36}$/i.test(comment) ? comment : null,
+        }}
       />
     </div>
   );

@@ -83,7 +83,7 @@ export default async function DocsPage({ params, searchParams }: { params: Promi
                     {d.snippet ? <p className="mt-0.5 line-clamp-1 max-w-2xl text-xs text-muted">{d.snippet}</p> : null}
                   </td>
                   <td className={cn(table.td, "hidden whitespace-nowrap text-muted md:table-cell")}>
-                    {WHEN.format(d.updatedAt)}
+                    {WHEN.format(d.editedAt)}
                     {d.updatedByName ? <span className="block text-xs">by {d.updatedByName}</span> : null}
                   </td>
                   {bin ? (

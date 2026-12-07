@@ -46,9 +46,10 @@ const actionsFor = (id: string) => ({
   bump: fakeAction(`bump:${id}`), offers: fakeAction(`offers:${id}`), access: fakeAction(`access:${id}`),
   gst: fakeAction(`gst:${id}`), salesRole: fakeAction(`role:${id}`), planGroup: fakeAction(`group:${id}`), stock: fakeAction(`stock:${id}`),
   shipping: fakeAction(`shipping:${id}`),
+  options: fakeAction(`options:${id}`),
 });
 const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
-const LATER = ["stock", "shipping"];
+const LATER = ["stock", "shipping", "options"];
 const laterDialog = (tag: string, id: string) => new RegExp(`<section data-props="[^"]*" data-action="${tag}:${id}">.*?</section>`, "s");
 const withoutLater = (out: string, id: string) => LATER.reduce((s, t) => s.replace(laterDialog(t, id), ""), out);
 
@@ -57,7 +58,7 @@ const choices = (list: typeof items) => list.map((p) => ({ id: p.id, name: p.nam
 const rowOf = (p: (typeof items)[number], list: typeof items) => {
   const c = choices(list).find((x) => x.id === p.id)!;
   const { bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup } = p;
-  return { ...c, bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup, stockLimit: null, showStockLeft: false, stockSold: null, collectAddress: false };
+  return { ...c, bumpProductId, bumpHeadline, bumpDescription, upsellProductId, upsellHeadline, upsellDescription, downsellProductId, downsellHeadline, downsellDescription, courseId, communityId, gstApplicable, gstInclusive, hsnSac, salesRole, planGroup, stockLimit: null, showStockLeft: false, stockSold: null, collectAddress: false, paymentOptions: null };
 };
 
 describe("Payments page per-row dialogs (row-dialogs.tsx)", () => {
@@ -81,7 +82,7 @@ describe("Payments page per-row dialogs (row-dialogs.tsx)", () => {
             actions: a,
           }),
         );
-        // The dialogs that came later (Stock, shipping) are checked on their own; everything else must be as before.
+        // The dialogs that came later (Stock, shipping, options) are checked on their own; everything else must be as before.
         let rest = after;
         for (const later of LATER) {
           const re = laterDialog(later, p.id);
