@@ -71,6 +71,7 @@ export * from "./automations";
 export * from "./workflow-schema";
 export * from "./workflow-check";
 export * from "./broadcasts";
+export * from "./broadcast-test";
 export * from "./duplicates";
 export * from "./unsubscribe-links";
 export * from "./ses";

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Loader2, Send, Trash2, X } from "lucide-react";
+import { Check, FlaskConical, Loader2, Send, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -12,7 +12,7 @@ import { Dialog } from "@/components/ui/overlay";
 import { designIsEmpty, EmailDesigner } from "@/components/email-designer";
 import { fromLocalInput } from "@/lib/zone-time";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
-import { deleteBroadcastAction, duplicateBroadcastAction, saveBroadcastAction, startBroadcastAction } from "../actions";
+import { deleteBroadcastAction, duplicateBroadcastAction, saveBroadcastAction, startBroadcastAction, testBroadcastAction } from "../actions";
 import { DuplicateButton } from "@/components/duplicate-button";
 
 type B = { id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; design: EmailDesign | null; templateId: string | null; audience: { tags: string[]; excludeTags: string[]; smartListId?: string | null; resend?: { broadcastId: string; who: "not_opened" | "not_clicked" } | null } };
@@ -65,6 +65,7 @@ export function BroadcastEditor({
   timeZone,
   smartLists = [],
   resendOf = null,
+  myEmail = "",
 }: {
   subAccountId: string;
   broadcast: B;
@@ -76,6 +77,8 @@ export function BroadcastEditor({
   smartLists?: { id: string; name: string }[];
   /** For a resend: the earlier broadcast's name. */
   resendOf?: string | null;
+  /** The signed-in person's email: where a test goes unless they change it. */
+  myEmail?: string;
 }) {
   const router = useRouter();
   const [b, setB] = useState(broadcast);
@@ -84,6 +87,8 @@ export function BroadcastEditor({
   const [when, setWhen] = useState("");
   const [confirmSend, setConfirmSend] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [testOpen, setTestOpen] = useState(false);
+  const [testTo, setTestTo] = useState(myEmail);
   const [pending, start] = useTransition();
   const set = (patch: Partial<B>) => {
     setB((x) => ({ ...x, ...patch }));
@@ -124,6 +129,14 @@ export function BroadcastEditor({
       setDirty(false);
       toast.success("Saved.");
     });
+  const sendTest = () =>
+    start(async () => {
+      const res = await testBroadcastAction(subAccountId, b.id, payload(b), testTo);
+      if (!res.ok) return void toast.error(res.error);
+      setDirty(false);
+      setTestOpen(false);
+      toast.success(`Test sent to ${res.data.join(", ")}.`);
+    });
   const send = () =>
     start(async () => {
       const res = await startBroadcastAction(subAccountId, b.id, payload(b), when ? fromLocalInput(when, timeZone) : null);
@@ -141,6 +154,9 @@ export function BroadcastEditor({
           <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
           <DuplicateButton action={duplicateBroadcastAction.bind(null, subAccountId, b.id)} dirty={dirty} />
           <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save draft" : "Saved"}</Button>
+          {b.channel === "email" ? (
+            <Button size="sm" variant="secondary" onClick={() => setTestOpen(true)} disabled={pending || !b.subject.trim() || (b.design ? designIsEmpty(b.design) : !b.body.trim())}><FlaskConical /> Send test</Button>
+          ) : null}
           <Button size="sm" onClick={() => setConfirmSend(true)} disabled={pending || (b.channel === "email" ? !b.subject.trim() || (b.design ? designIsEmpty(b.design) : !b.body.trim()) : !b.template?.name)}><Send /> Send…</Button>
         </div>
       </div>
@@ -228,6 +244,19 @@ export function BroadcastEditor({
         </Card>
       </div>
 
+      <Dialog open={testOpen} onOpenChange={setTestOpen} title="Send a test email" description="The email as it is now (the draft is saved first), with [Test] before the subject. It goes to you or other people on the team, up to 3 addresses.">
+        <div className="space-y-4" data-broadcast-test="">
+          <div>
+            <Label htmlFor="broadcast-test-to">Send to</Label>
+            <Input id="broadcast-test-to" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="you@example.com" />
+            <p className="mt-1 text-xs text-muted">Separate addresses with commas. Merge fields use the contact with the first address, if there is one.</p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setTestOpen(false)}>Cancel</Button>
+            <Button type="button" onClick={sendTest} disabled={pending || !testTo.trim()}>{pending ? <Loader2 className="animate-spin" /> : <FlaskConical />} Send test</Button>
+          </div>
+        </div>
+      </Dialog>
       <Dialog open={confirmSend} onOpenChange={setConfirmSend} title={`Send to ${size} ${size === 1 ? "contact" : "contacts"}?`} description={b.channel === "whatsapp" ? "Messages go out through your WhatsApp API number in batches every minute. You can cancel the rest while it's sending." : "Emails go out from your connected email account in batches every minute. You can cancel the rest while it's sending."}>
         <div className="space-y-4">
           <div>

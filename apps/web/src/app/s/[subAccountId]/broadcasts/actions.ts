@@ -1,6 +1,7 @@
 "use server";
 
-import { audienceSize, cancelBroadcast, createBroadcast, createResendBroadcast, deleteBroadcast, duplicateBroadcast, saveBroadcast, startBroadcast, type BroadcastInput } from "@asr/core";
+import { audienceSize, cancelBroadcast, createBroadcast, createResendBroadcast, deleteBroadcast, duplicateBroadcast, saveBroadcast, sendBroadcastTest, startBroadcast, type BroadcastInput } from "@asr/core";
+import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, requestOrigin, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -39,6 +40,16 @@ export async function startBroadcastAction(subAccountId: string, id: string, dat
     revalidatePath(base(subAccountId));
     return n;
   });
+}
+
+/** Saves the draft, then sends it to the person (or team members) as a test (docs/CONVERSATIONS.md "Broadcasts"). */
+export async function testBroadcastAction(subAccountId: string, id: string, data: BroadcastInput, to: string): Promise<DataResult<string[]>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    await asUser((tx) => saveBroadcast(tx, subAccountId, id, data));
+    const r = await asUser((tx) => sendBroadcastTest(tx, (fn) => withService(getDatabase(), fn), { subAccountId, userId: ctx.userId }, id, to));
+    return r.sent;
+  }, "testBroadcast");
 }
 
 export async function cancelBroadcastAction(subAccountId: string, id: string, _: ActionState): Promise<ActionState> {
