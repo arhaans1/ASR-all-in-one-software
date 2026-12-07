@@ -1,8 +1,9 @@
 "use client";
 
+import { assignmentSchema, type Assignment } from "@asr/core/course-assignment";
 import { quizSchema, type Quiz } from "@asr/core/course-quiz";
 import { videoEmbed } from "@asr/core/course-video";
-import { ArrowDown, ArrowUp, Clock, ListChecks, Loader2, Plus, Trash2, Video } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock, ClipboardPen, ListChecks, Loader2, Plus, Trash2, Video } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -12,7 +13,7 @@ import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { courseContentAction } from "../actions";
 import { QuizEditor } from "./quiz-editor";
 
-type Lesson = { id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz: Quiz | null };
+type Lesson = { id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz: Quiz | null; assignment: Assignment | null };
 type Mod = { id: string; title: string; dripDays: number; lessons: Lesson[] };
 
 export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { subAccountId: string; courseId: string; modules: Mod[]; canEdit: boolean }) {
@@ -56,6 +57,7 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { su
                 <Video className={l.videoUrl ? "size-4 text-brand" : "size-4 text-muted/40"} />
                 <button type="button" className="min-w-0 flex-1 truncate text-left text-sm text-ink hover:underline" onClick={() => setEditing(l)}>{l.title}</button>
                 {l.quiz ? <span title={`Quiz: ${l.quiz.questions.length} questions`} className="inline-flex items-center gap-1 text-xs text-muted"><ListChecks className="size-3.5" /> Quiz</span> : null}
+                {l.assignment ? <span title="This lesson has an assignment" className="inline-flex items-center gap-1 text-xs text-muted"><ClipboardPen className="size-3.5" /> Assignment</span> : null}
                 {canEdit ? (
                   <>
                     <Icon label="Move lesson up" disabled={li === 0} onClick={() => run({ op: "move", kind: "lesson", id: l.id, direction: -1 })}><ArrowUp /></Icon>
@@ -66,7 +68,7 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { su
             ))}
             {canEdit ? (
               <li className="px-4 py-2">
-                <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => run({ op: "addLesson", moduleId: m.id, title: "New lesson" }, (id) => id && setEditing({ id, title: "New lesson", videoUrl: "", body: "", attachments: [], quiz: null }))}>
+                <button type="button" className="inline-flex items-center gap-1 text-sm text-brand hover:underline" disabled={pending} onClick={() => run({ op: "addLesson", moduleId: m.id, title: "New lesson" }, (id) => id && setEditing({ id, title: "New lesson", videoUrl: "", body: "", attachments: [], quiz: null, assignment: null }))}>
                   <Plus className="size-3.5" /> Add lesson
                 </button>
               </li>
@@ -117,6 +119,22 @@ function LessonForm({ lesson, canEdit, pending, onSave, onDelete }: { lesson: Le
         <Label hint="checked on the server; answers stay hidden">Quiz</Label>
         <QuizEditor quiz={l.quiz} canEdit={canEdit} onChange={(quiz) => setL({ ...l, quiz })} />
       </div>
+      <div>
+        <Label hint="a written answer the team reviews">Assignment</Label>
+        {l.assignment ? (
+          <div className="space-y-2 rounded-lg border border-line p-3">
+            <Label htmlFor="la">What should students do?</Label>
+            <Textarea id="la" rows={4} maxLength={2000} value={l.assignment.prompt} disabled={!canEdit} placeholder="Write down your last three cycle lengths and what you noticed." onChange={(e) => setL({ ...l, assignment: { ...l.assignment!, prompt: e.target.value } })} />
+            <label className="flex items-start gap-2 text-sm text-ink">
+              <input type="checkbox" className="mt-0.5 size-4" checked={l.assignment.required} disabled={!canEdit} onChange={(e) => setL({ ...l, assignment: { ...l.assignment!, required: e.target.checked } })} />
+              <span>Must be approved to complete the lesson <span className="block text-xs text-muted">Students can't use "Mark as complete" until you approve their answer.</span></span>
+            </label>
+            {canEdit ? <button type="button" className="text-sm text-danger hover:underline" onClick={() => setL({ ...l, assignment: null })}>Remove assignment</button> : null}
+          </div>
+        ) : canEdit ? (
+          <button type="button" className="text-sm text-brand hover:underline" onClick={() => setL({ ...l, assignment: { prompt: "", required: false } })}><Plus className="inline size-3.5" /> Add assignment</button>
+        ) : <p className="text-sm text-muted">None</p>}
+      </div>
       {canEdit ? (
         <div className="flex justify-between gap-2 border-t border-line pt-4">
           <Button variant="ghost" className="text-danger" onClick={() => confirm("Delete this lesson?") && onDelete()}><Trash2 /> Delete</Button>
@@ -126,6 +144,10 @@ function LessonForm({ lesson, canEdit, pending, onSave, onDelete }: { lesson: Le
               if (l.quiz) {
                 const checked = quizSchema.safeParse(l.quiz);
                 if (!checked.success) return void toast.error(checked.error.issues[0]?.message ?? "Check the quiz");
+              }
+              if (l.assignment) {
+                const checked = assignmentSchema.safeParse(l.assignment);
+                if (!checked.success) return void toast.error(checked.error.issues[0]?.message ?? "Check the assignment");
               }
               onSave(l);
             }}

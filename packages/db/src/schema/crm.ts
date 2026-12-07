@@ -142,6 +142,7 @@ export const customFieldType = pgEnum("custom_field_type", [
   "radio",
   "time",
   "datetime",
+  "list",
 ]);
 
 /** Which kind of record a custom field belongs to. */
@@ -264,9 +265,24 @@ export const contactTasks = pgTable(
     completedBy: uuid("completed_by").references(() => profiles.id, { onDelete: "set null" }),
     /** Null: made by an automation (or the person was removed). */
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    /** Recurring tasks: when it's marked done, the next one is added this much later (docs/CONTACTS.md). */
+    repeatEvery: integer("repeat_every"),
+    repeatUnit: text("repeat_unit"),
+    /** The task added when this one was done, so marking it done twice adds only one. */
+    nextTaskId: uuid("next_task_id"),
     ...timestamps,
   },
   (t) => [
+    foreignKey({
+      name: "contact_tasks_next_task_fk",
+      columns: [t.nextTaskId],
+      foreignColumns: [t.id],
+    }).onDelete("set null"),
+    check(
+      "contact_tasks_repeat_check",
+      sql`(${t.repeatEvery} is null and ${t.repeatUnit} is null) or (${t.repeatEvery} between 1 and 365 and ${t.repeatUnit} in ('days', 'weeks', 'months', 'years'))`,
+    ),
+    check("contact_tasks_repeat_due_check", sql`${t.repeatEvery} is null or ${t.dueAt} is not null`),
     foreignKey({
       name: "contact_tasks_sub_account_fk",
       columns: [t.subAccountId, t.agencyId],

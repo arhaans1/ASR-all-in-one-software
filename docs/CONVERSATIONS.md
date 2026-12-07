@@ -86,6 +86,19 @@ Up to 50 of each, on the app's address like the "Copy link" buttons elsewhere. T
 only has links from modules they can open (Payments, Calendars, Pages & websites, Webinars); the menu is hidden when
 there are none, and with an approved WhatsApp template. Code: `listShareLinks` in `packages/core/src/share-links.ts`.
 
+## Email signature
+
+- Each person writes their own signature under **Your account → Email signature** (`/account/signature`): plain
+  text, up to 1000 characters, one for every client account they work in. Empty removes it.
+- In the composer, an email shows **Add my signature** (ticked); the signature goes under the message after a blank
+  line when it's sent or scheduled, so the thread shows exactly what the contact got. Untick it for a quick reply.
+  Without a signature the composer links to the page instead.
+- Only inbox emails: notes, WhatsApp, broadcasts, automations and the MCP tools don't add it (`signature` is false
+  unless the composer asks).
+- Database: `profiles.email_signature` (0379, with a length check); `profiles_update` already limits people to their
+  own row. Code: `packages/core/src/email-signature.ts` (`getEmailSignature`, `saveEmailSignature`, `withSignature`),
+  used by `queueMessage`.
+
 ## Send later
 
 Tick **Send later** in the composer, pick a date and time (in the account's time zone, Settings) and press the

@@ -12,6 +12,12 @@ with the Automations module; WhatsApp templates need an admin.
 | `update_workflow` | Change the name, trigger, steps (replaces all of them) or exit goals; only what's passed changes. |
 | `create_email_sequence`, `update_email_sequence` | The earlier names; they do exactly the same. |
 | `get_workflow`, `list_workflows`, `set_workflow_status` | Read a workflow (its stored JSON) and turn it on or pause it. |
+| `move_workflows_to_folder` | Put automations in a folder (`folder`, up to 40 characters; `""` = no folder). `list_workflows` shows each one's `folder`. |
+
+**Folders.** On the Automations page each automation can sit in a folder (GHL's workflow folders): the folder is
+picked when creating one or with **Move** on its row (existing folders are suggested), and chips above the list
+show **All**, each folder and **No folder** with their counts (`?folder=<name>` / `?folder=none`). A folder exists
+while an automation is in it; "Duplicate" keeps the folder. Stored in `workflows.folder` (migration 0380).
 
 Every step is checked before anything is saved (`packages/core/src/workflow-check.ts`): an error names the
 step, its type and the field, e.g. `Step 2 (send_whatsapp) template: Template names are lowercase…`,
@@ -48,6 +54,7 @@ the current list.
 | `adjust_score` (Change lead score) | `{"type":"adjust_score","mode":"add","amount":10}` | mode: add \| subtract \| set; amount 0-100000. Raising the score can start "Lead score reached" automations. |
 | `assign_owner` (Assign owner) | `{"type":"assign_owner","userIds":["<user id>"],"keepExisting":true}` | userIds: people on the account's team (list_team); with several, whoever owns the fewest contacts. keepExisting: leave an existing owner alone. |
 | `remove_owner` (Remove owner) | `{"type":"remove_owner"}` | Clears the contact's owner (GHL's "Remove assigned user"); skipped when they have none. |
+| `delete_contact` (Delete contact) | `{"type":"delete_contact"}` | Deletes the contact for good (deals, notes, tasks and conversations with them) and ends the run; their other runs are cancelled. Can't be undone. Must be the last step of the workflow or of its If / else branch; only people with "Delete contacts" can save it (GHL's "Delete contact"). |
 | `edit_conversation` (Edit conversation (read, unread, star, close…)) | `{"type":"edit_conversation","action":"unread"}` | action: read \| unread \| star \| unstar \| close \| open, on the contact's conversation in Conversations (for the whole team). Skipped when the contact has no conversation yet or it already is. |
 | `set_conversation_ai` (AI replies on / off (for this contact)) | `{"type":"set_conversation_ai","on":false}` | on: false stops the AI replying in the contact's conversation (like "Stop AI" in Conversations; the team takes over), true lets it reply again with its reply count started over. AI replies must be on for the account. Skipped when the contact has no conversation yet or it already is. |
 | `set_dnd` (Set Do not disturb) | `{"type":"set_dnd","channels":["whatsapp"],"on":true}` | channels: email and / or whatsapp (WhatsApp covers the Cloud API and QR numbers); on: true turns Do not disturb on (nothing is sent there, by people, automations or broadcasts), false turns it off. A note on the contact says which automation did it. |

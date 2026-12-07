@@ -84,6 +84,23 @@ export async function openBooking(page: Page, calendarId: string) {
   await expect(page.getByText(`(${tz.replace("_", " ")})`, { exact: true })).toBeVisible();
 }
 
+/**
+ * Clicks the n-th time (from 0) on the booking widget's first day that has that many. Late in the day (with the
+ * default 2-hour notice) today may have only one or two times left, so later days are tried in turn.
+ */
+export async function pickSlot(page: Page, n: number) {
+  const slots = page.getByRole("button", { name: /^\d{1,2}:\d{2} [ap]m$/ });
+  const days = page.getByRole("button", { name: /^\w{3}, \d{1,2} \w{3}$/ });
+  await expect(slots.first()).toBeVisible();
+  for (let i = 1; (await slots.count()) <= n; i++) {
+    await days.nth(i).click();
+    await expect(days.nth(i)).toHaveAttribute("aria-pressed", "true");
+  }
+  const label = (await slots.nth(n).textContent())!.trim();
+  await slots.nth(n).click();
+  return label;
+}
+
 /** The student asks for a sign-in link on the portal and opens it from the (mock) email. */
 export async function studentSignIn(page: Page, subAccountId: string, email: string) {
   await page.goto(`/learn/${subAccountId}`);
