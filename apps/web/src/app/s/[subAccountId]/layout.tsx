@@ -1,9 +1,23 @@
-import { canManage, isPaused, listTeamNotifications, menuLinkUrl, MODULES, modulePath, PAUSE_REASONS, visibleModules } from "@asr/core";
+import {
+  canManage,
+  isPaused,
+  listTeamNotifications,
+  menuLinkUrl,
+  MODULES,
+  modulePath,
+  PAUSE_REASONS,
+  visibleModules,
+} from "@asr/core";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import type { NavIcon, NavSection } from "@/components/shell/icons";
 import { TeamAlerts } from "@/components/team-alerts";
-import { asUser, preloadShellData, requireSubAccount, startLoading } from "@/lib/session";
+import {
+  asUser,
+  preloadShellData,
+  requireSubAccount,
+  startLoading,
+} from "@/lib/session";
 import { appMetadata } from "@/lib/pwa";
 
 export const metadata = appMetadata;
@@ -28,40 +42,111 @@ export default async function SubAccountLayout({
   preloadShellData(); // the frame's data loads alongside the access check
   // The person's unread alerts here (a WhatsApp (QR) number unlinked or disconnected), with a link to fix it. Started
   // alongside the access check (RLS applies) and only shown once it passed.
-  const alertsLoad = startLoading(asUser((tx, user) => listTeamNotifications(tx, subAccountId, user.sub)).catch(() => []));
+  const alertsLoad = startLoading(
+    asUser((tx, user) =>
+      listTeamNotifications(tx, subAccountId, user.sub),
+    ).catch(() => []),
+  );
   const ctx = await requireSubAccount(subAccountId);
   const base = `/s/${subAccountId}`;
   const visible = visibleModules(ctx.level, ctx.modules);
   // The media library follows Project Studio (or Pages & websites, Conversations or Automations, the first one shown).
-  const mediaAfter = ["project_studio", "funnels", "conversations", "automations"].find((k) => visible.some((m) => m.key === k));
+  const mediaAfter = [
+    "project_studio",
+    "funnels",
+    "conversations",
+    "automations",
+  ].find((k) => visible.some((m) => m.key === k));
   const sections: NavSection[] = [
     {
       label: "CRM",
-      items: visible.flatMap((m) => [
-        {
-          href: `${base}/${modulePath(m.key)}`,
-          label: m.label,
-          icon: ({ funnels: "pages", contacts: "contacts", calendars: "calendars", payments: "payments", conversations: "conversations", automations: "automations", courses: "courses", community: "community", reputation: "reputation", social: "social", webinars: "webinars", reporting: "reporting", projects: "projects", onboarding: "onboarding", meta_ads: "meta_ads", project_studio: "project_studio" } as Record<string, NavIcon>)[m.key] ?? ("opportunities" as NavIcon),
-        },
-        // Forms live under the same "Pages & websites" permission.
-        ...(m.key === "funnels"
+      items: [
+        // The Dashboard's widgets follow the modules they can open (docs/REPORTING.md "Dashboard").
+        ...(visible.length
           ? [
-              { href: `${base}/funnels`, label: "Funnels", icon: "funnels" as NavIcon },
-              { href: `${base}/forms`, label: "Forms", icon: "forms" as NavIcon },
+              {
+                href: `${base}/dashboard`,
+                label: "Dashboard",
+                icon: "dashboard" as NavIcon,
+              },
             ]
           : []),
-        // Email broadcasts live under the Conversations permission.
-        ...(m.key === "conversations" ? [{ href: `${base}/broadcasts`, label: "Broadcasts", icon: "broadcasts" as NavIcon }] : []),
-        ...(m.key === mediaAfter ? [{ href: `${base}/media`, label: "Media library", icon: "media" as NavIcon }] : []),
-      ]),
+        ...visible.flatMap((m) => [
+          {
+            href: `${base}/${modulePath(m.key)}`,
+            label: m.label,
+            icon:
+              (
+                {
+                  funnels: "pages",
+                  contacts: "contacts",
+                  calendars: "calendars",
+                  payments: "payments",
+                  conversations: "conversations",
+                  automations: "automations",
+                  courses: "courses",
+                  community: "community",
+                  reputation: "reputation",
+                  social: "social",
+                  webinars: "webinars",
+                  reporting: "reporting",
+                  projects: "projects",
+                  onboarding: "onboarding",
+                  meta_ads: "meta_ads",
+                  project_studio: "project_studio",
+                } as Record<string, NavIcon>
+              )[m.key] ?? ("opportunities" as NavIcon),
+          },
+          // Forms live under the same "Pages & websites" permission.
+          ...(m.key === "funnels"
+            ? [
+                {
+                  href: `${base}/funnels`,
+                  label: "Funnels",
+                  icon: "funnels" as NavIcon,
+                },
+                {
+                  href: `${base}/forms`,
+                  label: "Forms",
+                  icon: "forms" as NavIcon,
+                },
+              ]
+            : []),
+          // Email broadcasts live under the Conversations permission.
+          ...(m.key === "conversations"
+            ? [
+                {
+                  href: `${base}/broadcasts`,
+                  label: "Broadcasts",
+                  icon: "broadcasts" as NavIcon,
+                },
+              ]
+            : []),
+          ...(m.key === mediaAfter
+            ? [
+                {
+                  href: `${base}/media`,
+                  label: "Media library",
+                  icon: "media" as NavIcon,
+                },
+              ]
+            : []),
+        ]),
+      ],
     },
   ].filter((section) => section.items.length > 0); // someone with no modules yet sees no empty "CRM" heading
   // Modules the plan has locked: listed with an upgrade prompt (hidden ones aren't listed at all).
-  const locked = MODULES.filter((m) => m.available && ctx.features[m.key] === "locked");
+  const locked = MODULES.filter(
+    (m) => m.available && ctx.features[m.key] === "locked",
+  );
   if (locked.length) {
     sections.push({
       label: "Upgrade",
-      items: locked.map((m) => ({ href: `${base}/upgrade?feature=${m.key}`, label: `${m.label} (locked)`, icon: "usage" as NavIcon })),
+      items: locked.map((m) => ({
+        href: `${base}/upgrade?feature=${m.key}`,
+        label: `${m.label} (locked)`,
+        icon: "usage" as NavIcon,
+      })),
     });
   }
   // The agency's custom menu links meant for this account (docs/HIERARCHY.md "Custom menu links").
@@ -70,13 +155,25 @@ export default async function SubAccountLayout({
       label: "Links",
       items: ctx.menuLinks.map((l) =>
         l.openIn === "embed"
-          ? { href: `${base}/links/${l.id}`, label: l.label, icon: "link" as NavIcon }
-          : { href: menuLinkUrl(l.url, ctx.subAccount), label: l.label, icon: "link" as NavIcon, external: true },
+          ? {
+              href: `${base}/links/${l.id}`,
+              label: l.label,
+              icon: "link" as NavIcon,
+            }
+          : {
+              href: menuLinkUrl(l.url, ctx.subAccount),
+              label: l.label,
+              icon: "link" as NavIcon,
+              external: true,
+            },
       ),
     });
   }
   if (!canManage(ctx.level) && ctx.permissions.includes("users.view")) {
-    sections.push({ label: "Manage", items: [{ href: `${base}/team`, label: "Team", icon: "team" }] });
+    sections.push({
+      label: "Manage",
+      items: [{ href: `${base}/team`, label: "Team", icon: "team" }],
+    });
   }
   if (canManage(ctx.level)) {
     sections.push({
@@ -84,7 +181,11 @@ export default async function SubAccountLayout({
       items: [
         { href: `${base}/team`, label: "Team", icon: "team" },
         { href: `${base}/profile`, label: "Settings", icon: "settings" },
-        { href: `${base}/custom-values`, label: "Custom values", icon: "values" },
+        {
+          href: `${base}/custom-values`,
+          label: "Custom values",
+          icon: "values",
+        },
         { href: `${base}/activity`, label: "Activity", icon: "activity" },
       ],
     });
@@ -93,14 +194,29 @@ export default async function SubAccountLayout({
   // SaaS mode: paused for the client's own people (agency staff keep access), or about to be.
   const paused = isPaused(ctx.billing);
   const lockedOut = paused && ctx.permissions.length === 0;
-  const pauseDate = ctx.billing.pausedAt?.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: ctx.subAccount.timezone });
+  const pauseDate = ctx.billing.pausedAt?.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: ctx.subAccount.timezone,
+  });
   const banner = lockedOut ? null : paused ? (
-    <div role="status" className="mb-6 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-ink">
-      This account is paused for its client&apos;s team ({PAUSE_REASONS[ctx.billing.reason ?? "manual"].toLowerCase()}). You can still open it because you&apos;re agency staff.
+    <div
+      role="status"
+      className="mb-6 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-ink"
+    >
+      This account is paused for its client&apos;s team (
+      {PAUSE_REASONS[ctx.billing.reason ?? "manual"].toLowerCase()}). You can
+      still open it because you&apos;re agency staff.
     </div>
   ) : ctx.billing.pausedAt ? (
-    <div role="status" className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-ink">
-      The latest payment for this account didn&apos;t go through. It will be paused on {pauseDate} unless the payment is made. Contact {ctx.agency.name} if you need help.
+    <div
+      role="status"
+      className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-ink"
+    >
+      The latest payment for this account didn&apos;t go through. It will be
+      paused on {pauseDate} unless the payment is made. Contact{" "}
+      {ctx.agency.name} if you need help.
     </div>
   ) : null;
 
@@ -109,26 +225,41 @@ export default async function SubAccountLayout({
   return (
     <AppShell
       sections={sections}
-      current={{ name: ctx.subAccount.name, subtitle: `${ctx.agency.name} · ${LEVEL_LABEL[ctx.level]}` }}
+      current={{
+        name: ctx.subAccount.name,
+        subtitle: `${ctx.agency.name} · ${LEVEL_LABEL[ctx.level]}`,
+      }}
       currentHref={base}
       branding={ctx.agency.branding}
     >
       {lockedOut ? (
         <div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-surface p-6 text-center shadow-xs">
-          <h1 className="text-lg font-semibold text-ink">This account is paused</h1>
+          <h1 className="text-lg font-semibold text-ink">
+            This account is paused
+          </h1>
           <p className="mt-2 text-sm text-muted">
             {ctx.billing.reason === "manual"
               ? `${ctx.agency.name} has paused this account.`
               : ctx.billing.reason === "cancelled"
                 ? "The subscription for this account has ended."
                 : "The payment for this account didn't go through."}{" "}
-            Your data is kept safe. Contact {ctx.agency.name} to turn it back on.
+            Your data is kept safe. Contact {ctx.agency.name} to turn it back
+            on.
           </p>
         </div>
       ) : (
         <>
           {banner}
-          <TeamAlerts subAccountId={subAccountId} alerts={alerts.map((a) => ({ id: a.id, kind: a.kind, title: a.title, body: a.body, link: a.link }))} />
+          <TeamAlerts
+            subAccountId={subAccountId}
+            alerts={alerts.map((a) => ({
+              id: a.id,
+              kind: a.kind,
+              title: a.title,
+              body: a.body,
+              link: a.link,
+            }))}
+          />
           {children}
         </>
       )}

@@ -1,5 +1,6 @@
 import { captureRequestTracking, encodeFields, shouldTrack, TRACKING_HEADER, visitTracking, type CookieSpec } from "@asr/core/tracking";
 import { NextResponse, type NextRequest } from "next/server";
+import { NOT_FOUND_PAGE_HEADER } from "@asr/core/site-redirects";
 
 /** Visitor pages the native tracker runs on (and client domains, which rewrite to these). */
 export const TRACKED_PAGE = /^\/(p|site|f|w|book|pay)\//;
@@ -14,6 +15,7 @@ export type PageVisit = { headers: Headers; cookies: CookieSpec[] };
 export function pageVisit(request: NextRequest, host: string, nowMs = Date.now()): PageVisit {
   const headers = new Headers(request.headers);
   headers.delete(TRACKING_HEADER);
+  headers.delete(NOT_FOUND_PAGE_HEADER);
   if (request.method !== "GET" || !shouldTrack(request.headers)) return { headers, cookies: [] };
   const url = new URL(request.nextUrl.pathname + request.nextUrl.search, `https://${host || request.nextUrl.host}`);
   const visit = visitTracking({ url: url.toString(), cookie: (n) => request.cookies.get(n)?.value, referrer: request.headers.get("referer"), host, nowMs });

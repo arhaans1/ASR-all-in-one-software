@@ -1,13 +1,14 @@
-import { canManage, getRobotsTxt, listDomains, listRedirects, robotsTxt } from "@asr/core";
+import { canManage, getDomainSiteSettings, listDomains, listPages, listRedirects, robotsTxt } from "@asr/core";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardBody, CardHeader, Checkbox, Field, Label, table, Textarea } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
-import { removeRedirectAction, saveRedirectAction, saveRobotsAction } from "../actions";
+import { removeRedirectAction, saveRedirectAction, saveRobotsAction, saveSiteSettingsAction } from "../actions";
+import { SiteSettingsForm } from "./site-settings-form";
 
-export const metadata = { title: "Domain: search engines and redirects" };
+export const metadata = { title: "Domain: redirects and SEO" };
 
 export default async function DomainSettingsPage({ params }: { params: Promise<{ subAccountId: string; domainId: string }> }) {
   const { subAccountId, domainId } = await params;
@@ -16,10 +17,11 @@ export default async function DomainSettingsPage({ params }: { params: Promise<{
   const data = await asUser(async (tx) => {
     const domain = (await listDomains(tx, subAccountId)).find((d) => d.id === domainId);
     if (!domain) return null;
-    return { domain, robots: await getRobotsTxt(tx, subAccountId, domainId), redirects: await listRedirects(tx, subAccountId, domainId) };
+    return { domain, settings: await getDomainSiteSettings(tx, subAccountId, domainId), redirects: await listRedirects(tx, subAccountId, domainId), pagesList: await listPages(tx, subAccountId) };
   });
   if (!data) notFound();
-  const { domain, robots, redirects } = data;
+  const { domain, settings, redirects, pagesList } = data;
+  const robots = settings?.robotsTxt ?? null;
   const host = domain.hostname;
 
   return (
@@ -28,7 +30,7 @@ export default async function DomainSettingsPage({ params }: { params: Promise<{
         <ArrowLeft className="size-4" /> Domains
       </Link>
       <h1 className="mb-1 text-2xl font-semibold text-ink">{host}</h1>
-      <p className="mb-6 text-sm text-muted">Search engines and redirects for this domain.</p>
+      <p className="mb-6 text-sm text-muted">Redirects, search engines, the 404 page and the favicon for this domain.</p>
 
       <div className="space-y-6">
         <Card>
@@ -83,9 +85,21 @@ export default async function DomainSettingsPage({ params }: { params: Promise<{
         </Card>
 
         <Card>
+          <CardHeader title="Site settings" description="What visitors see at a missing address, and the icon in their browser tab." />
+          <CardBody>
+            <SiteSettingsForm
+              action={saveSiteSettingsAction.bind(null, subAccountId, domainId)}
+              pages={pagesList.map((p) => ({ id: p.id, title: p.title, published: !!p.publishedAt }))}
+              notFoundPageId={settings?.notFoundPageId ?? null}
+              faviconUrl={settings?.faviconUrl ?? null}
+            />
+          </CardBody>
+        </Card>
+
+        <Card>
           <CardHeader
             title="Sitemap"
-            description="Search engines find every published page in the sitemap. It updates by itself when you publish or unpublish a page."
+            description="Search engines find every published page in the sitemap, except pages hidden from search engines. It updates by itself when you publish or unpublish a page."
           />
           <CardBody>
             <a href={`https://${host}/sitemap.xml`} target="_blank" rel="noreferrer" className="font-mono text-sm text-brand hover:underline">

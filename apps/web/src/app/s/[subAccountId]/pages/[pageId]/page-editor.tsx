@@ -11,7 +11,8 @@ import { EditContext, type FieldPath } from "@/components/page/editable";
 import type { BookingCalendarData } from "@/components/booking/booking-widget";
 import type { PublicFormData } from "@/components/forms/public-form";
 import { PageRenderer } from "@/components/page/page-renderer";
-import { Button, Input, Label, Select, Textarea } from "@/components/ui";
+import { MediaPicker } from "@/components/media-picker";
+import { Button, Checkbox, Input, Label, Select, Textarea } from "@/components/ui";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownMenu, DropdownSeparator, Sheet } from "@/components/ui/overlay";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -318,7 +319,19 @@ export function PageEditor({
             <Label htmlFor="seo-desc">Search description</Label>
             <Textarea id="seo-desc" rows={2} value={content.seo.description} onChange={(e) => change({ ...content, seo: { ...content.seo, description: e.target.value } })} />
           </div>
-          <p className="text-xs text-muted">Search details save automatically with the page.</p>
+          <div>
+            <Label htmlFor="seo-image" hint="Shown when the link is shared on WhatsApp, Facebook or LinkedIn. 1200 × 630 works best.">Share image</Label>
+            <div className="flex items-center gap-1">
+              <Input id="seo-image" type="url" placeholder="https://…" value={content.seo.image ?? ""} onChange={(e) => change({ ...content, seo: { ...content.seo, image: e.target.value } })} />
+              <MediaPicker onPick={(url) => change({ ...content, seo: { ...content.seo, image: url } })} />
+            </div>
+          </div>
+          <Checkbox
+            label="Hide from search engines (left out of the sitemap too)"
+            checked={!!content.seo.noindex}
+            onChange={(e) => change({ ...content, seo: { ...content.seo, noindex: e.target.checked } })}
+          />
+          <p className="text-xs text-muted">Search details save automatically with the page and go live when you publish.</p>
         </div>
       </Dialog>
 

@@ -468,11 +468,36 @@ Each connected domain (Pages & websites → Domains → **Redirects & SEO**,
   characters; empty means "allow everything"). A `Sitemap:` line pointing at the domain's sitemap is added when
   the text has none.
 - **sitemap.xml:** `https://<domain>/sitemap.xml` lists the account's published pages (up to 5,000): the home
-  page at the root and the others at `/<slug>`, each with when it was last published. Drafts are left out; it
-  updates by itself.
+  page at the root and the others at `/<slug>`, each with when it was last published. Drafts and pages hidden
+  from search engines (below) are left out; it updates by itself.
 
 Both files are served by `app/site-files/[file]/route.ts` (the proxy rewrites them on client domains) from
 `app.domain_site_files(host)` (granted to visitors), cached for 5 minutes. On the app's own addresses they're
 not found.
 
 MCP: `list_redirects`, `add_redirect`, `remove_redirect`, `set_robots_txt` (docs/MCP-TOOLS.md "Domains").
+
+## Site settings
+
+**Per page** (page editor → More → **Page details & SEO**; MCP `set_page_seo`), stored in the page's `seo` and live
+once the page is published:
+
+- **Share image:** an https image (pick one from the media library) used as `og:image` and a large Twitter / X card
+  when the link is shared on WhatsApp, Facebook or LinkedIn.
+- **Hide from search engines:** `<meta name="robots" content="noindex, follow">`, and the page is left out of the
+  domain's sitemap (`app.domain_site_files` skips `seo.noindex`). Website (HTML) pages write their own head; the flag
+  (set through MCP) still adds the robots tag and leaves them out of the sitemap.
+
+`update_page` (MCP) keeps the share image and the flag when it changes the title and description.
+
+**Per domain** (Domains → **Redirects & SEO** → Site settings; MCP `set_site_settings`), admins only:
+
+- **404 page:** one of the account's pages (`domains.not_found_page_id`; the `domains_write` policy checks it's the
+  same account's). At an address with nothing on it (no page, old address or redirect) the proxy asks
+  `app.domain_settings(host)` (granted to visitors; only a published page counts) and names the page in the
+  `x-asr-not-found-page` request header, which it drops from incoming requests. Pages built from sections show
+  through `app/p/[subAccountId]/[slug]/not-found.tsx`, website pages through `/site/…`. Either way the answer is
+  still a 404 with `noindex`, so search engines don't list it. Without one, the standard "Page not found".
+- **Favicon:** an https image (`domains.favicon_url`). Pages on the domain link `/site-icon`, which the proxy sends to
+  `app/site-files/[file]/route.ts` and which redirects to the image (cached for an hour); website pages get the
+  link added unless their HTML names an icon. The app's own addresses show no client icon.
