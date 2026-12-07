@@ -1915,7 +1915,7 @@ describe("paid VSL watch progress", () => {
     const content = { theme: { primaryColor: "#000000", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [{ id: "v1", type: "vsl_watch", unlockMinutes: 1, unlockTag: "vsl-unlocked" }] };
     const [pg] = await as(ids.clientAdmin, (tx) => tx.insert(pages).values({ ...base, title: "Watch", slug: "vsl-watch-rls", content }).returning());
     await t.admin.update(pages).set({ publishedContent: content }).where(eq(pages.id, pg!.id));
-    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Vee", email: "vee@example.com" }).returning());
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Vee", email: `vsl-viewer-${Date.now()}@example.com` }).returning());
     // Nobody signed in can write progress or fake beats.
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(vslWatchProgress).values({ ...base, pageId: pg!.id, contactId: c!.id, watchedSeconds: 999 })))).toBe("42501");
     for (const call of [sql`select app.vsl_watch(${pg!.id}, ${c!.id}, 60, 0)`, sql`select app.vsl_watch_open(${pg!.id}, ${c!.id}, null)`, sql`select app.workflow_vsl_watch(gen_random_uuid())`]) {
