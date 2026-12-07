@@ -1,9 +1,9 @@
 import { docMentionCandidates, getDoc, listDocComments } from "@asr/core";
-import { ArrowLeft, History, Trash2 } from "lucide-react";
+import { ArrowLeft, FileDown, History, Trash2 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DocEditor } from "@/components/docs/doc-editor";
-import { ButtonLink } from "@/components/ui";
+import { buttonClass, ButtonLink } from "@/components/ui";
 import { canOpenMedia } from "@/lib/dashboard-tabs";
 import { docAccess } from "@/lib/docs";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -45,6 +45,11 @@ export default async function DocPage({ params, searchParams }: { params: Promis
           <ArrowLeft /> {binned ? "Bin" : "Docs"}
         </ButtonLink>
         <div className="flex items-center gap-1">
+          {doc.originalName ? (
+            <a href={`${base}/${doc.id}/original`} className={buttonClass("ghost", "sm")} title={`Download ${doc.originalName}`}>
+              <FileDown /> Original {doc.source === "google_doc" ? "(Google Doc as Word)" : "Word file"}
+            </a>
+          ) : null}
           <ButtonLink href={`${base}/${doc.id}/history`} variant="ghost" size="sm">
             <History /> Version history
           </ButtonLink>
