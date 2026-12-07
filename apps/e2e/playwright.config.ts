@@ -8,8 +8,9 @@ import { APP_URL } from "./servers/env";
  */
 export default defineConfig({
   testDir: "./tests",
-  // The flows share one database and server (each signs up its own agency); run them one at a time.
-  workers: 1,
+  // The flows share one database and server, but each signs up its own agency, so two run side by side
+  // (about 40% faster). E2E_WORKERS=1 runs them one at a time.
+  workers: Number(process.env.E2E_WORKERS ?? 2),
   fullyParallel: false,
   timeout: 90_000,
   expect: { timeout: 15_000 },

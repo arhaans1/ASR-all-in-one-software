@@ -4614,6 +4614,32 @@ describe("form views (docs/FORMS.md \"Analytics\")", () => {
   });
 });
 
+describe("global sections (docs/FUNNELS.md \"Global sections\")", () => {
+  it("the account's Funnels users read and change them; nobody else; changes are audited", async () => {
+    const { globalSections } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const section = { type: "footer", heading: "Clinic", body: "", links: [] };
+    const [g] = await as(ids.ownerA, (tx) => tx.insert(globalSections).values({ ...base, name: "Footer", section }).returning());
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(globalSections))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(globalSections))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(globalSections))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(globalSections)))).toBe("42501");
+    // Another agency can't add one to this account, or change or delete this one.
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(globalSections).values({ ...base, name: "X", section })))).toBe("42501");
+    await as(ids.ownerB, (tx) => tx.update(globalSections).set({ name: "Hijacked" }));
+    await as(ids.ownerB, (tx) => tx.delete(globalSections));
+    const [still] = await t.admin.select().from(globalSections).where(eq(globalSections.id, g!.id));
+    expect(still!.name).toBe("Footer");
+    // A section needs a type, and a name.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(globalSections).values({ ...base, name: " ", section })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(globalSections).values({ ...base, name: "No type", section: { heading: "x" } })))).toBe("23514");
+    await as(ids.clientAdmin, (tx) => tx.update(globalSections).set({ name: "Site footer" }).where(eq(globalSections.id, g!.id)));
+    await as(ids.ownerA, (tx) => tx.delete(globalSections).where(eq(globalSections.id, g!.id)));
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "global_sections"), eq(auditLog.entityId, g!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["delete", "insert", "update"]);
+  });
+});
+
 describe("client-account logo uploads (branding bucket)", () => {
   // storage.objects isn't in the test database, so the policies' check is tested through the function they call.
   const canWrite = (userId: string, path: string) =>
@@ -4842,6 +4868,30 @@ describe("docs", () => {
       await t.admin.update(sam).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
       await t.admin.delete(teamNotifications).where(sql`link like ${`/s/${ids.subA1}/docs/${doc!.id}%`}`);
       await t.admin.delete(docs).where(eq(docs.id, doc!.id));
+    }
+  });
+});
+
+describe("imported Word files (docs bucket, docs/DOCS.md \"Import and export\")", () => {
+  // storage.objects isn't in the test database, so the policies' check is tested through the expression they use.
+  const can = (userId: string, path: string, key: "docs.view" | "docs.edit" | "docs.delete") =>
+    as(userId, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select coalesce(app.can(app.attachment_path_sub(${path}), ${key}), false) as ok`))[0]!.ok);
+
+  it("people who open docs download, who edit docs add, who delete docs remove; nobody else, and only under <account>/", async () => {
+    const file = `${ids.subA1}/0b5c1c47-6c8e-4c39-9a51-6f0b0f0b0f0b/Offer.docx`;
+    for (const key of ["docs.view", "docs.edit", "docs.delete"] as const) expect(await can(ids.clientAdmin, file, key)).toBe(true);
+    // A team member without Docs, another agency, a path that isn't an account's.
+    expect(await can(ids.clientUser, file, "docs.view")).toBe(false);
+    expect(await can(ids.ownerB, file, "docs.view")).toBe(false);
+    expect(await can(ids.clientAdmin, `${ids.subA2}/x/Offer.docx`, "docs.edit")).toBe(false); // an account they aren't in
+    expect(await can(ids.ownerA, `${ids.subA2}/x/Offer.docx`, "docs.edit")).toBe(true); // the agency's owner is in every account
+    expect(await can(ids.clientAdmin, "not-an-account/Offer.docx", "docs.view")).toBe(false);
+    // Given Docs, a member downloads and adds files but can't remove them (docs.delete is sensitive).
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "docs"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    try {
+      expect([await can(ids.clientUser, file, "docs.view"), await can(ids.clientUser, file, "docs.edit"), await can(ids.clientUser, file, "docs.delete")]).toEqual([true, true, false]);
+    } finally {
+      await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
     }
   });
 });

@@ -4,10 +4,16 @@ import { db, eventually, newWorkspace, sentTo, unique } from "./helpers";
 test("reputation: a review request by email; a low rating asks what went wrong but still offers the review site; the team sees it", async ({ page, browser }) => {
   const { subAccountId } = await newWorkspace(page, "Reviews");
   await page.goto(`/s/${subAccountId}/reputation`);
+  await expect(page.getByRole("button", { name: 'QR code for "review link"' })).toHaveCount(0); // no link yet
   await page.getByLabel("Review link").fill("https://g.page/r/e2e-clinic/review");
   await page.getByLabel("Email subject").fill("How did we do?");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText(/saved/i).first()).toBeVisible();
+  // A QR code of the review link, for customers at the counter.
+  await page.reload();
+  await page.getByRole("button", { name: 'QR code for "review link"' }).click();
+  await expect(page.getByRole("dialog", { name: "QR code" }).locator("[data-qr-code]")).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // A contact with an email; Ask for a review from their page.
   const email = `${unique("rater")}@gmail.com`;

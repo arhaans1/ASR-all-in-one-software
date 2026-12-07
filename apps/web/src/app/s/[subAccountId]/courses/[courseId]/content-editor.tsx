@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Button, Card, Input, Label, Select, Textarea } from "@/components/ui";
 import { Sheet } from "@/components/ui/overlay";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
-import { courseContentAction } from "../actions";
+import { courseContentAction, writeQuizQuestionsAction } from "../actions";
 import { QuizEditor } from "./quiz-editor";
 
 type Lesson = { id: string; title: string; videoUrl: string; body: string; attachments: { name: string; url: string }[]; quiz: Quiz | null; assignment: Assignment | null; freePreview: boolean };
@@ -95,7 +95,7 @@ export function ContentEditor({ subAccountId, courseId, modules, canEdit }: { su
       {canEdit ? <Button variant="secondary" disabled={pending} onClick={() => run({ op: "addModule", title: `Module ${modules.length + 1}` })}><Plus /> Add module</Button> : null}
 
       <Sheet open={!!editing} onOpenChange={(o) => !o && setEditing(null)} title="Lesson">
-        {editing ? <LessonForm key={editing.id} lesson={editing} canEdit={canEdit} pending={pending} onSave={(l) => run({ op: "updateLesson", ...l }, () => { toast.success("Lesson saved."); setEditing(null); })} onDelete={() => run({ op: "deleteLesson", id: editing.id }, () => setEditing(null))} /> : null}
+        {editing ? <LessonForm key={editing.id} subAccountId={subAccountId} lesson={editing} canEdit={canEdit} pending={pending} onSave={(l) => run({ op: "updateLesson", ...l }, () => { toast.success("Lesson saved."); setEditing(null); })} onDelete={() => run({ op: "deleteLesson", id: editing.id }, () => setEditing(null))} /> : null}
       </Sheet>
     </div>
   );
@@ -105,7 +105,7 @@ function Icon({ label, onClick, disabled, children }: { label: string; onClick: 
   return <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick} className="rounded-md p-1.5 text-muted hover:bg-surface-muted hover:text-ink disabled:opacity-30 [&_svg]:size-4">{children}</button>;
 }
 
-function LessonForm({ lesson, canEdit, pending, onSave, onDelete }: { lesson: Lesson; canEdit: boolean; pending: boolean; onSave: (l: Lesson) => void; onDelete: () => void }) {
+function LessonForm({ subAccountId, lesson, canEdit, pending, onSave, onDelete }: { subAccountId: string; lesson: Lesson; canEdit: boolean; pending: boolean; onSave: (l: Lesson) => void; onDelete: () => void }) {
   const [l, setL] = useState(lesson);
   const embed = videoEmbed(l.videoUrl);
   return (
@@ -137,7 +137,7 @@ function LessonForm({ lesson, canEdit, pending, onSave, onDelete }: { lesson: Le
       </label>
       <div>
         <Label hint="checked on the server; answers stay hidden">Quiz</Label>
-        <QuizEditor quiz={l.quiz} canEdit={canEdit} onChange={(quiz) => setL({ ...l, quiz })} />
+        <QuizEditor quiz={l.quiz} canEdit={canEdit} onChange={(quiz) => setL({ ...l, quiz })} generate={(existing) => writeQuizQuestionsAction(subAccountId, { title: l.title, notes: l.body, existing })} />
       </div>
       <div>
         <Label hint="a written answer the team reviews">Assignment</Label>

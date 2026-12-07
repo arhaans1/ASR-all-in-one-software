@@ -215,6 +215,15 @@ fields like `{{contact.first_name | there}}` and `{{location.name}}`, and go fro
 on. Recipes don't need anything stored. The AI connector builds workflows step by step (`create_workflow`), so it has no
 recipe argument.
 
+### Build with AI
+
+**Build with AI** on the Automations page (admins) writes an automation from a description, like GoHighLevel's Workflow AI builder. For example: "When someone fills in the free consultation form, send a WhatsApp welcome, an email the next day, and if they haven't booked after 3 days, create a task to call them."
+
+- The account's AI (its own key under Pages → AI settings, billed to the client) gets the trigger and step reference the MCP tools use. It also gets the account's own forms, calendars, products, courses, communities, webinars, pages and pipelines with their ids (up to 40 of each, read as the person, RLS). It answers with the trigger, steps and exit goals as JSON.
+- The answer goes through the same checks as `create_workflow` (`checkTrigger`, `checkWorkflowSteps`, `checkExitGoals`). Ids that aren't in the account's list are refused. So are steps that delete data, call outside services or need people or workflows picked: `delete_contact`, `webhook`, `custom_webhook`, `meta_event`, `start_workflow`, `end_workflow`, `assign_owner`, `go_to`. The inbound webhook trigger is refused too. Emails are plain text. If the first answer doesn't pass, the AI gets the problems and one more try. After that the person is told to describe it differently.
+- It's saved as a **draft** in the chosen folder and opens in the builder with a "Built with AI" note: the AI's summary and a reminder to check every message and fill in anything in [square brackets]. Nothing runs until it's turned on. Saving keeps a version like any save.
+- Each try counts as one AI request against the plan's monthly AI requests, recorded with feature `workflow_builder`. Code: `packages/core/src/workflow-ai.ts` (`loadWorkflowCatalog`, `buildWorkflowWithAi`) and `buildWorkflowWithAiAction`.
+
 ### Inbound webhook
 
 The "Inbound webhook" trigger gives the workflow its own secret URL, `https://<app domain>/api/hooks/workflows/<key>`,
