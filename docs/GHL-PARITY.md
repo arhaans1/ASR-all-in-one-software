@@ -161,7 +161,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
-| Clone / duplicate | Clone workflows, forms, campaigns and email templates | Same: **Duplicate** on automations (as a draft, own webhook URL), forms (own link), broadcasts (a draft, even from a sent one) and email templates (docs/DUPLICATE.md) |
+| Clone / duplicate | Clone funnels, workflows, forms, campaigns, email templates, courses, products and pages | Same: **Duplicate** on automations (as a draft, own webhook URL), forms (own link), broadcasts (a draft, even from a sent one), email templates, courses (a draft with every module and lesson), products, pages (a draft at its own address) and whole funnels (a draft with its own pages, forms, automations, pipeline and webinar, all re-linked) (docs/DUPLICATE.md) |
 | Folders | Folders for workflows | Automations in folders: pick one when creating or with **Move**, filter chips (All, each folder, No folder); MCP `move_workflows_to_folder` (docs/AUTOMATIONS-MCP.md "Folders") |
 | Recurring tasks | Tasks that repeat daily, weekly, monthly or yearly | Same: a task's **Repeat** (every day, week, 2 weeks, month, 3 or 6 months, year; any "every N days / weeks / months / years" through the AI connector). Marking it done adds the next one, due that much later at the same time in the account's time zone (docs/CONTACTS.md "Recurring tasks") |
 | AI quiz questions | Generate quiz questions with AI | Same: **Write questions with AI** in a lesson's quiz writes 5 multiple-choice questions from the lesson's title and notes with the account's own AI key, added for the person to check (docs/COURSES.md "Quizzes") |
