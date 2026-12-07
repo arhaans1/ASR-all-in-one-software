@@ -105,6 +105,7 @@ export * from "./platform-revenue";
 export * from "./reports";
 export * from "./attribution";
 export * from "./appointment-report";
+export * from "./conversation-report";
 export * from "./project-progress";
 export * from "./project-journey";
 export * from "./project-templates";
