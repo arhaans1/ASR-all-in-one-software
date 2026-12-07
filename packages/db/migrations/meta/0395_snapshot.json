@@ -1,6 +1,6 @@
 {
-  "id": "6ffe4a5b-9d4f-4ff3-a06a-07e3c1635d7a",
-  "prevId": "8bf6f001-9b25-4a71-842a-7b2a0f527897",
+  "id": "08988efc-e862-4e5a-bb5b-512161828607",
+  "prevId": "da15afd7-54f8-45a5-a90d-7771af2f6d54",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -14022,20 +14022,6 @@
           "notNull": true,
           "default": false
         },
-        "join_mode": {
-          "name": "join_mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'closed'"
-        },
-        "join_questions": {
-          "name": "join_questions",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -14145,18 +14131,6 @@
         "communities_member_chat_check": {
           "name": "communities_member_chat_check",
           "value": "not \"communities\".\"member_chat\" or \"communities\".\"kind\" = 'general'"
-        },
-        "communities_join_mode_check": {
-          "name": "communities_join_mode_check",
-          "value": "\"communities\".\"join_mode\" in ('closed', 'open', 'request')"
-        },
-        "communities_join_group_check": {
-          "name": "communities_join_group_check",
-          "value": "\"communities\".\"join_mode\" = 'closed' or (\"communities\".\"kind\" = 'group' and \"communities\".\"course_id\" is null)"
-        },
-        "communities_join_questions_check": {
-          "name": "communities_join_questions_check",
-          "value": "cardinality(\"communities\".\"join_questions\") <= 3"
         }
       },
       "isRLSEnabled": false
@@ -29301,145 +29275,6 @@
         "goals_status_check": {
           "name": "goals_status_check",
           "value": "\"goals\".\"status\" in ('active', 'archived')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.community_join_requests": {
-      "name": "community_join_requests",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "community_id": {
-          "name": "community_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "questions": {
-          "name": "questions",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "answers": {
-          "name": "answers",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_join_requests_contact_idx": {
-          "name": "community_join_requests_contact_idx",
-          "columns": [
-            {
-              "expression": "contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_join_requests_contact_id_contacts_id_fk": {
-          "name": "community_join_requests_contact_id_contacts_id_fk",
-          "tableFrom": "community_join_requests",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "contact_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_join_requests_sub_account_fk": {
-          "name": "community_join_requests_sub_account_fk",
-          "tableFrom": "community_join_requests",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_join_requests_community_fk": {
-          "name": "community_join_requests_community_fk",
-          "tableFrom": "community_join_requests",
-          "tableTo": "communities",
-          "columnsFrom": [
-            "community_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "community_join_requests_contact_key": {
-          "name": "community_join_requests_contact_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "community_id",
-            "contact_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "community_join_requests_answers_check": {
-          "name": "community_join_requests_answers_check",
-          "value": "cardinality(\"community_join_requests\".\"answers\") <= 3 and cardinality(\"community_join_requests\".\"questions\") <= 3"
         }
       },
       "isRLSEnabled": false

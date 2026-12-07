@@ -1,6 +1,6 @@
 {
-  "id": "da15afd7-54f8-45a5-a90d-7771af2f6d54",
-  "prevId": "3a599169-a438-450b-8dee-e8d881229f21",
+  "id": "5876d554-6214-416c-8d92-45de04640bcc",
+  "prevId": "eac4c7fe-eda9-4f2c-9297-47ab352b5d17",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -14306,67 +14306,52 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "community_comments_post_id_community_posts_id_fk": {
           "name": "community_comments_post_id_community_posts_id_fk",
           "tableFrom": "community_comments",
-          "tableTo": "community_posts",
           "columnsFrom": [
             "post_id"
           ],
+          "tableTo": "community_posts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "community_comments_author_user_id_profiles_id_fk": {
           "name": "community_comments_author_user_id_profiles_id_fk",
           "tableFrom": "community_comments",
-          "tableTo": "profiles",
           "columnsFrom": [
             "author_user_id"
           ],
+          "tableTo": "profiles",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "community_comments_sub_account_fk": {
           "name": "community_comments_sub_account_fk",
           "tableFrom": "community_comments",
-          "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
             "agency_id"
           ],
+          "tableTo": "sub_accounts",
           "columnsTo": [
             "id",
             "agency_id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_comments_post_fk": {
-          "name": "community_comments_post_fk",
-          "tableFrom": "community_comments",
-          "tableTo": "community_posts",
-          "columnsFrom": [
-            "post_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -14736,45 +14721,30 @@
         "community_likes_post_id_community_posts_id_fk": {
           "name": "community_likes_post_id_community_posts_id_fk",
           "tableFrom": "community_likes",
-          "tableTo": "community_posts",
           "columnsFrom": [
             "post_id"
           ],
+          "tableTo": "community_posts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "community_likes_sub_account_fk": {
           "name": "community_likes_sub_account_fk",
           "tableFrom": "community_likes",
-          "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
             "agency_id"
           ],
+          "tableTo": "sub_accounts",
           "columnsTo": [
             "id",
             "agency_id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_likes_post_fk": {
-          "name": "community_likes_post_fk",
-          "tableFrom": "community_likes",
-          "tableTo": "community_posts",
-          "columnsFrom": [
-            "post_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -14978,45 +14948,30 @@
         "community_poll_votes_post_id_community_posts_id_fk": {
           "name": "community_poll_votes_post_id_community_posts_id_fk",
           "tableFrom": "community_poll_votes",
-          "tableTo": "community_posts",
           "columnsFrom": [
             "post_id"
           ],
+          "tableTo": "community_posts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "community_poll_votes_sub_account_fk": {
           "name": "community_poll_votes_sub_account_fk",
           "tableFrom": "community_poll_votes",
-          "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
             "agency_id"
           ],
+          "tableTo": "sub_accounts",
           "columnsTo": [
             "id",
             "agency_id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_poll_votes_post_fk": {
-          "name": "community_poll_votes_post_fk",
-          "tableFrom": "community_poll_votes",
-          "tableTo": "community_posts",
-          "columnsFrom": [
-            "post_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -15181,95 +15136,71 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "community_posts_author_user_id_profiles_id_fk": {
           "name": "community_posts_author_user_id_profiles_id_fk",
           "tableFrom": "community_posts",
-          "tableTo": "profiles",
           "columnsFrom": [
             "author_user_id"
           ],
+          "tableTo": "profiles",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "community_posts_broadcast_id_broadcasts_id_fk": {
           "name": "community_posts_broadcast_id_broadcasts_id_fk",
           "tableFrom": "community_posts",
-          "tableTo": "broadcasts",
           "columnsFrom": [
             "broadcast_id"
           ],
+          "tableTo": "broadcasts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "community_posts_sub_account_fk": {
           "name": "community_posts_sub_account_fk",
           "tableFrom": "community_posts",
-          "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
             "agency_id"
           ],
+          "tableTo": "sub_accounts",
           "columnsTo": [
             "id",
             "agency_id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "community_posts_channel_fk": {
           "name": "community_posts_channel_fk",
           "tableFrom": "community_posts",
-          "tableTo": "community_channels",
           "columnsFrom": [
             "channel_id",
             "community_id"
           ],
+          "tableTo": "community_channels",
           "columnsTo": [
             "id",
             "community_id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_posts_community_fk": {
-          "name": "community_posts_community_fk",
-          "tableFrom": "community_posts",
-          "tableTo": "communities",
-          "columnsFrom": [
-            "community_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "community_posts_id_sub_account_key": {
-          "name": "community_posts_id_sub_account_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "sub_account_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
         "community_posts_author_check": {
@@ -29436,21 +29367,6 @@
           "columnsTo": [
             "id",
             "community_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_scheduled_posts_community_fk": {
-          "name": "community_scheduled_posts_community_fk",
-          "tableFrom": "community_scheduled_posts",
-          "tableTo": "communities",
-          "columnsFrom": [
-            "community_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
