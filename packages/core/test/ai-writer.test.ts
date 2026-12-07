@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { createAgency, createSubAccount, saveAiCredential, saveConversationAi, suggestReply, writeSocialPost, type AiClient, type AiCredential } from "../src";
+import { applyEmailDraft, createAgency, createSubAccount, emptyEmailDesign, saveAiCredential, saveConversationAi, suggestReply, writeEmail, writeSocialPost, type AiClient, type AiCredential, type BlockEmailDesign } from "../src";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
@@ -97,5 +97,48 @@ describe("Write with AI (social planner)", () => {
     expect(calls.at(-1)!.prompt).toContain("Current post:\nWe are open on Sunday\n\nImprove it");
     expect(await aiUses()).toEqual(["reply_suggestion", "social_post", "social_post"]);
     await expect(writeSocialPost(as(owner), scope(), { instruction: " ", draft: "", platforms: [] }, { ai: fakeAi })).rejects.toThrow("Say what the post is about");
+  });
+});
+
+describe("Write with AI (email designer)", () => {
+  it("drafts subject, preview text, heading, paragraphs and a button; keeps a link only when it's a real https address", async () => {
+    next = { subject: "Your March batch seat is waiting", preheader: "20% off for past students until Friday", heading: "Come back for March", paragraphs: ["Hi {{contact.first_name | there}},", "Our March batch starts on [add the date].", " ", "Warm regards,\nYoga Studio"], buttonLabel: "Book my seat", buttonUrl: "javascript:alert(1)" };
+    const draft = await writeEmail(as(owner), scope(), { instruction: "Invite past students to the March batch, 20% off till Friday" }, { ai: fakeAi });
+    expect(draft).toEqual({ subject: "Your March batch seat is waiting", preheader: "20% off for past students until Friday", heading: "Come back for March", paragraphs: ["Hi {{contact.first_name | there}},", "Our March batch starts on [add the date].", "Warm regards,\nYoga Studio"], buttonLabel: "Book my seat", buttonUrl: "" });
+    expect(calls.at(-1)!.prompt).toBe("Write an email about: Invite past students to the March batch, 20% off till Friday");
+    expect(calls.at(-1)!.system).toContain("{{contact.first_name | there}}");
+    expect(calls.at(-1)!.name).toBe("email");
+
+    next = { ...(next as object), buttonUrl: "https://yoga.example.com/march" };
+    const improved = await writeEmail(as(owner), scope(), { instruction: "", subject: "March batch", current: "# Hello\n\nWe have a new batch." }, { ai: fakeAi });
+    expect(improved.buttonUrl).toBe("https://yoga.example.com/march");
+    expect(calls.at(-1)!.prompt).toContain("Current email (subject: March batch):\n# Hello\n\nWe have a new batch.\n\nImprove it");
+    expect((await aiUses()).slice(-2)).toEqual(["email_writer", "email_writer"]);
+
+    await expect(writeEmail(as(owner), scope(), { instruction: "", current: " " }, { ai: fakeAi })).rejects.toThrow("Say what the email is about");
+    await expect(writeEmail(as(staff), scope(), { instruction: "x" }, { ai: fakeAi })).rejects.toThrow("needs access to Funnels & Websites");
+  });
+
+  it("puts the draft in place of the email's words; pictures and other blocks stay where they were", () => {
+    let n = 0;
+    const id = () => `n${++n}`;
+    const design: BlockEmailDesign = {
+      ...emptyEmailDesign(),
+      blocks: [
+        { id: "img", type: "image", src: "https://cdn.example.com/logo.png", alt: "Logo", link: "", width: 40, align: "center" },
+        { id: "h", type: "heading", text: "Old", size: "large", align: "left" },
+        { id: "t", type: "text", text: "Old text", align: "left" },
+        { id: "cd", type: "countdown", endsAt: "2026-12-31T19:00", timeZone: "Asia/Kolkata", endedText: "Over" },
+        { id: "b", type: "button", label: "Old", url: "https://x.example.com", align: "center" },
+      ],
+    };
+    const out = applyEmailDraft(design, { subject: "S", preheader: "P", heading: "New", paragraphs: ["One", "Two"], buttonLabel: "Go", buttonUrl: "" }, id);
+    expect(out.preheader).toBe("P");
+    expect(out.blocks.map((b) => b.id)).toEqual(["img", "n1", "n2", "n3", "n4", "cd"]);
+    expect(out.blocks[1]).toMatchObject({ type: "heading", text: "New" });
+    expect(out.blocks[4]).toMatchObject({ type: "button", label: "Go", url: "https://" }); // the designer asks for the link
+    // No words yet: the draft goes on top; no button when the AI gave none.
+    const bare = applyEmailDraft({ ...design, blocks: [design.blocks[0]!] }, { subject: "", preheader: "", heading: "", paragraphs: ["Only"], buttonLabel: "", buttonUrl: "" }, id);
+    expect(bare.blocks.map((b) => b.type)).toEqual(["text", "image"]);
   });
 });

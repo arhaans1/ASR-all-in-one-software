@@ -20,6 +20,26 @@ start from one. Find it under **Broadcasts → Email templates** (`/s/<account>/
 - **Templates are copied, not linked.** Changing or deleting a template never changes broadcasts or automation emails
   already made from it.
 
+## Write with AI
+
+Every block email designer (broadcasts, automation emails and the template library) has a **Write with AI** box at the
+top. It uses the account's own AI key (Pages → AI settings: Claude, ChatGPT, Grok or OpenRouter, billed to the client).
+
+- **A new email**: describe it ("Invite past students to the March batch, 20% off till Friday") and click **Write with
+  AI**. The AI writes a subject, preview text, a heading, a few short paragraphs (starting "Hi {{contact.first_name |
+  there}},") and a button label.
+- **An email with words already**: the button reads **Improve with AI**. Leave the box empty to tighten what's there,
+  or say how to change it ("shorter", "more urgent"). It asks before replacing anything.
+- The draft replaces the subject, preview text and the email's heading, text and button blocks (where the first of them
+  was). Pictures, videos, products, coupons, countdowns and other blocks stay where they were.
+- It uses only the brand kit's custom values and what you typed: missing facts become placeholders like "[add the
+  date]", and the button keeps the "add a link" placeholder unless you gave a full https:// link. Nothing is saved or
+  sent until you do.
+- Not offered for Custom HTML emails. Each use is one of the plan's monthly AI requests (feature `email_writer`); the
+  AI key needs access to Funnels & Websites, so a teammate without it is told to ask an admin.
+- Code: `writeEmail` (`packages/core/src/ai-writer.ts`), `applyEmailDraft` (`packages/core/src/email-design.ts`),
+  `writeEmailAction` (`apps/web/src/app/email-template-actions.ts`).
+
 ## Images
 
 - An **Image** block in any email designer has **Upload** and **Library** next to the image address.
