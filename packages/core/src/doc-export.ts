@@ -292,30 +292,26 @@ export async function docToDocx(title: string, html: string, deps: { download?: 
 
 // ── PDF ─────────────────────────────────────────────────────────────────────────
 
-type PdfMake = (typeof import("pdfmake"))["default"];
-let pdfmakeReady: Promise<PdfMake> | undefined;
 /**
- * pdfmake (and pdfkit under it) load only when a PDF is made, never when @asr/core is imported: loading them at start
- * took down every route that uses @asr/core when the server couldn't load them (7 Dec 2026).
+ * pdfmake 0.2 (its pdfkit fork is CommonJS throughout; pdfmake 0.3's pdfkit require()s ESM-only packages, which the
+ * Vercel runtime refuses). Loaded on the first PDF only, never when @asr/core is imported: loading it at start took
+ * down every route that uses @asr/core when the server couldn't load it (7 Dec 2026). Fonts are
+ * pdfmake's embedded Roboto (nothing is read from disk: the built-in PDF fonts would read .afm files), and images are
+ * data: URLs embedded before (pdfmake reads any other image string as a file path).
  */
-function pdf(): Promise<PdfMake> {
-  pdfmakeReady ??= (async () => {
-    const [{ default: pdfmake }, { default: vfs }] = await Promise.all([import("pdfmake"), import("pdfmake/build/vfs_fonts.js")]);
+let printer: Promise<import("pdfmake").Printer> | null = null;
+function pdf() {
+  printer ??= (async () => {
+    const [{ default: PdfPrinter }, { default: vfs }] = await Promise.all([import("pdfmake"), import("pdfmake/build/vfs_fonts.js")]);
     const font = (name: string) => Buffer.from(vfs[name]!, "base64");
-    // Roboto (from pdfmake, embedded, so nothing is read from disk) for text; Courier (built into PDF) for code.
-    pdfmake.setFonts({
+    return new PdfPrinter({
       Roboto: { normal: font("Roboto-Regular.ttf"), bold: font("Roboto-Medium.ttf"), italics: font("Roboto-Italic.ttf"), bolditalics: font("Roboto-MediumItalic.ttf") },
-      Courier: { normal: "Courier", bold: "Courier-Bold", italics: "Courier-Oblique", bolditalics: "Courier-BoldOblique" },
     });
-    // Nothing is fetched or read while rendering: images are embedded before.
-    pdfmake.setUrlAccessPolicy(() => false);
-    pdfmake.setLocalAccessPolicy((p) => /^Courier(-Bold|-Oblique|-BoldOblique)?$/.test(p));
-    return pdfmake;
-  })().catch((e: unknown) => {
-    pdfmakeReady = undefined;
-    throw e;
+  })().catch((error: unknown) => {
+    printer = null;
+    throw error;
   });
-  return pdfmakeReady;
+  return printer;
 }
 
 const pdfRuns = (runs: Run[]) =>
@@ -325,7 +321,6 @@ const pdfRuns = (runs: Run[]) =>
     italics: r.italic,
     decoration: r.strike ? ("lineThrough" as const) : r.underline || r.link ? ("underline" as const) : undefined,
     background: r.mark ? "#fff3a3" : r.code ? "#f3f4f6" : undefined,
-    font: r.code ? "Courier" : undefined,
     sup: r.sup || undefined,
     sub: r.sub || undefined,
     color: r.link ? "#1155cc" : undefined,
@@ -341,7 +336,7 @@ function pdfBlocks(blocks: Block[], images: Map<string, Img | null>, maxWidth = 
     if (b.t === "p") out.push({ text: pdfRuns(b.runs), style: b.level ? `h${b.level}` : "p", alignment: b.align });
     else if (b.t === "quote")
       out.push({ table: { widths: ["*"], body: [[{ stack: pdfBlocks(b.blocks, images, maxWidth - 20), color: "#4b5563" }]] }, layout: { hLineWidth: () => 0, vLineWidth: (i: number) => (i === 0 ? 2 : 0), vLineColor: () => "#d1d5db", paddingLeft: () => 10 }, margin: [0, 2, 0, 8] });
-    else if (b.t === "code") out.push({ table: { widths: ["*"], body: [[{ text: b.text, font: "Courier", fontSize: 9, preserveLeadingSpaces: true }]] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0, fillColor: () => "#f3f4f6", paddingLeft: () => 8, paddingTop: () => 6, paddingBottom: () => 6 }, margin: [0, 2, 0, 8] });
+    else if (b.t === "code") out.push({ table: { widths: ["*"], body: [[{ text: b.text, fontSize: 9, preserveLeadingSpaces: true }]] }, layout: { hLineWidth: () => 0, vLineWidth: () => 0, fillColor: () => "#f3f4f6", paddingLeft: () => 8, paddingTop: () => 6, paddingBottom: () => 6 }, margin: [0, 2, 0, 8] });
     else if (b.t === "hr") out.push({ canvas: [{ type: "line", x1: 0, y1: 0, x2: maxWidth, y2: 0, lineWidth: 0.5, lineColor: "#cccccc" }], margin: [0, 6, 0, 10] });
     else if (b.t === "image") {
       const img = images.get(b.src);
@@ -387,7 +382,14 @@ export async function docToPdf(title: string, html: string, deps: { download?: t
     },
     content: pdfBlocks(blocks, images),
   };
-  return (await pdf()).createPdf(def).getBuffer();
+  const doc = (await pdf()).createPdfKitDocument(def);
+  const chunks: Buffer[] = [];
+  return new Promise<Buffer>((resolve, reject) => {
+    doc.on("data", (c: Buffer) => chunks.push(c));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+    doc.end();
+  });
 }
 
 /** A file name for the download: the title without characters file systems refuse. */

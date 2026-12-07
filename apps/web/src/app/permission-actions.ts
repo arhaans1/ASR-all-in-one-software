@@ -7,6 +7,9 @@ import {
   loadSnapshot,
   pushSnapshot,
   refreshSnapshot,
+  importSharedSnapshot,
+  shareSnapshot,
+  shareTokenFrom,
   type PushResult,
   requestUpgrade,
   resolveOnboarding,
@@ -250,6 +253,26 @@ export async function loadSnapshotAction(agencyId: string, snapshotId: string, s
     await asUser((tx) => loadSnapshot(tx, snapshotId, subAccountId));
     revalidatePath(`/s/${subAccountId}`, "layout");
     return null;
+  });
+}
+
+/** Turns a template's share link on (a new link) or off (docs/HIERARCHY.md "Share links"). Returns the token. */
+export async function shareSnapshotAction(agencyId: string, snapshotId: string, on: boolean): Promise<DataResult<string | null>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    const token = await asUser((tx) => shareSnapshot(tx, snapshotId, on));
+    revalidatePath(`/agency/${agencyId}/templates`);
+    return token;
+  });
+}
+
+/** Imports a copy of another agency's shared template (from its link, or the token itself). Returns the new id. */
+export async function importSharedSnapshotAction(agencyId: string, link: string): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    await requireAgency(agencyId);
+    const id = await asUser((tx) => importSharedSnapshot(tx, shareTokenFrom(link) ?? "", agencyId));
+    revalidatePath(`/agency/${agencyId}/templates`);
+    return id;
   });
 }
 

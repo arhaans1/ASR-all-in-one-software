@@ -246,6 +246,24 @@ A chat bubble for any website, like GoHighLevel's chat widget. Visitors type a m
 - **Limits:** 2,000 characters a message; 20 messages per 5 minutes per chat; 60 new chat messages a minute per account; per visitor address 5 new chats and 60 messages per 10 minutes; a hidden honeypot field drops bots. No files and no CAPTCHA.
 - **Automations:** a chat message ends runs waiting for "they reply", and new contacts start "Contact created" automations as usual. "Customer replied" is for email and WhatsApp only.
 
+### Office hours
+
+GoHighLevel's chat widget office hours. In the chat's settings (Conversations → Channels → Website chat → Edit):
+
+- **Office hours**: the days and the times you're open, on the client account's own clock (its time zone in
+  Settings). Outside them the chat's header says "Away" and the visitor sees the **away message** above the form and
+  after their first message, with the office hours under it (e.g. "Mon–Sat, 10:00 am – 7:00 pm (IST)").
+- **Away message**: your own words, up to 300 characters. Left empty, it says "We're away right now. Leave a
+  message and we'll reply when we're back, tomorrow at 10:00 am." with the next opening filled in ("today",
+  "tomorrow" or the weekday).
+- Visitors can still write while you're away, and the messages land in Conversations as usual. If AI replies are on
+  for website chat, the AI still answers. Nothing is sent or saved by the away message itself: it's only shown.
+- **Button on the**: right (default) or left of the page.
+- Stored on the chat's `messaging_channels.settings` (`hoursOn`, `hoursDays`, `hoursFrom`, `hoursTo`,
+  `awayMessage`, `position`). The signed-out function `app.chat_widget` returns them with the account's time zone
+  (migration 0811); `chatAwayState` in `packages/core/src/chat-widget.ts` works out "away" and "back at" when the chat
+  opens and each time the loader script asks.
+
 ## AI replies
 
 The AI can answer website chat and WhatsApp messages for the client account, using the account's own AI key
@@ -290,6 +308,10 @@ Conversations → Channels → **AI replies** (admins).
 - How it writes: on email, an email body with a greeting and a sign-off without a name (the signature is added when sending). On chat, WhatsApp, Facebook and Instagram, one to four short sentences. It replies in the customer's language. It doesn't invent prices, links or promises; where a fact is missing it writes a placeholder in square brackets, e.g. "[add the price]".
 - Not shown for internal notes or for WhatsApp template messages.
 - Cost: it uses the account's own AI key (Pages → AI settings). Each suggestion is one AI request against the plan's monthly AI requests, recorded with feature `suggest_reply`. Code: `packages/core/src/ai-writing.ts` (`loadReplyContext`, `suggestReply`) and `suggestReplyAction`.
+
+## Summarise
+
+**Summarise** in a conversation's header asks the account's AI for 2 to 5 bullet points on where things stand (what the customer wants, what's been said or promised, what's still open) and one suggested next step. It reads the same messages as "Suggest a reply" (the last 20 the person can see, internal notes left out). Nothing is saved: **Add as note** keeps it in the conversation as an internal note ("Summary (AI): …") for whoever picks it up next. One AI request with the account's own key (feature `conversation_summary`). Code: `summarizeConversation` in `packages/core/src/ai-writing.ts` and `summarizeConversationAction`.
 
 ## Broadcasts
 

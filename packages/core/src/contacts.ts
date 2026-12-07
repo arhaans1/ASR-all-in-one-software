@@ -341,13 +341,15 @@ export async function listNotes(tx: UserTx, subAccountId: string, contactId: str
       id: contactNotes.id,
       body: contactNotes.body,
       createdAt: contactNotes.createdAt,
+      pinnedAt: contactNotes.pinnedAt,
       authorName: profiles.fullName,
       authorEmail: profiles.email,
     })
     .from(contactNotes)
     .leftJoin(profiles, eq(profiles.id, contactNotes.authorUserId))
     .where(and(eq(contactNotes.subAccountId, subAccountId), eq(contactNotes.contactId, contactId)))
-    .orderBy(descNullsLast(contactNotes.createdAt));
+    // Pinned notes first (most recently pinned on top), then the rest, newest first.
+    .orderBy(sql`${contactNotes.pinnedAt} desc nulls last`, descNullsLast(contactNotes.createdAt));
 }
 
 // ── Do not disturb ──────────────────────────────────────────────────────────────────
