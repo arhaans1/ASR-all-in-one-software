@@ -19,6 +19,7 @@ import {
   setProductOffers,
   setProductGst,
   setProductSalesRole,
+  setCollectAddress,
   setProductStock,
   setProductPlanGroup,
   setProductStatus,
@@ -76,6 +77,7 @@ export async function createProductAction(subAccountId: string, _: ActionState, 
         billing,
         stockLimit: formText(form, "stockLimit") || null,
         showStockLeft: form.get("showStockLeft") === "on",
+        collectAddress: form.get("collectAddress") === "on",
         ...gstFromForm(form),
         ...(recurring
           ? {
@@ -246,6 +248,15 @@ export async function setProductStockAction(subAccountId: string, productId: str
   return runAction(async () => {
     await requireModule(subAccountId, "payments");
     await asUser((tx) => setProductStock(tx, subAccountId, productId, { stockLimit: formText(form, "stockLimit"), showStockLeft: form.get("showStockLeft") === "on" }));
+    revalidatePath(path(subAccountId));
+    return { message: "Saved." };
+  });
+}
+
+export async function setCollectAddressAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => setCollectAddress(tx, subAccountId, productId, form.get("collectAddress") === "on"));
     revalidatePath(path(subAccountId));
     return { message: "Saved." };
   });

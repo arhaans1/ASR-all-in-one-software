@@ -32,6 +32,7 @@ const productShape = {
   sales_role: z.enum(["l1", "course", "upsell", "bump", "subscription", "other"]).nullable().optional().describe("For revenue reports"),
   stock_limit: z.number().int().min(1).max(1_000_000).nullable().optional().describe("Limited stock / seats: how many can be sold in all (null: unlimited); then it shows Sold out"),
   show_stock_left: z.boolean().optional().describe('Show "Only N left" on the checkout page'),
+  collect_address: z.boolean().optional().describe("Ask buyers for a shipping address at checkout (physical products); it's kept on the order (list_orders shippingAddress)"),
   status: z.enum(["active", "archived"]).optional().describe("archived stops new sales"),
   order_bump: z
     .object({ product_id: z.uuid(), headline: z.string().trim().max(200).nullable().optional(), description: z.string().trim().max(1000).nullable().optional() })
@@ -100,6 +101,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
       gstInclusive: p.gstInclusive,
       stockLimit: p.stockLimit,
       showStockLeft: p.showStockLeft,
+      collectAddress: p.collectAddress,
       orderBump: p.bumpProductId ? { productId: p.bumpProductId, headline: p.bumpHeadline, description: p.bumpDescription } : null,
       upsell: p.upsellProductId ? { productId: p.upsellProductId, headline: p.upsellHeadline, description: p.upsellDescription } : null,
       downsell: p.downsellProductId ? { productId: p.downsellProductId, headline: p.downsellHeadline, description: p.downsellDescription } : null,
@@ -160,7 +162,7 @@ export function productTools(tool: ToolFn, ctx: McpCtx) {
             ...defined({ endRevokesAccess: args.end_revokes_access }),
           }
         : {}),
-      ...defined({ gstApplicable: args.gst_applicable, gstInclusive: args.gst_inclusive, hsnSac: args.hsn_sac, salesRole: args.sales_role, stockLimit: args.stock_limit, showStockLeft: args.show_stock_left }),
+      ...defined({ gstApplicable: args.gst_applicable, gstInclusive: args.gst_inclusive, hsnSac: args.hsn_sac, salesRole: args.sales_role, stockLimit: args.stock_limit, showStockLeft: args.show_stock_left, collectAddress: args.collect_address }),
     };
     const id = p ? (await updateProduct(tx, sub, p.id, input), p.id) : await createProduct(tx, a.scope, input);
     if (args.status && args.status !== (p?.status ?? "active")) await setProductStatus(tx, sub, id, args.status);

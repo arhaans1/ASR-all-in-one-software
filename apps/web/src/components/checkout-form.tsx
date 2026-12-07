@@ -17,6 +17,20 @@ const money = (amount: number, currency: string) => new Intl.NumberFormat("en-IN
  * Buyer details, the order bump tick-box and a coupon box. Prices shown here come from the server
  * (/api/pay/<id>/quote), which also prices the real checkout; nothing here sets a price.
  */
+const COUNTRIES = [
+  ["IN", "India"],
+  ["AE", "United Arab Emirates"],
+  ["AU", "Australia"],
+  ["CA", "Canada"],
+  ["GB", "United Kingdom"],
+  ["NP", "Nepal"],
+  ["SG", "Singapore"],
+  ["LK", "Sri Lanka"],
+  ["US", "United States"],
+] as const;
+
+const addressFrom = (fd: FormData) => Object.fromEntries(["line1", "line2", "city", "state", "postalCode", "country"].map((k) => [k, String(fd.get(k) ?? "")]));
+
 export function CheckoutForm({
   productId,
   amount,
@@ -30,6 +44,7 @@ export function CheckoutForm({
   quoteOnLoad = false,
   back,
   prefill,
+  collectAddress = false,
 }: {
   productId: string;
   amount: number;
@@ -47,6 +62,8 @@ export function CheckoutForm({
   back?: string;
   /** The signed-in member's details; the email is fixed so access goes to their account. */
   prefill?: { name: string; email: string };
+  /** Ask for a shipping address (docs/PAYMENTS.md "Shipping address"). */
+  collectAddress?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +110,7 @@ export function CheckoutForm({
       const res = await fetch(`/api/pay/${productId}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), bump: withBump, coupon: applied, back, tracking: browserTracking() }),
+        body: JSON.stringify({ name: fd.get("name"), email: prefill?.email ?? fd.get("email"), phone: fd.get("phone"), ...(collectAddress ? { address: addressFrom(fd) } : {}), bump: withBump, coupon: applied, back, tracking: browserTracking() }),
       });
       const body = (await res.json().catch(() => ({}))) as { url?: string; razorpay?: RazorpayOptions; error?: string };
       if (res.ok && body.razorpay && (await openRazorpayCheckout(body.razorpay, () => setBusy(false)))) return;
@@ -121,6 +138,24 @@ export function CheckoutForm({
         <label className="block text-sm font-medium">Email<input name="email" type="email" required autoComplete="email" className={inputCls} /></label>
       )}
       <PhoneInput id="co-phone" label="Phone" inputClassName={inputCls} />
+      {collectAddress ? (
+        <fieldset data-shipping-address className="space-y-3">
+          <legend className="mb-1 text-sm font-semibold">Shipping address</legend>
+          <label className="block text-sm font-medium">Address<input name="line1" required maxLength={200} autoComplete="address-line1" placeholder="House no., street" className={inputCls} /></label>
+          <label className="block text-sm font-medium">Area or landmark <span className="font-normal text-black/50">(optional)</span><input name="line2" maxLength={200} autoComplete="address-line2" className={inputCls} /></label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-sm font-medium">City<input name="city" required maxLength={100} autoComplete="address-level2" className={inputCls} /></label>
+            <label className="block text-sm font-medium">State<input name="state" required maxLength={100} autoComplete="address-level1" className={inputCls} /></label>
+            <label className="block text-sm font-medium">PIN code<input name="postalCode" required maxLength={20} autoComplete="postal-code" inputMode="numeric" className={inputCls} /></label>
+            <label className="block text-sm font-medium">
+              Country
+              <select name="country" defaultValue="IN" autoComplete="country" className={inputCls}>
+                {COUNTRIES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+              </select>
+            </label>
+          </div>
+        </fieldset>
+      ) : null}
 
       {bump ? (
         <label className="flex cursor-pointer gap-3 rounded-xl border-2 border-dashed p-4" style={{ borderColor: color, backgroundColor: `${color}0d` }}>

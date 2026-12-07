@@ -2,6 +2,7 @@ import {
   canManage,
   CURRENCIES,
   describeCoupon,
+  formatAddress,
   formatMoney,
   getTaxProfile,
   listClientPlans,
@@ -48,6 +49,7 @@ import {
   setProductOffersAction,
   setProductGstAction,
   setProductSalesRoleAction,
+  setCollectAddressAction,
   setProductStockAction,
   setProductStatusAction,
   duplicateProductAction,
@@ -191,6 +193,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
       <GstFields profileHref={profileHref} registered={tax.complete} rate={tax.gstRate} />
       <Field label="Limited stock" name="stockLimit" type="number" min={1} max={1000000} placeholder="Unlimited" hint="optional: how many can be sold, e.g. seats" />
       <Checkbox label={'Show "Only N left" on the checkout page'} name="showStockLeft" />
+      <Checkbox label="Ask for a shipping address at checkout (physical products)" name="collectAddress" />
       <Field label="Tag buyers" name="tags" hint="comma-separated" placeholder="whitening-customer" />
       {courseList.length ? (
         <SelectField label="Gives access to course" name="courseId" defaultValue="">
@@ -336,7 +339,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {manager ? (
                       <div className="flex items-center justify-end gap-1">
                         <ProductDialogs
-                          p={{ ...choiceOf.get(p.id)!, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold }}
+                          p={{ ...choiceOf.get(p.id)!, bumpProductId: p.bumpProductId, bumpHeadline: p.bumpHeadline, bumpDescription: p.bumpDescription, upsellProductId: p.upsellProductId, upsellHeadline: p.upsellHeadline, upsellDescription: p.upsellDescription, downsellProductId: p.downsellProductId, downsellHeadline: p.downsellHeadline, downsellDescription: p.downsellDescription, courseId: p.courseId, communityId: p.communityId, gstApplicable: p.gstApplicable, gstInclusive: p.gstInclusive, hsnSac: p.hsnSac, salesRole: p.salesRole, planGroup: p.planGroup, stockLimit: p.stockLimit, showStockLeft: p.showStockLeft, stockSold: p.stockSold, collectAddress: p.collectAddress }}
                           products={productChoices}
                           courses={courseChoices}
                           communities={communityChoices}
@@ -349,6 +352,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                             gst: setProductGstAction.bind(null, subAccountId, p.id),
                             salesRole: setProductSalesRoleAction.bind(null, subAccountId, p.id),
                             stock: setProductStockAction.bind(null, subAccountId, p.id),
+                            shipping: setCollectAddressAction.bind(null, subAccountId, p.id),
                             planGroup: setPlanGroupAction.bind(null, subAccountId, p.id),
                           }}
                         />
@@ -444,6 +448,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       ) : (
                         <span>{who}</span>
                       )}
+                      {x.shippingAddress ? <span className="block max-w-xs text-xs text-muted">Ship to: {formatAddress(x.shippingAddress)}</span> : null}
                       <span className="block text-xs text-muted">Since {zoneTime(x.startedAt ?? x.createdAt, ctx.subAccount.timezone, DAY)}</span>
                     </td>
                     <td className={table.td}>
@@ -550,6 +555,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     ) : (
                       <span>{o.customer.name || o.customer.email}</span>
                     )}
+                    {o.shippingAddress ? <span data-ship-to className="block max-w-xs text-xs text-muted">Ship to: {formatAddress(o.shippingAddress)}</span> : null}
                   </td>
                   <td className={table.td}>
                     {o.productName}

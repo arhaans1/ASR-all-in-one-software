@@ -110,6 +110,25 @@ Sell a product a set number of times, like seats in a cohort or limited copies (
     a sold-out bump, and `get_offer` skips a sold-out offer.
   - MCP: `stock_limit` and `show_stock_left` on `create_product` / `update_product`.
 
+## Shipping address
+
+For physical products (GHL order forms with an address): the checkout asks buyers where to send it.
+
+- Tick **Ask for a shipping address at checkout** when creating the product, or later with **Shipping** on its row.
+- The checkout shows Address, Area or landmark (optional), City, State, PIN code and Country (India by default).
+  The server checks them: a 6-digit PIN for India, a two-letter country code. A missing address is refused before the
+  payment link is made.
+- The address is kept on the order (one-time, free and coupon-paid orders) or the subscription / instalment plan.
+  Payments shows "Ship to: …" under the buyer on Orders and Subscriptions.
+- An upsell or downsell that also asks for an address takes the address of the order it follows (a database trigger),
+  so one-click upsells don't ask again. An order bump ships with its order.
+- Products that don't ask ignore an address sent anyway. A paid order's address isn't changed afterwards.
+- Data: `products.collect_address`, `orders.shipping_address` and `subscriptions.shipping_address` (jsonb
+  `{ line1, line2?, city, state, postalCode, country }`, at most 2 KB).
+  - `app.product_collects_address` and `app.save_checkout_address` are server only (withService). The second saves only
+    on a pending checkout without an address whose product asks for one.
+  - MCP: `collect_address` on `create_product` / `update_product`; `list_orders` rows carry `shippingAddress`.
+
 ## Coupons
 
 Payments → Coupons → New coupon.

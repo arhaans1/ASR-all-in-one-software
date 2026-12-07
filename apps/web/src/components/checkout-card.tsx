@@ -71,6 +71,7 @@ export function CheckoutCard({ p, couponParam = "", back, prefill }: { p: Public
               recurringNote={recurring?.note}
               back={back}
               prefill={prefill}
+              collectAddress={p.collectAddress}
             />
           ) : (
             <p className="rounded-xl bg-black/5 p-5 text-center text-sm text-black/60">This product isn't available for purchase right now.</p>

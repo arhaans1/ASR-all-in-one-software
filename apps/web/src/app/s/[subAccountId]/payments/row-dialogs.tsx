@@ -37,6 +37,7 @@ export type ProductRow = ProductChoice & {
   stockLimit: number | null;
   showStockLeft: boolean;
   stockSold: number | null;
+  collectAddress: boolean;
 };
 
 /** Products that can be the order bump, upsell or downsell of `p` (`current` stays listed even if archived). */
@@ -59,7 +60,7 @@ export function ProductDialogs({
   communities: { id: string; label: string }[];
   salesRoles: [string, string][];
   gst: { profileHref: string; registered: boolean; rate: number };
-  actions: { bump: Action; offers: Action; access: Action; gst: Action; salesRole: Action; planGroup: Action; stock: Action };
+  actions: { bump: Action; offers: Action; access: Action; gst: Action; salesRole: Action; planGroup: Action; stock: Action; shipping: Action };
 }) {
   return (
     <>
@@ -163,6 +164,16 @@ export function ProductDialogs({
             </option>
           ))}
         </SelectField>
+      </FormDialog>
+      <FormDialog
+        trigger="Shipping"
+        triggerVariant="ghost"
+        title={`Shipping address for ${p.name}`}
+        description="For physical products: the checkout asks buyers where to send it. The address is kept on the order (and on subscriptions), shown under Orders and in exports, and an upsell or downsell that also asks for one uses the same address."
+        action={actions.shipping}
+        submitLabel="Save"
+      >
+        <Checkbox label="Ask for a shipping address at checkout" name="collectAddress" defaultChecked={p.collectAddress} />
       </FormDialog>
       <FormDialog
         trigger="Stock"

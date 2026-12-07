@@ -53,6 +53,9 @@ export const paymentAccounts = pgTable(
  * Something a client sells: a one-time price, a subscription (charged every interval until
  * cancelled) or instalments (charged every interval, a set number of times). `amount` is per charge.
  */
+/** A buyer's shipping address (docs/PAYMENTS.md "Shipping address"). */
+export type ShippingAddress = { line1: string; line2?: string; city: string; state: string; postalCode: string; country: string };
+
 export const products = pgTable(
   "products",
   {
@@ -113,6 +116,8 @@ export const products = pgTable(
     stockLimit: integer("stock_limit"),
     /** Show "Only N left" on the checkout page. */
     showStockLeft: boolean("show_stock_left").notNull().default(false),
+    /** Ask buyers for a shipping address at checkout (physical products; docs/PAYMENTS.md "Shipping address"). */
+    collectAddress: boolean("collect_address").notNull().default(false),
     status: text("status").notNull().default("active"),
     ...timestamps,
   },
@@ -178,6 +183,8 @@ export const subscriptions = pgTable(
     trialDays: integer("trial_days"),
     trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
     customer: jsonb("customer").$type<{ name?: string; email?: string; phone?: string }>().notNull().default({}),
+    /** The buyer's shipping address, when the product asks for one (docs/PAYMENTS.md "Shipping address"). */
+    shippingAddress: jsonb("shipping_address").$type<ShippingAddress>(),
     /** The visitor's tracking when this was made (native tracker, T5): the same keys as the contact's Tracking details. */
     tracking: jsonb("tracking").$type<Record<string, string>>().notNull().default({}),
     currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
@@ -213,6 +220,7 @@ export const subscriptions = pgTable(
     uniqueIndex("subscriptions_provider_sub_key").on(t.subAccountId, t.provider, t.providerSubscriptionId).where(sql`${t.providerSubscriptionId} is not null`),
     index("subscriptions_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
     index("subscriptions_contact_idx").on(t.contactId),
+    check("subscriptions_shipping_address_check", sql`${t.shippingAddress} is null or (jsonb_typeof(${t.shippingAddress}) = 'object' and pg_column_size(${t.shippingAddress}) <= 2000)`),
     check("subscriptions_provider_check", sql`${t.provider} in ('razorpay', 'stripe')`),
     check("subscriptions_billing_check", sql`${t.billing} in ('subscription', 'instalments')`),
     check("subscriptions_status_check", sql`${t.status} in ('pending', 'active', 'past_due', 'cancelled', 'completed')`),
@@ -241,6 +249,8 @@ export const orders = pgTable(
     providerPaymentId: text("provider_payment_id"),
     status: text("status").notNull().default("pending"),
     customer: jsonb("customer").$type<{ name?: string; email?: string; phone?: string }>().notNull().default({}),
+    /** The buyer's shipping address, when the product asks for one (docs/PAYMENTS.md "Shipping address"). */
+    shippingAddress: jsonb("shipping_address").$type<ShippingAddress>(),
     /** Before the coupon: the product plus the order bump (null on orders from before bumps and coupons). */
     subtotal: integer("subtotal"),
     discount: integer("discount").notNull().default(0),
@@ -279,6 +289,7 @@ export const orders = pgTable(
     foreignKey({ name: "orders_subscription_fk", columns: [t.subscriptionId, t.subAccountId], foreignColumns: [subscriptions.id, subscriptions.subAccountId] }),
     index("orders_subscription_idx").on(t.subscriptionId),
     check("orders_refunded_check", sql`${t.refundedAmount} between 0 and ${t.amount}`),
+    check("orders_shipping_address_check", sql`${t.shippingAddress} is null or (jsonb_typeof(${t.shippingAddress}) = 'object' and pg_column_size(${t.shippingAddress}) <= 2000)`),
     check("orders_status_check", sql`${t.status} in ('pending', 'paid', 'failed', 'refunded')`),
     index("orders_sub_account_idx").on(t.subAccountId, t.createdAt.desc()),
     index("orders_contact_idx").on(t.contactId),

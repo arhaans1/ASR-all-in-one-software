@@ -1,4 +1,4 @@
-import { communities, coupons, courses, orders, paymentAccounts, products, refunds, subscriptions, type UserTx } from "@asr/db";
+import { communities, coupons, courses, orders, paymentAccounts, products, refunds, subscriptions, type ShippingAddress, type UserTx } from "@asr/db";
 import { saveConversionTracking } from "./conversion-tracking";
 import type { TrackingValues } from "./tracking";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -9,6 +9,7 @@ import { isPermissionDenied, UserFacingError } from "./errors";
 import { storedPhone } from "./phone";
 import { productHasOffers } from "./offers";
 import { safeHref } from "./page-schema";
+import { checkoutAddress, productCollectsAddress, saveCheckoutAddress } from "./shipping-address";
 import {
   cancelRecurring,
   changeRecurringPlan,
@@ -185,6 +186,8 @@ export const productInput = z
   stockLimit: z.preprocess(emptyNull, z.coerce.number().int("Use a whole number").min(1, "At least 1").max(1_000_000, "At most 1,000,000").nullable()).optional(),
   /** Show "Only N left" on the checkout page (undefined = leave as is). */
   showStockLeft: z.boolean().optional(),
+  /** Ask for a shipping address at checkout (docs/PAYMENTS.md "Shipping address"). */
+  collectAddress: z.boolean().optional(),
 })
   .superRefine((d, ctx) => {
     if (d.gstApplicable && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["gstApplicable"], message: "GST applies to INR prices only" });
@@ -228,6 +231,7 @@ const toRow = (d: z.infer<typeof productInput>) => ({
   ...(d.salesRole !== undefined ? { salesRole: d.salesRole } : {}),
   ...(d.stockLimit !== undefined ? { stockLimit: d.stockLimit } : {}),
   ...(d.showStockLeft !== undefined ? { showStockLeft: d.showStockLeft } : {}),
+  ...(d.collectAddress !== undefined ? { collectAddress: d.collectAddress } : {}),
 });
 
 /** Most products offered in the email designer's Product block. */
@@ -278,6 +282,7 @@ export async function listProducts(tx: UserTx, subAccountId: string) {
       salesRole: products.salesRole,
       stockLimit: products.stockLimit,
       showStockLeft: products.showStockLeft,
+      collectAddress: products.collectAddress,
       stockSold: sql<number | null>`stock.sold`,
       bumpProductId: products.bumpProductId,
       bumpHeadline: products.bumpHeadline,
@@ -637,6 +642,8 @@ export type PublicProduct = {
   trialDays: number;
   /** Limited stock (null: no limit). */
   stock: { limit: number; left: number; soldOut: boolean; showLeft: boolean } | null;
+  /** Ask for a shipping address (docs/PAYMENTS.md "Shipping address"). */
+  collectAddress: boolean;
 };
 
 export type ProductGst = { rate: number; inclusive: boolean; charge: number; tax: number };
@@ -708,6 +715,7 @@ export async function getPublicProduct(tx: UserTx, productId: string): Promise<P
   const stock = await productStock(tx, productId);
   return {
     stock,
+    collectAddress: await productCollectsAddress(tx, productId),
     // Recurring products are one product per charge, at its own price.
     bump: !recurring && x?.bump_product_id ? { productId: x.bump_product_id, name: x.bump_name!, amount: x.bump_amount!, headline: x.bump_headline, description: x.bump_description } : null,
     hasCoupons: !recurring && !!x?.has_coupons,
@@ -789,7 +797,7 @@ export async function quoteCheckout(tx: UserTx, productId: string, input: z.inpu
 export async function startCheckout(
   tx: UserTx,
   productId: string,
-  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; back?: string; tracking?: TrackingValues; cancelUrl?: string },
+  input: z.input<typeof checkoutInput> & { bump?: boolean; coupon?: string; back?: string; tracking?: TrackingValues; cancelUrl?: string; address?: unknown },
   origin: string,
   f: typeof fetch = fetch,
 ) {
@@ -798,13 +806,15 @@ export async function startCheckout(
   const r = await checkoutRow(tx, productId);
   if (!r || r.status !== "active" || !r.encrypted_secret) throw new UserFacingError("This product can't be bought right now.");
   if ((await productStock(tx, productId))?.soldOut) throw new UserFacingError("Sorry, this is sold out.");
+  // Checked before the provider is called, so a missing address never leaves a payment link behind.
+  const address = checkoutAddress(await productCollectsAddress(tx, productId), input.address);
   // Bought from the member portal: come back there (access is granted when the payment is confirmed).
   const back = portalReturnPath(input.back, r.sub_account_id);
   const backQuery = back ? `&back=${encodeURIComponent(back)}` : "";
   // A paid booking passes its booking page (server callers only; never taken from the visitor).
   const cancelUrl = back ? `${origin}${back}` : (input.cancelUrl ?? `${origin}/pay/${productId}`);
   const billing = await billingRowOf(tx, productId);
-  if (billing && billing.billing !== "one_time") return startRecurringCheckout(tx, r, billing, customer, origin, f, { backQuery, cancelUrl }, input.tracking);
+  if (billing && billing.billing !== "one_time") return startRecurringCheckout(tx, r, billing, customer, origin, f, { backQuery, cancelUrl }, input.tracking, address);
   const quote = await quoteCheckout(tx, productId, extras);
   if (!quote) throw new UserFacingError("This product can't be bought right now.");
   if (quote.couponError) throw new UserFacingError(quote.couponError);
@@ -825,6 +835,7 @@ export async function startCheckout(
       ),
     );
     await saveConversionTracking(tx, "order", orderId, input.tracking ?? {});
+    await saveCheckoutAddress(tx, "order", orderId, address);
     const [done] = await tx.execute<{ id: string | null }>(sql`select app.complete_free_order(${orderId}) as id`);
     if (!done?.id) throw new UserFacingError("This order couldn't be completed. Please try again.");
     return { orderId, url: ret };
@@ -848,6 +859,7 @@ export async function startCheckout(
     ),
   );
   await saveConversionTracking(tx, "order", orderId, input.tracking ?? {});
+  await saveCheckoutAddress(tx, "order", orderId, address);
   return { orderId, url: result.url };
 }
 
@@ -864,6 +876,7 @@ async function startRecurringCheckout(
   f: typeof fetch,
   ret: { backQuery: string; cancelUrl: string } = { backQuery: "", cancelUrl: `${origin}/pay/${r.id}` },
   tracking: TrackingValues = {},
+  address: ShippingAddress | null = null,
 ) {
   if (!b.has_webhook_secret || !b.billing_interval) throw new UserFacingError("This product can't be bought right now.");
   const creds = { provider: r.provider, publicKey: r.public_key, secret: decryptSecret(r.encrypted_secret!) };
@@ -910,6 +923,7 @@ async function startRecurringCheckout(
   );
   if (trialDays > 0) await tx.execute(sql`select app.set_subscription_trial(${subscriptionId}, ${trialDays})`);
   await saveConversionTracking(tx, "subscription", subscriptionId, tracking);
+  await saveCheckoutAddress(tx, "subscription", subscriptionId, address);
   // Razorpay: the page opens Checkout with these options so Razorpay posts the signed result back
   // to us and the buyer lands on the thank-you page. `url` (the hosted page) is the fallback.
   return { orderId: subscriptionId, url: result.url, razorpay: result.razorpay ?? null };
