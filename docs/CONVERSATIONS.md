@@ -216,6 +216,14 @@ internal notes don't count), so a contact who emailed and then sent a WhatsApp s
 the filter above and the search, and stays in the address (`?ch=whatsapp`). Read as the signed-in person
 (`listConversations` with `channel`, RLS).
 
+## Bulk actions
+
+Each row in the inbox list has a checkbox, like GoHighLevel's. Tick some (or **Select all** for the rows on screen),
+pick an action and press **Apply**: **Mark as read**, **Mark as unread**, **Close**, **Reopen**, **Star**, **Remove
+star**, or **Assign to** a team member (or **Nobody**). Up to 200 conversations at a time. The change is made as the
+signed-in person, so row-level security decides which threads change (`bulkUpdateConversations` in
+`packages/core/src/conversation-bulk.ts`); assigning someone who doesn't work in the account is refused.
+
 ## Star and mark as unread
 
 - **Star** (the star in a thread's header): shared with the whole team, like GoHighLevel's star. Starred threads show a small star in the list and have their own **Starred** filter. Stored as `conversations.starred` (migration 0244).
