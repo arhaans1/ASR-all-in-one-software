@@ -55,7 +55,7 @@ beforeAll(async () => {
   subAccountId = await as(owner)((tx) => createSubAccount(tx, { agencyId, name: "Smile Dental" }));
   await t.admin.execute(sql`update public.agencies set plan = 'pro' where id = ${agencyId}`);
   await t.admin.insert(subAccountMembers).values({ subAccountId, agencyId, userId: staff, role: "user", modules: ["contacts"] });
-  await as(owner)((tx) => createCustomField(tx, { agencyId, subAccountId }, { object: "contact", label: "Treatment", key: "treatment", type: "select", options: ["Whitening", "Braces", "Implants"] }));
+  await as(owner)((tx) => createCustomField(tx, { agencyId, subAccountId }, { object: "contact", label: "Treatment", type: "select", options: ["Whitening", "Braces", "Implants"] }));
 });
 afterAll(async () => {
   await t?.cleanup();

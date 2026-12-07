@@ -2055,6 +2055,29 @@ describe("webinar watch sessions", () => {
   });
 });
 
+describe("lesson video positions", () => {
+  it("only the student portal saves where a student is in a video; the team with courses reads it", async () => {
+    const { courses, courseModules, courseLessons, courseEnrollments, lessonVideoPositions } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Resume course", status: "published" }).returning());
+    const [m] = await as(ids.clientAdmin, (tx) => tx.insert(courseModules).values({ ...base, courseId: course!.id, title: "One", position: 0 }).returning());
+    const [l] = await as(ids.clientAdmin, (tx) => tx.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m!.id, title: "Intro", videoUrl: "https://youtu.be/abc" }).returning());
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Rae", email: "rae@example.com" }).returning());
+    const [e] = await as(ids.clientAdmin, (tx) => tx.insert(courseEnrollments).values({ ...base, courseId: course!.id, contactId: c!.id }).returning());
+    const row = { ...base, enrollmentId: e!.id, lessonId: l!.id, positionSeconds: 90, durationSeconds: 600 };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(lessonVideoPositions).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_save_video_position(${ids.subA1}, ${c!.id}, ${l!.id}, 90, 600)`)))).toBe("42501");
+    expect(await withService(t.admin, (tx) => tx.execute<{ ok: boolean }>(sql`select app.student_save_video_position(${ids.subA1}, ${c!.id}, ${l!.id}, 90, 600) as ok`))).toEqual([{ ok: true }]);
+    // Another account's lesson id with this account: nothing.
+    expect(await withService(t.admin, (tx) => tx.execute<{ ok: boolean }>(sql`select app.student_save_video_position(${ids.subB1}, ${c!.id}, ${l!.id}, 90, 600) as ok`))).toEqual([{ ok: false }]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(lessonVideoPositions))).toHaveLength(1);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(lessonVideoPositions).set({ positionSeconds: 1 })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(lessonVideoPositions)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(lessonVideoPositions))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(lessonVideoPositions)).catch(() => [])).toEqual([]);
+  });
+});
+
 describe("live webinar messages", () => {
   it("the team posts as itself only, can only pin, highlight or hide, and attendees' rows come from the server", async () => {
     const { webinars, webinarLiveMessages } = await import("../src/schema");
@@ -4578,5 +4601,23 @@ describe("client-account logo uploads (branding bucket)", () => {
     expect(await canWrite(ids.clientAdmin, `${ids.agencyB}/${ids.subA1}/logo-1.png`)).toBe(false);
     expect(await canWrite(ids.clientAdmin, `${ids.agencyA}/logo-1.png`)).toBe(false);
     expect(await canWrite(ids.clientAdmin, "not-a-path")).toBe(false);
+  });
+});
+
+describe("brand kits", () => {
+  it("everyone in the account reads the kit; settings.edit saves it; nobody deletes it; other agencies and visitors see nothing", async () => {
+    const { brandKits } = await import("../src/schema");
+    const kit = { agencyId: ids.agencyA, subAccountId: ids.subA1, colors: ["#1f6feb", "#f97316"], font: "serif", tagline: "Smiles", voice: "Warm" };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(brandKits).values(kit)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(brandKits).values(kit)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(brandKits).values({ ...kit, colors: ["#1F6FEB"] })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(brandKits).values({ ...kit, colors: ["red"] })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(brandKits).values({ ...kit, font: "comic" })))).toBe("23514");
+    await as(ids.clientAdmin, (tx) => tx.insert(brandKits).values(kit));
+    expect((await as(ids.clientUser, (tx) => tx.select().from(brandKits)))[0]?.colors).toEqual(["#1f6feb", "#f97316"]);
+    expect(await as(ids.clientUser, (tx) => tx.update(brandKits).set({ tagline: "x" }).returning())).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(brandKits)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(brandKits))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(brandKits)).catch(() => [])).toEqual([]);
   });
 });

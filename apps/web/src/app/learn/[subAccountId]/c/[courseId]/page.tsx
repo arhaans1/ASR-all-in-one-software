@@ -1,4 +1,4 @@
-import { formatCertificateCode, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed } from "@asr/core";
+import { formatCertificateCode, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed, videoEndTrackable } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { isImageUrl } from "@asr/core/lesson-images";
 import { ArrowLeft, Award, CheckCircle2, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
@@ -13,6 +13,7 @@ import { setLessonDoneAction } from "../../actions";
 import { LessonComments } from "./lesson-comments";
 import { AssignmentCard } from "./assignment-card";
 import { QuizCard } from "./quiz-card";
+import { LessonVideo, WatchToEnd } from "./lesson-video";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
 
@@ -112,6 +113,15 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   const idx = unlockedLessons.findIndex((l) => l.id === lesson?.id);
   const next = idx >= 0 ? unlockedLessons[idx + 1] : undefined;
   const embed = videoEmbed(lesson?.video_url);
+  // "Lessons with a video" (docs/COURSES.md "Completing with the video"): only players that tell us the video ended.
+  const followVideo = !!lesson && embed?.kind !== "link" && videoEndTrackable(lesson.video_url);
+  const doneForm = lesson ? (
+    <form action={setLessonDoneAction.bind(null, subAccountId, courseId, lesson.id, !lesson.completed)}>
+      <button className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: lesson.completed ? "#16a34a" : color }}>
+        <CheckCircle2 className="size-4" /> {lesson.completed ? "Completed" : "Mark as complete"}
+      </button>
+    </form>
+  ) : null;
   const finished = all.length > 0 && done === all.length;
   const comments = lesson ? await withService(db, (tx) => studentLessonComments(tx, subAccountId, contactId, lesson.id)) : null;
   const certificate = finished ? await withService(db, (tx) => studentCertificate(tx, subAccountId, contactId, courseId)) : null;
@@ -193,7 +203,17 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
           {lesson ? (
             <div className="space-y-6">
             <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
-              {embed && embed.kind !== "link" && lesson.video_url ? <WrappedPlayer url={lesson.video_url} title={lesson.title} /> : null}
+              {embed && embed.kind !== "link" && lesson.video_url ? (
+                <LessonVideo
+                  key={lesson.id}
+                  url={lesson.video_url}
+                  title={lesson.title}
+                  subAccountId={subAccountId}
+                  resumeAt={followVideo ? lesson.resume_at : 0}
+                  lessonId={lesson.id}
+                  complete={followVideo && course.video_completion === "auto" && !lesson.completed && !lesson.quiz?.required && !lesson.assignment?.required ? setLessonDoneAction.bind(null, subAccountId, courseId, lesson.id, true) : undefined}
+                />
+              ) : null}
               <div className="space-y-4 p-6">
                 <h1 className="text-2xl font-bold">{lesson.title}</h1>
                 {embed?.kind === "link" ? <a href={embed.href} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color }}>Watch the video</a> : null}
@@ -216,12 +236,10 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                     <p className="text-sm text-black/55">Pass the quiz to complete this lesson.</p>
                   ) : lesson.assignment?.required && !lesson.completed ? (
                     <p className="text-sm text-black/55">Your assignment needs to be approved to complete this lesson.</p>
+                  ) : followVideo && course.video_completion === "required" && !lesson.completed ? (
+                    <WatchToEnd key={lesson.id} lessonId={lesson.id}>{doneForm}</WatchToEnd>
                   ) : (
-                    <form action={setLessonDoneAction.bind(null, subAccountId, courseId, lesson.id, !lesson.completed)}>
-                      <button className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: lesson.completed ? "#16a34a" : color }}>
-                        <CheckCircle2 className="size-4" /> {lesson.completed ? "Completed" : "Mark as complete"}
-                      </button>
-                    </form>
+                    doneForm
                   )}
                   {next ? (
                     <Link href={`/learn/${subAccountId}/c/${courseId}?l=${next.id}`} className="text-sm font-medium hover:underline">Next: {next.title} →</Link>
