@@ -16,6 +16,7 @@ import {
   removePostImage,
   linkGroupToCourse,
   sendReplyNotice,
+  setMemberChat,
   saveChannel,
   saveCommunityEvent,
   setProductAccess,
@@ -208,6 +209,16 @@ export async function setMemberAction(sub: string, id: string, memberId: string,
     await scope(sub);
     await asUser((tx) => setMemberStatus(tx, sub, memberId, status));
     revalidatePath(path(sub, id));
+  });
+}
+
+export async function memberChatAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    const on = form.get("memberChat") === "on";
+    await asUser((tx) => setMemberChat(tx, sub, on));
+    revalidatePath(path(sub, id));
+    return { message: on ? "Members can message each other." : "Member chat is off." };
   });
 }
 

@@ -1651,6 +1651,47 @@ describe("community", () => {
     expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from public.community_event_reminders`))).toEqual([]);
   });
 
+  it("member chat: private to the two members; nobody signed in reads or writes it; only the server's portal functions", async () => {
+    const { communities, contacts } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [a, b] = await as(ids.clientAdmin, (tx) => tx.insert(contacts).values([{ ...base, firstName: "Chat A" }, { ...base, firstName: "Chat B" }]).returning());
+    const [lo, hi] = [a!.id, b!.id].sort();
+    // Only the main community can turn it on.
+    const [grp] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Chat group", kind: "group" }).returning());
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communities).set({ memberChat: true }).where(eq(communities.id, grp!.id))))).toBe("23514");
+    // The tables: no policies at all, so even the account's admin and the agency owner can't read or write them.
+    for (const who of [ids.clientAdmin, ids.ownerA]) {
+      for (const q of [sql`select * from public.member_chats`, sql`select * from public.member_chat_messages`, sql`select * from public.member_blocks`]) {
+        expect(await pgError(as(who, (tx) => tx.execute(q)))).toBe("42501");
+      }
+    }
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.member_chats (agency_id, sub_account_id, contact_a, contact_b) values (${ids.agencyA}, ${ids.subA1}, ${lo}, ${hi})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.member_blocks (agency_id, sub_account_id, contact_id, blocked_contact_id) values (${ids.agencyA}, ${ids.subA1}, ${a!.id}, ${b!.id})`)))).toBe("42501");
+    for (const q of [sql`select * from public.member_chats`, sql`select * from public.member_chat_messages`, sql`select * from public.member_blocks`]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    // The portal functions are for the server only (after it checks the signed student session).
+    const fns = [
+      sql`select app.student_chats(${ids.subA1}, ${a!.id})`,
+      sql`select app.student_chat_unread(${ids.subA1}, ${a!.id})`,
+      sql`select app.student_chat(${ids.subA1}, ${a!.id}, ${b!.id})`,
+      sql`select app.student_send_chat(${ids.subA1}, ${a!.id}, ${b!.id}, 'hi')`,
+      sql`select app.student_block_member(${ids.subA1}, ${a!.id}, ${b!.id}, true)`,
+      sql`select app.member_chat_notice(${ids.subA1})`,
+      sql`select app.member_can_chat(${ids.subA1}, ${a!.id}, ${b!.id})`,
+      sql`select app.member_chat_on(${ids.subA1})`,
+    ];
+    for (const q of fns) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    // Off by default: the server's portal call reports it off.
+    const [r] = await service((tx) => tx.execute<{ u: number | null }>(sql`select app.student_chat_unread(${ids.subA1}, ${a!.id}) as u`));
+    expect(r!.u).toBeNull();
+  });
+
   it("members post, comment and like through the portal; the team posts as itself; counters stay in step", async () => {
     const { communities, communityChannels, communityMembers, communityPosts, communityComments, communityLikes } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);

@@ -45,7 +45,8 @@ Signing in lands on the **Community** tab. The tabs are (`apps/web/src/app/learn
 | Groups | `/learn/<sub>/groups[/<id>]` | Every group down the side (chips on phones); open groups show their feed, locked ones the lock message and Pay buttons. |
 | Learning | `/learn/<sub>/learning` | Every course as a thumbnail: open ones with progress, locked ones with a lock and the lowest price. A locked course (`/c/<id>`) shows its card, the lock message and Pay buttons. |
 | Calendar | `/learn/<sub>/calendar` | Upcoming live events from the community and every group the member can open, by day on the account's clock: Join (highlighted 15 minutes before and while live), Add to Google Calendar and an `.ics` download (`/calendar/<event>/ics`). |
-| Members | `/learn/<sub>/members` | Everyone in the main community, most active first: name, level, points, bio and link; search by name. |
+| Members | `/learn/<sub>/members` | Everyone in the main community, most active first: name, level, points, bio and link; search by name. With member chat on, a **Message** button by each name. |
+| Chats | `/learn/<sub>/chats[/<contact>]` | Only with member chat on (below): your conversations with other members, newest first, with a count of unread ones on the tab. |
 | Leaderboard | `/learn/<sub>/leaderboard?p=7d\|30d\|all` | Your level and progress, the top 20 for the period, and how many members are at each level. |
 | Profile | `/learn/<sub>/account` | Your level, bio, link and email settings; subscriptions and payment plans (cancel, change plan). |
 
@@ -80,6 +81,31 @@ one per line (up to 80 characters each, all different). Answers can't be changed
   The portal votes and reads results only through `app.community_poll_vote(sub, contact, post, choice)` and
   `app.community_polls(sub, contact, post_ids)` (`withService` after the signed student session; members of the
   post's community only). Migrations 0384/0385. Code: `packages/core/src/community-polls.ts`.
+
+## Member chat
+
+Members can message each other one to one, as in GHL's and Skool's community chat. It's **off** until the team
+turns on **Let members message each other** in the main community's Settings (`communities.member_chat`, the main
+community only). Then members get a **Chats** tab (with an unread count) and a **Message** button by each name on the
+Members page.
+
+- Anyone who can open the main community can message anyone else who can. Losing access ends it: old conversations
+  stay listed but can't be answered.
+- Chats are private between the two members. **The team can't read them**: the three tables
+  (`member_chats`, `member_chat_messages`, `member_blocks`) have row-level security with no policies, so only the
+  server's portal functions use them, after checking the signed student session.
+- **Block**: either member can block the other from the conversation. Neither can then message the other until it's
+  undone (Unblock).
+- Limits: messages up to 2,000 characters; 30 messages in 10 minutes and 20 new conversations a day per member.
+- **Email**: when a message arrives, the other member gets "X sent you a message" from the account's own email with a
+  link to the conversation. Never the message text (emails are recorded in the team's conversation with the contact).
+  Not while they read the conversation in the last 10 minutes, at most one every 6 hours per conversation, and not
+  when they unsubscribed or turned reply emails off.
+- The page refreshes itself every few seconds while it's open.
+- Audit: who started a conversation with whom and blocks (ids only, never text); messages only when deleted.
+
+Functions (`withService`): `student_chats`, `student_chat` (opens one and marks it read), `student_send_chat`,
+`student_block_member`, `student_chat_unread` (NULL while chat is off), `member_chat_notice`.
 
 ## Points and levels
 
@@ -215,7 +241,7 @@ haven't turned announcement emails off. `community_posts.broadcast_id` records t
 ## Database functions (portal, `withService` after the signed session)
 
 `student_space`, `student_communities` (what the member can open), `student_leaderboard`,
-`student_members`, `student_events`, `student_notifications`, `student_mark_notifications_read`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
+`student_members`, `student_events`, `student_chats`, `student_chat`, `student_send_chat`, `student_block_member`, `student_chat_unread`, `member_chat_notice`, `student_notifications`, `student_mark_notifications_read`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
 the team's comment action after the RLS insert), `community_feed` / `community_post`
 / `community_create_post` / `community_add_comment` / `community_toggle_like` / `community_delete_own`
 (all gated by `community_is_member`), `ensure_general_community`. Staff use the tables under RLS

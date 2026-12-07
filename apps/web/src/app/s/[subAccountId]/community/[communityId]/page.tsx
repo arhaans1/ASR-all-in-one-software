@@ -10,7 +10,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { PostImageField } from "./post-image-field";
-import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, linkGroupAction, pinAction, pollClosedAction, productGrantAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
+import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, linkGroupAction, memberChatAction, pinAction, pollClosedAction, productGrantAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
@@ -240,6 +240,15 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           ) : (
             <Card>
               <CardHeader title="Main community" description="Everyone with access to any of your courses or groups can open it. It's the first thing members see in the portal." />
+              <CardBody>
+                <ActionForm action={memberChatAction.bind(null, subAccountId, communityId)} className="space-y-3">
+                  <label className="flex items-start gap-2 text-sm text-ink">
+                    <input type="checkbox" name="memberChat" defaultChecked={c.memberChat} className="mt-0.5 accent-brand" />
+                    <span>Let members message each other<span className="block text-xs text-muted">Members get a Chats tab and a Message button on the Members page. Chats are private between the two members: your team doesn&apos;t see them. Members can block someone, and get an email when a new message waits.</span></span>
+                  </label>
+                  <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
+                </ActionForm>
+              </CardBody>
             </Card>
           )}
           <Card>

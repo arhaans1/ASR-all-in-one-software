@@ -1,5 +1,5 @@
 import "server-only";
-import { ensurePortalCommunity, studentHome, studentNotifications, studentSpace, type StudentHome, type StudentSpace } from "@asr/core";
+import { ensurePortalCommunity, studentChatUnread, studentHome, studentNotifications, studentSpace, type StudentHome, type StudentSpace } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { notFound, redirect } from "next/navigation";
 import { currentStudent } from "@/lib/learn";
@@ -20,7 +20,9 @@ export async function portalFor(sub: string, contactId: string): Promise<Portal 
     }
     // The bell's count; a failure here never blocks the portal.
     const unread = await studentNotifications(tx, sub, contactId).then((n) => n.unread).catch(() => 0);
-    return { home: { ...home, unread_notifications: unread } as Portal["home"], space };
+    // Member chat: the Chats tab and its badge (null: chat is off).
+    const unreadChats = await studentChatUnread(tx, sub, contactId).catch(() => null);
+    return { home: { ...home, unread_notifications: unread, unread_chats: unreadChats } as Portal["home"], space };
   });
   return data ? { contactId, ...data, color: brandColor(data.home) } : null;
 }

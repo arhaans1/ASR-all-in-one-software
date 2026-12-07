@@ -344,6 +344,8 @@ export type StudentHome = {
   courses: { id: string; title: string; description: string | null; cover_image_url: string | null; lessons: number; completed: number }[];
   /** Unread notifications for the portal's bell (added by the portal loader). */
   unread_notifications?: number;
+  /** Member chat: unread messages; undefined / null when chat is off (no Chats tab). */
+  unread_chats?: number | null;
 };
 export type StudentCourse = {
   id: string;

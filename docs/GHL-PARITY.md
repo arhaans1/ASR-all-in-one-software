@@ -144,6 +144,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Community polls | Polls in community posts | Same on team posts: 2 to 6 answers, members vote (and change or take back their vote) in the portal and see the results; the team sees the counts and closes the poll (docs/COMMUNITY.md "Polls") |
 | Community event reminders | Email reminders before community events | Same: per event, "A day before" and / or "An hour before", from the client's own email to members who haven't turned announcement emails off; moved events remind again (docs/COMMUNITY.md "Event reminders") |
 | Product inventory | Track a product's quantity; out of stock stops sales | Same: a product's **Limited stock** (seats, copies) with an optional "Only N left" on the checkout; sold out stops checkouts, drops the order bump and skips the upsell; refunds free a place (docs/PAYMENTS.md "Limited stock") |
+| Community chat | Members message each other privately in the community | Same, off until the team turns it on: a Chats tab and Message buttons on Members; private to the two members (the team can't read them), block, limits, and "X sent you a message" emails without the text (docs/COMMUNITY.md "Member chat") |
 
 ## Reporting
 

@@ -98,6 +98,7 @@ export * from "./lesson-comments";
 export * from "./community";
 export * from "./community-polls";
 export * from "./community-events";
+export * from "./member-chat";
 export * from "./community-images";
 export * from "./webinar-schedule";
 export * from "./webinars";
