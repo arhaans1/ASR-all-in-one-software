@@ -124,6 +124,10 @@ export function Thread({
   const stickyQr = qrNumbers.find((n) => n.id === c.whatsappQrChannelId);
   const [body, setBody] = useState("");
   const [subject, setSubject] = useState("");
+  /** Email copies: shown once "Cc / Bcc" is pressed (addresses separated by commas). */
+  const [copies, setCopies] = useState(false);
+  const [cc, setCc] = useState("");
+  const [bcc, setBcc] = useState("");
   const [addSignature, setAddSignature] = useState(true);
   // null until the person ticks or unticks it: then it follows the window, so a reply that arrives while the
   // thread is open switches the composer to free-form instead of staying on "template needed".
@@ -220,7 +224,7 @@ export function Thread({
           ? { channel: dmIdentity.platform, body, social: { kind: "dm", accountId: dmIdentity.accountId } }
           : templateMode && chosen
           ? { channel: "whatsapp", body: "", template: { id: chosen.id, params: tpl.params, header: tpl.header, urlButtons: tpl.urlButtons }, sendAt: scheduling ? sendAt : undefined }
-          : { channel: channel as Exclude<Send, `dm:${string}`>, body, subject: channel === "email" ? subject : undefined, signature: channel === "email" && !!signature && addSignature, attachments: canAttach ? files : [], sendAt: scheduling ? sendAt : undefined, qrChannelId: channel === "whatsapp_qr" ? qrFrom : undefined },
+          : { channel: channel as Exclude<Send, `dm:${string}`>, body, subject: channel === "email" ? subject : undefined, signature: channel === "email" && !!signature && addSignature, ...(channel === "email" && copies ? { cc, bcc } : {}), attachments: canAttach ? files : [], sendAt: scheduling ? sendAt : undefined, qrChannelId: channel === "whatsapp_qr" ? qrFrom : undefined },
       );
       if (!res.ok) return void toast.error(res.error);
       if (res.data === "failed") toast.error("Couldn't send. See the message for details.");
@@ -231,6 +235,9 @@ export function Thread({
       }
       setBody("");
       setSubject("");
+      setCc("");
+      setBcc("");
+      setCopies(false);
       setFiles([]);
       setReply(null);
       setTpl(emptyTemplateValue);
@@ -325,7 +332,7 @@ export function Thread({
         {visible.map((m) => {
           const mine = m.direction !== "inbound";
           return (
-            <div key={m.id} className={cn("flex", mine ? "justify-end" : "justify-start")}>
+            <div key={m.id} id={m.direction === "note" ? `note-${m.id}` : undefined} className={cn("flex", mine ? "justify-end" : "justify-start")}>
               <div
                 className={cn(
                   "max-w-[80%] rounded-2xl px-3.5 py-2 text-sm shadow-xs",
@@ -334,6 +341,13 @@ export function Thread({
               >
                 {m.direction === "note" ? <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide opacity-70">Internal note</p> : null}
                 {m.subject ? <p className="font-semibold">{m.subject}</p> : null}
+                {m.cc?.length || m.bcc?.length ? (
+                  <p className="text-[11px] opacity-80">
+                    {m.cc?.length ? `Cc: ${m.cc.join(", ")}` : ""}
+                    {m.cc?.length && m.bcc?.length ? " · " : ""}
+                    {m.bcc?.length ? `Bcc: ${m.bcc.join(", ")}` : ""}
+                  </p>
+                ) : null}
                 {m.body ? <p className="whitespace-pre-wrap break-words">{m.body}</p> : null}
                 {m.social?.mediaUrl ? (
                   <a href={m.social.mediaUrl} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs underline-offset-2 hover:underline">
@@ -475,6 +489,17 @@ export function Thread({
             </Select>
           ) : null}
           {channel === "email" ? <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" className="h-8 flex-1 text-sm" /> : null}
+          {channel === "email" && !copies ? (
+            <Button type="button" variant="ghost" size="sm" className="h-8 px-2 text-xs" onClick={() => setCopies(true)}>
+              Cc / Bcc
+            </Button>
+          ) : null}
+          {channel === "email" && copies ? (
+            <>
+              <Input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc: name@example.com, …" aria-label="Cc" className="h-8 min-w-48 flex-1 text-sm" />
+              <Input value={bcc} onChange={(e) => setBcc(e.target.value)} placeholder="Bcc (hidden from others)" aria-label="Bcc" className="h-8 min-w-48 flex-1 text-sm" />
+            </>
+          ) : null}
           {!templateMode ? (
             <Select
               value=""
@@ -513,6 +538,27 @@ export function Thread({
                   </optgroup>
                 ) : null;
               })}
+            </Select>
+          ) : null}
+          {channel === "note" && team.some((m) => m.userId !== meId) ? (
+            <Select
+              value=""
+              onChange={(e) => {
+                const who = team.find((m) => m.userId === e.target.value);
+                if (!who) return;
+                const before = body.slice(0, bodyBox.current?.selectionStart ?? body.length);
+                insertText((before && !/\s$/.test(before) ? " " : "") + `@${who.name} `);
+              }}
+              aria-label="Mention a teammate"
+              title="They get an alert in the app and by email"
+              className="h-8 w-auto text-xs"
+            >
+              <option value="">@ Mention</option>
+              {team
+                .filter((m) => m.userId !== meId)
+                .map((m) => (
+                  <option key={m.userId} value={m.userId}>{m.name}</option>
+                ))}
             </Select>
           ) : null}
           {channel === "whatsapp" ? (
