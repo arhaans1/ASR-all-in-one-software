@@ -1,6 +1,6 @@
 import { calendarChoices, canManage, formChoices, getAccountBrandKit, getPage, listGlobalSections, productChoices, siteFormPath, visibleModules, type BrandKit, type GlobalSection } from "@asr/core";
 import { loadPageCheckouts } from "@/lib/page-checkouts";
-import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
+import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -78,10 +78,11 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
   const formList = choices.formList;
   const calendarList = canCalendars ? choices.calendarList : [];
   const productList = choices.productList;
-  const [forms, calendars, checkouts] = await Promise.all([
+  const [forms, calendars, checkouts, reviews] = await Promise.all([
     loadPageForms(subAccountId, page.content, formList.map((f) => f.id)),
     loadPageCalendars(subAccountId, page.content, calendarList.map((c) => c.id)),
     loadPageCheckouts(subAccountId, page.content, productList.map((p) => p.id)),
+    loadPageReviews(subAccountId, page.content, true),
   ]);
 
   return (
@@ -100,6 +101,7 @@ export default async function EditPage({ params }: { params: Promise<{ subAccoun
         forms={forms}
         formOptions={formList.map((f) => ({ id: f.id, name: f.name }))}
         calendars={calendars}
+        reviews={reviews}
         calendarOptions={calendarList.map((c) => ({ id: c.id, name: c.name }))}
         checkouts={checkouts}
         productOptions={productList}

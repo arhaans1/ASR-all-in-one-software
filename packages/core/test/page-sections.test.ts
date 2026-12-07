@@ -80,6 +80,20 @@ describe("gallery and logos sections", () => {
     expect([SECTION_LABELS.progress, SECTION_LABELS.audio]).toEqual(["Progress bar", "Audio"]);
   });
 
+  it("tabs, image slider and divider: blank versions pass; only tabs goes to the AI", () => {
+    const tabs = blankSection("tabs");
+    expect(sectionSchema.parse(tabs)).toMatchObject({ type: "tabs", items: [{ label: "Who it's for" }, { label: "What you get" }, { label: "How it works" }] });
+    expect(sectionSchema.safeParse({ ...tabs, items: Array.from({ length: 7 }, () => ({ label: "x", body: "y" })) }).success).toBe(false);
+    expect(sectionSchema.parse(blankSection("slider"))).toMatchObject({ type: "slider", autoplay: true, slides: [{ imageUrl: "" }, {}, {}] });
+    expect(sectionSchema.parse(blankSection("divider"))).toEqual({ type: "divider", style: "line", size: "md" });
+    expect(sectionSchema.safeParse({ type: "divider", style: "zigzag", size: "md" }).success).toBe(false);
+    expect(AI_SECTION_TYPES).toContain("tabs");
+    expect(AI_SECTION_TYPES).not.toContain("slider");
+    expect(AI_SECTION_TYPES).not.toContain("divider");
+    expect(aiSectionSchema.safeParse({ section: blankSection("tabs") }).success).toBe(true);
+    expect([SECTION_LABELS.tabs, SECTION_LABELS.slider, SECTION_LABELS.divider]).toEqual(["Tabs", "Image slider", "Divider / space"]);
+  });
+
   it("evergreen countdowns: 'evergreen:<minutes>' up to 30 days, not a date", () => {
     expect(evergreenMinutes("evergreen:90")).toBe(90);
     expect(evergreenMinutes(" evergreen:1440 ")).toBe(1440);

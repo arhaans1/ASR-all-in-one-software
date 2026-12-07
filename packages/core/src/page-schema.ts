@@ -246,6 +246,35 @@ export const audioSection = z.object({
   audioUrl: z.string().describe('https link to an audio file, or "" if none was given (never invent links)'),
 });
 
+/** Tabs: a heading and 2 to 6 tabs (a label and a paragraph each), e.g. "Who it's for", "What you get", "How it works". */
+export const tabsSection = z.object({
+  type: z.literal("tabs"),
+  heading: z.string().nullable(),
+  items: z.array(z.object({ label: z.string().describe("A short tab name (1 to 3 words)"), body: z.string() })).max(6).describe("2 to 4 tabs"),
+});
+
+/** An image slider (carousel): pictures one at a time with arrows and dots, optionally moving on by itself. */
+export const sliderSection = z.object({
+  type: z.literal("slider"),
+  heading: z.string().nullable(),
+  slides: z.array(z.object({ imageUrl, alt: z.string(), caption: z.string().nullable() })).max(12),
+  autoplay: z.boolean().describe("Moves to the next picture every 5 seconds"),
+});
+
+/** The account's real reviews (docs/REPUTATION.md "Reviews widget"): the ones the team shows, each allowed by the customer. */
+export const reviewsSection = z.object({
+  type: z.literal("reviews"),
+  heading: z.string().nullable(),
+  limit: z.number().int().min(1).max(24).describe("How many reviews to show, newest first"),
+});
+
+/** A divider: a line, dots or just space between sections. */
+export const dividerSection = z.object({
+  type: z.literal("divider"),
+  style: z.enum(["line", "dots", "space"]),
+  size: z.enum(["sm", "md", "lg"]).describe("How much space around it"),
+});
+
 /** A thin announcement bar (an offer, an event, a deadline): a short line, an optional countdown and button; can stay at the top. */
 export const barSection = z.object({
   type: z.literal("bar"),
@@ -291,6 +320,9 @@ export const SECTION_SCHEMAS = [
   videoSection,
   countdownSection,
   gallerySection,
+  sliderSection,
+  tabsSection,
+  reviewsSection,
   logosSection,
   stepsSection,
   teamSection,
@@ -301,17 +333,18 @@ export const SECTION_SCHEMAS = [
   barSection,
   progressSection,
   audioSection,
+  dividerSection,
   codeSection,
 ] as const;
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
 /**
- * What AI models fill in: every section but the order form (a real product), custom code (only people add code), the
- * picture-only ones (gallery, logos), which need the account's real pictures, the team (real people), social links (real
- * profiles), the site's menu bar, footer and announcement bar (shared across a site's pages), the progress bar and audio
- * player (funnel steps and real files), and the map (a real address).
+ * What AI models fill in: every section but the order form (a real product), custom code (only people add code), the picture-only ones (gallery,
+ * logos), which need the account's real pictures, the team (real people), social links (real profiles), the site's menu bar,
+ * footer and announcement bar (shared across a site's pages), the progress bar and audio player (funnel steps and real
+ * files), the map (a real address), the image slider (real pictures), dividers (layout only) and reviews (real customers' words).
  */
-const NOT_FOR_AI: readonly unknown[] = [checkoutSection, codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection];
+const NOT_FOR_AI: readonly unknown[] = [checkoutSection, codeSection, gallerySection, logosSection, teamSection, socialSection, headerSection, footerSection, barSection, progressSection, audioSection, mapSection, sliderSection, dividerSection, reviewsSection];
 const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
@@ -336,6 +369,9 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   video: "Video",
   countdown: "Countdown",
   gallery: "Gallery",
+  slider: "Image slider",
+  tabs: "Tabs",
+  reviews: "Reviews",
   logos: "Logos",
   steps: "Steps",
   team: "Team",
@@ -346,6 +382,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   bar: "Announcement bar",
   progress: "Progress bar",
   audio: "Audio",
+  divider: "Divider / space",
   code: "Custom code",
 };
 
@@ -528,6 +565,18 @@ export function blankSection(type: SectionType): Section {
       return { type, label: "Almost there: step 2 of 2", percent: 50 };
     case "audio":
       return { type, heading: "Listen", audioUrl: "" };
+    case "tabs":
+      return { type, heading: "Everything you need to know", items: [
+        { label: "Who it's for", body: "Say who this is for and the problem they have." },
+        { label: "What you get", body: "List what's included." },
+        { label: "How it works", body: "Explain the steps from signing up to getting results." },
+      ] };
+    case "slider":
+      return { type, heading: null, slides: [1, 2, 3].map((n) => ({ imageUrl: "", alt: `Picture ${n}`, caption: null })), autoplay: true };
+    case "divider":
+      return { type, style: "line", size: "md" };
+    case "reviews":
+      return { type, heading: "What our customers say", limit: 6 };
     case "code":
       return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }

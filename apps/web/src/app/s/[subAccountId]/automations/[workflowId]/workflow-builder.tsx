@@ -1837,6 +1837,44 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           <p className="text-xs text-muted">Shows on the contact and under Contacts → Tasks. 0 = no due time. Without an owner (or with nobody chosen) the task is unassigned.</p>
         </div>
       );
+    case "manual_action":
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-48">
+              <Label htmlFor={f("mk")}>What to do</Label>
+              <Select id={f("mk")} value={s.kind} disabled={disabled} onChange={(e) => onChange({ kind: e.target.value as "call" })}>
+                <option value="call">Call</option>
+                <option value="whatsapp">WhatsApp message</option>
+                <option value="email">Email</option>
+                <option value="other">Something else</option>
+              </Select>
+            </div>
+            <div className="min-w-56 flex-1"><Label htmlFor={f("mt")} hint="merge fields work">Title</Label><Input id={f("mt")} value={s.title} disabled={disabled} onChange={(e) => onChange({ title: e.target.value })} /></div>
+          </div>
+          <div><Label htmlFor={f("mi")} hint="optional, merge fields work">Instructions for the team</Label><Textarea id={f("mi")} rows={3} value={s.instructions} disabled={disabled} onChange={(e) => onChange({ instructions: e.target.value })} placeholder="What to say, what to offer, what to note down" /></div>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-56">
+              <Label htmlFor={f("ma")}>Give it to</Label>
+              <Select id={f("ma")} value={s.assignTo} disabled={disabled} onChange={(e) => onChange({ assignTo: e.target.value as "owner" })}>
+                <option value="owner">The contact&apos;s owner</option>
+                <option value="user">Someone on the team</option>
+                <option value="none">Anyone on the team</option>
+              </Select>
+            </div>
+            {s.assignTo === "user" ? (
+              <div className="w-56">
+                <Label htmlFor={f("mu")}>Person</Label>
+                <Select id={f("mu")} value={s.userId} disabled={disabled} onChange={(e) => onChange({ userId: e.target.value })}>
+                  <option value="">Choose…</option>
+                  {options.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </Select>
+              </div>
+            ) : null}
+          </div>
+          <p className="text-xs text-muted">Shows under Contacts → Manual actions. The automation waits here until someone marks it done or skips it, then carries on at once. A test run skips this step.</p>
+        </div>
+      );
     case "move_opportunity": {
       const pipeline = options.pipelines.find((p) => p.id === s.pipelineId);
       return (
@@ -1923,7 +1961,7 @@ function EmailDesignDialog({ subAccountId, step, disabled, onChange }: { subAcco
       description={`Subject: ${step.subject}`}
       trigger={<Button type="button" size="sm" variant="secondary" disabled={disabled}>{step.design ? "Edit design" : "Design email…"}</Button>}
     >
-      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} templates={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>), onTemplate: (templateId) => onChange({ templateId } as Partial<SimpleStep>) }} />
+      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} templates={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>), onTemplate: (templateId) => onChange({ templateId } as Partial<SimpleStep>) }} ai={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>) }} />
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
         <Button

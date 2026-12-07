@@ -29,6 +29,7 @@ const LABELS: Record<string, string> = {
   sticky: "Stay at the top while scrolling",
   bio: "Short bio",
   network: "Network",
+  autoplay: "Move to the next picture every 5 seconds",
 };
 
 /** Fields that are easier to edit in a form than by clicking on the page. */
@@ -471,6 +472,48 @@ function SectionFields({
           </Select>
         </div>
         {fieldsOf(s, set)}
+      </div>
+    );
+  }
+  if (section.type === "reviews") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor={`reviews-limit-${section.id}`}>How many reviews</Label>
+          <Input
+            id={`reviews-limit-${section.id}`}
+            type="number"
+            min={1}
+            max={24}
+            value={section.limit}
+            onChange={(e) => set("limit", Math.min(24, Math.max(1, Math.round(Number(e.target.value) || 1))))}
+          />
+        </div>
+        <p className="text-sm text-muted">
+          The newest reviews your team chose to show in Reputation (Show on website), each one allowed by the customer. The section stays hidden on the live page until there&apos;s one to show.
+        </p>
+      </div>
+    );
+  }
+  if (section.type === "divider") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor={`divider-style-${section.id}`}>Show</Label>
+          <Select id={`divider-style-${section.id}`} value={section.style} onChange={(e) => set("style", e.target.value)}>
+            <option value="line">A line</option>
+            <option value="dots">Three dots</option>
+            <option value="space">Just space</option>
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor={`divider-size-${section.id}`}>Space</Label>
+          <Select id={`divider-size-${section.id}`} value={section.size} onChange={(e) => set("size", e.target.value)}>
+            <option value="sm">Small</option>
+            <option value="md">Medium</option>
+            <option value="lg">Large</option>
+          </Select>
+        </div>
       </div>
     );
   }
