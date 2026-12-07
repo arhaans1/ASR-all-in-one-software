@@ -2729,49 +2729,49 @@
       "idx": 389,
       "version": "7",
       "when": 1796642587365,
-      "tag": "0436_community_scheduled_posts",
+      "tag": "0601_community_scheduled_posts",
       "breakpoints": true
     },
     {
       "idx": 390,
       "version": "7",
       "when": 1796642600671,
-      "tag": "0437_community_scheduled_posts_fns",
+      "tag": "0602_community_scheduled_posts_fns",
       "breakpoints": true
     },
     {
       "idx": 391,
       "version": "7",
       "when": 1796643077092,
-      "tag": "0438_community_tenant_keys",
+      "tag": "0603_community_tenant_keys",
       "breakpoints": true
     },
     {
       "idx": 392,
       "version": "7",
       "when": 1796643660927,
-      "tag": "0439_community_post_approval",
+      "tag": "0604_community_post_approval",
       "breakpoints": true
     },
     {
       "idx": 393,
       "version": "7",
       "when": 1796643716691,
-      "tag": "0440_community_post_approval_fns",
+      "tag": "0605_community_post_approval_fns",
       "breakpoints": true
     },
     {
       "idx": 394,
       "version": "7",
       "when": 1796644612810,
-      "tag": "0441_community_join_requests",
+      "tag": "0606_community_join_requests",
       "breakpoints": true
     },
     {
       "idx": 395,
       "version": "7",
       "when": 1796644623611,
-      "tag": "0442_community_join_requests_fns",
+      "tag": "0607_community_join_requests_fns",
       "breakpoints": true
     }
   ]

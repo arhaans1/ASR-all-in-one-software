@@ -71,7 +71,7 @@ The team can write a post now and have it go live later (GHL's scheduled communi
 **Post later** under the post box and pick the date and time on the account's clock; **Post as team** then saves it
 instead of posting.
 
-- It waits in `community_scheduled_posts` (migrations 0436 / 0437), which only the team sees: the Community module,
+- It waits in `community_scheduled_posts` (migrations 0601 / 0602), which only the team sees: the Community module,
   like posts. Members see nothing until its time, so none of the portal's functions change.
 - The jobs tick (every minute) turns each due one into a normal team post by its author, with its title, image and
   poll (`app.community_publish_due`, for the jobs runner only). Bells, mentions and feeds pick it up from then.
@@ -82,7 +82,7 @@ instead of posting.
 - A time has to be at least a minute ahead and within a year.
 - Scheduling doesn't email anyone. To email it, use **Email members** on the post once it's live.
 
-Since 0438, posts, comments, likes and poll votes must belong to the same account as their community (or post). Before
+Since 0603, posts, comments, likes and poll votes must belong to the same account as their community (or post). Before
 that, the database only checked the account written on the row.
 
 ## Joining groups
@@ -105,7 +105,7 @@ Details:
 - With joining on, the join panel replaces the group's Pay buttons in the portal.
 - A course's group comes with the course, so it can't be opened; tying a group to a course closes it again and
   clears waiting requests. The main community already includes everyone with access.
-- Requests live in `community_join_requests` (migrations 0441 / 0442), written only by the portal's server functions
+- Requests live in `community_join_requests` (migrations 0606 / 0607), written only by the portal's server functions
   (`app.student_join_info`, `app.student_join_group`, `app.student_cancel_join`, all `app_service`). The team reads them
   under RLS (the Community module) and declines with a delete under RLS (admins and moderators). The questions are
   saved with each request, so later edits don't change what someone answered.
@@ -115,7 +115,7 @@ Details:
 A community or group can check members' posts before anyone sees them (GHL / Skool "post approval"). Turn on
 **Check members' posts before they go up** in the space's Settings (admins). Each space has its own switch.
 
-- A member's new post then waits in `community_pending_posts` (migrations 0439 / 0440) instead of going up. The portal
+- A member's new post then waits in `community_pending_posts` (migrations 0604 / 0605) instead of going up. The portal
   says "Sent. The team checks posts here first…", shows a note under the post box, and lists the member's own waiting
   posts above the feed as **Waiting for approval**, each with **Delete**. Nobody else in the portal sees them.
 - The team's Feed shows **Waiting for approval (N)**, oldest first. Admins and moderators (`community.moderate`)
