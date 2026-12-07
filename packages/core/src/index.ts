@@ -40,6 +40,7 @@ export * from "./form-signature";
 export * from "./forms";
 export * from "./form-export";
 export * from "./form-spec";
+export * from "./form-ai";
 export * from "./availability";
 export * from "./calendars";
 export * from "./appointment-search";
