@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, Building2, CalendarDays, Check, ChevronsUpDown, KeyRound, LayoutGrid, LogOut, PenLine, ShieldCheck } from "lucide-react";
+import { Bell, Bot, Building2, CalendarDays, Check, ChevronsUpDown, KeyRound, LayoutGrid, LogOut, PenLine, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Avatar } from "../ui/display";
@@ -161,6 +161,11 @@ export function UserMenu({
       <DropdownItem asChild>
         <Link href="/account/calendar">
           <CalendarDays /> Your calendar
+        </Link>
+      </DropdownItem>
+      <DropdownItem asChild>
+        <Link href="/account/notifications">
+          <Bell /> Notifications
         </Link>
       </DropdownItem>
       <DropdownItem asChild>

@@ -53,7 +53,7 @@ designs where usage (AI, sending) is billed to the client.
   replies received by Amazon SES after checking the SNS signature and the signed reply address (`record_ses_inbound`, `set_ses_inbound_files`, and `email_reply_target` for the Reply-To of built-in sends), incoming email from clients' mailboxes (`imap_channels_due`, `set_imap_state`, `record_inbound_email`, and the Sent folder: `record_mailbox_sent_email`, `set_mailbox_message_files`, `set_imap_sent_state`),
   WhatsApp Embedded Signup's app-level webhook and the setup guide's webhook check (`whatsapp_embedded_channels`, `whatsapp_webhook_seen`), and numbers registered later when Meta's /register failed at connect (`whatsapp_set_registration`, `whatsapp_registrations_due`),
   the WhatsApp (QR) worker (`wa_auth_read`, `wa_auth_write`, `wa_auth_clear`, `wa_qr_channels`, `wa_qr_set_state`),
-  several WhatsApp (QR) numbers per account (`whatsapp_qr_route` picks the sending number, `whatsapp_qr_used`, `whatsapp_qr_down_alerts`, and the tick's alert emails `team_notifications_email_due`),
+  several WhatsApp (QR) numbers per account (`whatsapp_qr_route` picks the sending number, `whatsapp_qr_used`, `whatsapp_qr_down_alerts`, and the tick's alert emails `team_notifications_email_due`), push notifications to people's devices (`push_due`, `push_sent`),
   WhatsApp templates (`wa_template_submitted`, `wa_template_status`, `wa_template_sync`),
   the OAuth server for the MCP connector (`oauth_register_client`, `oauth_client_secret`, `oauth_take_code`, `oauth_issue_tokens`,
   `oauth_refresh`, `oauth_resolve_token`, `oauth_revoke`),

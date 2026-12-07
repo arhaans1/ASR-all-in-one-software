@@ -316,3 +316,14 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
 | `get_team_report` | Per team member (docs/REPORTING.md "Team"): `sent`, `firstReplies`, `medianReplySeconds`, `appointments`, `showed`, `noShow`, `showRate`, `dealsWon`, `wonValue` (rupees), `dealsLost`, `tasksDone`, `tasksOverdue` (open and past due now). `days` 7, 30 (default) or 90. People who left are one row, `userId` null. Modules the person can't see count nothing. Returns `rows`, `totals` and `url`. |
+
+## Your notifications
+
+Your own phone and desktop notifications (docs/PUSH.md). Turning them on needs the browser, so that's done in the app
+at `/account/notifications`.
+
+| Tool | What it does |
+|---|---|
+| `list_my_push_devices` | Your devices that get notifications: `id`, `label`, `added_at`, `last_notified_at`, plus `enabled_on_server` (whether push is set up) and `settings_url`. Read-only. |
+| `remove_my_push_device` | Stops notifications on one of your devices (`device_id`). |
+| `send_test_push_notification` | Sends a test notification to all your devices; returns `devices` and how many it `reached`. |

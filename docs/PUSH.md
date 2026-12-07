@@ -1,0 +1,52 @@
+# Push notifications
+
+Phone and desktop notifications for the team, through the browser's own Web Push (no app store app, no paid
+service). Each person turns them on per device at **Your account → Notifications** (`/account/notifications`).
+
+## What is sent
+
+- **New messages** from contacts in conversations **assigned to the person**: one notification per conversation, grouped
+  when several arrive between two runs ("3 new messages. Latest: …"), titled with the contact's name and channel.
+  Tapping it opens the conversation. Only while the person can still open the account's conversations
+  (`conversations.view`), so removing someone from an account stops them at once.
+- **Team alerts** (`team_notifications`: a WhatsApp (QR) number that stopped working, social post failures and
+  approvals, @mentions in notes and docs), with the alert's own link. Alerts older than an hour are never pushed.
+
+The jobs tick sends them every minute (`runPushNotifications` in `packages/core/src/push.ts`, after the team alert
+emails). `app.push_due` hands out what's due and marks it sent in the same statement, so two ticks never send the same
+thing; messages are read from where the last run stopped (up to 5 seconds ago, at most 10 minutes back, so a pause
+never floods anyone). After each send `app.push_sent` records the result: a device the push service says is gone
+(404 / 410) is removed, as is one that failed ten times in a row.
+
+## How it works
+
+- `push_subscriptions`: one row per device (the browser's push address and keys, a label such as "Chrome on Android"),
+  personal like a person's own calendar connection: each person sees and removes only their own (RLS on `user_id`).
+  Saving goes through `app.push_subscribe` only, which takes the signed-in person, refuses push addresses that aren't a
+  browser push service (`app.push_endpoint_ok`: Google FCM, Mozilla, Apple, Microsoft WNS) and keeps 10 devices each.
+  A browser that signs in as someone else moves to them.
+- Payloads are encrypted for the device (RFC 8291, aes128gcm) and signed with the server's VAPID key (RFC 8292), with
+  `node:crypto` only. The push service only sees ciphertext.
+- `public/sw.js` shows the notification and, on a tap, focuses an open tab (or opens one) at the notification's link.
+  Links are always paths in the app.
+- On iPhone and iPad, Web Push only works in the installed app (Share → Add to Home Screen, iOS 16.4+); the page says so.
+
+## Setup (once)
+
+1. Make a VAPID key pair (any machine with the repo):
+
+   ```bash
+   node -e "const c=require('crypto').createECDH('prime256v1');c.generateKeys();console.log('VAPID_PUBLIC_KEY='+c.getPublicKey('base64url'));console.log('VAPID_PRIVATE_KEY='+c.getPrivateKey('base64url'))"
+   ```
+
+2. In Vercel (Production and Preview) set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (sensitive), and optionally
+   `VAPID_SUBJECT` (`mailto:support@yourdomain` or the app's https address; the app's address by default).
+3. Redeploy. Until both keys are set the page says notifications aren't set up and the tick sends nothing.
+
+Changing the keys later makes every saved device stop working (the browsers subscribed with the old public key);
+people turn notifications on again and the page replaces the old subscription.
+
+## MCP
+
+`list_my_push_devices`, `remove_my_push_device`, `send_test_push_notification` (docs/MCP-TOOLS.md "Your notifications").
+Turning notifications on needs the browser itself, so it stays in the app.

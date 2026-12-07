@@ -2976,6 +2976,20 @@
       "when": 1796675225237,
       "tag": "0628_global_sections_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 425,
+      "version": "7",
+      "when": 1796678746175,
+      "tag": "0457_push_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 426,
+      "version": "7",
+      "when": 1796678784583,
+      "tag": "0458_push_notifications_fns",
+      "breakpoints": true
     }
   ]
 }

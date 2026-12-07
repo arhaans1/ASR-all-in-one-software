@@ -249,7 +249,7 @@ export function startMocks(port: number) {
       if (svc) {
         const host = svc[1]!;
         const path = svc[2] ?? "/";
-        const service = /\.googleapis\.com$/.test(host) ? "google" : host === "api.razorpay.com" ? "razorpay" : host === "api.resend.com" ? "resend" : host === "api.stripe.com" ? "stripe" : /^email\./.test(host) ? "ses" : host.split(".")[0]!;
+        const service = host === "fcm.googleapis.com" ? "fcm" : /\.googleapis\.com$/.test(host) ? "google" : host === "api.razorpay.com" ? "razorpay" : host === "api.resend.com" ? "resend" : host === "api.stripe.com" ? "stripe" : /^email\./.test(host) ? "ses" : host.split(".")[0]!;
         recorded.push({ service, method: req.method ?? "GET", path: `${path}${url.search}`, body: parse(raw), at: Date.now() });
         if (service === "razorpay") return razorpay(req, res, path, raw);
         if (service === "resend") return json(res, 200, { id: `re_${randomBytes(6).toString("hex")}` });
@@ -257,6 +257,8 @@ export function startMocks(port: number) {
         if (host === "graph.facebook.com") return graph(req, res, path, url.searchParams, raw);
         if (service === "google") return googleApi(req, res, host, path, raw);
         if (host === "backend.composio.dev") return composio(req, res, path, raw);
+        // Web Push: accepted, except addresses ending in /gone (the device was unsubscribed).
+        if (service === "fcm") return json(res, path.endsWith("/gone") ? 410 : 201, {});
         return json(res, 400, { error: { message: `mock: ${host} isn't implemented` } });
       }
 

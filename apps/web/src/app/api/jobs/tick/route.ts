@@ -1,4 +1,4 @@
-import { pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runSignReminders, runRecurringInvoices, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
+import { pruneMetaEventLog, runCommunityEventReminders, runScheduledCommunityPosts, prunePageVisits, pruneFormVisits, purgeArchived, runAppointmentReminders, runBookingHolds, runConversationAi, runMetaAutoEvents, runBroadcasts, decideBroadcastTests, runScheduledMessages, runCustomDomainChecks, runDateTriggers, runStaleDealTriggers, runAbandonedCheckoutTriggers, runInvoiceOverdueTriggers, runTaskDueTriggers, runScheduleTriggers, runDocumentEmails, runInvoiceEmails, runInvoiceReminders, runSignReminders, runRecurringInvoices, runDueWorkflows, runExternalMoves, runFormConfirmations, runFormNotifications, runInboundMedia, runInboxSync, runSendingDomainChecks, runSocialInsights, runSocialOutbox, runTeamAlerts, runPushNotifications, runWebinarReminders, runWhatsAppRegistrations } from "@asr/core";
 import { getDatabase, withService, type UserTx } from "@asr/db";
 import { timingSafeEqual } from "node:crypto";
 import { kickAiJobs } from "@/lib/ai-jobs";
@@ -60,6 +60,8 @@ async function tick(request: Request) {
   const formAlerts = await runFormNotifications(run).catch((error) => (console.error("form notifications failed", error), null));
   // WhatsApp (QR) numbers down for 15 minutes alert their owner and the admins (in the app and by email).
   const teamAlerts = await runTeamAlerts(run).catch((error) => (console.error("team alerts failed", error instanceof Error ? error.message : "error"), null));
+  // Push notifications on people's devices: team alerts and new messages in conversations assigned to them (docs/PUSH.md).
+  const push = await runPushNotifications(run, { deadline: started + 50_000 }).catch((error) => (console.error("push notifications failed", error instanceof Error ? error.message : "error"), null));
   // Confirmation emails to the people who filled forms in (forms that switched it on).
   const formConfirmations = await runFormConfirmations(run).catch((error) => (console.error("form confirmations failed", error), null));
   if (formConfirmations) total.emails += formConfirmations.sent;
@@ -108,7 +110,7 @@ async function tick(request: Request) {
   const socialInsights = Date.now() - started < 50_000 ? await runSocialInsights(run, { limit: 5 }).catch((error) => (console.error("social insights failed", error instanceof Error ? error.message : "error"), null)) : null;
   // Agencies and client accounts deleted (archived) more than 30 days ago are removed for good, every 15 minutes.
   const purged = new Date().getUTCMinutes() % 15 === 7 ? await purgeArchived(run).catch((error) => (console.error("purge failed", error instanceof Error ? error.message : "error"), 0)) : 0;
-  return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, formConfirmations, documentEmails, invoiceEmails, invoiceReminders, signReminders, recurringInvoices, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, formViewsPruned, waRegistrations, socialOutbox, socialInsights, communityPosts });
+  return Response.json({ ...total, purged, scheduled, inboundMedia, conversationAi, domains, customDomains, inbox, moves, formAlerts, teamAlerts, push, formConfirmations, documentEmails, invoiceEmails, invoiceReminders, signReminders, recurringInvoices, holdsReleased, metaAuto, metaLogPruned, pageViewsPruned, formViewsPruned, waRegistrations, socialOutbox, socialInsights, communityPosts });
 }
 
 export const GET = tick;

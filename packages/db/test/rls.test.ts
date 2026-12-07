@@ -622,6 +622,28 @@ describe("calendars", () => {
     expect(viaFn[0]!.encrypted_refresh_token).toBe("sealed-r");
   });
 
+  it("a person's push devices are theirs alone; saving goes through app.push_subscribe, sending only through the server", async () => {
+    const { pushSubscriptions } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const keys = { p256dh: "B" + "a".repeat(86), auth: "c".repeat(22) };
+    const endpoint = "https://fcm.googleapis.com/fcm/send/rls-test";
+    // Not by writing rows directly: only the function, which takes the signed-in person.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(pushSubscriptions).values({ userId: ids.clientAdmin, endpoint, ...keys })))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.execute(sql`select app.push_subscribe(${endpoint}, ${keys.p256dh}, ${keys.auth}, 'Phone')`));
+    expect(await as(ids.clientAdmin, (tx) => tx.select({ label: pushSubscriptions.label }).from(pushSubscriptions))).toEqual([{ label: "Phone" }]);
+    expect(await as(ids.ownerA, (tx) => tx.select().from(pushSubscriptions))).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.delete(pushSubscriptions).returning())).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(pushSubscriptions).set({ userId: ids.ownerA })))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.select().from(pushSubscriptions)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.push_subscribe(${endpoint}, ${keys.p256dh}, ${keys.auth}, 'x')`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.push_subscribe('https://evil.test/x', ${keys.p256dh}, ${keys.auth}, 'x')`)))).toBe("22023");
+    for (const q of [sql`select * from app.push_due(10)`, sql`select app.push_sent(${endpoint}, true, false)`, sql`select * from public.push_state`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(pushSubscriptions).returning({ id: pushSubscriptions.id }))).toHaveLength(1);
+  });
+
   it("a person's Zoom connection is theirs alone; meeting details are written only by the server", async () => {
     const { userMeetingConnections } = await import("../src/schema");
     const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);

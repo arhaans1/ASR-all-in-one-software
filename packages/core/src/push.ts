@@ -1,0 +1,187 @@
+/**
+ * Push notifications on people's devices (docs/PUSH.md): the browser or installed app asks for permission, we save its
+ * push address, and the every-minute tick sends team alerts and new messages in conversations assigned to them.
+ *
+ * Sending is plain Web Push (RFC 8030) with VAPID (RFC 8292) and aes128gcm encryption (RFC 8291), done with
+ * node:crypto, so no push provider or SDK is involved and it costs nothing. The VAPID key pair lives in the app's
+ * environment (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY, base64url, as `pushVapidKeys()` makes them); without it push is
+ * off and the settings page says so.
+ */
+import { createCipheriv, createECDH, createHmac, createPrivateKey, randomBytes, sign, type KeyObject } from "node:crypto";
+import { sql } from "drizzle-orm";
+import type { UserTx } from "@asr/db";
+import { UserFacingError } from "./errors";
+
+export type PushSubscriptionKeys = { endpoint: string; p256dh: string; auth: string };
+export type PushMessage = { title: string; body: string; link?: string | null; tag?: string | null };
+export type PushDevice = { id: string; label: string; createdAt: string; lastSentAt: string | null };
+
+const b64u = (b: Buffer) => b.toString("base64url");
+const fromB64u = (s: string) => Buffer.from(s, "base64url");
+
+/** The browsers' push services. We post to the saved address, so nothing else is accepted (same rule as app.push_endpoint_ok). */
+const PUSH_HOST = /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com|[a-z0-9.-]+\.push\.apple\.com)$/;
+
+export function pushEndpointOk(endpoint: string): boolean {
+  if (endpoint.length > 1000) return false;
+  try {
+    const u = new URL(endpoint);
+    return u.protocol === "https:" && !u.port && !u.username && !u.password && PUSH_HOST.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** The app's VAPID public key for the browser's subscribe call, or null when push isn't set up. */
+export function pushPublicKey(): string | null {
+  const pub = process.env.VAPID_PUBLIC_KEY?.trim();
+  return pub && process.env.VAPID_PRIVATE_KEY?.trim() ? pub : null;
+}
+
+/** A new VAPID key pair (base64url), for setting VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY once. */
+export function pushVapidKeys(): { publicKey: string; privateKey: string } {
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  return { publicKey: b64u(ecdh.getPublicKey()), privateKey: b64u(ecdh.getPrivateKey()) };
+}
+
+function vapidKey(publicKey: string, privateKey: string): KeyObject {
+  const pub = fromB64u(publicKey);
+  if (pub.length !== 65 || pub[0] !== 4) throw new Error("VAPID_PUBLIC_KEY isn't an uncompressed P-256 key");
+  return createPrivateKey({ key: { kty: "EC", crv: "P-256", x: b64u(pub.subarray(1, 33)), y: b64u(pub.subarray(33)), d: privateKey }, format: "jwk" });
+}
+
+/** The VAPID Authorization header for one push service (RFC 8292): a 12-hour ES256 token for its origin. */
+export function vapidAuthorization(endpoint: string, keys: { publicKey: string; privateKey: string; subject: string }, now = Date.now()): string {
+  const header = b64u(Buffer.from(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const claims = b64u(Buffer.from(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + 12 * 3600, sub: keys.subject })));
+  const signature = sign("sha256", Buffer.from(`${header}.${claims}`), { key: vapidKey(keys.publicKey, keys.privateKey), dsaEncoding: "ieee-p1363" });
+  return `vapid t=${header}.${claims}.${b64u(signature)}, k=${keys.publicKey}`;
+}
+
+const hmac = (key: Buffer, data: Buffer) => createHmac("sha256", key).update(data).digest();
+
+/** Encrypts a payload for one device (RFC 8291, aes128gcm, one record). `salt` and `serverKeys` are for tests. */
+export function encryptPushPayload(sub: { p256dh: string; auth: string }, payload: Buffer, opts: { salt?: Buffer; serverPrivateKey?: Buffer } = {}): Buffer {
+  const uaPublic = fromB64u(sub.p256dh);
+  const authSecret = fromB64u(sub.auth);
+  if (uaPublic.length !== 65 || authSecret.length < 16) throw new Error("bad subscription keys");
+  const ecdh = createECDH("prime256v1");
+  if (opts.serverPrivateKey) ecdh.setPrivateKey(opts.serverPrivateKey);
+  else ecdh.generateKeys();
+  const asPublic = ecdh.getPublicKey();
+  const shared = ecdh.computeSecret(uaPublic);
+  const prkKey = hmac(authSecret, shared);
+  const ikm = hmac(prkKey, Buffer.concat([Buffer.from("WebPush: info\0"), uaPublic, asPublic, Buffer.from([1])]));
+  const salt = opts.salt ?? randomBytes(16);
+  const prk = hmac(salt, ikm);
+  const cek = hmac(prk, Buffer.from("Content-Encoding: aes128gcm\0\x01")).subarray(0, 16);
+  const nonce = hmac(prk, Buffer.from("Content-Encoding: nonce\0\x01")).subarray(0, 12);
+  const cipher = createCipheriv("aes-128-gcm", cek, nonce);
+  const body = Buffer.concat([cipher.update(Buffer.concat([payload, Buffer.from([2])])), cipher.final(), cipher.getAuthTag()]);
+  const rs = Buffer.alloc(4);
+  rs.writeUInt32BE(4096);
+  return Buffer.concat([salt, rs, Buffer.from([asPublic.length]), asPublic, body]);
+}
+
+export type WebPushResult = { ok: boolean; gone: boolean; status: number };
+
+/** Sends one notification to one device. Never throws for the service's answer; `gone` means remove the device. */
+export async function sendPush(sub: PushSubscriptionKeys, message: PushMessage, opts: { fetch?: typeof fetch; ttl?: number } = {}): Promise<WebPushResult> {
+  const publicKey = process.env.VAPID_PUBLIC_KEY?.trim();
+  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
+  if (!publicKey || !privateKey) throw new Error("Push notifications aren't set up (VAPID keys).");
+  if (!pushEndpointOk(sub.endpoint)) return { ok: false, gone: true, status: 0 };
+  const subject = process.env.VAPID_SUBJECT?.trim() || (await import("./trigger-links")).appOrigin() || "https://example.com";
+  const payload = Buffer.from(JSON.stringify({ title: message.title.slice(0, 200), body: message.body.slice(0, 300), link: message.link ?? null, tag: message.tag ?? null }));
+  const res = await (opts.fetch ?? fetch)(sub.endpoint, {
+    method: "POST",
+    redirect: "error",
+    headers: {
+      authorization: vapidAuthorization(sub.endpoint, { publicKey, privateKey, subject }),
+      "content-encoding": "aes128gcm",
+      "content-type": "application/octet-stream",
+      ttl: String(opts.ttl ?? 86_400),
+      urgency: "normal",
+    },
+    body: new Uint8Array(encryptPushPayload(sub, payload)),
+    signal: AbortSignal.timeout(10_000),
+  });
+  return { ok: res.ok, gone: res.status === 404 || res.status === 410, status: res.status };
+}
+
+// ── The signed-in person's devices (asUser) ──────────────────────────────────────────────────────────────────────
+
+const LABEL = /^(.{1,80})$/s;
+
+/** Saves this browser or installed app for push (app.push_subscribe). */
+export async function savePushDevice(tx: UserTx, input: { endpoint: string; p256dh: string; auth: string; label?: string | null }): Promise<string> {
+  if (!pushEndpointOk(input.endpoint)) throw new UserFacingError("This browser's push service isn't supported.");
+  const label = (input.label ?? "").trim().replace(/\s+/g, " ");
+  const [row] = await tx.execute<{ id: string }>(
+    sql`select app.push_subscribe(${input.endpoint}, ${input.p256dh}, ${input.auth}, ${LABEL.test(label) ? label : "This device"}) as id`,
+  );
+  return row!.id;
+}
+
+export async function listPushDevices(tx: UserTx): Promise<PushDevice[]> {
+  const rows = await tx.execute<{ id: string; label: string; created_at: string; last_sent_at: string | null }>(
+    sql`select id, label, created_at, last_sent_at from public.push_subscriptions order by created_at desc`,
+  );
+  return rows.map((r) => ({ id: r.id, label: r.label, createdAt: new Date(r.created_at).toISOString(), lastSentAt: r.last_sent_at ? new Date(r.last_sent_at).toISOString() : null }));
+}
+
+/** Removes one of the person's devices (by id), or the one with this push address (turning push off in this browser). */
+export async function removePushDevice(tx: UserTx, by: { id: string } | { endpoint: string }): Promise<boolean> {
+  const rows = "id" in by
+    ? await tx.execute(sql`delete from public.push_subscriptions where id = ${by.id} returning id`)
+    : await tx.execute(sql`delete from public.push_subscriptions where endpoint = ${by.endpoint} returning id`);
+  return rows.length > 0;
+}
+
+/** "Send a test notification": to every device of the signed-in person; returns how many it reached. */
+export async function sendTestPush(tx: UserTx, opts: { fetch?: typeof fetch } = {}): Promise<{ sent: number; devices: number }> {
+  if (!pushPublicKey()) throw new UserFacingError("Notifications aren't set up on this server yet.");
+  const subs = await tx.execute<PushSubscriptionKeys & { id: string }>(sql`select id, endpoint, p256dh, auth from public.push_subscriptions`);
+  let sent = 0;
+  for (const s of subs) {
+    const r = await sendPush(s, { title: "Notifications are on", body: "You'll get new messages assigned to you and team alerts here.", link: "/account/notifications", tag: "test" }, opts).catch(() => null);
+    if (r?.ok) sent++;
+    if (r?.gone) await tx.execute(sql`delete from public.push_subscriptions where id = ${s.id}`);
+  }
+  return { sent, devices: subs.length };
+}
+
+// ── The every-minute tick (withService) ──────────────────────────────────────────────────────────────────────────
+
+type DuePush = { kind: "alert" | "message"; user_id: string; title: string; body: string; link: string | null; tag: string | null; subs: PushSubscriptionKeys[] | null };
+
+/** Sends what app.push_due hands out. Does nothing when push isn't set up (the alerts then just stay in the app and email). */
+export async function runPushNotifications(
+  run: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  opts: { fetch?: typeof fetch; limit?: number; deadline?: number } = {},
+): Promise<{ notifications: number; sent: number; removed: number }> {
+  if (!pushPublicKey()) return { notifications: 0, sent: 0, removed: 0 };
+  const due = await run((tx) => tx.execute<DuePush>(sql`select * from app.push_due(${opts.limit ?? 100}::int)`));
+  let sent = 0;
+  let removed = 0;
+  const outcomes: { endpoint: string; ok: boolean; gone: boolean }[] = [];
+  for (const d of due) {
+    if (opts.deadline && Date.now() > opts.deadline) break;
+    for (const s of d.subs ?? []) {
+      const r = await sendPush(s, { title: d.title, body: d.body, link: d.link, tag: d.tag }, { fetch: opts.fetch }).catch((error) => {
+        console.error("push failed", error instanceof Error ? error.message : "error");
+        return { ok: false, gone: false, status: 0 };
+      });
+      if (r.ok) sent++;
+      if (r.gone) removed++;
+      outcomes.push({ endpoint: s.endpoint, ok: r.ok, gone: r.gone });
+    }
+  }
+  if (outcomes.length) {
+    await run(async (tx) => {
+      for (const o of outcomes) await tx.execute(sql`select app.push_sent(${o.endpoint}, ${o.ok}, ${o.gone})`);
+    });
+  }
+  return { notifications: due.length, sent, removed };
+}
