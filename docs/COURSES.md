@@ -36,6 +36,37 @@ How it works:
 
 Changing a quiz later keeps past attempts and completions as they were.
 
+## Assignments
+
+Any lesson can have an assignment (lesson editor → **Add assignment**): a written task ("Write down your last three
+cycle lengths"), up to 2,000 characters. Students write their answer under the lesson in the portal and press
+**Hand in**. The team reviews answers on the course's **Assignments** tab (shown once a lesson has one), waiting
+answers first: **Approve**, or **Ask for changes** with feedback the student sees. Answers are text only (up to
+10,000 characters); nothing is uploaded.
+
+- **Must be approved to complete the lesson**: when on, "Mark as complete" is replaced by a note, and approving the
+  answer completes the lesson. Without it, approving also completes the lesson, but students can still mark it
+  complete themselves.
+- An answer can be handed in again only after the team asks for changes (it goes back to "Waiting for review" and
+  the last feedback stays for context). Once approved it's locked.
+- The bell tells the student when the team approved their answer or asked for changes (docs/COMMUNITY.md
+  "Notifications").
+
+How it works:
+
+- The task is stored on the lesson (`course_lessons.assignment`, checked by `assignmentSchema` in
+  `@asr/core/course-assignment`); answers in `assignment_submissions`, one per student and lesson (migrations
+  0384/0385).
+- Students hand in through `app.student_submit_assignment` (portal, `withService` after the signed session), which
+  checks they can open the lesson; `app.student_lesson` returns the task, their answer and the review
+  (`app.student_assignment`), and `app.student_set_progress` refuses to complete a lesson whose required assignment
+  isn't approved.
+- The team (courses module) reads answers through RLS. With "Edit courses" they can change only the review: the
+  `status` and `feedback` columns are the only ones `authenticated` may update. `app.assignment_review_guard()`
+  allows only "approved" or "changes", records who reviewed it and when, and adds the lesson's completion on
+  approval. Answers are audited.
+- AI connector: `create_course` lessons take `assignment: { prompt, required }` (null removes it).
+
 ## Certificates
 
 Course → Settings → **Certificate of completion**: turn it on and, optionally, add the name under the signature

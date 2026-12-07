@@ -36,6 +36,7 @@
     "./meta-event-schema": "./src/meta-event-schema.ts",
     "./course-video": "./src/course-video.ts",
     "./course-quiz": "./src/course-quiz.ts",
+    "./course-assignment": "./src/course-assignment.ts",
     "./webinar-schedule": "./src/webinar-schedule.ts",
     "./project-progress": "./src/project-progress.ts",
     "./project-journey": "./src/project-journey.ts",

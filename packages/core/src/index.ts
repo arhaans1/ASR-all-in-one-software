@@ -91,6 +91,7 @@ export * from "./email-templates";
 export * from "./student-google";
 export * from "./course-video";
 export * from "./course-quiz";
+export * from "./course-assignment";
 export * from "./courses";
 export * from "./lesson-comments";
 export * from "./community";
