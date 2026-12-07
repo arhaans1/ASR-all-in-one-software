@@ -10,6 +10,7 @@ export * from "./companies";
 export * from "./chat-widget";
 export * from "./custom-objects";
 export * from "./opportunities";
+export * from "./deal-bulk";
 export * from "./team";
 export * from "./branding";
 export * from "./menu-links";
