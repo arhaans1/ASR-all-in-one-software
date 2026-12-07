@@ -410,6 +410,9 @@ export function Board({
   timeZone,
   view = "board",
   status = "open",
+  people,
+  knownTags,
+  workflows,
 }: {
   subAccountId: string;
   pipelineId: string;
@@ -427,6 +430,10 @@ export function Board({
   view?: "board" | "list";
   /** The status on screen (the list view's bulk bar offers the others). */
   status?: DealStatus;
+  /** The list view's "Assign owner", "Tag contacts" and "Add to automation" options. */
+  people?: { value: string; label: string }[];
+  knownTags?: string[];
+  workflows?: { value: string; label: string }[];
 }) {
   const [columns, setColumns] = useState(stages);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -582,7 +589,7 @@ export function Board({
         </div>
       </div>
       {view === "list" ? (
-        <DealTable subAccountId={subAccountId} stages={columns} status={status} onOpen={setSelected} timeZone={timeZone} />
+        <DealTable subAccountId={subAccountId} stages={columns} status={status} onOpen={setSelected} timeZone={timeZone} people={people} knownTags={knownTags} workflows={workflows} />
       ) : (
       <DndContext accessibility={accessibility} sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
         {/* data-wide lets the page use the full width (app-shell), so every stage fits on wide screens. */}
