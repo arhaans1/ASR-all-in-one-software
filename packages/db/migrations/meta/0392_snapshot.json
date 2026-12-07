@@ -1,6 +1,6 @@
 {
-  "id": "08988efc-e862-4e5a-bb5b-512161828607",
-  "prevId": "da15afd7-54f8-45a5-a90d-7771af2f6d54",
+  "id": "da15afd7-54f8-45a5-a90d-7771af2f6d54",
+  "prevId": "3a599169-a438-450b-8dee-e8d881229f21",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -14015,13 +14015,6 @@
           "notNull": true,
           "default": false
         },
-        "post_approval": {
-          "name": "post_approval",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -14055,10 +14048,10 @@
             }
           ],
           "isUnique": true,
-          "where": "kind = 'general'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "kind = 'general'",
+          "concurrently": false
         },
         "communities_course_key": {
           "name": "communities_course_key",
@@ -14071,51 +14064,51 @@
             }
           ],
           "isUnique": true,
-          "where": "course_id is not null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "course_id is not null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "communities_created_by_profiles_id_fk": {
           "name": "communities_created_by_profiles_id_fk",
           "tableFrom": "communities",
-          "tableTo": "profiles",
           "columnsFrom": [
             "created_by"
           ],
+          "tableTo": "profiles",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         },
         "communities_sub_account_fk": {
           "name": "communities_sub_account_fk",
           "tableFrom": "communities",
-          "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
             "agency_id"
           ],
+          "tableTo": "sub_accounts",
           "columnsTo": [
             "id",
             "agency_id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "communities_id_sub_account_key": {
           "name": "communities_id_sub_account_key",
-          "nullsNotDistinct": false,
           "columns": [
             "id",
             "sub_account_id"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -29275,190 +29268,6 @@
         "goals_status_check": {
           "name": "goals_status_check",
           "value": "\"goals\".\"status\" in ('active', 'archived')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.community_pending_posts": {
-      "name": "community_pending_posts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "agency_id": {
-          "name": "agency_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sub_account_id": {
-          "name": "sub_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "community_id": {
-          "name": "community_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel_id": {
-          "name": "channel_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "author_contact_id": {
-          "name": "author_contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "image_url": {
-          "name": "image_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "community_pending_posts_community_idx": {
-          "name": "community_pending_posts_community_idx",
-          "columns": [
-            {
-              "expression": "community_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "community_pending_posts_author_idx": {
-          "name": "community_pending_posts_author_idx",
-          "columns": [
-            {
-              "expression": "author_contact_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "community_pending_posts_author_contact_id_contacts_id_fk": {
-          "name": "community_pending_posts_author_contact_id_contacts_id_fk",
-          "tableFrom": "community_pending_posts",
-          "tableTo": "contacts",
-          "columnsFrom": [
-            "author_contact_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_pending_posts_sub_account_fk": {
-          "name": "community_pending_posts_sub_account_fk",
-          "tableFrom": "community_pending_posts",
-          "tableTo": "sub_accounts",
-          "columnsFrom": [
-            "sub_account_id",
-            "agency_id"
-          ],
-          "columnsTo": [
-            "id",
-            "agency_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_pending_posts_channel_fk": {
-          "name": "community_pending_posts_channel_fk",
-          "tableFrom": "community_pending_posts",
-          "tableTo": "community_channels",
-          "columnsFrom": [
-            "channel_id",
-            "community_id"
-          ],
-          "columnsTo": [
-            "id",
-            "community_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "community_pending_posts_community_fk": {
-          "name": "community_pending_posts_community_fk",
-          "tableFrom": "community_pending_posts",
-          "tableTo": "communities",
-          "columnsFrom": [
-            "community_id",
-            "sub_account_id"
-          ],
-          "columnsTo": [
-            "id",
-            "sub_account_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "community_pending_posts_body_check": {
-          "name": "community_pending_posts_body_check",
-          "value": "char_length(\"community_pending_posts\".\"body\") <= 10000"
-        },
-        "community_pending_posts_title_check": {
-          "name": "community_pending_posts_title_check",
-          "value": "\"community_pending_posts\".\"title\" is null or char_length(\"community_pending_posts\".\"title\") <= 200"
-        },
-        "community_pending_posts_image_check": {
-          "name": "community_pending_posts_image_check",
-          "value": "\"community_pending_posts\".\"image_url\" is null or (\"community_pending_posts\".\"image_url\" ~ '^https://[^[:space:]\"<>]+$' and length(\"community_pending_posts\".\"image_url\") <= 1000)"
         }
       },
       "isRLSEnabled": false

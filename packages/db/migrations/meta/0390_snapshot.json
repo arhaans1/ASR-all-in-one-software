@@ -1,6 +1,6 @@
 {
-  "id": "3a599169-a438-450b-8dee-e8d881229f21",
-  "prevId": "5876d554-6214-416c-8d92-45de04640bcc",
+  "id": "5876d554-6214-416c-8d92-45de04640bcc",
+  "prevId": "eac4c7fe-eda9-4f2c-9297-47ab352b5d17",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -29301,9 +29301,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "community_scheduled_posts_community_idx": {
           "name": "community_scheduled_posts_community_idx",
@@ -29322,54 +29322,54 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "community_scheduled_posts_author_user_id_profiles_id_fk": {
           "name": "community_scheduled_posts_author_user_id_profiles_id_fk",
           "tableFrom": "community_scheduled_posts",
+          "tableTo": "profiles",
           "columnsFrom": [
             "author_user_id"
           ],
-          "tableTo": "profiles",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "community_scheduled_posts_sub_account_fk": {
           "name": "community_scheduled_posts_sub_account_fk",
           "tableFrom": "community_scheduled_posts",
+          "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
             "agency_id"
           ],
-          "tableTo": "sub_accounts",
           "columnsTo": [
             "id",
             "agency_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "community_scheduled_posts_channel_fk": {
           "name": "community_scheduled_posts_channel_fk",
           "tableFrom": "community_scheduled_posts",
+          "tableTo": "community_channels",
           "columnsFrom": [
             "channel_id",
             "community_id"
           ],
-          "tableTo": "community_channels",
           "columnsTo": [
             "id",
             "community_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
