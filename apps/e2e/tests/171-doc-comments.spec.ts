@@ -56,7 +56,7 @@ test("Doc comments: on selected text with a mention, reply, resolve, reopen, who
   await expect(thread).toContainText("Should this be ₹999, @Meera Shah");
 
   // The text is highlighted in the doc and saved with it, which isn't an edit.
-  const [{ id: threadId }] = await db<{ id: string }[]>`select id from doc_comments where doc_id = ${docId}`;
+  const threadId = (await db<{ id: string }[]>`select id from doc_comments where doc_id = ${docId}`)[0]!.id;
   await expect(body.locator(`span[data-comment="${threadId}"]`)).toHaveText("699 rupees");
   await expect.poll(async () => (await stored(docId)).html).toBe(`<p>Join the Calm Kids course for <span data-comment="${threadId}">699 rupees</span>.</p>`);
   expect((await stored(docId)).edited_at.getTime()).toBe(editedAt);
