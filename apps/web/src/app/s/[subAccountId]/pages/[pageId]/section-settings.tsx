@@ -29,6 +29,7 @@ const LABELS: Record<string, string> = {
   sticky: "Stay at the top while scrolling",
   bio: "Short bio",
   network: "Network",
+  autoplay: "Move to the next picture every 5 seconds",
 };
 
 /** Fields that are easier to edit in a form than by clicking on the page. */
@@ -446,6 +447,28 @@ function SectionFields({
           </Select>
         </div>
         {fieldsOf(s, set)}
+      </div>
+    );
+  }
+  if (section.type === "divider") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor={`divider-style-${section.id}`}>Show</Label>
+          <Select id={`divider-style-${section.id}`} value={section.style} onChange={(e) => set("style", e.target.value)}>
+            <option value="line">A line</option>
+            <option value="dots">Three dots</option>
+            <option value="space">Just space</option>
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor={`divider-size-${section.id}`}>Space</Label>
+          <Select id={`divider-size-${section.id}`} value={section.size} onChange={(e) => set("size", e.target.value)}>
+            <option value="sm">Small</option>
+            <option value="md">Medium</option>
+            <option value="lg">Large</option>
+          </Select>
+        </div>
       </div>
     );
   }
