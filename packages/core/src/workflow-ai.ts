@@ -111,13 +111,20 @@ function parseJson(text: string, what: string): unknown {
 /** Fills what the AI may leave out (step ids; plain-text emails as stored) and refuses blocked steps and unknown ids. */
 function normaliseSteps(raw: unknown, known: Set<string>): unknown[] {
   if (!Array.isArray(raw)) throw new UserFacingError("steps_json must be an array.");
-  if (raw.length > 20) throw new UserFacingError("Use at most 20 steps.");
   let n = 0;
+  // Step ids must be unique in the workflow (run history and email stats hang off them): repeats get a new one.
+  const used = new Set<string>();
   const fix = (s: unknown): unknown => {
     if (!s || typeof s !== "object") return s;
     const step = { ...(s as Record<string, unknown>) };
     n += 1;
-    if (typeof step.id !== "string" || !step.id) step.id = `ai${n}`;
+    if (n > 20) throw new UserFacingError("Use at most 20 steps (counting the steps inside If / else branches).");
+    if (typeof step.id !== "string" || !step.id.trim() || used.has(step.id)) {
+      let k = n;
+      while (used.has(`ai${k}`)) k++;
+      step.id = `ai${k}`;
+    }
+    used.add(step.id as string);
     if (BLOCKED_STEPS.has(String(step.type))) throw new UserFacingError(`Step ${n}: don't use ${String(step.type)} steps.`);
     if (step.type === "send_email") {
       const text = typeof step.text === "string" ? step.text : typeof step.body === "string" ? step.body : "";

@@ -88,6 +88,27 @@ describe("Build with AI", () => {
     expect(saved!.steps).toHaveLength(4);
   });
 
+  it("gives repeated step ids new ones and counts the steps inside If / else branches", async () => {
+    const catalog = await as(owner, (tx) => loadWorkflowCatalog(tx, subAccountId));
+    const tag = (id: string | undefined, t: string) => ({ ...(id ? { id } : {}), type: "add_tag", tag: t });
+    answers = [
+      answer({ type: "tag_added", tag: "lead" }, [
+        tag("s1", "a"),
+        tag("s1", "b"),
+        tag(undefined, "c"),
+        { id: "ai4", type: "if_else", condition: "has_tag", tag: "vip", yes: [tag("s1", "d")], no: [tag("ai4", "e")] },
+      ]),
+    ];
+    const r = await buildWorkflowWithAi(fakeAi, brand, catalog, "Tag new leads a, b and c, then d for VIPs, else e");
+    const ids = r.workflow.steps.flatMap((s) => (s.type === "if_else" ? [s.id, ...s.yes.map((x) => x.id), ...s.no.map((x) => x.id)] : [s.id]));
+    expect(ids).toEqual(["s1", "ai2", "ai3", "ai4", "ai5", "ai6"]);
+
+    const many = Array.from({ length: 15 }, (_, i) => tag(undefined, `t${i}`));
+    const branchy = answer({ type: "tag_added", tag: "lead" }, [{ type: "if_else", condition: "has_tag", tag: "vip", yes: many, no: [] }, ...many.slice(0, 5)]);
+    answers = [branchy, branchy];
+    await expect(buildWorkflowWithAi(fakeAi, brand, catalog, "Lots of tags for VIPs and everyone")).rejects.toThrow("at most 20 steps");
+  });
+
   it("refuses blocked steps and gives up after the second try", async () => {
     const catalog = await as(owner, (tx) => loadWorkflowCatalog(tx, subAccountId));
     answers = [answer({ type: "tag_added", tag: "spam" }, [{ type: "delete_contact" }]), answer({ type: "inbound_webhook" }, [{ type: "add_tag", tag: "x" }])];
