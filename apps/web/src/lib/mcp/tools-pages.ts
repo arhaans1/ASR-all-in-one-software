@@ -11,7 +11,9 @@ import {
   FUNNEL_KINDS,
   FUNNEL_TEMPLATES,
   funnelSettingsSchema,
+  getAccountBrandKit,
   getBrandKit,
+  saveBrandKit,
   getFunnel,
   getForm,
   getPage,
@@ -55,11 +57,52 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
   const domainUrls = async (tx: Parameters<Parameters<McpCtx["as"]>[0]>[0], sub: string, pageId: string, slug: string) =>
     (await listDomains(tx, sub)).filter((d) => d.status === "active").map((d) => `https://${d.hostname}/${d.homePageId === pageId ? "" : slug}`);
 
-  tool("get_brand_kit", "The business's name, brand colour and known facts (custom values). Call before writing pages or messages.", { ...subArg }, async ({ sub_account_id }) => {
-    const a = await ctx.account(sub_account_id);
-    const kit = await ctx.as((tx) => getBrandKit(tx, a.scope.subAccountId));
-    return { businessName: kit.businessName, brandColor: kit.primaryColor, facts: kit.facts };
-  }, { readOnly: true });
+  tool(
+    "get_brand_kit",
+    "The business's name, brand kit (colours with the main one first, page font, tagline, tone of voice, logo) and known facts (custom values). Call before writing pages or messages, and write in its tone of voice.",
+    { ...subArg },
+    async ({ sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const kit = await ctx.as((tx) => getBrandKit(tx, a.scope.subAccountId));
+      return {
+        businessName: kit.businessName,
+        brandColor: kit.primaryColor,
+        colors: kit.colors ?? [],
+        font: kit.font ?? "sans",
+        tagline: kit.tagline ?? null,
+        voice: kit.voice ?? null,
+        logoUrl: kit.logoUrl ?? null,
+        facts: kit.facts,
+      };
+    },
+    { readOnly: true },
+  );
+
+  tool(
+    "update_brand_kit",
+    "Change the client account's brand kit (Settings → Brand kit). Only the fields given change. colors: up to 8 '#rrggbb', the main colour first (replaces the list). Needs permission to change the account's settings.",
+    {
+      ...subArg,
+      colors: z.array(z.string()).max(8).optional(),
+      font: z.enum(["sans", "serif"]).optional(),
+      tagline: z.string().max(200).nullable().optional(),
+      voice: z.string().max(1000).nullable().optional(),
+    },
+    async ({ sub_account_id, colors, font, tagline, voice }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as(async (tx) => {
+        const cur = await getAccountBrandKit(tx, a.scope.subAccountId);
+        await saveBrandKit(tx, a.scope, {
+          colors: colors ?? cur.colors,
+          font: font ?? cur.font,
+          tagline: tagline === undefined ? cur.tagline : tagline,
+          voice: voice === undefined ? cur.voice : voice,
+        });
+        const kit = await getAccountBrandKit(tx, a.scope.subAccountId);
+        return { colors: kit.colors, font: kit.font, tagline: kit.tagline, voice: kit.voice, settingsUrl: `${ctx.origin}/s/${a.scope.subAccountId}/profile` };
+      });
+    },
+  );
 
   tool("list_section_types", "The JSON format of each page section type (pages are typed sections, not HTML).", {}, async () => ({
     sectionTypes: Object.entries(SECTION_LABELS).map(([type, label]) => ({ type, label })),

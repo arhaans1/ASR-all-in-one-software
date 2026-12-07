@@ -7,9 +7,10 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { buttonClass } from "@/components/ui/button";
 import { asUser, preloadShellData, requireAgency } from "@/lib/session";
 import { ownerOpenAction } from "@/app/admin/actions";
-import { appMetadata } from "@/lib/pwa";
+import { appMetadata, appViewport } from "@/lib/pwa";
 
 export const metadata = appMetadata;
+export const viewport = appViewport;
 
 const ROLE_LABEL = { owner: "Agency owner", staff: "Agency admin", platform_admin: "Super admin" };
 

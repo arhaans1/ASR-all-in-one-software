@@ -27,7 +27,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", list: "First; second", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pages: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -237,6 +237,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, field: "source", value: null }
               : type === "trigger_link_clicked"
                 ? { type, linkId: null }
+              : type === "page_visited"
+                ? { type, pageId: null }
                 : type === "date_reminder"
                   ? { type, field: options.dateFields[0]?.id ?? "", offsetDays: 0, annual: true, hour: 9 }
                 : type === "schedule"
@@ -423,6 +425,12 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               {trigger.type === "lead_score_reached" ? <p className="text-xs text-muted">Starts when a contact&apos;s score rises to this number or past it (again only after it drops below and rises again).</p> : null}
               {trigger.type === "inbound_webhook" ? <InboundWebhookPanel subAccountId={subAccountId} workflowId={workflow.id} canEdit={canEdit} savedTick={savedTick} dirty={dirty} /> : null}
               {trigger.type === "trigger_link_clicked" ? refSelect("Link", trigger.linkId, options.links, (v) => setTrigger({ ...trigger, linkId: v }), "Any trigger link") : null}
+              {trigger.type === "page_visited" ? (
+                <>
+                  {refSelect("Page", trigger.pageId, options.pages, (v) => setTrigger({ ...trigger, pageId: v }), "Any published page")}
+                  <p className="text-xs text-muted">Starts when a contact opens the page, at most once a day per page. Only people we know count: their browser is the one they used to fill in a form, book or buy.</p>
+                </>
+              ) : null}
               {trigger.type === "date_reminder" ? (
                 <>
                   <div>
