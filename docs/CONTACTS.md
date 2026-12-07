@@ -300,7 +300,14 @@ on screen, as a table: deal, contact (with email or phone), stage, value, owner,
 - **Bulk bar**: tick deals, or tick the heading box for every deal the search shows, then:
   - **Move to stage** (a stage of this pipeline);
   - **Set status** (open, won, lost or abandoned). Deals that leave the status on screen leave the list;
+  - **Assign owner**: someone on the account's team (its own members or agency-wide staff), or **No owner** to clear
+    it. Deals that already have that owner are left alone;
+  - **Tag contacts**: add a tag to, or remove it from, each deal's contact (a contact with several of the deals counts
+    once). Needs permission to edit contacts; "Tag added" automations run as usual;
+  - **Add to automation** (people who can edit automations): starts an active automation for each deal's contact,
+    once per contact; contacts already in it are skipped;
   - **Delete**, after a confirmation.
 - Up to 500 deals at a time. Changes run as the signed-in person (RLS), so deals they can't change or delete are
   refused. Automations for stage and status changes run as they do on the board. Logic in
-  `bulkUpdateOpportunities` / `bulkDeleteOpportunities` (`packages/core/src/opportunities.ts`).
+  `bulkUpdateOpportunities` / `bulkDeleteOpportunities` (`packages/core/src/opportunities.ts`), `bulkAssignDealOwner` /
+  `bulkTagDealContacts` / `bulkEnrollDealContacts` (`packages/core/src/deal-bulk.ts`).
