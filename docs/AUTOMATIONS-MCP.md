@@ -12,6 +12,12 @@ with the Automations module; WhatsApp templates need an admin.
 | `update_workflow` | Change the name, trigger, steps (replaces all of them) or exit goals; only what's passed changes. |
 | `create_email_sequence`, `update_email_sequence` | The earlier names; they do exactly the same. |
 | `get_workflow`, `list_workflows`, `set_workflow_status` | Read a workflow (its stored JSON) and turn it on or pause it. |
+| `move_workflows_to_folder` | Put automations in a folder (`folder`, up to 40 characters; `""` = no folder). `list_workflows` shows each one's `folder`. |
+
+**Folders.** On the Automations page each automation can sit in a folder (GHL's workflow folders): the folder is
+picked when creating one or with **Move** on its row (existing folders are suggested), and chips above the list
+show **All**, each folder and **No folder** with their counts (`?folder=<name>` / `?folder=none`). A folder exists
+while an automation is in it; "Duplicate" keeps the folder. Stored in `workflows.folder` (migration 0380).
 
 Every step is checked before anything is saved (`packages/core/src/workflow-check.ts`): an error names the
 step, its type and the field, e.g. `Step 2 (send_whatsapp) template: Template names are lowercase…`,

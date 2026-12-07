@@ -1,6 +1,6 @@
 import { deliverSocialMessage } from "./social-engage";
 import { contacts, metaDatasets, workflowEnrollments, workflowEvents, workflows, type UserTx } from "@asr/db";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { textArray } from "./contacts";
 import { parseCustomValues, type StoredCustomValue } from "./custom-fields";
@@ -82,6 +82,7 @@ export async function listWorkflows(tx: UserTx, subAccountId: string) {
       name: workflows.name,
       status: workflows.status,
       trigger: workflows.trigger,
+      folder: workflows.folder,
       updatedAt: workflows.updatedAt,
       active: sql<number>`(select count(*)::int from ${workflowEnrollments} e where e.workflow_id = workflows.id and e.status = 'active')`,
       completed: sql<number>`(select count(*)::int from ${workflowEnrollments} e where e.workflow_id = workflows.id and e.status = 'completed')`,
@@ -120,11 +121,19 @@ export async function getWorkflow(tx: UserTx, subAccountId: string, workflowId: 
   };
 }
 
-export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, name: string) {
+/** A folder name for automations ("" or blank: no folder). */
+export const workflowFolder = z
+  .string()
+  .trim()
+  .max(40, "Keep the folder name to 40 characters")
+  .nullish()
+  .transform((v) => v || null);
+
+export async function createWorkflow(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, name: string, folder?: string | null) {
   try {
     const [row] = await tx
       .insert(workflows)
-      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: workflowInput.shape.name.parse(name), trigger: { type: "form_submitted", formId: null }, steps: [], createdBy: scope.userId })
+      .values({ agencyId: scope.agencyId, subAccountId: scope.subAccountId, name: workflowInput.shape.name.parse(name), folder: workflowFolder.parse(folder), trigger: { type: "form_submitted", formId: null }, steps: [], createdBy: scope.userId })
       .returning({ id: workflows.id });
     return row!.id;
   } catch (error) {
@@ -168,12 +177,16 @@ export function cleanStepDesigns(steps: WorkflowStep[]): WorkflowStep[] {
  * Saves a workflow. `warning` is what would stop it being turned on (today: a "Send Meta event" step
  * with no dataset to send to), so the builder can say so at save time, not only at "Turn on".
  */
+/** A "Delete contact" step is saved and turned on only by people who can delete contacts themselves. */
+async function assertCanDeleteContacts(tx: UserTx, subAccountId: string, steps: WorkflowStep[]) {
+  if (!allSteps(steps).some((s) => s.type === "delete_contact")) return;
+  const [row] = await tx.execute<{ ok: boolean }>(sql`select app.can(${subAccountId}::uuid, 'contacts.delete') as ok`);
+  if (!row?.ok) throw new UserFacingError("Only people who can delete contacts can add a “Delete contact” step.");
+}
+
 export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId: string, input: z.input<typeof workflowInput>): Promise<{ warning: string | null }> {
   const d = workflowInput.parse(input);
-  if (allSteps(d.steps).some((s) => s.type === "delete_contact")) {
-    const [row] = await tx.execute<{ ok: boolean }>(sql`select app.can(${subAccountId}::uuid, 'contacts.delete') as ok`);
-    if (!row?.ok) throw new UserFacingError("Only people who can delete contacts can add a “Delete contact” step.");
-  }
+  await assertCanDeleteContacts(tx, subAccountId, d.steps);
   const problem = await metaStepProblem(tx, subAccountId, workflowId, d.steps, false);
   if (problem) throw new UserFacingError(problem);
   await tx
@@ -190,6 +203,25 @@ export async function saveWorkflow(tx: UserTx, subAccountId: string, workflowId:
   return { warning: await metaStepProblem(tx, subAccountId, workflowId, d.steps, true) };
 }
 
+/** Puts automations in a folder (null: no folder). Returns how many moved (RLS: admins). */
+export async function moveWorkflowsToFolder(tx: UserTx, subAccountId: string, workflowIds: string[], folder: string | null | undefined): Promise<number> {
+  const ids = z.array(z.string().uuid()).min(1, "Pick at least one automation").max(200).parse(workflowIds);
+  const name = workflowFolder.parse(folder);
+  try {
+    const rows = await tx
+      .update(workflows)
+      .set({ folder: name })
+      .where(and(eq(workflows.subAccountId, subAccountId), inArray(workflows.id, ids)))
+      .returning({ id: workflows.id });
+    // Row-level security leaves rows the person can't change out of the update.
+    if (!rows.length) throw new UserFacingError("Couldn't move it: only admins can change automations.");
+    return rows.length;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Couldn't move it: only admins can change automations.");
+    throw error;
+  }
+}
+
 export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workflowId: string, status: "active" | "paused" | "draft") {
   if (status === "active") {
     const wf = await getWorkflow(tx, subAccountId, workflowId);
@@ -199,6 +231,7 @@ export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workfl
       (s) => !stepSchema.safeParse(s).success || (s.type === "send_whatsapp_template" && !s.template) || ((s.type === "add_tag" || s.type === "remove_tag") && !s.tag) || ((s.type === "webhook" || s.type === "custom_webhook") && !s.url),
     );
     if (bad) throw new UserFacingError(`Finish the step “${describeStep(bad)}” first.`);
+    await assertCanDeleteContacts(tx, subAccountId, wf.steps);
     const problem = await metaStepProblem(tx, subAccountId, workflowId, wf.steps, true);
     if (problem) throw new UserFacingError(problem);
   }

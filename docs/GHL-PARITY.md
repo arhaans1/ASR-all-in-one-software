@@ -133,6 +133,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
 | Clone / duplicate | Clone workflows, forms, campaigns and email templates | Same: **Duplicate** on automations (as a draft, own webhook URL), forms (own link), broadcasts (a draft, even from a sent one) and email templates (docs/DUPLICATE.md) |
+| Folders | Folders for workflows | Automations in folders: pick one when creating or with **Move**, filter chips (All, each folder, No folder); MCP `move_workflows_to_folder` (docs/AUTOMATIONS-MCP.md "Folders") |
 
 ## Reporting
 
