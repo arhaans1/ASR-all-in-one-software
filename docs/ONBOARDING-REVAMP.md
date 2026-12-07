@@ -169,7 +169,11 @@ Funnel/<funnel>. The intake's photos now use the new `coach_images` category (so
 `coach_images`). Anything that maps nowhere shows under an **Unfiled** tab, which appears only while it has files.
 Nothing is lost: every existing file stays and is listed.
 
-## 5. Native docs
+## 5. Native docs (session S4)
+
+Native docs, the editor and DOCX / Google Doc import are built by the S4 session (08xx migrations). The Library
+shows them in folders once they exist; until then DOCX files are stored and downloadable. The outline below is the
+agreed shape for the hand-off.
 
 - New tenant table `library_docs`: `folder_id`, `title`, `html` (sanitised on the server with sanitize-html: headings,
   paragraphs, bold / italic / underline / strike, lists, quotes, code, tables, links, images from our own media
@@ -269,22 +273,24 @@ accounts ignore all of it.
 
 ## PRs
 
+This is session S3 (migrations 05xx). Every PR ships its MCP tools too (create, read, update, delete and every action
+a person can take), tested, and is smoke-tested on prod after merge.
+
 1. Plan + funnel types, no auto project, Launch project, Ready to launch. Migrations 0500, 0501.
 2. Dashboard tabs, sidebar, redirects, Project overview (locked, list / board / timeline).
 3. Intake wizard.
 4. Library + Client delivery foundation: `agency_delivery` with the Library folder template (starter for existing
    agencies), Client delivery settings page (Library folders section), folders tree, fixed / custom folders, private
-   documents bucket, auto-filing. Replaces the flat Space (#428).
+   documents bucket, auto-filing, MCP Library tools by path and the folder template tools. Replaces the flat Space
+   (#428). Migrations 0502, 0503.
 5. Account types (managed / self-managed), chosen at creation, MCP.
-6. Funnel types and task templates per agency (replaces the built-in list and project templates).
-7. Onboarding steps and Meta access per agency.
-8. Intake form builder (the current wizard becomes the starter's form).
-9. Native docs: editor, DOCX / Google Docs in, DOCX / PDF out, Docs tab.
-10. MCP: Library tools by path, Client delivery settings tools.
-11. Import from Google Drive.
+6. Funnel types and task templates per agency (replaces the built-in list and project templates), MCP.
+7. Onboarding steps and Meta access per agency, MCP.
+8. Intake form builder (the current wizard becomes the starter's form), MCP.
+9. Import from Google Drive, MCP `import_drive_folder`. (Google Docs become native docs once S4's docs land; until
+   then they're imported as DOCX files.)
 
-Each PR: unit / RLS tests, an e2e spec, typecheck, then merge after its migrations are applied in prod. Migration
-numbers are picked when each PR is opened (the next free number across main and open PRs).
+Native docs (editor, DOCX / Google Doc conversion, DOCX / PDF export, Docs tab) belong to session S4.
 
 ## Status
 
