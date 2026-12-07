@@ -73,6 +73,34 @@ export const pages = pgTable(
 );
 
 /**
+ * A global section (docs/FUNNELS.md "Global sections"; GHL's global sections): a page section saved once and used on
+ * several pages. Pages hold a copy with `globalId` set; saving a page that changed it updates this row and the drafts
+ * of every other page using it, and publishing pushes it to their live versions too.
+ */
+export const globalSections = pgTable(
+  "global_sections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ...tenantColumns,
+    name: text("name").notNull(),
+    /** The section as stored on pages, without its per-page `id` and `globalId`. */
+    section: jsonb("section").$type<Record<string, unknown>>().notNull(),
+    createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({
+      name: "global_sections_sub_account_fk",
+      columns: [t.subAccountId, t.agencyId],
+      foreignColumns: [subAccounts.id, subAccounts.agencyId],
+    }).onDelete("cascade"),
+    check("global_sections_name_check", sql`char_length(btrim(${t.name})) between 1 and 80`),
+    check("global_sections_section_check", sql`jsonb_typeof(${t.section}) = 'object' and ${t.section} ? 'type' and pg_column_size(${t.section}) <= 200000`),
+    index("global_sections_sub_account_idx").on(t.subAccountId, t.name),
+  ],
+);
+
+/**
  * A split test (A/B test) on a published page (docs/FUNNELS.md "A/B tests"): visitors to the page's
  * address are split between the page itself (A) and another page of the same kind (B), at the same
  * address. Each visitor keeps their variant (page_ab_visits). One running test per page.
@@ -310,6 +338,33 @@ export const forms = pgTable(
     unique("forms_id_sub_account_key").on(t.id, t.subAccountId),
     check("forms_status_check", sql`${t.status} in ('active', 'paused')`),
     index("forms_sub_account_idx").on(t.subAccountId),
+  ],
+);
+
+/**
+ * Form analytics (docs/FORMS.md "Analytics"): one row per form, visitor and day (the account's time zone), written by
+ * the forms' beacon through app.record_form_event: how often they saw it, whether they started filling it in, the
+ * furthest step they reached and whether they sent it. Kept 100 days.
+ */
+export const formVisits = pgTable(
+  "form_visits",
+  {
+    ...tenantColumns,
+    formId: uuid("form_id").notNull(),
+    visitorId: uuid("visitor_id").notNull(),
+    day: date("day").notNull(),
+    views: integer("views").notNull().default(1),
+    started: boolean("started").notNull().default(false),
+    maxStep: integer("max_step").notNull().default(1),
+    submitted: boolean("submitted").notNull().default(false),
+    firstAt: timestamp("first_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "form_visits_pkey", columns: [t.formId, t.day, t.visitorId] }),
+    foreignKey({ name: "form_visits_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    foreignKey({ name: "form_visits_form_fk", columns: [t.formId, t.subAccountId], foreignColumns: [forms.id, forms.subAccountId] }).onDelete("cascade"),
+    index("form_visits_day_idx").on(t.day),
+    check("form_visits_counts_check", sql`${t.views} >= 0 and ${t.maxStep} between 1 and 50`),
   ],
 );
 

@@ -458,8 +458,11 @@ export function appointmentMergeFields(a: AppointmentRow | null): Record<string,
 
 const MAX_STEPS_PER_RUN = 25;
 
-/** Runs one claimed enrollment until it waits, finishes or fails. */
-async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string): Promise<"waiting" | "completed" | "failed"> {
+/** Steps that only wait: a test run goes straight past them (docs/AUTOMATIONS-MCP.md "Test run"). */
+const WAITING_STEPS = new Set(["wait", "drip", "wait_event", "wait_until", "wait_window"]);
+
+/** Runs one claimed enrollment until it waits, finishes or fails. A test run skips the waits. */
+async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: string, testRun = false): Promise<"waiting" | "completed" | "failed"> {
   const steps = z.array(stepSchema).catch([]).parse(e.steps);
   const program = compileWorkflow(steps);
   const ctx = mergeContext(e, timeZone);
@@ -624,7 +627,11 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
     try {
       let kind = "step";
       let detail = describeStep(step);
-      switch (step.type) {
+      if (testRun && WAITING_STEPS.has(step.type)) {
+        skipMessages = false;
+        kind = "skipped";
+        detail = `${describeStep(step)}: skipped in a test run`;
+      } else switch (step.type) {
         case "wait": {
           skipMessages = false;
           // The runner ticks once a minute, a few ms after :00. Being due 5 s early lets the wait end
@@ -1270,10 +1277,21 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
 /** Claims due enrollments and runs them. Each database step is its own short transaction. */
 export async function runDueWorkflows(run: Runner, deps: RunDeps = {}, limit = 50) {
   const due = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_due_enrollments(${limit})`));
+  // Test runs of automations that aren't on (docs/AUTOMATIONS-MCP.md "Test run"); a few at a time.
+  const tests = await run((tx) => tx.execute<Claimed>(sql`select * from app.claim_test_enrollments(10)`)).catch((error) => {
+    console.error("claim test runs", error);
+    return [] as Claimed[];
+  });
+  due.push(...tests);
+  const testIds = new Set(
+    due.length
+      ? ((await run((tx) => tx.execute<{ ids: string[] | null }>(sql`select app.test_enrollment_ids(${textArray(due.map((e) => e.id))}::uuid[]) as ids`)).catch(() => []))[0]?.ids ?? [])
+      : [],
+  );
   const results = { claimed: due.length, completed: 0, waiting: 0, failed: 0 };
   const zones = await accountTimeZones(run, due.map((e) => e.sub_account_id)).catch(() => new Map<string, string>());
   for (const e of due) {
-    const r = await runEnrollment(run, e, deps, zones.get(e.sub_account_id)).catch((error) => {
+    const r = await runEnrollment(run, e, deps, zones.get(e.sub_account_id), testIds.has(e.id)).catch((error) => {
       console.error("workflow run crashed", error);
       return "failed" as const;
     });

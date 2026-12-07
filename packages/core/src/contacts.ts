@@ -2,6 +2,7 @@ import { contactNotes, contacts, opportunities, profiles, type UserTx } from "@a
 import { and, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { DEFAULT_CONTACT_SORT, type ContactSort } from "./contact-columns";
 import { cleanFilter, dateCompareKind, isNumberValue, type ContactFilter } from "./contact-filter";
 import { assertWithinLimit } from "./plans";
 import { normalizeStoredPhone } from "./phone";
@@ -143,15 +144,45 @@ export function contactWhere(subAccountId: string, input: ContactQuery): SQL {
   return and(...filters)!;
 }
 
+/** What each sortable column orders by (docs/CONTACTS.md "Sort"): text ignoring case, blanks last either way. */
+function sortExpression(key: ContactSort["key"]): SQL {
+  switch (key) {
+    case "name":
+      return sql`nullif(lower(btrim(concat_ws(' ', ${contacts.firstName}, ${contacts.lastName}))), '')`;
+    case "email":
+      return sql`nullif(lower(${contacts.email}), '')`;
+    case "phone":
+      return sql`nullif(${contacts.phone}, '')`;
+    case "company":
+      return sql`nullif(lower(btrim(${contacts.companyName})), '')`;
+    case "source":
+      return sql`nullif(lower(btrim(${contacts.source})), '')`;
+    case "owner":
+      return sql`(select lower(coalesce(nullif(btrim(p.full_name), ''), p.email)) from ${profiles} p where p.id = ${contacts.ownerUserId})`;
+    case "lead_score":
+      return sql`${contacts.leadScore}`;
+    case "updated":
+      return sql`${contacts.updatedAt}`;
+    case "added":
+      return sql`${contacts.createdAt}`;
+  }
+}
+
 export async function listContacts(
   tx: UserTx,
   subAccountId: string,
-  opts: ContactQuery & { limit?: number; offset?: number } = {},
+  opts: ContactQuery & { limit?: number; offset?: number; sort?: ContactSort } = {},
 ) {
   const limit = Math.min(opts.limit ?? 50, 500);
   const offset = Math.max(opts.offset ?? 0, 0);
   const where = contactWhere(subAccountId, opts);
-  const rows = await tx.select().from(contacts).where(where).orderBy(descNullsLast(contacts.createdAt)).limit(limit).offset(offset);
+  const sort = opts.sort ?? DEFAULT_CONTACT_SORT;
+  const order =
+    sort.key === "added" && sort.desc
+      ? [descNullsLast(contacts.createdAt)]
+      : // Ties (and blanks, which always come last) keep the newest first, then the id, so pages don't overlap.
+        [sql`${sortExpression(sort.key)} ${sql.raw(sort.desc ? "desc" : "asc")} nulls last`, descNullsLast(contacts.createdAt), sql`${contacts.id}`];
+  const rows = await tx.select().from(contacts).where(where).orderBy(...order).limit(limit).offset(offset);
   const [total] = await tx.select({ n: count() }).from(contacts).where(where);
   return { rows, total: total?.n ?? 0, limit, offset };
 }
@@ -555,6 +586,16 @@ export async function exportContacts(tx: UserTx, subAccountId: string, filter: C
     .where(contactWhere(subAccountId, filter))
     .orderBy(contacts.createdAt)
     .limit(EXPORT_LIMIT);
+}
+
+/** The ticked contacts for "Export" on the contacts list (up to BULK_LIMIT), oldest first like the filtered export. */
+export async function exportContactsByIds(tx: UserTx, subAccountId: string, ids: string[]) {
+  const list = bulkIds.parse(ids);
+  return tx
+    .select()
+    .from(contacts)
+    .where(and(eq(contacts.subAccountId, subAccountId), inArray(contacts.id, list)))
+    .orderBy(contacts.createdAt);
 }
 
 /**

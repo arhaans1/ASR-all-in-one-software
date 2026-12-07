@@ -15,7 +15,10 @@ import {
   appRoas,
   buildAdsReport,
   appointmentReport,
+  teamReport,
+  teamShowRate,
   conversationReport,
+  emailReport,
   attributionReport,
   cancelRate,
   showRate,
@@ -328,6 +331,24 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   tool(
+    "get_team_report",
+    "What each team member of a client account did over 7, 30 or 90 days (GoHighLevel's agent reporting): messages sent, first replies to customers and the median time to them, appointments assigned to them with showed / no-show and the show rate, deals they own won (with value in rupees) or lost, tasks they finished, and open tasks assigned to them that are overdue now. Everyone on the account's team gets a row; people who left are added up as \"Former team members\". Modules the connected person can't see count nothing.",
+    { ...subArg, days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
+    async ({ sub_account_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => teamReport(tx, { agencyId: a.scope.agencyId, subAccountId: sub }, reportDays(days)));
+      const rate = <T extends Parameters<typeof teamShowRate>[0]>(x: T) => {
+        const s = teamShowRate(x);
+        return { ...x, showRate: s == null ? null : Math.round(s * 1000) / 1000 };
+      };
+      return { ...r, rows: r.rows.map(rate), totals: rate(r.totals), url: `${ctx.origin}/s/${sub}/reporting/team?days=${r.days}` };
+    },
+    { readOnly: true },
+  );
+
+  tool(
     "get_conversation_report",
     "A client account's inbox over 7, 30 or 90 days: messages received and sent, conversations, how many of the contact's messages waited for a reply and got one, and the median time to the first reply, grouped by channel (email, WhatsApp, website chat, Facebook, Instagram) or by who sent (team member, AI replies, automations, broadcasts). Internal notes, scheduled and cancelled messages aren't counted.",
     {
@@ -341,6 +362,23 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       const r = await ctx.as((tx) => conversationReport(tx, sub, reportDays(days), { group: group_by }));
       return { ...r, url: `${ctx.origin}/s/${sub}/reporting/conversations?days=${r.days}&by=${r.group}` };
+    },
+    { readOnly: true },
+  );
+  tool(
+    "get_email_report",
+    "A client account's emails over 7, 30 or 90 days: sent (bounces included), delivered, opened, clicked, bounced, failed (never left) and unsubscribed (put down to the last email before it), grouped by source (team inbox, AI replies, own mailbox, automations, broadcasts and other), by email (subject, with the automation it came from) or by day; plus sent per day. Open and click rates are out of delivered. Emails from the client's own mailbox or mail server aren't tracked.",
+    {
+      ...subArg,
+      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30),
+      group_by: z.enum(["source", "email", "day"]).default("source"),
+    },
+    async ({ sub_account_id, days, group_by }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => emailReport(tx, sub, reportDays(days), { group: group_by }));
+      return { ...r, url: `${ctx.origin}/s/${sub}/reporting/emails?days=${r.days}&by=${r.group}` };
     },
     { readOnly: true },
   );
