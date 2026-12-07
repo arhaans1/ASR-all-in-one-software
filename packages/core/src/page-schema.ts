@@ -137,6 +137,42 @@ export const countdownSection = z.object({
   ctaHref: href,
 });
 
+/** A grid of pictures (results, the clinic, events), each with a description and an optional caption. */
+export const gallerySection = z.object({
+  type: z.literal("gallery"),
+  heading: z.string().nullable(),
+  subheading: z.string().nullable(),
+  items: z.array(z.object({ imageUrl, alt: z.string(), caption: z.string().nullable() })).max(24).describe("2 to 12 pictures"),
+});
+
+/** A row of logos ("As featured in", partners, clients), shown in grey. */
+export const logosSection = z.object({
+  type: z.literal("logos"),
+  heading: z.string().nullable().describe('e.g. "As featured in"'),
+  items: z.array(z.object({ imageUrl, alt: z.string().describe("The company's name") })).max(16).describe("3 to 8 logos"),
+});
+
+const menuLinks = (max: number) => z.array(z.object({ label: z.string(), href })).max(max);
+
+/** The site's menu bar: logo (or the business name), links to sections or other pages, and an optional button. */
+export const headerSection = z.object({
+  type: z.literal("header"),
+  brandName: z.string().describe("Shown when there is no logo"),
+  imageUrl: imageUrl.describe("Logo: https:// image URL, or null to show the name"),
+  links: menuLinks(8).describe("Up to 6 menu links"),
+  ctaLabel: z.string().nullable(),
+  ctaHref: href,
+  sticky: z.boolean().describe("Stays at the top of the screen while scrolling"),
+});
+
+/** The site's footer: name or tagline, contact lines and links; "© year business" is added under it. */
+export const footerSection = z.object({
+  type: z.literal("footer"),
+  heading: z.string().nullable(),
+  body: z.string().nullable().describe("Address, phone, hours; separate lines with a line break"),
+  links: menuLinks(12),
+});
+
 /**
  * Custom code (docs/CUSTOM-PAGES.md): the account's own HTML, CSS and JavaScript, shown in a sandboxed frame (its own
  * opaque origin: no access to the page, the visitor's session or cookies). The forms script runs inside, so custom
@@ -161,15 +197,25 @@ export const SECTION_SCHEMAS = [
   bookingSection,
   videoSection,
   countdownSection,
+  gallerySection,
+  logosSection,
+  headerSection,
+  footerSection,
   codeSection,
 ] as const;
 
 export const sectionSchema = z.discriminatedUnion("type", SECTION_SCHEMAS);
-/** What AI models fill in: every section but custom code (only people add code). */
-const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => x !== codeSection) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
+/**
+ * What AI models fill in: every section but custom code (only people add code), the picture-only ones (gallery,
+ * logos), which need the account's real pictures, and the site's menu bar and footer (shared across a site's pages).
+ */
+const NOT_FOR_AI: readonly unknown[] = [codeSection, gallerySection, logosSection, headerSection, footerSection];
+const aiSectionUnion = z.discriminatedUnion("type", SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)) as unknown as [typeof heroSection, ...(typeof heroSection)[]]);
 export type Section = z.infer<typeof sectionSchema>;
 export type SectionType = Section["type"];
 export const SECTION_TYPES = SECTION_SCHEMAS.map((s) => s.shape.type.value) as SectionType[];
+/** The section types the AI page builder can write (not custom code, gallery, logos, header or footer). */
+export const AI_SECTION_TYPES = SECTION_SCHEMAS.filter((x) => !NOT_FOR_AI.includes(x)).map((s) => s.shape.type.value) as SectionType[];
 
 export const SECTION_LABELS: Record<SectionType, string> = {
   hero: "Hero",
@@ -185,6 +231,10 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   booking: "Booking calendar",
   video: "Video",
   countdown: "Countdown",
+  gallery: "Gallery",
+  logos: "Logos",
+  header: "Header menu",
+  footer: "Footer",
   code: "Custom code",
 };
 
@@ -313,6 +363,14 @@ export function blankSection(type: SectionType): Section {
       return { type, heading: "Watch this first", subheading: null, videoUrl: "", ctaLabel: "Book your call", ctaHref: POPUP_HREF, ctaDelaySeconds: 0 };
     case "countdown":
       return { type, heading: "Starts in", endsAt: new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3 * 86_400_000).toISOString(), expiredText: "It's started! Join now.", ctaLabel: "Save my seat", ctaHref: POPUP_HREF };
+    case "gallery":
+      return { type, heading: "Gallery", subheading: null, items: [1, 2, 3].map((n) => ({ imageUrl: "", alt: `Picture ${n}`, caption: null })) };
+    case "logos":
+      return { type, heading: "As featured in", items: [1, 2, 3, 4].map((n) => ({ imageUrl: "", alt: `Company ${n}` })) };
+    case "header":
+      return { type, brandName: "Your business", imageUrl: null, links: [{ label: "Services", href: "#features" }, { label: "Pricing", href: "#pricing" }, { label: "FAQ", href: "#faq" }], ctaLabel: "Contact us", ctaHref: "#contact", sticky: true };
+    case "footer":
+      return { type, heading: "Your business", body: "Your address\nPhone or email", links: [{ label: "Privacy policy", href: "" }, { label: "Terms", href: "" }] };
     case "code":
       return { type, html: '<div style="padding:48px 16px;text-align:center;font-family:system-ui,sans-serif">\n  <h2>Your custom section</h2>\n  <p>Paste your own HTML, CSS and JavaScript here.</p>\n</div>' };
   }

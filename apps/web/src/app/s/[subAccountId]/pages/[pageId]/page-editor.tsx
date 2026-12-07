@@ -1,6 +1,6 @@
 "use client";
 
-import { blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
+import { AI_SECTION_TYPES, blankSection, POPUP_HREF, SECTION_LABELS, SECTION_TYPES, type PageContent, type SectionType, type StoredSection } from "@asr/core/page-schema";
 import {
   ArrowDown, ArrowUp, Check, Copy, ExternalLink, Eye, Globe, Loader2, MoreHorizontal, PanelTop, Plus, Settings2, Code2, Sparkles, Trash2, FlaskConical } from "lucide-react";
 import Link from "next/link";
@@ -146,7 +146,7 @@ export function PageEditor({
         <span className="px-2 text-xs font-medium text-muted">{SECTION_LABELS[s.type]}</span>
         <ToolButton label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp /></ToolButton>
         <ToolButton label="Move down" disabled={i === sections.length - 1} onClick={() => move(i, 1)}><ArrowDown /></ToolButton>
-        {s.type !== "code" ? <ToolButton label="Rewrite with AI" onClick={() => setRewriteFor(s.id)}><Sparkles /></ToolButton> : null}
+        {AI_SECTION_TYPES.includes(s.type) ? <ToolButton label="Rewrite with AI" onClick={() => setRewriteFor(s.id)}><Sparkles /></ToolButton> : null}
         <ToolButton label="Links, images & items" onClick={() => setSettingsFor(s.id)}><Settings2 /></ToolButton>
         <ToolButton label="Duplicate" onClick={() => insert(i + 1, { ...structuredClone(s), id: newId() })}><Copy /></ToolButton>
         <ToolButton label="Delete section" disabled={sections.length <= 1} onClick={() => change({ ...content, sections: sections.filter((x) => x.id !== s.id) })}><Trash2 /></ToolButton>
@@ -491,7 +491,7 @@ function AddSection({ busy, onBlank, onAi }: { busy: boolean; onBlank: (t: Secti
         <div className="flex gap-2">
           <Select aria-label="Section type" value={type} onChange={(e) => setType(e.target.value as SectionType | "")} className="w-auto">
             <option value="">Any type</option>
-            {SECTION_TYPES.filter((t) => t !== "code").map((t) => (
+            {AI_SECTION_TYPES.map((t) => (
               <option key={t} value={t}>
                 {SECTION_LABELS[t]}
               </option>

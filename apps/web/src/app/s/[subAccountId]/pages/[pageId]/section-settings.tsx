@@ -25,10 +25,12 @@ const LABELS: Record<string, string> = {
   role: "Role / company",
   period: "Period",
   caption: "Caption",
+  href: "Link",
+  sticky: "Stay at the top while scrolling",
 };
 
 /** Fields that are easier to edit in a form than by clicking on the page. */
-const FORM_ONLY = new Set(["ctaHref", "secondaryCtaHref", "imageUrl", "align", "icon", "highlighted", "alt"]);
+const FORM_ONLY = new Set(["ctaHref", "secondaryCtaHref", "imageUrl", "align", "icon", "highlighted", "alt", "href"]);
 /** Optional texts that can be switched on/off here. */
 const OPTIONAL_TEXT = new Set(["eyebrow", "subheading", "secondaryCtaLabel", "role", "period", "caption", "heading"]);
 
@@ -86,11 +88,11 @@ function FieldEditor({ name, value, onChange, nullable }: { name: string; value:
       </div>
       {name === "imageUrl" ? (
         <div className="flex items-center gap-1">
-          <Input value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
+          <Input aria-label={label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
           <MediaPicker onPick={(url) => onChange(url)} />
         </div>
       ) : (
-        <Input value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
+        <Input aria-label={label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
       )}
       {name.endsWith("Href") ? <p className="mt-1 text-xs text-muted">Use {POPUP_HREF} to open the page&apos;s popup form.</p> : null}
     </div>
@@ -356,7 +358,7 @@ function SectionFields({
             <div key={i} className="space-y-3 rounded-lg border border-line p-3">
               <div className="flex items-center justify-between text-xs font-medium text-muted">
                 <span>
-                  {(item.title ?? item.name ?? item.question ?? item.label ?? `Item ${i + 1}`) as string}
+                  {(item.title ?? item.name ?? item.question ?? item.label ?? (item.alt || `Item ${i + 1}`)) as string}
                 </span>
                 <button
                   type="button"
