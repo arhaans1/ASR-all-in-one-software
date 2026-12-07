@@ -1,6 +1,6 @@
 "use server";
 
-import { audienceSize, cancelBroadcast, createBroadcast, createResendBroadcast, deleteBroadcast, saveBroadcast, sendBroadcastTest, startBroadcast, type BroadcastInput } from "@asr/core";
+import { audienceSize, cancelBroadcast, createBroadcast, createResendBroadcast, deleteBroadcast, duplicateBroadcast, saveBroadcast, sendBroadcastTest, startBroadcast, type BroadcastInput } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -77,4 +77,16 @@ export async function resendBroadcastAction(subAccountId: string, id: string, wh
   });
   if (state?.error) return state;
   redirect(`${base(subAccountId)}/${next}`);
+}
+
+/** "Duplicate": a draft copy of the saved broadcast (docs/DUPLICATE.md), then opens it. */
+export async function duplicateBroadcastAction(subAccountId: string, id: string, _: ActionState): Promise<ActionState> {
+  let copy = "";
+  const state = await runAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    copy = await asUser((tx) => duplicateBroadcast(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, id));
+    revalidatePath(base(subAccountId));
+  });
+  if (state?.error) return state;
+  redirect(`${base(subAccountId)}/${copy}`);
 }
