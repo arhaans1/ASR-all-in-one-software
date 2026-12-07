@@ -26,7 +26,7 @@ it again; turning the setting off opens everything that has dripped.
 - `course_modules.drip_on` (date) and `courses.lessons_in_order` (migration 0388). `app.module_unlock_at` works out
   when a module opens; `app.student_lesson_open(enrollment, lesson)` (server only) applies both rules, and
   `student_course` (each lesson's `open`), `student_lesson`, `student_set_progress`, `student_submit_quiz`,
-  `student_submit_assignment` and `student_comment_enrollment` all use it (migration 0389).
+  `student_submit_assignment` and `student_comment_enrollment` all use it (migration 0390).
 - AI connector: `create_course` takes `lessons_in_order`, and modules take `drip_on: "YYYY-MM-DD"` (null goes back to
   `drip_days`).
 
@@ -50,9 +50,9 @@ posts and finished lessons) has reached it open the course themselves, free:
   course** button. Pressing it adds their access with source `level`; from there it works like any other access (the
   course's group, "Course access granted" automations, bundles).
 - A course the contact had before (access the team removed, or that ended) isn't offered this way again.
-- `courses.unlock_level` (2-9, migration 0392). `app.student_level_unlocks` (points, level and the courses on offer)
+- `courses.unlock_level` (2-9, migration 0393). `app.student_level_unlocks` (points, level and the courses on offer)
   and `app.student_unlock_course` (checks the level again and adds the enrollment) are portal-server only (migration
-  0393). AI connector: `create_course` / `update_course` take `unlock_level` (null turns it off).
+  0394). AI connector: `create_course` / `update_course` take `unlock_level` (null turns it off).
 
 ## Quizzes
 

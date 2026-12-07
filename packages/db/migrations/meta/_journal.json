@@ -2595,113 +2595,120 @@
     {
       "idx": 370,
       "version": "7",
+      "when": 1796640078110,
+      "tag": "0389_branding_account_policy_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 371,
+      "version": "7",
       "when": 1796636641219,
       "tag": "0384_community_polls",
       "breakpoints": true
     },
     {
-      "idx": 371,
+      "idx": 372,
       "version": "7",
       "when": 1796636651432,
       "tag": "0385_community_polls_fns",
       "breakpoints": true
     },
     {
-      "idx": 372,
+      "idx": 373,
       "version": "7",
       "when": 1796637147444,
       "tag": "0386_lesson_free_preview",
       "breakpoints": true
     },
     {
-      "idx": 373,
+      "idx": 374,
       "version": "7",
       "when": 1796637159112,
       "tag": "0387_lesson_free_preview_fn",
       "breakpoints": true
     },
     {
-      "idx": 374,
+      "idx": 375,
       "version": "7",
       "when": 1796638073192,
       "tag": "0388_drip_on_lessons_in_order",
       "breakpoints": true
     },
     {
-      "idx": 375,
-      "version": "7",
-      "when": 1796638086363,
-      "tag": "0389_drip_on_lessons_in_order_fns",
-      "breakpoints": true
-    },
-    {
       "idx": 376,
       "version": "7",
-      "when": 1796638657434,
-      "tag": "0390_deal_stage_moves",
+      "when": 1796638086363,
+      "tag": "0390_drip_on_lessons_in_order_fns",
       "breakpoints": true
     },
     {
       "idx": 377,
       "version": "7",
-      "when": 1796638669678,
-      "tag": "0391_deal_stage_moves_fns",
+      "when": 1796638657434,
+      "tag": "0391_deal_stage_moves",
       "breakpoints": true
     },
     {
       "idx": 378,
       "version": "7",
-      "when": 1796639676181,
-      "tag": "0392_course_unlock_level",
+      "when": 1796638669678,
+      "tag": "0392_deal_stage_moves_fns",
       "breakpoints": true
     },
     {
       "idx": 379,
       "version": "7",
-      "when": 1796639687995,
-      "tag": "0393_course_unlock_level_fns",
+      "when": 1796639676181,
+      "tag": "0393_course_unlock_level",
       "breakpoints": true
     },
     {
       "idx": 380,
       "version": "7",
-      "when": 1796640277106,
-      "tag": "0394_community_event_reminders",
+      "when": 1796639687995,
+      "tag": "0394_course_unlock_level_fns",
       "breakpoints": true
     },
     {
       "idx": 381,
       "version": "7",
-      "when": 1796640288518,
-      "tag": "0395_community_event_reminders_fns",
+      "when": 1796640277106,
+      "tag": "0395_community_event_reminders",
       "breakpoints": true
     },
     {
       "idx": 382,
       "version": "7",
-      "when": 1796641059359,
-      "tag": "0396_product_stock",
+      "when": 1796640288518,
+      "tag": "0396_community_event_reminders_fns",
       "breakpoints": true
     },
     {
       "idx": 383,
       "version": "7",
-      "when": 1796641071669,
-      "tag": "0397_product_stock_fns",
+      "when": 1796641059359,
+      "tag": "0397_product_stock",
       "breakpoints": true
     },
     {
       "idx": 384,
       "version": "7",
-      "when": 1796641591989,
-      "tag": "0398_member_chat",
+      "when": 1796641071669,
+      "tag": "0398_product_stock_fns",
       "breakpoints": true
     },
     {
       "idx": 385,
       "version": "7",
+      "when": 1796641591989,
+      "tag": "0399_member_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 386,
+      "version": "7",
       "when": 1796641599429,
-      "tag": "0399_member_chat_fns",
+      "tag": "0400_member_chat_fns",
       "breakpoints": true
     }
   ]
