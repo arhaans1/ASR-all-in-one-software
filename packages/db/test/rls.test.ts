@@ -4387,6 +4387,42 @@ describe("client onboarding intake", () => {
   });
 });
 
+describe("custom reports", () => {
+  it("everyone with Reporting reads them and saves their own; the author or an admin changes them; audited", async () => {
+    const { customReports } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const reporter = await t.createUser("custom-reports-reporter@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: reporter, role: "user", modules: ["reporting"] }));
+    const definition = { source: "contacts", groupBy: "source" };
+
+    const [mine] = await as(reporter, (tx) => tx.insert(customReports).values({ ...base, name: "Mine", definition, createdBy: reporter }).returning());
+    const [admins] = await as(ids.clientAdmin, (tx) => tx.insert(customReports).values({ ...base, name: "Admin's", definition, createdBy: ids.clientAdmin }).returning());
+    // Can't save one in someone else's name.
+    expect(await pgError(as(reporter, (tx) => tx.insert(customReports).values({ ...base, name: "Forged", definition, createdBy: ids.clientAdmin })))).toBe("42501");
+    expect(await as(reporter, (tx) => tx.select().from(customReports))).toHaveLength(2);
+    // The reporter changes their own, not the admin's; the admin changes both.
+    expect(await as(reporter, (tx) => tx.update(customReports).set({ name: "Mine 2" }).where(eq(customReports.id, mine!.id)).returning())).toHaveLength(1);
+    expect(await as(reporter, (tx) => tx.update(customReports).set({ name: "Taken" }).where(eq(customReports.id, admins!.id)).returning())).toEqual([]);
+    expect(await as(reporter, (tx) => tx.delete(customReports).where(eq(customReports.id, admins!.id)).returning())).toEqual([]);
+    expect(await as(ids.ownerA, (tx) => tx.update(customReports).set({ name: "Renamed" }).where(eq(customReports.id, mine!.id)).returning())).toHaveLength(1);
+    // Without Reporting, from another agency, signed out: nothing.
+    expect(await as(ids.clientUser, (tx) => tx.select().from(customReports))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(customReports))).toEqual([]);
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(customReports).values({ ...base, name: "B", definition, createdBy: ids.ownerB })))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(customReports)))).toBe("42501");
+    // The database checks the shape.
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(customReports).values({ ...base, name: " ", definition, createdBy: ids.ownerA })))).toBe("23514");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(customReports).values({ ...base, name: "No source", definition: { groupBy: "day" }, createdBy: ids.ownerA })))).toBe("23514");
+    // Audited; updated_at moves.
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "custom_reports"), eq(auditLog.entityId, mine!.id)));
+    expect(audits.map((a) => a.action).sort()).toEqual(["insert", "update", "update"]);
+    const [after] = await t.admin.select().from(customReports).where(eq(customReports.id, mine!.id));
+    expect(+after!.updatedAt).toBeGreaterThanOrEqual(+mine!.updatedAt);
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(customReports).where(eq(customReports.id, mine!.id)).returning())).toHaveLength(1);
+    expect(await as(reporter, (tx) => tx.delete(customReports).where(eq(customReports.id, admins!.id)).returning())).toEqual([]);
+  });
+});
+
 describe("goals", () => {
   it("everyone with Reporting reads them, only admins write, nobody else sees them; changes are audited", async () => {
     const { goals, opportunities, pipelines, pipelineStages, contacts } = await import("../src/schema");
