@@ -56,28 +56,38 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { body: event.data ? event.data.text() : "" };
   }
-  const link = typeof data.link === "string" && data.link.startsWith("/") ? data.link : "/";
+  // Only a path in this app ("//host" or "/\\host" would leave it).
+  const link = typeof data.link === "string" && /^\/(?![\/\\])/.test(data.link) ? data.link : "/";
   event.waitUntil(
-    self.registration.showNotification(String(data.title || "ASR"), {
-      body: String(data.body || ""),
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
-      tag: data.tag ? String(data.tag) : undefined,
-      renotify: Boolean(data.tag),
-      data: { link },
-    }),
+    self.registration
+      .showNotification(String(data.title || "ASR"), {
+        body: String(data.body || ""),
+        icon: "/icon-192.png",
+        badge: "/icon-192.png",
+        tag: data.tag ? String(data.tag) : undefined,
+        renotify: Boolean(data.tag),
+        data: { link },
+      })
+      .then(updateBadge),
   );
 });
+
+// The installed app's icon shows how many notifications are waiting (where the system supports app badges).
+function updateBadge() {
+  if (!("setAppBadge" in self.navigator)) return undefined;
+  return self.registration.getNotifications().then((list) => (list.length ? self.navigator.setAppBadge(list.length) : self.navigator.clearAppBadge())).catch(() => undefined);
+}
+self.addEventListener("notificationclose", (event) => event.waitUntil(Promise.resolve(updateBadge())));
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const link = (event.notification.data && event.notification.data.link) || "/";
   const target = new URL(link, self.location.origin).href;
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
+    Promise.resolve(updateBadge()).then(() => self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
       const open = wins.find((w) => new URL(w.url).origin === self.location.origin);
       if (open) return open.focus().then((w) => (w && "navigate" in w ? w.navigate(target) : null));
       return self.clients.openWindow(target);
-    }),
+    })),
   );
 });
