@@ -2,6 +2,7 @@ import { buildJourney, guideFor, listAgencyTeam, onboardingSettings, PROJECT_STA
 import { formatProjectDate } from "@asr/core/project-progress";
 import { CalendarRange, Columns3, ListChecks, Lock, Sparkles } from "lucide-react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { ProjectBoard } from "@/components/projects/board";
@@ -41,6 +42,8 @@ export default async function ProjectOverviewPage({ params, searchParams }: { pa
   const client = isClientView(ctx);
   const team = !client && ctx.modules.includes("projects");
   const ws = await loadWorkspace(subAccountId, sp.project ?? null);
+  // A mistyped or deleted project link shows "Page not found" rather than another project.
+  if (sp.project && ws.project?.id !== sp.project) notFound();
   const base = `/s/${subAccountId}`;
   const onboardingHref = `${base}/dashboard/onboarding`;
   const view: View = VIEWS.some((v) => v.key === sp.view) ? (sp.view as View) : "list";
