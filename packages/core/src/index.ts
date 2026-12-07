@@ -72,6 +72,8 @@ export * from "./inbound-webhook";
 export * from "./conversations";
 export * from "./note-mentions";
 export * from "./conversation-ai";
+export * from "./ai-writer";
+export * from "./ai-knowledge-import";
 export * from "./snippets";
 export * from "./messaging-providers";
 export * from "./whatsapp-onboarding";
