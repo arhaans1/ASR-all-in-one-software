@@ -35,8 +35,15 @@ export async function writeQuizQuestions(ai: AiClient, input: { title: string; n
   const r = await ai.generate({ system, prompt, schema: answerSchema, name: "quiz" });
   const questions: QuizQuestion[] = [];
   for (const q of r.data.questions.slice(0, count)) {
-    const options = q.options.map((o) => o.trim().slice(0, 200)).filter(Boolean).slice(0, QUIZ_MAX_OPTIONS);
-    const parsed = quizQuestionSchema.safeParse({ id: newQuestionId(), prompt: q.prompt.trim().slice(0, 500), options, correct: [...new Set(q.correct)].sort((a, b) => a - b) });
+    // Blank answers are dropped; the right-answer indexes move with the answers that stay.
+    const kept = q.options
+      .map((o, i) => ({ text: o.trim().slice(0, 200), i }))
+      .filter((o) => o.text)
+      .slice(0, QUIZ_MAX_OPTIONS);
+    const options = kept.map((o) => o.text);
+    const correct = [...new Set(q.correct.map((c) => kept.findIndex((o) => o.i === c)))].sort((a, b) => a - b);
+    const parsed = correct.includes(-1) ? null : quizQuestionSchema.safeParse({ id: newQuestionId(), prompt: q.prompt.trim().slice(0, 500), options, correct });
+    if (!parsed) continue;
     if (parsed.success) questions.push(parsed.data);
   }
   if (!questions.length) throw new UserFacingError("The AI's questions didn't fit the quiz. Try again, or add more lesson notes.");

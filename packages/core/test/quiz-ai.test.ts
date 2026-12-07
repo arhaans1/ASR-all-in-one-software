@@ -19,6 +19,10 @@ describe("Write quiz questions with AI", () => {
       questions: [
         { prompt: " What does SIP stand for? ", options: ["Systematic Investment Plan", "Simple Interest Payment", " ", "Stock Index Price"], correct: [0] },
         { prompt: "Pick all that are equity funds", options: ["Large cap", "Liquid", "Mid cap"], correct: [2, 0, 2] },
+        // A blank answer before the right one: the index follows the answer.
+        { prompt: "Which is a debt fund?", options: ["Small cap", "", "Gilt fund"], correct: [2] },
+        // The right answer itself is blank: dropped.
+        { prompt: "Broken", options: ["A", "B", " "], correct: [2] },
         { prompt: "No right answer", options: ["A", "B"], correct: [5] },
         { prompt: "", options: ["A", "B"], correct: [0] },
       ],
@@ -28,9 +32,10 @@ describe("Write quiz questions with AI", () => {
     expect(r.questions.map((q) => [q.prompt, q.options, q.correct])).toEqual([
       ["What does SIP stand for?", ["Systematic Investment Plan", "Simple Interest Payment", "Stock Index Price"], [0]],
       ["Pick all that are equity funds", ["Large cap", "Liquid", "Mid cap"], [0, 2]],
+      ["Which is a debt fund?", ["Small cap", "Gilt fund"], [1]],
     ]);
     for (const q of r.questions) expect(quizQuestionSchema.safeParse(q).success).toBe(true);
-    expect(new Set(r.questions.map((q) => q.id)).size).toBe(2);
+    expect(new Set(r.questions.map((q) => q.id)).size).toBe(3);
     const c = calls.at(-1)!;
     expect(c.system).toContain("5 multiple-choice questions");
     expect(c.prompt).toContain("Lesson: Mutual funds 101");
