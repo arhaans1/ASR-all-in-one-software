@@ -80,7 +80,7 @@ one per line (up to 80 characters each, all different). Answers can't be changed
   (one row per member and post; the team reads it through RLS on the community module, nobody writes it directly).
   The portal votes and reads results only through `app.community_poll_vote(sub, contact, post, choice)` and
   `app.community_polls(sub, contact, post_ids)` (`withService` after the signed student session; members of the
-  post's community only). Migrations 0384/0385. Code: `packages/core/src/community-polls.ts`.
+  post's community only). Migrations 0420/0421. Code: `packages/core/src/community-polls.ts`.
 
 ## Member chat
 

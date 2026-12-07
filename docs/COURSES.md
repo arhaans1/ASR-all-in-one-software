@@ -23,10 +23,10 @@ their order) is complete; a required quiz or assignment has to be passed or appr
 later lessons locked and "Complete this lesson to open the next one". Un-completing a lesson closes the ones after
 it again; turning the setting off opens everything that has dripped.
 
-- `course_modules.drip_on` (date) and `courses.lessons_in_order` (migration 0388). `app.module_unlock_at` works out
+- `course_modules.drip_on` (date) and `courses.lessons_in_order` (migration 0424). `app.module_unlock_at` works out
   when a module opens; `app.student_lesson_open(enrollment, lesson)` (server only) applies both rules, and
   `student_course` (each lesson's `open`), `student_lesson`, `student_set_progress`, `student_submit_quiz`,
-  `student_submit_assignment` and `student_comment_enrollment` all use it (migration 0390).
+  `student_submit_assignment` and `student_comment_enrollment` all use it (migration 0425).
 - AI connector: `create_course` takes `lessons_in_order`, and modules take `drip_on: "YYYY-MM-DD"` (null goes back to
   `drip_days`).
 
@@ -50,9 +50,9 @@ posts and finished lessons) has reached it open the course themselves, free:
   course** button. Pressing it adds their access with source `level`; from there it works like any other access (the
   course's group, "Course access granted" automations, bundles).
 - A course the contact had before (access the team removed, or that ended) isn't offered this way again.
-- `courses.unlock_level` (2-9, migration 0393). `app.student_level_unlocks` (points, level and the courses on offer)
+- `courses.unlock_level` (2-9, migration 0428). `app.student_level_unlocks` (points, level and the courses on offer)
   and `app.student_unlock_course` (checks the level again and adds the enrollment) are portal-server only (migration
-  0394). AI connector: `create_course` / `update_course` take `unlock_level` (null turns it off).
+  0429). AI connector: `create_course` / `update_course` take `unlock_level` (null turns it off).
 
 ## Quizzes
 
@@ -117,8 +117,8 @@ page lists the free lessons under **Watch free** above the price and Pay button;
 pictures and downloads. Quizzes, assignments, comments and progress stay for students with the course. Anyone with
 the course sees free lessons like any other lesson (drip still applies to them).
 
-- Stored as `course_lessons.free_preview` (migration 0386). The portal reads previews through
-  `app.student_course_preview(sub, contact, course, lesson)` (migration 0387; server only, `withService` after the
+- Stored as `course_lessons.free_preview` (migration 0422). The portal reads previews through
+  `app.student_course_preview(sub, contact, course, lesson)` (migration 0423; server only, `withService` after the
   signed student session), which returns nothing unless the course is published in that account and the contact
   belongs to it, and opens only lessons marked free.
 - AI connector: `create_course` lessons take `free_preview: true|false`.

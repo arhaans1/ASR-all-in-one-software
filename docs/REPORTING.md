@@ -121,7 +121,7 @@ The tiles: new deals (reached the first stage), won in the range (by when they w
 new deals) and open deals now.
 
 Stage history: each time a deal is added or its stage (or pipeline) changes, the database writes a row to
-`deal_stage_moves` (the trigger `app.opportunity_stage_move`, migration 0392), with the stage it came from (same
+`deal_stage_moves` (the trigger `app.opportunity_stage_move`, migration 0427), with the stage it came from (same
 pipeline only), the stage it went to, who moved it and when. Nobody writes or edits it by hand; it goes when the deal is
 deleted. Deals added before the history began count as entering their current stage when they were added. It reads as
 the signed-in person: the Opportunities module and their data scope (a person who sees only their own deals sees only
