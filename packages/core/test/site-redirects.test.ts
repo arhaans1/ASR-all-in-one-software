@@ -7,7 +7,9 @@ import {
   createPage,
   createSubAccount,
   domainRedirect,
+  domainSettings,
   domainSiteFiles,
+  getDomainSiteSettings,
   getRobotsTxt,
   listRedirects,
   normalizeRedirectPath,
@@ -17,6 +19,8 @@ import {
   removeRedirect,
   robotsTxt,
   saveRedirect,
+  setDomainSiteSettings,
+  setPageSeo,
   setRobotsTxt,
   sitemapXml,
 } from "../src";
@@ -65,6 +69,8 @@ describe("site redirects: database", () => {
   let agencyId: string;
   let subAccountId: string;
   let domainId: string;
+  let homeId: string;
+  let draftId: string;
   const as = <T>(fn: (tx: UserTx) => Promise<T>) => withUser(t.admin, { sub: owner }, fn);
   const anon = <T>(fn: (tx: UserTx) => Promise<T>) => withAnon(t.admin, fn);
   const scope = () => ({ agencyId, subAccountId, userId: owner });
@@ -76,8 +82,9 @@ describe("site redirects: database", () => {
     agencyId = await as((tx) => createAgency(tx, { name: "Bright Agency", slug: "bright" }));
     subAccountId = await as((tx) => createSubAccount(tx, { agencyId, name: "Clinic" }));
     const home = await as((tx) => createPage(tx, scope(), { title: "Home", slug: "home", content: content() }));
+    homeId = home.id;
     await as((tx) => publishPage(tx, subAccountId, home.id));
-    await as((tx) => createPage(tx, scope(), { title: "Draft", slug: "draft", content: content() }));
+    draftId = (await as((tx) => createPage(tx, scope(), { title: "Draft", slug: "draft", content: content() }))).id;
     domainId = (await as((tx) => addDomain(tx, { agencyId, subAccountId }, "Offers.Example.com", home.id))).id;
   });
   afterAll(async () => {
@@ -112,5 +119,36 @@ describe("site redirects: database", () => {
     await as((tx) => setRobotsTxt(tx, subAccountId, domainId, "  "));
     expect(await as((tx) => getRobotsTxt(tx, subAccountId, domainId))).toBeNull();
     expect(await anon((tx) => domainSiteFiles(tx, "nope.example.com"))).toBeNull();
+  });
+
+  it("pages hidden from search engines leave the sitemap; the share image is checked", async () => {
+    const thanks = await as((tx) => createPage(tx, scope(), { title: "Thanks", slug: "thanks", content: content() }));
+    await as((tx) => publishPage(tx, subAccountId, thanks.id));
+    expect((await anon((tx) => domainSiteFiles(tx, "offers.example.com")))!.pages.map((p) => p.slug)).toEqual(["home", "thanks"]);
+    const seo = await as((tx) => setPageSeo(tx, subAccountId, thanks.id, { noindex: true, image: "https://cdn.example.com/share.png" }));
+    expect(seo).toEqual({ title: "", description: "", noindex: true, image: "https://cdn.example.com/share.png" });
+    // Draft only until published.
+    expect((await anon((tx) => domainSiteFiles(tx, "offers.example.com")))!.pages.map((p) => p.slug)).toEqual(["home", "thanks"]);
+    await as((tx) => publishPage(tx, subAccountId, thanks.id));
+    expect((await anon((tx) => domainSiteFiles(tx, "offers.example.com")))!.pages.map((p) => p.slug)).toEqual(["home"]);
+    await expect(as((tx) => setPageSeo(tx, subAccountId, thanks.id, { image: "http://cdn.example.com/a.png" }))).rejects.toThrow("https://");
+    // Other fields are kept.
+    expect(await as((tx) => setPageSeo(tx, subAccountId, thanks.id, { title: "Thank you" }))).toMatchObject({ title: "Thank you", noindex: true, image: "https://cdn.example.com/share.png" });
+  });
+
+  it("the 404 page and favicon: the account's own pages and https links only; visitors get them once published", async () => {
+    await as((tx) => setDomainSiteSettings(tx, subAccountId, domainId, { notFoundPageId: draftId, faviconUrl: " https://cdn.example.com/icon.png " }));
+    expect(await as((tx) => getDomainSiteSettings(tx, subAccountId, domainId))).toMatchObject({ notFoundPageId: draftId, faviconUrl: "https://cdn.example.com/icon.png" });
+    // A draft isn't shown.
+    expect(await anon((tx) => domainSettings(tx, "offers.example.com"))).toEqual({ notFound: null, favicon: "https://cdn.example.com/icon.png" });
+    await as((tx) => publishPage(tx, subAccountId, draftId));
+    expect(await anon((tx) => domainSettings(tx, "offers.example.com"))).toEqual({ notFound: "draft", favicon: "https://cdn.example.com/icon.png" });
+    await expect(as((tx) => setDomainSiteSettings(tx, subAccountId, domainId, { faviconUrl: "javascript:alert(1)" }))).rejects.toThrow("https://");
+    await expect(as((tx) => setDomainSiteSettings(tx, subAccountId, domainId, { notFoundPageId: "00000000-0000-4000-8000-000000000000" }))).rejects.toThrow("Pick one of this client account's pages");
+    // Omitted fields are kept; null clears.
+    await as((tx) => setDomainSiteSettings(tx, subAccountId, domainId, { faviconUrl: null }));
+    expect(await as((tx) => getDomainSiteSettings(tx, subAccountId, domainId))).toMatchObject({ notFoundPageId: draftId, faviconUrl: null });
+    expect(await anon((tx) => domainSettings(tx, "nope.example.com"))).toBeNull();
+    void homeId;
   });
 });

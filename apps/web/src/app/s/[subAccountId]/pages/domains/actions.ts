@@ -10,6 +10,7 @@ import {
   removeRedirect,
   saveRedirect,
   setDomainHomePage,
+  setDomainSiteSettings,
   setRobotsTxt,
   setDomainStatus,
 } from "@asr/core";
@@ -85,6 +86,14 @@ export async function saveRobotsAction(subAccountId: string, domainId: string, _
   return runAction(async () => {
     await requireSubAccount(subAccountId);
     await asUser((tx) => setRobotsTxt(tx, subAccountId, domainId, String(form.get("robots") ?? "")));
+    revalidatePath(domainPath(subAccountId, domainId));
+  });
+}
+
+export async function saveSiteSettingsAction(subAccountId: string, domainId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireSubAccount(subAccountId);
+    await asUser((tx) => setDomainSiteSettings(tx, subAccountId, domainId, { notFoundPageId: formText(form, "notFoundPageId") || null, faviconUrl: formText(form, "faviconUrl") || null }));
     revalidatePath(domainPath(subAccountId, domainId));
   });
 }

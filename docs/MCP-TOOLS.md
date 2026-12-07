@@ -216,6 +216,8 @@ Admin-only, with the Pages & websites module (the same as Pages & websites → D
 | `list_redirects` | `domain_id` or `hostname`: its URL redirects (`hiddenByPage` marks one a published page at the same address overrides), its own robots.txt, what `/robots.txt` serves, and the sitemap link. |
 | `add_redirect` | `path` (the old address, e.g. `/old-offer`; a pasted link is cut to its address), `target` (a path on the domain or a full link), optional `permanent` (default true = 301; false = 302). Saving the same address again changes its target. |
 | `remove_redirect` | `redirect_id` from `list_redirects`. |
+| `set_page_seo` | `page_id`, optional `title`, `description`, `image_url` (https share image; null removes it) and `noindex` (hide from search engines and the sitemap). Omitted fields are kept; live once the page is published. |
+| `set_site_settings` | `not_found_page_id` (one of the account's pages, shown with status 404 at missing addresses; null = the standard page) and `favicon_url` (https image, e.g. from `upload_media`; null removes it). Omitted fields are kept. |
 | `set_robots_txt` | `robots_txt` (empty = the default, allow everything); a `Sitemap:` line is added when the text has none. Returns what `/robots.txt` now serves. |
 
 `dnsRecords` are exactly what to add at the registrar: `type`, `name` (relative to the registrable domain, `@` for

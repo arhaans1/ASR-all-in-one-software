@@ -1,5 +1,5 @@
 import { pageSlugRedirect, publishedPageKind, resolveDomain } from "@asr/core/domains";
-import { domainRedirect, redirectLocation } from "@asr/core/site-redirects";
+import { domainRedirect, domainSettings, NOT_FOUND_PAGE_HEADER, redirectLocation } from "@asr/core/site-redirects";
 import { mfaRequired } from "@asr/core/two-factor";
 import { getDatabase, withAnon, withUser, type UserClaims } from "@asr/db";
 import { createServerClient } from "@supabase/ssr";
@@ -86,6 +86,16 @@ async function domainRedirectFor(host: string, path: string) {
   redirectCache.set(key, { value, expires: Date.now() + 30_000 });
   return value;
 }
+// The domain's 404 page and favicon (Domains → Redirects & SEO), looked up only for addresses with nothing on them.
+const settingsCache = new Map<string, { value: Awaited<ReturnType<typeof domainSettings>>; expires: number }>();
+async function domainSettingsFor(host: string) {
+  const hit = settingsCache.get(host);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await withAnon(getDatabase(), (tx) => domainSettings(tx, host)).catch(() => null);
+  if (settingsCache.size > 1000) settingsCache.clear();
+  settingsCache.set(host, { value, expires: Date.now() + 30_000 });
+  return value;
+}
 /** A 308 to `pathname`, keeping the query string (UTMs, fbclid). */
 function moved(request: NextRequest, pathname: string) {
   const url = request.nextUrl.clone();
@@ -126,9 +136,9 @@ export async function proxy(request: NextRequest) {
       const path = request.nextUrl.pathname.replace(/\/+$/, "") || "/";
       const slug = path === "/" ? site.homeSlug : path.slice(1);
       // Search engines' files for the domain (docs/FUNNELS.md "Sitemap, robots.txt and redirects").
-      if (path === "/robots.txt" || path === "/sitemap.xml") {
+      if (path === "/robots.txt" || path === "/sitemap.xml" || path === "/site-icon") {
         const files = request.nextUrl.clone();
-        files.pathname = `/site-files${path}`;
+        files.pathname = `/site-files${path === "/site-icon" ? "/icon" : path}`;
         files.search = "";
         return NextResponse.rewrite(files);
       }
@@ -146,6 +156,15 @@ export async function proxy(request: NextRequest) {
         if (redirect) return NextResponse.redirect(redirectLocation(redirect.target, request.nextUrl.origin, request.nextUrl.search), redirect.permanent ? 301 : 302);
       }
       const visit = pageVisit(request, host);
+      // Nothing here: the domain's own 404 page, if it has one (the page still answers 404).
+      if (kind === null) {
+        const notFound = (await domainSettingsFor(host))?.notFound;
+        if (notFound) {
+          visit.headers.set(NOT_FOUND_PAGE_HEADER, `${site.subAccountId}/${notFound}`);
+          // A website (HTML) page is served raw from /site, which answers 404 for it here.
+          if ((await pageKind(site.subAccountId, notFound)) === "html") url.pathname = `/site/${site.subAccountId}/${notFound}`;
+        }
+      }
       return withVisitCookies(NextResponse.rewrite(url, { request: { headers: visit.headers } }), visit);
     }
   }

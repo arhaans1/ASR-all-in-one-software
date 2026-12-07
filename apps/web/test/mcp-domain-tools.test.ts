@@ -7,6 +7,7 @@ const calls: unknown[][] = [];
 type D = { id: string; hostname: string; status: string; statusDetail: string | null; verification: unknown; checkedAt: Date | null; homePageId: string | null; homePageTitle: string | null };
 let domains: D[] = [];
 let robots: string | null = null;
+let site: { notFoundPageId: string | null; faviconUrl: string | null } = { notFoundPageId: null, faviconUrl: null };
 let vercel: { status: "pending" | "active" | "error"; detail: string | null; records: { type: "TXT"; name: string; value: string }[]; missing?: true } | null = null;
 const PAGE = "66666666-6666-4666-8666-666666666666";
 const FUNNEL = "77777777-7777-4777-8777-777777777777";
@@ -36,6 +37,12 @@ vi.mock("@asr/core", async (importOriginal) => {
     },
     removeRedirect: async (_tx: unknown, _s: string, id: string) => void calls.push(["remove_redirect", id]),
     getRobotsTxt: async () => robots,
+    getDomainSiteSettings: async () => ({ robotsTxt: robots, notFoundPageId: site.notFoundPageId, faviconUrl: site.faviconUrl }),
+    setDomainSiteSettings: async (_tx: unknown, _s: string, id: string, input: { notFoundPageId?: string | null; faviconUrl?: string | null }) => {
+      calls.push(["site", id, input.notFoundPageId, input.faviconUrl]);
+      if (input.notFoundPageId !== undefined) site.notFoundPageId = input.notFoundPageId;
+      if (input.faviconUrl !== undefined) site.faviconUrl = input.faviconUrl;
+    },
     setRobotsTxt: async (_tx: unknown, _s: string, id: string, text: string) => void (calls.push(["robots", id, text]), (robots = text.trim() || null)),
     getFunnel: async (_tx: unknown, _s: string, id: string) => (id === FUNNEL ? { id, steps: [{ kind: "url", pageId: null }, { kind: "page", pageId: "funnel-optin-page" }] } : null),
   };
@@ -64,6 +71,7 @@ describe("MCP domain tools", () => {
     calls.length = 0;
     domains = [];
     robots = null;
+    site = { notFoundPageId: null, faviconUrl: null };
     httpsOk = false;
     vercel = { status: "pending", detail: "Add the TXT record below to prove you own this domain.", records: [{ type: "TXT", name: "_vercel", value: "vc-domain-verify=abc" }] };
   });
@@ -139,6 +147,8 @@ describe("MCP domain tools", () => {
       robotsTxt: null,
       robotsTxtServed: "User-agent: *\nAllow: /\n\nSitemap: https://go.example.com/sitemap.xml\n",
       sitemapUrl: "https://go.example.com/sitemap.xml",
+      notFoundPageId: null,
+      faviconUrl: null,
     });
     expect(await tool("add_redirect")({ domain_id: "d1", path: "Old-Offer/", target: "shop.example.org/sale", permanent: false })).toEqual({
       id: "r2",
@@ -161,6 +171,15 @@ describe("MCP domain tools", () => {
       ["robots", "d1", "User-agent: *\nDisallow: /thanks"],
     ]);
     calls.length = 0;
+    expect(await tool("set_site_settings")({ domain_id: "d1", not_found_page_id: PAGE, favicon_url: "https://cdn.example.com/icon.png" })).toEqual({
+      hostname: "go.example.com",
+      notFoundPageId: PAGE,
+      faviconUrl: "https://cdn.example.com/icon.png",
+    });
+    expect(await tool("set_site_settings")({ domain_id: "d1", favicon_url: null })).toMatchObject({ notFoundPageId: PAGE, faviconUrl: null });
+    expect(calls).toEqual([["site", "d1", PAGE, "https://cdn.example.com/icon.png"], ["site", "d1", undefined, null]]);
+    calls.length = 0;
+    await expect(setup("user")("set_site_settings")({ domain_id: "d1", favicon_url: null })).rejects.toThrow("Only admins can manage domains.");
     await expect(setup("user")("add_redirect")({ domain_id: "d1", path: "/a", target: "/b" })).rejects.toThrow("Only admins can manage domains.");
     await expect(setup("user")("list_redirects")({ domain_id: "d1" })).rejects.toThrow("Only admins can manage domains.");
     await expect(tool("add_redirect")({ hostname: "other.example.com", path: "/a", target: "/b" })).rejects.toThrow("isn't connected");

@@ -1,6 +1,7 @@
 import { domains, pages, siteRedirects, type UserTx } from "@asr/db";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors";
+import { cleanPopupImage } from "./popup-header";
 
 /**
  * Client domains' sitemap, robots.txt and URL redirects (docs/FUNNELS.md "Sitemap, robots.txt and redirects"). The
@@ -9,7 +10,7 @@ import { isPermissionDenied, isUniqueViolation, UserFacingError } from "./errors
  */
 
 export const MAX_REDIRECTS_PER_DOMAIN = 1000;
-const ADMIN_ONLY = "Only admins can change a domain's redirects and robots.txt.";
+const ADMIN_ONLY = "Only admins can change a domain's redirects and site settings.";
 
 /**
  * The address to redirect from, as stored: "/Old-Page/?x=1" → "/old-page". A full link on any host is cut to its
@@ -134,6 +135,40 @@ export async function setRobotsTxt(tx: UserTx, subAccountId: string, domainId: s
   }
 }
 
+/** The domain's 404 page (one of the account's pages; null = the standard "not found") and favicon (https image). */
+export async function setDomainSiteSettings(tx: UserTx, subAccountId: string, domainId: string, input: { notFoundPageId?: string | null; faviconUrl?: string | null }) {
+  await domainOf(tx, subAccountId, domainId);
+  const set: { notFoundPageId?: string | null; faviconUrl?: string | null } = {};
+  if (input.notFoundPageId !== undefined) {
+    if (input.notFoundPageId) {
+      const [p] = await tx.select({ id: pages.id }).from(pages).where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, input.notFoundPageId)));
+      if (!p) throw new UserFacingError("Pick one of this client account's pages for the 404 page.");
+    }
+    set.notFoundPageId = input.notFoundPageId || null;
+  }
+  if (input.faviconUrl !== undefined) {
+    const raw = (input.faviconUrl ?? "").trim();
+    const url = raw ? cleanPopupImage(raw) : null;
+    if (raw && !url) throw new UserFacingError("Use an https:// image link for the favicon.");
+    set.faviconUrl = url;
+  }
+  if (!Object.keys(set).length) return;
+  try {
+    const rows = await tx.update(domains).set(set).where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId))).returning({ id: domains.id });
+    if (!rows.length) throw new UserFacingError(ADMIN_ONLY);
+  } catch (error) {
+    friendly(error);
+  }
+}
+
+export async function getDomainSiteSettings(tx: UserTx, subAccountId: string, domainId: string) {
+  const [d] = await tx
+    .select({ robotsTxt: domains.robotsTxt, notFoundPageId: domains.notFoundPageId, faviconUrl: domains.faviconUrl })
+    .from(domains)
+    .where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId)));
+  return d ?? null;
+}
+
 export async function getRobotsTxt(tx: UserTx, subAccountId: string, domainId: string) {
   const [d] = await tx.select({ robotsTxt: domains.robotsTxt }).from(domains).where(and(eq(domains.subAccountId, subAccountId), eq(domains.id, domainId)));
   return d?.robotsTxt ?? null;
@@ -154,6 +189,18 @@ export type DomainSiteFiles = { robots: string | null; home: string | null; page
 export async function domainSiteFiles(tx: UserTx, hostname: string): Promise<DomainSiteFiles | null> {
   if (!hostname) return null;
   const rows = await tx.execute<{ j: DomainSiteFiles | null }>(sql`select app.domain_site_files(${hostname}) as j`);
+  return rows[0]?.j ?? null;
+}
+
+/** Set by the proxy only (dropped from incoming requests): "<account id>/<slug>" of the domain's 404 page. */
+export const NOT_FOUND_PAGE_HEADER = "x-asr-not-found-page";
+
+export type DomainSettings = { notFound: string | null; favicon: string | null };
+
+/** For visitors (withAnon): the domain's published 404 page's address and its favicon, or null for an unknown domain. */
+export async function domainSettings(tx: UserTx, hostname: string): Promise<DomainSettings | null> {
+  if (!hostname) return null;
+  const rows = await tx.execute<{ j: DomainSettings | null }>(sql`select app.domain_settings(${hostname}) as j`);
   return rows[0]?.j ?? null;
 }
 

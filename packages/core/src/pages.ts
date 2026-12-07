@@ -7,6 +7,7 @@ import { POPUP_FORM_FIELDS } from "./form-schema";
 import { cleanTracking, type TrackingValues } from "./tracking";
 import { isTrackingKey } from "./tracking-fields";
 import { checkEmailTypo } from "./lead-check";
+import { cleanPopupImage } from "./popup-header";
 import { createForm } from "./forms";
 import { blankSection, isHtmlPage, pageHtmlSchema, parsePageContent, trackingCodeSchema, type PageContent, type Section, type StoredSection } from "./page-schema";
 import { slugify } from "./tenancy";
@@ -107,6 +108,31 @@ export async function savePageContent(tx: UserTx, subAccountId: string, pageId: 
     .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
     .returning({ id: pages.id });
   if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
+}
+
+/**
+ * Changes a page's search and share details in its draft (both kinds of page): title, description, share image
+ * (https) and "hide from search engines". Omitted fields keep their value. Goes live when the page is published.
+ */
+export async function setPageSeo(tx: UserTx, subAccountId: string, pageId: string, input: { title?: string; description?: string; image?: string | null; noindex?: boolean }) {
+  const page = await getPage(tx, subAccountId, pageId);
+  if (!page) throw new UserFacingError("That page no longer exists.");
+  const seo = { ...page.content.seo };
+  if (input.title !== undefined) seo.title = input.title.trim().slice(0, 200);
+  if (input.description !== undefined) seo.description = input.description.trim().slice(0, 500);
+  if (input.image !== undefined) {
+    const raw = (input.image ?? "").trim();
+    if (raw && !cleanPopupImage(raw)) throw new UserFacingError("Use an https:// image link for the share image.");
+    seo.image = raw ? cleanPopupImage(raw)! : "";
+  }
+  if (input.noindex !== undefined) seo.noindex = input.noindex;
+  const rows = await tx
+    .update(pages)
+    .set({ content: sql`jsonb_set(${pages.content}, '{seo}', ${JSON.stringify(seo)}::jsonb)` })
+    .where(and(eq(pages.subAccountId, subAccountId), eq(pages.id, pageId)))
+    .returning({ id: pages.id });
+  if (rows.length === 0) throw new UserFacingError("That page no longer exists.");
+  return seo;
 }
 
 /** Sets a page's own head / body code (needs funnels.custom_code; the database refuses others). Goes live when the page is published. */
