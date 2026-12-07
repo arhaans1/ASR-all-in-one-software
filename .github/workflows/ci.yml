@@ -9,8 +9,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The slow suites run in parallel shards (the repository is public, so runner minutes are free). The jobs named
+# "check" and "e2e" stay the ones to wait for: both finish only when every part has finished, and fail if any part
+# failed, so merge scripts that wait for those two names keep working.
 jobs:
-  check:
+  static:
+    name: typecheck, build, other tests
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -38,18 +42,22 @@ jobs:
       - run: git config --global url."https://github.com/".insteadOf "git@github.com:"
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - run: pnpm test
+      - name: Tests (everything but packages/core, which runs in core-tests)
+        run: pnpm turbo run test --filter=!@asr/core
       - name: Build web app
         run: pnpm --filter @asr/web build
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci
 
-  # End-to-end tests of the money flows (apps/e2e): a production build against a fresh local database,
-  # a fake Supabase Auth and mocks for Razorpay, Amazon SES/SNS and Resend. No paid services are called.
-  e2e:
+  core-tests:
+    name: core tests ${{ matrix.shard }}/3
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:16
@@ -71,6 +79,44 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      # Baileys (apps/worker) pulls libsignal from GitHub over SSH; fetch public GitHub repos over HTTPS.
+      - run: git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @asr/core exec vitest run --shard=${{ matrix.shard }}/3
+
+  # End-to-end tests of the money flows (apps/e2e): a production build against a fresh local database,
+  # a fake Supabase Auth and mocks for Razorpay, Amazon SES/SNS and Resend. No paid services are called.
+  # Each shard has its own database and server; every test signs up its own agency.
+  e2e-shard:
+    name: e2e ${{ matrix.shard }}/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      # Baileys (apps/worker) pulls libsignal from GitHub over SSH; fetch public GitHub repos over HTTPS.
       - run: git config --global url."https://github.com/".insteadOf "git@github.com:"
       - run: pnpm install --frozen-lockfile
       - name: Install Chromium
@@ -78,13 +124,32 @@ jobs:
       - name: Build web app for the end-to-end tests
         run: pnpm --filter @asr/e2e e2e:build
       - name: Run end-to-end tests
-        run: pnpm --filter @asr/e2e e2e
+        run: pnpm --filter @asr/e2e e2e --shard=${{ matrix.shard }}/3
       - name: Upload the Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             apps/e2e/playwright-report
             apps/e2e/test-results
           retention-days: 7
+
+  # Both summary jobs wait for every part, so they appear (and finish) together.
+  check:
+    runs-on: ubuntu-latest
+    needs: [static, core-tests, e2e-shard]
+    if: always()
+    steps:
+      - run: |
+          echo "static: ${{ needs.static.result }}, core tests: ${{ needs.core-tests.result }}"
+          [ "${{ needs.static.result }}" = success ] && [ "${{ needs.core-tests.result }}" = success ]
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [static, core-tests, e2e-shard]
+    if: always()
+    steps:
+      - run: |
+          echo "e2e shards: ${{ needs.e2e-shard.result }}"
+          [ "${{ needs.e2e-shard.result }}" = success ]
