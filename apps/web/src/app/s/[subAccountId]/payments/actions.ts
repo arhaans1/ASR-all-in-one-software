@@ -19,6 +19,7 @@ import {
   setProductOffers,
   setProductGst,
   setProductSalesRole,
+  setProductStock,
   setProductPlanGroup,
   setProductStatus,
   UserFacingError,
@@ -72,6 +73,8 @@ export async function createProductAction(subAccountId: string, _: ActionState, 
         communityId: formText(form, "communityId") || null,
         ...(form.has("saasPlanId") ? { saasPlanId: formText(form, "saasPlanId") || null } : {}),
         billing,
+        stockLimit: formText(form, "stockLimit") || null,
+        showStockLeft: form.get("showStockLeft") === "on",
         ...gstFromForm(form),
         ...(recurring
           ? {
@@ -223,6 +226,15 @@ export async function setProductSalesRoleAction(subAccountId: string, productId:
   return runAction(async () => {
     await requireModule(subAccountId, "payments");
     await asUser((tx) => setProductSalesRole(tx, subAccountId, productId, formText(form, "salesRole") || null));
+    revalidatePath(path(subAccountId));
+    return { message: "Saved." };
+  });
+}
+
+export async function setProductStockAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => setProductStock(tx, subAccountId, productId, { stockLimit: formText(form, "stockLimit"), showStockLeft: form.get("showStockLeft") === "on" }));
     revalidatePath(path(subAccountId));
     return { message: "Saved." };
   });

@@ -2675,6 +2675,20 @@
       "when": 1796640288518,
       "tag": "0395_community_event_reminders_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 382,
+      "version": "7",
+      "when": 1796641059359,
+      "tag": "0396_product_stock",
+      "breakpoints": true
+    },
+    {
+      "idx": 383,
+      "version": "7",
+      "when": 1796641071669,
+      "tag": "0397_product_stock_fns",
+      "breakpoints": true
     }
   ]
 }
