@@ -16,7 +16,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Dates | Date, time, date-time | Date, time, date and time (typed "30/11/2026 2:30 pm" or picked; shown Indian style; stored as the account's local time) |
 | Files | File upload, signature | Signature on forms (stored on the submission). File upload: never on public forms (decided) |
 | Other | User picker | Not a field type: contacts have an owner and deals an assigned person, which is what GHL's user picker is mostly used for (filters, bulk "assign owner", automations) |
-| Records | Contacts, opportunities, companies, custom objects | Contacts, deals, companies (docs/CONTACTS.md "Companies"), custom objects with their own fields, linked to contacts (docs/CONTACTS.md "Custom objects") |
+| Records | Contacts, opportunities, companies, custom objects | Contacts, deals, companies (docs/CONTACTS.md "Companies"), custom objects with their own fields, linked to contacts, deals and companies (associations, shown on both sides) and imported from CSV (docs/CONTACTS.md "Custom objects"); the "Custom object record added or changed" automation trigger and the "Create or update custom object record" step, with `{{record.*}}`, export to CSV and a contacts filter by record (docs/AUTOMATIONS-MCP.md) |
 | Organisation | Folders (groups), placeholder, description, unique key | Groups (create, rename, reorder, delete, bulk move, drag to reorder fields), placeholder, stable key (merge tag) |
 | On the contact | Sections per folder | "Contact details" card, then one collapsible section per group (remembered per person), "Hide empty fields" and a search box |
 | AI contact search | Search contacts by describing them (AI) | **Find with AI** in Filters: a sentence becomes tag, date, field, owner and deal filters, checked against the account's real tags, fields, people and pipelines, then shown for review before applying (docs/CONTACTS.md "Find with AI") |
@@ -41,7 +41,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Fallbacks | Yes (email) | Yes, everywhere: `{{contact.first_name \| there}}` |
 | Where used | SMS, email, workflows, funnels, social | Email, WhatsApp, automations, broadcasts, pages and forms |
 | Trigger links | Yes | Yes (automations: "Trigger link clicked") |
-| Lead scoring | Contact score, "Update lead score" action, score trigger | Lead score on every contact, "Change lead score" step, "Lead score reached" trigger, If / else and filters on it (docs/CONTACTS.md "Lead score") |
+| Lead scoring | Contact score, "Update lead score" action, score trigger, scoring rules | Lead score on every contact, "Change lead score" step, "Lead score reached" trigger, If / else and filters on it, and **scoring rules** (event → points, saved as automations in a "Lead scoring" folder) (docs/CONTACTS.md "Lead score") |
 | Task and DND triggers | Task added, task due reminder, contact DND changed | Same: "Task added" (by a team member), "Task due" (X minutes before, `{{task.*}}` in the run), "Do not disturb turned on or off" (email / WhatsApp) |
 | Scheduler trigger | Start a workflow daily, weekly or monthly at a time, for a set of contacts | Same: "Scheduler" (every day, chosen weekdays or a day of the month, at a time in the account's time zone), for every contact or those with any of the chosen tags, once per contact per run |
 | Quiz and AI bot actions | Course quiz events; turn the Conversation AI bot on / off for a contact in a workflow | Trigger "Quiz submitted" (course, passed / failed, `{{quiz.*}}` in the run) and step "AI replies on / off" for the contact's conversation |
@@ -50,6 +50,8 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Delete contact action | "Delete contact" workflow action | Step "Delete contact": deletes the contact for good and ends the run (their other runs stop); must be the last step of its branch, and only people who can delete contacts can save it (docs/AUTOMATIONS-MCP.md `delete_contact`) |
 | Workflow to workflow | "Add to workflow", "Remove from workflow" | "Start another automation", "End another automation" (one or every other) |
 | A/B split in workflows | Split by percentage | If / else "a random split (A/B test)": 1-99% go down Yes |
+| Multi-branch If / else | If / else with several branches (segments) | "Add else if" on an If / else: up to 8 branches between Yes and No, each with its own condition and steps; the first that matches runs, No runs when none does |
+| Workflow re-entry | "Allow re-entry" setting | "Contacts can go through it more than once" in the builder (on by default); off, a contact who went through it once is never started again (enforced in the database; test runs don't count) |
 | Inbound webhook trigger | Yes (premium action) | Yes, free: own URL per automation, contact matched or created, `{{webhook.*}}` fields (docs/AUTOMATIONS-MCP.md "Inbound webhook") |
 | Custom webhook action (method, headers, body, use the response) | Yes (premium action) | Yes, free: GET / POST / PUT / PATCH / DELETE, headers, JSON / form / text body with merge fields; the answer is `{{webhook_response.*}}` in later steps and can fill contact fields (docs/AUTOMATIONS-MCP.md `custom_webhook`) |
 
@@ -92,6 +94,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 | Suggestive AI replies | Conversation AI drafts a reply for the team member to edit and send | **Suggest a reply** in the composer: drafts from the last 20 messages, the brand kit and the AI replies settings with the account's own AI key; nothing is sent (docs/CONVERSATIONS.md "Suggest a reply") |
 | Conversation summary | AI summary of a conversation for the team | **Summarise** in the conversation header: bullet points and a next step from the account's own AI; **Add as note** keeps it (docs/CONVERSATIONS.md "Summarise") |
 | Content AI for emails | AI writing help in the email builder | **Write with AI** / **Improve with AI** in the email designer (subject, preview text and words) with the account's own AI key; nothing is sent until the person does (docs/EMAIL-TEMPLATES.md "Write with AI") |
+| AI contact summary | Conversation AI summary of a contact's history | **AI summary** card on the contact: a short summary of their messages, notes, deals, bookings, tasks and orders plus a suggested next step, on the client's own AI key; save it as a note (docs/CONTACTS.md "Summarise with AI") |
 
 ## Email builder
 
@@ -159,7 +162,7 @@ Form analytics are done too: views, starts, submissions, conversion and step-by-
 
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
-| Clone / duplicate | Clone workflows, forms, campaigns and email templates | Same: **Duplicate** on automations (as a draft, own webhook URL), forms (own link), broadcasts (a draft, even from a sent one) and email templates (docs/DUPLICATE.md) |
+| Clone / duplicate | Clone funnels, workflows, forms, campaigns, email templates, courses, products and pages | Same: **Duplicate** on automations (as a draft, own webhook URL), forms (own link), broadcasts (a draft, even from a sent one), email templates, courses (a draft with every module and lesson), products, pages (a draft at its own address) and whole funnels (a draft with its own pages, forms, automations, pipeline and webinar, all re-linked) (docs/DUPLICATE.md) |
 | Folders | Folders for workflows | Automations in folders: pick one when creating or with **Move**, filter chips (All, each folder, No folder); MCP `move_workflows_to_folder` (docs/AUTOMATIONS-MCP.md "Folders") |
 | Recurring tasks | Tasks that repeat daily, weekly, monthly or yearly | Same: a task's **Repeat** (every day, week, 2 weeks, month, 3 or 6 months, year; any "every N days / weeks / months / years" through the AI connector). Marking it done adds the next one, due that much later at the same time in the account's time zone (docs/CONTACTS.md "Recurring tasks") |
 | AI quiz questions | Generate quiz questions with AI | Same: **Write questions with AI** in a lesson's quiz writes 5 multiple-choice questions from the lesson's title and notes with the account's own AI key, added for the person to check (docs/COURSES.md "Quizzes") |

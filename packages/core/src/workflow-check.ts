@@ -48,6 +48,7 @@ export const STEP_EXAMPLES: Record<keyof typeof STEP_TYPES, Record<string, unkno
   start_workflow: { type: "start_workflow", workflowId: "<workflow id>" },
   end_workflow: { type: "end_workflow", workflowId: "<workflow id>" },
   update_custom_value: { type: "update_custom_value", key: "next_webinar_date", value: "{{webhook.date}}" },
+  save_object_record: { type: "save_object_record", objectId: "3f2a8c1e-9b7d-4e6f-a1b2-c3d4e5f60718", mode: "update", name: "{{webhook.policy_number}}", values: [{ key: "premium", value: "{{webhook.premium}}" }] },
   ai_prompt: { type: "ai_prompt", prompt: "Summarise this enquiry in one line: {{webhook.message}}", saveTo: "field", target: "enquiry_summary" },
   drip: { type: "drip", batchSize: 50, every: 1, unit: "hours" },
   go_to: { type: "go_to", stepId: "<id of a main step>", times: 3 },
@@ -81,11 +82,13 @@ export const STEP_NOTES: Partial<Record<keyof typeof STEP_TYPES, string>> = {
     "channel qr: free text through a linked WhatsApp (QR) number, any time (body); qrFrom: auto (the conversation's number, then the contact owner's, then the default) | owner (the contact owner's number) | a number's id (list_whatsapp_numbers). channel api: the official Cloud API, either an approved template (template = its name, language, params for {{1}}, {{2}}…, header for a header variable, urlButtons [{ index, param }] for link buttons ending in {{1}}) or free text in body (only within 24 hours of the contact's last message).",
   send_whatsapp_template: "Older form of send_whatsapp with channel api + template; params fill {{1}}, {{2}}… in order. list_whatsapp_templates shows each approved template's variables.",
   if_else:
-    "condition: has_tag | missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), field_contains (field, value), dnd_on (field: email | whatsapp | any), in_stage (field = a stage id: an open deal in that stage), has_course (field = a course id: access right now), has_community (field = a community id: a member right now), deal_status (field = a pipeline id or '' for any, value = open | won | lost | abandoned: they have a deal with that status), opened_email | clicked_email (field = a send_email step id of this workflow, '' = any: they opened / clicked a link in an email this run sent; built-in email only, a click counts as an open), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). field: first_name, last_name, email, phone, company_name, source, lead_score or a contact custom field key.",
+    "condition: has_tag | missing_tag (tag), booked, paid, replied, has_email, has_phone, field_equals (field, value), field_not_empty (field), field_at_least (field, value), field_contains (field, value), dnd_on (field: email | whatsapp | any), in_stage (field = a stage id: an open deal in that stage), has_course (field = a course id: access right now), has_community (field = a community id: a member right now), deal_status (field = a pipeline id or '' for any, value = open | won | lost | abandoned: they have a deal with that status), opened_email | clicked_email (field = a send_email step id of this workflow, '' = any: they opened / clicked a link in an email this run sent; built-in email only, a click counts as an open), random (value = the percent 1-99 that goes down yes, e.g. '50' for an A/B test); yes / no: lists of steps (no if_else inside). branches (optional, up to 8): else-if branches [{ id, condition, tag, field, value, steps }] with the same condition fields, checked in order when the main condition is false; the first that matches runs its steps, no runs when none does (e.g. lead_score at least 80 → yes, else if at least 40 → nurture, no → cold). field: first_name, last_name, email, phone, company_name, source, lead_score or a contact custom field key.",
   adjust_score: "mode: add | subtract | set; amount: a whole number 0-100000. The lead score can go below 0. Use the lead_score_reached trigger or an if_else with field lead_score to act on it.",
   stop_if: "condition: booked | paid | replied | has_tag | missing_tag (tag).",
   start_workflow: "Starts the contact in another active workflow of the account (list_workflows); this one carries on. Skipped if they're already in it, it isn't active, or workflows have started each other 5 times in a row.",
   end_workflow: "Ends the contact's run of that workflow; workflowId '' ends every other workflow they're in (never this one).",
+  save_object_record:
+    "Saves a custom object record for the contact (list_custom_objects for the object id and field keys). mode update: changes the contact's latest linked record of that object, or adds one when they have none; create: always adds one. name (merge fields) is the record's name: needed to add one, kept on an update when it comes out empty. values: [{ key, value }] by field key with merge fields (an empty result leaves the field alone; each value must fit the field: numbers, dates YYYY-MM-DD, one of a dropdown's choices…). The record is linked to the contact, which starts object_record (added) workflows; changes start object_record (changed) ones. Skipped with the reason when a value doesn't fit or there's no name for a new record.",
   update_custom_value:
     "Sets one of the client account's custom values (key as in {{custom_values.<key>}}; shared by every contact, so later messages to anyone use it). value takes merge fields, up to 5,000 characters. Skipped when the account has no custom value with that key (create it first).",
   ai_prompt:
@@ -158,6 +161,7 @@ export const TRIGGER_EXAMPLES = [
   { type: "webinar_watch_minutes", webinarIds: [], minutes: 30 },
   { type: "trigger_link_clicked", linkId: "<link id>" },
   { type: "page_visited", pageId: "<page id>" },
+  { type: "object_record", objectId: null, event: "changed", field: "premium" },
   { type: "inbound_webhook" },
   { type: "lead_score_reached", score: 50 },
   { type: "website_form_submitted" },
@@ -203,10 +207,14 @@ export function checkWorkflowSteps(steps: unknown[]): WorkflowStep[] {
         problems.push(`${where}: an If / else can't go inside another one.`);
         return null;
       }
-      const s = raw as { yes?: unknown; no?: unknown };
+      const s = raw as { yes?: unknown; no?: unknown; branches?: unknown };
       const yes = (Array.isArray(s.yes) ? s.yes : []).map((x, i) => check(x, `${where} yes ${i + 1}`, true));
       const no = (Array.isArray(s.no) ? s.no : []).map((x, i) => check(x, `${where} no ${i + 1}`, true));
-      const r = stepSchema.safeParse({ ...(raw as object), yes, no });
+      const branches = (Array.isArray(s.branches) ? s.branches : []).map((b, k) => {
+        const br = b && typeof b === "object" ? (b as { steps?: unknown }) : {};
+        return { ...br, steps: (Array.isArray(br.steps) ? br.steps : []).map((x, i) => check(x, `${where} else if ${k + 1} step ${i + 1}`, true)) };
+      });
+      const r = stepSchema.safeParse({ ...(raw as object), yes, no, branches });
       if (!r.success) problems.push(`${where} (if_else) ${issueText(r.error.issues)}`);
       return r.success ? r.data : null;
     }
