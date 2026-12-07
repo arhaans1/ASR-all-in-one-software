@@ -132,7 +132,7 @@ BEGIN
 END; $$;
 --> statement-breakpoint
 
-REVOKE ALL ON FUNCTION app.push_subscribe(text, text, text, text), app.push_due(int), app.push_sent(text, boolean, boolean) FROM public, anon, authenticated;
+REVOKE ALL ON FUNCTION app.push_endpoint_ok(text), app.push_subscribe(text, text, text, text), app.push_due(int), app.push_sent(text, boolean, boolean) FROM public, anon, authenticated;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.push_subscribe(text, text, text, text) TO authenticated;
 --> statement-breakpoint
