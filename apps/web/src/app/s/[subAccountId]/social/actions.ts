@@ -1,7 +1,12 @@
 "use server";
 
 import {
+  createAiClient,
   createSocialPost,
+  prepareAiRequest,
+  recordAiUsage,
+  writeSocialPostText,
+  SOCIAL_AI_PLATFORMS,
   decideSocialPost,
   deleteSocialPost,
   publishSocialPostNow,
@@ -140,4 +145,19 @@ export async function importSocialPostsAction(subAccountId: string, rows: Social
     revalidatePath(plannerPath(subAccountId), "layout");
     return result;
   }, "importSocialPosts");
+}
+
+/** "Write with AI" (docs/SOCIAL.md): drafts or rewrites the post text with the account's AI; nothing is saved. */
+export async function writeSocialPostAction(subAccountId: string, input: { idea: string; platform: string; current: string }): Promise<DataResult<string>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "social");
+    const platform = (SOCIAL_AI_PLATFORMS as readonly string[]).includes(input.platform) ? (input.platform as (typeof SOCIAL_AI_PLATFORMS)[number]) : "both";
+    if (!input.idea.trim()) throw new UserFacingError(input.current.trim() ? "Say how to change the text." : "Say what the post should be about.");
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    const { credential, brand } = await asUser((tx) => prepareAiRequest(tx, scope));
+    const ai = createAiClient(credential);
+    const result = await writeSocialPostText(ai, brand, { idea: input.idea, platform, current: input.current });
+    await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "social_post", ...result.usage }));
+    return result.text;
+  }, "writeSocialPost");
 }
