@@ -8,6 +8,7 @@ import { useState } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Button, Card, CardBody, CardHeader, Checkbox, Field, Input, Label, Select, SelectField, Textarea } from "@/components/ui";
 import type { ActionState } from "@/lib/actions";
+import { DocumentText } from "./document-text";
 
 type Product = { id: string; name: string; description: string | null; hsnSac: string | null; rate: number; unitPrice: number; billing: string };
 
@@ -89,7 +90,7 @@ const states = Object.entries(GST_STATES);
  * The document editor: client details, lines (any product's price can be changed for this client without touching the
  * product), GST or non-GST, and the text. Totals update as you type; the database works them out again on save.
  */
-export function DocumentEditor({ doc, products, action }: { doc: EditableDocument; products: Product[]; action: (s: ActionState, f: FormData) => Promise<ActionState> }) {
+export function DocumentEditor({ doc, products, action, ai }: { doc: EditableDocument; products: Product[]; action: (s: ActionState, f: FormData) => Promise<ActionState>; ai?: { subAccountId: string; documentId: string } }) {
   const [rows, setRows] = useState<Row[]>(() => doc.lines.map((l) => row(l)));
   const [gstMode, setGstMode] = useState(doc.gstMode);
   const [clientState, setClientState] = useState(doc.client.stateCode ?? "");
@@ -190,7 +191,11 @@ export function DocumentEditor({ doc, products, action }: { doc: EditableDocumen
         <Card>
           <CardHeader title={doc.kind === "contract" ? "Agreement" : "Proposal"} description="Plain text; line breaks are kept." />
           <CardBody>
-            <Textarea name="body" aria-label={doc.kind === "contract" ? "Agreement text" : "Proposal text"} rows={12} maxLength={50000} defaultValue={doc.body ?? ""} />
+            {ai ? (
+              <DocumentText subAccountId={ai.subAccountId} documentId={ai.documentId} kind={doc.kind === "contract" ? "contract" : "proposal"} initial={doc.body ?? ""} />
+            ) : (
+              <Textarea name="body" aria-label={doc.kind === "contract" ? "Agreement text" : "Proposal text"} rows={12} maxLength={50000} defaultValue={doc.body ?? ""} />
+            )}
           </CardBody>
         </Card>
       ) : null}
