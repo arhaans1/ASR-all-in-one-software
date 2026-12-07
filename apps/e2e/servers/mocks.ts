@@ -14,11 +14,14 @@
  * - Cashfree (sandbox.cashfree.com): key check, payment links with a stand-in hosted page (`/cf/<link id>`, "Pay now"
  *   marks it paid and returns to the app), the link's orders and refunds. Instamojo (test.instamojo.com): tokens and
  *   payment requests. PayU (test.payu.in): verify_payment (the key check and payment status) and refunds.
+ * - PayPal (api-m.sandbox.paypal.com): tokens (the secret "wrong" is refused), orders with a stand-in approval page
+ *   (`/pp/<order id>`, "Pay with PayPal" approves it and returns to the app), capture, refunds, and the webhook
+ *   signature check (transmission sig "e2e-valid" passes).
  * - Google: OAuth token swaps and the account's email (always GOOGLE_ACCOUNT), and Calendar free/busy and
  *   events (created with a Meet link when asked, moved, deleted). POST /__mock/google sets the busy times
  *   (`{ busy }`) or moves an event as its owner would in Google Calendar (`{ move: { id, start, end } }`).
  *
- * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu.
+ * Tests read what was sent with GET /__mock/requests?service=ses|razorpay|resend|graph|google|cashfree|instamojo|payu|paypal.
  */
 import { execFileSync } from "node:child_process";
 import { createHmac, createSign, randomBytes } from "node:crypto";
@@ -32,6 +35,7 @@ type Recorded = { service: string; method: string; path: string; body: unknown; 
 type Sub = { id: string; planId: string; amount: number; currency: string; secret: string; status: "created" | "authenticated" | "active" | "cancelled"; startAt: number | null; payments: string[]; authPayment: string | null };
 type GEvent = { id: string; status: "confirmed" | "cancelled"; summary?: string; description?: string; start: { dateTime: string }; end: { dateTime: string }; hangoutLink?: string };
 type Link = { id: string; amount: number; currency: string; callbackUrl: string; referenceId: string; secret: string; status: "created" | "paid"; paymentId: string | null; description: string };
+type PpOrder = { id: string; amount: string; currency: string; customId: string; returnUrl: string; cancelUrl: string; description: string; status: "PAYER_ACTION_REQUIRED" | "APPROVED" | "COMPLETED"; captureId: string | null; refunded: number };
 type CfLink = { id: string; amount: number; currency: string; returnUrl: string; purpose: string; phone: string; status: "ACTIVE" | "PAID"; orderId: string | null };
 
 /** A throwaway self-signed certificate for signing SNS messages (made with openssl at start). */
@@ -45,6 +49,7 @@ export function startMocks(port: number) {
   const recorded: Recorded[] = [];
   const links = new Map<string, Link>();
   const cfLinks = new Map<string, CfLink>();
+  const ppOrders = new Map<string, PpOrder>();
   // ASR's own plans for agencies (PLATFORM_RAZORPAY_PLAN_*), made once in ASR's Razorpay dashboard.
   const plans = new Map<string, { amount: number; currency: string }>(Object.entries(PLATFORM_PLANS));
   const subs = new Map<string, Sub>();
@@ -162,6 +167,56 @@ export function startMocks(port: number) {
       return json(res, 200, { cf_refund_id: Date.now(), refund_id: b.refund_id, order_id: refund[1], refund_amount: b.refund_amount, refund_status: "SUCCESS" });
     }
     return json(res, 400, { message: `mock cashfree: ${req.method} ${path} isn't implemented` });
+  }
+
+  /** PayPal (sandbox): client credentials, Orders v2, captures, refunds, webhook signature checks. */
+  function paypal(req: IncomingMessage, res: ServerResponse, path: string, raw: string) {
+    if (req.method === "POST" && path === "/v1/oauth2/token") {
+      const [, secret] = Buffer.from(String(req.headers.authorization ?? "").replace(/^Basic /, ""), "base64").toString().split(":");
+      if (!secret || secret === "wrong") return json(res, 401, { error: "invalid_client", error_description: "Client Authentication failed" });
+      return json(res, 200, { access_token: `A21AA.e2e_${randomBytes(6).toString("hex")}`, token_type: "Bearer", expires_in: 32400 });
+    }
+    if (!/^Bearer A21AA\.e2e_/.test(String(req.headers.authorization ?? ""))) return json(res, 401, { name: "AUTHENTICATION_FAILURE", message: "Authentication failed due to invalid authentication credentials" });
+    const unit = (o: PpOrder) => ({
+      reference_id: o.customId,
+      custom_id: o.customId,
+      amount: { currency_code: o.currency, value: o.amount },
+      ...(o.captureId ? { payments: { captures: [{ id: o.captureId, status: "COMPLETED", amount: { currency_code: o.currency, value: o.amount } }] } } : {}),
+    });
+    if (req.method === "POST" && path === "/v2/checkout/orders") {
+      const b = JSON.parse(raw) as { purchase_units: { custom_id: string; description: string; amount: { currency_code: string; value: string } }[]; payment_source: { paypal: { experience_context: { return_url: string; cancel_url: string } } } };
+      const u = b.purchase_units[0]!;
+      if (u.amount.currency_code === "INR") return json(res, 422, { name: "UNPROCESSABLE_ENTITY", details: [{ issue: "CURRENCY_NOT_SUPPORTED", description: "Currency code is not supported." }] });
+      const id = randomBytes(9).toString("hex").toUpperCase().slice(0, 17);
+      const ctx = b.payment_source.paypal.experience_context;
+      ppOrders.set(id, { id, amount: u.amount.value, currency: u.amount.currency_code, customId: u.custom_id, returnUrl: ctx.return_url, cancelUrl: ctx.cancel_url, description: u.description, status: "PAYER_ACTION_REQUIRED", captureId: null, refunded: 0 });
+      return json(res, 200, { id, status: "PAYER_ACTION_REQUIRED", links: [{ rel: "self", href: `https://api-m.sandbox.paypal.com/v2/checkout/orders/${id}` }, { rel: "payer-action", href: `${publicUrl}/pp/${id}` }] });
+    }
+    const ord = /^\/v2\/checkout\/orders\/([A-Z0-9]+)(\/capture)?$/.exec(path);
+    if (ord) {
+      const o = ppOrders.get(ord[1]!);
+      if (!o) return json(res, 404, { name: "RESOURCE_NOT_FOUND", details: [{ issue: "INVALID_RESOURCE_ID", description: "Specified resource ID does not exist." }] });
+      if (ord[2] && req.method === "POST") {
+        if (o.status !== "APPROVED") return json(res, 422, { name: "UNPROCESSABLE_ENTITY", details: [{ issue: o.status === "COMPLETED" ? "ORDER_ALREADY_CAPTURED" : "ORDER_NOT_APPROVED" }] });
+        o.status = "COMPLETED";
+        o.captureId = randomBytes(9).toString("hex").toUpperCase().slice(0, 17);
+      }
+      return json(res, 200, { id: o.id, status: o.status, purchase_units: [unit(o)] });
+    }
+    const cap = /^\/v2\/payments\/captures\/([A-Z0-9]+)(\/refund)?$/.exec(path);
+    if (cap) {
+      const o = [...ppOrders.values()].find((x) => x.captureId === cap[1]);
+      if (!o) return json(res, 404, { name: "RESOURCE_NOT_FOUND" });
+      if (!cap[2]) return json(res, 200, { id: o.captureId, status: "COMPLETED", amount: { currency_code: o.currency, value: o.amount } });
+      const b = JSON.parse(raw) as { amount: { value: string } };
+      o.refunded += Number(b.amount.value);
+      return json(res, 201, { id: randomBytes(9).toString("hex").toUpperCase().slice(0, 17), status: "COMPLETED" });
+    }
+    if (req.method === "POST" && path === "/v1/notifications/verify-webhook-signature") {
+      const b = JSON.parse(raw) as { transmission_sig: string; webhook_id: string };
+      return json(res, 200, { verification_status: b.transmission_sig === "e2e-valid" && b.webhook_id ? "SUCCESS" : "FAILURE" });
+    }
+    return json(res, 400, { name: "INVALID_REQUEST", message: `mock paypal: ${req.method} ${path} isn't implemented` });
   }
 
   /** Instamojo (test): client credentials, payment requests. */
@@ -322,6 +377,8 @@ export function startMocks(port: number) {
                     ? "instamojo"
                     : host === "test.payu.in"
                       ? "payu"
+                      : host === "api-m.sandbox.paypal.com"
+                        ? "paypal"
                       : /^email\./.test(host)
                         ? "ses"
                         : host.split(".")[0]!;
@@ -330,6 +387,7 @@ export function startMocks(port: number) {
         if (service === "cashfree") return cashfree(req, res, path, raw);
         if (service === "instamojo") return instamojo(req, res, path, raw);
         if (service === "payu") return payu(req, res, path, raw);
+        if (service === "paypal") return paypal(req, res, path, raw);
         if (service === "resend") return json(res, 200, { id: `re_${randomBytes(6).toString("hex")}` });
         if (host.endsWith(".amazonaws.com")) return aws(req, res, host, path, raw);
         if (host === "graph.facebook.com") return graph(req, res, path, url.searchParams, raw);
@@ -359,6 +417,24 @@ export function startMocks(port: number) {
         back.searchParams.set("razorpay_payment_link_status", "paid");
         back.searchParams.set("razorpay_signature", sig);
         res.writeHead(302, { location: back.toString() });
+        return res.end();
+      }
+
+      // The stand-in for PayPal's approval page: "Pay with PayPal" approves the order and returns to the app with
+      // PayPal's token and PayerID, as PayPal does; "Cancel" goes back to the cancel URL.
+      const ppPage = /^\/pp\/([A-Z0-9]+)(\/pay)?$/.exec(url.pathname);
+      if (ppPage) {
+        const o = ppOrders.get(ppPage[1]!);
+        if (!o) return json(res, 404, { error: "unknown order" });
+        if (!ppPage[2]) {
+          res.writeHead(200, { "content-type": "text/html" });
+          return res.end(`<!doctype html><title>PayPal sandbox</title><h1>PayPal (sandbox)</h1><p>${o.description}</p><p data-amount>${o.currency} ${o.amount}</p><a href="/pp/${o.id}/pay">Pay with PayPal</a> <a href="${o.cancelUrl}">Cancel</a>`);
+        }
+        o.status = o.status === "COMPLETED" ? o.status : "APPROVED";
+        const back = new URL(o.returnUrl);
+        back.searchParams.set("token", o.id);
+        back.searchParams.set("PayerID", "E2EPAYER123");
+        res.writeHead(302, { location: back.href });
         return res.end();
       }
 
@@ -423,6 +499,7 @@ export function startMocks(port: number) {
       }
       if (url.pathname === "/__mock/links") return json(res, 200, [...links.values()].map(({ secret: _, ...l }) => l));
       if (url.pathname === "/__mock/cashfree-links") return json(res, 200, [...cfLinks.values()]);
+      if (url.pathname === "/__mock/paypal-orders") return json(res, 200, [...ppOrders.values()]);
       if (url.pathname === "/__mock/sns-sign" && req.method === "POST") {
         // Body: { topicArn, message }. Returns a Notification signed like SNS (SignatureVersion 2).
         const b = JSON.parse(raw) as { topicArn: string; message: string };

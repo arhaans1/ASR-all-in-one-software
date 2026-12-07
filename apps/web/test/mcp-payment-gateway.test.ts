@@ -69,6 +69,7 @@ describe("MCP payment gateway tools", () => {
       { provider: "payu", connected: false, mode: null, keyLast4: null },
       { provider: "cashfree", connected: false, mode: null, keyLast4: null },
       { provider: "instamojo", connected: false, mode: null, keyLast4: null },
+      { provider: "paypal", connected: false, mode: null, keyLast4: null },
     ]);
   });
 
@@ -99,6 +100,16 @@ describe("MCP payment gateway tools", () => {
     await expect(setup("admin")("connect_payment_gateway")({ provider: "payu", mode: "test", key_secret: "eCwWELxi1234" })).rejects.toThrow("merchant key");
     await expect(setup("admin")("connect_payment_gateway")({ provider: "instamojo", mode: "test", key_id: "clientid1234567890", key_secret: "clientsecret1234567890" })).rejects.toThrow("private salt");
     expect(calls.length).toBe(before);
+    // PayPal: client ID + secret, the webhook ID optional (the reply says what it's for when missing).
+    const PP_SECRET = "EGnHDxD_qRPdaLdZz8iCr8N7_MzF-YHPTkjs6NKYQ";
+    await expect(setup("admin")("connect_payment_gateway")({ provider: "paypal", mode: "test", key_secret: PP_SECRET })).rejects.toThrow("client ID");
+    const pp = await setup("admin")("connect_payment_gateway")({ provider: "paypal", mode: "test", key_id: "AeA1QIZXiflr1_-r0U2UbWTziOWX1GRQer5tEFLz", key_secret: PP_SECRET });
+    expect(calls.at(-1)![2]).toEqual({ provider: "paypal", mode: "test", publicKey: "AeA1QIZXiflr1_-r0U2UbWTziOWX1GRQer5tEFLz", secret: PP_SECRET, webhookSecret: undefined });
+    expect(pp).toMatchObject({ provider: "paypal", mode: "test", webhookUrl: `https://crm.example.test/api/payments/webhook/paypal/${SUB}`, note: expect.stringContaining("No webhook ID saved") });
+    expect(JSON.stringify(pp)).not.toContain(PP_SECRET);
+    const withHook = await setup("admin")("connect_payment_gateway")({ provider: "paypal", mode: "test", key_id: "AeA1QIZXiflr1_-r0U2UbWTziOWX1GRQer5tEFLz", key_secret: PP_SECRET, webhook_secret: "8PT597110X687430LKGECATA" });
+    expect(calls.at(-1)![2]).toMatchObject({ provider: "paypal", webhookSecret: "8PT597110X687430LKGECATA" });
+    expect(withHook).toMatchObject({ note: expect.stringContaining("One-time payments only") });
     // Test keys in Live mode are refused by the input's own check.
     await expect(setup("admin")("connect_payment_gateway")({ provider: "cashfree", mode: "live", key_id: "TEST12345APP", key_secret: CF_SECRET })).rejects.toThrow("pick Test");
   });

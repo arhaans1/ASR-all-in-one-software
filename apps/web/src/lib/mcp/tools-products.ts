@@ -20,7 +20,7 @@ const productShape = {
   trial_days: z.number().int().min(1).max(365).nullable().optional().describe("subscription: free days before the first charge"),
   end_revokes_access: z.boolean().optional().describe("subscription / instalments: access ends when payments stop"),
   plan_group: z.string().max(60).nullable().optional().describe("Subscriptions in the same group can switch plans (e.g. monthly ↔ yearly)"),
-  provider: z.enum(PROVIDER_KEYS).optional().describe("Default: the connected gateway (Razorpay first). payu, cashfree and instamojo take one-time payments only (payu and instamojo: INR)"),
+  provider: z.enum(PROVIDER_KEYS).optional().describe("Default: the connected gateway (Razorpay first). payu, cashfree, instamojo and paypal take one-time payments only (payu and instamojo: INR; paypal: USD, EUR, GBP, SGD or AUD)"),
   tags: z.array(z.string()).max(20).optional().describe("Added to the buyer"),
   success_message: z.string().max(1000).nullable().optional().describe("Shown after paying (when there is no redirect)"),
   redirect_url: z.string().max(500).nullable().optional().describe("https page buyers go to after paying, e.g. a funnel's thank-you page"),

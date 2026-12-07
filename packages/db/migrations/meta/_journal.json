@@ -2808,6 +2808,20 @@
       "when": 1796653736858,
       "tag": "0442_more_payment_gateways_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 401,
+      "version": "7",
+      "when": 1796673173327,
+      "tag": "0455_paypal_gateway",
+      "breakpoints": true
+    },
+    {
+      "idx": 402,
+      "version": "7",
+      "when": 1796673178458,
+      "tag": "0456_paypal_gateway_fns",
+      "breakpoints": true
     }
   ]
 }

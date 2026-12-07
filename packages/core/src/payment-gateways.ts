@@ -1,15 +1,16 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { paypalCheckout, paypalCheckPaid, paypalRefund, paypalVerify } from "./paypal";
 import { ProviderError, type CheckoutRequest, type CheckoutResult, type Credentials, type RefundRequest } from "./payment-provider-base";
 
 /**
- * PayU, Cashfree and Instamojo: hosted one-time checkouts with the client's own keys (plain fetch, no SDKs), next to
+ * PayU, Cashfree, Instamojo (and PayPal, in paypal.ts): hosted one-time checkouts with the client's own keys (plain fetch, no SDKs), next to
  * Razorpay and Stripe in payment-providers.ts, which calls into here. Money goes straight to the client; we only
  * make the payment page, confirm it was paid and send refunds. Subscriptions stay Razorpay / Stripe only.
  * docs/PAYMENTS.md "PayU, Cashfree and Instamojo".
  */
 
-export type HostedGateway = "payu" | "cashfree" | "instamojo";
-export const HOSTED_GATEWAYS = ["payu", "cashfree", "instamojo"] as const satisfies readonly HostedGateway[];
+export type HostedGateway = "payu" | "cashfree" | "instamojo" | "paypal";
+export const HOSTED_GATEWAYS = ["payu", "cashfree", "instamojo", "paypal"] as const satisfies readonly HostedGateway[];
 export const isHostedGateway = (p: string): p is HostedGateway => (HOSTED_GATEWAYS as readonly string[]).includes(p);
 /** The buyer's phone is required by these gateways (the checkout asks for it). */
 export const PHONE_REQUIRED_GATEWAYS: readonly string[] = ["payu", "cashfree"];
@@ -31,7 +32,7 @@ export const CASHFREE_API_VERSION = "2023-08-01";
 
 type Fetch = typeof fetch;
 const mode = (c: Credentials) => (c.testMode ? "test" : "live");
-const label = { payu: "PayU", cashfree: "Cashfree", instamojo: "Instamojo" } as const;
+const label = { payu: "PayU", cashfree: "Cashfree", instamojo: "Instamojo", paypal: "PayPal" } as const;
 
 /** 49900 paise → "499.00". */
 export const rupees = (paise: number) => (paise / 100).toFixed(2);
@@ -425,6 +426,7 @@ function parsePayu(salt: string, rawBody: string): GatewayWebhookEvent {
 // ── Dispatch (called from payment-providers.ts) ─────────────────────────────────────
 
 export function gatewayCheckout(c: Credentials, req: CheckoutRequest, f: Fetch): Promise<CheckoutResult> {
+  if (c.provider === "paypal") return paypalCheckout(c, req, f);
   if (c.provider === "cashfree") return cashfreeCheckout(c, req, f);
   if (c.provider === "instamojo") return instamojoCheckout(c, req, f);
   rupeesOnly(c, req.currency);
@@ -435,25 +437,32 @@ export function gatewayCheckout(c: Credentials, req: CheckoutRequest, f: Fetch):
 }
 
 export function gatewayCheckPaid(c: Credentials, providerRef: string, f: Fetch): Promise<{ paid: boolean; paymentId: string | null }> {
+  if (c.provider === "paypal") return paypalCheckPaid(c, providerRef, f);
   if (c.provider === "cashfree") return cashfreeCheckPaid(c, providerRef, f);
   if (c.provider === "instamojo") return instamojoCheckPaid(c, providerRef, f);
   return payuCheckPaid(c, providerRef, f);
 }
 
 export function gatewayRefund(c: Credentials, req: RefundRequest, f: Fetch): Promise<{ id: string; ok: boolean }> {
+  if (c.provider === "paypal") return paypalRefund(c, req, f);
   if (c.provider === "cashfree") return cashfreeRefund(c, req, f);
   if (c.provider === "instamojo") return instamojoRefund(c, req, f);
   return payuRefund(c, req, f);
 }
 
 export async function gatewayVerify(c: Credentials, f: Fetch) {
+  if (c.provider === "paypal") return paypalVerify(c, f);
   if (c.provider === "cashfree") return cashfreeVerify(c, f);
   if (c.provider === "instamojo") return void (await instamojoToken(c, f));
   return payuVerify(c, f);
 }
 
-/** Verifies a webhook from PayU, Cashfree or Instamojo (throws on a bad signature) and reads it. */
+/**
+ * Verifies a webhook from PayU, Cashfree or Instamojo (throws on a bad signature) and reads it. PayPal's are checked
+ * by asking PayPal (handlePaymentWebhook → handlePaypalWebhook), so they never come here.
+ */
 export function parseGatewayWebhook(provider: HostedGateway, secret: string, rawBody: string, headers: Headers, now = Date.now()): GatewayWebhookEvent {
+  if (provider === "paypal") throw new ProviderError("PayPal webhooks are checked with PayPal");
   if (provider === "cashfree") return parseCashfree(secret, rawBody, headers, now);
   if (provider === "instamojo") return parseInstamojo(secret, rawBody);
   return parsePayu(secret, rawBody);

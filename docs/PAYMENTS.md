@@ -1,9 +1,9 @@
 # Payments
 
-Client accounts take payments into **their own** Razorpay, Stripe, PayU, Cashfree or Instamojo account. ASR never
+Client accounts take payments into **their own** Razorpay, Stripe, PayU, Cashfree, Instamojo or PayPal account. ASR never
 holds the money: the client's keys are checked, stored encrypted (`payment_accounts`) and used only by the
-server to create a hosted checkout and to confirm payments. PayU, Cashfree and Instamojo take one-time payments
-only (see "PayU, Cashfree and Instamojo"); subscriptions and instalments use Razorpay or Stripe.
+server to create a hosted checkout and to confirm payments. PayU, Cashfree, Instamojo and PayPal take one-time
+payments only (see "PayU, Cashfree and Instamojo" and "PayPal"); subscriptions and instalments use Razorpay or Stripe.
 
 ## How a sale works
 
@@ -115,6 +115,8 @@ How each one runs (`packages/core/src/payment-gateways.ts`, reached through `cre
    uses), its card in the Payments page (`GATEWAY_SETUP`) and the Connect action, and the MCP tool's `NEEDS_KEY_ID`.
 4. A migration adding it to `payment_accounts_provider_check` and `products_provider_check` (and the Drizzle checks).
 5. Tests with mocked fetch, and a mock host in `apps/e2e/servers/mocks.ts` + `fetch-preload.mjs`.
+6. If its webhooks are checked by calling the gateway (PayPal) rather than with a shared secret, handle them in
+   `handlePaymentWebhook` (`payments.ts`) and make `parseGatewayWebhook` refuse them.
 
 ### Platform-collected payments (later)
 
@@ -123,6 +125,49 @@ paid out to the client) plugs in at the same place: a collector is one more `Pro
 the platform's environment instead of `payment_accounts`, resolved where `gatewayCredentials`
 (`packages/core/src/gateway-credentials.ts`) builds them; checkout, webhooks, `mark_order_paid` and refunds stay as
 they are. It also needs payouts and a ledger, which don't exist yet.
+
+## PayPal
+
+For international buyers: the client's own PayPal business account, **one-time payments only**, in **USD, EUR, GBP,
+SGD or AUD** (PayPal doesn't take INR for Indian merchants' checkout, so the product form refuses rupees: "PayPal takes
+USD, EUR, GBP, SGD, AUD prices"). It works everywhere the other one-time gateways do: product checkout, order bumps and
+coupons, upsells / downsells (a normal checkout) and documents paid online in one of those currencies
+(`app.document_checkout`, migration 0456, tries PayPal after the Indian gateways). Subscriptions and instalments stay
+Razorpay / Stripe.
+
+Connect (Payments → PayPal → Connect): **Test** (PayPal's sandbox, `api-m.sandbox.paypal.com`) or **Live**
+(`api-m.paypal.com`), the REST app's **Client ID** and **Secret** (developer.paypal.com → Apps & Credentials, from
+the matching Sandbox / Live tab), and the **Webhook ID** (recommended). The key check is an OAuth token request; the
+token is kept for its lifetime less a minute.
+
+How it runs (`packages/core/src/paypal.ts`, dispatched from `payment-gateways.ts`):
+
+- **Checkout**: an Orders v2 order (`POST /v2/checkout/orders`, `intent` CAPTURE, one purchase unit with
+  `reference_id` / `custom_id` = our order id and the amount in major units, `PayPal-Request-Id` = our order id so a
+  retry can't make a second order, `user_action` PAY_NOW, no shipping). The order id is our `provider_ref`; the buyer
+  goes to its `payer-action` link to approve.
+- **Paid**: PayPal only takes the money when the order is **captured**. When the buyer comes back (`/pay/return`) or a
+  webhook arrives, an `APPROVED` order is captured (`POST …/capture`, `PayPal-Request-Id` `capture-<order>`, so two
+  tabs can't capture twice; a 422 re-reads the order). Paid = a capture with status `COMPLETED`; its id is the
+  payment id we keep, because refunds go to it.
+- **Refunds**: `POST /v2/payments/captures/<id>/refund` with the amount in the capture's currency and `invoice_id` =
+  our refund id.
+- **Webhooks** (`/api/payments/webhook/paypal/<subAccountId>`; in PayPal: the app → Webhooks → Add, events
+  `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.COMPLETED`, `PAYMENT.CAPTURE.REFUNDED`): PayPal doesn't sign with a
+  shared secret, so each one is sent back to PayPal's `/v1/notifications/verify-webhook-signature` with the saved
+  Webhook ID and the five `paypal-*` headers (the cert URL must be on paypal.com); only `SUCCESS` is accepted. Without a
+  Webhook ID every webhook is refused (the card warns), and payments are still confirmed when the buyer returns.
+  `PAYMENT.CAPTURE.COMPLETED` marks the order paid; `CHECKOUT.ORDER.APPROVED` captures it, but only for a pending
+  PayPal order of this account with the same order id; `PAYMENT.CAPTURE.REFUNDED` / `REVERSED` records a refund made
+  in PayPal (`record_provider_refund`; a `PENDING` refund is ignored). The account's keys are read for this by
+  `app.payment_account_keys` (service role only).
+- The MCP connector: `connect_payment_gateway` with `provider` paypal, `mode`, `key_id` (Client ID), `key_secret`
+  (Secret) and `webhook_secret` (Webhook ID); `create_product` / `update_product` take `provider` paypal with one of
+  its currencies.
+- Tests: `packages/core/test/paypal.test.ts` (request shapes, hosts, capture, refunds, webhook check),
+  `packages/core/test/payments-gateways.test.ts` ("PayPal": connect, checkout → capture on return → webhook → refund,
+  and the approved-order webhook only capturing our own order), `apps/e2e/tests/192-paypal.spec.ts` (the mock PayPal
+  in `apps/e2e/servers/mocks.ts`).
 
 ## Order bumps
 

@@ -7,13 +7,14 @@ import { subArg, type McpCtx, type ToolFn } from "./context";
 const ADMIN_ONLY = "Only admins can connect payment accounts.";
 type Provider = ProviderKey;
 /** Gateways told Test or Live (their sandbox is on other hosts); Razorpay and Stripe keys say so themselves. */
-const MODE_GATEWAYS: readonly Provider[] = ["payu", "cashfree", "instamojo"];
+const MODE_GATEWAYS: readonly Provider[] = ["payu", "cashfree", "instamojo", "paypal"];
 const NEEDS_KEY_ID: Record<Provider, string | null> = {
   razorpay: "Razorpay needs the key id (rzp_test_… or rzp_live_…) as well as the key secret.",
   stripe: null,
   payu: "PayU needs the merchant key (key_id) as well as the salt (key_secret).",
   cashfree: "Cashfree needs the App ID (key_id) as well as the secret key (key_secret).",
   instamojo: "Instamojo needs the client ID (key_id) as well as the client secret (key_secret).",
+  paypal: "PayPal needs the REST app's client ID (key_id) as well as its secret (key_secret).",
 };
 
 /** Only these facts about a connected gateway ever leave the server: never a key id, secret or webhook secret. */
@@ -30,14 +31,14 @@ function status(provider: Provider, row: { keyHint: string | null; testMode: num
 export function paymentGatewayTools(tool: ToolFn, ctx: McpCtx) {
   tool(
     "connect_payment_gateway",
-    "Connect a client account's payment gateway: Razorpay (key id + key secret), Stripe (secret key), or for one-time payments only PayU (merchant key + salt), Cashfree (App ID + secret key) or Instamojo (client ID + client secret + private salt as webhook_secret). PayU, Cashfree and Instamojo also need mode test (sandbox) or live. The keys are checked with the provider, then stored encrypted; they can't be read back by any tool. Connecting again replaces the keys. For Razorpay / Stripe add the webhook secret so subscriptions and instalments can be sold; the reply gives the webhook URL to set in the provider's dashboard. Returns only connected / mode / key last 4.",
+    "Connect a client account's payment gateway: Razorpay (key id + key secret), Stripe (secret key), or for one-time payments only PayU (merchant key + salt), Cashfree (App ID + secret key), Instamojo (client ID + client secret + private salt as webhook_secret) or PayPal for buyers abroad in USD, EUR, GBP, SGD or AUD (REST app client ID + secret, and the app's webhook ID as webhook_secret, recommended). PayU, Cashfree, Instamojo and PayPal also need mode test (sandbox) or live. The keys are checked with the provider, then stored encrypted; they can't be read back by any tool. Connecting again replaces the keys. For Razorpay / Stripe add the webhook secret so subscriptions and instalments can be sold; the reply gives the webhook URL to set in the provider's dashboard. Returns only connected / mode / key last 4.",
     {
       ...subArg,
       provider: z.enum(PROVIDER_KEYS).default("razorpay"),
-      mode: z.enum(["test", "live"]).optional().describe("PayU, Cashfree and Instamojo: test (sandbox, no real money) or live"),
-      key_id: z.string().max(100).optional().describe("Razorpay: rzp_test_… or rzp_live_…; PayU: merchant key; Cashfree: App ID; Instamojo: client ID"),
-      key_secret: z.string().min(1).max(200).describe("Razorpay key secret, Stripe secret key (sk_… / rk_…), PayU salt, Cashfree secret key or Instamojo client secret"),
-      webhook_secret: z.string().max(200).optional().describe("Razorpay / Stripe: the secret you set on the provider's webhook (recommended). Instamojo: the private salt (required). Not used for PayU / Cashfree (they sign with the salt / secret key)"),
+      mode: z.enum(["test", "live"]).optional().describe("PayU, Cashfree, Instamojo and PayPal: test (sandbox, no real money) or live"),
+      key_id: z.string().max(100).optional().describe("Razorpay: rzp_test_… or rzp_live_…; PayU: merchant key; Cashfree: App ID; Instamojo: client ID; PayPal: client ID"),
+      key_secret: z.string().min(1).max(200).describe("Razorpay key secret, Stripe secret key (sk_… / rk_…), PayU salt, Cashfree secret key, Instamojo client secret or PayPal secret"),
+      webhook_secret: z.string().max(200).optional().describe("Razorpay / Stripe: the secret you set on the provider's webhook (recommended). Instamojo: the private salt (required). PayPal: the webhook ID of the app's webhook (recommended: without it payments confirm only when the buyer comes back). Not used for PayU / Cashfree (they sign with the salt / secret key)"),
     },
     async ({ sub_account_id, provider, mode, key_id, key_secret, webhook_secret }) => {
       const a = await ctx.account(sub_account_id);
@@ -54,7 +55,9 @@ export function paymentGatewayTools(tool: ToolFn, ctx: McpCtx) {
             ? { provider: p, secret: key_secret, webhookSecret: webhook_secret || undefined }
             : p === "instamojo"
               ? { provider: p, mode: mode!, publicKey: key_id ?? "", secret: key_secret, webhookSecret: webhook_secret ?? "" }
-              : { provider: p, mode: mode!, publicKey: key_id ?? "", secret: key_secret };
+              : p === "paypal"
+                ? { provider: p, mode: mode!, publicKey: key_id ?? "", secret: key_secret, webhookSecret: webhook_secret || undefined }
+                : { provider: p, mode: mode!, publicKey: key_id ?? "", secret: key_secret };
       try {
         await ctx.as((tx) => connectPaymentAccount(tx, a.scope, input));
       } catch (error) {
@@ -74,14 +77,16 @@ export function paymentGatewayTools(tool: ToolFn, ctx: McpCtx) {
           ? webhook_secret
             ? {}
             : { note: "No webhook secret saved: one-time payments work; subscriptions and instalments need the webhook secret. Connect again with webhook_secret once the webhook is set up." }
-          : { note: "One-time payments only: subscriptions and instalments need Razorpay or Stripe." }),
+          : p === "paypal" && !webhook_secret
+            ? { note: "One-time payments only (USD, EUR, GBP, SGD, AUD). No webhook ID saved: payments confirm when the buyer comes back from PayPal; add the webhook (CHECKOUT.ORDER.APPROVED, PAYMENT.CAPTURE.COMPLETED, PAYMENT.CAPTURE.REFUNDED) and connect again with its ID as webhook_secret." }
+            : { note: "One-time payments only: subscriptions and instalments need Razorpay or Stripe." }),
       };
     },
   );
 
   tool(
     "get_payment_gateway_status",
-    "Whether Razorpay, Stripe, PayU, Cashfree and Instamojo are connected for a client account: connected, mode (test / live) and the key's last 4 characters only.",
+    "Whether Razorpay, Stripe, PayU, Cashfree, Instamojo and PayPal are connected for a client account: connected, mode (test / live) and the key's last 4 characters only.",
     { ...subArg },
     async ({ sub_account_id }) => {
       const a = await ctx.account(sub_account_id);

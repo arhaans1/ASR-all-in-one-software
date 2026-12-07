@@ -47,7 +47,9 @@ export async function connectAccountAction(subAccountId: string, provider: Provi
           ? { provider, secret, webhookSecret }
           : provider === "instamojo"
             ? { provider, mode, publicKey: formText(form, "publicKey"), secret, webhookSecret: webhookSecret ?? "" }
-            : { provider, mode, publicKey: formText(form, "publicKey"), secret };
+            : provider === "paypal"
+              ? { provider, mode, publicKey: formText(form, "publicKey"), secret, webhookSecret }
+              : { provider, mode, publicKey: formText(form, "publicKey"), secret };
     await asUser((tx) => connectPaymentAccount(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, input));
     revalidatePath(path(subAccountId));
     return { message: `${PAYMENT_PROVIDERS[provider] ?? provider} connected.` };

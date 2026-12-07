@@ -25,6 +25,10 @@ import {
   payuPaymentForm,
   PHONE_REQUIRED_GATEWAYS,
   INR_ONLY_GATEWAYS,
+  PAYPAL_CURRENCIES,
+  parsePaypalEvent,
+  paypalCheckPaid,
+  verifyPaypalWebhook,
   PROVIDER_KEYS,
   ProviderError,
   verifyCredentials,
@@ -38,7 +42,7 @@ import {
 import { descNullsLast } from "./sql-order";
 import { gatewayCredentials, paymentWebhookUrl, payuStartUrl } from "./gateway-credentials";
 
-export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe", payu: "PayU", cashfree: "Cashfree", instamojo: "Instamojo" } as const satisfies Record<ProviderKey, string>;
+export const PAYMENT_PROVIDERS = { razorpay: "Razorpay", stripe: "Stripe", payu: "PayU", cashfree: "Cashfree", instamojo: "Instamojo", paypal: "PayPal" } as const satisfies Record<ProviderKey, string>;
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD"] as const;
 
 // Making an Intl formatter costs 30-70 µs and pages format a value per row, so each currency's is made once.
@@ -124,6 +128,19 @@ export const paymentAccountInput = z.discriminatedUnion("provider", [
     publicKey: z.string().trim().regex(/^[A-Za-z0-9]{10,100}$/, "Paste the Instamojo client ID"),
     secret: z.string().trim().regex(/^[A-Za-z0-9]{10,200}$/, "Paste the Instamojo client secret"),
     webhookSecret: z.string().trim().regex(/^[A-Za-z0-9]{10,100}$/, "Paste the Instamojo private salt"),
+  }),
+  // PayPal: the REST app's client ID and secret, and (optional) the app's webhook ID, which PayPal's signature check
+  // needs. Without it, payments are still confirmed when the buyer comes back from PayPal.
+  z.object({
+    provider: z.literal("paypal"),
+    mode: gatewayMode,
+    publicKey: z.string().trim().regex(/^[A-Za-z0-9_-]{20,100}$/, "Paste the PayPal client ID"),
+    secret: z.string().trim().regex(/^[A-Za-z0-9_-]{20,200}$/, "Paste the PayPal secret"),
+    webhookSecret: z
+      .string()
+      .trim()
+      .regex(/^([A-Z0-9]{8,40})?$/, "Paste the PayPal webhook ID (letters and digits, from the app's Webhooks list)")
+      .optional(),
   }),
 ]);
 
@@ -230,6 +247,9 @@ export const productInput = z
   .superRefine((d, ctx) => {
     if (d.gstApplicable && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["gstApplicable"], message: "GST applies to INR prices only" });
     if (INR_ONLY_GATEWAYS.includes(d.provider) && d.currency !== "INR") ctx.addIssue({ code: "custom", path: ["currency"], message: `${PAYMENT_PROVIDERS[d.provider]} takes INR prices only` });
+    if (d.provider === "paypal" && !PAYPAL_CURRENCIES.includes(d.currency)) {
+      ctx.addIssue({ code: "custom", path: ["currency"], message: `PayPal takes ${PAYPAL_CURRENCIES.join(", ")} prices (not ${d.currency})` });
+    }
     if (!d.billing || d.billing === "one_time") return;
     if (!isRecurringProvider(d.provider)) {
       ctx.addIssue({ code: "custom", path: ["provider"], message: `${PAYMENT_PROVIDERS[d.provider]} takes one-time payments only: pick Razorpay or Stripe for subscriptions and instalments` });
@@ -388,7 +408,7 @@ async function saasPlanGuard<T>(run: () => Promise<T>): Promise<T> {
     if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
     // A subscription or instalments product kept its billing while its gateway changed to a one-time-only one.
     if (cause?.code === "23514" && cause.constraint_name === "products_recurring_provider_check") {
-      throw new UserFacingError("Subscriptions and instalments need Razorpay or Stripe: PayU, Cashfree and Instamojo take one-time payments only.");
+      throw new UserFacingError("Subscriptions and instalments need Razorpay or Stripe: PayU, Cashfree, Instamojo and PayPal take one-time payments only.");
     }
     throw error;
   }
@@ -1146,6 +1166,7 @@ export async function handlePaymentWebhook(
   f: typeof fetch = fetch,
 ) {
   if (!/^[0-9a-f-]{36}$/i.test(subAccountId)) return false;
+  if (provider === "paypal") return handlePaypalWebhook(tx, subAccountId, rawBody, headers, afterPaid, f);
   const [row] = await tx.execute<{ secret: string | null }>(sql`select app.get_webhook_secret(${subAccountId}, ${provider}) as secret`);
   if (!row?.secret) return false;
   let event;
@@ -1172,6 +1193,46 @@ export async function handlePaymentWebhook(
   if (event.kind === "subscription_status") {
     await tx.execute(
       sql`select app.subscription_status(${subAccountId}, ${provider}, ${event.providerSubscriptionId}, ${event.ourId}::uuid, ${event.status}, ${event.periodEnd?.toISOString() ?? null}::timestamptz, ${event.cancelAtPeriodEnd})`,
+    );
+  }
+  return true;
+}
+
+/**
+ * A PayPal webhook (withService). PayPal signs with a certificate, so we ask PayPal itself whether it's genuine
+ * (verify-webhook-signature, with the account's webhook ID) before acting: a completed capture marks the order paid,
+ * an approved order that is one of ours pending is captured (the buyer closed the tab before coming back), and a
+ * refund (made here or in PayPal) is recorded. False when the account has no PayPal webhook ID or PayPal says no.
+ */
+async function handlePaypalWebhook(tx: UserTx, subAccountId: string, rawBody: string, headers: Headers, afterPaid: AfterPaid | undefined, f: typeof fetch) {
+  const [acct] = await tx.execute<{ public_key: string | null; encrypted_secret: string; encrypted_webhook_secret: string | null }>(
+    sql`select * from app.payment_account_keys(${subAccountId}, 'paypal')`,
+  );
+  if (!acct?.encrypted_webhook_secret) return false;
+  const creds = await gatewayCredentials(tx, subAccountId, { provider: "paypal", public_key: acct.public_key, encrypted_secret: acct.encrypted_secret });
+  let event;
+  try {
+    if (!(await verifyPaypalWebhook(creds, decryptSecret(acct.encrypted_webhook_secret), rawBody, headers, f))) return false;
+    event = parsePaypalEvent(rawBody);
+  } catch {
+    return false;
+  }
+  const markPaid = async (ref: string, paymentId: string) => {
+    const [paid] = await tx.execute<{ id: string | null }>(sql`select app.mark_order_paid(${subAccountId}, 'paypal', ${ref}, ${paymentId}) as id`);
+    if (paid?.id) await afterPaid?.(paid.id);
+  };
+  if (event.kind === "paid") await markPaid(event.providerRef, event.paymentId);
+  if (event.kind === "approved" && event.ourOrderId) {
+    const [o] = await tx.execute<OrderRow>(sql`select * from app.get_order(${event.ourOrderId})`);
+    // Only our own pending order for this PayPal order: other software on the same PayPal account captures its own.
+    if (o && o.sub_account_id === subAccountId && o.provider === "paypal" && o.provider_ref === event.providerRef && o.status === "pending") {
+      const res = await paypalCheckPaid(creds, event.providerRef, f).catch(() => null);
+      if (res?.paid && res.paymentId) await markPaid(event.providerRef, res.paymentId);
+    }
+  }
+  if (event.kind === "refund") {
+    await tx.execute(
+      sql`select app.record_provider_refund(${subAccountId}, 'paypal', ${event.paymentId}, ${event.providerRefundId}, ${event.amount}, ${event.appRefundId}, ${event.ok})`,
     );
   }
   return true;

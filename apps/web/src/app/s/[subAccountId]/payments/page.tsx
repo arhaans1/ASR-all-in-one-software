@@ -104,6 +104,14 @@ const GATEWAY_SETUP: Record<ProviderKey, { blurb: string; help: string; events: 
     keyLabel: "Client ID",
     secretLabel: "Client secret",
   },
+  paypal: {
+    blurb: "PayPal and cards for buyers abroad (USD, EUR, GBP, SGD, AUD). One-time payments.",
+    help: "developer.paypal.com → Apps & Credentials: your REST app's client ID and secret (Sandbox for Test, Live for Live). Payments confirm when the buyer comes back; add the webhook too so they confirm if the tab is closed.",
+    events:
+      "In your PayPal app → Webhooks, add this URL with the events CHECKOUT.ORDER.APPROVED, PAYMENT.CAPTURE.COMPLETED and PAYMENT.CAPTURE.REFUNDED, then paste its webhook ID here (Replace keys). PayPal checks each webhook for us.",
+    keyLabel: "Client ID",
+    secretLabel: "Secret",
+  },
 };
 const STATUS_TONE = { paid: "success", pending: "warning", failed: "danger", refunded: "neutral" } as const;
 const DAY: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
@@ -300,6 +308,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                       <p className="text-xs text-muted">
                         {g.events}
                         {acc.hasWebhookSecret || hosted ? null : <span className="mt-1 block text-warning">No webhook secret saved: subscriptions and instalments can&apos;t be sold until you add one (Replace keys).</span>}
+                        {p === "paypal" && !acc.hasWebhookSecret ? <span className="mt-1 block text-warning">No webhook ID saved: payments confirm only when the buyer comes back from PayPal.</span> : null}
                       </p>
                       <ActionForm action={disconnectAccountAction.bind(null, subAccountId, p)}>
                         <SubmitButton variant="ghost" size="sm" className="text-danger">Disconnect</SubmitButton>
@@ -323,6 +332,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                     {g.keyLabel ? <Field label={g.keyLabel} name="publicKey" required placeholder={g.keyPlaceholder} autoComplete="off" /> : null}
                     <Field label={g.secretLabel} name="secret" type="password" required autoComplete="off" placeholder={g.secretPlaceholder} />
                     {p === "instamojo" ? <Field label="Private salt" name="webhookSecret" type="password" required autoComplete="off" /> : null}
+                    {p === "paypal" ? <Field label="Webhook ID" name="webhookSecret" hint="recommended" autoComplete="off" placeholder="8PT597110X687430LKGECATA" /> : null}
                     {hosted ? null : <Field label="Webhook secret" name="webhookSecret" type="password" hint="recommended" autoComplete="off" />}
                     <p className="text-xs text-muted">
                       Keys are encrypted and only used to create checkouts and confirm payments. Money goes straight to your account.

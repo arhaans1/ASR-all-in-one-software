@@ -11,6 +11,7 @@ import { gatewayCheckout, gatewayCheckPaid, gatewayRefund, gatewayVerify, isHost
 
 export * from "./payment-provider-base";
 export * from "./payment-gateways";
+export * from "./paypal";
 
 /** Subscriptions and instalments are Razorpay and Stripe only. */
 function recurringOnly(c: Credentials) {

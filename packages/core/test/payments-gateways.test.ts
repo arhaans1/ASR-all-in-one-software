@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
 import {
   clearGatewayTokens,
+  clearPaypalTokens,
+  confirmOrder,
   confirmPayuReturn,
   connectPaymentAccount,
   createAgency,
@@ -22,7 +24,7 @@ import {
   verifyCredentials,
 } from "../src";
 
-// PayU, Cashfree and Instamojo through the real checkout, webhook and refund paths (database + mocked fetch only).
+// PayU, Cashfree, Instamojo and PayPal through the real checkout, webhook and refund paths (database + mocked fetch only).
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
@@ -159,5 +161,114 @@ describe("PayU, Cashfree and Instamojo", () => {
     expect((await as((tx) => listOrders(tx, subAccountId))).find((o) => o.id === orderId)).toMatchObject({ status: "paid", providerPaymentId: "403993715" });
     // Paid: no start page any more.
     expect(await service((tx) => payuStartForm(tx, orderId, "https://app.test"))).toBeNull();
+  });
+});
+
+describe("PayPal", () => {
+  const PP_ID = "AeA1QIZXiflr1_-r0U2UbWTziOWX1GRQer5tEFLz";
+  const PP_SECRET = "EGnHDxD_qRPdaLdZz8iCr8N7_MzF-YHPTkjs6NKYQ";
+  const WEBHOOK_ID = "8PT597110X687430LKGECATA";
+  const PP_ORDER = "5O190127TN364715T";
+  const CAPTURE = "3C679366HH908993F";
+  const ppHeaders = () =>
+    new Headers({
+      "paypal-auth-algo": "SHA256withRSA",
+      "paypal-cert-url": "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-1",
+      "paypal-transmission-id": "69cd13f0-d67a-11e5-baa3-778b53f4ae55",
+      "paypal-transmission-sig": "c2lnbmF0dXJl",
+      "paypal-transmission-time": "2026-12-07T10:00:00Z",
+    });
+
+  /** A fake PayPal sandbox: orders are created PAYER_ACTION_REQUIRED, `approve()` stands in for the buyer. */
+  function sandbox(PP_ORDER = "5O190127TN364715T", CAPTURE = "3C679366HH908993F") {
+    let status = "PAYER_ACTION_REQUIRED";
+    let ours = "";
+    let verified = true;
+    const unit = () => ({ custom_id: ours, ...(status === "COMPLETED" ? { payments: { captures: [{ id: CAPTURE, status: "COMPLETED", amount: { value: "49.00", currency_code: "USD" } }] } } : {}) });
+    const { f, calls } = fake((c) => {
+      if (!c.url.startsWith("https://api-m.sandbox.paypal.com/")) return Response.json({ error: "live host in test mode" }, { status: 500 });
+      if (c.url.endsWith("/v1/oauth2/token")) return Response.json({ access_token: "A21AA.tok", expires_in: 32400 });
+      if (c.url.endsWith("/v2/checkout/orders")) {
+        ours = JSON.parse(c.body).purchase_units[0].custom_id;
+        return Response.json({ id: PP_ORDER, status, links: [{ rel: "payer-action", href: `https://www.sandbox.paypal.com/checkoutnow?token=${PP_ORDER}` }] }, { status: 201 });
+      }
+      if (c.url.endsWith(`/v2/checkout/orders/${PP_ORDER}/capture`)) {
+        status = "COMPLETED";
+        return Response.json({ id: PP_ORDER, status, purchase_units: [unit()] }, { status: 201 });
+      }
+      if (c.url.endsWith(`/v2/checkout/orders/${PP_ORDER}`)) return Response.json({ id: PP_ORDER, status, purchase_units: [unit()] });
+      if (c.url.endsWith("/v1/notifications/verify-webhook-signature")) return Response.json({ verification_status: verified ? "SUCCESS" : "FAILURE" });
+      if (c.url.endsWith(`/v2/payments/captures/${CAPTURE}`)) return Response.json({ id: CAPTURE, amount: { value: "49.00", currency_code: "USD" } });
+      if (c.url.endsWith(`/v2/payments/captures/${CAPTURE}/refund`)) return Response.json({ id: "1JU08902781691411", status: "COMPLETED" }, { status: 201 });
+      return Response.json({ message: `not mocked: ${c.method} ${c.url}` }, { status: 404 });
+    });
+    return { f, calls, approve: () => void (status = "APPROVED"), forge: () => void (verified = false), ours: () => ours };
+  }
+
+  it("connects in test mode with an optional webhook ID; prices in USD, EUR, GBP, SGD or AUD, one-time only", async () => {
+    clearPaypalTokens();
+    const ok = async () => {};
+    await expect(as((tx) => connectPaymentAccount(tx, scope(), { provider: "paypal", mode: "test", publicKey: "short", secret: PP_SECRET }, ok))).rejects.toThrow("PayPal client ID");
+    await expect(as((tx) => connectPaymentAccount(tx, scope(), { provider: "paypal", mode: "test", publicKey: PP_ID, secret: PP_SECRET, webhookSecret: "lower-case" }, ok))).rejects.toThrow("PayPal webhook ID");
+    const pp = sandbox();
+    await as((tx) => connectPaymentAccount(tx, scope(), { provider: "paypal", mode: "test", publicKey: PP_ID, secret: PP_SECRET, webhookSecret: WEBHOOK_ID }, (c) => verifyCredentials(c, pp.f)));
+    expect(pp.calls.map((c) => c.url)).toEqual(["https://api-m.sandbox.paypal.com/v1/oauth2/token"]);
+    expect((await as((tx) => listPaymentAccounts(tx, subAccountId))).find((a) => a.provider === "paypal")).toMatchObject({ testMode: 1, hasWebhookSecret: true, keyHint: "NKYQ" });
+
+    await expect(as((tx) => createProduct(tx, { agencyId, subAccountId }, { ...base, name: "Course", price: 999, currency: "INR", provider: "paypal" }))).rejects.toThrow("PayPal takes USD, EUR, GBP, SGD, AUD prices (not INR)");
+    await expect(as((tx) => createProduct(tx, { agencyId, subAccountId }, { ...base, name: "Course", price: 99, currency: "AED", provider: "paypal" }))).rejects.toThrow("not AED");
+    await expect(
+      as((tx) => createProduct(tx, { agencyId, subAccountId }, { ...base, name: "Club", price: 49, currency: "USD", provider: "paypal", billing: "subscription", billingInterval: "month", billingIntervalCount: 1 })),
+    ).rejects.toThrow("PayPal takes one-time payments only");
+  });
+
+  it("checkout → PayPal order; coming back captures it; the verified webhook and a refund follow", async () => {
+    clearPaypalTokens();
+    const productId = await as((tx) => createProduct(tx, { agencyId, subAccountId }, { ...base, name: "Online course", price: 49, currency: "USD", provider: "paypal" }));
+    expect(await service((tx) => getPublicProduct(tx, productId))).toMatchObject({ provider: "paypal", ready: true, phoneRequired: false });
+    const pp = sandbox();
+    const { orderId, url } = await service((tx) => startCheckout(tx, productId, { name: "Jane Doe", email: "jane@example.com", phone: "" }, "https://app.test", pp.f));
+    expect(url).toBe(`https://www.sandbox.paypal.com/checkoutnow?token=${PP_ORDER}`);
+    expect(pp.ours()).toBe(orderId);
+
+    // Back before approving (cancelled): still pending, nothing captured.
+    expect(await service((tx) => confirmOrder(tx, orderId, pp.f))).toMatchObject({ status: "pending" });
+    expect(pp.calls.some((c) => c.url.endsWith("/capture"))).toBe(false);
+    pp.approve();
+    expect(await service((tx) => confirmOrder(tx, orderId, pp.f))).toMatchObject({ status: "paid", amount: 4_900, currency: "USD" });
+    expect((await as((tx) => listOrders(tx, subAccountId))).find((o) => o.id === orderId)).toMatchObject({ status: "paid", provider: "paypal", providerRef: PP_ORDER, providerPaymentId: CAPTURE });
+
+    // The webhook for the same capture: checked with PayPal, then idempotent.
+    const completed = JSON.stringify({ event_type: "PAYMENT.CAPTURE.COMPLETED", resource: { id: CAPTURE, status: "COMPLETED", supplementary_data: { related_ids: { order_id: PP_ORDER } } } });
+    expect(await service((tx) => handlePaymentWebhook(tx, "paypal", subAccountId, completed, ppHeaders(), undefined, pp.f))).toBe(true);
+    const verify = pp.calls.filter((c) => c.url.endsWith("/verify-webhook-signature")).at(-1)!;
+    expect(JSON.parse(verify.body)).toMatchObject({ webhook_id: WEBHOOK_ID });
+    // PayPal says it isn't theirs: refused.
+    pp.forge();
+    expect(await service((tx) => handlePaymentWebhook(tx, "paypal", subAccountId, completed, ppHeaders(), undefined, pp.f))).toBe(false);
+
+    const refundId = await as((tx) => requestRefund(tx, scope(), orderId, { amount: 12.5, reason: "Asked", revokeAccess: false }));
+    expect(await processRefund(service, refundId, pp.f)).toEqual({ status: "succeeded", error: null });
+    const refund = pp.calls.find((c) => c.url.endsWith(`/v2/payments/captures/${CAPTURE}/refund`))!;
+    expect(JSON.parse(refund.body)).toMatchObject({ amount: { value: "12.50", currency_code: "USD" }, invoice_id: refundId });
+    expect((await as((tx) => listOrders(tx, subAccountId))).find((o) => o.id === orderId)).toMatchObject({ refundedAmount: 1_250 });
+  });
+
+  it("an approved order the buyer never came back from is captured from the webhook (ours only)", async () => {
+    clearPaypalTokens();
+    const PP_ORDER = "7XK54321AB1234567";
+    const CAPTURE = "9ZZ11111AB2222222";
+    const productId = await as((tx) => createProduct(tx, { agencyId, subAccountId }, { ...base, name: "Workshop", price: 49, currency: "USD", provider: "paypal" }));
+    const pp = sandbox(PP_ORDER, CAPTURE);
+    const { orderId } = await service((tx) => startCheckout(tx, productId, { name: "Jane Doe", email: "jane@example.com", phone: "" }, "https://app.test", pp.f));
+    pp.approve();
+    // Someone else's order on the same PayPal account (not one of ours): not captured.
+    const foreign = JSON.stringify({ event_type: "CHECKOUT.ORDER.APPROVED", resource: { id: PP_ORDER, status: "APPROVED", purchase_units: [{ custom_id: "11111111-2222-4333-8444-555555555555" }] } });
+    expect(await service((tx) => handlePaymentWebhook(tx, "paypal", subAccountId, foreign, ppHeaders(), undefined, pp.f))).toBe(true);
+    expect(pp.calls.some((c) => c.url.endsWith("/capture"))).toBe(false);
+
+    const approved = JSON.stringify({ event_type: "CHECKOUT.ORDER.APPROVED", resource: { id: PP_ORDER, status: "APPROVED", purchase_units: [{ custom_id: orderId }] } });
+    expect(await service((tx) => handlePaymentWebhook(tx, "paypal", subAccountId, approved, ppHeaders(), undefined, pp.f))).toBe(true);
+    expect((await as((tx) => listOrders(tx, subAccountId))).find((o) => o.id === orderId)).toMatchObject({ status: "paid", providerPaymentId: CAPTURE });
   });
 });
