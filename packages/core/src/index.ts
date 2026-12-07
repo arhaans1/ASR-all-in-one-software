@@ -106,6 +106,7 @@ export * from "./reports";
 export * from "./attribution";
 export * from "./appointment-report";
 export * from "./conversation-report";
+export * from "./conversation-bulk";
 export * from "./project-progress";
 export * from "./project-journey";
 export * from "./project-templates";

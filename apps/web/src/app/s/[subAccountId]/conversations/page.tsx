@@ -7,6 +7,8 @@ import { cn } from "@/components/ui/cn";
 import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { listTime } from "@/lib/zone-time";
+import { ConversationBulkBar } from "./bulk-bar";
+import { BULK_FORM_ID } from "./bulk-form";
 import { AutoRefresh, Thread } from "./thread";
 
 export const metadata = { title: "Conversations" };
@@ -46,6 +48,8 @@ export default async function ConversationsPage({ params, searchParams }: { para
         () => listConversations(tx, subAccountId, { status: filter, q, userId: user.sub, channel: ch }),
         // A QR channel counts once a phone has been linked (it may be reconnecting).
         () => sendableChannels(tx, subAccountId),
+        // Bulk "Assign to" (docs/CONVERSATIONS.md "Bulk actions").
+        async () => (await listHostCandidates(tx, subAccountId)).map((m) => ({ userId: m.userId, name: m.name })),
       ),
     ),
   );
@@ -71,7 +75,7 @@ export default async function ConversationsPage({ params, searchParams }: { para
   const threadLoad = startLoading(c ? asUser(loadThread) : Promise.resolve([null, [], [], [], [], [], []] as unknown as Awaited<ReturnType<typeof loadThread>>));
   const ctx = await requireModule(subAccountId, "conversations");
   const timezone = ctx.subAccount.timezone || "Asia/Kolkata";
-  const [[list, channels], [thread, templates, team, snippets, qrNumbers, aiChannels, shareLinks]] = await Promise.all([listLoad(), threadLoad()]);
+  const [[list, channels, people], [thread, templates, team, snippets, qrNumbers, aiChannels, shareLinks]] = await Promise.all([listLoad(), threadLoad()]);
   const origin = await requestOrigin();
   const base = `/s/${subAccountId}/conversations`;
   const href = (extra: Record<string, string | undefined>) => {
@@ -109,11 +113,13 @@ export default async function ConversationsPage({ params, searchParams }: { para
               </Link>
             ))}
           </nav>
+          {list.length ? <ConversationBulkBar subAccountId={subAccountId} team={people} meId={ctx.userId} /> : null}
           <ul className="flex-1 overflow-y-auto">
             {list.length === 0 ? <li className="p-6 text-center text-sm text-muted">Nothing here.</li> : null}
             {list.map((row) => (
-              <li key={row.id}>
-                <Link href={href({ c: row.id })} className={cn("block border-b border-line px-4 py-3 hover:bg-surface-muted", row.id === thread?.id && "bg-brand/5")}>
+              <li key={row.id} className={cn("flex items-start border-b border-line hover:bg-surface-muted", row.id === thread?.id && "bg-brand/5")}>
+                <input type="checkbox" name="ids" value={row.id} form={BULK_FORM_ID} aria-label={`Select ${row.name}`} className="mt-4 ml-4 shrink-0" />
+                <Link href={href({ c: row.id })} className="block min-w-0 flex-1 py-3 pr-4 pl-3">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className={cn("flex min-w-0 items-center gap-1 text-sm text-ink", row.unreadCount > 0 && "font-semibold")}>
                       <span className="truncate">{row.name}</span>
