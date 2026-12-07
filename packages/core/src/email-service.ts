@@ -339,6 +339,9 @@ export type EmailToSend = {
   messageId: string | null;
   subAccountId: string;
   to: string;
+  /** Copies (inbox emails): Cc is shown to everyone, Bcc isn't. Addresses that bounced or complained before are left out. */
+  cc?: string[];
+  bcc?: string[];
   subject: string;
   body: string;
   headers?: Record<string, string>;
@@ -493,6 +496,7 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
   if (s.suppressed) return { ok: false, error: "Not sent: this address bounced before or marked your emails as spam." };
 
   const subject = m.subject || (m.test ? `Test email from ${s.business_name}` : "");
+  const copies = await sendableCopies(tx, m);
   let body = m.body;
   let headers = { ...(m.headers ?? {}) };
   let footerHtml: string | undefined;
@@ -531,7 +535,7 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
     if (!ch) return { ok: false, error: "Connect your email account under Conversations → Channels, or switch to the built-in email service." };
     const from = ch.display_name ? `${quoteName(ch.display_name)} <${ch.address}>` : ch.address;
     try {
-      const info = await (deps.transport ?? smtpTransport)(ch.settings as unknown as SmtpSettings, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, subject, text: body, ...(html ? { html } : {}), headers, attachments: m.attachments });
+      const info = await (deps.transport ?? smtpTransport)(ch.settings as unknown as SmtpSettings, decryptSecret(ch.encrypted_secret)).sendMail({ from, to: m.to, ...copies, subject, text: body, ...(html ? { html } : {}), headers, attachments: m.attachments });
       return { ok: true, providerId: info.messageId ?? null, via: "custom_smtp", from: ch.address };
     } catch (error) {
       return { ok: false, error: friendly(error, "the mail server") };
@@ -558,6 +562,7 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
     const message = {
       from: `${quoteName(s.from_name ?? s.business_name)} <${address}>`,
       to: m.to,
+      ...copies,
       replyTo: builtinReplyTo({ ...s, ...target }, m.subAccountId),
       subject,
       text: body,
@@ -577,11 +582,32 @@ export async function deliverEmail(tx: UserTx, m: EmailToSend, deps: EmailDeps =
       await tx.execute(sql`select app.email_tenant_record(${m.subAccountId}::uuid, null, null)`);
       r = await ses.send(message);
     }
-    await tx.execute(sql`select app.email_count_sent(${m.subAccountId}::uuid)`);
+    // Every recipient counts towards the account's sending limit and usage (as Amazon SES counts them).
+    for (let i = 0; i < 1 + (copies.cc?.length ?? 0) + (copies.bcc?.length ?? 0); i++) await tx.execute(sql`select app.email_count_sent(${m.subAccountId}::uuid)`);
     return { ok: true, providerId: r.messageId, via: "builtin_ses", from: address };
   } catch (error) {
     return { ok: false, error: error instanceof SesError ? `Amazon SES: ${error.message.slice(0, 250)}` : friendly(error, "Amazon SES") };
   }
+}
+
+/** Cc / Bcc without the main recipient, repeats, and addresses that bounced or marked this account's email as spam. */
+async function sendableCopies(tx: UserTx, m: EmailToSend): Promise<{ cc?: string[]; bcc?: string[] }> {
+  if (!m.cc?.length && !m.bcc?.length) return {};
+  const seen = new Set([m.to.trim().toLowerCase()]);
+  const keep = async (list: string[] | undefined) => {
+    const out: string[] = [];
+    for (const raw of list ?? []) {
+      const a = raw.trim().toLowerCase();
+      if (!a || seen.has(a)) continue;
+      seen.add(a);
+      const [r] = await tx.execute<{ suppressed: boolean }>(sql`select suppressed from app.email_sender(${m.subAccountId}::uuid, ${a})`);
+      if (r && !r.suppressed) out.push(a);
+    }
+    return out;
+  };
+  const cc = await keep(m.cc);
+  const bcc = await keep(m.bcc);
+  return { ...(cc.length ? { cc } : {}), ...(bcc.length ? { bcc } : {}) };
 }
 
 function friendly(error: unknown, what: string) {

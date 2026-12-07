@@ -86,6 +86,30 @@ message or redirect.
   invoice, refunds and revenue all work as for any order. After it, the buyer lands on the main
   product's thank-you page.
 
+## Limited stock
+
+Sell a product a set number of times, like seats in a cohort or limited copies (GHL product inventory).
+
+- Set **Limited stock** when creating the product, or later with **Stock** on its row. Leave it empty for unlimited.
+- Tick **Show "Only N left"** to show what's left on the checkout page.
+- What counts as sold:
+  - paid one-time orders of the product, whether as the main product, an order bump, an upsell or a downsell;
+  - subscriptions and instalment plans of it that were charged or started a free trial.
+- Refunded orders free their place again. A checkout that was started but not paid holds nothing.
+- When nothing is left:
+  - the checkout page says "Sold out" and has no pay button, and new checkouts or subscriptions are refused;
+  - an order bump that's sold out isn't offered;
+  - an upsell or downsell that's sold out is skipped, unless the buyer already has an order for it.
+- Raising the limit, or clearing it, reopens sales. Payments shows "N of M left" or "Sold out" under the price, and the
+  Stock dialog shows how many have been sold.
+- Like coupon limits, only paid orders count. Checkouts already started when the last one sells still complete, so a
+  busy launch can go a little over.
+- Data: `products.stock_limit` (1 to 1,000,000; null means unlimited) and `products.show_stock_left`.
+  - `app.product_sold` and `app.product_left` are internal; `app.product_stock` is server only (withService).
+  - `create_checkout_order` and `create_subscription_checkout` refuse a sold-out product, `get_checkout_extras` drops
+    a sold-out bump, and `get_offer` skips a sold-out offer.
+  - MCP: `stock_limit` and `show_stock_left` on `create_product` / `update_product`.
+
 ## Coupons
 
 Payments → Coupons → New coupon.

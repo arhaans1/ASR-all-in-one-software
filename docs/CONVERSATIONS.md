@@ -80,11 +80,14 @@ text), on any channel, for the contact to open:
 - **Booking calendars:** active calendars (`/book/<calendar>`);
 - **Forms:** active forms (`/f/<form>`);
 - **Pages:** published pages (`/p/<account>/<address>`), newest first;
-- **Webinars:** published webinars (`/w/<webinar>`, registration).
+- **Webinars:** published webinars (`/w/<webinar>`, registration);
+- **Trigger links (tracked):** the account's trigger links (Automations), as this contact's own signed copy
+  (`/l/<token>`, the same as `{{trigger_link.<slug>}}` in automations), so their click is recorded on them and can start
+  "Trigger link clicked" automations.
 
 Up to 50 of each, on the app's address like the "Copy link" buttons elsewhere. The list is read as the person, so it
-only has links from modules they can open (Payments, Calendars, Pages & websites, Webinars); the menu is hidden when
-there are none, and with an approved WhatsApp template. Code: `listShareLinks` in `packages/core/src/share-links.ts`.
+only has links from modules they can open (Payments, Calendars, Pages & websites, Webinars, Automations); the menu is hidden when
+there are none, and with an approved WhatsApp template. Code: `listShareLinks` and `shareLinksForContact` in `packages/core/src/share-links.ts`.
 
 ## Email signature
 
@@ -119,6 +122,33 @@ counts towards usage then. Up to 90 days ahead.
   `FOR UPDATE SKIP LOCKED`, moves them to `queued`, records usage and returns the contact's current address;
   `runScheduledMessages` in `packages/core/src/conversations.ts` sends them.
 - MCP connector: `send_message` takes `send_at`; `cancel_scheduled_message`; `get_conversation` shows `scheduledFor`.
+
+## Mention a teammate in a note
+
+Like GoHighLevel's internal comments: in an **Internal note**, write `@` and their name (or pick them from **@ Mention**
+next to the message box) and they get an alert at the top of the app, and by email once from the every-minute tick,
+with a link straight to the note. Only people who work in the account and can open its conversations are told; the
+writer never is, and each note alerts once. Names match whole and in any case ("@asha rao"); the longest name wins
+when one starts another. Saved as the person (RLS); `app.notify_note_mentions` (signed-in people, their own note
+from the last 10 minutes) writes the `team_notifications` rows, kind `note_mention` (migration 0396,
+`packages/core/src/note-mentions.ts`).
+
+## Cc and Bcc
+
+When sending an email from a thread, press **Cc / Bcc** next to the subject to add copies: addresses separated by
+commas (or semicolons or spaces), up to 10 Cc and Bcc in all. Everyone sees the Cc addresses; Bcc addresses get the
+email without the others seeing them. The thread shows "Cc: … · Bcc: …" under the subject (only your team sees the
+Bcc).
+
+- Works with the built-in email (Amazon SES: Cc / Bcc in the destination) and a connected mailbox (SMTP).
+- Checked when you send: each address must be valid, the contact's own address can't be a copy, and repeats are
+  dropped. Addresses that bounced or marked the account's email as spam before are left out when it goes out (the rest
+  still get it). Not with **Send later** yet.
+- Every recipient counts as one built-in email in the account's sending limit and usage, as Amazon SES counts them.
+- Replies come back into the contact's thread as usual (docs above: the contact is found by To, then Cc).
+- Database: `messages.cc` and `messages.bcc` (text arrays, migration 0390). Code: `parseCopies` and `queueMessage` in
+  `packages/core/src/conversations.ts`, `deliverEmail` in `packages/core/src/email-service.ts`.
+- MCP connector: `send_message` takes `cc` and `bcc`.
 
 ## WhatsApp (QR) numbers
 
@@ -188,6 +218,14 @@ channel: **All channels**, **Email**, **WhatsApp** (the official API and the QR 
 internal notes don't count), so a contact who emailed and then sent a WhatsApp shows under both. It combines with
 the filter above and the search, and stays in the address (`?ch=whatsapp`). Read as the signed-in person
 (`listConversations` with `channel`, RLS).
+
+## Bulk actions
+
+Each row in the inbox list has a checkbox, like GoHighLevel's. Tick some (or **Select all** for the rows on screen),
+pick an action and press **Apply**: **Mark as read**, **Mark as unread**, **Close**, **Reopen**, **Star**, **Remove
+star**, or **Assign to** a team member (or **Nobody**). Up to 200 conversations at a time. The change is made as the
+signed-in person, so row-level security decides which threads change (`bulkUpdateConversations` in
+`packages/core/src/conversation-bulk.ts`); assigning someone who doesn't work in the account is refused.
 
 ## Star and mark as unread
 

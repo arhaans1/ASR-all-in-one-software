@@ -1,4 +1,4 @@
-import { communityPost } from "@asr/core";
+import { communityPost, studentPolls } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { ArrowLeft, Heart } from "lucide-react";
 import Link from "next/link";
@@ -7,6 +7,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { requirePortal } from "../../../../_ui/load";
 import { PortalShell } from "../../../../_ui/shell";
 import { ConfirmSubmit } from "../../../../_ui/confirm-submit";
+import { PortalPoll } from "../../../../_ui/poll";
 import { deleteOwnAction, likeAction, memberCommentAction } from "../../../../actions";
 import { plural } from "@/lib/plural";
 import { DEFAULT_TIME_ZONE } from "@/lib/zone-time";
@@ -17,9 +18,10 @@ const TIME = new Intl.DateTimeFormat("en-IN", { timeZone: DEFAULT_TIME_ZONE, day
 
 export default async function MemberPost({ params }: { params: Promise<{ subAccountId: string; communityId: string; postId: string }> }) {
   const { subAccountId, communityId, postId } = await params;
-  const { contactId, home, space } = await requirePortal(subAccountId);
+  const { contactId, home, space, color } = await requirePortal(subAccountId);
   const post = await withService(getDatabase(), (tx) => communityPost(tx, subAccountId, contactId, postId));
   if (!post || post.community_id !== communityId) notFound();
+  const poll = (await withService(getDatabase(), (tx) => studentPolls(tx, subAccountId, contactId, [post.id]))).get(post.id);
   const general = space.general?.id === communityId;
   const back = general ? `/learn/${subAccountId}` : `/learn/${subAccountId}/groups/${communityId}`;
   const badge = (team: boolean) => (team ? <span className="rounded bg-black px-1.5 py-0.5 text-[10px] font-semibold text-white">TEAM</span> : null);
@@ -35,6 +37,7 @@ export default async function MemberPost({ params }: { params: Promise<{ subAcco
             // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
             <img src={post.image_url} alt="" className="mt-3 max-h-[32rem] w-full rounded-lg object-contain" />
           ) : null}
+          {poll ? <PortalPoll sub={subAccountId} communityId={communityId} poll={poll} color={color} /> : null}
           <div className="mt-3 flex items-center gap-4 text-sm text-black/60">
             <form action={likeAction.bind(null, subAccountId, communityId, post.id)}><button aria-label={post.liked ? "Unlike" : "Like"} className={`inline-flex items-center gap-1 ${post.liked ? "text-rose-600" : ""}`}><Heart className={`size-4 ${post.liked ? "fill-current" : ""}`} /> {post.like_count}</button></form>
             {post.mine ? <form action={deleteOwnAction.bind(null, subAccountId, communityId, "post", post.id, post.id)}><ConfirmSubmit message="Delete your post? Its comments go with it." className="text-xs text-red-600 hover:underline">Delete my post</ConfirmSubmit></form> : null}

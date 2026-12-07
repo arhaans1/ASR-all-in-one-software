@@ -1379,6 +1379,66 @@ describe("courses", () => {
     expect(audit!.n).toBeGreaterThanOrEqual(2);
   });
 
+  it("poll votes are written only by the portal; the team reads them and only closes the poll", async () => {
+    const { communities, communityChannels, communityMembers, communityPosts, communityPollVotes } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [c] = await t.admin.insert(communities).values({ ...base, name: "Poll circle", status: "published", kind: "group" }).returning();
+    const [ch] = await t.admin.insert(communityChannels).values({ ...base, communityId: c!.id, name: "General" }).returning();
+    const [stu] = await t.admin.insert(contacts).values({ ...base, firstName: "Asha", email: "asha.poll@example.com" }).returning();
+    await t.admin.insert(communityMembers).values({ ...base, communityId: c!.id, contactId: stu!.id });
+    const [post] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(communityPosts).values({ ...base, communityId: c!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "Which day?", pollOptions: [" Monday ", "Friday"] }).returning(),
+    );
+    expect(post!.pollOptions).toEqual(["Monday", "Friday"]);
+
+    const vote = (sub: string, choice: number) =>
+      service((tx) => tx.execute<{ r: boolean | null }>(sql`select app.community_poll_vote(${sub}, ${stu!.id}, ${post!.id}, ${choice}) as r`)).then((r) => r[0]!.r);
+    expect(await vote(ids.subB1, 0)).toBeNull();
+    expect(await vote(ids.subA1, 1)).toBe(true);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(communityPollVotes))).toEqual([expect.objectContaining({ postId: post!.id, choice: 1 })]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityPollVotes))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(communityPollVotes)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPollVotes).values({ ...base, postId: post!.id, contactId: stu!.id, choice: 0 })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityPollVotes).set({ choice: 0 })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(communityPollVotes)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.community_poll_vote(${ids.subA1}, ${stu!.id}, ${post!.id}, 0)`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.community_polls(${ids.subA1}, ${stu!.id}, array[${post!.id}]::uuid[])`)))).toBe("42501");
+    // The team can close it but not change the answers; another agency can't close it.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityPosts).set({ pollOptions: ["A", "B"] }).where(eq(communityPosts.id, post!.id))))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.update(communityPosts).set({ pollClosedAt: new Date() }).returning())).toEqual([]);
+    await as(ids.clientAdmin, (tx) => tx.update(communityPosts).set({ pollClosedAt: new Date() }).where(eq(communityPosts.id, post!.id)));
+    expect(await pgError(vote(ids.subA1, 0))).toBe("55000");
+    // Bad answers are refused.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPosts).values({ ...base, communityId: c!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "x", pollOptions: ["Same", "same"] })))).toBe("22023");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPosts).values({ ...base, communityId: c!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "x", pollOptions: ["Only"] })))).toBe("23514");
+  });
+
+  it("free preview lessons are opened only by the server for the account's own contacts", async () => {
+    const { courses, courseModules, courseLessons } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await t.admin.insert(courses).values({ ...base, title: "Preview course", status: "published" }).returning();
+    const [m] = await t.admin.insert(courseModules).values({ ...base, courseId: course!.id, title: "Week 1", position: 0 }).returning();
+    const [l] = await t.admin.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m!.id, title: "Free one", freePreview: true }).returning();
+    const [stu] = await t.admin.insert(contacts).values({ ...base, firstName: "Asha", email: "asha.preview@example.com" }).returning();
+    const open = (sub: string) =>
+      service((tx) => tx.execute<{ p: { lesson: { id: string } | null } | null }>(sql`select app.student_course_preview(${sub}, ${stu!.id}, ${course!.id}, ${l!.id}) as p`)).then((r) => r[0]!.p);
+    expect((await open(ids.subA1))?.lesson?.id).toBe(l!.id);
+    expect(await open(ids.subB1)).toBeNull();
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_course_preview(${ids.subA1}, ${stu!.id}, ${course!.id}, ${l!.id})`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.student_course_preview(${ids.subA1}, ${stu!.id}, ${course!.id}, ${l!.id})`)))).toBe("42501");
+    // Whether a lesson is open (drip and lessons in order) is asked only by the server.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_lesson_open(${l!.id}, ${l!.id})`)))).toBe("42501");
+    // Unlocking a course by community level is the portal server's too.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_unlock_course(${ids.subA1}, ${stu!.id}, ${course!.id})`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.student_unlock_course(${ids.subA1}, ${stu!.id}, ${course!.id})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_level_unlocks(${ids.subA1}, ${stu!.id})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_points(${ids.subA1}, ${stu!.id})`)))).toBe("42501");
+  });
+
   it("certificates are issued only by the database, read by the team, and checked publicly by code", async () => {
     const { courses, courseModules, courseLessons, courseEnrollments, courseCertificates } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
@@ -1579,6 +1639,57 @@ describe("community", () => {
     expect(after!.updatedAt.getTime()).toBeGreaterThanOrEqual(ev!.updatedAt.getTime());
     const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'community_events'`);
     expect(audit!.n).toBe(2);
+    // Reminder emails: only the jobs runner (app_service) finds and records them; nobody writes the table directly.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityEvents).set({ reminders: ["2d"] }).where(eq(communityEvents.id, ev!.id))))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityEvents).set({ origin: "javascript:alert(1)" }).where(eq(communityEvents.id, ev!.id))))).toBe("23514");
+    for (const q of [sql`select * from app.community_event_reminders_due(10)`, sql`select app.community_event_mark_reminder(${ev!.id}, ${ids.subA1}, '1h')`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.community_event_reminders (agency_id, sub_account_id, event_id, contact_id, kind) values (${ids.agencyA}, ${ids.subA1}, ${ev!.id}, ${ids.subA1}, '1h')`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select * from public.community_event_reminders`)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from public.community_event_reminders`))).toEqual([]);
+  });
+
+  it("member chat: private to the two members; nobody signed in reads or writes it; only the server's portal functions", async () => {
+    const { communities, contacts } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [a, b] = await as(ids.clientAdmin, (tx) => tx.insert(contacts).values([{ ...base, firstName: "Chat A" }, { ...base, firstName: "Chat B" }]).returning());
+    const [lo, hi] = [a!.id, b!.id].sort();
+    // Only the main community can turn it on.
+    const [grp] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Chat group", kind: "group" }).returning());
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communities).set({ memberChat: true }).where(eq(communities.id, grp!.id))))).toBe("23514");
+    // The tables: no policies at all, so even the account's admin and the agency owner can't read or write them.
+    for (const who of [ids.clientAdmin, ids.ownerA]) {
+      for (const q of [sql`select * from public.member_chats`, sql`select * from public.member_chat_messages`, sql`select * from public.member_blocks`]) {
+        expect(await pgError(as(who, (tx) => tx.execute(q)))).toBe("42501");
+      }
+    }
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.member_chats (agency_id, sub_account_id, contact_a, contact_b) values (${ids.agencyA}, ${ids.subA1}, ${lo}, ${hi})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.member_blocks (agency_id, sub_account_id, contact_id, blocked_contact_id) values (${ids.agencyA}, ${ids.subA1}, ${a!.id}, ${b!.id})`)))).toBe("42501");
+    for (const q of [sql`select * from public.member_chats`, sql`select * from public.member_chat_messages`, sql`select * from public.member_blocks`]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    // The portal functions are for the server only (after it checks the signed student session).
+    const fns = [
+      sql`select app.student_chats(${ids.subA1}, ${a!.id})`,
+      sql`select app.student_chat_unread(${ids.subA1}, ${a!.id})`,
+      sql`select app.student_chat(${ids.subA1}, ${a!.id}, ${b!.id})`,
+      sql`select app.student_send_chat(${ids.subA1}, ${a!.id}, ${b!.id}, 'hi')`,
+      sql`select app.student_block_member(${ids.subA1}, ${a!.id}, ${b!.id}, true)`,
+      sql`select app.member_chat_notice(${ids.subA1})`,
+      sql`select app.member_can_chat(${ids.subA1}, ${a!.id}, ${b!.id})`,
+      sql`select app.member_chat_on(${ids.subA1})`,
+    ];
+    for (const q of fns) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    // Off by default: the server's portal call reports it off.
+    const [r] = await service((tx) => tx.execute<{ u: number | null }>(sql`select app.student_chat_unread(${ids.subA1}, ${a!.id}) as u`));
+    expect(r!.u).toBeNull();
   });
 
   it("members post, comment and like through the portal; the team posts as itself; counters stay in step", async () => {
@@ -4020,6 +4131,43 @@ describe("goals", () => {
     const [lost] = await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ status: "lost" }).where(eq(opportunities.id, o!.id)).returning());
     expect(lost!.wonAt).toBeNull();
   });
+
+  it("deal stage history is written by the database and read with the Opportunities module", async () => {
+    const { dealStageMoves, opportunities, pipelines, pipelineStages, contacts } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [pipe] = await t.admin.insert(pipelines).values({ ...base, name: "Moves pipe" }).returning();
+    const [s1, s2] = await t.admin.insert(pipelineStages).values([
+      { ...base, pipelineId: pipe!.id, name: "New", position: 0 },
+      { ...base, pipelineId: pipe!.id, name: "Booked", position: 1 },
+    ]).returning();
+    const [c] = await t.admin.insert(contacts).values({ ...base, firstName: "Mover" }).returning();
+    const [o] = await as(ids.clientAdmin, (tx) => tx.insert(opportunities).values({ ...base, pipelineId: pipe!.id, stageId: s1!.id, contactId: c!.id, title: "Moving deal" }).returning());
+    await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ title: "Renamed" }).where(eq(opportunities.id, o!.id)));
+    await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ stageId: s2!.id }).where(eq(opportunities.id, o!.id)));
+    const mine = (userId: string) => as(userId, (tx) => tx.select().from(dealStageMoves).where(eq(dealStageMoves.opportunityId, o!.id)));
+    const seen = await mine(ids.clientAdmin);
+    expect(seen.map((m) => [m.fromStageId, m.stageId, m.movedBy])).toEqual(expect.arrayContaining([
+      [null, s1!.id, ids.clientAdmin],
+      [s1!.id, s2!.id, ids.clientAdmin],
+    ]));
+    expect(seen).toHaveLength(2);
+    // Nobody writes it by hand.
+    const row = { ...base, opportunityId: o!.id, pipelineId: pipe!.id, stageId: s1!.id };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(dealStageMoves).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(dealStageMoves).set({ stageId: s1!.id })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(dealStageMoves)))).toBe("42501");
+    // Without Opportunities, from another agency, signed out: nothing.
+    const plain = await t.createUser("moves-plain@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: plain, role: "user", modules: ["contacts"] }));
+    expect(await mine(plain)).toEqual([]);
+    expect(await mine(ids.ownerB)).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(dealStageMoves)))).toBe("42501");
+    // Deleting the deal removes its history (audited).
+    await as(ids.clientAdmin, (tx) => tx.delete(opportunities).where(eq(opportunities.id, o!.id)));
+    expect(await t.admin.select().from(dealStageMoves).where(eq(dealStageMoves.opportunityId, o!.id))).toEqual([]);
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "deal_stage_moves"), eq(auditLog.entityId, seen[0]!.id)));
+    expect(audits.map((a) => a.action)).toEqual(["delete"]);
+  });
 });
 
 describe("conversation AI (docs/CONVERSATIONS.md \"AI replies\")", () => {
@@ -4135,5 +4283,26 @@ describe("page views (docs/FUNNELS.md \"Stats\")", () => {
     expect(await t.admin.select().from(pageVisits).where(eq(pageVisits.pageId, p!.id))).toEqual([]);
     const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "page_visits"), eq(auditLog.subAccountId, ids.subA1)));
     expect(audits.map((a) => a.action)).toEqual(["delete"]);
+  });
+});
+
+describe("client-account logo uploads (branding bucket)", () => {
+  // storage.objects isn't in the test database, so the policies' check is tested through the function they call.
+  const canWrite = (userId: string, path: string) =>
+    as(userId, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select app.branding_account_can_write(${path}) as ok`))[0]!.ok);
+
+  it("lets people who edit the account's settings upload under <agency>/<account>/, nobody else", async () => {
+    const logo = `${ids.agencyA}/${ids.subA1}/logo-1.png`;
+    // The client account's admin (not the agency owner): this used to be refused because the policy compared the
+    // business name instead of the file path.
+    expect(await canWrite(ids.clientAdmin, logo)).toBe(true);
+    expect(await canWrite(ids.ownerA, logo)).toBe(true);
+    // No settings permission, another account, another agency's path, or a path that isn't an account's.
+    expect(await canWrite(ids.clientUser, logo)).toBe(false);
+    expect(await canWrite(ids.clientAdmin, `${ids.agencyA}/${ids.subA2}/logo-1.png`)).toBe(false);
+    expect(await canWrite(ids.ownerB, logo)).toBe(false);
+    expect(await canWrite(ids.clientAdmin, `${ids.agencyB}/${ids.subA1}/logo-1.png`)).toBe(false);
+    expect(await canWrite(ids.clientAdmin, `${ids.agencyA}/logo-1.png`)).toBe(false);
+    expect(await canWrite(ids.clientAdmin, "not-a-path")).toBe(false);
   });
 });

@@ -1,11 +1,12 @@
-import { formatCertificateCode, studentBundles, studentCertificate, studentCourse, studentLesson, studentLessonComments, videoEmbed } from "@asr/core";
+import { formatCertificateCode, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { isImageUrl } from "@asr/core/lesson-images";
-import { ArrowLeft, Award, CheckCircle2, Circle, Download, Library, Lock, MessagesSquare } from "lucide-react";
+import { ArrowLeft, Award, CheckCircle2, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { requirePortal } from "../../_ui/load";
+import { LevelUnlock } from "../../_ui/level-unlock";
 import { LOCKED_COURSE, Locked } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { setLessonDoneAction } from "../../actions";
@@ -31,10 +32,38 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
   if (!course) {
     // Not bought (or access ended): the course card with its price and a Pay button.
     if (!info) notFound();
+    // Lessons the team marked as a free preview: listed for everyone signed in, and one opens with ?l=.
+    const sp = await searchParams;
+    const [preview, levels] = await withService(db, async (tx) => [await studentCoursePreview(tx, subAccountId, contactId, courseId, sp.l), await studentLevelUnlocks(tx, subAccountId, contactId)] as const);
+    const unlockAt = levels?.courses[courseId] ?? null;
+    const shown = preview?.lesson ?? null;
+    const shownEmbed = videoEmbed(shown?.video_url);
     return (
       <PortalShell sub={subAccountId} tab="learning" home={home}>
         <div className="mx-auto max-w-2xl space-y-4 px-4 py-5 sm:px-5">
           <Link href={`/learn/${subAccountId}/learning`} className="inline-flex items-center gap-1.5 text-sm text-black/60 hover:text-black"><ArrowLeft className="size-4" /> All courses</Link>
+          {shown ? (
+            <article className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5" aria-label="Free preview lesson">
+              {shownEmbed && shownEmbed.kind !== "link" && shown.video_url ? <WrappedPlayer url={shown.video_url} title={shown.title} /> : null}
+              <div className="space-y-4 p-5">
+                <p className="text-xs font-semibold tracking-wide uppercase" style={{ color }}>Free preview</p>
+                <h1 className="text-xl font-bold">{shown.title}</h1>
+                {shownEmbed?.kind === "link" ? <a href={shownEmbed.href} target="_blank" rel="noopener noreferrer" className="font-medium underline" style={{ color }}>Watch the video</a> : null}
+                {shown.body ? <div className="whitespace-pre-wrap text-[15px] leading-relaxed text-black/80">{shown.body}</div> : null}
+                {shown.attachments.filter((a) => isImageUrl(a.url)).map((a) => (
+                  // eslint-disable-next-line @next/next/no-img-element -- client images from any https host
+                  <img key={a.url} src={a.url} alt={a.name} loading="lazy" className="w-full rounded-xl" />
+                ))}
+                {shown.attachments.some((a) => !isImageUrl(a.url)) ? (
+                  <div className="flex flex-wrap gap-2">
+                    {shown.attachments.filter((a) => !isImageUrl(a.url)).map((a) => (
+                      <a key={a.url} href={a.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 px-3 py-1.5 text-sm hover:bg-black/5"><Download className="size-4" /> {a.name}</a>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </article>
+          ) : null}
           <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
             <div className="aspect-video bg-cover bg-center" style={info.cover_image_url ? { backgroundImage: `url(${JSON.stringify(info.cover_image_url)})` } : { background: `linear-gradient(135deg, ${color}33, ${color}0d)` }} />
             <div className="p-5">
@@ -48,12 +77,30 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
               ) : null}
             </div>
           </div>
-          <Locked sub={subAccountId} message={LOCKED_COURSE} offers={info.offers} from={`/learn/${subAccountId}/c/${courseId}`} color={color} business={home.business_name} />
+          {preview?.lessons.length ? (
+            <nav className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-black/5" aria-label="Free preview lessons">
+              <p className="px-2 pb-1 text-sm font-semibold">Watch free</p>
+              <ul>
+                {preview.lessons.map((l) => (
+                  <li key={l.id}>
+                    <Link href={`/learn/${subAccountId}/c/${courseId}?l=${l.id}`} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/5 ${l.id === shown?.id ? "bg-black/5 font-medium" : ""}`}>
+                      <PlayCircle className="size-4 shrink-0" style={{ color }} />
+                      <span className="truncate">{l.title}</span>
+                      <span className="ml-auto shrink-0 truncate text-xs text-black/45">{l.module_title}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ) : null}
+          {unlockAt && levels ? <LevelUnlock sub={subAccountId} courseId={courseId} at={unlockAt} level={levels.level} points={levels.points} color={color} /> : null}
+          {unlockAt && !info.offers.length ? null : <Locked sub={subAccountId} message={LOCKED_COURSE} offers={info.offers} from={`/learn/${subAccountId}/c/${courseId}`} color={color} business={home.business_name} />}
         </div>
       </PortalShell>
     );
   }
-  const unlockedLessons = course.modules.filter((m) => m.unlocked).flatMap((m) => m.lessons);
+  // Lessons the student can open now: their module has opened and, with lessons in order, the ones before are complete.
+  const unlockedLessons = course.modules.flatMap((m) => m.lessons.filter((l) => l.open));
   const sp = await searchParams;
   const requested = sp.l;
   const groupOpen = !!info?.group_id && space.groups.some((g) => g.id === info.group_id && g.access);
@@ -128,13 +175,13 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
               <ul>
                 {m.lessons.map((l) => (
                   <li key={l.id}>
-                    {m.unlocked ? (
+                    {l.open ? (
                       <Link href={`/learn/${subAccountId}/c/${courseId}?l=${l.id}`} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-black/5 ${l.id === lesson?.id ? "bg-black/5 font-medium" : ""}`}>
                         {l.completed ? <CheckCircle2 className="size-4 shrink-0" style={{ color }} /> : <Circle className="size-4 shrink-0 text-black/25" />}
                         <span className="truncate">{l.title}</span>
                       </Link>
                     ) : (
-                      <span className="flex items-center gap-2 px-2 py-1.5 text-sm text-black/40"><Lock className="size-3.5 shrink-0" /><span className="truncate">{l.title}</span></span>
+                      <span className="flex items-center gap-2 px-2 py-1.5 text-sm text-black/40" title={m.unlocked ? "Complete the lessons before this one to open it" : undefined}><Lock className="size-3.5 shrink-0" /><span className="truncate">{l.title}</span></span>
                     )}
                   </li>
                 ))}
@@ -176,7 +223,11 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
                       </button>
                     </form>
                   )}
-                  {next ? <Link href={`/learn/${subAccountId}/c/${courseId}?l=${next.id}`} className="text-sm font-medium hover:underline">Next: {next.title} →</Link> : null}
+                  {next ? (
+                    <Link href={`/learn/${subAccountId}/c/${courseId}?l=${next.id}`} className="text-sm font-medium hover:underline">Next: {next.title} →</Link>
+                  ) : course.lessons_in_order && !lesson.completed && all.findIndex((l) => l.id === lesson.id) < all.length - 1 ? (
+                    <p className="text-sm text-black/55">Complete this lesson to open the next one.</p>
+                  ) : null}
                 </div>
               </div>
             </article>

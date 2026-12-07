@@ -1,11 +1,11 @@
 import type { StudentHome } from "@asr/core";
-import { Bell, BookOpen, CalendarDays, LayoutGrid, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
+import { Bell, BookOpen, CalendarDays, LayoutGrid, MessageCircle, MessagesSquare, Trophy, UserRound, Users } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { signOutAction } from "../actions";
 import { TabRow } from "./tab-scroll";
 
-export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "leaderboard" | "profile";
+export type PortalTab = "community" | "groups" | "learning" | "calendar" | "members" | "chats" | "leaderboard" | "profile";
 
 export const brandColor = (home: Pick<StudentHome, "branding"> | null) => {
   const c = home?.branding?.primaryColor;
@@ -14,17 +14,19 @@ export const brandColor = (home: Pick<StudentHome, "branding"> | null) => {
 
 /**
  * The member portal's frame: the business's name, then the tabs (Community, Groups, Learning,
- * Calendar, Members, Leaderboard, Profile). Mobile first: the tabs sit in one row that scrolls sideways on
+ * Calendar, Members, Chats when member chat is on, Leaderboard, Profile). Mobile first: the tabs sit in one row that scrolls sideways on
  * small screens.
  */
 export function PortalShell({ sub, tab, home, children, wide = false }: { sub: string; tab: PortalTab; home: StudentHome; children: ReactNode; wide?: boolean }) {
   const color = brandColor(home);
-  const tabs: { key: PortalTab; label: string; href: string; icon: typeof BookOpen }[] = [
+  const tabs: { key: PortalTab; label: string; href: string; icon: typeof BookOpen; badge?: number }[] = [
     { key: "community", label: "Community", href: `/learn/${sub}`, icon: MessagesSquare },
     { key: "groups", label: "Groups", href: `/learn/${sub}/groups`, icon: LayoutGrid },
     { key: "learning", label: "Learning", href: `/learn/${sub}/learning`, icon: BookOpen },
     { key: "calendar", label: "Calendar", href: `/learn/${sub}/calendar`, icon: CalendarDays },
     { key: "members", label: "Members", href: `/learn/${sub}/members`, icon: Users },
+    // Member chat, once the team turns it on.
+    ...(home.unread_chats != null ? [{ key: "chats" as const, label: "Chats", href: `/learn/${sub}/chats`, icon: MessageCircle, badge: home.unread_chats }] : []),
     { key: "leaderboard", label: "Leaderboard", href: `/learn/${sub}/leaderboard`, icon: Trophy },
     { key: "profile", label: "Profile", href: `/learn/${sub}/account`, icon: UserRound },
   ];
@@ -71,6 +73,11 @@ export function PortalShell({ sub, tab, home, children, wide = false }: { sub: s
                 style={on ? { borderColor: color } : undefined}
               >
                 <t.icon className="hidden size-4 sm:block" aria-hidden="true" /> {t.label}
+                {t.badge ? (
+                  <span data-chat-unread className="flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white" style={{ backgroundColor: color }} aria-label={`${t.badge} unread`}>
+                    {t.badge > 9 ? "9+" : t.badge}
+                  </span>
+                ) : null}
               </Link>
             );
           })}

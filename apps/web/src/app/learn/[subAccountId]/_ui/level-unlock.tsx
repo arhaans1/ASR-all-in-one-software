@@ -1,0 +1,39 @@
+import { LEVEL_POINTS } from "@asr/core";
+import { Trophy } from "lucide-react";
+import Link from "next/link";
+import { unlockCourseAction } from "../actions";
+
+/**
+ * A locked course that members open themselves at a community level (docs/COURSES.md "Unlock at a level"): an Unlock
+ * button once they're there, otherwise how far they have to go.
+ */
+export function LevelUnlock({ sub, courseId, at, level, points, color }: { sub: string; courseId: string; at: number; level: number; points: number; color: string }) {
+  const reached = level >= at;
+  const toGo = Math.max(0, (LEVEL_POINTS[at - 1] ?? 0) - points);
+  return (
+    <section className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-black/5 sm:p-8" aria-label="Unlock with your level">
+      <span className="mx-auto flex size-12 items-center justify-center rounded-full" style={{ backgroundColor: `${color}1a`, color }}>
+        <Trophy className="size-5" aria-hidden="true" />
+      </span>
+      {reached ? (
+        <>
+          <p className="mx-auto mt-4 max-w-sm text-[15px] text-black/75">You&apos;ve reached level {at} in the community, so this course is yours for free.</p>
+          <form action={unlockCourseAction.bind(null, sub, courseId)} className="mt-5">
+            <button type="submit" className="rounded-xl px-5 py-3 text-[15px] font-semibold text-white shadow-sm hover:opacity-90" style={{ backgroundColor: color }}>
+              Unlock this course
+            </button>
+          </form>
+        </>
+      ) : (
+        <>
+          <p className="mx-auto mt-4 max-w-sm text-[15px] text-black/75">
+            Reach level {at} in the community to open this course for free. You&apos;re level {level}: {toGo.toLocaleString("en-IN")} {toGo === 1 ? "point" : "points"} to go.
+          </p>
+          <p className="mt-2 text-sm text-black/50">
+            Posts, comments, likes on your posts and finished lessons earn points. <Link href={`/learn/${sub}/leaderboard`} className="font-medium underline" style={{ color }}>See the leaderboard</Link>
+          </p>
+        </>
+      )}
+    </section>
+  );
+}

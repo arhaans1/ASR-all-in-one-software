@@ -47,6 +47,9 @@ export class SesError extends Error {
 export type SesMessage = {
   from: string;
   to: string;
+  /** Copies (Cc shown to everyone, Bcc not). */
+  cc?: string[];
+  bcc?: string[];
   replyTo?: string | null;
   subject: string;
   text: string;
@@ -184,15 +187,16 @@ export function sesApi(cfg: SesConfig, f: typeof fetch = fetch): SesApi {
       }
     },
     async send(m) {
+      const destination = { ToAddresses: [m.to], ...(m.cc?.length ? { CcAddresses: m.cc } : {}), ...(m.bcc?.length ? { BccAddresses: m.bcc } : {}) };
       const headers = Object.entries(m.headers ?? {}).map(([Name, Value]) => ({ Name, Value }));
       const tags = Object.entries(m.tags ?? {}).map(([Name, Value]) => ({ Name, Value: Value.replace(TAG_VALUE, "_").slice(0, 256) || "_" }));
       if (m.attachments?.length) {
         // Files need a full MIME message (Raw content).
         const { buildRawEmail } = await import("./messaging-providers");
-        const raw = await buildRawEmail({ from: m.from, to: m.to, replyTo: m.replyTo ?? undefined, subject: m.subject, text: m.text, headers: m.headers, attachments: m.attachments, ...(m.html ? { html: m.html } : {}) } as Parameters<typeof buildRawEmail>[0]);
+        const raw = await buildRawEmail({ from: m.from, to: m.to, cc: m.cc, replyTo: m.replyTo ?? undefined, subject: m.subject, text: m.text, headers: m.headers, attachments: m.attachments, ...(m.html ? { html: m.html } : {}) } as Parameters<typeof buildRawEmail>[0]);
         const r = await call<{ MessageId: string }>("POST", "/outbound-emails", {
           FromEmailAddress: m.from,
-          Destination: { ToAddresses: [m.to] },
+          Destination: destination,
           Content: { Raw: { Data: raw.toString("base64") } },
           EmailTags: tags,
           ConfigurationSetName: m.configurationSet ?? undefined,
@@ -203,7 +207,7 @@ export function sesApi(cfg: SesConfig, f: typeof fetch = fetch): SesApi {
       }
       const r = await call<{ MessageId: string }>("POST", "/outbound-emails", {
         FromEmailAddress: m.from,
-        Destination: { ToAddresses: [m.to] },
+        Destination: destination,
         ReplyToAddresses: m.replyTo ? [m.replyTo] : undefined,
         Content: {
           Simple: {
