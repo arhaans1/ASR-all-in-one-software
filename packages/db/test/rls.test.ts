@@ -859,6 +859,10 @@ describe("payments", () => {
       sql`select * from app.subscription_charged(${ids.subA1}, 'razorpay', 'sub_1', null, 'pay_s1', 'pay_s1', 99900, null)`,
       sql`select app.subscription_status(${ids.subA1}, 'razorpay', 'sub_1', null, 'cancelled', null, null)`,
       sql`select * from app.subscription_cancel_claim(gen_random_uuid())`,
+      sql`select * from app.subscription_pause_claim(gen_random_uuid())`,
+      sql`select app.subscription_pause_result(gen_random_uuid(), true, null)`,
+      sql`select app.subscription_paused(${ids.subA1}, 'razorpay', 'sub_1', null, true)`,
+      sql`select app.subscription_pause_problem(gen_random_uuid(), true)`,
     ]) {
       expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
       expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");

@@ -11,6 +11,7 @@ import { productHasOffers } from "./offers";
 import { safeHref } from "./page-schema";
 import {
   cancelRecurring,
+  pauseRecurring,
   changeRecurringPlan,
   checkPaid,
   checkRecurringCheckout,
@@ -1059,6 +1060,9 @@ export async function handlePaymentWebhook(
     await tx.execute(
       sql`select app.subscription_status(${subAccountId}, ${provider}, ${event.providerSubscriptionId}, ${event.ourId}::uuid, ${event.status}, ${event.periodEnd?.toISOString() ?? null}::timestamptz, ${event.cancelAtPeriodEnd})`,
     );
+    if (typeof event.paused === "boolean") {
+      await tx.execute(sql`select app.subscription_paused(${subAccountId}, ${provider}, ${event.providerSubscriptionId}, ${event.ourId}::uuid, ${event.paused})`);
+    }
   }
   return true;
 }
@@ -1237,6 +1241,48 @@ export async function requestSubscriptionCancel(tx: UserTx, subscriptionId: stri
   }
 }
 
+/**
+ * Someone with payments.manage pauses or resumes a buyer's subscription (docs/PAYMENTS.md "Pausing"). Records the
+ * request (checked in the database); run `processSubscriptionPause` next to tell the provider.
+ */
+export async function requestSubscriptionPause(tx: UserTx, subscriptionId: string, pause: boolean): Promise<void> {
+  try {
+    await tx.execute(sql`select app.request_subscription_pause(${subscriptionId}, ${pause})`);
+  } catch (error) {
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    if (cause?.code === "42501" || isPermissionDenied(error)) throw new UserFacingError("You don't have permission to pause subscriptions.");
+    if (cause?.code === "22023" && cause.message) throw new UserFacingError(cause.message.charAt(0).toUpperCase() + cause.message.slice(1) + ".");
+    throw error;
+  }
+}
+
+type PauseClaimRow = { id: string; provider: ProviderKey; provider_subscription_id: string; action: "pause" | "resume"; public_key: string | null; encrypted_secret: string | null };
+
+/** Sends a pause or resume with the client's own keys (trusted server step; claimed once). */
+export async function processSubscriptionPause(
+  service: <T>(fn: (tx: UserTx) => Promise<T>) => Promise<T>,
+  subscriptionId: string,
+  f: typeof fetch = fetch,
+): Promise<{ status: "paused" | "resumed" | "failed" | "skipped"; error: string | null }> {
+  const [c] = await service((tx) => tx.execute<PauseClaimRow>(sql`select * from app.subscription_pause_claim(${subscriptionId})`));
+  if (!c) return { status: "skipped", error: null };
+  const name = PAYMENT_PROVIDERS[c.provider] ?? c.provider;
+  const finish = async (ok: boolean, error: string | null) => {
+    const [r] = await service((tx) => tx.execute<{ r: string | null }>(sql`select app.subscription_pause_result(${subscriptionId}, ${ok}, ${error}) as r`));
+    return { status: (r?.r ?? "failed") as "paused" | "resumed" | "failed", error };
+  };
+  const verb = c.action === "pause" ? "pause" : "resume";
+  if (!c.encrypted_secret) return finish(false, `${name} isn't connected any more. Connect it again, or ${verb} it in your ${name} dashboard.`);
+  try {
+    await pauseRecurring({ provider: c.provider, publicKey: c.public_key, secret: decryptSecret(c.encrypted_secret) }, c.provider_subscription_id, c.action === "pause", f);
+    return finish(true, null);
+  } catch (error) {
+    if (error instanceof ProviderError) return finish(false, `${name}: ${error.message}`);
+    console.error("subscription pause: provider unreachable", error);
+    return finish(false, `Couldn't reach ${name}. Try again, or ${verb} it in your ${name} dashboard.`);
+  }
+}
+
 // ── Subscriptions (the buyer, in the member portal) ─────────────────────────────────
 
 export type StudentSubscription = {
@@ -1256,6 +1302,8 @@ export type StudentSubscription = {
   ending: boolean;
   /** Still in its free trial: when it ends (the first charge). */
   trial_ends_at: string | null;
+  /** Paused by the business (docs/PAYMENTS.md "Pausing"): no charges until it's resumed. */
+  paused_at?: string | null;
   /** Plans it can switch to (the product's plan group). */
   plans: PlanOption[];
   /** A plan change on its way or scheduled for the next renewal: the new plan's name. */
