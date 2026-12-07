@@ -5,6 +5,9 @@ import {
   parseConversationBulkAction,
   saveChatWidget,
   saveConversationAi,
+  knowledgeFromPage,
+  knowledgeFromUrl,
+  type KnowledgeImport,
   setConversationAi,
   type AiReplyChannel,
   listChannels,
@@ -405,6 +408,17 @@ export async function saveConversationAiAction(subAccountId: string, _: ActionSt
     revalidatePath(`${path(subAccountId)}/channels`);
     return { message: "AI replies saved." };
   }, "saveConversationAi");
+}
+
+/** "Add from a page" in the AI replies dialog: the text of one of the account's pages or of a public web page (admins). */
+export async function aiKnowledgeImportAction(subAccountId: string, source: { pageId: string } | { url: string }): Promise<DataResult<KnowledgeImport>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    if (!canManage(ctx.level)) throw new UserFacingError("Only admins can change AI replies.");
+    if ("pageId" in source) return asUser((tx) => knowledgeFromPage(tx, subAccountId, source.pageId));
+    if (!source.url.trim()) throw new UserFacingError("Paste the page's address first.");
+    return knowledgeFromUrl(source.url);
+  }, "aiKnowledgeImport");
 }
 
 /** "Stop AI" / "Let AI reply" on one conversation. */
