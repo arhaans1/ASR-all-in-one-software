@@ -49,12 +49,27 @@ export default async function ReportingPage({ params, searchParams }: { params: 
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Open deals by stage" description={r.pipeline ? r.pipeline.pipeline : undefined} />
+          <CardHeader title="Open deals by stage" description={r.pipeline ? r.pipeline.pipeline : undefined} actions={<Link href={`/s/${subAccountId}/reporting/pipeline?days=${days}`} className="text-sm font-medium text-brand hover:underline" data-pipeline-report-link="">Pipeline report</Link>} />
           <CardBody>
             <RankedBars rows={(r.pipeline?.stages ?? []).map((s) => ({ label: s.stage, value: s.value, note: `${s.deals} ${s.deals === 1 ? "deal" : "deals"}` }))} format={(v) => formatMoney(v * 100, "INR")} />
           </CardBody>
         </Card>
       </div>
+      <nav aria-label="Reports" className="mt-6 flex flex-wrap gap-2 text-sm" data-report-links="">
+        {(
+          [
+            ["attribution", "Attribution"],
+            ["appointments", "Appointments"],
+            ["pipeline", "Pipeline"],
+            ["conversations", "Conversations"],
+            ["emails", "Emails"],
+          ] as const
+        ).map(([path, label]) => (
+          <Link key={path} href={`/s/${subAccountId}/reporting/${path}?days=${days}`} className="rounded-full border border-line px-3 py-1.5 font-medium text-ink hover:border-brand hover:text-brand">
+            {label} report
+          </Link>
+        ))}
+      </nav>
     </>
   );
 }

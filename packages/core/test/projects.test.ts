@@ -17,7 +17,13 @@ import {
   updatesReadAt,
   createAgency,
   createProject,
-  createStarterProject,
+  changeFunnelType,
+  FUNNEL_TYPES,
+  getFunnelType,
+  launchProject,
+  setFunnelType,
+  setFunnelTypeIfAllowed,
+  toFunnelType,
   createSubAccount,
   getProject,
   listProjects,
@@ -37,7 +43,7 @@ import {
 
 /** Builds a board from the CAM template, with chosen tasks ticked at given times. */
 function camBoard(done: Record<string, string> = {}): PhaseLike[] {
-  return PROJECT_TEMPLATES.CAM.map((p, pi) => ({
+  return PROJECT_TEMPLATES.cam.map((p, pi) => ({
     id: `p${pi}`,
     name: p.name,
     position: pi,
@@ -70,7 +76,7 @@ describe("project progress", () => {
     let s = summarizeProject(camBoard(), now);
     expect(s.stage.key).toBe("onboarding");
     expect(s.phases[1]).toMatchObject({ name: "Research & Strategy", dueDate: null, dueHint: "3 business days after onboarding is complete" });
-    expect(s.clientPending.map((t) => t.name)).toContain("Fill in the On-Boarding Worksheet");
+    expect(s.clientPending.map((t) => t.name)).toContain("Fill in the onboarding form");
     expect(s.clientPending.map((t) => t.name)).not.toContain("Review and approve the course outline"); // nothing to approve yet
 
     // Onboarding finished Friday 5 Dec → research due Wednesday 10 Dec, and now overdue.
@@ -167,11 +173,11 @@ const links = { driveFolderUrl: "https://drive.google.com/drive/folders/abc", as
 describe("projects", () => {
   it("creates a project from a template and lists its progress for the account and the agency", async () => {
     const scope = { agencyId, subAccountId, userId: owner };
-    const id = await as(owner, (tx) => createProject(tx, scope, { name: "CAM launch", status: "onboarding", operatorId: owner, funnelType: "CAM", ...links }));
+    const id = await as(owner, (tx) => createProject(tx, scope, { name: "CAM launch", status: "onboarding", operatorId: owner, funnelType: "cam", ...links }));
     const p = (await as(owner, (tx) => getProject(tx, subAccountId, id)))!;
-    expect(p.phases.map((x) => x.name)).toEqual(PROJECT_TEMPLATES.CAM.map((x) => x.name));
-    expect(p.phases.flatMap((x) => x.tasks)).toHaveLength(templateTaskCount("CAM"));
-    expect(p).toMatchObject({ funnelType: "CAM", operatorName: "owner", notes: { notes: "", links: "" } });
+    expect(p.phases.map((x) => x.name)).toEqual(PROJECT_TEMPLATES.cam.map((x) => x.name));
+    expect(p.phases.flatMap((x) => x.tasks)).toHaveLength(templateTaskCount("cam"));
+    expect(p).toMatchObject({ funnelType: "cam", operatorName: "owner", notes: { notes: "", links: "" } });
 
     await as(owner, (tx) => createProject(tx, { ...scope, subAccountId: otherSub }, { name: "Webinar", status: "in_progress", operatorId: null, funnelType: "Webinar", ...links }));
     const all = await as(owner, (tx) => listProjects(tx, { agencyId }));
@@ -179,7 +185,7 @@ describe("projects", () => {
       ["Lets Conceive", "onboarding"],
       ["Quantseekho", "onboarding"],
     ]);
-    expect(all[1]!.progress).toMatchObject({ percent: 0, clientPending: 9, currentPhase: "Client Onboarding" });
+    expect(all[1]!.progress).toMatchObject({ percent: 0, clientPending: 7, currentPhase: "Client Onboarding" });
 
     await expect(as(owner, (tx) => createProject(tx, scope, { name: "x", status: "onboarding", operatorId: null, funnelType: null, ...links, worksheetUrl: "javascript:alert(1)" }))).rejects.toThrow();
   });
@@ -209,10 +215,10 @@ describe("projects", () => {
     p = (await as(owner, (tx) => getProject(tx, subAccountId, id)))!;
     expect(p.phases.find((x) => x.id === phaseId)).toMatchObject({ dueAfter: null, dueDays: null });
 
-    await as(owner, (tx) => applyProjectTemplate(tx, scope, id, "VSL", true));
+    await as(owner, (tx) => applyProjectTemplate(tx, scope, id, "vsl_call", true));
     p = (await as(owner, (tx) => getProject(tx, subAccountId, id)))!;
-    expect(p.funnelType).toBe("VSL");
-    expect(p.phases.map((x) => x.name)).toEqual(PROJECT_TEMPLATES.VSL.map((x) => x.name));
+    expect(p.funnelType).toBe("vsl_call");
+    expect(p.phases.map((x) => x.name)).toEqual(PROJECT_TEMPLATES.vsl_call.map((x) => x.name));
   });
 
   it("lets the client tick their own tasks, but not the team's, and hides internal notes", async () => {
@@ -274,22 +280,53 @@ describe("projects", () => {
     expect(listed!.assigneeIds).toEqual([]);
   });
 
-  it("starts a client account's first project from a template, and skips it (without failing) when the person can't", async () => {
-    const { sub, projectId } = await as(owner, async (tx) => {
-      const sub = await createSubAccount(tx, { agencyId, name: "Starter Clinic" });
-      return { sub, projectId: await createStarterProject(tx, { agencyId, subAccountId: sub, userId: owner }, "Webinar", owner) };
-    });
-    const p = (await as(owner, (tx) => getProject(tx, sub, projectId!)))!;
-    expect(p).toMatchObject({ name: "Webinar funnel launch", status: "onboarding", funnelType: "Webinar", operatorName: "owner" });
-    expect(p.phases.flatMap((x) => x.tasks)).toHaveLength(templateTaskCount("Webinar"));
-    expect(await as(owner, (tx) => createStarterProject(tx, { agencyId, subAccountId: sub, userId: owner }, ""))).toBeNull();
-    // The client user can't add projects there: skipped, and the rest of the transaction still runs.
-    const after = await as(client, async (tx) => {
-      const skipped = await createStarterProject(tx, { agencyId, subAccountId, userId: client }, "CAM");
-      return { skipped, rows: await listProjects(tx, { subAccountId }) };
-    });
-    expect(after.skipped).toBeNull();
-    expect(after.rows).toHaveLength(1);
+  it("keeps a funnel type on the client account and launches the project from it", async () => {
+    const sub = await as(owner, (tx) => createSubAccount(tx, { agencyId, name: "Starter Clinic" }));
+    const scope = { agencyId, subAccountId: sub, userId: owner };
+    // No project until the agency launches one, and launching needs a funnel type.
+    expect(await as(owner, (tx) => listProjects(tx, { subAccountId: sub }))).toEqual([]);
+    await expect(as(owner, (tx) => launchProject(tx, scope))).rejects.toThrow("Pick the client's funnel type first.");
+    expect(await as(owner, (tx) => setFunnelTypeIfAllowed(tx, sub, "Webinar"))).toBe("free_webinar"); // old spelling
+    expect(await as(owner, (tx) => getFunnelType(tx, sub))).toBe("free_webinar");
+    await expect(as(owner, (tx) => setFunnelType(tx, sub, "funnel"))).rejects.toThrow("Pick a funnel type.");
+    const id = await as(owner, (tx) => launchProject(tx, scope, { operatorId: owner }));
+    let p = (await as(owner, (tx) => getProject(tx, sub, id)))!;
+    expect(p).toMatchObject({ name: "Free Webinar Funnel", status: "onboarding", funnelType: "free_webinar", operatorName: "owner" });
+    expect(p.phases.flatMap((x) => x.tasks)).toHaveLength(templateTaskCount("free_webinar"));
+    expect(p.phases[0]!.tasks.map((x) => x.taskKey)).toEqual(["fill_worksheet", "upload_logo", "upload_images", "upload_testimonials", "meta_access", "payment_gateway", "domain_access"]);
+
+    // Changing the type rebuilds the board from the new template but keeps Client Onboarding and its ticks.
+    const logo = p.phases[0]!.tasks.find((x) => x.taskKey === "upload_logo")!;
+    await as(owner, (tx) => applyBoardOp(tx, scope, id, { op: "setDone", id: logo.id, done: true }));
+    await as(owner, (tx) => changeFunnelType(tx, scope, "paid_vsl_call", id));
+    p = (await as(owner, (tx) => getProject(tx, sub, id)))!;
+    expect(p).toMatchObject({ name: "Paid VSL Call Booking Funnel", funnelType: "paid_vsl_call" });
+    expect(p.phases.map((x) => x.name)).toEqual(PROJECT_TEMPLATES.paid_vsl_call.map((x) => x.name));
+    expect(p.phases[0]!.tasks.find((x) => x.id === logo.id)!.done).toBe(true);
+    expect(p.phases.flatMap((x) => x.tasks)).toHaveLength(templateTaskCount("paid_vsl_call"));
+    expect(await as(owner, (tx) => getFunnelType(tx, sub))).toBe("paid_vsl_call");
+
+    // The client user can't set it: the guarded version skips without failing the transaction.
+    expect(await as(client, (tx) => setFunnelTypeIfAllowed(tx, subAccountId, "cam"))).toBeNull();
+    await expect(as(client, (tx) => setFunnelType(tx, subAccountId, "cam"))).rejects.toThrow("You can't change this client's funnel type.");
+  });
+
+  it("has seven funnel types, each with a template that starts with the same Client Onboarding phase", () => {
+    expect(FUNNEL_TYPES.map((f) => f.longName)).toEqual([
+      "Free Webinar Funnel",
+      "Paid Webinar Funnel",
+      "VSL Call Booking Funnel",
+      "Paid VSL Call Booking Funnel",
+      "Long-form Call Booking Funnel",
+      "CAM Funnel",
+      "Lead Magnet Funnel",
+    ]);
+    for (const f of FUNNEL_TYPES) {
+      const t = PROJECT_TEMPLATES[f.value];
+      expect(t[0]).toBe(PROJECT_TEMPLATES.cam[0]);
+      expect(t.slice(1).flatMap((p) => p.tasks).some((x) => x.isOnboarding)).toBe(false);
+    }
+    expect([toFunnelType("VSL"), toFunnelType("CAM"), toFunnelType("lead_magnet"), toFunnelType("x")]).toEqual(["vsl_call", "cam", "lead_magnet", null]);
   });
 });
 

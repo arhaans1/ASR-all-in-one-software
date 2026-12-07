@@ -1,5 +1,6 @@
 import { getSocialSettings, listSocialAccounts, SOCIAL_PLATFORM_LABELS, socialMetaApp } from "@asr/core";
-import { ArrowLeft, BarChart3, Plug } from "lucide-react";
+import { ConnectButton } from "@/components/connect-button";
+import { ArrowLeft, BarChart3 } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Badge, ButtonLink, Card, CardBody, CardHeader, Checkbox, PageHeader } from "@/components/ui";
 import { asUser, requireModule } from "@/lib/session";
@@ -50,9 +51,9 @@ export default async function SocialAccountsPage({ params, searchParams }: { par
           description="Log in with Facebook as someone who manages the client's Page. Instagram accounts are added automatically when they're linked to a Page."
           actions={
             canManage && ready ? (
-              <ButtonLink href={`/api/social/meta/start?sub=${subAccountId}`} size="sm">
-                <Plug /> {accounts.length ? "Connect more or reconnect" : "Connect with Facebook"}
-              </ButtonLink>
+              <ConnectButton href={`/api/social/meta/start?sub=${subAccountId}`} brand="facebook" provider="Facebook" size="sm">
+                {accounts.length ? "Connect more or reconnect" : "Connect with Facebook"}
+              </ConnectButton>
             ) : null
           }
         />

@@ -103,6 +103,30 @@ It reads as the signed-in person: without the Calendars module there is nothing 
 and `appointmentTable` in `packages/core/src/appointment-report.ts`. MCP: `get_appointment_report`
 (docs/MCP-TOOLS.md "Appointment report").
 
+## Pipeline
+
+**Reporting → Open deals by stage → Pipeline report** opens the pipeline report (`/s/<account>/reporting/pipeline`):
+how deals move through one pipeline over the last 7, 30 or 90 days (GHL's opportunity / stage conversion report).
+With more than one pipeline, tabs pick which.
+
+| Column | Counts |
+|---|---|
+| Reached | deals that entered the stage in the range, each counted once, and their value |
+| Moved on | of those, deals that later went to a later stage, or were won |
+| Conversion | moved on ÷ reached; "—" when none reached it |
+| Avg. time in stage | average days between entering the stage and moving to another one, for deals that entered in the range and left |
+| Open now / Open value | open deals in the stage today, whenever they arrived |
+
+The tiles: new deals (reached the first stage), won in the range (by when they were marked won), win rate (won ÷
+new deals) and open deals now.
+
+Stage history: each time a deal is added or its stage (or pipeline) changes, the database writes a row to
+`deal_stage_moves` (the trigger `app.opportunity_stage_move`, migration 0427), with the stage it came from (same
+pipeline only), the stage it went to, who moved it and when. Nobody writes or edits it by hand; it goes when the deal is
+deleted. Deals added before the history began count as entering their current stage when they were added. It reads as
+the signed-in person: the Opportunities module and their data scope (a person who sees only their own deals sees only
+those deals' moves). Code: `pipelineReport` in `packages/core/src/pipeline-report.ts`.
+
 ## Conversations
 
 **Reporting → Messages sent** (the tile) opens the conversation report (`/s/<account>/reporting/conversations`): the
@@ -125,5 +149,31 @@ inbox over the last 7, 30 or 90 days (GHL's conversation reporting).
 
 It reads as the signed-in person: without the Conversations module there is nothing to count. Code:
 `conversationReport` and `conversationTable` in `packages/core/src/conversation-report.ts`. MCP:
-`get_conversation_report` (docs/MCP-TOOLS.md "Conversation report").
+`get_conversation_report` (docs/MCP-TOOLS.md "Conversation and email reports").
 
+## Emails
+
+**Reporting → Emails report** (the links under the charts) opens the email report (`/s/<account>/reporting/emails`):
+every email the account sent in the last 7, 30 or 90 days (GHL's email reporting), from automations, broadcasts, the
+inbox and AI replies.
+
+| Column | Counts |
+|---|---|
+| Sent | emails that left, bounces included. Scheduled ("Send later") and cancelled ones aren't counted |
+| Delivered | accepted by the person's mail server (or opened, which proves it) |
+| Opened / Clicked | first opens and first clicks from the built-in email's tracking (docs/AMAZON_SES.md), with the rate out of delivered |
+| Bounced | the address doesn't exist or the mailbox refused it (the contact's email is marked bounced) |
+| Failed | never left: e.g. no sending domain, or the account's mail server refused it |
+| Unsubscribed | contacts who unsubscribed after this email and before the next one they got |
+
+- **Group by**: *Source* (the default: team members in the inbox, AI replies, sent from the mailbox, automations,
+  broadcasts and other), *Email* (each subject, with the automation it came from; the 50 most sent) or *Day* (in
+  the account's time zone).
+- The tiles cover the whole account: sent (and how many couldn't be sent), open rate, click rate, bounced (and
+  unsubscribed); the chart shows emails sent per day.
+- Emails sent from the client's own mailbox or SMTP server aren't tracked, so they show as sent only.
+- **Download CSV** exports the same range and grouping (rates in %).
+
+It reads as the signed-in person: without the Conversations module there is nothing to count. Code: `emailReport`
+and `emailTable` in `packages/core/src/email-report.ts`. MCP: `get_email_report` (docs/MCP-TOOLS.md "Conversation
+and email reports").

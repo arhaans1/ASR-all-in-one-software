@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
@@ -28,6 +28,15 @@ export const courses = pgTable(
     certificateSigner: text("certificate_signer"),
     /** Students can comment under lessons (lesson_comments). */
     commentsEnabled: boolean("comments_enabled").notNull().default(true),
+    /** Lessons in order: a lesson opens once every lesson before it is complete (app.student_lesson_open). */
+    lessonsInOrder: boolean("lessons_in_order").notNull().default(false),
+    /** Members open the course themselves once they reach this community level (2-9; docs/COURSES.md "Unlock at a level"). */
+    unlockLevel: integer("unlock_level"),
+    /**
+     * Lesson completion with a video (docs/COURSES.md "Completing with the video"): 'manual' (students mark it), 'auto'
+     * (done when the video ends) or 'required' (Mark as complete shows once the video has ended).
+     */
+    videoCompletion: text("video_completion").notNull().default("manual"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -35,6 +44,8 @@ export const courses = pgTable(
     foreignKey({ name: "courses_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("courses_id_sub_account_key").on(t.id, t.subAccountId),
     check("courses_status_check", sql`${t.status} in ('draft', 'published')`),
+    check("courses_unlock_level_check", sql`${t.unlockLevel} is null or ${t.unlockLevel} between 2 and 9`),
+    check("courses_video_completion_check", sql`${t.videoCompletion} in ('manual', 'auto', 'required')`),
     index("courses_sub_account_idx").on(t.subAccountId),
   ],
 );
@@ -49,6 +60,8 @@ export const courseModules = pgTable(
     position: integer("position").notNull().default(0),
     /** Unlocks this many days after the student enrolls (0 = straight away). */
     dripDays: integer("drip_days").notNull().default(0),
+    /** Opens on this date instead (midnight in the account's time zone), whenever the student enrolled. */
+    dripOn: date("drip_on"),
     ...timestamps,
   },
   (t) => [
@@ -75,6 +88,8 @@ export const courseLessons = pgTable(
     attachments: jsonb("attachments").$type<{ name: string; url: string }[]>().notNull().default([]),
     /** A quiz at the end of the lesson (packages/core/src/course-quiz.ts); null = none. Correct answers never reach students. */
     quiz: jsonb("quiz").$type<Record<string, unknown>>(),
+    /** Anyone signed in to the portal can open it from the locked course page, before buying (docs/COURSES.md "Free preview"). */
+    freePreview: boolean("free_preview").notNull().default(false),
     /** A written assignment students hand in for the team to review (packages/core/src/course-assignment.ts); null = none. */
     assignment: jsonb("assignment").$type<Record<string, unknown>>(),
     ...timestamps,
@@ -129,6 +144,32 @@ export const lessonProgress = pgTable(
   (t) => [
     primaryKey({ columns: [t.enrollmentId, t.lessonId] }),
     foreignKey({ name: "lesson_progress_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * Where a student is in a lesson's video, so it picks up there next time (docs/COURSES.md "Picking up where they
+ * left off"). Written only by the student portal (app.student_save_video_position); the team can read it.
+ */
+export const lessonVideoPositions = pgTable(
+  "lesson_video_positions",
+  {
+    ...tenantColumns,
+    enrollmentId: uuid("enrollment_id")
+      .notNull()
+      .references(() => courseEnrollments.id, { onDelete: "cascade" }),
+    lessonId: uuid("lesson_id")
+      .notNull()
+      .references(() => courseLessons.id, { onDelete: "cascade" }),
+    positionSeconds: integer("position_seconds").notNull(),
+    durationSeconds: integer("duration_seconds"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.enrollmentId, t.lessonId] }),
+    foreignKey({ name: "lesson_video_positions_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("lesson_video_positions_position_check", sql`${t.positionSeconds} between 0 and 86400`),
+    check("lesson_video_positions_duration_check", sql`${t.durationSeconds} is null or ${t.durationSeconds} between 1 and 86400`),
   ],
 );
 

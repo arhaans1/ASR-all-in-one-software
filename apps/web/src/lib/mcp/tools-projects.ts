@@ -2,6 +2,8 @@ import "server-only";
 import {
   applyBoardOp,
   applyIntakeToCamInputs,
+  changeFunnelType,
+  launchProject,
   getIntakeOverview,
   boardOp,
   createProject,
@@ -23,15 +25,15 @@ import {
   updateTeamTask,
   UserFacingError,
 } from "@asr/core";
-import { PROJECT_STATUSES } from "@asr/core/project-templates";
+import { FUNNEL_TYPE_VALUES, PROJECT_STATUSES } from "@asr/core/project-templates";
 import { z } from "zod";
 import { subArg, type McpCtx, type ToolFn } from "./context";
 
 const PROJECT_STATUS_VALUES = PROJECT_STATUSES.map((s) => s.value) as [string, ...string[]];
 
-/** Client projects (VSL / Webinar / CAM boards) and the agency team's workspace (boards, team chat, quick notes). */
+/** Client projects (one board per funnel type) and the agency team's workspace (boards, team chat, quick notes). */
 export function projectTools(tool: ToolFn, ctx: McpCtx) {
-  const projectUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/projects/${id}`;
+  const projectUrl = (sub: string, id: string) => `${ctx.origin}/s/${sub}/dashboard/project?project=${id}`;
   const agency = async (agencyId: string) => {
     const a = await ctx.as((tx) => getAgencyAccess(tx, ctx.userId, agencyId));
     if (!a) throw new UserFacingError("You're not a member of that agency.");
@@ -78,7 +80,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
         loginsShared: o.secretsSaved.map((s) => ({ kind: s.kind, savedAt: s.updatedAt })),
         files: o.uploads.map((u) => ({ kind: u.kind, name: u.name, url: u.url, mime: u.mime })),
         waitingForTeam: o.pending,
-        url: `${ctx.origin}/s/${sub}/onboarding/intake`,
+        url: `${ctx.origin}/s/${sub}/dashboard/onboarding`,
       };
     },
     { readOnly: true },
@@ -95,9 +97,33 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   tool(
+    "set_funnel_type",
+    "Set or change a client account's funnel type (free_webinar, paid_webinar, vsl_call, paid_vsl_call, long_form_call, cam, lead_magnet). " +
+      "With project_id, that project's board is rebuilt from the new type's template (its Client Onboarding phase and ticks are kept).",
+    { ...subArg, funnel_type: z.enum(FUNNEL_TYPE_VALUES), project_id: z.uuid().optional() },
+    async ({ sub_account_id, funnel_type, project_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const type = await ctx.as((tx) => changeFunnelType(tx, a.scope, funnel_type, project_id ?? null));
+      return { ok: true, funnel_type: type };
+    },
+  );
+
+  tool(
+    "launch_project",
+    "Launch the client's project from their funnel type: named after it (e.g. \"Free Webinar Funnel\"), in Onboarding, with that type's tasks, managed by you. " +
+      "Pass funnel_type to set the type at the same time. Onboarding steps the client already covered in the onboarding form are ticked.",
+    { ...subArg, funnel_type: z.enum(FUNNEL_TYPE_VALUES).optional() },
+    async ({ sub_account_id, funnel_type }) => {
+      const a = await ctx.account(sub_account_id);
+      const id = await ctx.as((tx) => launchProject(tx, a.scope, { funnelType: funnel_type ?? null, operatorId: ctx.userId }));
+      return { id, url: projectUrl(a.scope.subAccountId, id) };
+    },
+  );
+
+  tool(
     "create_project",
-    "Create a client project, optionally from the VSL, Webinar or CAM template (phases and tasks filled in).",
-    { ...subArg, name: z.string().min(1).max(200), template: z.enum(["VSL", "Webinar", "CAM"]).optional(), status: z.enum(PROJECT_STATUS_VALUES).default("onboarding") },
+    "Create a client project, optionally from a funnel type's template (phases and tasks filled in). Prefer launch_project for the client's main project.",
+    { ...subArg, name: z.string().min(1).max(200), template: z.enum([...FUNNEL_TYPE_VALUES, "VSL", "Webinar", "CAM"]).optional(), status: z.enum(PROJECT_STATUS_VALUES).default("onboarding") },
     async ({ sub_account_id, name, template, status }) => {
       const a = await ctx.account(sub_account_id);
       const id = await ctx.as((tx) => createProject(tx, a.scope, { name, status, operatorId: null, driveFolderUrl: "", assetsFolderUrl: "", startVideoUrl: "", worksheetUrl: "", funnelType: template ?? null }));
@@ -107,7 +133,7 @@ export function projectTools(tool: ToolFn, ctx: McpCtx) {
 
   tool(
     "set_project_status",
-    "Move a project to another status (the agency's project board columns): onboarding, in_progress, pending_approval, launched, on_hold, closed, or archived (off every list but Archived).",
+    "Move a project to another status (the agency's project board columns): onboarding, in_progress, pending_approval, ready_to_launch, launched, on_hold, closed, or archived (off every list but Archived).",
     { ...subArg, project_id: z.uuid(), status: z.enum(PROJECT_STATUS_VALUES) },
     async ({ sub_account_id, project_id, status }) => {
       const a = await ctx.account(sub_account_id);

@@ -41,6 +41,11 @@ import {
   listSubmissions,
   listWorkflows,
   moveWorkflowsToFolder,
+  listWorkflowVersions,
+  restoreWorkflowVersion,
+  testWorkflow,
+  formStats,
+  formConversion,
   openConversation,
   queueMessage,
   listWhatsAppQrNumbers,
@@ -54,6 +59,7 @@ import {
   UserFacingError,
   workflowProgress,
 } from "@asr/core";
+import { formSteps } from "@asr/core/form-steps";
 import { getDatabase, withAnon } from "@asr/db";
 import { z } from "zod";
 import { iso, subArg, type McpCtx, type ToolFn } from "./context";
@@ -211,6 +217,8 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       channel: z.enum(["email", "whatsapp", "whatsapp_qr", "chat", "note"]),
       body: z.string().max(10_000).default(""),
       subject: z.string().max(200).optional().describe("Email only"),
+      cc: z.string().max(2_000).optional().describe("Email only: copies, addresses separated by commas (up to 10 Cc and Bcc in all; not with send_at)"),
+      bcc: z.string().max(2_000).optional().describe("Email only: hidden copies, addresses separated by commas"),
       template_id: z.uuid().optional().describe("WhatsApp API: an approved template id (works outside the 24-hour window)"),
       template_params: z.array(z.string().max(500)).max(20).default([]),
       whatsapp_number_id: z
@@ -223,11 +231,11 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
         .optional()
         .describe("Send later: an ISO time with offset (e.g. 2026-12-05T10:00:00+05:30), or YYYY-MM-DDTHH:mm in the account's time zone. Up to 90 days ahead; not for notes or files."),
     },
-    async ({ sub_account_id, contact_id, channel, body, subject, template_id, template_params, whatsapp_number_id, send_at }) => {
+    async ({ sub_account_id, contact_id, channel, body, subject, cc, bcc, template_id, template_params, whatsapp_number_id, send_at }) => {
       const a = await ctx.account(sub_account_id);
       const conversationId = await ctx.as((tx) => openConversation(tx, { agencyId: a.scope.agencyId, subAccountId: a.scope.subAccountId }, contact_id));
       const queued = await ctx.as((tx) =>
-        queueMessage(tx, a.scope, conversationId, { channel, body, subject, template: template_id ? { id: template_id, params: template_params } : undefined, sendAt: send_at, timezone: a.subAccount.timezone || "Asia/Kolkata", qrChannelId: channel === "whatsapp_qr" ? whatsapp_number_id : undefined }),
+        queueMessage(tx, a.scope, conversationId, { channel, body, subject, cc, bcc, template: template_id ? { id: template_id, params: template_params } : undefined, sendAt: send_at, timezone: a.subAccount.timezone || "Asia/Kolkata", qrChannelId: channel === "whatsapp_qr" ? whatsapp_number_id : undefined }),
       );
       const status = channel === "chat" ? "sent" : send_at && channel !== "note" ? "scheduled" : queued ? await ctx.service((tx) => deliverMessage(tx, queued)) : "noted";
       return { conversationId, status, url: `${ctx.origin}/s/${a.scope.subAccountId}/conversations?c=${conversationId}` };
@@ -378,6 +386,44 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
       const a = await ctx.account(sub_account_id);
       const moved = await ctx.as((tx) => moveWorkflowsToFolder(tx, a.scope.subAccountId, workflow_ids, folder));
       return { ok: true, moved };
+    },
+  );
+
+  tool(
+    "list_workflow_versions",
+    "An automation's version history: the versions earlier saves replaced (newest first, up to 50), each with its name, when it was saved and replaced, who replaced it, its trigger and a line per step. Restore one with restore_workflow_version.",
+    { ...subArg, workflow_id: z.uuid(), limit: z.number().int().min(1).max(50).default(20) },
+    async ({ sub_account_id, workflow_id, limit }) => {
+      const a = await ctx.account(sub_account_id);
+      const list = await ctx.as((tx) => listWorkflowVersions(tx, a.scope.subAccountId, workflow_id, limit));
+      return {
+        versions: list.map((v) => ({ id: v.id, name: v.name, saved_at: iso(v.savedAt), replaced_at: iso(v.replacedAt), replaced_by: v.replacedBy, trigger: v.trigger, step_count: v.stepCount, steps: v.steps })),
+        url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}`,
+      };
+    },
+    { readOnly: true },
+  );
+  tool(
+    "restore_workflow_version",
+    "Put an earlier version of an automation back (from list_workflow_versions). It's a save: the current version is kept in the history, so this can be undone. Contacts already in it carry on from the same step number. Admins only.",
+    { ...subArg, workflow_id: z.uuid(), version_id: z.uuid() },
+    async ({ sub_account_id, workflow_id, version_id }) => {
+      const a = await ctx.account(sub_account_id);
+      const { name, warning } = await ctx.as((tx) => restoreWorkflowVersion(tx, a.scope.subAccountId, workflow_id, version_id));
+      return { ok: true, name, warning, url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}` };
+    },
+  );
+  tool(
+    "test_workflow",
+    "Test an automation on one contact: runs it as saved within a minute, even while it's a draft or paused, skipping waits (Wait, Drip, Wait for event / until / time window). The steps really happen (messages are sent, the contact is changed), so test on a team member's own contact. Fails if the contact is already going through it. Its steps show in the automation's recent activity (get_workflow).",
+    { ...subArg, workflow_id: z.uuid(), contact_id: z.uuid() },
+    async ({ sub_account_id, workflow_id, contact_id }) => {
+      const a = await ctx.account(sub_account_id);
+      await ctx.as(async (tx) => {
+        if (!(await getWorkflow(tx, a.scope.subAccountId, workflow_id))) throw new UserFacingError("Workflow not found.");
+      });
+      const run_id = await ctx.as((tx) => testWorkflow(tx, workflow_id, contact_id));
+      return { ok: true, run_id, url: `${ctx.origin}/s/${a.scope.subAccountId}/automations/${workflow_id}` };
     },
   );
 
@@ -696,4 +742,33 @@ export function engageTools(tool: ToolFn, ctx: McpCtx) {
     const rows = await ctx.as((tx) => listSubmissions(tx, a.scope.subAccountId, form_id, limit));
     return (rows as { createdAt?: Date }[]).map((r) => ({ ...r, createdAt: iso(r.createdAt) }));
   }, { readOnly: true });
+
+  tool(
+    "get_form_stats",
+    "A form's analytics for the last 7, 30 or 90 days: views, people who saw it, started it and sent it, submissions, conversion (submissions out of people who saw it), per day, and for forms with steps how many people reached each step. Views and steps are counted by the form on hosted links, embeds and pages (not previews).",
+    { ...subArg, form_id: z.uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30) },
+    async ({ sub_account_id, form_id, days }) => {
+      const a = await ctx.account(sub_account_id);
+      return ctx.as(async (tx) => {
+        const f = await getForm(tx, a.scope.subAccountId, form_id);
+        if (!f) throw new UserFacingError("No form with that id.");
+        const steps = formSteps(f.fields, {}, f.settings.layout);
+        const s = await formStats(tx, a.scope.subAccountId, form_id, days, steps.length);
+        const conversion = formConversion(s);
+        return {
+          days: s.days,
+          views: s.views,
+          visitors: s.visitors,
+          starts: s.starts,
+          submissions: s.submissions,
+          conversion_pct: conversion == null ? null : Math.round(conversion * 1000) / 10,
+          by_day: s.byDay,
+          steps: s.steps.map((x, i) => ({ step: x.step, title: steps[i]?.title ?? null, reached: x.reached })),
+          sent_by_counted_visitors: s.submittedVisitors,
+          url: `${ctx.origin}/s/${a.scope.subAccountId}/forms/${form_id}/analytics?days=${days}`,
+        };
+      });
+    },
+    { readOnly: true },
+  );
 }

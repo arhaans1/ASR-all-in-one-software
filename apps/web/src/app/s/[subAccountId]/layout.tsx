@@ -18,9 +18,10 @@ import {
   requireSubAccount,
   startLoading,
 } from "@/lib/session";
-import { appMetadata } from "@/lib/pwa";
+import { appMetadata, appViewport } from "@/lib/pwa";
 
 export const metadata = appMetadata;
+export const viewport = appViewport;
 
 const LEVEL_LABEL = {
   platform_admin: "Super admin",
@@ -71,8 +72,9 @@ export default async function SubAccountLayout({
               },
             ]
           : []),
+        // Client onboarding and Projects are tabs of the Dashboard (docs/ONBOARDING-REVAMP.md §2), not sidebar items.
         ...visible.flatMap((m) => [
-          {
+          ...(m.key === "onboarding" || m.key === "projects" ? [] : [{
             href: `${base}/${modulePath(m.key)}`,
             label: m.label,
             icon:
@@ -96,7 +98,7 @@ export default async function SubAccountLayout({
                   project_studio: "project_studio",
                 } as Record<string, NavIcon>
               )[m.key] ?? ("opportunities" as NavIcon),
-          },
+          }]),
           // Forms live under the same "Pages & websites" permission.
           ...(m.key === "funnels"
             ? [
@@ -227,7 +229,8 @@ export default async function SubAccountLayout({
       sections={sections}
       current={{
         name: ctx.subAccount.name,
-        subtitle: `${ctx.agency.name} · ${LEVEL_LABEL[ctx.level]}`,
+        // People who only work in this account see their role, not the agency behind it (white-label).
+        subtitle: ctx.level === "admin" || ctx.level === "user" ? LEVEL_LABEL[ctx.level] : `${ctx.agency.name} · ${LEVEL_LABEL[ctx.level]}`,
       }}
       currentHref={base}
       branding={ctx.agency.branding}

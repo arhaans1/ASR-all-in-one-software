@@ -19,8 +19,10 @@ import {
   setProductOffers,
   setProductGst,
   setProductSalesRole,
+  setProductStock,
   setProductPlanGroup,
   setProductStatus,
+  duplicateProduct,
   UserFacingError,
   zonedTimeToUtc,
   type ProviderKey,
@@ -72,6 +74,8 @@ export async function createProductAction(subAccountId: string, _: ActionState, 
         communityId: formText(form, "communityId") || null,
         ...(form.has("saasPlanId") ? { saasPlanId: formText(form, "saasPlanId") || null } : {}),
         billing,
+        stockLimit: formText(form, "stockLimit") || null,
+        showStockLeft: form.get("showStockLeft") === "on",
         ...gstFromForm(form),
         ...(recurring
           ? {
@@ -94,6 +98,16 @@ export async function setProductStatusAction(subAccountId: string, productId: st
     await requireModule(subAccountId, "payments");
     await asUser((tx) => setProductStatus(tx, subAccountId, productId, status));
     revalidatePath(path(subAccountId));
+  });
+}
+
+/** "Duplicate" (docs/DUPLICATE.md): a copy of the product, listed with the others. */
+export async function duplicateProductAction(subAccountId: string, productId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "payments");
+    const copy = await asUser((tx) => duplicateProduct(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, productId));
+    revalidatePath(path(subAccountId));
+    return { message: `Added "${copy.name}".` };
   });
 }
 
@@ -223,6 +237,15 @@ export async function setProductSalesRoleAction(subAccountId: string, productId:
   return runAction(async () => {
     await requireModule(subAccountId, "payments");
     await asUser((tx) => setProductSalesRole(tx, subAccountId, productId, formText(form, "salesRole") || null));
+    revalidatePath(path(subAccountId));
+    return { message: "Saved." };
+  });
+}
+
+export async function setProductStockAction(subAccountId: string, productId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await requireModule(subAccountId, "payments");
+    await asUser((tx) => setProductStock(tx, subAccountId, productId, { stockLimit: formText(form, "stockLimit"), showStockLeft: form.get("showStockLeft") === "on" }));
     revalidatePath(path(subAccountId));
     return { message: "Saved." };
   });

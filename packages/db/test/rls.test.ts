@@ -1379,6 +1379,66 @@ describe("courses", () => {
     expect(audit!.n).toBeGreaterThanOrEqual(2);
   });
 
+  it("poll votes are written only by the portal; the team reads them and only closes the poll", async () => {
+    const { communities, communityChannels, communityMembers, communityPosts, communityPollVotes } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [c] = await t.admin.insert(communities).values({ ...base, name: "Poll circle", status: "published", kind: "group" }).returning();
+    const [ch] = await t.admin.insert(communityChannels).values({ ...base, communityId: c!.id, name: "General" }).returning();
+    const [stu] = await t.admin.insert(contacts).values({ ...base, firstName: "Asha", email: "asha.poll@example.com" }).returning();
+    await t.admin.insert(communityMembers).values({ ...base, communityId: c!.id, contactId: stu!.id });
+    const [post] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(communityPosts).values({ ...base, communityId: c!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "Which day?", pollOptions: [" Monday ", "Friday"] }).returning(),
+    );
+    expect(post!.pollOptions).toEqual(["Monday", "Friday"]);
+
+    const vote = (sub: string, choice: number) =>
+      service((tx) => tx.execute<{ r: boolean | null }>(sql`select app.community_poll_vote(${sub}, ${stu!.id}, ${post!.id}, ${choice}) as r`)).then((r) => r[0]!.r);
+    expect(await vote(ids.subB1, 0)).toBeNull();
+    expect(await vote(ids.subA1, 1)).toBe(true);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(communityPollVotes))).toEqual([expect.objectContaining({ postId: post!.id, choice: 1 })]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityPollVotes))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(communityPollVotes)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPollVotes).values({ ...base, postId: post!.id, contactId: stu!.id, choice: 0 })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityPollVotes).set({ choice: 0 })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(communityPollVotes)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.community_poll_vote(${ids.subA1}, ${stu!.id}, ${post!.id}, 0)`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.community_polls(${ids.subA1}, ${stu!.id}, array[${post!.id}]::uuid[])`)))).toBe("42501");
+    // The team can close it but not change the answers; another agency can't close it.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityPosts).set({ pollOptions: ["A", "B"] }).where(eq(communityPosts.id, post!.id))))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.update(communityPosts).set({ pollClosedAt: new Date() }).returning())).toEqual([]);
+    await as(ids.clientAdmin, (tx) => tx.update(communityPosts).set({ pollClosedAt: new Date() }).where(eq(communityPosts.id, post!.id)));
+    expect(await pgError(vote(ids.subA1, 0))).toBe("55000");
+    // Bad answers are refused.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPosts).values({ ...base, communityId: c!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "x", pollOptions: ["Same", "same"] })))).toBe("22023");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPosts).values({ ...base, communityId: c!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "x", pollOptions: ["Only"] })))).toBe("23514");
+  });
+
+  it("free preview lessons are opened only by the server for the account's own contacts", async () => {
+    const { courses, courseModules, courseLessons } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await t.admin.insert(courses).values({ ...base, title: "Preview course", status: "published" }).returning();
+    const [m] = await t.admin.insert(courseModules).values({ ...base, courseId: course!.id, title: "Week 1", position: 0 }).returning();
+    const [l] = await t.admin.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m!.id, title: "Free one", freePreview: true }).returning();
+    const [stu] = await t.admin.insert(contacts).values({ ...base, firstName: "Asha", email: "asha.preview@example.com" }).returning();
+    const open = (sub: string) =>
+      service((tx) => tx.execute<{ p: { lesson: { id: string } | null } | null }>(sql`select app.student_course_preview(${sub}, ${stu!.id}, ${course!.id}, ${l!.id}) as p`)).then((r) => r[0]!.p);
+    expect((await open(ids.subA1))?.lesson?.id).toBe(l!.id);
+    expect(await open(ids.subB1)).toBeNull();
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_course_preview(${ids.subA1}, ${stu!.id}, ${course!.id}, ${l!.id})`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.student_course_preview(${ids.subA1}, ${stu!.id}, ${course!.id}, ${l!.id})`)))).toBe("42501");
+    // Whether a lesson is open (drip and lessons in order) is asked only by the server.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_lesson_open(${l!.id}, ${l!.id})`)))).toBe("42501");
+    // Unlocking a course by community level is the portal server's too.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_unlock_course(${ids.subA1}, ${stu!.id}, ${course!.id})`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.student_unlock_course(${ids.subA1}, ${stu!.id}, ${course!.id})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_level_unlocks(${ids.subA1}, ${stu!.id})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_points(${ids.subA1}, ${stu!.id})`)))).toBe("42501");
+  });
+
   it("certificates are issued only by the database, read by the team, and checked publicly by code", async () => {
     const { courses, courseModules, courseLessons, courseEnrollments, courseCertificates } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
@@ -1579,6 +1639,204 @@ describe("community", () => {
     expect(after!.updatedAt.getTime()).toBeGreaterThanOrEqual(ev!.updatedAt.getTime());
     const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'community_events'`);
     expect(audit!.n).toBe(2);
+    // Reminder emails: only the jobs runner (app_service) finds and records them; nobody writes the table directly.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityEvents).set({ reminders: ["2d"] }).where(eq(communityEvents.id, ev!.id))))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityEvents).set({ origin: "javascript:alert(1)" }).where(eq(communityEvents.id, ev!.id))))).toBe("23514");
+    for (const q of [sql`select * from app.community_event_reminders_due(10)`, sql`select app.community_event_mark_reminder(${ev!.id}, ${ids.subA1}, '1h')`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.community_event_reminders (agency_id, sub_account_id, event_id, contact_id, kind) values (${ids.agencyA}, ${ids.subA1}, ${ev!.id}, ${ids.subA1}, '1h')`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select * from public.community_event_reminders`)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.execute(sql`select * from public.community_event_reminders`))).toEqual([]);
+  });
+
+  it("scheduled community posts: the team's own account only, posted as yourself, only the jobs runner posts them", async () => {
+    const { communities, communityChannels, communityScheduledPosts, subAccountMembers } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [cm] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Scheduled circle", status: "published" }).returning());
+    const [ch] = await as(ids.clientAdmin, (tx) => tx.insert(communityChannels).values({ ...base, communityId: cm!.id, name: "General" }).returning());
+    const publishAt = new Date(Date.now() + 3_600_000);
+    const row = { ...base, communityId: cm!.id, channelId: ch!.id, body: "Soon", publishAt };
+    const [sp] = await as(ids.clientAdmin, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.clientAdmin }).returning());
+    // Only as yourself, only in your account, only with the Community module.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.ownerA })))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.clientUser })))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(communityScheduledPosts))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityScheduledPosts))).toEqual([]);
+    // Posts, comments and the rest belong to their community's account (they used to only check the account on the row).
+    const { communityPosts: cp, communityComments: cc } = await import("../src/schema");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(cp).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, communityId: cm!.id, channelId: ch!.id, authorUserId: ids.ownerA, body: "x" })))).toBe("23503");
+    const [p0] = await as(ids.clientAdmin, (tx) => tx.insert(cp).values({ ...base, communityId: cm!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "y" }).returning());
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(cc).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, postId: p0!.id, authorUserId: ids.ownerA, body: "x" })))).toBe("23503");
+    await as(ids.clientAdmin, (tx) => tx.delete(cp).where(eq(cp.id, p0!.id)));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(communityScheduledPosts).values({ ...row, subAccountId: ids.subA2, authorUserId: ids.ownerA })))).toBe("23503");
+    expect(await pgError(anon((tx) => tx.select().from(communityScheduledPosts)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityScheduledPosts).values({ ...row, body: "", authorUserId: ids.clientAdmin })))).toBe("23514");
+    // A teammate given the Community module (which includes moderating, as for posts) sees and manages them.
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "community"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    expect((await as(ids.clientUser, (tx) => tx.select().from(communityScheduledPosts))).map((r) => r.id)).toEqual([sp!.id]);
+    const [mine] = await as(ids.clientUser, (tx) => tx.insert(communityScheduledPosts).values({ ...row, authorUserId: ids.clientUser }).returning());
+    expect(await as(ids.clientUser, (tx) => tx.delete(communityScheduledPosts).where(eq(communityScheduledPosts.id, mine!.id)).returning())).toHaveLength(1);
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    // Edits keep updated_at fresh and everything is audited.
+    await as(ids.clientAdmin, (tx) => tx.update(communityScheduledPosts).set({ body: "Soon (edited)" }).where(eq(communityScheduledPosts.id, sp!.id)));
+    const [after] = await t.admin.select().from(communityScheduledPosts).where(eq(communityScheduledPosts.id, sp!.id));
+    expect(after!.updatedAt.getTime()).toBeGreaterThanOrEqual(sp!.updatedAt.getTime());
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'community_scheduled_posts'`);
+    expect(audit!.n).toBe(4);
+    // Posting them is for the jobs runner only.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.community_publish_due(10)`)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(sql`select app.community_publish_due(10)`)))).toBe("42501");
+    await t.admin.update(communityScheduledPosts).set({ publishAt: new Date(Date.now() - 60_000) }).where(eq(communityScheduledPosts.id, sp!.id));
+    const [r] = await service((tx) => tx.execute<{ n: number }>(sql`select app.community_publish_due(10) as n`));
+    expect(r!.n).toBe(1);
+    const [posted] = await t.admin.execute<{ author_user_id: string; body: string }>(sql`select author_user_id, body from public.community_posts where community_id = ${cm!.id}`);
+    expect(posted).toEqual({ author_user_id: ids.clientAdmin, body: "Soon (edited)" });
+    expect(await t.admin.select().from(communityScheduledPosts)).toEqual([]);
+  });
+
+  it("pending community posts: only the portal's server function writes them; the team sees and decides in its own account", async () => {
+    const { communities, communityChannels, communityMembers, communityPendingPosts, contacts } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [cm] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Checked circle", status: "published", postApproval: true }).returning());
+    const [ch] = await as(ids.clientAdmin, (tx) => tx.insert(communityChannels).values({ ...base, communityId: cm!.id, name: "General" }).returning());
+    const [who] = await as(ids.clientAdmin, (tx) => tx.insert(contacts).values({ ...base, firstName: "Waiting" }).returning());
+    await t.admin.insert(communityMembers).values({ ...base, communityId: cm!.id, contactId: who!.id });
+    const row = { ...base, communityId: cm!.id, channelId: ch!.id, authorContactId: who!.id, body: "Let me in" };
+    // Nobody signed in writes them, even the account's admin; anon can't read.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPendingPosts).values(row)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.select().from(communityPendingPosts)))).toBe("42501");
+    // The portal's functions are for the server only.
+    const submit = sql`select app.community_submit_post(${ids.subA1}::uuid, ${who!.id}::uuid, ${ch!.id}::uuid, 'T', 'Hello', null) as r`;
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(submit)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(submit)))).toBe("42501");
+    for (const f of [sql`app.student_pending_posts(${ids.subA1}::uuid, ${who!.id}::uuid, ${cm!.id}::uuid)`, sql`app.community_delete_own_pending(${ids.subA1}::uuid, ${who!.id}::uuid, ${who!.id}::uuid)`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select ${f}`)))).toBe("42501");
+    }
+    const [rRow] = await service((tx) => tx.execute<{ r: { id: string; pending: boolean } }>(submit));
+    const r = rRow!.r;
+    expect(r.pending).toBe(true);
+    // The old function can't skip the queue.
+    const [directRow] = await service((tx) => tx.execute<{ id: string | null }>(sql`select app.community_create_post(${ids.subA1}::uuid, ${who!.id}::uuid, ${ch!.id}::uuid, 'T', 'Skip', null) as id`));
+    const direct = directRow!.id;
+    expect(direct).toBeNull();
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityPendingPosts).set({ body: "edited" }).where(eq(communityPendingPosts.id, r.id))))).toBe("42501");
+    // Other accounts and teammates without the module see nothing, can't decline and can't approve.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityPendingPosts))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(communityPendingPosts))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.delete(communityPendingPosts).where(eq(communityPendingPosts.id, r.id)).returning())).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.delete(communityPendingPosts).where(eq(communityPendingPosts.id, r.id)).returning())).toEqual([]);
+    const approve = sql`select app.community_approve_post(${ids.subA1}::uuid, ${r.id}::uuid) as id`;
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(approve)))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(approve)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(approve)))).toBe("42501");
+    // The account's admin sees it and approves it: it becomes the member's post.
+    expect((await as(ids.clientAdmin, (tx) => tx.select().from(communityPendingPosts))).map((x) => x.id)).toEqual([r.id]);
+    const [postIdRow] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(approve));
+    const postId = postIdRow!.id;
+    const [posted] = await t.admin.execute<{ author_contact_id: string; body: string }>(sql`select author_contact_id, body from public.community_posts where id = ${postId}`);
+    expect(posted).toEqual({ author_contact_id: who!.id, body: "Hello" });
+    // Approving the same one again does nothing; declining is a delete under RLS. All of it is audited.
+    const [againRow] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string | null }>(approve));
+    const again = againRow!.id;
+    expect(again).toBeNull();
+    const [r2Row] = await service((tx) => tx.execute<{ r: { id: string } }>(submit));
+    const r2 = r2Row!.r;
+    expect(await as(ids.clientAdmin, (tx) => tx.delete(communityPendingPosts).where(eq(communityPendingPosts.id, r2.id)).returning())).toHaveLength(1);
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'community_pending_posts'`);
+    expect(audit!.n).toBe(4);
+    // A pending post belongs to its community's account.
+    expect(await pgError(t.admin.insert(communityPendingPosts).values({ ...row, subAccountId: ids.subA2 }))).toBe("23503");
+  });
+
+  it("group join requests: only the portal's server functions write them; the team sees and decides in its own account", async () => {
+    const { communities, communityJoinRequests, communityMembers, contacts, courseEnrollments, courses } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [grp] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Ask circle", status: "published", joinMode: "request", joinQuestions: ["Why?"] }).returning());
+    // Only groups without a course, and never the main community, can be joined this way.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Main-ish", kind: "general", joinMode: "open" })))).toBe("23514");
+    // A contact with portal access (a published course).
+    const [who] = await as(ids.clientAdmin, (tx) => tx.insert(contacts).values({ ...base, firstName: "Asker" }).returning());
+    const [co] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Join access", status: "published" }).returning());
+    await t.admin.insert(courseEnrollments).values({ ...base, courseId: co!.id, contactId: who!.id });
+    const row = { ...base, communityId: grp!.id, contactId: who!.id };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityJoinRequests).values(row)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.select().from(communityJoinRequests)))).toBe("42501");
+    const join = sql`select app.student_join_group(${ids.subA1}::uuid, ${who!.id}::uuid, ${grp!.id}::uuid, array['Because']) as r`;
+    for (const q of [join, sql`select app.student_join_info(${ids.subA1}::uuid, ${who!.id}::uuid, ${grp!.id}::uuid)`, sql`select app.student_cancel_join(${ids.subA1}::uuid, ${who!.id}::uuid, ${grp!.id}::uuid)`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    const [res] = await service((tx) => tx.execute<{ r: string }>(join));
+    expect(res!.r).toBe("requested");
+    const [req] = await t.admin.select().from(communityJoinRequests).where(eq(communityJoinRequests.contactId, who!.id));
+    expect(req).toMatchObject({ questions: ["Why?"], answers: ["Because"] });
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityJoinRequests).set({ answers: ["edited"] }).where(eq(communityJoinRequests.id, req!.id))))).toBe("42501");
+    // Other accounts and teammates without the module see nothing and can't decide.
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityJoinRequests))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(communityJoinRequests))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.delete(communityJoinRequests).where(eq(communityJoinRequests.id, req!.id)).returning())).toEqual([]);
+    const approve = sql`select app.community_approve_join(${ids.subA1}::uuid, ${req!.id}::uuid) as id`;
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(approve)))).toBe("42501");
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(approve)))).toBe("42501");
+    expect(await pgError(anon((tx) => tx.execute(approve)))).toBe("42501");
+    // The admin approves: a member of the group.
+    const [ok] = await as(ids.clientAdmin, (tx) => tx.execute<{ id: string }>(approve));
+    expect(ok!.id).toBe(who!.id);
+    const [m] = await t.admin.select().from(communityMembers).where(eq(communityMembers.communityId, grp!.id));
+    expect(m).toMatchObject({ contactId: who!.id, status: "active", source: "join" });
+    const [audit] = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from public.audit_log where entity_type = 'community_join_requests'`);
+    expect(audit!.n).toBe(2);
+    // A request belongs to its group's account.
+    expect(await pgError(t.admin.insert(communityJoinRequests).values({ ...row, subAccountId: ids.subA2 }))).toBe("23503");
+  });
+
+  it("member chat: private to the two members; nobody signed in reads or writes it; only the server's portal functions", async () => {
+    const { communities, contacts } = await import("../src/schema");
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [a, b] = await as(ids.clientAdmin, (tx) => tx.insert(contacts).values([{ ...base, firstName: "Chat A" }, { ...base, firstName: "Chat B" }]).returning());
+    const [lo, hi] = [a!.id, b!.id].sort();
+    // Only the main community can turn it on.
+    const [grp] = await as(ids.clientAdmin, (tx) => tx.insert(communities).values({ ...base, name: "Chat group", kind: "group" }).returning());
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communities).set({ memberChat: true }).where(eq(communities.id, grp!.id))))).toBe("23514");
+    // The tables: no policies at all, so even the account's admin and the agency owner can't read or write them.
+    for (const who of [ids.clientAdmin, ids.ownerA]) {
+      for (const q of [sql`select * from public.member_chats`, sql`select * from public.member_chat_messages`, sql`select * from public.member_blocks`]) {
+        expect(await pgError(as(who, (tx) => tx.execute(q)))).toBe("42501");
+      }
+    }
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.member_chats (agency_id, sub_account_id, contact_a, contact_b) values (${ids.agencyA}, ${ids.subA1}, ${lo}, ${hi})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`insert into public.member_blocks (agency_id, sub_account_id, contact_id, blocked_contact_id) values (${ids.agencyA}, ${ids.subA1}, ${a!.id}, ${b!.id})`)))).toBe("42501");
+    for (const q of [sql`select * from public.member_chats`, sql`select * from public.member_chat_messages`, sql`select * from public.member_blocks`]) {
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    // The portal functions are for the server only (after it checks the signed student session).
+    const fns = [
+      sql`select app.student_chats(${ids.subA1}, ${a!.id})`,
+      sql`select app.student_chat_unread(${ids.subA1}, ${a!.id})`,
+      sql`select app.student_chat(${ids.subA1}, ${a!.id}, ${b!.id})`,
+      sql`select app.student_send_chat(${ids.subA1}, ${a!.id}, ${b!.id}, 'hi')`,
+      sql`select app.student_block_member(${ids.subA1}, ${a!.id}, ${b!.id}, true)`,
+      sql`select app.member_chat_notice(${ids.subA1})`,
+      sql`select app.member_can_chat(${ids.subA1}, ${a!.id}, ${b!.id})`,
+      sql`select app.member_chat_on(${ids.subA1})`,
+    ];
+    for (const q of fns) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(q)))).toBe("42501");
+      expect(await pgError(anon((tx) => tx.execute(q)))).toBe("42501");
+    }
+    // Off by default: the server's portal call reports it off.
+    const [r] = await service((tx) => tx.execute<{ u: number | null }>(sql`select app.student_chat_unread(${ids.subA1}, ${a!.id}) as u`));
+    expect(r!.u).toBeNull();
   });
 
   it("members post, comment and like through the portal; the team posts as itself; counters stay in step", async () => {
@@ -1702,7 +1960,7 @@ describe("projects", () => {
 
     // Without the projects module nobody can create one.
     expect(await pgError(as(portalClient, (tx) => tx.insert(projects).values({ ...base, name: "x" })))).toBe("42501");
-    const [project] = await as(ids.ownerA, (tx) => tx.insert(projects).values({ ...base, name: "Webinar funnel", funnelType: "Webinar" }).returning());
+    const [project] = await as(ids.ownerA, (tx) => tx.insert(projects).values({ ...base, name: "Webinar funnel", funnelType: "free_webinar" }).returning());
     await as(ids.ownerA, (tx) => tx.insert(projectNotes).values({ ...base, projectId: project!.id, notes: "Client is price sensitive" }));
     const [phase] = await as(ids.ownerA, (tx) => tx.insert(projectPhases).values({ ...base, projectId: project!.id, name: "Onboarding", dueAfter: "onboarding", dueDays: 3 }).returning());
     const [clientTask, teamTask] = await as(ids.ownerA, (tx) =>
@@ -1794,6 +2052,29 @@ describe("webinar watch sessions", () => {
     expect(await as(ids.clientUser, (tx) => tx.select().from(webinarWatchSessions))).toEqual([]); // no webinars module
     expect(await as(ids.ownerB, (tx) => tx.select().from(webinarWatchSessions))).toEqual([]);
     expect(await withAnon(t.admin, (tx) => tx.select().from(webinarWatchSessions)).catch(() => [])).toEqual([]);
+  });
+});
+
+describe("lesson video positions", () => {
+  it("only the student portal saves where a student is in a video; the team with courses reads it", async () => {
+    const { courses, courseModules, courseLessons, courseEnrollments, lessonVideoPositions } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [course] = await as(ids.clientAdmin, (tx) => tx.insert(courses).values({ ...base, title: "Resume course", status: "published" }).returning());
+    const [m] = await as(ids.clientAdmin, (tx) => tx.insert(courseModules).values({ ...base, courseId: course!.id, title: "One", position: 0 }).returning());
+    const [l] = await as(ids.clientAdmin, (tx) => tx.insert(courseLessons).values({ ...base, courseId: course!.id, moduleId: m!.id, title: "Intro", videoUrl: "https://youtu.be/abc" }).returning());
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Rae", email: "rae@example.com" }).returning());
+    const [e] = await as(ids.clientAdmin, (tx) => tx.insert(courseEnrollments).values({ ...base, courseId: course!.id, contactId: c!.id }).returning());
+    const row = { ...base, enrollmentId: e!.id, lessonId: l!.id, positionSeconds: 90, durationSeconds: 600 };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(lessonVideoPositions).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.student_save_video_position(${ids.subA1}, ${c!.id}, ${l!.id}, 90, 600)`)))).toBe("42501");
+    expect(await withService(t.admin, (tx) => tx.execute<{ ok: boolean }>(sql`select app.student_save_video_position(${ids.subA1}, ${c!.id}, ${l!.id}, 90, 600) as ok`))).toEqual([{ ok: true }]);
+    // Another account's lesson id with this account: nothing.
+    expect(await withService(t.admin, (tx) => tx.execute<{ ok: boolean }>(sql`select app.student_save_video_position(${ids.subB1}, ${c!.id}, ${l!.id}, 90, 600) as ok`))).toEqual([{ ok: false }]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(lessonVideoPositions))).toHaveLength(1);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(lessonVideoPositions).set({ positionSeconds: 1 })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(lessonVideoPositions)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(lessonVideoPositions))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(lessonVideoPositions)).catch(() => [])).toEqual([]);
   });
 });
 
@@ -2221,6 +2502,10 @@ describe("funnels", () => {
     expect(await pgError(as(ids.ownerB, (tx) => tx.insert(funnels).values({ ...base, name: "Sneaky", type: "free_webinar" })))).toBe("42501");
     // Steps must belong to a funnel of the same client account.
     expect(await pgError(as(ids.ownerA, (tx) => tx.insert(funnelSteps).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, funnelId: f!.id, position: 0, key: "x", name: "X", kind: "link" })))).toBe("23503");
+    // …and a step's page must be one of that account's own pages (even for someone who manages both accounts).
+    const [f2] = await as(ids.ownerA, (tx) => tx.insert(funnels).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, name: "Other account", type: "free_webinar" }).returning());
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(funnelSteps).values({ agencyId: ids.agencyA, subAccountId: ids.subA2, funnelId: f2!.id, position: 0, key: "registration", name: "R", kind: "page", pageId: p!.id })))).toBe("42501");
+    await as(ids.ownerA, (tx) => tx.delete(funnels).where(eq(funnels.id, f2!.id)));
     // Funnel names are unique per client account; types are checked.
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(funnels).values({ ...base, name: "March class", type: "free_webinar" })))).toBe("23505");
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(funnels).values({ ...base, name: "Odd", type: "mlm" })))).toBe("23514");
@@ -3121,6 +3406,64 @@ describe("invoice payments in parts", () => {
   });
 });
 
+describe("document signers and countersigning", () => {
+  it("payments users read signers; payments.manage adds and removes them until someone signs; only the server signs for them", async () => {
+    const { billingDocuments, billingDocumentSigners, contacts } = await import("../src/schema");
+    for (const fn of ["app.document_signer_public(uuid)", "app.document_signer_respond(uuid, boolean, text, text, text, text)", "app.document_complete_signing(uuid)", "app.document_signing(public.billing_documents)", "app.document_json(public.billing_documents, text)"]) {
+      for (const role of ["anon", "authenticated"]) {
+        const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+        expect(r[0]!.ok).toBe(false);
+      }
+    }
+    for (const fn of ["app.document_signer_public(uuid)", "app.document_signer_respond(uuid, boolean, text, text, text, text)"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
+      expect(r[0]!.ok).toBe(true);
+    }
+    const [asha] = await t.admin.select({ id: contacts.id }).from(contacts).where(eq(contacts.firstName, "Asha"));
+    const [ravi] = await t.admin.select({ id: contacts.id }).from(contacts).where(eq(contacts.firstName, "Ravi")); // another account's contact
+    const [doc] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(billingDocuments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "contract", status: "sent", body: "We agree.", requiresSignature: true, countersign: true }).returning(),
+    );
+    const row = { agencyId: ids.agencyA, subAccountId: ids.subA1, documentId: doc!.id, contactId: asha!.id, name: "Asha" };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(billingDocumentSigners).values(row)))).toBe("42501"); // no payments module
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(billingDocumentSigners).values(row)))).toBe("42501"); // another agency
+    // Nobody signed in writes a signature on a signer, nor ties one to another account's contact or document.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentSigners).values({ ...row, signedAt: new Date(), signerName: "Asha", signature: "signature:v1:M1,1L2,2" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentSigners).values({ ...row, contactId: ravi!.id })))).toBe("23503");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(billingDocumentSigners).values({ ...row, subAccountId: ids.subA2 })))).toBe("23503");
+    const [signer] = await as(ids.clientAdmin, (tx) => tx.insert(billingDocumentSigners).values(row).returning());
+    expect(await as(ids.ownerB, (tx) => tx.select().from(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id)))).toEqual([]);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id)))).toEqual([]);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id)))).toHaveLength(1);
+    // No edits by hand: signing goes through the server's functions.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocumentSigners).set({ signedAt: new Date() }).where(eq(billingDocumentSigners.id, signer!.id))))).toBe("42501");
+
+    // Countersigning: payments.manage only, in the account, with a real signature.
+    const SIG = "signature:v1:M10,10L50,40";
+    expect(await pgError(as(ids.clientUser, (tx) => tx.execute(sql`select app.document_countersign(${ids.subA1}, ${doc!.id}, 'Me', ${SIG})`)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.execute(sql`select app.document_countersign(${ids.subA1}, ${doc!.id}, 'Me', ${SIG})`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.document_countersign(${ids.subA1}, ${doc!.id}, 'Me', 'not a signature')`)))).toBe("22023");
+    const [cs] = await as(ids.clientAdmin, (tx) => tx.execute<{ s: string }>(sql`select app.document_countersign(${ids.subA1}, ${doc!.id}, 'Admin', ${SIG}) as s`));
+    expect(cs!.s).toBe("waiting");
+
+    // Someone has signed: signers stay, and the document's text and lines can't change.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentSigners).values({ ...row, contactId: null, name: "Late" })))).toBe("42501");
+    await as(ids.clientAdmin, (tx) => tx.delete(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id)));
+    expect(await t.admin.select({ id: billingDocumentSigners.id }).from(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id))).toHaveLength(1);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocuments).set({ body: "Changed." }).where(eq(billingDocuments.id, doc!.id))))).toBe("55000");
+
+    // The server signs for Asha; the document turns signed once the client has too.
+    const [r1] = await withService(t.admin, (tx) => tx.execute<{ s: string }>(sql`select app.document_signer_respond(${signer!.id}, true, 'Asha S', ${SIG}, null, null) as s`));
+    expect(r1!.s).toBe("waiting");
+    const [r2] = await withService(t.admin, (tx) => tx.execute<{ s: string }>(sql`select app.document_respond(${doc!.id}, true, 'Client', ${SIG}, null, null, null) as s`));
+    expect(r2!.s).toBe("signed");
+    const audit = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'billing_document_signers' and entity_id = ${signer!.id}`);
+    expect(audit[0]!.n).toBeGreaterThanOrEqual(2);
+    await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, doc!.id));
+    expect(await t.admin.select({ id: billingDocumentSigners.id }).from(billingDocumentSigners).where(eq(billingDocumentSigners.id, signer!.id))).toEqual([]);
+  });
+});
+
 describe("invoice payment reminders", () => {
   it("payments users read them; nobody writes them but the server", async () => {
     const { billingDocuments, billingDocumentReminders } = await import("../src/schema");
@@ -3137,6 +3480,71 @@ describe("invoice payment reminders", () => {
     expect(await as(ids.ownerB, (tx) => tx.select().from(billingDocumentReminders).where(eq(billingDocumentReminders.id, sent!.id)))).toEqual([]);
     expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(billingDocumentReminders).where(eq(billingDocumentReminders.id, sent!.id))))).toBe("42501");
     await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, inv!.id));
+  });
+});
+
+describe("reminders to sign", () => {
+  it("payments users read them; nobody writes them but the tick", async () => {
+    const { billingDocuments, billingDocumentSignReminders } = await import("../src/schema");
+    for (const fn of ["app.document_sign_reminders_due(int)", "app.document_sign_reminder_claim(uuid, uuid, timestamptz, int)"]) {
+      for (const role of ["anon", "authenticated"]) {
+        const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, ${fn}, 'execute') as ok`);
+        expect(r[0]!.ok).toBe(false);
+      }
+      const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', ${fn}, 'execute') as ok`);
+      expect(s[0]!.ok).toBe(true);
+    }
+    const [doc] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(billingDocuments).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "contract", status: "sent", body: "We agree.", requiresSignature: true, sentAt: new Date() }).returning(),
+    );
+    const row = { agencyId: ids.agencyA, subAccountId: ids.subA1, documentId: doc!.id, round: doc!.sentAt!, n: 1 };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentSignReminders).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(billingDocumentSignReminders).values({ ...row, subAccountId: ids.subA2 })))).toBe("42501");
+    // The tick claims it once; a second claim of the same reminder does nothing.
+    const [{ round }] = (await t.admin.execute<{ round: string }>(sql`select sent_at::text as round from public.billing_documents where id = ${doc!.id}`)) as unknown as [{ round: string }];
+    const claim = () => withService(t.admin, (tx) => tx.execute<{ ok: boolean }>(sql`select app.document_sign_reminder_claim(${doc!.id}, null, ${round}::timestamptz, 1) as ok`));
+    expect((await claim())[0]!.ok).toBe(true);
+    expect((await claim())[0]!.ok).toBe(false);
+    const [sent] = await t.admin.select().from(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.documentId, doc!.id));
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.id, sent!.id)))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.id, sent!.id)))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.id, sent!.id)))).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocumentSignReminders).set({ n: 2 }).where(eq(billingDocumentSignReminders.id, sent!.id))))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.id, sent!.id))))).toBe("42501");
+    const audit = await t.admin.execute<{ n: number }>(sql`select count(*)::int as n from audit_log where entity_type = 'billing_document_sign_reminders' and entity_id = ${sent!.id}`);
+    expect(audit[0]!.n).toBe(1);
+    await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, doc!.id));
+    expect(await t.admin.select().from(billingDocumentSignReminders).where(eq(billingDocumentSignReminders.id, sent!.id))).toEqual([]);
+  });
+});
+
+describe("document fields for the client", () => {
+  it("only the server saves answers; definitions are checked; answered documents keep theirs", async () => {
+    const { billingDocuments, billingDocumentTemplates } = await import("../src/schema");
+    for (const role of ["anon", "authenticated"]) {
+      const r = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege(${role}, 'app.document_fill(uuid, jsonb)', 'execute') as ok`);
+      expect(r[0]!.ok).toBe(false);
+    }
+    const s = await t.admin.execute<{ ok: boolean }>(sql`select has_function_privilege('app_service', 'app.document_fill(uuid, jsonb)', 'execute') as ok`);
+    expect(s[0]!.ok).toBe(true);
+    const fields = [{ id: "a1", label: "Company name", type: "text", required: true }];
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "contract", status: "sent", body: "We agree.", requiresSignature: true };
+    // Bad definitions: an unknown type, a repeated id, a missing label.
+    for (const bad of [[{ ...fields[0], type: "file" }], [fields[0], { ...fields[0], label: "Again" }], [{ ...fields[0], label: "" }]]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocuments).values({ ...base, fields: bad as never })))).toBe("23514");
+    }
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(billingDocumentTemplates).values({ agencyId: ids.agencyA, subAccountId: ids.subA1, kind: "contract", name: "Fields RLS", fields: [{ ...fields[0], type: "file" }] as never })))).toBe("23514");
+    const [doc] = await as(ids.clientAdmin, (tx) => tx.insert(billingDocuments).values({ ...base, fields: fields as never }).returning());
+    // The server saves the client's answer (required checked); then the fields are locked once the client has answered.
+    expect(await pgError(withService(t.admin, (tx) => tx.execute(sql`select app.document_fill(${doc!.id}, '{}'::jsonb)`)))).toBe("22023");
+    await withService(t.admin, (tx) => tx.execute(sql`select app.document_fill(${doc!.id}, '{"a1": " Kumar Traders "}'::jsonb)`));
+    await withService(t.admin, (tx) => tx.execute(sql`select app.document_respond(${doc!.id}, true, 'Client', 'signature:v1:M10,10L50,40', null, null, null)`));
+    const [saved] = await t.admin.select({ fieldValues: billingDocuments.fieldValues, status: billingDocuments.status }).from(billingDocuments).where(eq(billingDocuments.id, doc!.id));
+    expect(saved).toEqual({ fieldValues: { a1: "Kumar Traders" }, status: "signed" });
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(billingDocuments).set({ fieldValues: { a1: "Changed" } }).where(eq(billingDocuments.id, doc!.id))))).toBe("55000");
+    expect(await pgError(withService(t.admin, (tx) => tx.execute(sql`select app.document_fill(${doc!.id}, '{"a1": "Again"}'::jsonb)`)))).toBe("55000");
+    expect(await as(ids.ownerB, (tx) => tx.select({ id: billingDocuments.id }).from(billingDocuments).where(eq(billingDocuments.id, doc!.id)))).toEqual([]);
+    await t.admin.delete(billingDocuments).where(eq(billingDocuments.id, doc!.id));
   });
 });
 
@@ -4020,6 +4428,43 @@ describe("goals", () => {
     const [lost] = await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ status: "lost" }).where(eq(opportunities.id, o!.id)).returning());
     expect(lost!.wonAt).toBeNull();
   });
+
+  it("deal stage history is written by the database and read with the Opportunities module", async () => {
+    const { dealStageMoves, opportunities, pipelines, pipelineStages, contacts } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [pipe] = await t.admin.insert(pipelines).values({ ...base, name: "Moves pipe" }).returning();
+    const [s1, s2] = await t.admin.insert(pipelineStages).values([
+      { ...base, pipelineId: pipe!.id, name: "New", position: 0 },
+      { ...base, pipelineId: pipe!.id, name: "Booked", position: 1 },
+    ]).returning();
+    const [c] = await t.admin.insert(contacts).values({ ...base, firstName: "Mover" }).returning();
+    const [o] = await as(ids.clientAdmin, (tx) => tx.insert(opportunities).values({ ...base, pipelineId: pipe!.id, stageId: s1!.id, contactId: c!.id, title: "Moving deal" }).returning());
+    await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ title: "Renamed" }).where(eq(opportunities.id, o!.id)));
+    await as(ids.clientAdmin, (tx) => tx.update(opportunities).set({ stageId: s2!.id }).where(eq(opportunities.id, o!.id)));
+    const mine = (userId: string) => as(userId, (tx) => tx.select().from(dealStageMoves).where(eq(dealStageMoves.opportunityId, o!.id)));
+    const seen = await mine(ids.clientAdmin);
+    expect(seen.map((m) => [m.fromStageId, m.stageId, m.movedBy])).toEqual(expect.arrayContaining([
+      [null, s1!.id, ids.clientAdmin],
+      [s1!.id, s2!.id, ids.clientAdmin],
+    ]));
+    expect(seen).toHaveLength(2);
+    // Nobody writes it by hand.
+    const row = { ...base, opportunityId: o!.id, pipelineId: pipe!.id, stageId: s1!.id };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(dealStageMoves).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(dealStageMoves).set({ stageId: s1!.id })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(dealStageMoves)))).toBe("42501");
+    // Without Opportunities, from another agency, signed out: nothing.
+    const plain = await t.createUser("moves-plain@example.com");
+    await as(ids.ownerA, (tx) => tx.insert(subAccountMembers).values({ ...base, userId: plain, role: "user", modules: ["contacts"] }));
+    expect(await mine(plain)).toEqual([]);
+    expect(await mine(ids.ownerB)).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(dealStageMoves)))).toBe("42501");
+    // Deleting the deal removes its history (audited).
+    await as(ids.clientAdmin, (tx) => tx.delete(opportunities).where(eq(opportunities.id, o!.id)));
+    expect(await t.admin.select().from(dealStageMoves).where(eq(dealStageMoves.opportunityId, o!.id))).toEqual([]);
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "deal_stage_moves"), eq(auditLog.entityId, seen[0]!.id)));
+    expect(audits.map((a) => a.action)).toEqual(["delete"]);
+  });
 });
 
 describe("conversation AI (docs/CONVERSATIONS.md \"AI replies\")", () => {
@@ -4138,6 +4583,37 @@ describe("page views (docs/FUNNELS.md \"Stats\")", () => {
   });
 });
 
+describe("form views (docs/FORMS.md \"Analytics\")", () => {
+  it("only the server records them; the account's Funnels users read them; a cascade is audited", async () => {
+    const { forms, formVisits } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [f] = await t.admin.insert(forms).values({ ...base, name: "Stats form" }).returning();
+    const visitor = "00000000-0000-4000-8000-000000000002";
+    const record = (e: string, step: number | null = null) => sql`select app.record_form_event(${f!.id}::uuid, ${visitor}::uuid, ${e}, ${step}::int)`;
+    await withService(t.admin, (tx) => tx.execute(record("view")));
+    await withService(t.admin, (tx) => tx.execute(record("start")));
+    await withService(t.admin, (tx) => tx.execute(record("step", 2)));
+    const [row] = await t.admin.select().from(formVisits).where(eq(formVisits.formId, f!.id));
+    expect(row).toMatchObject({ views: 1, started: true, maxStep: 2, submitted: false });
+
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(formVisits))).toHaveLength(1);
+    expect(await as(ids.clientUser, (tx) => tx.select().from(formVisits))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(formVisits))).toEqual([]);
+    expect(await pgError(withAnon(t.admin, (tx) => tx.select().from(formVisits)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.insert(formVisits).values({ ...base, formId: f!.id, visitorId: visitor, day: "2026-01-01" })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(formVisits).set({ views: 99 })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(formVisits)))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(record("view"))))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(record("view"))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.execute(sql`select app.form_visits_prune(10)`)))).toBe("42501");
+
+    await as(ids.ownerA, (tx) => tx.delete(forms).where(eq(forms.id, f!.id)));
+    expect(await t.admin.select().from(formVisits).where(eq(formVisits.formId, f!.id))).toEqual([]);
+    const audits = await t.admin.select().from(auditLog).where(and(eq(auditLog.entityType, "form_visits"), eq(auditLog.subAccountId, ids.subA1)));
+    expect(audits.map((a) => a.action)).toEqual(["delete"]);
+  });
+});
+
 describe("client-account logo uploads (branding bucket)", () => {
   // storage.objects isn't in the test database, so the policies' check is tested through the function they call.
   const canWrite = (userId: string, path: string) =>
@@ -4156,5 +4632,72 @@ describe("client-account logo uploads (branding bucket)", () => {
     expect(await canWrite(ids.clientAdmin, `${ids.agencyB}/${ids.subA1}/logo-1.png`)).toBe(false);
     expect(await canWrite(ids.clientAdmin, `${ids.agencyA}/logo-1.png`)).toBe(false);
     expect(await canWrite(ids.clientAdmin, "not-a-path")).toBe(false);
+  });
+});
+
+describe("brand kits", () => {
+  it("everyone in the account reads the kit; settings.edit saves it; nobody deletes it; other agencies and visitors see nothing", async () => {
+    const { brandKits } = await import("../src/schema");
+    const kit = { agencyId: ids.agencyA, subAccountId: ids.subA1, colors: ["#1f6feb", "#f97316"], font: "serif", tagline: "Smiles", voice: "Warm" };
+    expect(await pgError(as(ids.clientUser, (tx) => tx.insert(brandKits).values(kit)))).toBe("42501");
+    expect(await pgError(as(ids.ownerB, (tx) => tx.insert(brandKits).values(kit)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(brandKits).values({ ...kit, colors: ["#1F6FEB"] })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(brandKits).values({ ...kit, colors: ["red"] })))).toBe("23514");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(brandKits).values({ ...kit, font: "comic" })))).toBe("23514");
+    await as(ids.clientAdmin, (tx) => tx.insert(brandKits).values(kit));
+    expect((await as(ids.clientUser, (tx) => tx.select().from(brandKits)))[0]?.colors).toEqual(["#1f6feb", "#f97316"]);
+    expect(await as(ids.clientUser, (tx) => tx.update(brandKits).set({ tagline: "x" }).returning())).toEqual([]);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(brandKits)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(brandKits))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(brandKits)).catch(() => [])).toEqual([]);
+  });
+});
+
+describe("workflow versions", () => {
+  it("a save that changes the workflow keeps the old version; only the database writes them; 50 kept; other agencies see nothing", async () => {
+    const { workflows, workflowVersions } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [wf] = await as(ids.clientAdmin, (tx) => tx.insert(workflows).values({ ...base, name: "Versioned v1", steps: [{ id: "a", type: "add_tag", tag: "one" }] }).returning());
+    // A change that touches none of name / trigger / steps / goals keeps nothing.
+    await as(ids.clientAdmin, (tx) => tx.update(workflows).set({ folder: "Sales" }).where(eq(workflows.id, wf!.id)));
+    await as(ids.clientAdmin, (tx) => tx.update(workflows).set({ name: "Versioned v1" }).where(eq(workflows.id, wf!.id)));
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id)))).toEqual([]);
+    await as(ids.clientAdmin, (tx) => tx.update(workflows).set({ name: "Versioned v2", steps: [{ id: "b", type: "add_tag", tag: "two" }] }).where(eq(workflows.id, wf!.id)));
+    const [v] = await as(ids.clientAdmin, (tx) => tx.select().from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id)));
+    expect(await as(ids.clientUser, (tx) => tx.select().from(workflowVersions))).toEqual([]); // no automations module
+    expect(v).toMatchObject({ name: "Versioned v1", steps: [{ id: "a", type: "add_tag", tag: "one" }], replacedBy: ids.clientAdmin, subAccountId: ids.subA1 });
+    // Nobody writes versions directly.
+    const row = { ...base, workflowId: wf!.id, name: "fake", trigger: {}, steps: [], exitOn: [], savedAt: new Date() };
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(workflowVersions).values(row)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(workflowVersions).set({ name: "x" })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(workflowVersions)))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.select().from(workflowVersions))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(workflowVersions)).catch(() => [])).toEqual([]);
+    // Newest 50 per workflow.
+    for (let i = 3; i <= 55; i++) await t.admin.update(workflows).set({ name: `Versioned v${i}` }).where(eq(workflows.id, wf!.id));
+    const kept = await t.admin.select({ name: workflowVersions.name }).from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id));
+    expect(kept).toHaveLength(50);
+    expect(kept.map((k) => k.name)).not.toContain("Versioned v1");
+    expect(kept.map((k) => k.name)).toContain("Versioned v54");
+    // Deleting the workflow removes its history.
+    await t.admin.delete(workflows).where(eq(workflows.id, wf!.id));
+    expect(await t.admin.select().from(workflowVersions).where(eq(workflowVersions.workflowId, wf!.id))).toEqual([]);
+  });
+
+  it("test runs: only people who edit automations start one, for a contact they can see; only the runner claims them", async () => {
+    const { workflows, contacts: contactsT } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [wf] = await t.admin.insert(workflows).values({ ...base, name: "Testable", steps: [{ id: "a", type: "add_tag", tag: "one" }] }).returning();
+    const [c] = await t.admin.insert(contactsT).values({ ...base, firstName: "Tester" }).returning();
+    const start = (who: string) => as(who, (tx) => tx.execute(sql`select app.test_workflow(${wf!.id}::uuid, ${c!.id}::uuid)`));
+    expect(await pgError(start(ids.clientUser))).toBe("42501"); // no automations
+    expect(await pgError(start(ids.ownerB))).toBe("42501");
+    expect(await pgError(withAnon(t.admin, (tx) => tx.execute(sql`select app.test_workflow(${wf!.id}::uuid, ${c!.id}::uuid)`)))).toBe("42501");
+    await start(ids.clientAdmin);
+    expect(await pgError(start(ids.clientAdmin))).toBe("23505"); // already running
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select * from app.claim_test_enrollments(10)`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.test_enrollment_ids('{}'::uuid[])`)))).toBe("42501");
+    await t.admin.delete(workflows).where(eq(workflows.id, wf!.id));
+    await t.admin.delete(contactsT).where(eq(contactsT.id, c!.id));
   });
 });

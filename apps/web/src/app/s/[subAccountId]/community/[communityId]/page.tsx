@@ -1,4 +1,4 @@
-import { accountTimeZone, canManage, eventInputValue, getCommunity, listCommunityEvents, listCourses, listMembers, listPosts, listProducts, productsForCommunity, type CommunityEvent, oneByOne } from "@asr/core";
+import { accountTimeZone, canManage, eventInputValue, getCommunity, listCommunityEvents, listCourses, listJoinRequests, listMembers, listPendingPosts, listPosts, listProducts, listScheduledPosts, productsForCommunity, type CommunityEvent, oneByOne } from "@asr/core";
 import { ArrowLeft, Heart, Mail, MessageCircle, Pin } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -10,7 +10,7 @@ import { requestOrigin } from "@/lib/actions";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
 import { PostImageField } from "./post-image-field";
-import { addMemberAction, announceAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, linkGroupAction, pinAction, productGrantAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
+import { addMemberAction, announceAction, approveJoinAction, approvePostAction, declineJoinAction, declinePostAction, joinSettingsAction, postApprovalAction, deleteChannelAction, deleteCommunityAction, deleteEventAction, deletePostAction, deleteScheduledAction, linkGroupAction, memberChatAction, pinAction, pollClosedAction, postScheduledNowAction, productGrantAction, rescheduleAction, saveChannelAction, saveEventAction, setMemberAction, teamPostAction, updateCommunityAction } from "../actions";
 import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Community" };
@@ -27,9 +27,12 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           const c = await getCommunity(tx, subAccountId, communityId);
           if (!c) return null;
           const settings = tab === "settings";
-          const [posts, members, courses, grants, products, events] = await oneByOne(
+          const [posts, scheduled, pending, members, requests, courses, grants, products, events] = await oneByOne(
             () => tab === "feed" ? listPosts(tx, communityId, channelId) : [],
+            () => tab === "feed" ? listScheduledPosts(tx, subAccountId, communityId) : [],
+            () => tab === "feed" ? listPendingPosts(tx, subAccountId, communityId) : [],
             () => tab === "members" ? listMembers(tx, communityId) : [],
+            () => tab === "members" ? listJoinRequests(tx, subAccountId, communityId) : [],
             () => settings && c.kind === "group" ? listCourses(tx, subAccountId).catch(() => []) : [],
             () => settings ? productsForCommunity(tx, subAccountId, communityId) : [],
             () => settings ? listProducts(tx, subAccountId).catch(() => []) : [],
@@ -37,7 +40,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
               ? oneByOne(() => listCommunityEvents(tx, communityId), () => listCommunityEvents(tx, communityId, "past"), () => accountTimeZone(tx, subAccountId)).then(([upcoming, past, tz]) => ({ upcoming, past, tz }))
               : null,
           );
-          return { c, posts, members, courses, grants, products, events };
+          return { c, posts, scheduled, pending, members, requests, courses, grants, products, events };
         })
       : Promise.resolve(null),
   );
@@ -45,7 +48,8 @@ export default async function CommunityPage({ params, searchParams }: { params: 
   if (!validId) notFound();
   const data = await loaded();
   if (!data) notFound();
-  const { c, posts, members, courses, grants, products, events } = data;
+  const { c, posts, scheduled, pending, members, requests, courses, grants, products, events } = data;
+  const tz = ctx.subAccount.timezone || "Asia/Kolkata";
   const manager = canManage(ctx.level);
   // Moderators delete and pin posts: managers plus staff given "Moderate the community".
   const moderator = manager || ctx.permissions.includes("community.moderate");
@@ -83,6 +87,22 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                   </div>
                   <Textarea name="body" rows={3} required placeholder="Share an update with members…" aria-label="Post" />
                   <PostImageField />
+                  <details className="text-sm">
+                    <summary className="cursor-pointer text-muted">Add a poll</summary>
+                    <div className="mt-2 space-y-1">
+                      <Label htmlFor="pollOptions">Poll answers</Label>
+                      <Textarea id="pollOptions" name="pollOptions" rows={3} placeholder={"Morning\nEvening\nWeekend"} />
+                      <p className="text-xs text-muted">One per line, 2 to 6. Members pick one and see the results. Answers can&apos;t be changed after posting.</p>
+                    </div>
+                  </details>
+                  <details className="text-sm">
+                    <summary className="cursor-pointer text-muted">Post later</summary>
+                    <div className="mt-2 space-y-1">
+                      <Label htmlFor="publishAt">Post on</Label>
+                      <Input id="publishAt" name="publishAt" type="datetime-local" className="w-auto" />
+                      <p className="text-xs text-muted">On the account&apos;s clock ({tz}). It goes live then (within a minute). Leave empty to post now.</p>
+                    </div>
+                  </details>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {manager ? (
                       <label className="flex items-center gap-1.5 text-xs text-muted">
@@ -94,6 +114,69 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 </ActionForm>
               </CardBody>
             </Card>
+            {scheduled.length ? (
+              <Card>
+                <CardHeader title={`Scheduled (${scheduled.length})`} description="Members see these when their time comes." />
+                <ul className="divide-y divide-line">
+                  {scheduled.map((sp) => (
+                    <li key={sp.id} data-scheduled-post className="space-y-2 px-5 py-3">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                        <Badge tone="brand">{zoneTime(sp.publishAt, tz, SHORT_TIME)}</Badge>
+                        <span>in # {chName[sp.channelId]}</span>
+                        <span>· by {sp.authorName}</span>
+                        {sp.pollOptions ? <span>· with a poll</span> : null}
+                      </div>
+                      {sp.title ? <p className="font-semibold text-ink">{sp.title}</p> : null}
+                      <p className="line-clamp-3 text-sm whitespace-pre-wrap text-ink">{sp.body}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ActionForm action={rescheduleAction.bind(null, subAccountId, communityId, sp.id)} className="flex items-center gap-1.5">
+                          <Input name="publishAt" type="datetime-local" defaultValue={eventInputValue(sp.publishAt, tz)} aria-label="New time" className="h-8 w-auto text-xs" />
+                          <SubmitButton variant="secondary" size="sm" className="h-8 text-xs">Move</SubmitButton>
+                        </ActionForm>
+                        <ActionForm action={postScheduledNowAction.bind(null, subAccountId, communityId, sp.id)}>
+                          <SubmitButton variant="ghost" size="sm" className="h-8 text-xs">Post now</SubmitButton>
+                        </ActionForm>
+                        <ActionForm action={deleteScheduledAction.bind(null, subAccountId, communityId, sp.id)}>
+                          <SubmitButton variant="ghost" size="sm" className="h-8 text-xs text-danger">Delete</SubmitButton>
+                        </ActionForm>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
+            {pending.length ? (
+              <Card className="ring-1 ring-amber-300">
+                <CardHeader title={`Waiting for approval (${pending.length})`} description={moderator ? "Members' posts show up in the feed once you approve them." : "Admins and moderators approve these."} />
+                <ul className="divide-y divide-line">
+                  {pending.map((q) => (
+                    <li key={q.id} data-pending-post className="space-y-2 px-5 py-3">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                        <span className="font-medium text-ink">{q.authorName}</span>
+                        <span>in # {chName[q.channelId]}</span>
+                        <span>· {zoneTime(q.createdAt, tz, SHORT_TIME)}</span>
+                      </div>
+                      {q.title ? <p className="font-semibold text-ink">{q.title}</p> : null}
+                      <p className="text-sm whitespace-pre-wrap text-ink">{q.body}</p>
+                      {q.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- the member's upload, stored by the server
+                        <img src={q.imageUrl} alt="" loading="lazy" className="max-h-72 w-full rounded-md border border-line object-contain" />
+                      ) : null}
+                      {moderator ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <ActionForm action={approvePostAction.bind(null, subAccountId, communityId, q.id)}>
+                            <SubmitButton size="sm" className="h-8 text-xs">Approve</SubmitButton>
+                          </ActionForm>
+                          <ActionForm action={declinePostAction.bind(null, subAccountId, communityId, q.id)}>
+                            <SubmitButton variant="ghost" size="sm" className="h-8 text-xs text-danger" confirm="Decline this post? It's deleted and the member isn't told.">Decline</SubmitButton>
+                          </ActionForm>
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
             {posts.length === 0 ? <p className="py-6 text-center text-sm text-muted">No posts yet.</p> : null}
             {posts.map((p) => (
               <Card key={p.id} className={cn(p.pinned && "ring-1 ring-brand/30")}>
@@ -111,6 +194,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                     // eslint-disable-next-line @next/next/no-img-element -- any https image, chosen by the team
                     <img src={p.imageUrl} alt="" loading="lazy" className="max-h-96 w-full rounded-md border border-line object-contain" />
                   ) : null}
+                  {p.pollOptions ? <PollResults options={p.pollOptions} counts={p.pollCounts ?? []} closed={Boolean(p.pollClosedAt)} /> : null}
                   <div className="flex items-center gap-4 pt-1 text-xs text-muted">
                     <span className="inline-flex items-center gap-1"><Heart className="size-3.5" /> {p.likeCount}</span>
                     <Link href={`${base}/p/${p.id}`} className="inline-flex items-center gap-1 hover:text-ink"><MessageCircle className="size-3.5" /> {plural(p.commentCount, "comment")}</Link>
@@ -120,6 +204,11 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                         {manager && p.authorIsTeam && !p.broadcastId && c.status === "published" ? (
                           <ActionForm action={announceAction.bind(null, subAccountId, communityId, p.id)}>
                             <SubmitButton variant="ghost" size="sm" className="h-6 text-xs">Email members</SubmitButton>
+                          </ActionForm>
+                        ) : null}
+                        {p.pollOptions ? (
+                          <ActionForm action={pollClosedAction.bind(null, subAccountId, communityId, p.id, !p.pollClosedAt)}>
+                            <SubmitButton variant="ghost" size="sm" className="h-6 text-xs">{p.pollClosedAt ? "Reopen poll" : "Close poll"}</SubmitButton>
                           </ActionForm>
                         ) : null}
                         <ActionForm action={pinAction.bind(null, subAccountId, communityId, p.id, !p.pinned)}>
@@ -163,6 +252,36 @@ export default async function CommunityPage({ params, searchParams }: { params: 
 
       {tab === "members" ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,320px)]">
+          <div className="min-w-0 space-y-4">
+          {requests.length ? (
+            <Card className="ring-1 ring-amber-300">
+              <CardHeader title={`Asking to join (${requests.length})`} description={moderator ? "Approve to add them to this group." : "Admins and moderators approve these."} />
+              <ul className="divide-y divide-line">
+                {requests.map((r) => (
+                  <li key={r.id} data-join-request className="space-y-2 px-5 py-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                      <Link href={`/s/${subAccountId}/contacts/${r.contactId}`} className="font-medium text-ink hover:underline">{r.name}</Link>
+                      {r.email ? <span>{r.email}</span> : null}
+                      <span>· {zoneTime(r.createdAt, tz, SHORT_TIME)}</span>
+                    </div>
+                    {r.questions.length ? (
+                      <dl className="space-y-1 text-sm">
+                        {r.questions.map((q, i) => (
+                          <div key={i}><dt className="text-xs text-muted">{q}</dt><dd className="whitespace-pre-wrap text-ink">{r.answers[i] ?? ""}</dd></div>
+                        ))}
+                      </dl>
+                    ) : null}
+                    {moderator ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ActionForm action={approveJoinAction.bind(null, subAccountId, communityId, r.id)}><SubmitButton size="sm" className="h-8 text-xs">Approve</SubmitButton></ActionForm>
+                        <ActionForm action={declineJoinAction.bind(null, subAccountId, communityId, r.id)}><SubmitButton variant="ghost" size="sm" className="h-8 text-xs text-danger" confirm="Decline this request? They can ask again.">Decline</SubmitButton></ActionForm>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
           <div className={table.wrap}>
             <table className={table.table}>
               <thead className={table.head}><tr><th className={table.th}>Member</th><th className={table.th}>Posts</th><th className={table.th}>Joined</th><th className={table.th}><span className="sr-only">Actions</span></th></tr></thead>
@@ -180,6 +299,7 @@ export default async function CommunityPage({ params, searchParams }: { params: 
                 ))}
               </tbody>
             </table>
+          </div>
           </div>
           <div className="space-y-6">
             <Card>
@@ -226,8 +346,51 @@ export default async function CommunityPage({ params, searchParams }: { params: 
           ) : (
             <Card>
               <CardHeader title="Main community" description="Everyone with access to any of your courses or groups can open it. It's the first thing members see in the portal." />
+              <CardBody>
+                <ActionForm action={memberChatAction.bind(null, subAccountId, communityId)} className="space-y-3">
+                  <label className="flex items-start gap-2 text-sm text-ink">
+                    <input type="checkbox" name="memberChat" defaultChecked={c.memberChat} className="mt-0.5 accent-brand" />
+                    <span>Let members message each other<span className="block text-xs text-muted">Members get a Chats tab and a Message button on the Members page. Chats are private between the two members: your team doesn&apos;t see them. Members can block someone, and get an email when a new message waits.</span></span>
+                  </label>
+                  <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
+                </ActionForm>
+              </CardBody>
             </Card>
           )}
+          {c.kind === "group" && !c.courseId ? (
+            <Card>
+              <CardHeader title="Joining" description="Members who are signed in to the portal see this group in Groups." />
+              <CardBody>
+                <ActionForm action={joinSettingsAction.bind(null, subAccountId, communityId)} className="space-y-3">
+                  <div>
+                    <Label htmlFor="joinMode">Who can join</Label>
+                    <Select id="joinMode" name="joinMode" defaultValue={c.joinMode}>
+                      <option value="closed">Only people you add, or who buy it</option>
+                      <option value="open">Any member: they join with one click</option>
+                      <option value="request">Any member can ask; you approve</option>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="joinQuestions">Questions when they ask (optional, one per line, up to 3)</Label>
+                    <Textarea id="joinQuestions" name="joinQuestions" rows={3} defaultValue={c.joinQuestions.join("\n")} placeholder={"What do you want to get out of this group?"} />
+                  </div>
+                  <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
+                </ActionForm>
+              </CardBody>
+            </Card>
+          ) : null}
+          <Card>
+            <CardHeader title="Posts" />
+            <CardBody>
+              <ActionForm action={postApprovalAction.bind(null, subAccountId, communityId)} className="space-y-3">
+                <label className="flex items-start gap-2 text-sm text-ink">
+                  <input type="checkbox" name="postApproval" defaultChecked={c.postApproval} className="mt-0.5 accent-brand" />
+                  <span>Check members&apos; posts before they go up<span className="block text-xs text-muted">New posts by members wait under &ldquo;Waiting for approval&rdquo; on the Feed until an admin or moderator approves them. Members see their own waiting posts. Comments and your team&apos;s posts aren&apos;t checked.</span></span>
+                </label>
+                <SubmitButton variant="secondary" size="sm">Save</SubmitButton>
+              </ActionForm>
+            </CardBody>
+          </Card>
           <Card>
             <CardHeader
               title="Who gets access"
@@ -320,6 +483,12 @@ function EventForm({ action, tz, event, submitLabel }: { action: (state: { error
       </div>
       <Field label="Meeting link or place" name="location" defaultValue={event?.location ?? ""} hint="optional; a Zoom, Meet or webinar link, or an address" maxLength={500} />
       <div><Label htmlFor={`desc-${event?.id ?? "new"}`}>Description</Label><Textarea id={`desc-${event?.id ?? "new"}`} name="description" rows={3} defaultValue={event?.description ?? ""} maxLength={5000} /></div>
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium text-ink">Email members a reminder</legend>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reminders" value="1d" defaultChecked={event?.reminders.includes("1d") ?? false} className="size-4" /> A day before</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reminders" value="1h" defaultChecked={event?.reminders.includes("1h") ?? false} className="size-4" /> An hour before</label>
+        <p className="text-xs text-muted">Sent from your email to members with access who haven&apos;t turned off announcement emails.</p>
+      </fieldset>
       <SubmitButton>{submitLabel}</SubmitButton>
     </ActionForm>
   );
@@ -333,6 +502,7 @@ function EventCard({ subAccountId, communityId, event, tz, canEdit }: { subAccou
           <div className="min-w-0">
             <p className="font-medium text-ink">{event.title}</p>
             <p className="text-xs text-muted">{eventWhen(event, tz)}</p>
+            {event.reminders.length ? <p className="text-xs text-muted">Reminder emails: {event.reminders.map((r) => (r === "1d" ? "a day before" : "an hour before")).join(" and ")}</p> : null}
           </div>
           {canEdit ? (
             <ActionForm action={deleteEventAction.bind(null, subAccountId, communityId, event.id)}>
@@ -350,5 +520,30 @@ function EventCard({ subAccountId, communityId, event, tz, canEdit }: { subAccou
         ) : null}
       </CardBody>
     </Card>
+  );
+}
+
+/** A poll's results on the team's view of a post. */
+function PollResults({ options, counts, closed }: { options: string[]; counts: number[]; closed: boolean }) {
+  const total = counts.reduce((a, b) => a + (b ?? 0), 0);
+  return (
+    <div className="space-y-1.5 rounded-md border border-line p-3" role="group" aria-label="Poll results">
+      {options.map((o, i) => {
+        const n = counts[i] ?? 0;
+        const pct = total ? Math.round((n / total) * 100) : 0;
+        return (
+          <div key={i} className="text-sm">
+            <div className="flex justify-between gap-2">
+              <span className="text-ink">{o}</span>
+              <span className="text-muted tabular-nums">{plural(n, "vote")} · {pct}%</span>
+            </div>
+            <div className="mt-0.5 h-1.5 rounded-full bg-line">
+              <div className="h-1.5 rounded-full bg-brand" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        );
+      })}
+      <p className="text-xs text-muted">{plural(total, "vote")}{closed ? " · Closed" : ""}</p>
+    </div>
   );
 }

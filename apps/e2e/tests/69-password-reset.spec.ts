@@ -36,7 +36,9 @@ async function choosePassword(page: Page, password: string, confirm = password) 
 }
 
 test("Forgot password: the emailed link sets a new password (once), the old one stops working, and with two-step sign-in on the code comes first", async ({ page, browser }) => {
-  const { email } = await newWorkspace(page, "Reset");
+  const { email, agencyId } = await newWorkspace(page, "Reset");
+  // Signed in, an agency owner lands on their agency's dashboard.
+  const home = new RegExp(`/agency/${agencyId}$`);
 
   // Someone without an account gets the same answer, and no link is made.
   const nobody = `nobody-${Date.now()}@e2e.test`;
@@ -56,7 +58,7 @@ test("Forgot password: the emailed link sets a new password (once), the old one 
   await choosePassword(visitor, "e2e-password-1");
   await expect(visitor.getByText("Choose a password you haven't used before.")).toBeVisible();
   await choosePassword(visitor, "brand-new-pass-1");
-  await expect(visitor).toHaveURL(/\/$/);
+  await expect(visitor).toHaveURL(home);
 
   // The link works once.
   const again = await (await browser.newContext()).newPage();
@@ -68,7 +70,7 @@ test("Forgot password: the emailed link sets a new password (once), the old one 
   const old = await signIn(browser, email, "e2e-password-1");
   await expect(old.getByText("Wrong email or password.")).toBeVisible();
   const fresh = await signIn(browser, email, "brand-new-pass-1");
-  await expect(fresh).toHaveURL(/\/$/);
+  await expect(fresh).toHaveURL(home);
 
   // Signed out, the page says to use the link (and where to ask for a new one).
   await again.goto("/auth/set-password");
@@ -98,7 +100,7 @@ test("Forgot password: the emailed link sets a new password (once), the old one 
   await second.getByRole("button", { name: "Continue" }).click();
   await expect(second).toHaveURL(/\/auth\/set-password$/);
   await choosePassword(second, "third-pass-123");
-  await expect(second).toHaveURL(/\/$/);
+  await expect(second).toHaveURL(home);
 
   const third = await signIn(browser, email, "third-pass-123");
   await expect(third).toHaveURL(/\/auth\/mfa/);

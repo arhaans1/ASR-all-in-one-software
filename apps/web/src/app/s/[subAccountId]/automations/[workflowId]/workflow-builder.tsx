@@ -21,13 +21,15 @@ import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-acti
 import { fromLocalInput, toLocalInput, zoneTime } from "@/lib/zone-time";
 import { cancelEnrollmentAction, deleteWorkflowAction, duplicateWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 import { DuplicateButton } from "@/components/duplicate-button";
+import { TestRun } from "./test-run";
+import { VersionHistory } from "./version-history";
 
 type Opt = { id: string; name: string };
 /** A contact custom field an "Update contact field" step can set (read-only ones are left out). */
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", list: "First; second", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pages: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -174,6 +176,17 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
       if (res.data.warning) toast.warning(`Workflow saved, but it can't be turned on yet. ${res.data.warning}`, { duration: 12_000 });
       else toast.success("Workflow saved.");
     });
+  /** Saves unsaved changes before a test run; false (with an error shown) when the save fails. */
+  const saveFirst = async () => {
+    const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
+    if (!res.ok) {
+      toast.error(res.error);
+      return false;
+    }
+    setDirty(false);
+    setSavedTick((n) => n + 1);
+    return true;
+  };
   const toggle = () =>
     start(async () => {
       if (dirty) {
@@ -237,6 +250,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, field: "source", value: null }
               : type === "trigger_link_clicked"
                 ? { type, linkId: null }
+              : type === "page_visited"
+                ? { type, pageId: null }
                 : type === "date_reminder"
                   ? { type, field: options.dateFields[0]?.id ?? "", offsetDays: 0, annual: true, hour: 9 }
                 : type === "schedule"
@@ -315,6 +330,22 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         {canEdit ? (
           <div className="ml-auto flex gap-2">
             <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
+            <VersionHistory
+              subAccountId={subAccountId}
+              workflowId={workflow.id}
+              timeZone={timeZone}
+              dirty={dirty}
+              canEdit={canEdit}
+              onRestored={(wf) => {
+                setName(wf.name);
+                setTrigger(wf.trigger);
+                setSteps(wf.steps);
+                setExitOn(wf.exitOn);
+                setDirty(false);
+                setSavedTick((n) => n + 1);
+              }}
+            />
+            <TestRun subAccountId={subAccountId} workflowId={workflow.id} dirty={dirty} saveFirst={saveFirst} />
             <DuplicateButton action={duplicateWorkflowAction.bind(null, subAccountId, workflow.id)} dirty={dirty} />
             <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save" : "Saved"}</Button>
             <Button size="sm" onClick={toggle} disabled={pending}><Zap /> {status === "active" ? "Pause" : "Turn on"}</Button>
@@ -423,6 +454,12 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               {trigger.type === "lead_score_reached" ? <p className="text-xs text-muted">Starts when a contact&apos;s score rises to this number or past it (again only after it drops below and rises again).</p> : null}
               {trigger.type === "inbound_webhook" ? <InboundWebhookPanel subAccountId={subAccountId} workflowId={workflow.id} canEdit={canEdit} savedTick={savedTick} dirty={dirty} /> : null}
               {trigger.type === "trigger_link_clicked" ? refSelect("Link", trigger.linkId, options.links, (v) => setTrigger({ ...trigger, linkId: v }), "Any trigger link") : null}
+              {trigger.type === "page_visited" ? (
+                <>
+                  {refSelect("Page", trigger.pageId, options.pages, (v) => setTrigger({ ...trigger, pageId: v }), "Any published page")}
+                  <p className="text-xs text-muted">Starts when a contact opens the page, at most once a day per page. Only people we know count: their browser is the one they used to fill in a form, book or buy.</p>
+                </>
+              ) : null}
               {trigger.type === "date_reminder" ? (
                 <>
                   <div>

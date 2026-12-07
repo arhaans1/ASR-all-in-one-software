@@ -1,8 +1,9 @@
 import type { UserTx } from "@asr/db";
 import { sql } from "drizzle-orm";
+import { triggerLinkToken } from "./trigger-links";
 
 /** What a public link points to (docs/CONVERSATIONS.md "Insert a link"). */
-export type ShareLinkKind = "product" | "calendar" | "form" | "page" | "webinar";
+export type ShareLinkKind = "product" | "calendar" | "form" | "page" | "webinar" | "trigger_link";
 
 export type ShareLink = { kind: ShareLinkKind; id: string; name: string; path: string };
 
@@ -12,8 +13,9 @@ export const SHARE_LINKS_PER_KIND = 50;
 /**
  * The account's public links a person can drop into a message, like GoHighLevel's "payment link" and "calendar link"
  * buttons in the inbox: active products (checkout), active booking calendars, active forms, published pages and
- * published webinars (registration). Read as the person, so row-level security leaves out modules they can't open.
- * Paths are relative to the app's address (`/pay/<id>`, `/book/<id>`, `/f/<id>`, `/p/<account>/<slug>`, `/w/<id>`).
+ * published webinars (registration), plus trigger links (tracked: see `shareLinksForContact`). Read as the person, so row-level security leaves out modules they can't open.
+ * Paths are relative to the app's address (`/pay/<id>`, `/book/<id>`, `/f/<id>`, `/p/<account>/<slug>`, `/w/<id>`,
+ * `/l/<token>`).
  */
 export async function listShareLinks(tx: UserTx, subAccountId: string): Promise<ShareLink[]> {
   const n = SHARE_LINKS_PER_KIND;
@@ -32,6 +34,9 @@ export async function listShareLinks(tx: UserTx, subAccountId: string): Promise<
     union all
     (select 'webinar', id, title, null from public.webinars
       where sub_account_id = ${subAccountId} and status = 'published' order by title limit ${n})
+    union all
+    (select 'trigger_link', id, name, null from public.trigger_links
+      where sub_account_id = ${subAccountId} order by name limit ${n})
   `);
   return [...rows].map((r) => ({ kind: r.kind, id: r.id, name: r.name, path: shareLinkPath(r.kind, r.id, subAccountId, r.slug) }));
 }
@@ -48,5 +53,17 @@ export function shareLinkPath(kind: ShareLinkKind, id: string, subAccountId: str
       return `/p/${subAccountId}/${slug ?? ""}`;
     case "webinar":
       return `/w/${id}`;
+    case "trigger_link":
+      return `/l/${triggerLinkToken(id, null)}`;
   }
+}
+
+/**
+ * The links for one conversation: each trigger link becomes the contact's own signed copy (`/l/<token>`, like
+ * `{{trigger_link.<slug>}}` in automations), so their click is recorded on them and can start "Trigger link clicked"
+ * automations. Without a contact (or for the other kinds) the path is unchanged.
+ */
+export function shareLinksForContact(links: ShareLink[], contactId: string | null | undefined): ShareLink[] {
+  if (!contactId) return links;
+  return links.map((l) => (l.kind === "trigger_link" ? { ...l, path: `/l/${triggerLinkToken(l.id, contactId)}` } : l));
 }

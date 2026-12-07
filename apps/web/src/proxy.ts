@@ -38,6 +38,8 @@ const OPEN_PATHS = new Set([
   "/terms",
   "/data-deletion",
   "/app.webmanifest",
+  "/sw.js",
+  "/offline.html",
 ]);
 
 // Small per-instance cache so busy pages don't hit the database on every request.

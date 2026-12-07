@@ -16,6 +16,7 @@ import {
   buildAdsReport,
   appointmentReport,
   conversationReport,
+  emailReport,
   attributionReport,
   cancelRate,
   showRate,
@@ -341,6 +342,23 @@ export function moreTools(tool: ToolFn, ctx: McpCtx) {
       const sub = a.scope.subAccountId;
       const r = await ctx.as((tx) => conversationReport(tx, sub, reportDays(days), { group: group_by }));
       return { ...r, url: `${ctx.origin}/s/${sub}/reporting/conversations?days=${r.days}&by=${r.group}` };
+    },
+    { readOnly: true },
+  );
+  tool(
+    "get_email_report",
+    "A client account's emails over 7, 30 or 90 days: sent (bounces included), delivered, opened, clicked, bounced, failed (never left) and unsubscribed (put down to the last email before it), grouped by source (team inbox, AI replies, own mailbox, automations, broadcasts and other), by email (subject, with the automation it came from) or by day; plus sent per day. Open and click rates are out of delivered. Emails from the client's own mailbox or mail server aren't tracked.",
+    {
+      ...subArg,
+      days: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30),
+      group_by: z.enum(["source", "email", "day"]).default("source"),
+    },
+    async ({ sub_account_id, days, group_by }) => {
+      const a = await ctx.account(sub_account_id);
+      requireModuleAccess(a, "reporting");
+      const sub = a.scope.subAccountId;
+      const r = await ctx.as((tx) => emailReport(tx, sub, reportDays(days), { group: group_by }));
+      return { ...r, url: `${ctx.origin}/s/${sub}/reporting/emails?days=${r.days}&by=${r.group}` };
     },
     { readOnly: true },
   );

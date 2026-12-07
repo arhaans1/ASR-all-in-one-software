@@ -45,7 +45,8 @@ Signing in lands on the **Community** tab. The tabs are (`apps/web/src/app/learn
 | Groups | `/learn/<sub>/groups[/<id>]` | Every group down the side (chips on phones); open groups show their feed, locked ones the lock message and Pay buttons. |
 | Learning | `/learn/<sub>/learning` | Every course as a thumbnail: open ones with progress, locked ones with a lock and the lowest price. A locked course (`/c/<id>`) shows its card, the lock message and Pay buttons. |
 | Calendar | `/learn/<sub>/calendar` | Upcoming live events from the community and every group the member can open, by day on the account's clock: Join (highlighted 15 minutes before and while live), Add to Google Calendar and an `.ics` download (`/calendar/<event>/ics`). |
-| Members | `/learn/<sub>/members` | Everyone in the main community, most active first: name, level, points, bio and link; search by name. |
+| Members | `/learn/<sub>/members` | Everyone in the main community, most active first: name, level, points, bio and link; search by name. With member chat on, a **Message** button by each name. |
+| Chats | `/learn/<sub>/chats[/<contact>]` | Only with member chat on (below): your conversations with other members, newest first, with a count of unread ones on the tab. |
 | Leaderboard | `/learn/<sub>/leaderboard?p=7d\|30d\|all` | Your level and progress, the top 20 for the period, and how many members are at each level. |
 | Profile | `/learn/<sub>/account` | Your level, bio, link and email settings; subscriptions and payment plans (cancel, change plan). |
 
@@ -63,6 +64,115 @@ redirect to the Community tab or the group. The shared pieces are in `_ui/` (`Po
    `back`); cancelling goes straight back to the portal page.
 3. `/pay/return` confirms the payment with the provider first (that grants the course, which grants
    its group), then sends the member to `back?paid=1`, which shows "Payment received".
+
+## Scheduled posts
+
+The team can write a post now and have it go live later (GHL's scheduled community posts). In a space's Feed, open
+**Post later** under the post box and pick the date and time on the account's clock; **Post as team** then saves it
+instead of posting.
+
+- It waits in `community_scheduled_posts` (migrations 0601 / 0602), which only the team sees: the Community module,
+  like posts. Members see nothing until its time, so none of the portal's functions change.
+- The jobs tick (every minute) turns each due one into a normal team post by its author, with its title, image and
+  poll (`app.community_publish_due`, for the jobs runner only). Bells, mentions and feeds pick it up from then.
+- While the account's Community feature is locked or hidden, scheduled posts wait, and post once it's back on
+  (docs/HIERARCHY.md). Event reminders wait too.
+- The Feed lists them under **Scheduled**, soonest first, with **Move** (a new time), **Post now** (posts it at once,
+  as you) and **Delete**. Authors manage their own; admins and moderators manage anyone's.
+- A time has to be at least a minute ahead and within a year.
+- Scheduling doesn't email anyone. To email it, use **Email members** on the post once it's live.
+
+Since 0603, posts, comments, likes and poll votes must belong to the same account as their community (or post). Before
+that, the database only checked the account written on the row.
+
+## Joining groups
+
+A group without a course can let portal members in by themselves (GHL / Skool "membership questions"). In the group's
+Settings → **Joining**, pick who can join:
+
+- **Only people you add, or who buy it** (the default, as before).
+- **Any member: they join with one click.** The locked group in the portal's Groups shows **Join group**.
+- **Any member can ask; you approve.** Up to 3 questions (one per line, each under 200 characters); the portal shows
+  them with **Ask to join**, and every answer is needed (up to 1000 characters). While it waits they see "Request
+  sent" with **Cancel my request**. The group's Members tab lists **Asking to join (N)** with the answers, and admins
+  and moderators **Approve** (`app.community_approve_join`: they become a member, source `join`) or **Decline** (they
+  can ask again).
+
+Details:
+
+- "Members" here means people signed in to the portal, so with access to at least one published course or group.
+- Someone the team removed from the group can't come back this way (they see the usual locked page).
+- With joining on, the join panel replaces the group's Pay buttons in the portal.
+- A course's group comes with the course, so it can't be opened; tying a group to a course closes it again and
+  clears waiting requests. The main community already includes everyone with access.
+- Requests live in `community_join_requests` (migrations 0606 / 0607), written only by the portal's server functions
+  (`app.student_join_info`, `app.student_join_group`, `app.student_cancel_join`, all `app_service`). The team reads them
+  under RLS (the Community module) and declines with a delete under RLS (admins and moderators). The questions are
+  saved with each request, so later edits don't change what someone answered.
+
+## Post approval
+
+A community or group can check members' posts before anyone sees them (GHL / Skool "post approval"). Turn on
+**Check members' posts before they go up** in the space's Settings (admins). Each space has its own switch.
+
+- A member's new post then waits in `community_pending_posts` (migrations 0604 / 0605) instead of going up. The portal
+  says "Sent. The team checks posts here first…", shows a note under the post box, and lists the member's own waiting
+  posts above the feed as **Waiting for approval**, each with **Delete**. Nobody else in the portal sees them.
+- The team's Feed shows **Waiting for approval (N)**, oldest first. Admins and moderators (`community.moderate`)
+  **Approve** (`app.community_approve_post`: it goes up as the member's post, dated when it's approved, so it lands at
+  the top) or **Decline** (deleted; the member isn't told). A member's image goes with a declined or deleted post.
+- Only approved posts are real posts, so feeds, points, mentions and the bell are unchanged: they see a post only
+  once it's approved.
+- Approving fails, with a note to decline instead, when the member can't post there any more (they lost access, or
+  the channel is team only now).
+- Comments and the team's own posts aren't checked. A member can have up to 20 posts waiting per space.
+- Turning it off lets new posts straight through; posts already waiting stay until someone approves or declines them.
+- Writes come only from the portal's server functions (`app.community_submit_post`, `app.student_pending_posts`,
+  `app.community_delete_own_pending`, all `app_service`); the older `app.community_create_post` refuses in a space
+  that checks posts. The team reads pending posts under RLS (the Community module) and declines them as a delete
+  under RLS (admins and moderators); nobody signed in can add or change them.
+
+## Polls
+
+A team post can carry a poll (GHL Communities' polls): open **Add a poll** under the post box and type 2 to 6 answers,
+one per line (up to 80 characters each, all different). Answers can't be changed after posting.
+
+- **Members** see the answers as buttons in the feed and on the post. Picking one records their vote and shows the
+  results (a bar and a percentage per answer, their own vote ticked, the number of votes). While the poll is open they
+  can pick another answer or **Take back my vote**.
+- **The team** sees each answer's votes and percentage on the post, and admins and moderators can **Close poll**
+  (no more votes; results stay for everyone) or **Reopen poll**.
+- Database: `community_posts.poll_options` (text array, set only on team posts, checked and kept as posted by the
+  `poll_check` trigger) and `poll_closed_at` (the one poll column the team can change), and `community_poll_votes`
+  (one row per member and post; the team reads it through RLS on the community module, nobody writes it directly).
+  The portal votes and reads results only through `app.community_poll_vote(sub, contact, post, choice)` and
+  `app.community_polls(sub, contact, post_ids)` (`withService` after the signed student session; members of the
+  post's community only). Migrations 0420/0421. Code: `packages/core/src/community-polls.ts`.
+
+## Member chat
+
+Members can message each other one to one, as in GHL's and Skool's community chat. It's **off** until the team
+turns on **Let members message each other** in the main community's Settings (`communities.member_chat`, the main
+community only). Then members get a **Chats** tab (with an unread count) and a **Message** button by each name on the
+Members page.
+
+- Anyone who can open the main community can message anyone else who can. Losing access ends it: old conversations
+  stay listed but can't be answered.
+- Chats are private between the two members. **The team can't read them**: the three tables
+  (`member_chats`, `member_chat_messages`, `member_blocks`) have row-level security with no policies, so only the
+  server's portal functions use them, after checking the signed student session.
+- **Block**: either member can block the other from the conversation. Neither can then message the other until it's
+  undone (Unblock).
+- Limits: messages up to 2,000 characters; 30 messages in 10 minutes and 20 new conversations a day per member.
+- **Email**: when a message arrives, the other member gets "X sent you a message" from the account's own email with a
+  link to the conversation. Never the message text (emails are recorded in the team's conversation with the contact).
+  Not while they read the conversation in the last 10 minutes, at most one every 6 hours per conversation, and not
+  when they unsubscribed or turned reply emails off.
+- The page refreshes itself every few seconds while it's open.
+- Audit: who started a conversation with whom and blocks (ids only, never text); messages only when deleted.
+
+Functions (`withService`): `student_chats`, `student_chat` (opens one and marks it read), `student_send_chat`,
+`student_block_member`, `student_chat_unread` (NULL while chat is off), `member_chat_notice`.
 
 ## Points and levels
 
@@ -123,18 +233,41 @@ with "Moderate the community" add, edit and delete them; everyone with the commu
 - Members see the events of every live space they can open, from those still running to 90 days ahead (up to 50), on the
   portal's **Calendar** tab. A link opens straight from the event; a place is shown as text. Draft spaces hide their
   events. Past events stay on the team's Events tab.
-- No reminder emails yet: share the event with an announcement post if members should be told.
+- **Reminder emails** (optional, per event): "A day before" and / or "An hour before". See "Event reminders" below.
 
 How it works: `community_events` (tenant table, audited, `updated_at`; RLS: read with the community module, write with
 `community.moderate`). The portal reads `app.student_events` (withService), which returns the account's time zone and
 the events, gated by `app.community_is_member`.
+
+### Event reminders
+
+Ticking "A day before" or "An hour before" on an event emails the space's members a reminder (GHL community event
+reminders). They go to the same people as announcement emails: members of that space (the main community: everyone
+with portal access; a group or a course's group: its members or students) with an email, who haven't unsubscribed or
+turned announcement emails off in their profile. Draft spaces and unpublished courses send nothing.
+
+- "A day before" goes out between 24 and 3 hours before the start (an event added at short notice gets only the hour
+  reminder); "An hour before" in the last hour. The jobs tick checks every few minutes.
+- Sent from the client's own email (like webinar reminders, through `app.queue_system_email`), so it shows in the
+  member's conversation. The email has the name, space, time on the account's clock, the meeting link or place, and a
+  link to the portal calendar.
+- Each member gets each reminder once (`community_event_reminders`, keyed by event, contact and kind). Moving an event
+  to another time clears that record, so members are reminded again for the new time. Other edits don't.
+- The event card on the team's Events tab shows which reminders are on.
+
+How it works: `community_events.reminders` (`'1d'`, `'1h'`) and `origin` (the app address the event was saved from, for
+the calendar link). `community_event_reminders` is a tenant table (audited on delete; RLS: read with the community
+module, nobody writes it directly). The tick calls `app.community_event_reminders_due` and
+`app.community_event_mark_reminder` (withService only); the `community_event_moved` trigger clears records when
+`starts_at` changes.
 
 ## Admin tools (team side, `/s/<sub>/community`)
 
 - **Community page:** the main community and every group, plus **Recent activity**: the latest 15
   posts and comments across every space (`recentCommunityActivity`), each linking to its post, with
   Delete for admins.
-- **A group's Feed:** post as the team (optionally **"Also email it to members"**), and on each post Pin,
+- **A group's Feed:** post as the team now or later ("Scheduled posts" above; optionally **"Also email it to members"**),
+  approve or decline members' waiting posts ("Post approval" above), and on each post Pin,
   Delete and, for the team's own posts, **Email members**. Posts that went out show "Emailed".
 - **Images on team posts:** a team post can carry one image, picked from the media library (**Library**)
   or pasted as an `https://` link, with a preview before posting. It shows under the text in the team
@@ -176,7 +309,7 @@ haven't turned announcement emails off. `community_posts.broadcast_id` records t
 ## Database functions (portal, `withService` after the signed session)
 
 `student_space`, `student_communities` (what the member can open), `student_leaderboard`,
-`student_members`, `student_events`, `student_notifications`, `student_mark_notifications_read`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
+`student_members`, `student_events`, `student_chats`, `student_chat`, `student_send_chat`, `student_block_member`, `student_chat_unread`, `member_chat_notice`, `student_notifications`, `student_mark_notifications_read`, `student_profile`, `student_save_profile`, `community_reply_notice` (also called by
 the team's comment action after the RLS insert), `community_feed` / `community_post`
 / `community_create_post` / `community_add_comment` / `community_toggle_like` / `community_delete_own`
 (all gated by `community_is_member`), `ensure_general_community`. Staff use the tables under RLS

@@ -24,6 +24,8 @@ import {
   startZoomConnection,
   updateCalendar,
   zoomAuthConfigId,
+  zoomFailureReason,
+  ComposioError,
   zoomStartUrl,
 } from "../src";
 
@@ -111,6 +113,25 @@ describe("connecting Zoom through Composio", () => {
     expect(c.calls).toHaveLength(2); // cached
     process.env.COMPOSIO_ZOOM_AUTH_CONFIG_ID = "ac_env";
     expect(await zoomAuthConfigId(c.f)).toBe("ac_env");
+  });
+
+  it("skips a turned-off managed config, and a rejected API key is reported as a setup problem (not 'try again')", async () => {
+    const calls: string[] = [];
+    const list = (async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`);
+      return Response.json({ items: [{ id: "ac_off", status: "DISABLED", is_composio_managed: true }, { id: "ac_on", status: "ENABLED", is_composio_managed: true }] });
+    }) as typeof fetch;
+    expect(await zoomAuthConfigId(list)).toBe("ac_on");
+    expect(calls).toEqual(["GET /api/v3.1/auth_configs"]);
+    resetZoomAuthConfigCache();
+    const badKey = (async () => Response.json({ error: { message: "Invalid API key: ck_**abcd" } }, { status: 401 })) as unknown as typeof fetch;
+    const err = await startZoomConnection(undefined as unknown as UserTx, owner, "https://app.test/api/zoom/callback", badKey).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ComposioError);
+    expect((err as ComposioError).kind).toBe("key");
+    expect(zoomFailureReason(err)).toBe("setup");
+    expect(zoomFailureReason(new ComposioError("Composio: HTTP 502", 502))).toBe("retry");
+    expect(zoomFailureReason(new Error("db down"))).toBe("retry");
+    expect(await as(owner, (tx) => getMyZoomConnection(tx, owner))).toBeNull(); // nothing saved
   });
 
   it("each person gets their own Composio user id; a connection only counts when it's theirs and active", async () => {
