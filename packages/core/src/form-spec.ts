@@ -199,15 +199,22 @@ function mergeSettings(current: FormSettings, patch: FormSpecSettings | undefine
   return next;
 }
 
+/**
+ * Checks a described new form without saving it (also used by "Build with AI" before it saves): fields against the
+ * account's contact custom fields, an email or phone question, and the form builder's own checks. Throws ZodError or
+ * UserFacingError.
+ */
+export function checkNewFormSpec(input: { name: string; fields: FormSpecField[]; settings?: FormSpecSettings }, customFields: { key: string; label: string; readOnly: boolean }[]) {
+  const fields = buildFormFields(input.fields, customFields);
+  if (!fields.some((f) => f.kind === "email" || f.kind === "phone")) throw new UserFacingError("A form needs an email or phone field, so each lead becomes a contact.");
+  return saveFormInput.parse({ name: input.name, fields, settings: mergeSettings(NEW_FORM_SETTINGS, input.settings) });
+}
+
 type Scope = { agencyId: string; subAccountId: string; userId: string };
 
 /** Creates a form from a description. Returns the saved form (questions mapped to contact fields). */
 export async function createFormFromSpec(tx: UserTx, scope: Scope, input: { name: string; fields: FormSpecField[]; settings?: FormSpecSettings }): Promise<FormRecord> {
-  const defs = await listCustomFields(tx, scope.subAccountId);
-  const fields = buildFormFields(input.fields, defs);
-  if (!fields.some((f) => f.kind === "email" || f.kind === "phone")) throw new UserFacingError("A form needs an email or phone field, so each lead becomes a contact.");
-  const settings = mergeSettings(NEW_FORM_SETTINGS, input.settings);
-  const data = saveFormInput.parse({ name: input.name, fields, settings });
+  const data = checkNewFormSpec(input, await listCustomFields(tx, scope.subAccountId));
   const id = await createForm(tx, scope, data.name, { fields: data.fields, settings: data.settings });
   return (await getForm(tx, scope.subAccountId, id))!;
 }
