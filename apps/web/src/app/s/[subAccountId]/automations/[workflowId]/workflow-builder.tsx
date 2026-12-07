@@ -194,6 +194,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
           ? { type, calendarId: null }
           : type === "module_completed"
             ? { type, courseId: null, moduleNumber: null }
+          : type === "quiz_submitted"
+            ? { type, courseId: null, result: null }
           : isCourseTrigger(type)
             ? { type, courseId: null }
           : type === "community_access_granted" || type === "community_access_removed"
@@ -234,6 +236,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, linkId: null }
                 : type === "date_reminder"
                   ? { type, field: options.dateFields[0]?.id ?? "", offsetDays: 0, annual: true, hour: 9 }
+                : type === "schedule"
+                  ? { type, frequency: "weekly", weekdays: ["mon"], dayOfMonth: 1, time: "09:00", tags: [] }
                   : type === "webinar_watch_minutes"
                     ? { type, webinarId: null, minutes: 30 }
                     : isWebinarTrigger(type)
@@ -328,6 +332,17 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
               {trigger.type === "form_submitted" || trigger.type === "form_started" ? refMulti("Forms", options.forms, "Any form") : null}
               {isAppointmentTrigger(trigger.type) ? refMulti("Calendars", options.calendars, "Any calendar") : null}
               {isCourseTrigger(trigger.type) && "courseId" in trigger ? refSelect("Course", trigger.courseId, options.courses, (v) => setTrigger({ ...trigger, courseId: v }), "Any course") : null}
+              {trigger.type === "quiz_submitted" ? (
+                <div>
+                  <Label htmlFor="trig-quiz-result">Result</Label>
+                  <Select id="trig-quiz-result" value={trigger.result ?? ""} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, result: (e.target.value || null) as typeof trigger.result }); touch(); }}>
+                    <option value="">Passed or failed</option>
+                    <option value="passed">Passed</option>
+                    <option value="failed">Failed</option>
+                  </Select>
+                </div>
+              ) : null}
+              {trigger.type === "quiz_submitted" ? <p className="text-xs text-muted sm:col-span-2">Each time a student hands in a lesson quiz. Steps can use {"{{quiz.score}}"} (percent), {"{{quiz.result}}"}, {"{{quiz.lesson}}"} and {"{{quiz.course}}"}.</p> : null}
               {trigger.type === "community_access_granted" || trigger.type === "community_access_removed" ? refSelect("Community", trigger.communityId, options.communities, (v) => setTrigger({ ...trigger, communityId: v }), "Any community") : null}
               {trigger.type === "module_completed" ? (
                 <>
@@ -436,6 +451,56 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                       Every year (birthdays, anniversaries)
                     </label>
                   </div>
+                </>
+              ) : null}
+              {trigger.type === "schedule" ? (
+                <>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="w-40">
+                      <Label htmlFor="trig-sched-freq">Repeat</Label>
+                      <Select id="trig-sched-freq" value={trigger.frequency} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, frequency: e.target.value as typeof trigger.frequency }); touch(); }}>
+                        <option value="daily">Every day</option>
+                        <option value="weekly">Every week</option>
+                        <option value="monthly">Every month</option>
+                      </Select>
+                    </div>
+                    {trigger.frequency === "monthly" ? (
+                      <div className="w-28">
+                        <Label htmlFor="trig-sched-dom">On day</Label>
+                        <Input id="trig-sched-dom" type="number" min={1} max={31} value={trigger.dayOfMonth} disabled={!canEdit} onChange={(e) => { setTrigger({ ...trigger, dayOfMonth: Math.min(31, Math.max(1, Math.round(Number(e.target.value) || 1))) }); touch(); }} />
+                      </div>
+                    ) : null}
+                    <div className="w-32">
+                      <Label htmlFor="trig-sched-time" hint="client's time">At</Label>
+                      <Input id="trig-sched-time" type="time" value={trigger.time} disabled={!canEdit} onChange={(e) => { if (e.target.value) { setTrigger({ ...trigger, time: e.target.value.slice(0, 5) }); touch(); } }} />
+                    </div>
+                  </div>
+                  {trigger.frequency === "weekly" ? (
+                    <div className="sm:col-span-2">
+                      <Label hint="at least one">On</Label>
+                      <div className="flex flex-wrap gap-3" role="group" aria-label="Days of the week">
+                        {WEEKDAYS.map((d) => (
+                          <label key={d} className="flex items-center gap-1.5 text-sm capitalize text-ink">
+                            <input type="checkbox" className="size-4 accent-brand" checked={trigger.weekdays.includes(d)} disabled={!canEdit || (trigger.weekdays.length === 1 && trigger.weekdays.includes(d))} onChange={(e) => { setTrigger({ ...trigger, weekdays: e.target.checked ? WEEKDAYS.filter((x) => x === d || trigger.weekdays.includes(x)) : trigger.weekdays.filter((x) => x !== d) }); touch(); }} />
+                            {d}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                  <KeywordList
+                    id="trig-sched-tags"
+                    label="Contacts with any of these tags"
+                    keywords={trigger.tags}
+                    disabled={!canEdit}
+                    hint="none = every contact"
+                    placeholder="e.g. newsletter"
+                    onChange={(tags) => { setTrigger({ ...trigger, tags }); touch(); }}
+                  />
+                  <p className="text-xs text-muted sm:col-span-2">
+                    {trigger.frequency === "monthly" && trigger.dayOfMonth > 28 ? "In shorter months it runs on the last day. " : ""}
+                    Each run starts the automation once for every matching contact (big lists over a few minutes). Someone still in the previous run joins when they finish, if that&apos;s within 6 hours.
+                  </p>
                 </>
               ) : null}
               {trigger.type === "opportunity_stage_changed" || trigger.type === "opportunity_status_changed" ? (
@@ -977,6 +1042,19 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
       );
     case "remove_owner":
       return <div className={box}><p className="text-xs text-muted">Clears the contact&apos;s owner (they show as unassigned). Skipped when they have none.</p></div>;
+    case "set_conversation_ai":
+      return (
+        <div className={box}>
+          <div className="max-w-xs">
+            <Label htmlFor={f("ai")}>AI replies</Label>
+            <Select id={f("ai")} value={s.on ? "on" : "off"} disabled={disabled} onChange={(e) => onChange({ on: e.target.value === "on" })}>
+              <option value="off">Turn off (the team takes over)</option>
+              <option value="on">Turn on again</option>
+            </Select>
+          </div>
+          <p className="text-xs text-muted">For this contact&apos;s conversation only, like &ldquo;Stop AI&rdquo; / &ldquo;Let AI reply&rdquo; in Conversations. AI replies must be on in Conversations → AI replies. Skipped when the contact has no conversation yet or it already is.</p>
+        </div>
+      );
     case "edit_conversation":
       return (
         <div className={box}>
@@ -1970,7 +2048,7 @@ function EmailEventFields({ trigger, options, workflow, disabled, onChange }: { 
 }
 
 /** Keyword chips with an input (up to 20, no repeats in any case). */
-function KeywordList({ id, keywords, disabled, hint, placeholder, onChange }: { id: string; keywords: string[]; disabled: boolean; hint: string; placeholder: string; onChange: (k: string[]) => void }) {
+function KeywordList({ id, label = "Keywords", keywords, disabled, hint, placeholder, onChange }: { id: string; label?: string; keywords: string[]; disabled: boolean; hint: string; placeholder: string; onChange: (k: string[]) => void }) {
   const [value, setValue] = useState("");
   const add = () => {
     const v = value.trim().slice(0, 100);
@@ -1980,7 +2058,7 @@ function KeywordList({ id, keywords, disabled, hint, placeholder, onChange }: { 
   };
   return (
     <div className="sm:col-span-2">
-      <Label htmlFor={id} hint={hint}>Keywords</Label>
+      <Label htmlFor={id} hint={hint}>{label}</Label>
       <div className="flex flex-wrap items-center gap-2">
         {keywords.map((k) => (
           <span key={k} className="inline-flex items-center gap-1 rounded-full border border-brand bg-brand/10 px-3 py-1 text-sm text-brand">
