@@ -7,6 +7,7 @@ import {
   prepareAiRequest,
   recordAiUsage,
   suggestReply,
+  summarizeConversation,
   parseConversationBulkAction,
   saveChatWidget,
   saveConversationAi,
@@ -48,6 +49,7 @@ import {
   markConversationUnread,
   setConversationStarred,
   type ChannelKind,
+  type Weekday,
 } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { revalidatePath } from "next/cache";
@@ -388,6 +390,14 @@ export async function saveChatWidgetAction(subAccountId: string, _: ActionState,
         greeting: formText(form, "greeting"),
         color: formText(form, "color") || undefined,
         askPhone: form.get("askPhone") === "on",
+        hours: {
+          on: form.get("hoursOn") === "on",
+          days: form.getAll("hoursDays").map(String) as Weekday[],
+          from: formText(form, "hoursFrom") || undefined,
+          to: formText(form, "hoursTo") || undefined,
+        },
+        awayMessage: formText(form, "awayMessage"),
+        position: formText(form, "position") === "left" ? "left" : "right",
       }),
     );
     revalidatePath(`${path(subAccountId)}/channels`);
@@ -453,6 +463,19 @@ export async function suggestReplyAction(subAccountId: string, conversationId: s
     await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "suggest_reply", ...result.usage }));
     return result.text;
   }, "suggestReply");
+}
+
+/** "Summarise" (docs/CONVERSATIONS.md): the account's AI sums up the conversation; nothing is saved unless the person adds it as a note. */
+export async function summarizeConversationAction(subAccountId: string, conversationId: string): Promise<DataResult<{ summary: string; nextStep: string }>> {
+  return runDataAction(async () => {
+    const ctx = await requireModule(subAccountId, "conversations");
+    const scope = { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId };
+    const { context, credential, brand } = await asUser(async (tx) => ({ context: await loadReplyContext(tx, subAccountId, conversationId), ...(await prepareAiRequest(tx, scope)) }));
+    const ai = createAiClient(credential);
+    const { summary, nextStep, usage } = await summarizeConversation(ai, brand, context);
+    await asUser((tx) => recordAiUsage(tx, scope, { provider: ai.provider, model: ai.model, feature: "conversation_summary", ...usage }));
+    return { summary, nextStep };
+  }, "summarizeConversation");
 }
 
 /** Bulk actions on the ticked conversations (docs/CONVERSATIONS.md "Bulk actions"). */
