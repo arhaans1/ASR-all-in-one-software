@@ -102,3 +102,28 @@ what happened to the account's bookings over the last 7, 30 or 90 days.
 It reads as the signed-in person: without the Calendars module there is nothing to count. Code: `appointmentReport`
 and `appointmentTable` in `packages/core/src/appointment-report.ts`. MCP: `get_appointment_report`
 (docs/MCP-TOOLS.md "Appointment report").
+
+## Conversations
+
+**Reporting → Messages sent** (the tile) opens the conversation report (`/s/<account>/reporting/conversations`): the
+inbox over the last 7, 30 or 90 days (GHL's conversation reporting).
+
+| Column | Counts |
+|---|---|
+| Received / Sent | messages from contacts and messages sent to them on email, WhatsApp (API and QR), website chat, Facebook and Instagram. Internal notes, scheduled ("Send later") and cancelled messages aren't counted |
+| Conversations | conversations with a message in the range |
+| Waiting for a reply | the contact's messages that waited for an answer: their first after one of yours, or their very first (two in a row wait once) |
+| Reply rate | of those, how many got a reply (by anyone: a team member, an AI reply, an automation…) |
+| Median first reply | the median time from the waiting message to that first reply |
+
+- **Group by**: *Channel* (the default), or *Sent by*: each team member, AI replies, messages sent from the mailbox
+  itself, automations, and broadcasts and other sends; there "First replies" is how many first replies each sent and
+  how fast, and the row *From contacts* counts what came in and the messages still waiting.
+- The tiles cover the whole account: received (with conversations), sent, median first reply and reply rate (with how
+  many are still waiting).
+- **Download CSV** exports the same range and grouping (reply rate in %, median first reply in minutes).
+
+It reads as the signed-in person: without the Conversations module there is nothing to count. Code:
+`conversationReport` and `conversationTable` in `packages/core/src/conversation-report.ts`. MCP:
+`get_conversation_report` (docs/MCP-TOOLS.md "Conversation report").
+

@@ -99,6 +99,7 @@ Five phases; each ends with a real client using it end to end before the next st
 ### Phase 5 (in progress)
 - [x] Webinars: live (client's YouTube Live / Zoom) or evergreen (recording replayed at daily times, in sync per session); registration page with session picker; confirmation, 1-hour and "we're live" emails from the client's email account; room with countdown, synced video, offer button at a set minute; attendance and offer clicks tracked; automation triggers "registered" / "attended"
 - [x] Reporting dashboards (client dashboard with 7/30/90-day ranges; agency side-by-side report)
+- [x] Conversation report (Reporting → Messages sent): received / sent, reply rate and median first reply by channel or sender, CSV and MCP (docs/REPORTING.md "Conversations")
 - [x] Account Dashboard as the home screen: my tasks, upcoming appointments, unread conversations, open deals, newest contacts and key numbers, each shown by module and arranged per person (docs/REPORTING.md "Dashboard")
 - [x] Mobile: installable web app (Add to Home Screen) for the team app and for each client's student portal (own icon, no ASR branding); phone layout fixes (no sideways scrolling, no zoom on form fields)
 - [x] WhatsApp QR (unofficial, Baileys): always-on worker (apps/worker, Docker), QR linking under Channels, send and receive in the inbox, "Send WhatsApp (QR)" automation step. **Live since 2 Dec 2026** on a Vultr server in Mumbai (https://wa.asrmediapro.com/health); the app reaches it through `WHATSAPP_WORKER_URL` / `WHATSAPP_WORKER_SECRET` (apps/worker/README.md)
