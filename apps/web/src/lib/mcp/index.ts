@@ -11,6 +11,7 @@ import { lmsTools } from "./tools-lms";
 import { mediaTools } from "./tools-media";
 import { metaAdsTools } from "./tools-meta-ads";
 import { moreTools } from "./tools-more";
+import { webinarManageTools } from "./tools-webinars-manage";
 import { pageTools } from "./tools-pages";
 import { goalTools } from "./tools-goals";
 import { pipelineTools } from "./tools-pipelines";
@@ -57,6 +58,7 @@ export function buildMcpServer(identity: McpIdentity, origin: string) {
   domainTools(tool, ctx);
   mediaTools(tool, ctx);
   moreTools(tool, ctx);
+  webinarManageTools(tool, ctx);
   lmsTools(tool, ctx);
   productTools(tool, ctx);
   trackingTools(tool, ctx);

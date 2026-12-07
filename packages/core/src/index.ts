@@ -135,6 +135,7 @@ export * from "./client-workspace";
 export * from "./webinar-interactions";
 export * from "./webinar-live-state";
 export * from "./webinar-live";
+export * from "./webinar-settings";
 export * from "./youtube";
 export * from "./whatsapp-qr";
 export * from "./whatsapp-templates";
