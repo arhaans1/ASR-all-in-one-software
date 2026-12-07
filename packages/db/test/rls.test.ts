@@ -1960,7 +1960,7 @@ describe("projects", () => {
 
     // Without the projects module nobody can create one.
     expect(await pgError(as(portalClient, (tx) => tx.insert(projects).values({ ...base, name: "x" })))).toBe("42501");
-    const [project] = await as(ids.ownerA, (tx) => tx.insert(projects).values({ ...base, name: "Webinar funnel", funnelType: "Webinar" }).returning());
+    const [project] = await as(ids.ownerA, (tx) => tx.insert(projects).values({ ...base, name: "Webinar funnel", funnelType: "free_webinar" }).returning());
     await as(ids.ownerA, (tx) => tx.insert(projectNotes).values({ ...base, projectId: project!.id, notes: "Client is price sensitive" }));
     const [phase] = await as(ids.ownerA, (tx) => tx.insert(projectPhases).values({ ...base, projectId: project!.id, name: "Onboarding", dueAfter: "onboarding", dueDays: 3 }).returning());
     const [clientTask, teamTask] = await as(ids.ownerA, (tx) =>

@@ -1,6 +1,6 @@
 {
   "id": "5876d554-6214-416c-8d92-45de04640bcc",
-  "prevId": "eac4c7fe-eda9-4f2c-9297-47ab352b5d17",
+  "prevId": "2dc6289b-a517-4fc3-a867-7db86afb3ffd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1121,6 +1121,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "funnel_type": {
+          "name": "funnel_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "deleted_at": {
           "name": "deleted_at",
           "type": "timestamp with time zone",
@@ -1160,9 +1166,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "sub_accounts_agency_idx": {
           "name": "sub_accounts_agency_idx",
@@ -1175,35 +1181,35 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "sub_accounts_agency_id_agencies_id_fk": {
           "name": "sub_accounts_agency_id_agencies_id_fk",
           "tableFrom": "sub_accounts",
+          "tableTo": "agencies",
           "columnsFrom": [
             "agency_id"
           ],
-          "tableTo": "agencies",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "sub_accounts_id_agency_key": {
           "name": "sub_accounts_id_agency_key",
+          "nullsNotDistinct": false,
           "columns": [
             "id",
             "agency_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1219,6 +1225,10 @@
         "sub_accounts_status_check": {
           "name": "sub_accounts_status_check",
           "value": "\"sub_accounts\".\"status\" in ('active', 'suspended')"
+        },
+        "sub_accounts_funnel_type_check": {
+          "name": "sub_accounts_funnel_type_check",
+          "value": "\"sub_accounts\".\"funnel_type\" in ('free_webinar', 'paid_webinar', 'vsl_call', 'paid_vsl_call', 'long_form_call', 'cam', 'lead_magnet')"
         }
       },
       "isRLSEnabled": false
@@ -17961,74 +17971,74 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "projects_operator_id_profiles_id_fk": {
           "name": "projects_operator_id_profiles_id_fk",
           "tableFrom": "projects",
+          "tableTo": "profiles",
           "columnsFrom": [
             "operator_id"
           ],
-          "tableTo": "profiles",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         },
         "projects_created_by_profiles_id_fk": {
           "name": "projects_created_by_profiles_id_fk",
           "tableFrom": "projects",
+          "tableTo": "profiles",
           "columnsFrom": [
             "created_by"
           ],
-          "tableTo": "profiles",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         },
         "projects_sub_account_fk": {
           "name": "projects_sub_account_fk",
           "tableFrom": "projects",
+          "tableTo": "sub_accounts",
           "columnsFrom": [
             "sub_account_id",
             "agency_id"
           ],
-          "tableTo": "sub_accounts",
           "columnsTo": [
             "id",
             "agency_id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "projects_id_sub_account_key": {
           "name": "projects_id_sub_account_key",
+          "nullsNotDistinct": false,
           "columns": [
             "id",
             "sub_account_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
       "checkConstraints": {
         "projects_funnel_type_check": {
           "name": "projects_funnel_type_check",
-          "value": "\"projects\".\"funnel_type\" in ('VSL', 'Webinar', 'CAM')"
+          "value": "\"projects\".\"funnel_type\" in ('free_webinar', 'paid_webinar', 'vsl_call', 'paid_vsl_call', 'long_form_call', 'cam', 'lead_magnet')"
         },
         "projects_status_check": {
           "name": "projects_status_check",
-          "value": "\"projects\".\"status\" in ('onboarding', 'in_progress', 'pending_approval', 'on_hold', 'launched', 'closed', 'archived')"
+          "value": "\"projects\".\"status\" in ('onboarding', 'in_progress', 'pending_approval', 'ready_to_launch', 'on_hold', 'launched', 'closed', 'archived')"
         }
       },
       "isRLSEnabled": false
