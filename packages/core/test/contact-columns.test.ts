@@ -71,3 +71,22 @@ describe("contacts list columns", () => {
     });
   });
 });
+
+describe("Contacts table sort", () => {
+  it("reads a saved sort, falling back to newest first", async () => {
+    const { parseContactSort, serializeContactSort } = await import("../src/contact-columns");
+    expect(parseContactSort("name")).toEqual({ key: "name", desc: false });
+    expect(parseContactSort("-lead_score")).toEqual({ key: "lead_score", desc: true });
+    expect(parseContactSort("cf:city")).toEqual({ key: "added", desc: true });
+    expect(parseContactSort(undefined)).toEqual({ key: "added", desc: true });
+    expect(serializeContactSort({ key: "updated", desc: true })).toBe("-updated");
+  });
+
+  it("flips the same column; a new one starts A to Z, or newest / highest first", async () => {
+    const { nextContactSort } = await import("../src/contact-columns");
+    expect(nextContactSort({ key: "name", desc: false }, "name")).toEqual({ key: "name", desc: true });
+    expect(nextContactSort({ key: "added", desc: true }, "email")).toEqual({ key: "email", desc: false });
+    expect(nextContactSort({ key: "name", desc: false }, "lead_score")).toEqual({ key: "lead_score", desc: true });
+    expect(nextContactSort({ key: "added", desc: true }, "added")).toEqual({ key: "added", desc: false });
+  });
+});

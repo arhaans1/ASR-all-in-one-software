@@ -62,6 +62,12 @@ Any lesson can have a quiz (lesson editor → **Quiz**):
 - **Pass mark** (default 70%).
 - **Must pass to complete the lesson**: when on, the "Mark as complete" button is replaced by the quiz, and passing
   completes the lesson. Without it, passing also completes the lesson, but students can still mark it complete.
+- **Write questions with AI** (GoHighLevel's AI quiz generator): the account's own AI key writes 5 multiple-choice
+  questions from the lesson's title and notes, skipping ones the quiz already asks. They're added to the quiz (a blank
+  starter question is replaced) for the person to check and change before **Save lesson**; nothing is saved by the AI.
+  Each question goes through the same check as the editor, and ones that don't fit are dropped
+  (`writeQuizQuestions` in `@asr/core/quiz-ai`, `writeQuizQuestionsAction`; counts as an AI request of the plan, feature
+  `quiz_questions`).
 
 How it works:
 
@@ -108,6 +114,36 @@ How it works:
   allows only "approved" or "changes", records who reviewed it and when, and adds the lesson's completion on
   approval. Answers are audited.
 - AI connector: `create_course` lessons take `assignment: { prompt, required }` (null removes it).
+
+## Completing with the video
+
+Course Settings → **Lessons with a video** (GHL's "complete the lesson when the video ends"):
+
+- **Students mark them complete** (the default): as before, the student presses **Mark as complete**.
+- **Complete when the video ends**: when the lesson's video plays to the end, the lesson is marked complete (and with
+  lessons in order the next one opens). **Mark as complete** is still there.
+- **Watch to the end, then mark complete**: the button shows once the video has played to the end; before that the
+  lesson says "Watch the video to the end to complete this lesson."
+
+Only players that report the end follow the setting: YouTube links (the wrapped player) and video files (.mp4 and the
+like). Vimeo, Loom, Google Drive and Bunny lessons, lessons with only a link, and lessons without a video work as
+"Students mark them complete". A required quiz or assignment still decides when the lesson completes. The end is
+reported by the student's browser, so this guides students rather than proving they watched; the team can still see
+and change progress.
+
+- Stored as `courses.video_completion` (`manual` / `auto` / `required`, migration 0616); `app.student_course` returns it
+  (0617). Completing goes through the same `app.student_set_progress` as the button.
+- AI connector: `create_course` / `update_course` take `video_completion`.
+
+## Picking up where they left off
+
+Lesson videos pick up where the student stopped watching (GHL memberships "resume video"). While a YouTube video or
+video file plays, the portal saves the student's place about every 15 seconds (`lesson_video_positions`, written only
+by `app.student_save_video_position` through the student portal, after the signed student session is checked). Next
+time the lesson opens, the player starts there and the lesson says "Picks up at 2:05, where you left off." A place in
+the first 10 seconds or the last 15 starts from the beginning, and so does a video watched to the end. The team can
+read the positions (courses module); nobody signed in can write them. Vimeo, Loom, Drive and Bunny players don't
+report their place, so they start from the beginning.
 
 ## Free preview
 

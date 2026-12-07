@@ -22,6 +22,7 @@ import {
   setProductStock,
   setProductPlanGroup,
   setProductStatus,
+  duplicateProduct,
   UserFacingError,
   zonedTimeToUtc,
   type ProviderKey,
@@ -97,6 +98,16 @@ export async function setProductStatusAction(subAccountId: string, productId: st
     await requireModule(subAccountId, "payments");
     await asUser((tx) => setProductStatus(tx, subAccountId, productId, status));
     revalidatePath(path(subAccountId));
+  });
+}
+
+/** "Duplicate" (docs/DUPLICATE.md): a copy of the product, listed with the others. */
+export async function duplicateProductAction(subAccountId: string, productId: string, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    const ctx = await requireModule(subAccountId, "payments");
+    const copy = await asUser((tx) => duplicateProduct(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, productId));
+    revalidatePath(path(subAccountId));
+    return { message: `Added "${copy.name}".` };
   });
 }
 

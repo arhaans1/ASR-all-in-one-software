@@ -1,5 +1,5 @@
-import { calendarChoices, canManage, listEmailTemplates, workflowEmailChoices, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listBroadcasts, listCustomFields, listCustomValues, listMetaDatasets, listSocialAccounts, listSocialPostChoices, listTemplates, listTriggerLinks, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
-import { ArrowLeft } from "lucide-react";
+import { calendarChoices, canManage, listEmailTemplates, workflowEmailChoices, communityChoices, courseChoices, formChoices, getWorkflow, listAccountPeople, listChannels, listBroadcasts, listCustomFields, listCustomValues, listMetaDatasets, listSocialAccounts, listSocialPostChoices, listTemplates, listTriggerLinks, pageChoices, pipelineChoices, productChoices, templateChoice, webinarChoices, workflowChoices, workflowFunnelDataset, workflowProgress, oneByOne } from "@asr/core";
+import { ArrowLeft, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -7,8 +7,9 @@ import { WorkflowBuilder } from "./workflow-builder";
 
 export const metadata = { title: "Workflow" };
 
-export default async function WorkflowPage({ params }: { params: Promise<{ subAccountId: string; workflowId: string }> }) {
+export default async function WorkflowPage({ params, searchParams }: { params: Promise<{ subAccountId: string; workflowId: string }>; searchParams: Promise<{ ai?: string }> }) {
   const { subAccountId, workflowId } = await params;
+  const { ai } = await searchParams;
   const validId = /^[0-9a-f-]{36}$/i.test(workflowId);
   // Everything loads while the access check runs (RLS applies), in two transactions side by side,
   // the pickers in one and the workflow in the other. The pickers only need ids and names (packages/core/src/choices.ts).
@@ -48,6 +49,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
             () => workflowChoices(tx, subAccountId).catch(() => []),
             () => workflowEmailChoices(tx, subAccountId).catch(() => []),
             () => listEmailTemplates(tx, subAccountId).catch(() => []),
+            () => pageChoices(tx, subAccountId).catch(() => []),
           ),
         )
       : Promise.resolve(null),
@@ -55,7 +57,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
   const ctx = await requireModule(subAccountId, "automations");
   if (!validId) notFound();
   const [main, lists, people] = await Promise.all([workflow(), pickers(), asUser((tx) => listAccountPeople(tx, ctx.agency.id, subAccountId)).catch(() => [])]);
-  const [forms, calendars, products, courses, communities, webinars, pipelines, otherWorkflows, workflowEmails, emailTemplates] = lists ?? [[], [], [], [], [], [], [], [], [], []];
+  const [forms, calendars, products, courses, communities, webinars, pipelines, otherWorkflows, workflowEmails, emailTemplates, sitePages] = lists ?? [[], [], [], [], [], [], [], [], [], [], []];
   const data = main
     ? {
         ...main,
@@ -65,6 +67,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
         courses,
         communities,
         webinars,
+        sitePages,
         pipelines,
         otherWorkflows,
         workflowEmails,
@@ -80,6 +83,15 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
       <Link href={`/s/${subAccountId}/automations`} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
         <ArrowLeft className="size-4" /> Automations
       </Link>
+      {ai !== undefined ? (
+        <div role="status" className="mb-4 rounded-lg border border-accent/30 bg-accent/5 px-4 py-3 text-sm" data-ai-built>
+          <p className="flex items-center gap-1.5 font-medium text-ink">
+            <Sparkles className="size-4 text-accent" aria-hidden /> Built with AI as a draft
+          </p>
+          {ai ? <p className="mt-1 text-muted">{ai.slice(0, 400)}</p> : null}
+          <p className="mt-1 text-muted">Check the trigger and every message (fill in anything in [square brackets]), then turn it on.</p>
+        </div>
+      ) : null}
       <WorkflowBuilder
         key={JSON.stringify([data.wf.status, data.wf.steps.length])}
         subAccountId={subAccountId}
@@ -96,6 +108,7 @@ export default async function WorkflowPage({ params }: { params: Promise<{ subAc
           courses: data.courses.map((c) => ({ id: c.id, name: c.title })),
           communities: data.communities.map((c) => ({ id: c.id, name: c.name })),
           webinars: data.webinars.map((w) => ({ id: w.id, name: w.title })),
+          pages: data.sitePages.map((p) => ({ id: p.id, name: `${p.title || "Untitled"} (/${p.slug})` })),
           workflows: data.otherWorkflows.filter((w) => w.id !== workflowId).map((w) => ({ id: w.id, name: w.status === "active" ? w.name : `${w.name} (${w.status})` })),
           links: data.links.map((l) => ({ id: l.id, name: `${l.name} ({{trigger_link.${l.slug}}})` })),
           dateFields: data.dateFields.map((f) => ({ id: f.key, name: f.label })),

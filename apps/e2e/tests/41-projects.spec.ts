@@ -3,14 +3,14 @@ import { db, newWorkspace } from "./helpers";
 
 test("projects: an empty board, a phase with a team task and a client task; ticking one updates progress and what's waiting on the client", async ({ page }) => {
   const { subAccountId } = await newWorkspace(page, "Launch");
-  await page.goto(`/s/${subAccountId}/projects`);
+  await page.goto(`/s/${subAccountId}/dashboard/project`);
   await page.getByRole("button", { name: "New project" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Project name").fill("Website relaunch");
   await dialog.getByLabel("Start from").selectOption("");
   await dialog.getByRole("button", { name: "Create project" }).click();
-  await page.waitForURL(/projects\/[0-9a-f-]{36}/);
-  const projectId = /projects\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+  await page.waitForURL(/dashboard\/project\?project=[0-9a-f-]{36}/);
+  const projectId = /project=([0-9a-f-]{36})/.exec(page.url())![1]!;
 
   await page.getByRole("button", { name: "Add phase" }).click();
   await expect(page.getByText("Phase 1").first()).toBeVisible();

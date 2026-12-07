@@ -1,4 +1,4 @@
-import { canExportDeals, canManage, contactDisplayName, contactPickList, getPreferences, listCustomFields, listPipelineSummaries, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
+import { canExportDeals, canManage, contactDisplayName, contactPickList, getPreferences, listAccountPeople, listCustomFields, listWorkflows, listPipelineSummaries, listTags, loadBoard, parseDealCard, visibleModules, type DealStatus, oneByOne } from "@asr/core";
 import { Download, KanbanSquare, List, SlidersHorizontal, Upload } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink, buttonClass, cn, EmptyState, PageHeader } from "@/components/ui";
@@ -61,7 +61,21 @@ export default async function OpportunitiesPage({
   const canReadContacts = visible.some((m) => m.key === "contacts");
   const canConverse = visible.some((m) => m.key === "conversations");
 
-  const [loaded, picked] = await Promise.all([boardData(), pickLoad()]);
+  // The list view's bulk bar: the team for "Assign owner", the contact tags for "Tag contacts" and the active
+  // automations for "Add to automation" (people who can edit automations).
+  const canEnroll =
+    (ctx.level === "platform_admin" || ctx.permissions.includes("automations.edit")) && visible.some((m) => m.key === "automations");
+  const bulkLoad =
+    view === "list"
+      ? asUser((tx) =>
+          oneByOne(
+            () => listAccountPeople(tx, ctx.agency.id, subAccountId),
+            () => (canReadContacts ? listTags(tx, subAccountId) : Promise.resolve([])),
+            async () => (canEnroll ? (await listWorkflows(tx, subAccountId)).filter((w) => w.status === "active") : []),
+          ),
+        ).catch(() => null)
+      : Promise.resolve(null);
+  const [loaded, picked, bulk] = await Promise.all([boardData(), pickLoad(), bulkLoad]);
   const pickList = canReadContacts ? picked : [];
   const data = loaded ? { ...loaded, contacts: pickList } : null;
 
@@ -128,6 +142,9 @@ export default async function OpportunitiesPage({
         timeZone={ctx.subAccount.timezone}
         view={view}
         status={status}
+        people={bulk?.[0].map((p) => ({ value: p.userId, label: p.name }))}
+        knownTags={bulk?.[1].map((t) => t.tag)}
+        workflows={bulk?.[2].map((w) => ({ value: w.id, label: w.name }))}
         access={{ conversations: canConverse, contacts: canReadContacts }}
         toolbar={
           <>

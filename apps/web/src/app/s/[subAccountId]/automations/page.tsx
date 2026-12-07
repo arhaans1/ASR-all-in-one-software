@@ -1,10 +1,10 @@
-import { canManage, listWorkflows, TRIGGER_TYPES, type TriggerType } from "@asr/core";
+import { canManage, listWorkflows, TRIGGER_TYPES, WORKFLOW_RECIPES, type TriggerType } from "@asr/core";
 import { Folder, Workflow } from "lucide-react";
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
-import { Badge, EmptyState, Field, PageHeader, table } from "@/components/ui";
+import { Badge, EmptyState, Field, PageHeader, SelectField, Label, Textarea, table } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
-import { createWorkflowAction, moveWorkflowFolderAction } from "./actions";
+import { buildWorkflowWithAiAction, createWorkflowAction, moveWorkflowFolderAction } from "./actions";
 
 export const metadata = { title: "Automations" };
 const STATUS = { active: ["success", "On"], paused: ["warning", "Paused"], draft: ["neutral", "Draft"] } as const;
@@ -29,10 +29,48 @@ export default async function AutomationsPage({ params, searchParams }: { params
     </datalist>
   ) : null;
   const folderHint = "Group automations, e.g. “Webinar” or “Onboarding”. Leave empty for none.";
+  const buildWithAi = manage ? (
+    <FormDialog trigger="Build with AI" triggerVariant="secondary" title="Build an automation with AI" description="Describe what should start it and what should happen. Your AI writes it as a draft; nothing runs until you turn it on." action={buildWorkflowWithAiAction.bind(null, subAccountId)} submitLabel="Build it">
+      <div>
+        <Label htmlFor="ai-description">What should it do?</Label>
+        <Textarea
+          id="ai-description"
+          name="description"
+          required
+          minLength={10}
+          maxLength={2000}
+          rows={5}
+          autoFocus
+          placeholder="e.g. When someone fills in the free consultation form, send a WhatsApp welcome straight away, an email the next day with what to expect, and if they haven't booked after 3 days, create a task to call them."
+        />
+      </div>
+      <Field label="Folder" name="folder" maxLength={40} list={folderList ? "workflow-folders" : undefined} defaultValue={current === NO_FOLDER ? "" : current} hint={folderHint} />
+      <p className="text-xs text-muted">Uses your AI key (Pages → AI settings) and counts as one AI request, or two if the first answer needs fixing.</p>
+    </FormDialog>
+  ) : null;
   const create = manage ? (
     <FormDialog trigger="New workflow" title="New workflow" description="Pick a trigger and add steps on the next screen." action={createWorkflowAction.bind(null, subAccountId)} submitLabel="Create">
       <Field label="Name" name="name" required autoFocus placeholder="e.g. New lead follow-up" />
       <Field label="Folder" name="folder" maxLength={40} list={folderList ? "workflow-folders" : undefined} defaultValue={current === NO_FOLDER ? "" : current} hint={folderHint} />
+      <SelectField label="Start from" name="recipe" defaultValue="">
+        <option value="">A blank workflow</option>
+        {WORKFLOW_RECIPES.map((r) => (
+          <option key={r.key} value={r.key}>
+            Recipe: {r.name}
+          </option>
+        ))}
+      </SelectField>
+      <details className="text-xs text-muted" data-workflow-recipes>
+        <summary className="cursor-pointer">What the recipes do</summary>
+        <ul className="mt-1 list-disc space-y-1 pl-4">
+          {WORKFLOW_RECIPES.map((r) => (
+            <li key={r.key}>
+              <span className="font-medium text-ink">{r.name}</span>: {r.description}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-1">A recipe fills in the trigger, steps and when to stop. Change anything, then turn it on.</p>
+      </details>
     </FormDialog>
   ) : null;
   const chip = (value: string, label: string, count: number) => (
@@ -56,6 +94,7 @@ export default async function AutomationsPage({ params, searchParams }: { params
             <Link href={`/s/${subAccountId}/automations/links`} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm font-medium text-ink hover:bg-surface-muted">
               Trigger links
             </Link>
+            {buildWithAi}
             {create}
           </div>
         }

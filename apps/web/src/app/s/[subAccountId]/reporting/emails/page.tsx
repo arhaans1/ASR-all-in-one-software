@@ -1,0 +1,106 @@
+import { EMAIL_GROUPS, emailGroup, emailRate, emailReport, reportDays, type EmailGroup } from "@asr/core";
+import Link from "next/link";
+import { DailyBars, StatTile } from "@/components/charts";
+import { PillTabs } from "@/components/pill-tabs";
+import { RangeTabs } from "@/components/range-tabs";
+import { Card, CardBody, CardHeader, EmptyState, PageHeader, table } from "@/components/ui";
+import { asUser, requireModule, startLoading } from "@/lib/session";
+
+export const metadata = { title: "Email report" };
+const num = (v: number) => v.toLocaleString("en-IN");
+const pct = (v: number | null) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
+const dayLabel = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
+/** Emails sent, delivered, opened, clicked, bounced and unsubscribes (docs/REPORTING.md "Emails"), by source, email or day. */
+export default async function EmailReportPage({ params, searchParams }: { params: Promise<{ subAccountId: string }>; searchParams: Promise<{ days?: string; by?: string }> }) {
+  const { subAccountId } = await params;
+  const sp = await searchParams;
+  const days = reportDays(sp.days);
+  const group = emailGroup(sp.by);
+  const load = startLoading(asUser((tx) => emailReport(tx, subAccountId, days, { group })));
+  await requireModule(subAccountId, "reporting");
+  const r = await load();
+  const base = `/s/${subAccountId}/reporting/emails`;
+  const href = (by: EmailGroup) => `${base}?days=${days}&by=${by}`;
+  const t = r.totals;
+  return (
+    <>
+      <PageHeader
+        title="Emails"
+        description="Every email this account sent: delivered, opened, clicked, bounced and unsubscribes."
+        eyebrow={<Link href={`/s/${subAccountId}/reporting`} className="hover:text-ink">← Reporting</Link>}
+        actions={<RangeTabs base={base} days={days} query={`by=${group}`} />}
+      />
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <PillTabs label="Group by" tabs={(Object.keys(EMAIL_GROUPS) as EmailGroup[]).map((g) => ({ href: href(g), label: EMAIL_GROUPS[g], on: g === group }))} />
+        <a href={`${base}/export?days=${days}&by=${group}`} className="ml-auto text-sm font-medium text-brand hover:underline">
+          Download CSV
+        </a>
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-email-totals="">
+        <StatTile label="Emails sent" value={num(t.sent)} hint={t.failed ? `${num(t.failed)} couldn't be sent` : undefined} />
+        <StatTile label="Open rate" value={pct(emailRate(t.opened, t))} hint={`${num(t.opened)} opened of ${num(t.delivered)} delivered`} />
+        <StatTile label="Click rate" value={pct(emailRate(t.clicked, t))} hint={`${num(t.clicked)} clicked`} />
+        <StatTile label="Bounced" value={num(t.bounced)} hint={`${num(t.unsubscribed)} unsubscribed`} />
+      </div>
+      <Card className="mt-6">
+        <CardHeader title="Emails sent per day" />
+        <CardBody>
+          <DailyBars points={r.byDay} format={num} label="Emails sent per day" />
+        </CardBody>
+      </Card>
+
+      <Card className="mt-6" data-email-report="">
+        <CardHeader
+          title={`By ${EMAIL_GROUPS[group].toLowerCase()}`}
+          description="Open and click rates are out of delivered emails. Emails sent from your own mailbox or mail server aren't tracked, so they show as sent only. An unsubscribe counts against the last email the contact got before it."
+        />
+        <CardBody className="p-0">
+          {r.rows.length === 0 ? (
+            <div className="p-6">
+              <EmptyState title="No emails in this range">Emails from automations, broadcasts and the inbox show here.</EmptyState>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className={table.table}>
+                <thead className={table.head}>
+                  <tr>
+                    <th className={table.th}>{EMAIL_GROUPS[group]}</th>
+                    <th className={`${table.th} text-right`}>Sent</th>
+                    <th className={`${table.th} text-right`}>Delivered</th>
+                    <th className={`${table.th} text-right`}>Opened</th>
+                    <th className={`${table.th} text-right`}>Clicked</th>
+                    <th className={`${table.th} text-right`}>Bounced</th>
+                    <th className={`${table.th} text-right`}>Failed</th>
+                    <th className={`${table.th} text-right`}>Unsubscribed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {r.rows.map((x) => (
+                    <tr key={x.key} className={table.row} data-row={x.label}>
+                      <td className={`${table.td} font-medium text-ink`}>
+                        {group === "day" ? dayLabel.format(new Date(`${x.label}T00:00:00Z`)) : x.label}
+                        {x.detail ? <span className="block text-xs font-normal text-muted">{x.detail}</span> : null}
+                      </td>
+                      <td className={`${table.td} text-right tabular-nums`}>{num(x.sent)}</td>
+                      <td className={`${table.td} text-right tabular-nums`}>{num(x.delivered)}</td>
+                      <td className={`${table.td} text-right tabular-nums`}>
+                        {num(x.opened)} <span className="text-xs text-muted">{pct(emailRate(x.opened, x))}</span>
+                      </td>
+                      <td className={`${table.td} text-right tabular-nums`}>
+                        {num(x.clicked)} <span className="text-xs text-muted">{pct(emailRate(x.clicked, x))}</span>
+                      </td>
+                      <td className={`${table.td} text-right tabular-nums`}>{num(x.bounced)}</td>
+                      <td className={`${table.td} text-right tabular-nums`}>{num(x.failed)}</td>
+                      <td className={`${table.td} text-right tabular-nums`}>{num(x.unsubscribed)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardBody>
+      </Card>
+    </>
+  );
+}

@@ -18,9 +18,10 @@ import {
   requireSubAccount,
   startLoading,
 } from "@/lib/session";
-import { appMetadata } from "@/lib/pwa";
+import { appMetadata, appViewport } from "@/lib/pwa";
 
 export const metadata = appMetadata;
+export const viewport = appViewport;
 
 const LEVEL_LABEL = {
   platform_admin: "Super admin",
@@ -71,8 +72,9 @@ export default async function SubAccountLayout({
               },
             ]
           : []),
+        // Client onboarding and Projects are tabs of the Dashboard (docs/ONBOARDING-REVAMP.md §2), not sidebar items.
         ...visible.flatMap((m) => [
-          {
+          ...(m.key === "onboarding" || m.key === "projects" ? [] : [{
             href: `${base}/${modulePath(m.key)}`,
             label: m.label,
             icon:
@@ -94,9 +96,10 @@ export default async function SubAccountLayout({
                   onboarding: "onboarding",
                   meta_ads: "meta_ads",
                   project_studio: "project_studio",
+                  docs: "docs",
                 } as Record<string, NavIcon>
               )[m.key] ?? ("opportunities" as NavIcon),
-          },
+          }]),
           // Forms live under the same "Pages & websites" permission.
           ...(m.key === "funnels"
             ? [

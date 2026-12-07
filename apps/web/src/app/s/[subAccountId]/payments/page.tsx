@@ -50,6 +50,7 @@ import {
   setProductSalesRoleAction,
   setProductStockAction,
   setProductStatusAction,
+  duplicateProductAction,
   setPlanGroupAction,
   setProductAccessAction,
 } from "./actions";
@@ -351,6 +352,9 @@ export default async function PaymentsPage({ params }: { params: Promise<{ subAc
                             planGroup: setPlanGroupAction.bind(null, subAccountId, p.id),
                           }}
                         />
+                        <ActionForm action={duplicateProductAction.bind(null, subAccountId, p.id)}>
+                          <SubmitButton variant="ghost" size="sm" aria-label={`Duplicate ${p.name}`}>Duplicate</SubmitButton>
+                        </ActionForm>
                         <ActionForm action={setProductStatusAction.bind(null, subAccountId, p.id, p.status === "active" ? "archived" : "active")}>
                           <SubmitButton variant="ghost" size="sm">{p.status === "active" ? "Archive" : "Restore"}</SubmitButton>
                         </ActionForm>

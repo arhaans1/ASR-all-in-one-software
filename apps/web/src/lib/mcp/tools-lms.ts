@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  duplicateCourse,
   addLesson,
   addModule,
   createCommunity,
@@ -69,6 +70,7 @@ const courseShape = {
   certificate_signer: z.string().max(120).optional(),
   comments_enabled: z.boolean().optional(),
   lessons_in_order: z.boolean().optional().describe("Each lesson opens once the ones before it are complete"),
+  video_completion: z.enum(["manual", "auto", "required"]).optional().describe("Lessons with a YouTube video or video file: manual (students mark them), auto (complete when the video ends) or required (Mark as complete shows once it ends)"),
   unlock_level: z.number().int().min(2).max(9).nullable().optional().describe("Members open the course themselves, free, once they reach this community level (2-9); null turns it off"),
   modules: z.array(moduleShape).max(50).optional().describe("Modules and lessons in order. Matched by title: missing ones are added, existing ones updated; nothing is deleted."),
   group: z.boolean().optional().describe("true: give the course its own discussion group (its students join it)"),
@@ -138,7 +140,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
     const t = { agencyId: a.scope.agencyId, subAccountId: sub };
     let c = await getCourse(tx, sub, courseId);
     if (!c) throw new UserFacingError("No course with that id in this client account.");
-    const details = [args.title, args.description, args.cover_image_url, args.status, args.certificate_enabled, args.certificate_signer, args.comments_enabled, args.lessons_in_order, args.unlock_level];
+    const details = [args.title, args.description, args.cover_image_url, args.status, args.certificate_enabled, args.certificate_signer, args.comments_enabled, args.lessons_in_order, args.video_completion, args.unlock_level];
     if (details.some((v) => v !== undefined)) {
       await updateCourse(tx, sub, courseId, {
         title: args.title ?? c.title,
@@ -149,6 +151,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
         certificateSigner: args.certificate_signer,
         commentsEnabled: args.comments_enabled,
         lessonsInOrder: args.lessons_in_order,
+        videoCompletion: args.video_completion,
         unlockLevel: args.unlock_level,
       });
     }
@@ -203,6 +206,19 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
       return ctx.as(async (tx) => {
         await applyCourse(tx, a, course_id, args, false);
         return courseOut(tx, a.scope.subAccountId, course_id);
+      });
+    },
+  );
+
+  tool(
+    "duplicate_course",
+    "Copy a course as a new draft: its settings, modules (with drip) and lessons (video, notes, attachments, quiz, assignment, free preview), and a bundle's courses. Students, progress and comments stay with the original. Returns the copy like create_course.",
+    { ...subArg, course_id: z.uuid() },
+    async ({ sub_account_id, course_id }) => {
+      const a = await admin(sub_account_id, "courses");
+      return ctx.as(async (tx) => {
+        const id = await duplicateCourse(tx, a.scope, course_id);
+        return courseOut(tx, a.scope.subAccountId, id);
       });
     },
   );

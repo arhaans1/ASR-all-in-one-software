@@ -101,6 +101,33 @@ export default async function DocumentSettingsPage({ params }: { params: Promise
           </CardBody>
         </Card>
 
+        <Card data-sign-reminder-settings="">
+          <CardHeader
+            title="Reminders to sign"
+            description="Email whoever hasn't answered a proposal, estimate or contract yet (the client, and other signers on their own links), from your account's email, from 9 am. Each document can turn them off. Proposals and estimates past their date, and people with Do not disturb on for email, get none."
+          />
+          <CardBody className="space-y-4">
+            <Checkbox name="signRemindersEnabled" label="Send reminders to sign or accept" defaultChecked={s.signRemindersEnabled} />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField label="Every" name="signReminderEvery" defaultValue={String(s.signReminderEvery)}>
+                {Array.from({ length: 14 }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>
+                    {n === 1 ? "Every day" : `Every ${n} days`}
+                  </option>
+                ))}
+              </SelectField>
+              <SelectField label="Up to" name="signReminderMax" defaultValue={String(s.signReminderMax)}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 1 ? "1 reminder" : `${n} reminders`} per person
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+            <p className="text-xs text-muted">The first goes that many days after it was sent. Sending it again after a decline starts over.</p>
+          </CardBody>
+        </Card>
+
         <Card>
           <CardHeader title="Default text" description="New documents start with these; change them on any document." />
           <CardBody className="space-y-4">

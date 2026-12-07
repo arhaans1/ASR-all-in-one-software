@@ -6,9 +6,10 @@ import { WorkspaceList } from "@/components/home/workspace-list";
 import { AppShell } from "@/components/shell/app-shell";
 import { PageHeader } from "@/components/ui";
 import { getShellData } from "@/lib/session";
-import { appMetadata } from "@/lib/pwa";
+import { appMetadata, appViewport } from "@/lib/pwa";
 
 export const metadata = appMetadata;
+export const viewport = appViewport;
 
 /**
  * The chooser, worded for the person's level (docs/HIERARCHY.md "Where people land"). Agency people and the super
