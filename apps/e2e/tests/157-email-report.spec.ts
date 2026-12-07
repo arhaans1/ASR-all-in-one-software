@@ -7,10 +7,12 @@ test("reporting: email report by source, email and day, with CSV", async ({ page
   const [wf] = await db`insert into workflows (agency_id, sub_account_id, name) values (${agencyId}, ${subAccountId}, 'Welcome series') returning id`;
   const [contact] = await db`insert into contacts (agency_id, sub_account_id, first_name, email) values (${agencyId}, ${subAccountId}, 'Asha', 'asha@example.com') returning id`;
   const [c] = await db`insert into conversations (agency_id, sub_account_id, contact_id) values (${agencyId}, ${subAccountId}, ${contact!.id}) returning id`;
+  // All three on one India day (yesterday noon onwards), so "Day" shows one row whatever time the test runs.
+  const [{ base }] = await db`select ((date_trunc('day', now() at time zone 'Asia/Kolkata') - interval '1 day' + interval '12 hours') at time zone 'Asia/Kolkata') as base`;
   await db`insert into messages (agency_id, sub_account_id, conversation_id, channel, direction, subject, body, status, error, opened_at, clicked_at, workflow_id, created_at) values
-    (${agencyId}, ${subAccountId}, ${c!.id}, 'email', 'outbound', 'Welcome!', 'x', 'delivered', null, now() - interval '50 minutes', now() - interval '50 minutes', ${wf!.id}, now() - interval '1 hour'),
-    (${agencyId}, ${subAccountId}, ${c!.id}, 'email', 'outbound', 'Day 2', 'x', 'delivered', null, null, null, ${wf!.id}, now() - interval '30 minutes'),
-    (${agencyId}, ${subAccountId}, ${c!.id}, 'email', 'outbound', 'Day 3', 'x', 'failed', 'Bounced: mailbox full', null, null, ${wf!.id}, now() - interval '10 minutes')`;
+    (${agencyId}, ${subAccountId}, ${c!.id}, 'email', 'outbound', 'Welcome!', 'x', 'delivered', null, ${base}::timestamptz + interval '10 minutes', ${base}::timestamptz + interval '10 minutes', ${wf!.id}, ${base}::timestamptz),
+    (${agencyId}, ${subAccountId}, ${c!.id}, 'email', 'outbound', 'Day 2', 'x', 'delivered', null, null, null, ${wf!.id}, ${base}::timestamptz + interval '30 minutes'),
+    (${agencyId}, ${subAccountId}, ${c!.id}, 'email', 'outbound', 'Day 3', 'x', 'failed', 'Bounced: mailbox full', null, null, ${wf!.id}, ${base}::timestamptz + interval '50 minutes')`;
 
   await page.goto(`/s/${subAccountId}/reporting`);
   await page.getByRole("navigation", { name: "Reports" }).getByRole("link", { name: "Emails report" }).click();
