@@ -86,7 +86,7 @@
     "marked": "18.3.0",
     "nodemailer": "10.6.1",
     "openai": "7.62.0",
-    "pdfmake": "0.3.15",
+    "pdfmake": "0.2.23",
     "sanitize-html": "2.18.2",
     "sharp": "0.35.5",
     "turndown": "7.2.5",

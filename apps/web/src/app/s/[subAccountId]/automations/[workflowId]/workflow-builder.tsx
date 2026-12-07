@@ -2075,7 +2075,7 @@ function EmailDesignDialog({ subAccountId, step, disabled, onChange }: { subAcco
       description={`Subject: ${step.subject}`}
       trigger={<Button type="button" size="sm" variant="secondary" disabled={disabled}>{step.design ? "Edit design" : "Design email…"}</Button>}
     >
-      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} templates={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>), onTemplate: (templateId) => onChange({ templateId } as Partial<SimpleStep>) }} />
+      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} templates={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>), onTemplate: (templateId) => onChange({ templateId } as Partial<SimpleStep>) }} ai={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>) }} />
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
         <Button

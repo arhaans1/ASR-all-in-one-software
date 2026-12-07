@@ -225,6 +225,7 @@ export default async function ContactsPage({
           people={people.map((p) => ({ value: p.userId, label: p.name }))}
           pipelines={pipelines}
           objects={objects.map((o) => ({ id: o.id, name: o.name, primaryLabel: o.primaryLabel, fields: o.fields.map((fd) => ({ key: fd.key, label: fd.label })) }))}
+          subAccountId={subAccountId}
         />
         <ColumnsPicker subAccountId={subAccountId} options={columnOptions} current={columnKeys} />
         <TagFilter tags={tags} current={tag} href={contactsHref(base, { list: active?.id, filter, listFilter: active?.filter })} />

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Badge, Button, cn, Input } from "@/components/ui";
 import { Checkbox, Label, Select } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
+import { FindWithAi } from "./find-with-ai";
 import { contactsHref } from "./query";
 
 type Option = { value: string; label: string };
@@ -67,6 +68,7 @@ export function FilterBuilder({
   people,
   pipelines,
   objects = [],
+  subAccountId,
 }: {
   base: string;
   list: string | null;
@@ -80,6 +82,8 @@ export function FilterBuilder({
   pipelines: { id: string; name: string; stages: { id: string; name: string }[] }[];
   /** The account's custom objects (docs/CONTACTS.md "Custom objects"): filter by a linked record. */
   objects?: { id: string; name: string; primaryLabel: string; fields: { key: string; label: string }[] }[];
+  /** Shows "Find with AI" at the top of the dialog. */
+  subAccountId?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -126,6 +130,7 @@ export function FilterBuilder({
             router.push(contactsHref(base, { list, filter: clean, listFilter, tag }));
           }}
         >
+          {subAccountId ? <FindWithAi subAccountId={subAccountId} onFilter={(nf) => setF((cur) => ({ ...nf, q: nf.q ?? cur.q }))} /> : null}
           <datalist id="filter-known-tags">
             {tags.map((t) => (
               <option key={t} value={t} />
