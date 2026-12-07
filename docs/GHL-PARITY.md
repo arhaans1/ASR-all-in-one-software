@@ -159,6 +159,7 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Pipeline / stage conversion report | Deals reaching each stage, conversion between stages, time in stage, by pipeline and date range | Same: for each stage, deals that reached it in 7, 30 or 90 days, how many moved on (conversion), average days in stage and open deals now, plus new deals, won and win rate; built from a stage history the database writes on every move (docs/REPORTING.md "Pipeline") |
 | Conversation report | Messages by channel and user, response times | Received / sent, reply rate and median first reply by channel or sender (team member, AI, automations, broadcasts), CSV, MCP (docs/REPORTING.md "Conversations") |
 | Funnel stats | Page views, unique views, opt-ins, opt-in rate and sales per funnel step, by date range | Same on each funnel's Stats tab for 7, 30 or 90 days: views and unique visitors from the published pages, opt-ins made on the page, sales by its visitors and revenue after refunds; checkout steps count the product's paid orders (docs/FUNNELS.md "Stats") |
+| Paid VSL funnel | Order form → paid video → calendar, built by hand from steps | A ready funnel type: pop-up form → ₹99 payment → locked watch page (no skipping, watch time counted on the server) → "Book your call" after the set minutes → booking with qualifying questions, with its pipeline, abandoned-payment follow-up and MCP tools (docs/FUNNELS.md "Paid VSL call booking") |
 
 ## Social planner
 

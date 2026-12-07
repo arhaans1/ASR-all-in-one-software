@@ -13,10 +13,12 @@ import { cn } from "@/components/ui/cn";
  * - Before playing and when paused, our cover shows (hiding YouTube's "More videos" pause screen).
  * - Playback stops just before the end and shows our end screen (no end-screen suggestions).
  * mode "free": play/pause, seek, speed (course lessons). mode "live": no pause or seeking; the video
- * stays at `liveOffset()` seconds (evergreen webinars that should feel live).
+ * stays at `liveOffset()` seconds (evergreen webinars that should feel live). mode "locked" (paid VSL): play/pause only,
+ * starting at `startAt`; no seek bar, no speed, jumps ahead are undone, and it pauses when the tab is hidden or the
+ * window loses focus.
  * Other links (Vimeo, Loom, Bunny, Drive, mp4) fall back to their own players.
  */
-export type PlayerMode = "free" | "live";
+export type PlayerMode = "free" | "live" | "locked";
 
 type YTPlayer = {
   playVideo(): void;
@@ -83,9 +85,12 @@ export function WrappedPlayer({
   onStart,
   onPlayingChange,
   isStream,
+  startAt,
   className,
 }: {
   url: string;
+  /** "locked" mode: where to start (seconds), e.g. where they left off. */
+  startAt?: number;
   /** A live stream (YouTube Live): no end guard, it keeps growing. */
   isStream?: boolean;
   mode?: PlayerMode;
@@ -105,7 +110,7 @@ export function WrappedPlayer({
 }) {
   const id = youtubeId(url);
   if (!id) return <FallbackPlayer url={url} mode={mode} liveOffset={liveOffset} title={title} onStart={onStart} onProgress={onProgress} onEnded={onEnded} onPlayingChange={onPlayingChange} className={className} />;
-  return <YouTubeWrapped id={id} mode={mode} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} onProgress={onProgress} onEnded={onEnded} onStart={onStart} onPlayingChange={onPlayingChange} isStream={isStream} className={className} />;
+  return <YouTubeWrapped id={id} mode={mode} liveOffset={liveOffset} title={title} poster={poster} startLabel={startLabel} onProgress={onProgress} onEnded={onEnded} onStart={onStart} onPlayingChange={onPlayingChange} isStream={isStream} startAt={startAt} className={className} />;
 }
 
 function YouTubeWrapped({
@@ -120,10 +125,12 @@ function YouTubeWrapped({
   onStart,
   onPlayingChange,
   isStream,
+  startAt = 0,
   className,
 }: {
   id: string;
   isStream?: boolean;
+  startAt?: number;
   mode: PlayerMode;
   liveOffset?: () => number;
   title?: string;
@@ -152,7 +159,11 @@ function YouTubeWrapped({
   const [full, setFull] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const live = mode === "live";
+  const locked = mode === "locked";
+  const canSeek = !live && !locked;
   const lastProgress = useRef(0);
+  /** "locked": the furthest point reached; anything further is a skip and is undone. */
+  const furthest = useRef(Math.max(0, startAt));
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -206,6 +217,13 @@ function YouTubeWrapped({
       if (!p) return;
       const t = p.getCurrentTime();
       const d = p.getDuration();
+      if (locked && started) {
+        if (t > furthest.current + 3) {
+          p.seekTo(furthest.current, true);
+          return;
+        }
+        furthest.current = Math.max(furthest.current, t);
+      }
       setTime(t);
       if (!isStream && d > 0 && t >= d - END_GUARD && !ended && started) {
         p.pauseVideo();
@@ -230,7 +248,20 @@ function YouTubeWrapped({
       }
     }, 250);
     return () => clearInterval(tick);
-  }, [ready, playing, started, ended, live, liveOffset, onEnded, onProgress, isStream]);
+  }, [ready, playing, started, ended, live, locked, liveOffset, onEnded, onProgress, isStream]);
+
+  // "locked": pause when the viewer switches tab, minimises or leaves the window.
+  useEffect(() => {
+    if (!locked) return;
+    const pause = () => player.current?.pauseVideo();
+    const onVis = () => document.visibilityState === "hidden" && pause();
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("blur", pause);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("blur", pause);
+    };
+  }, [locked]);
 
   useEffect(() => {
     const onFs = () => setFull(document.fullscreenElement === box.current);
@@ -243,11 +274,12 @@ function YouTubeWrapped({
     if (!p) return;
     setEnded(false);
     if (live && liveOffset) p.seekTo(Math.max(0, liveOffset()), true);
+    if (locked && !started && furthest.current > 1) p.seekTo(furthest.current, true);
     p.unMute();
     p.playVideo();
     setStarted(true);
     onStart?.();
-  }, [live, liveOffset, onStart]);
+  }, [live, locked, started, liveOffset, onStart]);
 
   const toggle = () => {
     const p = player.current;
@@ -259,7 +291,7 @@ function YouTubeWrapped({
   };
 
   const seek = (s: number) => {
-    if (live || !player.current) return;
+    if (!canSeek || !player.current) return;
     player.current.seekTo(s, true);
     setTime(s);
     setEnded(false);
@@ -267,6 +299,7 @@ function YouTubeWrapped({
 
   const replay = () => {
     if (live) return;
+    furthest.current = 0;
     player.current?.seekTo(0, true);
     setEnded(false);
     player.current?.playVideo();
@@ -323,7 +356,7 @@ function YouTubeWrapped({
       {/* Our controls */}
       {started && !ended ? (
         <div className={cn("absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/80 to-transparent px-3 pt-8 pb-2 text-white transition-opacity", showControls || !playing ? "opacity-100" : "opacity-0")}>
-          {!live ? (
+          {canSeek ? (
             <input
               type="range"
               min={0}
@@ -376,7 +409,7 @@ function YouTubeWrapped({
             />
             {!live ? <span className="tabular-nums text-white/85">{fmt(time)} / {fmt(Math.max(0, duration - END_GUARD))}</span> : <span className="tabular-nums text-white/85">{fmt(time)}</span>}
             <span className="flex-1" />
-            {!live ? (
+            {canSeek ? (
               <select
                 value={rate}
                 aria-label="Speed"

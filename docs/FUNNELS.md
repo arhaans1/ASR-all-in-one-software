@@ -1,7 +1,7 @@
 # Funnels
 
-A funnel is a type (free webinar, paid webinar, long-form call booking, VSL call booking, CAM,
-lead magnet), its **settings** (event time, links, host, price), and everything its **template**
+A funnel is a type (free webinar, paid webinar, long-form call booking, VSL call booking, paid VSL
+call booking, CAM, lead magnet), its **settings** (event time, links, host, price), and everything its **template**
 created: pages, a popup form, automations, a pipeline, a linked webinar, tags and custom values.
 Everything starts as a **draft**: nothing sends until the funnel is published.
 
@@ -208,6 +208,7 @@ Every funnel's pipeline has its stages wired to what people do:
 | Paid webinar | Lead (not paid), Paid, Attended, No-show | They save their details, pay, join, miss it (VIP upgrade is moved by hand) |
 | Paid webinar | Call booked | They book on the funnel's calendar (W5) |
 | Call booking (long-form, VSL) | Applied, Call booked, No-show, Call done, Won | They apply, book, miss or finish the call, pay (Follow-up is by hand) |
+| Paid VSL call booking | Registered, Paid, Watched, Booked | They fill the pop-up, pay, watch long enough to unlock the button, book |
 | CAM | Lead, Bought course, Assessment unlocked, Call booked, No-show, Call done | They opt in, buy, finish module 3, book, miss or finish the call |
 | Lead magnet | Opted in, Engaged | They opt in, click the trigger link |
 | Lead magnet | Call booked, Won | They book on the funnel's calendar (W3), pay for its product (W4) |
@@ -231,6 +232,7 @@ is faked.
 | Paid webinar | Sales page (popup saves the lead **before** payment), checkout link, thank-you with the VIP one-time offer, room | W1 payment not finished (15 min, 2 h, 24 h, 3 d; stops on payment), W2 paid (confirmation, register, the free webinar's reminders), W3 attended, W4 missed (replay straight away) | Ticket ₹19, order bump ₹199, VIP ₹999 (all editable). The order bump and coupons are set on the ticket product in Payments |
 | Long-form call booking | Long sales page, application popup, booking page, not-a-fit page, confirmation | W0 started the application, didn't finish (step 1 saved; +20 min WhatsApp and email, 1 d, 3 d; stops when they submit or book), W1 applied, not booked (now, 15 min, 2 h, 1 d, 3 d, 7 d; notify team; stops on booking), W2 booked (prep at call -24 h; the calendar's own reminders do 2 h and 30 min), W3 no-show (+5 min, 1 d, 3 d, 7 d), W4 call done (+1 d, 3 d, 7 d), W5 paid (Won) | Qualifying questions and revenue ranges are placeholder form fields. **Disqualify rules are empty**: the user sets them, and nothing is hardcoded. W3 and W4 start when the call is marked No-show or Completed in Appointments (and tag the contact). The application has two steps: name, phone and email first (saved straight away, see docs/FORMS.md), then the questions |
 | VSL call booking | Short page with the VSL video (button after 120 s), application, booking, not-a-fit, confirmation with a second video | Same as long-form, with a shorter recovery (1 h, 1 d, 2 d) | As long-form |
+| Paid VSL call booking | Registration page (its button opens a pop-up: name, WhatsApp, email), checkout link, locked watch page, booking page, confirmation | W1 registered, payment not finished (15 min, 2 h, 24 h, 3 d; stops on payment), W2 paid (the watch link by email and WhatsApp), W3 watched (book your call: now, 15 min, then daily; stops on booking), W4 booked (prep before the call), W5 no-show (rebook) | ₹99, button after 10 min of watching (both editable). See "Paid VSL call booking" below |
 | CAM | Course sales page, opt-in popup, checkout link, welcome page, assessment form page, booking page, thank-you | W1 lead recovery (15 touches over 2 weeks), W2 buyer onboarding (20 emails over 3 weeks), W3 assessment unlock with 3 days to book (day 0, 1, 2, 3; stops on booking), W4 booked, W5 no-show, W6 call done | ₹699. W3 starts when the student completes module 3 (every lesson in it); W5 and W6 start when the call is marked No-show or Completed. The course and community access steps need the user's course |
 | Lead magnet | Opt-in page with popup, delivery page (resource and next step) | W1 delivery and 7-day nurture (WhatsApp on days 0, 2, 5; stops on booking or payment; tags nurture complete), W2 trigger link clicked (Engaged, notify team) | Optional tripwire: a low-priced product's checkout link as the next step |
 
@@ -238,6 +240,31 @@ Forms with `redirectSetting` (paid webinar and CAM: the checkout) follow that se
 settings are saved. Until it's set, they go to the next page. Booking sections on the funnel's pages follow the settings' **Booking calendar** the same way, live
 pages included; a booking section someone pointed at another calendar keeps it. Links to the funnel's own pages, such
 as the booking page in call recovery messages, are written into the messages as full addresses.
+
+## Paid VSL call booking
+
+Pop-up form → small payment (₹99 by default) → a locked video → a "Book your call" button once they've
+really watched for the set time → the booking calendar with qualifying questions.
+
+- **The product** is made with the funnel (`<funnel>: video access`, the funnel's price) and goes on sale when the
+  funnel is published. After paying, the checkout sends buyers straight to the watch page with a signed thank-you
+  reference (`?asr_ty=`).
+- **The watch page** has a "VSL watch" section. It opens only for a paid order for the funnel's product (from that
+  reference) or the contact's own signed watch link (`?v=`, sent by W2 and available as `{{funnel.watch_link}}`).
+  Anyone else sees the locked message. The video can't be skipped ahead or sped up, pauses when the tab is hidden,
+  and resumes where they left off.
+- **Watch time** is counted in the browser only while it plays and is in view, sent every ~15 s to
+  `/api/vsl/watch`, and capped on the server by `app.vsl_watch` (no more than the time since the last beat, at most
+  60 s per beat). Progress is kept per contact and page in `vsl_watch_progress` (read by the team with the funnels
+  module; only the server writes). When it reaches the unlock time (the section's own minutes, else the funnel's
+  **Book button after**, else 10 min) the button appears, a note is added to the contact and the unlock tag
+  (`fn-pvsl-watched`) starts W3 and moves the deal to Watched.
+- **Booking**: the booking page uses the funnel's calendar; its booking questions are the qualifying questions.
+- **MCP**: `create_paid_vsl_funnel`, `get_paid_vsl_funnel`, `update_paid_vsl_funnel` (price, video, unlock minutes,
+  calendar, WhatsApp channel, landing hero, pop-up, player, qualifying questions, stage names),
+  `set_paid_vsl_followup` (the abandoned-payment follow-up), `list_paid_vsl_leads`, `list_paid_vsl_payments`,
+  `get_vsl_watch_progress`; `list_funnels` (type `paid_vsl_call`), `publish_funnel` and `delete_funnel` work as for
+  every funnel.
 
 ## Tracking (Meta Pixel, Conversions API, head / body code)
 

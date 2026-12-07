@@ -19,6 +19,7 @@ import {
   instantiateFunnelTemplate,
   listDomains,
   listFunnels,
+  deleteFunnelWithParts,
   listPages,
   MAX_PAGE_HTML,
   moveFunnelStep,
@@ -278,10 +279,24 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     },
   );
 
-  tool("list_funnels", "Funnels with their type, event time and status.", { ...subArg }, async ({ sub_account_id }) => {
+  tool("list_funnels", "Funnels with their type and status (type narrows it, e.g. paid_vsl_call).", { ...subArg, type: z.enum(Object.keys(FUNNEL_KINDS) as [string, ...string[]]).optional() }, async ({ sub_account_id, type }) => {
     const a = await ctx.account(sub_account_id);
-    return (await ctx.as((tx) => listFunnels(tx, a.scope.subAccountId))).map((f) => ({ id: f.id, name: f.name, type: f.type, status: f.status, url: funnelUrl(a.scope.subAccountId, f.id) }));
+    return (await ctx.as((tx) => listFunnels(tx, a.scope.subAccountId)))
+      .filter((f) => !type || f.type === type)
+      .map((f) => ({ id: f.id, name: f.name, type: f.type, status: f.status, url: funnelUrl(a.scope.subAccountId, f.id) }));
   }, { readOnly: true });
+
+  tool(
+    "delete_funnel",
+    "Delete a funnel (admins; ask the user first). It must be unpublished (publish_funnel with published: false). Its pages, forms, automations, pipeline and webinar stay unless delete_parts is true: then its automations, forms and pages are deleted too and its own product (Paid VSL) is archived. Orders, contacts and their history always stay.",
+    { ...subArg, funnel_id: z.uuid(), delete_parts: z.boolean().default(false) },
+    async ({ sub_account_id, funnel_id, delete_parts }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can change funnels.");
+      return ctx.as((tx) => deleteFunnelWithParts(tx, a.scope.subAccountId, funnel_id, { parts: delete_parts }));
+    },
+    { destructive: true },
+  );
 
   tool(
     "get_funnel_stats",

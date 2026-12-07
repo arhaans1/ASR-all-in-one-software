@@ -1908,6 +1908,39 @@ describe("webinar watch sessions", () => {
   });
 });
 
+describe("paid VSL watch progress", () => {
+  it("only the server records watch time and unlocks the button; the team with funnels reads it", async () => {
+    const { vslWatchProgress } = await import("../src/schema");
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const content = { theme: { primaryColor: "#000000", style: "light", font: "sans" }, seo: { title: "", description: "" }, sections: [{ id: "v1", type: "vsl_watch", unlockMinutes: 1, unlockTag: "vsl-unlocked" }] };
+    const [pg] = await as(ids.clientAdmin, (tx) => tx.insert(pages).values({ ...base, title: "Watch", slug: "vsl-watch-rls", content }).returning());
+    await t.admin.update(pages).set({ publishedContent: content }).where(eq(pages.id, pg!.id));
+    const [c] = await as(ids.ownerA, (tx) => tx.insert(contacts).values({ ...base, firstName: "Vee", email: "vee@example.com" }).returning());
+    // Nobody signed in can write progress or fake beats.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(vslWatchProgress).values({ ...base, pageId: pg!.id, contactId: c!.id, watchedSeconds: 999 })))).toBe("42501");
+    for (const call of [sql`select app.vsl_watch(${pg!.id}, ${c!.id}, 60, 0)`, sql`select app.vsl_watch_open(${pg!.id}, ${c!.id}, null)`, sql`select app.workflow_vsl_watch(gen_random_uuid())`]) {
+      expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(call)))).toBe("42501");
+    }
+    // The server can; beats are capped by the time since the last one, and the minute unlocks once (tag added once).
+    const beat = () => withService(t.admin, (tx) => tx.execute<{ r: { watched: number; unlocked: boolean } }>(sql`select app.vsl_watch(${pg!.id}, ${c!.id}, 60, 42) as r`)).then((x) => x[0]!.r);
+    expect((await beat()).watched).toBeLessThanOrEqual(35);
+    expect(await withService(t.admin, (tx) => tx.execute(sql`select app.vsl_watch(${pg!.id}, ${crypto.randomUUID()}::uuid, 60, 0) as r`)).then((x) => x[0]!.r)).toBeNull();
+    await t.admin.update(vslWatchProgress).set({ lastBeatAt: new Date(Date.now() - 120_000) }).where(eq(vslWatchProgress.pageId, pg!.id));
+    expect((await beat()).unlocked).toBe(true);
+    await t.admin.update(vslWatchProgress).set({ lastBeatAt: new Date(Date.now() - 120_000) }).where(eq(vslWatchProgress.pageId, pg!.id));
+    await beat();
+    const [after] = await t.admin.select({ tags: contacts.tags }).from(contacts).where(eq(contacts.id, c!.id));
+    expect(after!.tags.filter((x) => x === "vsl-unlocked")).toHaveLength(1);
+    // The team reads it but can't edit or delete; other modules, other agencies and visitors see nothing.
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(vslWatchProgress))).toHaveLength(1);
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(vslWatchProgress).set({ watchedSeconds: 9999 })))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.delete(vslWatchProgress)))).toBe("42501");
+    expect(await as(ids.clientUser, (tx) => tx.select().from(vslWatchProgress))).toEqual([]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(vslWatchProgress))).toEqual([]);
+    expect(await withAnon(t.admin, (tx) => tx.select().from(vslWatchProgress)).catch(() => [])).toEqual([]);
+  });
+});
+
 describe("live webinar messages", () => {
   it("the team posts as itself only, can only pin, highlight or hide, and attendees' rows come from the server", async () => {
     const { webinars, webinarLiveMessages } = await import("../src/schema");

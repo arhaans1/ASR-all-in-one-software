@@ -14,6 +14,7 @@ export const FUNNEL_KINDS = {
   vsl_call: { label: "VSL call booking", description: "Short page with a video sales letter, a button that appears after the video, application and booking." },
   cam: { label: "CAM", description: "Course sales page (₹699 by default), checkout, welcome page, buyer onboarding and an assessment call after module 3." },
   lead_magnet: { label: "Lead magnet", description: "Opt-in page for a free guide or video, delivery page and a 7-day nurture." },
+  paid_vsl_call: { label: "Paid VSL call booking", description: "Page with a pop-up form and a small payment (₹99 by default), a locked video that can't be skipped, then a \"Book your call\" button after the minutes you set." },
 } as const;
 export type FunnelKind = keyof typeof FUNNEL_KINDS;
 export const FUNNEL_KIND_KEYS = Object.keys(FUNNEL_KINDS) as FunnelKind[];
@@ -58,6 +59,10 @@ export const funnelSettingsSchema = z.object({
   upsellLink: link,
   /** Lead magnet: the guide or video people get. */
   resourceLink: link,
+  /** Paid VSL: the video sales letter (YouTube unlisted, Vimeo or an .mp4 link) on the locked watch page. */
+  videoUrl: link,
+  /** Paid VSL: minutes of the video they must actually watch before "Book your call" appears (0 = straight away). */
+  bookAfterMinutes: z.coerce.number().int("Use whole minutes").min(0, "0 or more minutes").max(600, "At most 600 minutes").default(10),
   whatsappChannel: z.enum(["qr", "api", "none"]).default("qr"),
   /** Tracking (T2): the Meta dataset (pixel) for the funnel's pages and Conversions API events; "" = the site's default. */
   metaDatasetId: z.union([z.literal(""), z.string().uuid()]).default(""),
@@ -146,6 +151,10 @@ export function funnelMergeFields(name: string, settings: FunnelSettings, roomLi
     upsell_price: settings.upsellPrice,
     upsell_link: settings.upsellLink,
     resource_link: settings.resourceLink,
+    video_url: settings.videoUrl,
+    book_after_minutes: String(settings.bookAfterMinutes),
+    /** Paid VSL: the contact's own link to the watch page (filled in per contact by automations). */
+    watch_link: "",
     calendar_link: valid ? addToCalendarLink(title, valid, settings.durationMinutes, settings.room === "in_app" ? "Your joining link is in your email and WhatsApp." : join) : "",
   };
 }

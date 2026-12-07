@@ -23,6 +23,7 @@ import type { TransportFactory } from "./messaging-providers";
 import { nextTimeWindow, ymdInZone, zonedTimeToUtc } from "./availability";
 import { formatBookingTime } from "./calendar-notifications";
 import { funnelMergeFields, parseFunnelSettings } from "./funnel-settings";
+import { workflowWatchLink } from "./paid-vsl";
 import { cleanSchedule, upcomingSessions } from "./webinar-schedule";
 import { roomToken, webinarJoinPath } from "./webinars";
 import { runMetaEventStep } from "./meta-events";
@@ -470,6 +471,12 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
   };
   const usesFunnel = JSON.stringify(e.steps).includes("funnel.");
   if (usesFunnel) await loadFunnel().catch((error) => console.error("funnel merge fields", error));
+  // {{funnel.watch_link}} (paid VSL): this contact's own signed link to the funnel's locked video.
+  if (usesFunnel && JSON.stringify(e.steps).includes("funnel.watch_link")) {
+    await workflowWatchLink(run, e.id, origin)
+      .then((link) => ((ctx as Record<string, unknown>).funnel = { ...((ctx as Record<string, unknown>).funnel as Record<string, string> | undefined), watch_link: link }))
+      .catch((error) => console.error("watch link", error));
+  }
   // {{appointment.*}}: the contact's next booked appointment (the one "Wait until event time" uses).
   if (JSON.stringify(e.steps).includes("appointment.")) {
     await run((tx) => tx.execute<{ a: AppointmentRow | null }>(sql`select app.workflow_appointment(${e.id}) as a`))

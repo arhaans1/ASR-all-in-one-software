@@ -38,7 +38,8 @@ export function FunnelSettingsForm({
   const [busy, start] = useTransition();
   const router = useRouter();
   const set = <K extends keyof FunnelSettings>(k: K, v: FunnelSettings[K]) => setS((x) => ({ ...x, [k]: v }));
-  const calls = type === "long_form_call" || type === "vsl_call" || type === "cam";
+  const paidVsl = type === "paid_vsl_call";
+  const calls = type === "long_form_call" || type === "vsl_call" || type === "cam" || paidVsl;
   const sells = type === "paid_webinar" || type === "cam" || calls;
   const pick = (k: "calendarId" | "offerProductId", label: string, options: Option[], none: string, hint?: string) => (
     <div>
@@ -100,8 +101,18 @@ export function FunnelSettingsForm({
       ) : null}
       {text("whatsappGroupLink", "WhatsApp group link", "https://chat.whatsapp.com/…")}
       {text("hostName", "Host name", "e.g. Dr. Asha Mehta")}
-      {text("offerLink", type === "paid_webinar" || type === "cam" ? "Checkout link" : type === "lead_magnet" ? "Next-step link" : "Offer link", "https://…", type === "paid_webinar" || type === "cam" ? "The popup sends people here after saving their details." : "The page people go to for your paid offer.")}
-      {text("price", "Price shown", "e.g. ₹699")}
+      {paidVsl ? (
+        <>
+          {text("videoUrl", "Video link", "https://youtu.be/…", "YouTube (unlisted), Vimeo or an .mp4 link. It plays on the watch page with no seeking or speed change.")}
+          <div>
+            <Label htmlFor="fs-bookAfterMinutes">&ldquo;Book your call&rdquo; button after (minutes watched)</Label>
+            <Input id="fs-bookAfterMinutes" type="number" min={0} max={600} step={1} value={s.bookAfterMinutes} onChange={(e) => set("bookAfterMinutes", Math.max(0, Math.min(600, Math.floor(Number(e.target.value) || 0))))} disabled={!canEdit} />
+            <p className="mt-1 text-xs text-muted">Counts time actually watched (paused or hidden tabs don&apos;t count) and remembers where they got to. 0 shows it straight away.</p>
+          </div>
+        </>
+      ) : null}
+      {text("offerLink", type === "paid_webinar" || type === "cam" || paidVsl ? "Checkout link" : type === "lead_magnet" ? "Next-step link" : "Offer link", "https://…", type === "paid_webinar" || type === "cam" || paidVsl ? "The popup sends people here after saving their details." : "The page people go to for your paid offer.")}
+      {text("price", paidVsl ? "Price to watch" : "Price shown", "e.g. ₹699", paidVsl ? "The funnel's own product follows this price." : undefined)}
       {pick("offerProductId", "Product", products, "Any product", sells ? "Automations that start on payment only start for this product." : "Paying for this product moves the person's deal in this funnel's pipeline.")}
       {type === "paid_webinar" ? (
         <div className="grid gap-3 sm:grid-cols-2">

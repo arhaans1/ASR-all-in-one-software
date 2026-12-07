@@ -2745,6 +2745,20 @@
       "when": 1796646237925,
       "tag": "0501_funnel_types_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 392,
+      "version": "7",
+      "when": 1796652348986,
+      "tag": "0439_paid_vsl",
+      "breakpoints": true
+    },
+    {
+      "idx": 393,
+      "version": "7",
+      "when": 1796652348987,
+      "tag": "0440_paid_vsl_fns",
+      "breakpoints": true
     }
   ]
 }

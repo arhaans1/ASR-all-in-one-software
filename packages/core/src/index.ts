@@ -147,6 +147,8 @@ export * from "./meta-event-schema";
 export * from "./meta-events";
 export * from "./tracking-code";
 export * from "./meta-browser";
+export * from "./paid-vsl";
+export * from "./paid-vsl-admin";
 export * from "./tracking";
 export * from "./conversion-tracking";
 export * from "./tracking-fields";
