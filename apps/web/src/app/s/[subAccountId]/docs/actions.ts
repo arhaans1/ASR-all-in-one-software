@@ -1,0 +1,210 @@
+"use server";
+
+import {
+  addDocComment,
+  createDoc,
+  deleteDocComment,
+  deleteDocForever,
+  DocConflictError,
+  editDocComment,
+  getDoc,
+  listDocComments,
+  nameCurrentDocVersion,
+  reanchorDocComments,
+  restoreDocVersion,
+  saveDoc,
+  saveDocCommentMarks,
+  setDocBinned,
+  setDocCommenting,
+  setDocCommentResolved,
+  UserFacingError,
+} from "@asr/core";
+import * as Sentry from "@sentry/nextjs";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { formText, runAction, type ActionState } from "@/lib/actions";
+import { docAccess } from "@/lib/docs";
+import { commentsView, type DocCommentsState } from "./comments-view";
+
+export type { DocCommentsState, DocCommentView } from "./comments-view";
+import { asUser, requireModule } from "@/lib/session";
+
+const base = (sub: string) => `/s/${sub}/docs`;
+
+/** Docs open to the person, with what they may do (the database checks every write again). */
+async function access(sub: string, need: "view" | "edit" | "delete") {
+  const ctx = await requireModule(sub, "docs");
+  const can = docAccess(ctx);
+  if (!can.view) throw new UserFacingError("You can't open docs here.");
+  if (need === "edit" && !can.edit) throw new UserFacingError("You can view docs here but not edit them.");
+  if (need === "delete" && !can.delete) throw new UserFacingError("Only people who can delete docs can do that.");
+  return { agencyId: ctx.agency.id, subAccountId: sub, userId: ctx.userId };
+}
+
+/** "New doc": a blank doc, then its editor. */
+export async function createDocAction(sub: string, _: ActionState, form: FormData): Promise<ActionState> {
+  let id = "";
+  const result = await runAction(async () => {
+    const scope = await access(sub, "edit");
+    id = (await asUser((tx) => createDoc(tx, scope, { title: formText(form, "title") || "Untitled document" }))).id;
+  }, "createDoc");
+  if (result?.error || !id) return result;
+  revalidatePath(base(sub));
+  redirect(`${base(sub)}/${id}`);
+}
+
+export type SaveDocResult = { ok: true; revision: number; updatedAt: string; editedAt: string; title: string } | { ok: false; error: string; conflictRevision?: number };
+
+/** The editor's autosave. A save made on an older revision is refused (someone else saved in between). */
+export async function saveDocAction(sub: string, docId: string, input: { title?: string; html?: string; baseRevision: number }): Promise<SaveDocResult> {
+  try {
+    const scope = await access(sub, "edit");
+    const saved = await asUser((tx) => saveDoc(tx, scope, docId, { title: input.title, html: input.html, baseRevision: input.baseRevision }));
+    return { ok: true, revision: saved.revision, updatedAt: saved.updatedAt.toISOString(), editedAt: saved.editedAt.toISOString(), title: saved.title };
+  } catch (error) {
+    if (error instanceof DocConflictError) return { ok: false, error: error.message, conflictRevision: error.revision };
+    if (error instanceof UserFacingError) return { ok: false, error: error.message };
+    console.error(error);
+    Sentry.captureException(error, { tags: { kind: "server_action", action: "saveDoc" } });
+    return { ok: false, error: "Couldn't save. Check your connection; we'll keep trying." };
+  }
+}
+
+export async function binDocAction(sub: string, docId: string, _: ActionState, __: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const scope = await access(sub, "delete");
+    await asUser((tx) => setDocBinned(tx, scope, docId, true));
+  }, "binDoc");
+  if (result?.error) return result;
+  revalidatePath(base(sub));
+  redirect(base(sub));
+}
+
+export async function restoreDocAction(sub: string, docId: string, _: ActionState, __: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const scope = await access(sub, "delete");
+    await asUser((tx) => setDocBinned(tx, scope, docId, false));
+    revalidatePath(base(sub), "layout");
+  }, "restoreDoc");
+}
+
+export async function deleteDocForeverAction(sub: string, docId: string, _: ActionState, __: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    await access(sub, "delete");
+    await asUser((tx) => deleteDocForever(tx, sub, docId));
+    revalidatePath(base(sub), "layout");
+  }, "deleteDocForever");
+}
+
+export async function nameDocVersionAction(sub: string, docId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  return runAction(async () => {
+    const scope = await access(sub, "edit");
+    await asUser((tx) => nameCurrentDocVersion(tx, scope, docId, formText(form, "label")));
+    revalidatePath(`${base(sub)}/${docId}`);
+  }, "nameDocVersion");
+}
+
+export async function restoreDocVersionAction(sub: string, docId: string, versionId: string, _: ActionState, __: FormData): Promise<ActionState> {
+  const result = await runAction(async () => {
+    const scope = await access(sub, "edit");
+    await asUser(async (tx) => {
+      await restoreDocVersion(tx, scope, docId, versionId);
+      // Open comments whose text is in the restored version get their highlight back.
+      await reanchorDocComments(tx, sub, docId);
+    });
+  }, "restoreDocVersion");
+  if (result?.error) return result;
+  revalidatePath(`${base(sub)}/${docId}`, "layout");
+  redirect(`${base(sub)}/${docId}`);
+}
+
+// ── Comments (docs/DOCS.md "Comments") ───────────────────────────────────────────────────────────────────────────
+// Called by the editor's comments panel, which keeps its own state (no page refresh, so the editor isn't reset).
+
+export type CommentResult<T = object> = ({ ok: true } & T) | { ok: false; error: string; conflictRevision?: number };
+
+async function commentStep<T extends object>(name: string, fn: () => Promise<T>): Promise<CommentResult<T>> {
+  try {
+    return { ok: true, ...(await fn()) };
+  } catch (error) {
+    if (error instanceof DocConflictError) return { ok: false, error: error.message, conflictRevision: error.revision };
+    if (error instanceof UserFacingError) return { ok: false, error: error.message };
+    console.error(error);
+    Sentry.captureException(error, { tags: { kind: "server_action", action: name } });
+    return { ok: false, error: "Something went wrong. Try again." };
+  }
+}
+
+async function state(sub: string, docId: string): Promise<DocCommentsState> {
+  return asUser(async (tx) => {
+    const doc = await getDoc(tx, sub, docId);
+    if (!doc) throw new UserFacingError("This doc was deleted.");
+    return { threads: commentsView(await listDocComments(tx, sub, docId, { html: doc.html })), revision: doc.revision, allowComments: doc.allowComments };
+  });
+}
+
+/** The comments, and the doc's revision (the editor fetches the doc when someone else saved). */
+export async function docCommentsAction(sub: string, docId: string): Promise<CommentResult<DocCommentsState>> {
+  return commentStep("docComments", async () => {
+    await access(sub, "view");
+    return state(sub, docId);
+  });
+}
+
+/** The doc as saved now: the editor merges in other people's comment highlights, or shows a viewer the latest. */
+export async function loadDocAction(sub: string, docId: string): Promise<CommentResult<{ html: string; title: string; revision: number }>> {
+  return commentStep("loadDoc", async () => {
+    await access(sub, "view");
+    const doc = await asUser((tx) => getDoc(tx, sub, docId));
+    if (!doc) throw new UserFacingError("This doc was deleted.");
+    return { html: doc.html, title: doc.title, revision: doc.revision };
+  });
+}
+
+export async function addDocCommentAction(sub: string, docId: string, input: { body: string; quote?: string | null; parentId?: string | null }): Promise<CommentResult<DocCommentsState & { id: string }>> {
+  return commentStep("addDocComment", async () => {
+    const scope = await access(sub, "view");
+    const { id } = await asUser((tx) => addDocComment(tx, scope, docId, { body: input.body, quote: input.quote ?? null, parentId: input.parentId ?? null }));
+    return { id, ...(await state(sub, docId)) };
+  });
+}
+
+export async function editDocCommentAction(sub: string, docId: string, commentId: string, body: string): Promise<CommentResult<DocCommentsState>> {
+  return commentStep("editDocComment", async () => {
+    const scope = await access(sub, "view");
+    await asUser((tx) => editDocComment(tx, scope, commentId, body));
+    return state(sub, docId);
+  });
+}
+
+export async function resolveDocCommentAction(sub: string, docId: string, commentId: string, resolved: boolean): Promise<CommentResult<DocCommentsState>> {
+  return commentStep("resolveDocComment", async () => {
+    await access(sub, "view");
+    await asUser((tx) => setDocCommentResolved(tx, sub, commentId, resolved));
+    return state(sub, docId);
+  });
+}
+
+export async function deleteDocCommentAction(sub: string, docId: string, commentId: string): Promise<CommentResult<DocCommentsState>> {
+  return commentStep("deleteDocComment", async () => {
+    await access(sub, "view");
+    await asUser((tx) => deleteDocComment(tx, sub, commentId));
+    return state(sub, docId);
+  });
+}
+
+export async function setDocCommentingAction(sub: string, docId: string, allow: boolean): Promise<CommentResult<DocCommentsState>> {
+  return commentStep("setDocCommenting", async () => {
+    const scope = await access(sub, "edit");
+    await asUser((tx) => setDocCommenting(tx, scope, docId, allow));
+    return state(sub, docId);
+  });
+}
+
+/** Saves comment highlights only (people who can view but not edit; the database checks nothing else changed). */
+export async function saveDocMarksAction(sub: string, docId: string, input: { html: string; baseRevision: number }): Promise<CommentResult<{ revision: number }>> {
+  return commentStep("saveDocMarks", async () => {
+    await access(sub, "view");
+    return { revision: await asUser((tx) => saveDocCommentMarks(tx, docId, input.html, input.baseRevision)) };
+  });
+}
