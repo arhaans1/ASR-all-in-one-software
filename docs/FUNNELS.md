@@ -113,6 +113,18 @@ A page's head / body code comes along only if the person may add custom code (`f
 funnel limit applies. All as the signed-in admin (RLS). Contacts, deals, submissions, stats and A/B tests stay with the
 original, which isn't changed.
 
+## Copying a funnel to another client account
+
+**Copy to account** in the funnel's header (admins; shown when the agency has another client account the person
+manages with Funnels turned on) or the MCP tool `copy_funnel_to_account` runs `copyFunnelToAccount` (funnels.ts): the
+same copy as Duplicate, made in the other account. It keeps the funnel's name, its forms' and automations' names and
+its page addresses (made unique there), and the copies' links point at the other account's pages. Only accounts of the
+same agency are offered, and the person must manage both (RLS checks every row written). Things that belong to the
+first account don't come along: the offer product, booking calendar and Meta dataset in the settings are cleared, and
+checkout / upsell steps lose their product; the toast (or `gaps` over MCP) says what to set again. The automations are
+drafts, so check their messages and sender (WhatsApp number, email domain) before publishing. Links to pages outside the
+funnel and custom values aren't changed. The plan's funnel limit applies in the other account.
+
 ## Publishing
 
 `publishFunnel` checks that the event time is set and in the future (and the Zoom or Meet link for

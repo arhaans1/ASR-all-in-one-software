@@ -19,6 +19,7 @@ import {
   getForm,
   getPage,
   cleanPopupImage,
+  copyFunnelToAccount,
   instantiateFunnelTemplate,
   listDomains,
   listFunnels,
@@ -340,6 +341,32 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
           url: funnelUrl(sub, copy.id),
           steps: f.steps.map((s) => ({ id: s.id, name: s.name, kind: s.kind, pageId: s.pageId, slug: s.slug })),
           next: "Edit what should differ (update_funnel for the date and links, update_page, update_workflow), then publish_funnel.",
+        };
+      });
+    },
+  );
+
+  tool(
+    "copy_funnel_to_account",
+    "Copy a funnel into another client account of the same agency (admins of both), like Copy to account in the app: a draft with its own pages (same addresses where free), forms (paused), automations (drafts), pipeline and linked webinar, every id and link swapped to the copies. The offer product, booking calendar and Meta dataset belong to the first account, so they're cleared (and checkout / upsell steps lose their product): `gaps` lists what to set again with update_funnel / update_funnel_step in the other account.",
+    { ...subArg, funnel_id: z.uuid(), target_sub_account_id: z.uuid().describe("The client account to copy it to (from list_workspaces)") },
+    async ({ sub_account_id, funnel_id, target_sub_account_id }) => {
+      const a = await ctx.account(sub_account_id);
+      if (!canManage(a.level)) throw new UserFacingError("Only admins can create and change funnels.");
+      const t = await ctx.account(target_sub_account_id);
+      if (!canManage(t.level)) throw new UserFacingError("You need to be an admin of the client account you copy to.");
+      return ctx.as(async (tx) => {
+        const copy = await copyFunnelToAccount(tx, a.scope, funnel_id, target_sub_account_id);
+        const f = (await getFunnel(tx, target_sub_account_id, copy.id))!;
+        return {
+          id: copy.id,
+          name: copy.name,
+          subAccountId: target_sub_account_id,
+          status: f.status,
+          gaps: copy.gaps,
+          url: funnelUrl(target_sub_account_id, copy.id),
+          steps: f.steps.map((s) => ({ id: s.id, name: s.name, kind: s.kind, pageId: s.pageId, slug: s.slug })),
+          next: "In the other account: set what gaps lists, check the automations' messages and sender, then publish_funnel.",
         };
       });
     },
