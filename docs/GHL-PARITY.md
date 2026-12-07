@@ -21,6 +21,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | On the contact | Sections per folder | "Contact details" card, then one collapsible section per group (remembered per person), "Hide empty fields" and a search box |
 | System fields | Attribution fields | "Qualifying details" and "Tracking details" groups in every account; read-only system fields (tracking fills them) |
 | Bulk import | CSV with mapping | CSV with auto-mapping, duplicate handling, problem report |
+| Deal import / export | Opportunities CSV import and export | CSV import into a pipeline (contacts found by email or phone, or added; stage by name; skip or update the same deal; problem report) and CSV export of a pipeline's deals by status (docs/CONTACTS.md "Import and export deals") |
 | Filters on fields | Is, contains, empty, before / after, greater / less than | Is, is not, contains, empty; before / after on date, time and date-and-time fields; more / less than on number and amount fields (smart lists save them) |
 | Filters on deals | Opportunity pipeline, stage, status | Has / has no deal, by pipeline, stage and status (smart lists save it) |
 

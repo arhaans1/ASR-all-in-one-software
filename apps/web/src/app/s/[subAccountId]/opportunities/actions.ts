@@ -8,6 +8,12 @@ import {
   canManage,
   createOpportunity,
   createPipeline,
+  DEAL_IMPORT_BATCH_MAX,
+  importOpportunities,
+  isPermissionDenied,
+  type DealImportOptions,
+  type DealImportResult,
+  type DealImportRow,
   deleteOpportunity,
   deletePipeline,
   deleteStage,
@@ -215,4 +221,26 @@ export async function addDealNoteAction(subAccountId: string, contactId: string,
     revalidatePath(boardPath(subAccountId));
     return null;
   });
+}
+
+// ── Import ──────────────────────────────────────────────────────────────────────────
+
+/** One batch of mapped spreadsheet rows from the deal import wizard. */
+export async function importDealsBatchAction(
+  subAccountId: string,
+  rows: DealImportRow[],
+  options: DealImportOptions,
+): Promise<{ ok: true; result: DealImportResult } | { ok: false; error: string }> {
+  try {
+    const ctx = await requireModule(subAccountId, "opportunities");
+    if (!Array.isArray(rows) || rows.length > DEAL_IMPORT_BATCH_MAX) throw new UserFacingError("Too many rows in one batch.");
+    const result = await asUser((tx) => importOpportunities(tx, { agencyId: ctx.agency.id, subAccountId, userId: ctx.userId }, rows, options));
+    revalidatePath(boardPath(subAccountId));
+    return { ok: true, result };
+  } catch (error) {
+    if (error instanceof UserFacingError) return { ok: false, error: error.message };
+    if (isPermissionDenied(error)) return { ok: false, error: "You don't have permission to add these deals or contacts." };
+    console.error("deal import batch failed", error);
+    return { ok: false, error: "Something went wrong importing this batch." };
+  }
 }
