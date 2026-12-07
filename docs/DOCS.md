@@ -25,7 +25,8 @@ formatting bar ("View only"). Clients use Docs in their own client account with 
   lets `docs.delete` move it to the bin and back.
 - `folder_id` / `library_folder`: where the doc sits in the Library. `folder_id` will point at `media_folders`
   (the Library's table); the foreign key is added in a later migration once that table is in production.
-- `original_path` / `original_name`: an imported file kept for download (private `docs` bucket, import PR).
+- `original_path` / `original_name`: an imported Word file kept for download (private `docs` bucket, see "Import and
+  export").
 - `doc_versions`: snapshots. A save updates the newest snapshot if the same person made it less than 10 minutes ago
   and it has no name; otherwise it starts a new one. Named versions, "Before restore" and imports are always new.
   The newest 100 per doc are kept (`app.doc_versions_prune`, as the definer, so editors can't delete history).
@@ -37,7 +38,7 @@ formatting bar ("View only"). Clients use Docs in their own client account with 
 
 Migrations: `0800_docs.sql` (tables), `0801_docs_fns.sql` (catalog keys, feature, RLS, triggers),
 `0802_doc_comments.sql` (comments, `edited_at`, `allow_comments`), `0803_doc_comments_fns.sql` (comments' RLS and
-functions).
+functions), `0804_docs_storage.sql` (the `docs` Storage bucket and its rules).
 
 ## Editor
 
@@ -91,6 +92,31 @@ thread, and an alert's link (`?comment=<thread id>`) opens it too.
   the people mentioned (`doc_mention`), and for a new comment the doc's creator, for a reply the others in the thread
   (`doc_comment`). Each person once per comment; never the writer. Editing a comment alerts people newly mentioned.
 
+## Import and export
+
+**Import** ("Import" on the Docs list; MCP `import_docx`): a Word file (.docx, up to 10 MB), a Google Docs link shared
+as "Anyone with the link" (its Word export is downloaded), or, where Google Drive is set up, a Google Doc picked from
+the person's Drive (exported with their own Google sign-in, so any sharing works). `@asr/core` `doc-import.ts`:
+
+- The file is converted with mammoth into the editor's tags: headings (Title → h1, Subtitle → h2, Heading 1–4),
+  bold, italic, underline, strikethrough, lists, tables, links, quotes. Old `.doc` files are refused with a hint.
+- Images are re-encoded (WebP, at most 1400 px wide) and kept inside the doc, like pasted images, up to about 1.2 MB in
+  total; the rest are skipped with a note (they're still in the original file).
+- Comments come in as doc comments on the same text: the comment ranges are written into the document as markers
+  before converting, then become highlights. Replies and resolved state come from `commentsExtended.xml` (Word 2013+
+  and Google Docs). They're written by the person who imported, each starting with its author's name ("Asha Rao
+  (Word): …"). Nobody is alerted.
+- The title is the file's own title, else its name.
+- The Word file is kept in the private `docs` Storage bucket at `<sub_account_id>/<random>/<name>.docx`
+  (`original_path`), uploaded with the person's session (storage rules: `docs.view` downloads, `docs.edit` adds,
+  `docs.delete` removes); "Original Word file" on the doc downloads it through a one-minute signed link
+  (`/s/<sub>/docs/<doc>/original`). Deleting a doc for good removes it. The MCP endpoint has no Supabase session, so
+  `import_docx` stores the file with the server key after `app.can(sub, 'docs.edit')` passed for the person (the
+  bucket's own insert rule), and removes it again if the doc can't be created (CLAUDE.md).
+
+**Export**: "Print / PDF" in the editor (the browser's print, with print styles); Word and PDF downloads and the MCP's
+`export_doc` come next.
+
 ## MCP tools
 
 Same access as the app (the person's own RLS); `requireModuleAccess(a, "docs")` plus the `docs.*` keys.
@@ -101,7 +127,8 @@ Same access as the app (the person's own RLS); `requireModuleAccess(a, "docs")` 
 | `get_doc` | Title, details, `revision` and content as `markdown` (default), `html` or `text`. |
 | `create_doc` | From Markdown (default), HTML or text; no title → the first heading. A live doc with exactly the same title is updated instead (`created: false`) unless `on_existing: "new"`. `folder_id`, `library_folder`. |
 | `update_doc` | New `title` and/or `content`; `mode` replace (default), append or prepend; `base_revision` refuses the change if the doc moved on. |
-| `delete_doc` | To the bin; `forever: true` deletes a binned doc for good. |
+| `import_docx` | A Word file or Google Doc from `url` (Google Docs link, Drive/Dropbox share link, public link) or `base64`, with its comments; `title`, `file_name`, `folder_id`, `library_folder`. Returns `commentsImported`, `warnings` and `originalFile`. |
+| `delete_doc` | To the bin; `forever: true` deletes a binned doc for good (and its kept Word file). |
 | `restore_doc` | Out of the bin. |
 | `list_doc_versions`, `save_doc_version`, `restore_doc_version` | History, a named version of the doc as it is now, restore (the current doc is kept first). |
 | `list_doc_comments` | Threads (quote, whether its text is still in the doc, resolved) with replies and mentions. |
@@ -116,7 +143,6 @@ highlighted text. Underline has no Markdown form and reads back as plain text.
 
 ## Coming next
 
-- Import Word (.docx) and Google Docs into native docs (original kept for download), export to Word and PDF, MCP
-  `import_docx` / `export_doc`; comments in imported Word files come in as doc comments.
+- Export to Word and PDF (downloads and MCP `export_doc`).
 - Library folders by path (`folder_path`) once the Library's folders are in production; images uploaded to Storage
   instead of inline.
