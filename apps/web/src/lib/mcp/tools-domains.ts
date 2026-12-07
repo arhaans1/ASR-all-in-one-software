@@ -6,6 +6,7 @@ import {
   dnsRecordsFor,
   getFunnel,
   getPage,
+  getDomainSiteSettings,
   getRobotsTxt,
   listDomains,
   listRedirects,
@@ -15,6 +16,7 @@ import {
   robotsTxt,
   saveRedirect,
   setDomainHomePage,
+  setDomainSiteSettings,
   setDomainStatus,
   setRobotsTxt,
   UserFacingError,
@@ -178,14 +180,15 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
 
   tool(
     "list_redirects",
-    "A connected domain's URL redirects (old address → new page or link), its robots.txt and its sitemap link. hiddenByPage marks a redirect that a published page at the same address overrides.",
+    "A connected domain's URL redirects (old address → new page or link), its robots.txt, sitemap link, 404 page and favicon. hiddenByPage marks a redirect that a published page at the same address overrides.",
     { ...subArg, ...domainRef },
     async ({ sub_account_id, domain_id, hostname }) => {
       const a = await admin(sub_account_id);
       const sub = a.scope.subAccountId;
       return ctx.as(async (tx) => {
         const d = await find(tx, sub, { domain_id, hostname });
-        const own = await getRobotsTxt(tx, sub, d.id);
+        const settings = await getDomainSiteSettings(tx, sub, d.id);
+        const own = settings?.robotsTxt ?? null;
         return {
           domainId: d.id,
           hostname: d.hostname,
@@ -193,6 +196,8 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
           robotsTxt: own,
           robotsTxtServed: robotsTxt({ robots: own }, d.hostname),
           sitemapUrl: `https://${d.hostname}/sitemap.xml`,
+          notFoundPageId: settings?.notFoundPageId ?? null,
+          faviconUrl: settings?.faviconUrl ?? null,
         };
       });
     },
@@ -244,6 +249,22 @@ export function domainTools(tool: ToolFn, ctx: McpCtx, deps: { https?: (hostname
         await setRobotsTxt(tx, sub, d.id, robots_txt);
         const own = await getRobotsTxt(tx, sub, d.id);
         return { hostname: d.hostname, robotsTxt: own, robotsTxtServed: robotsTxt({ robots: own }, d.hostname), url: `https://${d.hostname}/robots.txt` };
+      });
+    },
+  );
+
+  tool(
+    "set_site_settings",
+    "A connected domain's 404 page (one of the account's pages, shown at addresses with nothing on them, still with status 404; null = the standard page) and favicon (an https image link, e.g. from upload_media; null removes it). Omitted fields are kept.",
+    { ...subArg, ...domainRef, not_found_page_id: z.uuid().nullable().optional(), favicon_url: z.string().max(1000).nullable().optional() },
+    async ({ sub_account_id, domain_id, hostname, not_found_page_id, favicon_url }) => {
+      const a = await admin(sub_account_id);
+      const sub = a.scope.subAccountId;
+      return ctx.as(async (tx) => {
+        const d = await find(tx, sub, { domain_id, hostname });
+        await setDomainSiteSettings(tx, sub, d.id, { notFoundPageId: not_found_page_id, faviconUrl: favicon_url });
+        const s = await getDomainSiteSettings(tx, sub, d.id);
+        return { hostname: d.hostname, notFoundPageId: s?.notFoundPageId ?? null, faviconUrl: s?.faviconUrl ?? null };
       });
     },
   );

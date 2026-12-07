@@ -2,11 +2,14 @@
 import { userPreferences, type UserTx } from "@asr/db";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
+import { dashboardLayout } from "./dashboard";
 
 export const preferencesPatch = z
   .object({
     dealCard: z.array(z.string().max(80)).max(20).optional(),
     theme: z.enum(["light", "dark", "system"]).optional(),
+    /** The Dashboard's widget order and hidden widgets (docs/REPORTING.md "Dashboard"). */
+    dashboard: dashboardLayout.optional(),
   })
   .strict();
 export type PreferencesPatch = z.infer<typeof preferencesPatch>;

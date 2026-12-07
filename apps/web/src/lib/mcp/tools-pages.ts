@@ -34,6 +34,7 @@ import {
   syncPageFunnels,
   saveHtmlPage,
   savePageContent,
+  setPageSeo,
   sectionSchema,
   SECTION_LABELS,
   unpublishPage,
@@ -145,10 +146,29 @@ export function pageTools(tool: ToolFn, ctx: McpCtx) {
     await ctx.as(async (tx) => {
       const current = await getPage(tx, a.scope.subAccountId, page_id);
       if (current?.content.html !== undefined) throw new UserFacingError("This is an HTML page: use update_website_page.");
-      await savePageContent(tx, a.scope.subAccountId, page_id, { theme: page.theme, seo: page.seo, sections: withIds(page.sections), popup: current?.content.popup ?? null });
+      // The share image and "hide from search engines" (set_page_seo) are kept.
+      await savePageContent(tx, a.scope.subAccountId, page_id, { theme: page.theme, seo: { ...current?.content.seo, ...page.seo }, sections: withIds(page.sections), popup: current?.content.popup ?? null });
     });
     return { ok: true, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
   });
+
+  tool(
+    "set_page_seo",
+    "Change a page's search and share details (any page, including website pages): title and description for Google, a share image (https link, 1200x630 works best, shown on WhatsApp / Facebook / LinkedIn), and noindex (hide from search engines and the domain's sitemap). Omitted fields are kept. Publish the page to make it live.",
+    {
+      ...subArg,
+      page_id: z.uuid(),
+      title: z.string().max(200).optional(),
+      description: z.string().max(500).optional(),
+      image_url: z.string().max(1000).nullable().optional().describe("Share image; null or empty removes it"),
+      noindex: z.boolean().optional(),
+    },
+    async ({ sub_account_id, page_id, title, description, image_url, noindex }) => {
+      const a = await ctx.account(sub_account_id);
+      const seo = await ctx.as((tx) => setPageSeo(tx, a.scope.subAccountId, page_id, { title, description, image: image_url, noindex }));
+      return { ok: true, seo, editorUrl: urls(a.scope.subAccountId).editor(page_id) };
+    },
+  );
 
   tool(
     "update_section",

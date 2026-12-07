@@ -1,6 +1,6 @@
 {
   "id": "37fd5d1b-01be-4684-97e7-9a819ff65193",
-  "prevId": "a2318a36-419a-43e2-a625-b3c61ad0f06e",
+  "prevId": "f53c9c1a-cdbf-4bdb-9a59-bb0f560ebaf2",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4173,6 +4173,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "robots_txt": {
+          "name": "robots_txt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "not_found_page_id": {
+          "name": "not_found_page_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "favicon_url": {
+          "name": "favicon_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4219,6 +4237,19 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
+        "domains_not_found_page_id_pages_id_fk": {
+          "name": "domains_not_found_page_id_pages_id_fk",
+          "tableFrom": "domains",
+          "tableTo": "pages",
+          "columnsFrom": [
+            "not_found_page_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
         "domains_sub_account_fk": {
           "name": "domains_sub_account_fk",
           "tableFrom": "domains",
@@ -4247,6 +4278,14 @@
       },
       "policies": {},
       "checkConstraints": {
+        "domains_robots_txt_check": {
+          "name": "domains_robots_txt_check",
+          "value": "\"domains\".\"robots_txt\" is null or length(\"domains\".\"robots_txt\") <= 10000"
+        },
+        "domains_favicon_url_check": {
+          "name": "domains_favicon_url_check",
+          "value": "\"domains\".\"favicon_url\" is null or (length(\"domains\".\"favicon_url\") <= 1000 and \"domains\".\"favicon_url\" ~ '^https://[^[:space:]/?#][^[:space:]]*$')"
+        },
         "domains_status_check": {
           "name": "domains_status_check",
           "value": "\"domains\".\"status\" in ('pending', 'active', 'error')"
@@ -5284,6 +5323,159 @@
         "pages_slug_check": {
           "name": "pages_slug_check",
           "value": "\"pages\".\"slug\" ~ '^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.site_redirects": {
+      "name": "site_redirects",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "agency_id": {
+          "name": "agency_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sub_account_id": {
+          "name": "sub_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "domain_id": {
+          "name": "domain_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target": {
+          "name": "target",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "permanent": {
+          "name": "permanent",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "site_redirects_sub_account_idx": {
+          "name": "site_redirects_sub_account_idx",
+          "columns": [
+            {
+              "expression": "sub_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "site_redirects_domain_id_domains_id_fk": {
+          "name": "site_redirects_domain_id_domains_id_fk",
+          "tableFrom": "site_redirects",
+          "tableTo": "domains",
+          "columnsFrom": [
+            "domain_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "site_redirects_created_by_profiles_id_fk": {
+          "name": "site_redirects_created_by_profiles_id_fk",
+          "tableFrom": "site_redirects",
+          "tableTo": "profiles",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "site_redirects_sub_account_fk": {
+          "name": "site_redirects_sub_account_fk",
+          "tableFrom": "site_redirects",
+          "tableTo": "sub_accounts",
+          "columnsFrom": [
+            "sub_account_id",
+            "agency_id"
+          ],
+          "columnsTo": [
+            "id",
+            "agency_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "site_redirects_path_key": {
+          "name": "site_redirects_path_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "domain_id",
+            "path"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "site_redirects_path_check": {
+          "name": "site_redirects_path_check",
+          "value": "\"site_redirects\".\"path\" ~ '^/[a-z0-9._~!*+,=:@%/()-]+$' and length(\"site_redirects\".\"path\") <= 501 and \"site_redirects\".\"path\" !~ '/$' and \"site_redirects\".\"path\" !~ '//'"
+        },
+        "site_redirects_target_check": {
+          "name": "site_redirects_target_check",
+          "value": "length(\"site_redirects\".\"target\") <= 2000 and (\"site_redirects\".\"target\" ~ '^https?://[^[:space:]/?#][^[:space:]]*$' or \"site_redirects\".\"target\" ~ '^/[^[:space:]]*$') and \"site_redirects\".\"target\" !~ '^//'"
         }
       },
       "isRLSEnabled": false
@@ -9137,6 +9329,12 @@
           "notNull": true,
           "default": true
         },
+        "logo_url": {
+          "name": "logo_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -9193,6 +9391,10 @@
         "tax_profiles_lengths_check": {
           "name": "tax_profiles_lengths_check",
           "value": "length(\"tax_profiles\".\"legal_name\") <= 200 and length(\"tax_profiles\".\"address\") <= 500"
+        },
+        "tax_profiles_logo_url_check": {
+          "name": "tax_profiles_logo_url_check",
+          "value": "\"tax_profiles\".\"logo_url\" is null or \"tax_profiles\".\"logo_url\" ~* '^https://'"
         }
       },
       "isRLSEnabled": false

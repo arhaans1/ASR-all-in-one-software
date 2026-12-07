@@ -76,6 +76,12 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Chat widget | Bubble on any site, name / email / phone, replies in the inbox | Same (docs/CONVERSATIONS.md "Website chat widget"); no files on the public side |
 | Conversation AI | AI bot replies on chat, SMS, WhatsApp, social DMs; hand-off to a human | AI replies on website chat, WhatsApp (API) and WhatsApp (QR) with the account's own AI key, instructions and business details; hands off with a note (asked for, can't help, reply limit), a team member's reply stops it (docs/CONVERSATIONS.md "AI replies") |
 
+## Email builder
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Countdown timer | Countdown timer element in emails | Same: a Countdown block (date, time zone, colour, message once it's over), a live picture worked out each time the email is opened, also usable in Custom HTML (docs/EMAIL-TEMPLATES.md "Countdown timer") |
+
 ## Calendars
 
 | | GoHighLevel | ASR All-in-One |
@@ -106,11 +112,14 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | --- | --- | --- |
 | URL redirects | Domain redirects (301 / 302) from a path to a page or URL | Same per connected domain, the visitor's query string kept; a live page at the address wins (docs/FUNNELS.md "Sitemap, robots.txt and redirects") |
 | Sitemap and robots.txt | Generated sitemap, editable robots.txt | Same: `/sitemap.xml` lists every published page, `/robots.txt` is the domain's own text or "allow all", with the sitemap line added |
+| Page SEO | Title, description, social image, "hide from search engines" per page | Same: share image for WhatsApp / Facebook / LinkedIn previews and a noindex switch that also leaves the page out of the sitemap (docs/FUNNELS.md "Site settings") |
+| Favicon and 404 page | Favicon and a custom 404 page per site | Per connected domain: an https favicon on every page, and one of the account's pages shown at missing addresses, still answering 404 |
 
 ## Reporting
 
 | | GoHighLevel | ASR All-in-One |
 | --- | --- | --- |
+| Dashboard | Home dashboard with widgets (tasks, appointments, conversations, opportunities, key numbers), customisable | Same: the account opens on its Dashboard; widgets follow the person's modules and row-level security, and each person shows, hides and reorders them (docs/REPORTING.md "Dashboard") |
 | Attribution report | Leads, sales and revenue by source, first or last attribution | Same: new leads, paid sales and revenue and won deals by first or last touch, grouped by source, source / medium, campaign or ad, for 7, 30 or 90 days, with CSV export (docs/REPORTING.md "Attribution") |
 | Deal outcomes | Won / lost / abandoned counts and lost reasons | Deals closed in the range (won, lost, abandoned) and the top reasons deals were lost, same reasons typed differently counted once (docs/REPORTING.md "Deals closed") |
 | Appointment report | Booked, confirmed, showed, no-show and cancelled by calendar and user, by appointment date or date added | Same: upcoming, not marked yet, showed, no-show and cancelled with show and cancel rates, by calendar, team member or where it was booked from, by appointment date or date booked, with CSV export (docs/REPORTING.md "Appointments") |

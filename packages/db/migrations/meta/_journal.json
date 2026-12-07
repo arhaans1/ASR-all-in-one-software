@@ -2523,6 +2523,27 @@
       "breakpoints": true
     },
     {
+      "idx": 359,
+      "version": "7",
+      "when": 1796619300000,
+      "tag": "0376_sub_account_email_logo",
+      "breakpoints": true
+    },
+    {
+      "idx": 362,
+      "version": "7",
+      "when": 1796619400000,
+      "tag": "0346_site_seo",
+      "breakpoints": true
+    },
+    {
+      "idx": 363,
+      "version": "7",
+      "when": 1796619460000,
+      "tag": "0347_site_seo_fns",
+      "breakpoints": true
+    },
+    {
       "idx": 361,
       "version": "7",
       "when": 1796622965332,

@@ -116,6 +116,7 @@ export * from "./whatsapp-qr";
 export * from "./whatsapp-templates";
 export * from "./whatsapp-template-schema";
 export * from "./preferences";
+export * from "./dashboard";
 export * from "./deal-card";
 export * from "./meta-ads";
 export * from "./meta-ads-agency";

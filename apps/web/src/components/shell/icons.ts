@@ -18,6 +18,7 @@ import {
   Contact,
   KanbanSquare,
   LayoutGrid,
+  LayoutDashboard,
   Settings,
   ShieldCheck,
   Users,
@@ -37,6 +38,7 @@ import {
 
 /** Icons by name, so server components can choose an icon for client nav components. */
 export const NAV_ICONS = {
+  dashboard: LayoutDashboard,
   contacts: Contact,
   opportunities: KanbanSquare,
   team: Users,

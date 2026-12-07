@@ -1,0 +1,330 @@
+import {
+  clientReportParallel,
+  dashboardAppointments,
+  dashboardConversations,
+  dashboardDeals,
+  dashboardLeads,
+  dashboardSlots,
+  dashboardTasks,
+  formatMoney,
+  visibleModules,
+  type DashboardWidget,
+} from "@asr/core";
+import { LayoutDashboard } from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { StatTile } from "@/components/charts";
+import {
+  Badge,
+  Card,
+  CardBody,
+  CardHeader,
+  EmptyState,
+  PageHeader,
+} from "@/components/ui";
+import { asUser, getShellData, requireSubAccount } from "@/lib/session";
+import { SHORT_TIME, zoneTime } from "@/lib/zone-time";
+import { CustomizeDashboard } from "./customize";
+
+export const metadata = { title: "Dashboard" };
+const num = (v: number) => v.toLocaleString("en-IN");
+const rupees = (v: number) => formatMoney(v * 100, "INR");
+
+/** GHL's home screen: today's work and the account's numbers, as widgets each person arranges (docs/REPORTING.md "Dashboard"). */
+export default async function DashboardPage({
+  params,
+}: {
+  params: Promise<{ subAccountId: string }>;
+}) {
+  const { subAccountId } = await params;
+  const [ctx, shell] = await Promise.all([
+    requireSubAccount(subAccountId),
+    getShellData(),
+  ]);
+  const modules = visibleModules(ctx.level, ctx.modules).map(
+    (m) => m.key as string,
+  );
+  const slots = dashboardSlots(shell.prefs.dashboard, modules);
+  const shown = new Set(slots.filter((s) => s.shown).map((s) => s.key));
+  const tz = ctx.subAccount.timezone || "Asia/Kolkata";
+  const base = `/s/${subAccountId}`;
+  const when = <T,>(key: DashboardWidget, load: () => Promise<T>) =>
+    shown.has(key) ? load() : Promise.resolve(null);
+  // Each widget is its own read as the signed-in person (row-level security), side by side.
+  const [report, tasks, appointments, conversations, deals, leads] =
+    await Promise.all([
+      when("numbers", () => clientReportParallel(asUser, subAccountId, 30)),
+      when("tasks", () =>
+        asUser((tx) => dashboardTasks(tx, subAccountId, ctx.userId)),
+      ),
+      when("appointments", () =>
+        asUser((tx) => dashboardAppointments(tx, subAccountId)),
+      ),
+      when("conversations", () =>
+        asUser((tx) => dashboardConversations(tx, subAccountId)),
+      ),
+      when("deals", () => asUser((tx) => dashboardDeals(tx, subAccountId))),
+      when("leads", () => asUser((tx) => dashboardLeads(tx, subAccountId))),
+    ]);
+
+  const more = (href: string, label: string) => (
+    <Link
+      href={href}
+      className="text-sm font-medium text-brand hover:underline"
+    >
+      {label}
+    </Link>
+  );
+  const empty = (text: string) => <p className="text-sm text-muted">{text}</p>;
+  const row = (
+    key: string,
+    href: string,
+    title: ReactNode,
+    sub: ReactNode,
+    right?: ReactNode,
+  ) => (
+    <li key={key}>
+      <Link
+        href={href}
+        className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 hover:bg-surface-muted"
+      >
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium text-ink">
+            {title}
+          </span>
+          <span className="block truncate text-xs text-muted">{sub}</span>
+        </span>
+        {right ? (
+          <span className="shrink-0 text-xs text-muted">{right}</span>
+        ) : null}
+      </Link>
+    </li>
+  );
+
+  const widgets: Record<DashboardWidget, () => ReactNode> = {
+    numbers: () => {
+      if (!report) return null;
+      const k = report.kpis;
+      const currency = k.revenue?.currency ?? "INR";
+      return (
+        <Card
+          key="numbers"
+          className="lg:col-span-2"
+          data-dashboard-widget="numbers"
+        >
+          <CardHeader
+            title="Last 30 days"
+            actions={more(`${base}/reporting`, "Reporting")}
+          />
+          <CardBody>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <StatTile
+                label="New leads"
+                value={num(k.newContacts)}
+                current={k.newContacts}
+                previous={report.previous.newContacts}
+              />
+              <StatTile
+                label="Appointments booked"
+                value={num(k.appointmentsBooked)}
+              />
+              <StatTile
+                label="Sales"
+                value={num(k.ordersPaid)}
+                current={k.ordersPaid}
+                previous={report.previous.ordersPaid}
+              />
+              <StatTile
+                label="Revenue"
+                value={formatMoney(k.revenue?.amount ?? 0, currency)}
+                current={k.revenue?.amount ?? 0}
+                previous={report.previous.revenue}
+              />
+            </div>
+          </CardBody>
+        </Card>
+      );
+    },
+    tasks: () =>
+      tasks && (
+        <Card key="tasks" data-dashboard-widget="tasks">
+          <CardHeader
+            title="My tasks"
+            description={`${num(tasks.counts.open)} open · ${num(tasks.counts.today)} due today${tasks.counts.overdue ? ` · ${num(tasks.counts.overdue)} overdue` : ""}`}
+            actions={more(`${base}/contacts/tasks`, "All tasks")}
+          />
+          <CardBody>
+            {tasks.next.length === 0 ? (
+              empty("Nothing to do. Tasks given to you show here.")
+            ) : (
+              <ul className="-mx-2">
+                {tasks.next.map((t) =>
+                  row(
+                    t.id,
+                    t.contactId && t.contactName
+                      ? `${base}/contacts/${t.contactId}`
+                      : `${base}/contacts/tasks`,
+                    t.title,
+                    t.contactName ?? "No contact",
+                    t.dueAt ? (
+                      <span
+                        className={
+                          t.dueAt < new Date() ? "text-danger" : undefined
+                        }
+                      >
+                        {zoneTime(t.dueAt, tz, SHORT_TIME)}
+                      </span>
+                    ) : (
+                      "No date"
+                    ),
+                  ),
+                )}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+      ),
+    appointments: () =>
+      appointments && (
+        <Card key="appointments" data-dashboard-widget="appointments">
+          <CardHeader
+            title="Upcoming appointments"
+            description={`${num(appointments.total)} in the next 7 days`}
+            actions={more(`${base}/calendars`, "Calendars")}
+          />
+          <CardBody>
+            {appointments.next.length === 0 ? (
+              empty("No appointments in the next 7 days.")
+            ) : (
+              <ul className="-mx-2">
+                {appointments.next.map((a) =>
+                  row(
+                    a.id,
+                    a.contactId
+                      ? `${base}/contacts/${a.contactId}`
+                      : `${base}/calendars`,
+                    a.contactName ?? "Blocked time",
+                    [a.calendarName, a.assignedName]
+                      .filter(Boolean)
+                      .join(" · "),
+                    zoneTime(a.startsAt, tz, SHORT_TIME),
+                  ),
+                )}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+      ),
+    conversations: () =>
+      conversations && (
+        <Card key="conversations" data-dashboard-widget="conversations">
+          <CardHeader
+            title="Unread conversations"
+            description={`${num(conversations.total)} waiting for a reply`}
+            actions={more(`${base}/conversations?f=unread`, "Inbox")}
+          />
+          <CardBody>
+            {conversations.latest.length === 0 ? (
+              empty("You're all caught up.")
+            ) : (
+              <ul className="-mx-2">
+                {conversations.latest.map((c) =>
+                  row(
+                    c.id,
+                    `${base}/conversations?f=unread&c=${c.id}`,
+                    c.contactName,
+                    c.preview ?? "",
+                    <Badge tone="brand">{num(c.unreadCount)}</Badge>,
+                  ),
+                )}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+      ),
+    deals: () =>
+      deals && (
+        <Card key="deals" data-dashboard-widget="deals">
+          <CardHeader
+            title="Open deals"
+            description={`${num(deals.open)} open worth ${rupees(deals.openValue)} · ${num(deals.wonThisMonth)} won this month (${rupees(deals.wonValueThisMonth)})`}
+            actions={more(`${base}/opportunities`, "Deals")}
+          />
+          <CardBody>
+            {deals.pipelines.length === 0 ? (
+              empty("No open deals.")
+            ) : (
+              <ul className="-mx-2">
+                {deals.pipelines.map((p) =>
+                  row(
+                    p.id,
+                    `${base}/opportunities?pipeline=${p.id}`,
+                    p.name,
+                    `${num(p.deals)} ${p.deals === 1 ? "deal" : "deals"}`,
+                    rupees(p.value),
+                  ),
+                )}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+      ),
+    leads: () =>
+      leads && (
+        <Card key="leads" data-dashboard-widget="leads">
+          <CardHeader
+            title="Newest contacts"
+            description={`${num(leads.today)} added today`}
+            actions={more(`${base}/contacts`, "Contacts")}
+          />
+          <CardBody>
+            {leads.latest.length === 0 ? (
+              empty("No contacts yet.")
+            ) : (
+              <ul className="-mx-2">
+                {leads.latest.map((l) =>
+                  row(
+                    l.id,
+                    `${base}/contacts/${l.id}`,
+                    l.name,
+                    l.source ?? "Added by the team",
+                    zoneTime(l.createdAt, tz, SHORT_TIME),
+                  ),
+                )}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+      ),
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="Dashboard"
+        description={`Today in ${ctx.subAccount.name}.`}
+        actions={
+          slots.length ? (
+            <CustomizeDashboard subAccountId={subAccountId} slots={slots} />
+          ) : null
+        }
+      />
+      {shown.size === 0 ? (
+        <EmptyState
+          icon={LayoutDashboard}
+          title={
+            slots.length ? "Every widget is hidden" : "Nothing to show yet"
+          }
+        >
+          {slots.length
+            ? "Use Customize to show some again."
+            : "The widgets follow the modules you can open."}
+        </EmptyState>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-2">
+          {slots.filter((s) => s.shown).map((s) => widgets[s.key]())}
+        </div>
+      )}
+    </>
+  );
+}

@@ -5,6 +5,28 @@ numbers for the last 7, 30 or 90 days in the account's time zone: goals (docs/GO
 sales and where leads came from. Everything is read as the signed-in person (row-level security), so a module the
 person can't open counts as zero rather than failing.
 
+## Dashboard
+
+Opening a client account (`/s/<account>`) lands on its **Dashboard** (`/s/<account>/dashboard`), GHL's home screen;
+it's also the first item in the menu. Someone with no modules yet still sees "Nothing here yet".
+
+| Widget | Module | Shows |
+|---|---|---|
+| Key numbers (last 30 days) | Reporting | New leads, appointments booked, sales and revenue, with the change against the 30 days before |
+| My tasks | Contacts | Your open tasks (assigned to you): how many, due today, overdue, and the next five by due time |
+| Upcoming appointments | Calendars | The next seven days' appointments (not cancelled or waiting for payment): how many and the next six |
+| Unread conversations | Conversations | Conversations with unread messages: how many and the five latest, each opening in the inbox |
+| Open deals | Opportunities | Open deals and their value, per pipeline, and the deals won this calendar month |
+| Newest contacts | Contacts | The five newest contacts with their source, and how many were added today |
+
+- A widget shows only to people who can open its module, and everything is read as the signed-in person
+  (row-level security), so someone who sees only their assigned contacts sees only their tasks, deals and contacts.
+- **Customize** shows or hides each widget and moves it up or down. The layout is each person's own (saved in
+  `user_preferences.prefs.dashboard` as `{ order, hidden }`) and is the same in every account they open; widgets
+  added later appear at the end.
+- Code: `packages/core/src/dashboard.ts` (`dashboardSlots`, `layoutFromSlots` and one loader per widget), the page
+  in `apps/web/src/app/s/[subAccountId]/dashboard/`. No database changes.
+
 ## Attribution
 
 **Reporting → Attribution report** (`/s/<account>/reporting/attribution`) answers "which ads and campaigns

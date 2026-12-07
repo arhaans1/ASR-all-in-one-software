@@ -377,7 +377,7 @@ describe("pages and AI keys", () => {
         where n.nspname = 'app' and has_function_privilege('anon', p.oid, 'execute') order by 1`),
     );
     expect(callable.map((r) => r.name)).toEqual([
-      "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_site_files", "get_certificate", "get_public_calendar", "get_public_form",
+      "book_appointment", "book_collective_appointment", "book_team_appointment", "calendar_busy", "calendar_team_busy", "chat_start", "chat_widget", "domain_redirect", "domain_settings", "domain_site_files", "get_certificate", "get_public_calendar", "get_public_form",
       "get_published_page", "page_ab_variant", "page_slug_redirect", "published_page_kind", "published_page_tracking", "published_page_values", "reputation_open", "reputation_rate", "reputation_review_link", "resolve_api_token", "resolve_app_domain", "resolve_domain", "review_guest_comment", "review_guest_decide",
       "review_guest_open", "save_form_lead", "submit_form", "submit_form", "submit_site_form", "submit_site_form",
     ]);
@@ -478,6 +478,17 @@ describe("site redirects, robots.txt and sitemap", () => {
     expect(f.pages.map((p) => p.slug)).toContain("home");
     expect(f.pages.map((p) => p.slug)).not.toContain("other");
     expect((await anon((tx) => tx.execute<{ j: unknown }>(sql`select app.domain_site_files('nope.example.com') as j`)))[0]!.j).toBeNull();
+    // The 404 page must be one of the same client's pages; only admins set it.
+    const [other] = await as(ids.ownerA, (tx) => tx.select({ id: pages.id }).from(pages).where(eq(pages.subAccountId, ids.subA2)));
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(domains).set({ notFoundPageId: other!.id }).where(eq(domains.id, d!.id))))).toBe("42501");
+    expect(await pgError(as(ids.ownerA, (tx) => tx.update(domains).set({ faviconUrl: "http://x.example/i.png" }).where(eq(domains.id, d!.id))))).toBe("23514");
+    const [home] = await as(ids.ownerA, (tx) => tx.select({ id: pages.id }).from(pages).where(and(eq(pages.subAccountId, ids.subA1), eq(pages.slug, "home"))));
+    await as(ids.clientAdmin, (tx) => tx.update(domains).set({ notFoundPageId: home!.id, faviconUrl: "https://cdn.example.com/i.png" }).where(eq(domains.id, d!.id)));
+    expect((await anon((tx) => tx.execute<{ j: unknown }>(sql`select app.domain_settings('a.example.com') as j`)))[0]!.j).toEqual({ notFound: "home", favicon: "https://cdn.example.com/i.png" });
+    // Hidden from search engines: out of the sitemap.
+    await t.admin.update(pages).set({ publishedContent: { seo: { title: "", description: "", noindex: true } } }).where(eq(pages.id, home!.id));
+    expect((await files()).pages.map((p) => p.slug)).not.toContain("home");
+    expect((await files()).home).toBeNull();
     // Admins remove redirects.
     await as(ids.ownerA, (tx) => tx.delete(siteRedirects).where(eq(siteRedirects.path, "/promo")));
     expect(await as(ids.ownerA, (tx) => tx.select({ path: siteRedirects.path }).from(siteRedirects))).toEqual([{ path: "/old" }]);

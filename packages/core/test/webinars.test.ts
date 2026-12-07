@@ -170,7 +170,7 @@ describe("room moments", () => {
     expect(reminderEmail({ ...r, kind: "replay", attended: true }, null)!.subject).toBe("The replay: Masterclass");
     // Custom wording with merge fields, and reminders that are turned off.
     const settings = { "1h": { enabled: true, subject: "{{first_name}}, {{webinar}} in an hour!", body: "Join: {{link}}" }, "15m": { enabled: false, subject: "", body: "" } };
-    expect(reminderEmail({ ...r, kind: "1h", settings }, "https://x/l")).toEqual({ subject: "Riya, Masterclass in an hour!", body: "Join: https://x/l" });
+    expect(reminderEmail({ ...r, kind: "1h", settings }, "https://x/l")).toMatchObject({ subject: "Riya, Masterclass in an hour!", body: "Join: https://x/l", presentation: { button: { label: "Join webinar", url: "https://x/l" } } });
     expect(reminderEmail({ ...r, kind: "15m", settings }, "https://x/l")).toBeNull();
     expect(reminderEmail({ ...r, kind: "24h", settings }, "https://x/l")!.subject).toBe("Tomorrow: Masterclass"); // default kept
   });

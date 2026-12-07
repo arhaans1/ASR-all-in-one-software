@@ -1,4 +1,5 @@
 import { brandedEmail, type EmailBrand } from "./auth-emails";
+import { layoutFromPlain } from "./email-layout";
 
 /**
  * Emails from the platform itself (invitations, sign-in help, notices to the team), sent through
@@ -33,7 +34,7 @@ export async function sendPlatformEmail(m: PlatformEmail, f: typeof fetch = fetc
       to: [m.to],
       subject: m.subject.slice(0, 200),
       text: m.text,
-      ...(m.html ? { html: m.html } : {}),
+      html: m.html ?? layoutFromPlain({ subject: m.subject, body: m.text, brandName: m.fromName || "ASR Media Pro", reason: "You're receiving this notice from ASR Media Pro." }).html,
       ...(m.replyTo ? { reply_to: m.replyTo } : {}),
     }),
   });
@@ -42,15 +43,13 @@ export async function sendPlatformEmail(m: PlatformEmail, f: typeof fetch = fetc
   return body.id ?? null;
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
 /**
- * The invitation email: plain text plus a simple HTML version with one button. With the agency's
- * brand (its own app domain is live) it carries the agency's name, logo and colour instead of ASR's.
+ * The invitation email. With the agency's brand (its own app domain is live) it carries the
+ * agency's name, logo and colour instead of ASR's.
  */
 export function invitationEmail(i: { to: string; link: string; teamName: string; invitedBy: string | null; validDays: number; brand?: EmailBrand | null }): PlatformEmail {
+  const who = i.invitedBy ? `${i.invitedBy} has invited you` : "You've been invited";
   if (i.brand) {
-    const who = i.invitedBy ? `${i.invitedBy} has invited you` : "You've been invited";
     return brandedEmail({
       to: i.to,
       subject: `${who} to ${i.teamName}`,
@@ -60,14 +59,14 @@ export function invitationEmail(i: { to: string; link: string; teamName: string;
       brand: i.brand,
     });
   }
-  const who = i.invitedBy ? `${i.invitedBy} has invited you` : "You've been invited";
   const subject = `${who} to ${i.teamName} on ASR All-in-One`;
-  const text = `Hi,\n\n${who} to join ${i.teamName} on ASR All-in-One.\n\nAccept the invitation: ${i.link}\n\nThe link works once and expires in ${i.validDays} days. If you weren't expecting this, you can ignore this email.\n\nASR Media Pro`;
-  const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0b0b10">
-<p style="font-size:16px">${esc(who)} to join <strong>${esc(i.teamName)}</strong> on ASR All-in-One.</p>
-<p style="margin:28px 0"><a href="${esc(i.link)}" style="background:#4f46e5;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600;display:inline-block">Accept invitation</a></p>
-<p style="font-size:13px;color:#555">Or open this link: <a href="${esc(i.link)}" style="color:#4f46e5">${esc(i.link)}</a></p>
-<p style="font-size:13px;color:#555">The link works once and expires in ${i.validDays} days. If you weren't expecting this, you can ignore this email.</p>
-<p style="font-size:13px;color:#888;margin-top:32px">ASR Media Pro</p></div>`;
-  return { to: i.to, subject, text, html };
+  const body = `Hi,\n\n${who} to join ${i.teamName} on ASR All-in-One.\n\nAccept the invitation: ${i.link}\n\nThe link works once and expires in ${i.validDays} days. If you weren't expecting this, you can ignore this email.`;
+  const laid = layoutFromPlain({
+    subject,
+    heading: subject,
+    body,
+    brandName: "ASR Media Pro",
+    reason: "You're receiving this because someone invited you to an ASR All-in-One account.",
+  });
+  return { to: i.to, subject, text: `${laid.text}\n\nASR Media Pro`, html: laid.html };
 }

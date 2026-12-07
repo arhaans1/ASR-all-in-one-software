@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { renderAppEmail } from "./email-layout";
 import type { PlatformEmail } from "./platform-email";
 
 /**
@@ -79,8 +80,6 @@ export function authLinkTarget(redirectTo: string | undefined, platformOrigin: s
 const confirmUrl = (origin: string, tokenHash: string, type: string, next: string) =>
   `${origin}/auth/confirm?${new URLSearchParams({ token_hash: tokenHash, type, next }).toString()}`;
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
 const PLATFORM_NAME = "ASR All-in-One";
 
 /** One branded email: a heading, a line, an optional button (with the link written out) or code. */
@@ -94,31 +93,22 @@ export function brandedEmail(p: {
   brand: EmailBrand | null;
 }): PlatformEmail {
   const name = p.brand?.name ?? PLATFORM_NAME;
-  const color = p.brand?.primaryColor && /^#[0-9a-f]{6}$/i.test(p.brand.primaryColor) ? p.brand.primaryColor : "#4f46e5";
   const signoff = p.brand?.name ?? "ASR Media Pro";
-  const text = [
-    "Hi,",
-    p.intro,
-    p.button ? `${p.button.label}: ${p.button.url}` : "",
-    p.code ? `Your code: ${p.code}` : "",
-    p.footer,
-    signoff,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  const logo =
-    p.brand?.logoUrl && /^https:\/\//.test(p.brand.logoUrl)
-      ? `<img src="${esc(p.brand.logoUrl)}" alt="${esc(name)}" style="max-height:40px;max-width:200px;margin-bottom:16px">`
-      : `<p style="font-size:14px;font-weight:700;color:${color};margin:0 0 16px">${esc(name)}</p>`;
-  const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0b0b10">
-${logo}
-<p style="font-size:16px">${esc(p.intro)}</p>
-${p.button ? `<p style="margin:28px 0"><a href="${esc(p.button.url)}" style="background:${color};color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600;display:inline-block">${esc(p.button.label)}</a></p>
-<p style="font-size:13px;color:#555">Or open this link: <a href="${esc(p.button.url)}" style="color:${color};word-break:break-all">${esc(p.button.url)}</a></p>` : ""}
-${p.code ? `<p style="font-size:28px;font-weight:700;letter-spacing:6px;margin:24px 0">${esc(p.code)}</p>` : ""}
-<p style="font-size:13px;color:#555">${esc(p.footer)}</p>
-<p style="font-size:13px;color:#888;margin-top:32px">${esc(signoff)}</p></div>`;
-  return { to: p.to, subject: p.subject.slice(0, 200), text, html, ...(p.brand ? { fromName: p.brand.name } : {}) };
+  const rendered = renderAppEmail({
+    subject: p.subject,
+    heading: p.subject,
+    preheader: p.intro,
+    paragraphs: ["Hi,", p.intro, p.footer],
+    button: p.button ?? null,
+    code: p.code ?? null,
+    brandName: name,
+    logoUrl: p.brand?.logoUrl,
+    brandColor: p.brand?.primaryColor,
+    signoff: "Thanks,",
+    reason: `You're receiving this because of your ${name} account.`,
+  });
+  const text = [rendered.text, signoff].filter(Boolean).join("\n\n");
+  return { to: p.to, subject: p.subject.slice(0, 200), text, html: rendered.html, ...(p.brand ? { fromName: p.brand.name } : {}) };
 }
 
 const IGNORE = "If you didn't ask for this, you can ignore this email.";
@@ -151,7 +141,7 @@ export function authEmails(payload: AuthHookPayload, target: { origin: string; n
     }
     case "recovery": {
       const url = link(d.token_hash, "recovery", "/auth/set-password");
-      return to && url ? [out({ to, subject: `Reset your ${name} password`, intro: `Someone asked to reset the password for your ${name} account. Use this link to choose a new one.`, button: { label: "Set a new password", url }, footer: IGNORE })] : [];
+      return to && url ? [out({ to, subject: `Reset your ${name} password`, intro: `Someone asked to reset the password for your ${name} account. Choose a new one with the button below.`, button: { label: "Reset password", url }, footer: IGNORE })] : [];
     }
     case "email_change": {
       const newEmail = (payload.user.new_email ?? "").trim();
