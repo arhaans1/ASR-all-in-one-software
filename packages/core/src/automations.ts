@@ -17,7 +17,7 @@ import { planOf, queueLimit } from "./plans";
 import { createAiClient, decryptSecret, type AiClient, type AiCredential } from "./ai";
 import type { AiProvider } from "./ai-providers";
 import { allSteps, compileWorkflow, emailSteps, describeStep, programPositions, exitGoalSchema, randomPercent, stepSchema, triggerRefs, triggerSchema, waitMs, withTriggerRefs, type ExitGoal, type WorkflowStep, type WorkflowTrigger, UPDATABLE_FIELDS } from "./workflow-schema";
-import { sendWebhook, type Lookup } from "./webhook-out";
+import { sendCustomWebhook, sendWebhook, type Lookup } from "./webhook-out";
 import { appOrigin, fillTriggerLinks, loadTriggerLinks } from "./trigger-links";
 import type { TransportFactory } from "./messaging-providers";
 import { nextTimeWindow, ymdInZone, zonedTimeToUtc } from "./availability";
@@ -186,7 +186,7 @@ export async function setWorkflowStatus(tx: UserTx, subAccountId: string, workfl
     if (!wf) throw new UserFacingError("Workflow not found.");
     if (wf.steps.length === 0) throw new UserFacingError("Add at least one step before turning it on.");
     const bad = allSteps(wf.steps).find(
-      (s) => !stepSchema.safeParse(s).success || (s.type === "send_whatsapp_template" && !s.template) || ((s.type === "add_tag" || s.type === "remove_tag") && !s.tag) || (s.type === "webhook" && !s.url),
+      (s) => !stepSchema.safeParse(s).success || (s.type === "send_whatsapp_template" && !s.template) || ((s.type === "add_tag" || s.type === "remove_tag") && !s.tag) || ((s.type === "webhook" || s.type === "custom_webhook") && !s.url),
     );
     if (bad) throw new UserFacingError(`Finish the step “${describeStep(bad)}” first.`);
     const problem = await metaStepProblem(tx, subAccountId, workflowId, wf.steps, true);
@@ -499,7 +499,14 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
       .then(([row]) => ((ctx as Record<string, unknown>).formatter = { result: row?.v ?? "" }))
       .catch((error) => console.error("formatter merge fields", error));
   }
+  // {{webhook_response.*}}: the last "Custom webhook" response of this run (kept on the enrollment across waits).
+  if (/\{\{\s*webhook_response\./i.test(JSON.stringify(e.steps))) {
+    await run((tx) => tx.execute<{ v: Record<string, string> | null }>(sql`select app.workflow_webhook_response(${e.id}, null) as v`))
+      .then(([row]) => ((ctx as Record<string, unknown>).webhook_response = row?.v ?? {}))
+      .catch((error) => console.error("webhook response merge fields", error));
+  }
   const render = (t: string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx);
+  const renderEscaped = (t: string, escape: (v: string) => string) => renderTemplate(fillTriggerLinks(t, links, e.contact_id, origin), ctx, escape);
   const advance = (step: number, status: "active" | "completed" | "failed", nextRun: Date | null, error: string | null, kind: string, detail: string) =>
     run((tx) => tx.execute(sql`select app.advance_enrollment(${e.id}, ${step}, ${status}, ${nextRun?.toISOString() ?? null}::timestamptz, ${error}, ${kind}, ${detail})`));
   let i = e.current_step;
@@ -807,6 +814,45 @@ async function runEnrollment(run: Runner, e: Claimed, deps: RunDeps, timeZone?: 
             kind = "send_failed";
             detail = `${describeStep(step)}: ${res.error}`;
           } else detail = `${describeStep(step)}: delivered (${res.status})`;
+          break;
+        }
+        case "custom_webhook": {
+          const url = renderEscaped(step.url, encodeURIComponent).trim();
+          const body = step.method === "GET" ? "" : renderEscaped(step.body, step.contentType === "json" ? (v) => JSON.stringify(v).slice(1, -1) : step.contentType === "form" ? encodeURIComponent : (v) => v);
+          if (step.contentType === "json" && body.trim()) {
+            try {
+              JSON.parse(body);
+            } catch {
+              kind = "send_failed";
+              detail = `${describeStep(step)}: the body isn't valid JSON once merge fields are filled in`;
+              break;
+            }
+          }
+          const headers = step.headers.map((h) => ({ key: h.key, value: render(h.value) }));
+          const res = await sendCustomWebhook({ method: step.method, url, headers, body, contentType: step.contentType }, { fetch: deps.fetch, lookup: deps.lookup });
+          await run((tx) => tx.execute(sql`select app.workflow_webhook_response(${e.id}, ${JSON.stringify(res.response)}::jsonb)`));
+          (ctx as Record<string, unknown>).webhook_response = res.response;
+          if (!res.ok) {
+            kind = "send_failed";
+            detail = `${describeStep(step)}: ${res.error}`;
+            break;
+          }
+          const notes: string[] = [];
+          for (const m of step.saveTo) {
+            const value = res.response[m.path];
+            if (value === undefined) {
+              notes.push(`${m.path}: not in the response`);
+              continue;
+            }
+            const u = await runUpdateField(run, e.id, m.field, value);
+            if (u.skipped) notes.push(`${m.field}: ${u.detail}`);
+            else if (u.shown !== null) {
+              const contact = ctx.contact as Record<string, string | undefined>;
+              contact[m.field] = u.shown;
+              if (m.field === "first_name" || m.field === "last_name") contact.name = [contact.first_name, contact.last_name].filter(Boolean).join(" ") || contact.email || contact.phone || "";
+            }
+          }
+          detail = `${describeStep(step)}: answered ${res.status}${step.saveTo.length ? `, saved ${step.saveTo.length - notes.length} of ${step.saveTo.length} fields` : ""}${notes.length ? ` (${notes.join("; ")})` : ""}`;
           break;
         }
         case "meta_event": {

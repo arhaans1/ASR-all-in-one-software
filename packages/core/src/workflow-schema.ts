@@ -289,6 +289,11 @@ export const STOP_CONDITIONS = {
   missing_tag: "they don't have the tag",
 } as const;
 
+/** "Custom webhook" step: the methods it can use, and headers it can't set (the request itself decides them). */
+export const CUSTOM_WEBHOOK_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+const RESERVED_HEADERS = new Set(["host", "content-length", "connection", "transfer-encoding", "keep-alive", "upgrade", "te", "trailer", "expect", "proxy-authorization", "proxy-connection"]);
+export const isReservedHeader = (name: string) => RESERVED_HEADERS.has(name.trim().toLowerCase());
+
 export const STEP_TYPES = {
   wait: "Wait",
   wait_event: "Wait until event time",
@@ -328,6 +333,7 @@ export const STEP_TYPES = {
   ai_prompt: "Ask AI (your own AI key)",
   if_else: "If / else",
   webhook: "Send webhook",
+  custom_webhook: "Custom webhook (method, headers, body; use the response)",
   meta_event: "Send Meta event",
   social_reply_comment: "Reply to the comment (Facebook / Instagram)",
   social_private_reply: "Private reply to the commenter (DM)",
@@ -641,6 +647,44 @@ const simpleSteps = [
     secret: z.string().max(200).default(""),
   }),
   /**
+   * "Custom webhook": any method, headers and body, to a public https address; merge fields work in all of them (in
+   * the address they're URL-encoded, in a JSON body JSON-escaped, in a form body URL-encoded). The response is
+   * {{webhook_response.<path>}} in later steps (`http_status`, and the JSON's fields in lower case, e.g.
+   * {{webhook_response.data.id}}), and `saveTo` copies response values into contact fields. If it fails, the run
+   * carries on and the log says why. Header values are stored with the automation, visible to anyone who can edit it.
+   */
+  z
+    .object({
+      id,
+      type: z.literal("custom_webhook"),
+      method: z.enum(CUSTOM_WEBHOOK_METHODS).default("POST"),
+      url: z
+        .string()
+        .trim()
+        .max(2000)
+        .refine((v) => v === "" || /^https:\/\/[^\s/?#]+\.[^\s/?#]+/i.test(v), "Use a full https:// address (merge fields can go after the host)"),
+      headers: z
+        .array(
+          z.object({
+            key: z.string().trim().regex(/^[A-Za-z0-9-]{1,64}$/, "Header names use letters, digits and -").refine((k) => !isReservedHeader(k), "That header is set by the request itself"),
+            value: z.string().max(2000, "Keep header values under 2,000 characters").default(""),
+          }),
+        )
+        .max(10, "Up to 10 headers")
+        .default([]),
+      contentType: z.enum(["json", "form", "text"]).default("json"),
+      body: z.string().max(10000, "Keep the body under 10,000 characters").default(""),
+      saveTo: z
+        .array(
+          z.object({
+            path: z.string().trim().toLowerCase().regex(/^[a-z0-9_]+(\.[a-z0-9_]+){0,9}$/, "Use the response field's path, like data.id"),
+            field: z.string().trim().min(1, "Choose the contact field").max(60),
+          }),
+        )
+        .max(10, "Up to 10 fields")
+        .default([]),
+    }),
+  /**
    * Sends a Conversions API event to a Meta dataset (docs/FUNNELS.md "Meta events"). `datasetId` ""
    * uses the dataset of the funnel this workflow belongs to. `value` may use merge fields.
    * eventIdFrom "trigger": the form submission's event id or the order id (so it matches the browser
@@ -830,6 +874,8 @@ export function newSimpleStep(type: Exclude<StepType, "if_else">, stepId: string
       return { id: stepId, type, prompt: "Write a warm one-line opener for {{contact.first_name | there}}, who is interested in {{contact.source | our services}}. Plain text only.", saveTo: "none", target: "" };
     case "webhook":
       return { id: stepId, type, url: "", secret: "" };
+    case "custom_webhook":
+      return { id: stepId, type, method: "POST", url: "", headers: [], contentType: "json", body: '{\n  "email": "{{contact.email}}",\n  "name": "{{contact.name}}"\n}', saveTo: [] };
     case "meta_event":
       return { id: stepId, type, datasetId: "", event: "Lead", actionSource: "auto", value: "", currency: "INR", customData: [], eventIdFrom: "trigger", identity: "auto", mapping: {} };
     case "social_reply_comment":
@@ -971,6 +1017,8 @@ export function describeStep(s: WorkflowStep): string {
       return `Go to another step (at most ${s.times} ${s.times === 1 ? "time" : "times"})`;
     case "webhook":
       return s.url ? `Webhook: ${s.url.replace(/^https:\/\//, "").slice(0, 60)}` : "Webhook (add the address)";
+    case "custom_webhook":
+      return s.url ? `Custom webhook: ${s.method} ${s.url.replace(/^https:\/\//, "").slice(0, 60)}` : "Custom webhook (add the address)";
     case "meta_event":
       return `Meta event: ${s.event || "(choose)"}`;
     case "social_reply_comment":

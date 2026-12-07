@@ -7,6 +7,7 @@
 import { createHmac } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { type CUSTOM_WEBHOOK_METHODS, isReservedHeader } from "./workflow-schema";
 
 export type Lookup = (host: string) => Promise<string[]>;
 const defaultLookup: Lookup = async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((a) => a.address);
@@ -76,5 +77,114 @@ export async function sendWebhook(urlStr: string, payload: unknown, secret: stri
   } catch (error) {
     const name = (error as Error).name;
     return { ok: false, error: name === "TimeoutError" || name === "AbortError" ? "No answer within 10 seconds" : "Couldn't connect" };
+  }
+}
+
+export type CustomWebhookRequest = {
+  method: (typeof CUSTOM_WEBHOOK_METHODS)[number];
+  url: string;
+  headers: { key: string; value: string }[];
+  /** Ignored for GET. */
+  body: string;
+  contentType: "json" | "form" | "text";
+};
+export type CustomWebhookResult =
+  | { ok: true; status: number; response: Record<string, string> }
+  | { ok: false; error: string; status: number; response: Record<string, string> };
+
+const CONTENT_TYPES = { json: "application/json", form: "application/x-www-form-urlencoded", text: "text/plain; charset=utf-8" } as const;
+const MAX_RESPONSE_BYTES = 64 * 1024;
+
+async function readCapped(res: Response, max: number): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    total += value.byteLength;
+    if (total >= max) {
+      await reader.cancel().catch(() => {});
+      break;
+    }
+  }
+  const all = new Uint8Array(Math.min(total, max));
+  let at = 0;
+  for (const c of chunks) {
+    const part = c.subarray(0, Math.max(0, all.length - at));
+    all.set(part, at);
+    at += part.length;
+  }
+  return new TextDecoder().decode(all);
+}
+
+const keyPart = (k: string) => k.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "") || "_";
+
+/**
+ * A response body as merge-field values: JSON objects and arrays become dotted keys in lower case
+ * (`{"Data":{"items":[{"id":7}]}}` → `data.items.0.id` = "7", and `data` / `data.items` hold the JSON text), at most 5
+ * levels and 200 keys, each value cut to 1,000 characters. Anything else (plain text, a bare number) is `body`.
+ */
+export function flattenResponse(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  let data: unknown;
+  try {
+    data = text.trim() ? JSON.parse(text) : "";
+  } catch {
+    data = text;
+  }
+  if (data === null || typeof data !== "object") {
+    out.body = String(data ?? "").slice(0, 1000);
+    return out;
+  }
+  let count = 0;
+  const walk = (value: unknown, path: string, depth: number) => {
+    if (count >= 200) return;
+    if (value !== null && typeof value === "object") {
+      if (path) {
+        out[path] = JSON.stringify(value).slice(0, 1000);
+        count++;
+      }
+      if (depth >= 5) return;
+      const entries = Array.isArray(value) ? value.map((v, i) => [String(i), v] as const) : Object.entries(value);
+      for (const [k, v] of entries) walk(v, path ? `${path}.${keyPart(k)}` : keyPart(k), depth + 1);
+      return;
+    }
+    if (!path) return;
+    out[path] = value === null ? "" : String(value).slice(0, 1000);
+    count++;
+  };
+  walk(data, "", 0);
+  return out;
+}
+
+/**
+ * "Custom webhook" automation step: any method, the client's headers and body, to a public https address (the same
+ * checks as sendWebhook: no private addresses, no redirects, 10 s). Reads up to 64 KB of the answer and returns it
+ * flattened (flattenResponse) with `http_status` (0 when there was no answer). Never throws.
+ */
+export async function sendCustomWebhook(req: CustomWebhookRequest, deps: { fetch?: typeof fetch; lookup?: Lookup } = {}): Promise<CustomWebhookResult> {
+  const problem = await checkWebhookUrl(req.url, deps.lookup);
+  if (problem) return { ok: false, error: problem, status: 0, response: { http_status: "0" } };
+  const headers: Record<string, string> = { "User-Agent": "ASR-All-in-One-Webhook/1.0", Accept: "application/json, text/plain;q=0.9, */*;q=0.5" };
+  const withBody = req.method !== "GET" && req.body !== "";
+  if (withBody) headers["Content-Type"] = CONTENT_TYPES[req.contentType];
+  for (const h of req.headers) {
+    const key = h.key.trim();
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(key) || isReservedHeader(key)) continue;
+    // Replace a default of the same name, whatever its case.
+    for (const k of Object.keys(headers)) if (k.toLowerCase() === key.toLowerCase()) delete headers[k];
+    headers[key] = h.value.replace(/[\r\n]+/g, " ").trim();
+  }
+  try {
+    const res = await (deps.fetch ?? fetch)(req.url, { method: req.method, headers, body: withBody ? req.body : undefined, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    const text = await readCapped(res, MAX_RESPONSE_BYTES).catch(() => "");
+    const response = { ...flattenResponse(text), http_status: String(res.status) };
+    return res.status >= 200 && res.status < 300 ? { ok: true, status: res.status, response } : { ok: false, error: `HTTP ${res.status}`, status: res.status, response };
+  } catch (error) {
+    const name = (error as Error).name;
+    return { ok: false, error: name === "TimeoutError" || name === "AbortError" ? "No answer within 10 seconds" : "Couldn't connect", status: 0, response: { http_status: "0" } };
   }
 }
