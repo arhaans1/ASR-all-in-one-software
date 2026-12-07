@@ -4998,3 +4998,27 @@ describe("social planner RSS feeds (docs/SOCIAL.md \"RSS feeds\")", () => {
     await t.admin.delete(socialAccounts).where(eq(socialAccounts.id, other!.id));
   });
 });
+
+describe("imported Word files (docs bucket, docs/DOCS.md \"Import and export\")", () => {
+  // storage.objects isn't in the test database, so the policies' check is tested through the expression they use.
+  const can = (userId: string, path: string, key: "docs.view" | "docs.edit" | "docs.delete") =>
+    as(userId, async (tx) => (await tx.execute<{ ok: boolean }>(sql`select coalesce(app.can(app.attachment_path_sub(${path}), ${key}), false) as ok`))[0]!.ok);
+
+  it("people who open docs download, who edit docs add, who delete docs remove; nobody else, and only under <account>/", async () => {
+    const file = `${ids.subA1}/0b5c1c47-6c8e-4c39-9a51-6f0b0f0b0f0b/Offer.docx`;
+    for (const key of ["docs.view", "docs.edit", "docs.delete"] as const) expect(await can(ids.clientAdmin, file, key)).toBe(true);
+    // A team member without Docs, another agency, a path that isn't an account's.
+    expect(await can(ids.clientUser, file, "docs.view")).toBe(false);
+    expect(await can(ids.ownerB, file, "docs.view")).toBe(false);
+    expect(await can(ids.clientAdmin, `${ids.subA2}/x/Offer.docx`, "docs.edit")).toBe(false); // an account they aren't in
+    expect(await can(ids.ownerA, `${ids.subA2}/x/Offer.docx`, "docs.edit")).toBe(true); // the agency's owner is in every account
+    expect(await can(ids.clientAdmin, "not-an-account/Offer.docx", "docs.view")).toBe(false);
+    // Given Docs, a member downloads and adds files but can't remove them (docs.delete is sensitive).
+    await t.admin.update(subAccountMembers).set({ modules: ["contacts", "docs"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    try {
+      expect([await can(ids.clientUser, file, "docs.view"), await can(ids.clientUser, file, "docs.edit"), await can(ids.clientUser, file, "docs.delete")]).toEqual([true, true, false]);
+    } finally {
+      await t.admin.update(subAccountMembers).set({ modules: ["contacts"] }).where(sql`user_id = ${ids.clientUser} and sub_account_id = ${ids.subA1}`);
+    }
+  });
+});

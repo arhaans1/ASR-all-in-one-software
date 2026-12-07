@@ -63,6 +63,7 @@ export default async function ReportingPage({ params, searchParams }: { params: 
             ["pipeline", "Pipeline"],
             ["conversations", "Conversations"],
             ["emails", "Emails"],
+            ["team", "Team"],
           ] as const
         ).map(([path, label]) => (
           <Link key={path} href={`/s/${subAccountId}/reporting/${path}?days=${days}`} className="rounded-full border border-line px-3 py-1.5 font-medium text-ink hover:border-brand hover:text-brand">

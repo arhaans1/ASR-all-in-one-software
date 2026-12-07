@@ -2,6 +2,19 @@ import "server-only";
 import {
   addDocComment,
   appendToDoc,
+  canAddDocFiles,
+  convertDocx,
+  createImportedDoc,
+  decodeBase64File,
+  docOriginalPath,
+  DOC_EXPORT_TYPES,
+  docExportFileName,
+  docToDocx,
+  docToPdf,
+  docsStorageAsServer,
+  downloadDocFile,
+  downloadPublicFile,
+  serverStorageConfigured,
   cleanDocTitle,
   createDoc,
   deleteDocComment,
@@ -38,7 +51,10 @@ const docIdArg = z.uuid().describe("Doc id from list_docs or create_doc");
  * as an editable doc (Markdown or HTML), read docs back as Markdown, and update or append to them. Runs as the person
  * (row-level security: docs.view reads, docs.edit writes, docs.delete bins), and the audit trigger logs it.
  */
-export function docTools(tool: ToolFn, ctx: McpCtx) {
+type Deps = { storage?: () => ReturnType<typeof docsStorageAsServer> | null; download?: typeof downloadPublicFile };
+
+export function docTools(tool: ToolFn, ctx: McpCtx, deps: Deps = {}) {
+  const storage = deps.storage ?? (() => (serverStorageConfigured() ? docsStorageAsServer() : null));
   async function account(subAccountId: string | undefined, need: "view" | "edit" | "delete") {
     const a = await ctx.account(subAccountId);
     requireModuleAccess(a, "docs");
@@ -65,6 +81,7 @@ export function docTools(tool: ToolFn, ctx: McpCtx) {
       createdAt: iso(d.createdAt),
       updatedAt: iso(d.editedAt),
       commentsAllowed: d.allowComments,
+      originalFile: d.originalName ? { name: d.originalName, downloadUrl: `${url(sub, d.id)}/original` } : null,
       words: d.text ? d.text.split(/\s+/).filter(Boolean).length : 0,
       ...(format === "none" ? {} : { format, content: format === "html" ? d.html : format === "text" ? d.text : docHtmlToMarkdown(d.html) }),
       url: url(sub, d.id),
@@ -105,6 +122,24 @@ export function docTools(tool: ToolFn, ctx: McpCtx) {
   );
 
   tool(
+    "export_doc",
+    "Export a doc as a file: docx (Word) or pdf, returned as base64 (with its file name and type) plus a download link for people signed in to the app; or as markdown, html or text (like get_doc). Images in the doc are embedded; comment highlights aren't included.",
+    { ...subArg, doc_id: docIdArg, format: z.enum(["docx", "pdf", "markdown", "html", "text"]).describe("docx (Word), pdf, markdown, html or text") },
+    async ({ sub_account_id, doc_id, format }) => {
+      const a = await account(sub_account_id, "view");
+      const sub = a.scope.subAccountId;
+      if (format !== "docx" && format !== "pdf") return out(sub, doc_id, format);
+      const d = await ctx.as((tx) => getDoc(tx, sub, doc_id));
+      if (!d) throw new UserFacingError("No doc with that id in this client account.");
+      const file = format === "docx" ? await docToDocx(d.title, d.html, { download: deps.download }) : await docToPdf(d.title, d.html, { download: deps.download });
+      const downloadUrl = `${url(sub, d.id)}/export?format=${format}`;
+      if (file.length > 8 * 1024 * 1024) throw new UserFacingError(`The ${format === "pdf" ? "PDF" : "Word file"} is over 8 MB, too big to send here. Download it in the app: ${downloadUrl}`);
+      return { id: d.id, title: d.title, revision: d.revision, format, fileName: docExportFileName(d.title, format), mimeType: DOC_EXPORT_TYPES[format], sizeBytes: file.length, base64: file.toString("base64"), downloadUrl };
+    },
+    { readOnly: true },
+  );
+
+  tool(
     "create_doc",
     "Create an editable doc from Markdown (default), HTML or plain text, e.g. landing page copy, a proposal or meeting notes. Headings, bold/italic, lists, - [ ] checklists, tables, links, images (https), quotes, code and dividers are kept; anything else is dropped. Without a title, the first heading names it. If a doc with exactly this title already exists (and isn't in the bin), its content is replaced instead (a version of the old content is kept; created: false), unless on_existing is \"new\". Returns the doc's id and link.",
     {
@@ -134,6 +169,50 @@ export function docTools(tool: ToolFn, ctx: McpCtx) {
         return { id: made.id, created: true };
       });
       return { created: result.created, ...(await out(sub, result.id, "none")) };
+    },
+  );
+
+  tool(
+    "import_docx",
+    "Import a Word file (.docx, up to 10 MB) or a Google Doc as an editable doc: from a link (a Google Docs link shared as \"Anyone with the link\", a Google Drive or Dropbox share link to a .docx, or a direct https link) or base64. Headings, bold/italic/underline/strikethrough, lists, tables, links, quotes and images come in; comments in the file come in as doc comments on the same text (with replies, resolved ones resolved), each starting with its author's name. The Word file is kept for download (originalFile). Returns the new doc's id and link.",
+    {
+      ...subArg,
+      url: z.string().max(2000).optional().describe("Google Docs link, Drive/Dropbox share link to a .docx, or a public https link"),
+      base64: z.string().max(14_000_000).optional().describe("The .docx file as base64 (a data: prefix is fine)"),
+      file_name: z.string().max(200).optional().describe("The file's name, e.g. Proposal.docx (names the doc when the file has no title)"),
+      title: z.string().max(200).optional().describe("The doc's title (default: the file's title, else its name)"),
+      folder_id: z.uuid().optional().describe("A Library folder to put the doc in"),
+      library_folder: z.string().regex(/^[a-z_]{1,40}$/).optional().describe("The Library's top-level folder key (e.g. brand)"),
+    },
+    async ({ sub_account_id, url: link, base64, file_name, title, folder_id, library_folder }) => {
+      const a = await account(sub_account_id, "edit");
+      const sub = a.scope.subAccountId;
+      if (!!link === !!base64) throw new UserFacingError("Pass either url or base64.");
+      const got = link ? await downloadDocFile(link, deps.download) : { data: decodeBase64File(base64!), name: "", source: "docx" as const };
+      const name = (file_name?.trim() || got.name || "Document.docx").replace(/[\u0000-\u001f]/g, "").slice(0, 200);
+      const converted = await convertDocx(got.data);
+      // The Word file is stored with the server key (no Supabase session here) only after the docs bucket's own insert
+      // rule (docs.edit) passed for the person; the doc itself is created as the person.
+      const s = storage();
+      let original: { path: string; name: string } | null = null;
+      if (s) {
+        if (!(await ctx.as((tx) => canAddDocFiles(tx, sub)))) throw new UserFacingError("You can read docs in this client account but not write them.");
+        original = { path: docOriginalPath(sub, name), name };
+        await s.put(original.path, got.data);
+      }
+      let made: { id: string; comments: number };
+      try {
+        made = await ctx.as((tx) => createImportedDoc(tx, a.scope, converted, { title, fileName: name, source: got.source, folderId: folder_id ?? null, libraryFolder: library_folder ?? null, original }));
+      } catch (e) {
+        if (original) await s!.remove(original.path);
+        throw e;
+      }
+      return {
+        created: true,
+        commentsImported: made.comments,
+        warnings: [...converted.warnings, ...(original ? [] : ["The Word file wasn't kept (file storage isn't set up on this server)."])],
+        ...(await out(sub, made.id, "none")),
+      };
     },
   );
 
@@ -180,7 +259,9 @@ export function docTools(tool: ToolFn, ctx: McpCtx) {
       const a = await account(sub_account_id, "delete");
       const sub = a.scope.subAccountId;
       if (forever) {
-        await ctx.as((tx) => deleteDocForever(tx, sub, doc_id));
+        const { originalPath } = await ctx.as((tx) => deleteDocForever(tx, sub, doc_id));
+        // The imported Word file goes too (server key, after the person's own delete went through: CLAUDE.md).
+        if (originalPath) await storage()?.remove(originalPath);
         return { deleted: true, id: doc_id };
       }
       await ctx.as((tx) => setDocBinned(tx, a.scope, doc_id, true));
