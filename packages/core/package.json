@@ -36,6 +36,7 @@
     "./appointment-view": "./src/appointment-view.ts",
     "./calendar-notifications": "./src/calendar-notifications.ts",
     "./workflow-schema": "./src/workflow-schema.ts",
+    "./lead-scoring-events": "./src/lead-scoring-events.ts",
     "./meta-event-schema": "./src/meta-event-schema.ts",
     "./course-video": "./src/course-video.ts",
     "./course-quiz": "./src/course-quiz.ts",

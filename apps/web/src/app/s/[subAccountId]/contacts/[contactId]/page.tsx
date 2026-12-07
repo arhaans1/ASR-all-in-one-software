@@ -252,7 +252,7 @@ export default async function ContactPage({
             </CardBody>
           </Card>
           <Card>
-            <CardHeader title="Lead score" description="Points from automations (“Change lead score”) or set by hand. Raising it can start “Lead score reached” automations." />
+            <CardHeader title="Lead score" description="Points from scoring rules (Automations → Lead scoring), automations (“Change lead score”) or set by hand. Raising it can start “Lead score reached” automations." />
             <CardBody>
               <ActionForm action={setLeadScoreAction.bind(null, subAccountId, contactId)} className="flex items-end gap-2" successMessage="Lead score saved.">
                 <div className="w-32">

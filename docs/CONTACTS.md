@@ -183,8 +183,17 @@ Payments sees no payments there. No new tables. The admins' **History** card (th
 ## Lead score
 
 Each contact has a **lead score**, a whole number (0 for new contacts) that goes up as they show interest, for
-example +10 for a form, +20 for a booking, −5 when an email bounces. Nothing changes it by itself: automations do.
+example +10 for a form, +20 for a booking, −5 when an email bounces. Nothing changes it by itself: scoring rules and
+automations do.
 
+- **Scoring rules** (Automations → **Lead scoring**, GHL's Scoring): "when a contact submits a form / books / pays /
+  opens or clicks an email / replies / gets a tag / visits a page / clicks a trigger link / attends a webinar /
+  completes a course / misses an appointment / unsubscribes / has an email bounce, add (or take away) N points",
+  optionally for one form, calendar, product, page, link, webinar, course or tag. Each rule is saved as an ordinary
+  automation in the **Lead scoring** folder (that event as the trigger, one **Change lead score** step) and turned on,
+  so it logs, pauses and runs like any other; edit, turn off or delete it on the rules page. One changed in the builder
+  into something more is listed apart and edited there. A contact counts once per rule while a run of it is still
+  going (runs finish within a minute). Admins only (`packages/core/src/lead-scoring.ts`).
 - Change it on the contact's page (**Lead score** card) or with the **Change lead score** automation step (add,
   subtract or set). `{{contact.lead_score}}` works in messages.
 - **Lead score reached** (automation trigger) starts when the score rises to a level or past it, e.g. 50 to hand a

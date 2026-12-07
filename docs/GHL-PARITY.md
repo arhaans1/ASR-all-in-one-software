@@ -40,7 +40,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Fallbacks | Yes (email) | Yes, everywhere: `{{contact.first_name \| there}}` |
 | Where used | SMS, email, workflows, funnels, social | Email, WhatsApp, automations, broadcasts, pages and forms |
 | Trigger links | Yes | Yes (automations: "Trigger link clicked") |
-| Lead scoring | Contact score, "Update lead score" action, score trigger | Lead score on every contact, "Change lead score" step, "Lead score reached" trigger, If / else and filters on it (docs/CONTACTS.md "Lead score") |
+| Lead scoring | Contact score, "Update lead score" action, score trigger, scoring rules | Lead score on every contact, "Change lead score" step, "Lead score reached" trigger, If / else and filters on it, and **scoring rules** (event → points, saved as automations in a "Lead scoring" folder) (docs/CONTACTS.md "Lead score") |
 | Task and DND triggers | Task added, task due reminder, contact DND changed | Same: "Task added" (by a team member), "Task due" (X minutes before, `{{task.*}}` in the run), "Do not disturb turned on or off" (email / WhatsApp) |
 | Scheduler trigger | Start a workflow daily, weekly or monthly at a time, for a set of contacts | Same: "Scheduler" (every day, chosen weekdays or a day of the month, at a time in the account's time zone), for every contact or those with any of the chosen tags, once per contact per run |
 | Quiz and AI bot actions | Course quiz events; turn the Conversation AI bot on / off for a contact in a workflow | Trigger "Quiz submitted" (course, passed / failed, `{{quiz.*}}` in the run) and step "AI replies on / off" for the contact's conversation |
