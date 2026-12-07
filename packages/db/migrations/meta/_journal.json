@@ -2591,6 +2591,20 @@
       "when": 1796636109281,
       "tag": "0383_course_assignments_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 370,
+      "version": "7",
+      "when": 1796636641219,
+      "tag": "0384_community_polls",
+      "breakpoints": true
+    },
+    {
+      "idx": 371,
+      "version": "7",
+      "when": 1796636651432,
+      "tag": "0385_community_polls_fns",
+      "breakpoints": true
     }
   ]
 }

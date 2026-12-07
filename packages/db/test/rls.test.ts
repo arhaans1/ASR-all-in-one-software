@@ -1379,6 +1379,42 @@ describe("courses", () => {
     expect(audit!.n).toBeGreaterThanOrEqual(2);
   });
 
+  it("poll votes are written only by the portal; the team reads them and only closes the poll", async () => {
+    const { communities, communityChannels, communityMembers, communityPosts, communityPollVotes } = await import("../src/schema");
+    const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);
+    const anon = <T>(fn: Parameters<typeof withAnon<T>>[1]) => withAnon(t.admin, fn);
+    const base = { agencyId: ids.agencyA, subAccountId: ids.subA1 };
+    const [c] = await t.admin.insert(communities).values({ ...base, name: "Poll circle", status: "published", kind: "group" }).returning();
+    const [ch] = await t.admin.insert(communityChannels).values({ ...base, communityId: c!.id, name: "General" }).returning();
+    const [stu] = await t.admin.insert(contacts).values({ ...base, firstName: "Asha", email: "asha.poll@example.com" }).returning();
+    await t.admin.insert(communityMembers).values({ ...base, communityId: c!.id, contactId: stu!.id });
+    const [post] = await as(ids.clientAdmin, (tx) =>
+      tx.insert(communityPosts).values({ ...base, communityId: c!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "Which day?", pollOptions: [" Monday ", "Friday"] }).returning(),
+    );
+    expect(post!.pollOptions).toEqual(["Monday", "Friday"]);
+
+    const vote = (sub: string, choice: number) =>
+      service((tx) => tx.execute<{ r: boolean | null }>(sql`select app.community_poll_vote(${sub}, ${stu!.id}, ${post!.id}, ${choice}) as r`)).then((r) => r[0]!.r);
+    expect(await vote(ids.subB1, 0)).toBeNull();
+    expect(await vote(ids.subA1, 1)).toBe(true);
+    expect(await as(ids.clientAdmin, (tx) => tx.select().from(communityPollVotes))).toEqual([expect.objectContaining({ postId: post!.id, choice: 1 })]);
+    expect(await as(ids.ownerB, (tx) => tx.select().from(communityPollVotes))).toEqual([]);
+    expect(await pgError(anon((tx) => tx.select().from(communityPollVotes)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPollVotes).values({ ...base, postId: post!.id, contactId: stu!.id, choice: 0 })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityPollVotes).set({ choice: 0 })))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.delete(communityPollVotes)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.community_poll_vote(${ids.subA1}, ${stu!.id}, ${post!.id}, 0)`)))).toBe("42501");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.execute(sql`select app.community_polls(${ids.subA1}, ${stu!.id}, array[${post!.id}]::uuid[])`)))).toBe("42501");
+    // The team can close it but not change the answers; another agency can't close it.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.update(communityPosts).set({ pollOptions: ["A", "B"] }).where(eq(communityPosts.id, post!.id))))).toBe("42501");
+    expect(await as(ids.ownerB, (tx) => tx.update(communityPosts).set({ pollClosedAt: new Date() }).returning())).toEqual([]);
+    await as(ids.clientAdmin, (tx) => tx.update(communityPosts).set({ pollClosedAt: new Date() }).where(eq(communityPosts.id, post!.id)));
+    expect(await pgError(vote(ids.subA1, 0))).toBe("55000");
+    // Bad answers are refused.
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPosts).values({ ...base, communityId: c!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "x", pollOptions: ["Same", "same"] })))).toBe("22023");
+    expect(await pgError(as(ids.clientAdmin, (tx) => tx.insert(communityPosts).values({ ...base, communityId: c!.id, channelId: ch!.id, authorUserId: ids.clientAdmin, body: "x", pollOptions: ["Only"] })))).toBe("23514");
+  });
+
   it("certificates are issued only by the database, read by the team, and checked publicly by code", async () => {
     const { courses, courseModules, courseLessons, courseEnrollments, courseCertificates } = await import("../src/schema");
     const service = <T>(fn: Parameters<typeof withService<T>>[1]) => withService(t.admin, fn);

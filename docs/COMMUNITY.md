@@ -64,6 +64,23 @@ redirect to the Community tab or the group. The shared pieces are in `_ui/` (`Po
 3. `/pay/return` confirms the payment with the provider first (that grants the course, which grants
    its group), then sends the member to `back?paid=1`, which shows "Payment received".
 
+## Polls
+
+A team post can carry a poll (GHL Communities' polls): open **Add a poll** under the post box and type 2 to 6 answers,
+one per line (up to 80 characters each, all different). Answers can't be changed after posting.
+
+- **Members** see the answers as buttons in the feed and on the post. Picking one records their vote and shows the
+  results (a bar and a percentage per answer, their own vote ticked, the number of votes). While the poll is open they
+  can pick another answer or **Take back my vote**.
+- **The team** sees each answer's votes and percentage on the post, and admins and moderators can **Close poll**
+  (no more votes; results stay for everyone) or **Reopen poll**.
+- Database: `community_posts.poll_options` (text array, set only on team posts, checked and kept as posted by the
+  `poll_check` trigger) and `poll_closed_at` (the one poll column the team can change), and `community_poll_votes`
+  (one row per member and post; the team reads it through RLS on the community module, nobody writes it directly).
+  The portal votes and reads results only through `app.community_poll_vote(sub, contact, post, choice)` and
+  `app.community_polls(sub, contact, post_ids)` (`withService` after the signed student session; members of the
+  post's community only). Migrations 0384/0385. Code: `packages/core/src/community-polls.ts`.
+
 ## Points and levels
 
 Points are worked out from activity (no stored totals), so deleting a post, unliking or unticking a

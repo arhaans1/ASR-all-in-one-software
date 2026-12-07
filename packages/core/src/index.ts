@@ -96,6 +96,7 @@ export * from "./courses";
 export * from "./contact-access";
 export * from "./lesson-comments";
 export * from "./community";
+export * from "./community-polls";
 export * from "./community-events";
 export * from "./community-images";
 export * from "./webinar-schedule";

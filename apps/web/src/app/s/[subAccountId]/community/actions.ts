@@ -20,6 +20,7 @@ import {
   saveCommunityEvent,
   setProductAccess,
   setMemberStatus,
+  setPollClosed,
   setPostPinned,
   updateCommunity,
   UserFacingError,
@@ -83,7 +84,7 @@ export async function deleteChannelAction(sub: string, id: string, channelId: st
 export async function teamPostAction(sub: string, id: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     const s = await scope(sub);
-    const postId = await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl") }));
+    const postId = await asUser((tx) => createTeamPost(tx, s, id, { channelId: formText(form, "channelId"), title: formText(form, "title"), body: String(form.get("body") ?? ""), imageUrl: formText(form, "imageUrl"), pollOptions: String(form.get("pollOptions") ?? "") }));
     revalidatePath(path(sub, id));
     if (form.get("emailMembers") !== "on") return { message: "Posted." };
     // The post stays even if the email can't go out; it can be emailed later from the post's card.
@@ -138,6 +139,15 @@ export async function pinAction(sub: string, id: string, postId: string, pinned:
     await scope(sub);
     await asUser((tx) => setPostPinned(tx, sub, postId, pinned));
     revalidatePath(path(sub, id));
+  });
+}
+
+export async function pollClosedAction(sub: string, id: string, postId: string, closed: boolean, _: ActionState): Promise<ActionState> {
+  return runAction(async () => {
+    await scope(sub);
+    await asUser((tx) => setPollClosed(tx, sub, postId, closed));
+    revalidatePath(path(sub, id));
+    return { message: closed ? "Poll closed." : "Poll open again." };
   });
 }
 

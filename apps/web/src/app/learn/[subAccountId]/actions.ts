@@ -23,6 +23,7 @@ import {
   studentCancelSubscription,
   studentChangePlan,
   toggleLike,
+  votePoll,
   UserFacingError,
 } from "@asr/core";
 import type { QuizResult } from "@asr/core";
@@ -200,6 +201,17 @@ export async function saveProfileAction(subAccountId: string, _: ActionState, fo
 export async function likeAction(subAccountId: string, communityId: string, postId: string): Promise<void> {
   const contactId = await member(subAccountId);
   await withService(getDatabase(), (tx) => toggleLike(tx, subAccountId, contactId, postId));
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+}
+
+/** A member's vote on a team post's poll (choice null takes it back). A closed or removed poll just shows as it is. */
+export async function pollVoteAction(subAccountId: string, communityId: string, postId: string, choice: number | null): Promise<void> {
+  const contactId = await member(subAccountId);
+  try {
+    await withService(getDatabase(), (tx) => votePoll(tx, subAccountId, contactId, postId, choice));
+  } catch (error) {
+    if (!(error instanceof UserFacingError)) throw error;
+  }
   revalidatePath(`/learn/${subAccountId}`, "layout");
 }
 

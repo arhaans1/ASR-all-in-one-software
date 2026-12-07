@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, primaryKey, smallint, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { broadcasts } from "./broadcasts";
 import { profiles, subAccounts } from "./tenancy";
 
@@ -98,6 +98,10 @@ export const communityPosts = pgTable(
     pinned: boolean("pinned").notNull().default(false),
     commentCount: integer("comment_count").notNull().default(0),
     likeCount: integer("like_count").notNull().default(0),
+    /** A poll on a team post: 2 to 6 answers members pick one of (docs/COMMUNITY.md "Polls"); null = none. Set when posting. */
+    pollOptions: text("poll_options").array(),
+    /** When the team closed the poll (no more votes; results stay). */
+    pollClosedAt: timestamp("poll_closed_at", { withTimezone: true }),
     /** A team post emailed to members goes out as a broadcast (app.community_announce). */
     broadcastId: uuid("broadcast_id").references(() => broadcasts.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -109,6 +113,8 @@ export const communityPosts = pgTable(
     check("community_posts_author_check", sql`num_nonnulls(${t.authorContactId}, ${t.authorUserId}) <= 1`),
     check("community_posts_image_check", sql`${t.imageUrl} is null or (${t.imageUrl} ~ '^https://[^[:space:]"<>]+$' and length(${t.imageUrl}) <= 1000)`),
     index("community_posts_feed_idx").on(t.communityId, t.pinned.desc(), t.createdAt.desc()),
+    check("community_posts_poll_check", sql`${t.pollOptions} is null or cardinality(${t.pollOptions}) between 2 and 6`),
+    check("community_posts_poll_closed_check", sql`${t.pollClosedAt} is null or ${t.pollOptions} is not null`),
   ],
 );
 
@@ -128,6 +134,27 @@ export const communityComments = pgTable(
   (t) => [
     foreignKey({ name: "community_comments_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     index("community_comments_post_idx").on(t.postId, t.createdAt),
+  ],
+);
+
+/** Members' answers to a post's poll: one per member, which can be changed while the poll is open. Written only by the portal. */
+export const communityPollVotes = pgTable(
+  "community_poll_votes",
+  {
+    ...tenantColumns,
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => communityPosts.id, { onDelete: "cascade" }),
+    contactId: uuid("contact_id").notNull(),
+    /** Which answer (0 = the first of the post's poll_options). */
+    choice: smallint("choice").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.postId, t.contactId] }),
+    foreignKey({ name: "community_poll_votes_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("community_poll_votes_choice_check", sql`${t.choice} between 0 and 5`),
   ],
 );
 
