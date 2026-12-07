@@ -1,5 +1,5 @@
 import { countSocialApprovals, listSocialAccounts, listSocialPosts } from "@asr/core";
-import { BarChart3, Plus, Settings2, Upload } from "lucide-react";
+import { BarChart3, Plus, Rss, Settings2, Upload } from "lucide-react";
 import { ButtonLink, PageHeader } from "@/components/ui";
 import { plannerAnchor } from "@/lib/planner-anchor";
 import { asUser, requireModule, startLoading } from "@/lib/session";
@@ -63,6 +63,9 @@ export default async function SocialPlannerPage({ params, searchParams }: { para
                 <Upload /> Bulk upload
               </ButtonLink>
             ) : null}
+            <ButtonLink href={`${base}/feeds`} variant="secondary" size="sm">
+              <Rss /> RSS feeds
+            </ButtonLink>
             {can("social.create") ? (
               <ButtonLink href={`${base}/new`} size="sm">
                 <Plus /> New post

@@ -420,6 +420,32 @@ export async function cancelRecurring(c: Credentials, providerSubscriptionId: st
 }
 
 /**
+ * Pauses or resumes a buyer's subscription (docs/PAYMENTS.md "Pausing"): no charges while paused.
+ * Razorpay: `/pause` with `pause_at=now`, `/resume` with `resume_at=now`. Stripe: `pause_collection[behavior]=void`
+ * (invoices while paused are voided), and an empty `pause_collection` to resume.
+ */
+export async function pauseRecurring(c: Credentials, providerSubscriptionId: string, pause: boolean, f: Fetch = fetch) {
+  if (!/^[\w-]{4,200}$/.test(providerSubscriptionId)) throw new ProviderError("This subscription can't be found at the provider.");
+  if (c.provider === "razorpay") {
+    await json(
+      await f(`https://api.razorpay.com/v1/subscriptions/${providerSubscriptionId}/${pause ? "pause" : "resume"}`, {
+        method: "POST",
+        headers: { Authorization: razorpayAuth(c), "Content-Type": "application/json" },
+        body: JSON.stringify(pause ? { pause_at: "now" } : { resume_at: "now" }),
+      }),
+    );
+    return;
+  }
+  await json(
+    await f(`https://api.stripe.com/v1/subscriptions/${providerSubscriptionId}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${c.secret}`, "Content-Type": "application/x-www-form-urlencoded" },
+      body: pause ? form({ "pause_collection[behavior]": "void" }) : new URLSearchParams({ pause_collection: "" }), // form() drops empty values
+    }),
+  );
+}
+
+/**
  * Moves a buyer's subscription to another price. `now` (an upgrade): the provider charges the
  * difference straight away (Razorpay: schedule_change_at=now; Stripe: always_invoice prorations).
  * `cycle_end` (a downgrade): the new price applies from the next renewal (Razorpay:
@@ -576,6 +602,8 @@ export type WebhookEvent =
       status: "active" | "past_due" | "cancelled" | "completed";
       periodEnd: Date | null;
       cancelAtPeriodEnd: boolean | null;
+      /** Paused or resumed at the provider (docs/PAYMENTS.md "Pausing"); null when the event doesn't say. */
+      paused?: boolean | null;
     }
   | { kind: "ignored" };
 
@@ -614,6 +642,9 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
         const startAt = unixDate(sub.start_at);
         return startAt && startAt.getTime() > now ? { kind: "subscription_trial", providerSubscriptionId: sub.id, ourId: base.ourId, trialEnd: startAt } : { kind: "ignored" };
       }
+      // Paused at Razorpay: still a live subscription, with no charges until it's resumed.
+      if (body.event === "subscription.paused") return { kind: "subscription_status", ...base, status: "active", cancelAtPeriodEnd: null, paused: true };
+      if (body.event === "subscription.resumed") return { kind: "subscription_status", ...base, status: "active", cancelAtPeriodEnd: null, paused: false };
       const status = (
         {
           "subscription.activated": "active",
@@ -682,6 +713,8 @@ export function parseWebhook(provider: ProviderKey, secret: string, rawBody: str
       status,
       periodEnd: unixDate(raw.current_period_end ?? item?.current_period_end),
       cancelAtPeriodEnd: typeof raw.cancel_at_period_end === "boolean" ? raw.cancel_at_period_end : null,
+      // Stripe keeps a paused subscription active and sets pause_collection; null again once resumed.
+      ...(status === "active" && "pause_collection" in raw ? { paused: raw.pause_collection !== null } : {}),
     };
   }
   if (

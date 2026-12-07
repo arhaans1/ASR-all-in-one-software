@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, pgTable, smallint, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, pgTable, smallint, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { contacts } from "./crm";
 import { profiles, subAccounts } from "./tenancy";
 
@@ -50,6 +50,12 @@ export const reputationRequests = pgTable(
     feedback: text("feedback"),
     ratedAt: timestamp("rated_at", { withTimezone: true }),
     reviewClickedAt: timestamp("review_clicked_at", { withTimezone: true }),
+    /** A few words the contact wrote for others to read (docs/REPUTATION.md "Reviews widget"), set once from their link. */
+    testimonial: text("testimonial"),
+    /** The contact allowed their first name, rating and words to be shown on the business's website. */
+    publicOk: boolean("public_ok").notNull().default(false),
+    /** The team chose to show it in the reviews widget (only with the contact's permission). */
+    shownAt: timestamp("shown_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -61,7 +67,10 @@ export const reputationRequests = pgTable(
     check("reputation_requests_token_check", sql`char_length(${t.token}) between 20 and 64`),
     check("reputation_requests_rating_check", sql`${t.rating} is null or ${t.rating} between 1 and 5`),
     check("reputation_requests_feedback_check", sql`${t.feedback} is null or char_length(${t.feedback}) <= 2000`),
+    check("reputation_requests_testimonial_check", sql`${t.testimonial} is null or char_length(${t.testimonial}) <= 1000`),
+    check("reputation_requests_shown_check", sql`${t.shownAt} is null or (${t.publicOk} and ${t.rating} is not null)`),
     index("reputation_requests_sub_account_idx").on(t.subAccountId, t.createdAt),
+    index("reputation_requests_shown_idx").on(t.subAccountId, t.shownAt).where(sql`${t.shownAt} is not null`),
     index("reputation_requests_contact_idx").on(t.contactId, t.createdAt),
   ],
 );

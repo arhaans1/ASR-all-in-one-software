@@ -1,5 +1,5 @@
 import { listAccountPeople, listTasks, TASK_VIEWS, taskCounts, type TaskView } from "@asr/core";
-import { ArrowLeft, ListTodo } from "lucide-react";
+import { ArrowLeft, ListTodo, PhoneCall } from "lucide-react";
 import Link from "next/link";
 import { TaskList } from "@/components/contact-tasks";
 import { ButtonLink, Card, CardBody, EmptyState, PageHeader } from "@/components/ui";
@@ -35,9 +35,14 @@ export default async function TasksPage({ params, searchParams }: { params: Prom
         title="Tasks"
         description="Follow-ups on your contacts. Add them from a contact's page, or let an automation create them."
         actions={
-          <ButtonLink href={`/s/${subAccountId}/contacts`} variant="ghost">
-            <ArrowLeft /> Contacts
-          </ButtonLink>
+          <>
+            <ButtonLink href={`/s/${subAccountId}/contacts/manual-actions`} variant="ghost">
+              <PhoneCall /> Manual actions
+            </ButtonLink>
+            <ButtonLink href={`/s/${subAccountId}/contacts`} variant="ghost">
+              <ArrowLeft /> Contacts
+            </ButtonLink>
+          </>
         }
       />
       <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Whose tasks">

@@ -4,7 +4,7 @@ import Link from "next/link";
 import Script from "next/script";
 import { notFound, redirect } from "next/navigation";
 import { PageRenderer } from "@/components/page/page-renderer";
-import { loadPageCalendars, loadPageForms } from "@/lib/page-forms";
+import { loadPageCalendars, loadPageForms, loadPageReviews } from "@/lib/page-forms";
 import { asUser, requireModule } from "@/lib/session";
 
 type Params = Promise<{ subAccountId: string; pageId: string }>;
@@ -24,7 +24,7 @@ export default async function PagePreview({ params }: { params: Params }) {
   if (!page) notFound();
   const editor = `/s/${subAccountId}/pages/${pageId}`;
   if (page.content.html !== undefined) redirect(editor);
-  const [forms, calendars] = await Promise.all([loadPageForms(subAccountId, page.content), loadPageCalendars(subAccountId, page.content)]);
+  const [forms, calendars, reviews] = await Promise.all([loadPageForms(subAccountId, page.content), loadPageCalendars(subAccountId, page.content), loadPageReviews(subAccountId, page.content)]);
   return (
     <>
       <div role="status" className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-zinc-900 px-4 py-2 text-center text-sm text-white">
@@ -35,7 +35,7 @@ export default async function PagePreview({ params }: { params: Params }) {
           Back to editor
         </Link>
       </div>
-      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} />
+      <PageRenderer content={page.content} businessName={ctx.subAccount.name} forms={forms} calendars={calendars} reviews={reviews} />
       {page.content.sections.some((s) => s.type === "code") || usesFormsScript(JSON.stringify(page.content.sections)) ? <Script src="/forms.js" strategy="afterInteractive" /> : null}
     </>
   );
