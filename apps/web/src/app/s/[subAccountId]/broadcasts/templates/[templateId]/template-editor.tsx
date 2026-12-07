@@ -1,11 +1,11 @@
 "use client";
 
 import type { EmailDesign } from "@asr/core/email-design";
-import { Trash2 } from "lucide-react";
+import { Copy, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { deleteEmailTemplateAction, saveEmailTemplateAction } from "@/app/email-template-actions";
+import { deleteEmailTemplateAction, duplicateEmailTemplateAction, saveEmailTemplateAction } from "@/app/email-template-actions";
 import { designIsEmpty, EmailDesigner } from "@/components/email-designer";
 import { Button, Card, CardBody, Input, Label } from "@/components/ui";
 
@@ -35,6 +35,17 @@ export function TemplateEditor({ subAccountId, initial, canEdit }: { subAccountI
       router.push(base);
     });
 
+  const duplicate = () =>
+    start(async () => {
+      if (!t.id) return;
+      const changed = t.name !== initial.name || t.subject !== initial.subject || t.design !== initial.design;
+      if (changed && !window.confirm("Your unsaved changes won't be in the copy. Duplicate the last saved version?")) return;
+      const res = await duplicateEmailTemplateAction(subAccountId, t.id);
+      if (!res.ok) return void toast.error(res.error);
+      toast.success("Template copied.");
+      router.push(`${base}/${res.data}`);
+    });
+
   return (
     <div className="space-y-6">
       <Card>
@@ -55,9 +66,14 @@ export function TemplateEditor({ subAccountId, initial, canEdit }: { subAccountI
       {canEdit ? (
         <div className="flex flex-wrap justify-between gap-2">
           {t.id ? (
-            <Button type="button" variant="ghost" onClick={remove} disabled={pending}>
-              <Trash2 /> Delete template
-            </Button>
+            <div className="flex gap-2">
+              <Button type="button" variant="ghost" onClick={remove} disabled={pending}>
+                <Trash2 /> Delete template
+              </Button>
+              <Button type="button" variant="ghost" onClick={duplicate} disabled={pending}>
+                <Copy /> Duplicate
+              </Button>
+            </div>
           ) : (
             <span />
           )}

@@ -5,10 +5,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { StatTile } from "@/components/charts";
+import { DuplicateButton } from "@/components/duplicate-button";
 import { Badge, Card, CardBody, CardHeader, PageHeader } from "@/components/ui";
 import { asUser, requireModule, startLoading } from "@/lib/session";
 import { zoneTime } from "@/lib/zone-time";
-import { cancelBroadcastAction, resendBroadcastAction } from "../actions";
+import { cancelBroadcastAction, duplicateBroadcastAction, resendBroadcastAction } from "../actions";
 import { STATUS } from "../status";
 import { BroadcastEditor } from "./broadcast-editor";
 
@@ -58,7 +59,7 @@ export default async function BroadcastPage({ params }: { params: Promise<{ subA
   return (
     <>
       {back}
-      <PageHeader title={b.name} description={b.channel === "whatsapp" ? `WhatsApp template: ${b.template?.name ?? ""}` : b.subject} actions={<Badge tone={tone}>{label}</Badge>} />
+      <PageHeader title={b.name} description={b.channel === "whatsapp" ? `WhatsApp template: ${b.template?.name ?? ""}` : b.subject} actions={<div className="flex items-center gap-2"><Badge tone={tone}>{label}</Badge>{canManage(ctx.level) ? <DuplicateButton action={duplicateBroadcastAction.bind(null, subAccountId, b.id)} /> : null}</div>} />
       {data.stats && data.stats.sent > 0 ? <EmailStats stats={data.stats} /> : null}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
         <Card>
