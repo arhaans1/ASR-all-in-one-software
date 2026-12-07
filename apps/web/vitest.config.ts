@@ -5,5 +5,6 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // tsconfig keeps JSX for Next ("preserve"); tests that render components need it compiled.
   oxc: { jsx: { runtime: "automatic" } },
-  test: { include: ["test/**/*.test.ts"], environment: "node" },
+  // Tests that build a real database (createTestDb runs every migration) need more than the 10 s default, as in packages/core.
+  test: { include: ["test/**/*.test.ts"], environment: "node", testTimeout: 30_000, hookTimeout: 60_000 },
 });

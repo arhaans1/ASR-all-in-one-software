@@ -2,9 +2,11 @@
 
 import { Bot, Building2, CalendarDays, Check, ChevronsUpDown, KeyRound, LayoutGrid, LogOut, PenLine, ShieldCheck } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { Avatar } from "../ui/display";
 import type { ThemeChoice } from "@/lib/theme";
 import { DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "../ui/overlay";
+import { InstallAppDialog, InstallAppMenuItem } from "./install-app";
 import { ThemeMenuItems } from "./theme-menu";
 
 export type SwitcherData = {
@@ -121,6 +123,7 @@ export function UserMenu({
   home: { href: string; label: string } | null;
   theme?: ThemeChoice;
 }) {
+  const [installHelp, setInstallHelp] = useState(false);
   return (
     <>
     <DropdownMenu
@@ -175,6 +178,7 @@ export function UserMenu({
           <KeyRound /> Two-step sign-in
         </Link>
       </DropdownItem>
+      <InstallAppMenuItem onHelp={() => setInstallHelp(true)} />
       <DropdownSeparator />
       <ThemeMenuItems saved={theme} />
       <DropdownSeparator />
@@ -185,6 +189,7 @@ export function UserMenu({
       </DropdownItem>
     </DropdownMenu>
     <form id={SIGN_OUT_FORM} action="/auth/signout" method="post" hidden />
+    <InstallAppDialog open={installHelp} onOpenChange={setInstallHelp} />
     </>
   );
 }

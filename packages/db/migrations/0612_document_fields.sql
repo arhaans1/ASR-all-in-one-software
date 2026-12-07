@@ -1,0 +1,5 @@
+ALTER TABLE "billing_document_templates" ADD COLUMN "fields" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "billing_documents" ADD COLUMN "fields" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "billing_documents" ADD COLUMN "field_values" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "billing_document_templates" ADD CONSTRAINT "billing_document_templates_fields_check" CHECK (jsonb_typeof("billing_document_templates"."fields") = 'array' and jsonb_array_length("billing_document_templates"."fields") <= 20);--> statement-breakpoint
+ALTER TABLE "billing_documents" ADD CONSTRAINT "billing_documents_fields_check" CHECK (jsonb_typeof("billing_documents"."fields") = 'array' and jsonb_array_length("billing_documents"."fields") <= 20 and jsonb_typeof("billing_documents"."field_values") = 'object');
