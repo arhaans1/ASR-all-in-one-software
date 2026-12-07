@@ -1,9 +1,9 @@
 "use client";
 
 import { ymdInZone, zonedTimeToUtc } from "@asr/core/availability";
-import { buttonEventOf, CODE_SECTION_MAX, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
+import { buttonEventOf, CODE_SECTION_MAX, EVERGREEN_MAX_MINUTES, evergreenMinutes, ICONS, POPUP_HREF, SOCIAL_NETWORK_KEYS, SOCIAL_NETWORKS, type ButtonEvent, type SectionTone, type SocialNetwork, type StoredSection } from "@asr/core/page-schema";
 import { Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button, Input, Label, Select, Textarea } from "@/components/ui";
 import { MediaPicker } from "@/components/media-picker";
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
@@ -127,11 +127,13 @@ function localInZone(iso: string, tz: string): string {
 
 function DateTimeInZone({ value, onChange }: { value: string; onChange: (iso: string) => void }) {
   const [tz, setTz] = useState("Asia/Kolkata");
+  const id = useId();
   return (
     <div>
-      <Label>Ends at</Label>
+      <Label htmlFor={id}>Ends at</Label>
       <div className="flex gap-2">
         <Input
+          id={id}
           type="datetime-local"
           value={localInZone(value, tz)}
           onChange={(e) => {
@@ -147,6 +149,48 @@ function DateTimeInZone({ value, onChange }: { value: string; onChange: (iso: st
           ))}
         </Select>
       </div>
+    </div>
+  );
+}
+
+/** A countdown's end: a date and time, or a set time from each visitor's first visit (evergreen). */
+function CountdownEnd({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  const minutes = evergreenMinutes(value);
+  const evergreen = minutes !== null || value.startsWith("evergreen:");
+  const total = minutes ?? 0;
+  const setLength = (h: number, m: number) => {
+    const n = Math.min(EVERGREEN_MAX_MINUTES, Math.max(1, Math.round(h) * 60 + Math.round(m)));
+    onChange(`evergreen:${Number.isFinite(n) ? n : 60}`);
+  };
+  return (
+    <div className="space-y-3">
+      <div>
+        <Label htmlFor={`${id}-mode`}>Counts down to</Label>
+        <Select
+          id={`${id}-mode`}
+          value={evergreen ? "evergreen" : "date"}
+          onChange={(e) => onChange(e.target.value === "evergreen" ? "evergreen:1440" : new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3 * 86_400_000).toISOString())}
+        >
+          <option value="date">A date and time</option>
+          <option value="evergreen">A set time from each visitor&apos;s first visit</option>
+        </Select>
+      </div>
+      {evergreen ? (
+        <div className="flex gap-3" data-evergreen>
+          <div className="flex-1">
+            <Label htmlFor={`${id}-h`}>Hours</Label>
+            <Input id={`${id}-h`} type="number" min={0} max={720} value={Math.floor(total / 60)} onChange={(e) => setLength(Number(e.target.value) || 0, total % 60)} />
+          </div>
+          <div className="flex-1">
+            <Label htmlFor={`${id}-m`}>Minutes</Label>
+            <Input id={`${id}-m`} type="number" min={0} max={59} value={total % 60} onChange={(e) => setLength(Math.floor(total / 60), Number(e.target.value) || 0)} />
+          </div>
+        </div>
+      ) : (
+        <DateTimeInZone value={value} onChange={onChange} />
+      )}
+      {evergreen ? <p className="text-xs text-muted">Each visitor gets their own timer, starting the first time they open the page (kept in their browser, up to 30 days).</p> : null}
     </div>
   );
 }
@@ -256,10 +300,45 @@ export function SectionSettings(props: {
   formOptions: { id: string; name: string }[];
   calendarOptions: { id: string; name: string }[];
 }) {
+  const { section, onChange } = props;
   return (
     <div className="space-y-5">
       <SectionFields {...props} />
-      <ButtonEvents section={props.section} onChange={props.onChange} />
+      <ButtonEvents section={section} onChange={onChange} />
+      <div>
+        <Label htmlFor={`tone-${section.id}`}>Background</Label>
+        <Select
+          id={`tone-${section.id}`}
+          value={section.tone ?? "none"}
+          onChange={(e) => {
+            const { tone: _t, ...rest } = section;
+            const v = e.target.value as SectionTone | "none";
+            onChange((v === "none" ? rest : { ...rest, tone: v }) as StoredSection);
+          }}
+        >
+          <option value="none">The page&apos;s</option>
+          <option value="soft">Light tint of the brand colour</option>
+          <option value="brand">Brand colour</option>
+          <option value="dark">Dark</option>
+          <option value="light">White</option>
+        </Select>
+      </div>
+      <div>
+        <Label htmlFor={`show-on-${section.id}`}>Show on</Label>
+        <Select
+          id={`show-on-${section.id}`}
+          value={section.hideOn ?? "all"}
+          onChange={(e) => {
+            const { hideOn: _h, ...rest } = section;
+            const v = e.target.value;
+            onChange((v === "mobile" || v === "desktop" ? { ...rest, hideOn: v } : rest) as StoredSection);
+          }}
+        >
+          <option value="all">Phones and computers</option>
+          <option value="desktop">Phones only</option>
+          <option value="mobile">Computers only</option>
+        </Select>
+      </div>
     </div>
   );
 }
@@ -370,13 +449,100 @@ function SectionFields({
       </div>
     );
   }
+  if (section.type === "progress") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor={`progress-label-${section.id}`}>Text</Label>
+          <Input id={`progress-label-${section.id}`} value={section.label} maxLength={120} onChange={(e) => set("label", e.target.value)} />
+        </div>
+        <div>
+          <Label htmlFor={`progress-pct-${section.id}`}>Filled (%)</Label>
+          <Input
+            id={`progress-pct-${section.id}`}
+            type="number"
+            min={0}
+            max={100}
+            value={section.percent}
+            onChange={(e) => set("percent", Math.min(100, Math.max(0, Math.round(Number(e.target.value) || 0))))}
+          />
+        </div>
+      </div>
+    );
+  }
+  if (section.type === "audio") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor={`audio-url-${section.id}`}>Audio file link (https://…)</Label>
+          <Input id={`audio-url-${section.id}`} type="url" value={section.audioUrl} placeholder="https://…/episode.mp3" onChange={(e) => set("audioUrl", e.target.value.trim())} />
+          <p className="mt-1 text-xs text-muted">An .mp3, .m4a, .ogg or .wav file anyone can open. Visitors play it on the page.</p>
+        </div>
+        {fieldsOf({ heading: section.heading }, set)}
+      </div>
+    );
+  }
+  if (section.type === "split") {
+    const bullets = section.bullets;
+    return (
+      <div className="space-y-5">
+        {fieldsOf({ heading: section.heading, imageUrl: section.imageUrl }, set)}
+        <div>
+          <Label htmlFor={`split-side-${section.id}`}>Picture on the</Label>
+          <Select id={`split-side-${section.id}`} value={section.imageSide} onChange={(e) => set("imageSide", e.target.value)}>
+            <option value="left">Left</option>
+            <option value="right">Right</option>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <p className="text-sm font-semibold text-ink">Ticked lines</p>
+          {bullets.map((b, i) => (
+            <div key={i} className="flex gap-2">
+              <Input aria-label={`Line ${i + 1}`} value={b.text} maxLength={160} onChange={(e) => set("bullets", bullets.map((x, k) => (k === i ? { text: e.target.value } : x)))} />
+              <button type="button" aria-label={`Remove line ${i + 1}`} onClick={() => set("bullets", bullets.filter((_, k) => k !== i))} className="rounded p-1 text-muted hover:text-danger">
+                <Trash2 className="size-3.5" />
+              </button>
+            </div>
+          ))}
+          {bullets.length < 8 ? (
+            <button type="button" onClick={() => set("bullets", [...bullets, { text: "Another benefit" }])} className="text-sm font-medium text-brand hover:underline">
+              + Add a line
+            </button>
+          ) : null}
+        </div>
+        <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
+      </div>
+    );
+  }
+  if (section.type === "bar") {
+    return (
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor={`bar-text-${section.id}`}>Text</Label>
+          <Input id={`bar-text-${section.id}`} value={section.text} maxLength={200} onChange={(e) => set("text", e.target.value)} />
+        </div>
+        <label className="flex items-center gap-2 text-sm font-medium text-ink">
+          <input
+            type="checkbox"
+            checked={section.endsAt !== ""}
+            onChange={(e) => set("endsAt", e.target.checked ? new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3 * 86_400_000).toISOString() : "")}
+            className="size-4 accent-brand"
+          />
+          Show a countdown
+        </label>
+        {section.endsAt !== "" ? <CountdownEnd value={section.endsAt} onChange={(v) => set("endsAt", v)} /> : null}
+        <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
+        {fieldsOf(withoutLink(s), set)}
+      </div>
+    );
+  }
   if (section.type === "countdown") {
     return (
       <div className="space-y-5">
-        <DateTimeInZone value={section.endsAt} onChange={(v) => set("endsAt", v)} />
+        <CountdownEnd value={section.endsAt} onChange={(v) => set("endsAt", v)} />
         <div>
-          <Label>When time is up, show</Label>
-          <Input value={section.expiredText} onChange={(e) => set("expiredText", e.target.value)} />
+          <Label htmlFor={`expired-${section.id}`}>When time is up, show</Label>
+          <Input id={`expired-${section.id}`} value={section.expiredText} onChange={(e) => set("expiredText", e.target.value)} />
         </div>
         <OptionalButton label={section.ctaLabel} href={section.ctaHref} onLabel={(v) => set("ctaLabel", v)} onHref={(v) => set("ctaHref", v)} />
         {fieldsOf(withoutLink(s), set)}

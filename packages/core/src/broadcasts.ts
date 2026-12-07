@@ -36,9 +36,14 @@ export const broadcastAudience = z
     excludeTags: tagList,
     smartListId: z.string().uuid().nullable().default(null),
     resend: z.object({ broadcastId: z.string().uuid(), who: z.enum(["not_opened", "not_clicked"]) }).nullable().default(null),
+    /** Contacts ticked on the contacts list ("Send broadcast", GHL's bulk send), up to BULK_BROADCAST_MAX. */
+    contactIds: z.array(z.string().uuid()).max(5000, "A broadcast can go to at most 5,000 picked contacts. Use tags or a smart list for more.").nullable().default(null),
   })
-  .refine((a) => !(a.smartListId && a.resend), "Pick a smart list or a resend, not both.");
+  .refine((a) => [a.smartListId, a.resend, a.contactIds].filter(Boolean).length <= 1, "Pick one of: a smart list, a resend or picked contacts.");
 export type BroadcastAudience = z.infer<typeof broadcastAudience>;
+
+/** At most this many ticked contacts go into one broadcast from the contacts list (the same cap as other bulk actions). */
+export const BULK_BROADCAST_MAX = 5000;
 
 /** The audience share an A/B test sends to (half get A, half B); 100 = everyone, with no winner phase. */
 export const AB_TEST_PERCENTS = [10, 20, 30, 40, 50, 100] as const;
@@ -153,6 +158,35 @@ export async function createBroadcast(tx: UserTx, scope: { agencyId: string; sub
 }
 
 /**
+ * GHL's bulk "Send email / WhatsApp" from the contacts list: a new draft broadcast whose audience is exactly these
+ * contacts (the tag filters can still narrow it). Write the message, then send or schedule as usual. RLS applies.
+ */
+export async function createBroadcastForContacts(tx: UserTx, scope: { agencyId: string; subAccountId: string; userId: string }, contactIds: string[], now = new Date()) {
+  const ids = [...new Set(z.array(z.string().uuid()).parse(contactIds))];
+  if (ids.length === 0) throw new UserFacingError("Tick at least one contact first.");
+  if (ids.length > BULK_BROADCAST_MAX) throw new UserFacingError(`A broadcast can go to at most ${BULK_BROADCAST_MAX.toLocaleString("en-IN")} picked contacts. Use tags or a smart list for more.`);
+  const when = now.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  try {
+    const [row] = await tx
+      .insert(broadcasts)
+      .values({
+        agencyId: scope.agencyId,
+        subAccountId: scope.subAccountId,
+        name: `${ids.length.toLocaleString("en-IN")} picked ${ids.length === 1 ? "contact" : "contacts"} (${when})`,
+        subject: "",
+        body: "Hi {{contact.first_name | there}},\n\n",
+        audience: { tags: [], excludeTags: [], smartListId: null, resend: null, contactIds: ids },
+        createdBy: scope.userId,
+      })
+      .returning({ id: broadcasts.id });
+    return row!.id;
+  } catch (error) {
+    if (isPermissionDenied(error)) throw new UserFacingError("Only admins can create broadcasts.");
+    throw error;
+  }
+}
+
+/**
  * GHL's "resend to non-openers": a new draft copy of a sent email broadcast (subject, design, text) for the people who
  * didn't open it, or didn't click a link in it. Change the subject before sending, if you like. RLS applies.
  */
@@ -172,7 +206,7 @@ export async function createResendBroadcast(tx: UserTx, scope: { agencyId: strin
         body: orig.body,
         design: orig.design,
         templateId: orig.templateId,
-        audience: { tags: [], excludeTags: [], smartListId: null, resend: { broadcastId, who } },
+        audience: { tags: [], excludeTags: [], smartListId: null, resend: { broadcastId, who }, contactIds: null },
         createdBy: scope.userId,
       })
       .returning({ id: broadcasts.id });
@@ -194,14 +228,14 @@ export async function saveBroadcast(tx: UserTx, subAccountId: string, id: string
   if (rows.length === 0) throw new UserFacingError("This broadcast can't be edited any more.");
 }
 
-/** A Postgres array literal of ids (they come from the database, so they're plain uuids). */
+/** A Postgres array literal of ids (from the database, or checked as uuids by the audience schema). */
 const uuidList = (ids: string[]) => `{${ids.join(",")}}`;
 
 /** At most this many contacts from a smart list or a resend (the tag filters still apply on top). */
 export const BROADCAST_AUDIENCE_MAX = 200_000;
 
 /**
- * The contacts a smart list or resend audience picks, worked out as the signed-in person (RLS), or null for a tags-only
+ * The contacts a smart list, resend or picked-contacts audience picks, worked out as the signed-in person (RLS), or null for a tags-only
  * audience. A smart list that no longer exists, or a resend of a broadcast that isn't a sent email broadcast here, is an error.
  */
 export async function audienceContactIds(tx: UserTx, subAccountId: string, input: z.input<typeof broadcastAudience>): Promise<string[] | null> {
@@ -222,6 +256,12 @@ export async function audienceContactIds(tx: UserTx, subAccountId: string, input
       join public.messages m on m.id = br.message_id
       where br.broadcast_id = ${audience.resend.broadcastId} and br.sub_account_id = ${subAccountId} and br.status = 'sent' and ${missing}
       limit ${BROADCAST_AUDIENCE_MAX}`);
+    return rows.map((r) => r.id);
+  }
+  if (audience.contactIds) {
+    // Only contacts still in this account (deleted ones drop out).
+    if (audience.contactIds.length === 0) return [];
+    const rows = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.subAccountId, subAccountId), sql`${contacts.id} = any(${uuidList(audience.contactIds)}::uuid[])`));
     return rows.map((r) => r.id);
   }
   return null;
