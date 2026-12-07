@@ -2493,6 +2493,13 @@
       "when": 1796610432147,
       "tag": "0341_remove_deal_conditions",
       "breakpoints": true
+    },
+    {
+      "idx": 358,
+      "version": "7",
+      "when": 1796618100000,
+      "tag": "0375_agency_email_logo",
+      "breakpoints": true
     }
   ]
 }
