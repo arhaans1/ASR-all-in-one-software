@@ -22,6 +22,7 @@ import {
   submitQuiz,
   studentCancelSubscription,
   studentChangePlan,
+  studentUnlockCourse,
   toggleLike,
   votePoll,
   UserFacingError,
@@ -213,6 +214,14 @@ export async function pollVoteAction(subAccountId: string, communityId: string, 
     if (!(error instanceof UserFacingError)) throw error;
   }
   revalidatePath(`/learn/${subAccountId}`, "layout");
+}
+
+/** A member who has reached a course's community level opens it (docs/COURSES.md "Unlock at a level"). */
+export async function unlockCourseAction(subAccountId: string, courseId: string): Promise<void> {
+  const contactId = await member(subAccountId);
+  const result = await withService(getDatabase(), (tx) => studentUnlockCourse(tx, subAccountId, contactId, courseId));
+  revalidatePath(`/learn/${subAccountId}`, "layout");
+  redirect(`/learn/${subAccountId}/c/${courseId}${result === "unlocked" ? "?unlocked=1" : ""}`);
 }
 
 export async function deleteOwnAction(subAccountId: string, communityId: string, kind: "post" | "comment", id: string, postId: string): Promise<void> {

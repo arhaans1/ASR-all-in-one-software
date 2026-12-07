@@ -53,6 +53,7 @@ export async function updateCourseAction(sub: string, courseId: string, _: Actio
         certificateSigner: formText(form, "certificateSigner"),
         commentsEnabled: form.get("commentsEnabled") === "on",
         lessonsInOrder: form.get("lessonsInOrder") === "on",
+        unlockLevel: formText(form, "unlockLevel") ? Number(formText(form, "unlockLevel")) : null,
       }),
     );
     revalidatePath(path(sub, courseId));

@@ -1,4 +1,4 @@
-import { ASSIGNMENT_STATUS_LABELS, canManage, countCourseComments, courseAssignmentSubmissions, courseQuizResults, formatCertificateCode, getCourse, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne } from "@asr/core";
+import { ASSIGNMENT_STATUS_LABELS, canManage, countCourseComments, courseAssignmentSubmissions, courseQuizResults, formatCertificateCode, getCourse, LEVEL_POINTS, listCourseComments, listCourses, listStudents, storedAssignment, storedQuiz, oneByOne } from "@asr/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -263,6 +263,16 @@ export default async function CoursePage({ params, searchParams }: { params: Pro
                   <input type="checkbox" name="lessonsInOrder" defaultChecked={course.lessonsInOrder} className="mt-0.5 size-4" />
                   <span>Lessons in order<span className="block text-xs text-muted">Each lesson opens once the one before it is complete (with a required quiz or assignment, once that is passed or approved).</span></span>
                 </label>
+                <div>
+                  <Label htmlFor="unlockLevel">Unlock at a community level</Label>
+                  <Select id="unlockLevel" name="unlockLevel" defaultValue={course.unlockLevel ? String(course.unlockLevel) : ""}>
+                    <option value="">Off (bought or added only)</option>
+                    {[2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+                      <option key={n} value={n}>Level {n} ({LEVEL_POINTS[n - 1]!.toLocaleString("en-IN")} points)</option>
+                    ))}
+                  </Select>
+                  <p className="mt-1 text-xs text-muted">Members who reach this level in your community (points for posts, comments, likes and finished lessons) open the course themselves, free. It can still be sold.</p>
+                </div>
                 <fieldset className="space-y-3 rounded-lg border border-line p-4">
                   <legend className="px-1 text-sm font-medium text-ink">Certificate of completion</legend>
                   <label className="flex items-start gap-2 text-sm">

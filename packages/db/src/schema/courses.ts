@@ -30,6 +30,8 @@ export const courses = pgTable(
     commentsEnabled: boolean("comments_enabled").notNull().default(true),
     /** Lessons in order: a lesson opens once every lesson before it is complete (app.student_lesson_open). */
     lessonsInOrder: boolean("lessons_in_order").notNull().default(false),
+    /** Members open the course themselves once they reach this community level (2-9; docs/COURSES.md "Unlock at a level"). */
+    unlockLevel: integer("unlock_level"),
     createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
     ...timestamps,
   },
@@ -37,6 +39,7 @@ export const courses = pgTable(
     foreignKey({ name: "courses_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
     unique("courses_id_sub_account_key").on(t.id, t.subAccountId),
     check("courses_status_check", sql`${t.status} in ('draft', 'published')`),
+    check("courses_unlock_level_check", sql`${t.unlockLevel} is null or ${t.unlockLevel} between 2 and 9`),
     index("courses_sub_account_idx").on(t.subAccountId),
   ],
 );

@@ -69,6 +69,7 @@ const courseShape = {
   certificate_signer: z.string().max(120).optional(),
   comments_enabled: z.boolean().optional(),
   lessons_in_order: z.boolean().optional().describe("Each lesson opens once the ones before it are complete"),
+  unlock_level: z.number().int().min(2).max(9).nullable().optional().describe("Members open the course themselves, free, once they reach this community level (2-9); null turns it off"),
   modules: z.array(moduleShape).max(50).optional().describe("Modules and lessons in order. Matched by title: missing ones are added, existing ones updated; nothing is deleted."),
   group: z.boolean().optional().describe("true: give the course its own discussion group (its students join it)"),
 };
@@ -137,7 +138,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
     const t = { agencyId: a.scope.agencyId, subAccountId: sub };
     let c = await getCourse(tx, sub, courseId);
     if (!c) throw new UserFacingError("No course with that id in this client account.");
-    const details = [args.title, args.description, args.cover_image_url, args.status, args.certificate_enabled, args.certificate_signer, args.comments_enabled, args.lessons_in_order];
+    const details = [args.title, args.description, args.cover_image_url, args.status, args.certificate_enabled, args.certificate_signer, args.comments_enabled, args.lessons_in_order, args.unlock_level];
     if (details.some((v) => v !== undefined)) {
       await updateCourse(tx, sub, courseId, {
         title: args.title ?? c.title,
@@ -148,6 +149,7 @@ export function lmsTools(tool: ToolFn, ctx: McpCtx) {
         certificateSigner: args.certificate_signer,
         commentsEnabled: args.comments_enabled,
         lessonsInOrder: args.lessons_in_order,
+        unlockLevel: args.unlock_level,
       });
     }
     // A new course starts with an empty "Module 1": it becomes the first module asked for.

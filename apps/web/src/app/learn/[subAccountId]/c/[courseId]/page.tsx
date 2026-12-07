@@ -1,4 +1,4 @@
-import { formatCertificateCode, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLessonComments, videoEmbed } from "@asr/core";
+import { formatCertificateCode, studentBundles, studentCertificate, studentCourse, studentCoursePreview, studentLesson, studentLevelUnlocks, studentLessonComments, videoEmbed } from "@asr/core";
 import { getDatabase, withService } from "@asr/db";
 import { isImageUrl } from "@asr/core/lesson-images";
 import { ArrowLeft, Award, CheckCircle2, Circle, Download, Library, Lock, MessagesSquare, PlayCircle } from "lucide-react";
@@ -6,6 +6,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { WrappedPlayer } from "@/components/video/wrapped-player";
 import { requirePortal } from "../../_ui/load";
+import { LevelUnlock } from "../../_ui/level-unlock";
 import { LOCKED_COURSE, Locked } from "../../_ui/locked";
 import { PaidBanner, PortalShell } from "../../_ui/shell";
 import { setLessonDoneAction } from "../../actions";
@@ -33,7 +34,8 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
     if (!info) notFound();
     // Lessons the team marked as a free preview: listed for everyone signed in, and one opens with ?l=.
     const sp = await searchParams;
-    const preview = await withService(db, (tx) => studentCoursePreview(tx, subAccountId, contactId, courseId, sp.l));
+    const [preview, levels] = await withService(db, async (tx) => [await studentCoursePreview(tx, subAccountId, contactId, courseId, sp.l), await studentLevelUnlocks(tx, subAccountId, contactId)] as const);
+    const unlockAt = levels?.courses[courseId] ?? null;
     const shown = preview?.lesson ?? null;
     const shownEmbed = videoEmbed(shown?.video_url);
     return (
@@ -91,7 +93,8 @@ export default async function CoursePlayer({ params, searchParams }: { params: P
               </ul>
             </nav>
           ) : null}
-          <Locked sub={subAccountId} message={LOCKED_COURSE} offers={info.offers} from={`/learn/${subAccountId}/c/${courseId}`} color={color} business={home.business_name} />
+          {unlockAt && levels ? <LevelUnlock sub={subAccountId} courseId={courseId} at={unlockAt} level={levels.level} points={levels.points} color={color} /> : null}
+          {unlockAt && !info.offers.length ? null : <Locked sub={subAccountId} message={LOCKED_COURSE} offers={info.offers} from={`/learn/${subAccountId}/c/${courseId}`} color={color} business={home.business_name} />}
         </div>
       </PortalShell>
     );

@@ -83,6 +83,8 @@ export const courseDetailsInput = z.object({
   commentsEnabled: z.boolean().optional(),
   /** Each lesson opens once the ones before it are complete (docs/COURSES.md "Drip"). */
   lessonsInOrder: z.boolean().optional(),
+  /** Members open the course themselves at this community level (2-9); null turns it off (docs/COURSES.md "Unlock at a level"). */
+  unlockLevel: z.coerce.number().int().min(2, "Pick a level from 2 to 9").max(9, "Pick a level from 2 to 9").nullable().optional(),
 });
 
 export async function updateCourse(tx: UserTx, subAccountId: string, courseId: string, input: z.input<typeof courseDetailsInput>) {
@@ -98,6 +100,7 @@ export async function updateCourse(tx: UserTx, subAccountId: string, courseId: s
       ...(d.certificateSigner === undefined ? {} : { certificateSigner: d.certificateSigner || null }),
       ...(d.commentsEnabled === undefined ? {} : { commentsEnabled: d.commentsEnabled }),
       ...(d.lessonsInOrder === undefined ? {} : { lessonsInOrder: d.lessonsInOrder }),
+      ...(d.unlockLevel === undefined ? {} : { unlockLevel: d.unlockLevel }),
     })
     .where(and(eq(courses.subAccountId, subAccountId), eq(courses.id, courseId)))
     .catch(denied);
@@ -346,6 +349,21 @@ export async function studentCoursePreview(tx: UserTx, subAccountId: string, con
   const lesson = lessonId && uuid.test(lessonId) ? lessonId : null;
   const [row] = await tx.execute<{ p: StudentCoursePreview | null }>(sql`select app.student_course_preview(${subAccountId}, ${contactId}, ${courseId}, ${lesson}::uuid) as p`);
   return row?.p ?? null;
+}
+
+/** The member's community points and level, and the courses they could open by level ({course id: level}). */
+export type StudentLevelUnlocks = { points: number; level: number; courses: Record<string, number> };
+
+export async function studentLevelUnlocks(tx: UserTx, subAccountId: string, contactId: string): Promise<StudentLevelUnlocks | null> {
+  const [row] = await tx.execute<{ u: StudentLevelUnlocks | null }>(sql`select app.student_level_unlocks(${subAccountId}, ${contactId}) as u`);
+  return row?.u ?? null;
+}
+
+/** Opens a course the member has reached the level for (docs/COURSES.md "Unlock at a level"). */
+export async function studentUnlockCourse(tx: UserTx, subAccountId: string, contactId: string, courseId: string): Promise<"unlocked" | "level" | "none"> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(courseId)) return "none";
+  const [row] = await tx.execute<{ r: "unlocked" | "level" | "none" }>(sql`select app.student_unlock_course(${subAccountId}, ${contactId}, ${courseId}::uuid) as r`);
+  return row?.r ?? "none";
 }
 
 export async function studentLesson(tx: UserTx, subAccountId: string, contactId: string, lessonId: string) {

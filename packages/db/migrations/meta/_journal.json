@@ -2647,6 +2647,20 @@
       "when": 1796638669678,
       "tag": "0391_deal_stage_moves_fns",
       "breakpoints": true
+    },
+    {
+      "idx": 378,
+      "version": "7",
+      "when": 1796639676181,
+      "tag": "0392_course_unlock_level",
+      "breakpoints": true
+    },
+    {
+      "idx": 379,
+      "version": "7",
+      "when": 1796639687995,
+      "tag": "0393_course_unlock_level_fns",
+      "breakpoints": true
     }
   ]
 }

@@ -30,6 +30,22 @@ it again; turning the setting off opens everything that has dripped.
 - AI connector: `create_course` takes `lessons_in_order`, and modules take `drip_on: "YYYY-MM-DD"` (null goes back to
   `drip_days`).
 
+## Unlock at a level
+
+GHL / Skool-style gamification: course **Settings → Unlock at a community level** (Off, or level 2 to 9). Members of
+the portal whose all-time community level (docs/COMMUNITY.md "Points and levels": posts, comments, likes on their
+posts and finished lessons) has reached it open the course themselves, free:
+
+- **Learning** shows "Free at level N" on the course (with the price under it when it's also on sale), or "Unlock
+  free: you've reached level N" once they're there.
+- The locked course page shows how many points they still need (with a link to the leaderboard), or an **Unlock this
+  course** button. Pressing it adds their access with source `level`; from there it works like any other access (the
+  course's group, "Course access granted" automations, bundles).
+- A course the contact had before (access the team removed, or that ended) isn't offered this way again.
+- `courses.unlock_level` (2-9, migration 0392). `app.student_level_unlocks` (points, level and the courses on offer)
+  and `app.student_unlock_course` (checks the level again and adds the enrollment) are portal-server only (migration
+  0393). AI connector: `create_course` / `update_course` take `unlock_level` (null turns it off).
+
 ## Quizzes
 
 Any lesson can have a quiz (lesson editor → **Quiz**):
