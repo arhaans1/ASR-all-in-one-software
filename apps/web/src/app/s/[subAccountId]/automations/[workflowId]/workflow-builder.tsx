@@ -19,7 +19,8 @@ import { MetaEventEditor, type DatasetOpt, type FunnelDataset } from "./meta-eve
 import { CustomWebhookEditor } from "./custom-webhook-step";
 import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-activity";
 import { fromLocalInput, toLocalInput, zoneTime } from "@/lib/zone-time";
-import { cancelEnrollmentAction, deleteWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
+import { cancelEnrollmentAction, deleteWorkflowAction, duplicateWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
+import { DuplicateButton } from "@/components/duplicate-button";
 
 type Opt = { id: string; name: string };
 /** A contact custom field an "Update contact field" step can set (read-only ones are left out). */
@@ -314,6 +315,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         {canEdit ? (
           <div className="ml-auto flex gap-2">
             <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
+            <DuplicateButton action={duplicateWorkflowAction.bind(null, subAccountId, workflow.id)} dirty={dirty} />
             <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save" : "Saved"}</Button>
             <Button size="sm" onClick={toggle} disabled={pending}><Zap /> {status === "active" ? "Pause" : "Turn on"}</Button>
           </div>

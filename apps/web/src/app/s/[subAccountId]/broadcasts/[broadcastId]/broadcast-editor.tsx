@@ -12,7 +12,8 @@ import { Dialog } from "@/components/ui/overlay";
 import { designIsEmpty, EmailDesigner } from "@/components/email-designer";
 import { fromLocalInput } from "@/lib/zone-time";
 import { emptyEmailDesign, renderEmailText, type EmailDesign } from "@asr/core/email-design";
-import { deleteBroadcastAction, saveBroadcastAction, startBroadcastAction, testBroadcastAction } from "../actions";
+import { deleteBroadcastAction, duplicateBroadcastAction, saveBroadcastAction, startBroadcastAction, testBroadcastAction } from "../actions";
+import { DuplicateButton } from "@/components/duplicate-button";
 
 type B = { id: string; name: string; channel: "email" | "whatsapp"; template: TemplateValue | null; subject: string; body: string; design: EmailDesign | null; templateId: string | null; audience: { tags: string[]; excludeTags: string[]; smartListId?: string | null; resend?: { broadcastId: string; who: "not_opened" | "not_clicked" } | null } };
 
@@ -151,6 +152,7 @@ export function BroadcastEditor({
         <Input value={b.name} onChange={(e) => set({ name: e.target.value })} aria-label="Broadcast name" className="h-10 max-w-sm text-base font-semibold" />
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
+          <DuplicateButton action={duplicateBroadcastAction.bind(null, subAccountId, b.id)} dirty={dirty} />
           <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save draft" : "Saved"}</Button>
           {b.channel === "email" ? (
             <Button size="sm" variant="secondary" onClick={() => setTestOpen(true)} disabled={pending || !b.subject.trim() || (b.design ? designIsEmpty(b.design) : !b.body.trim())}><FlaskConical /> Send test</Button>

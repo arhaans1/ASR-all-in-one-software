@@ -28,7 +28,8 @@ import { Badge, Button, Card, CardBody, CardHeader, Input, Label, Select, Textar
 import { MetaEventPicker } from "@/components/tracking/meta-event-picker";
 import { cn } from "@/components/ui/cn";
 import { Dialog, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator } from "@/components/ui/overlay";
-import { createScoreFieldAction, deleteFormAction, saveFormAction, setFormStatusAction } from "../actions";
+import { createScoreFieldAction, deleteFormAction, duplicateFormAction, saveFormAction, setFormStatusAction } from "../actions";
+import { DuplicateButton } from "@/components/duplicate-button";
 import { FormThemePanel } from "./form-theme-panel";
 import { PopupHeaderPanel } from "./popup-header-panel";
 import { hasFormTheme, resolveFormTheme } from "@asr/core/form-theme";
@@ -141,6 +142,7 @@ export function FormBuilder({
           <Button variant="ghost" size="sm" className="text-danger" onClick={() => setConfirmDelete(true)}>
             <Trash2 /> Delete
           </Button>
+          <DuplicateButton action={duplicateFormAction.bind(null, subAccountId, form.id)} dirty={dirty} />
           <Button size="sm" onClick={save} disabled={saving || !dirty}>
             {saving ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save changes" : "Saved"}
           </Button>
