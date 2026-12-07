@@ -2,7 +2,7 @@ import { captureRequestTracking, encodeFields, shouldTrack, TRACKING_HEADER, vis
 import { NextResponse, type NextRequest } from "next/server";
 
 /** Visitor pages the native tracker runs on (and client domains, which rewrite to these). */
-export const TRACKED_PAGE = /^\/(p|site|f|w|book|pay)\//;
+export const TRACKED_PAGE = /^\/(p|site|f|w|book|pay|b)\//;
 
 export type PageVisit = { headers: Headers; cookies: CookieSpec[] };
 

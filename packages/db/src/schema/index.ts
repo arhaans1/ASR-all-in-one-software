@@ -24,3 +24,4 @@ export * from "./documents";
 export * from "./notifications";
 export * from "./social";
 export * from "./goals";
+export * from "./blog";

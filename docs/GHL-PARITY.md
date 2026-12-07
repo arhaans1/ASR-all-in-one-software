@@ -108,6 +108,13 @@ QR codes for share links (forms, funnel and website pages, payment links, webina
 | Appointment report | Booked, confirmed, showed, no-show and cancelled by calendar and user, by appointment date or date added | Same: upcoming, not marked yet, showed, no-show and cancelled with show and cancel rates, by calendar, team member or where it was booked from, by appointment date or date booked, with CSV export (docs/REPORTING.md "Appointments") |
 | Funnel stats | Page views, unique views, opt-ins, opt-in rate and sales per funnel step, by date range | Same on each funnel's Stats tab for 7, 30 or 90 days: views and unique visitors from the published pages, opt-ins made on the page, sales by its visitors and revenue after refunds; checkout steps count the product's paid orders (docs/FUNNELS.md "Stats") |
 
+
+## Sites
+
+| | GoHighLevel | ASR All-in-One |
+| --- | --- | --- |
+| Blog | Blog posts with categories, authors, SEO settings, scheduling, RSS, on the site's domain | Same: Markdown posts (written in the app or by an AI app through MCP) with categories, author, cover, search title / description, publish now or at a time, `/blog`, `/blog/<post>` and an RSS feed on the account's domain (docs/BLOG.md) |
+
 ## Agency white-label
 
 | | GoHighLevel | ASR All-in-One |
