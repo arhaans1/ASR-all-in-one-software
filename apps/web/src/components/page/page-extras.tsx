@@ -1,7 +1,7 @@
 "use client";
 
 import { videoEmbed } from "@asr/core/course-video";
-import { POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
+import { evergreenMinutes, POPUP_HREF, safeHref, timeLeft } from "@asr/core/page-links";
 import { hasFormTheme, resolveFormTheme, type PageLook } from "@asr/core/form-theme";
 import type { PagePopup } from "@asr/core/page-schema";
 import { layerPopupHeader, popupHeaderLines } from "@asr/core/popup-header";
@@ -96,6 +96,55 @@ export function PopupProvider({
     return () => document.removeEventListener("click", onClick);
   }, [enabled]);
 
+  // Opening by itself (docs/FUNNELS.md "Pop-up triggers"): timer, scroll depth or exit intent, as often as set.
+  const auto = popup?.autoOpen && popup.autoOpen !== "off" ? popup.autoOpen : null;
+  const autoKey = popup?.formId ? `asr_popup_${popup.formId}` : null;
+  useEffect(() => {
+    if (!enabled || !auto || !autoKey) return;
+    const repeat = popup?.autoRepeat ?? "visit";
+    try {
+      if (localStorage.getItem(`${autoKey}_sent`)) return;
+      if (repeat === "visit" && sessionStorage.getItem(autoKey)) return;
+      if (repeat === "week" && Date.now() - Number(localStorage.getItem(autoKey) ?? 0) < 7 * 86_400_000) return;
+    } catch {
+      // Storage blocked (private mode): open it, as for a first visit.
+    }
+    let done = false;
+    const show = () => {
+      if (done || document.querySelector("[data-asr-popup-shell]")) return;
+      done = true;
+      try {
+        sessionStorage.setItem(autoKey, "1");
+        localStorage.setItem(autoKey, String(Date.now()));
+      } catch {}
+      setOpen(true);
+      cleanup();
+    };
+    const timer = auto === "delay" ? window.setTimeout(show, (popup?.autoDelay ?? 10) * 1000) : undefined;
+    const onScroll = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (max <= 0 || (window.scrollY / max) * 100 >= (popup?.autoScroll ?? 50)) show();
+    };
+    const onLeave = (e: MouseEvent) => {
+      if (!e.relatedTarget && e.clientY <= 0) show();
+    };
+    if (auto === "scroll") window.addEventListener("scroll", onScroll, { passive: true });
+    if (auto === "exit") document.documentElement.addEventListener("mouseout", onLeave);
+    function cleanup() {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener("scroll", onScroll);
+      document.documentElement.removeEventListener("mouseout", onLeave);
+    }
+    return cleanup;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, auto, autoKey, popup?.autoDelay, popup?.autoScroll, popup?.autoRepeat]);
+  const sent = () => {
+    if (!autoKey) return;
+    try {
+      localStorage.setItem(`${autoKey}_sent`, "1");
+    } catch {}
+  };
+
   // The pop-up takes the form's background and text colour (white with dark text for a form without a theme).
   const primary = form?.settings.primaryColor && /^#[0-9a-f]{6}$/i.test(form.settings.primaryColor) ? form.settings.primaryColor : color;
   const look = form && hasFormTheme(form.settings.theme) ? resolveFormTheme(form.settings.theme, primary, pageLook) : null;
@@ -173,7 +222,7 @@ export function PopupProvider({
                 </>
               )}
               <div className={header ? "mt-4" : "mt-5"}>
-                <PublicForm form={form!} color={color} theme={look} />
+                <PublicForm form={form!} color={color} theme={look} onSuccess={sent} />
               </div>
             </DialogPrimitive.Content>
           </DialogPrimitive.Portal>
@@ -263,17 +312,59 @@ export function VideoBlock({ url, editing, delay, children }: { url: string; edi
   );
 }
 
-/** Counts down to a date-time; shows the "time's up" text once it has passed. */
-export function Countdown({ endsAt, expiredText, editing }: { endsAt: string; expiredText: string; editing: boolean }) {
-  // Rendered on the server without seconds ticking; the browser takes over after hydration.
+/**
+ * The time a countdown counts to, and the clock (null until the browser takes over: rendered on the server without
+ * seconds ticking). An evergreen countdown ("evergreen:90") ends that long after the visitor's first visit, kept in
+ * their browser per page and section; in the editor it starts afresh each time.
+ */
+function useCountdown(endsAt: string, storageKey: string, editing: boolean): { now: number | null; end: string } {
   const [now, setNow] = useState<number | null>(null);
+  const [start, setStart] = useState<number | null>(null);
+  const minutes = evergreenMinutes(endsAt);
   useEffect(() => {
-    setNow(Date.now());
+    const t0 = Date.now();
+    if (minutes !== null) {
+      let first = t0;
+      if (!editing) {
+        const key = `asr_cd_${window.location.pathname}_${storageKey}`;
+        try {
+          const saved = Number(window.localStorage.getItem(key));
+          if (saved > 0 && saved <= t0) first = saved;
+          else window.localStorage.setItem(key, String(t0));
+        } catch {
+          // Storage blocked: the timer starts on each visit.
+        }
+      }
+      setStart(first);
+    }
+    setNow(t0);
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [minutes, editing, storageKey]);
+  if (minutes === null) return { now, end: endsAt };
+  return { now, end: new Date((start ?? Date.now()) + minutes * 60_000).toISOString() };
+}
+
+/** The announcement bar's timer on one line ("2d 04h 12m 09s"); hidden once the time has passed. */
+export function InlineCountdown({ endsAt, editing, storageKey }: { endsAt: string; editing: boolean; storageKey: string }) {
+  const { now, end } = useCountdown(endsAt, storageKey, editing);
+  if (!endsAt.trim()) return null;
+  if (endsAt.includes("{{")) return editing ? <span className="text-xs opacity-70">(countdown on the live page)</span> : null;
+  const left = timeLeft(end, now ?? Date.parse(end) - 1);
+  if (!left || (left.done && now !== null)) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    <span role="timer" aria-live="off" className="rounded-md bg-black/15 px-2 py-0.5 font-mono text-sm font-bold tabular-nums" suppressHydrationWarning data-bar-timer>
+      {now === null ? "--" : `${left.days ? `${left.days}d ` : ""}${pad(left.hours)}h ${pad(left.minutes)}m ${pad(left.seconds)}s`}
+    </span>
+  );
+}
+
+/** Counts down to a date-time (or for a set time from the visitor's first visit); shows the "time's up" text once it has passed. */
+export function Countdown({ endsAt, expiredText, editing, storageKey }: { endsAt: string; expiredText: string; editing: boolean; storageKey: string }) {
+  const { now, end } = useCountdown(endsAt, storageKey, editing);
   if (editing && endsAt.includes("{{")) return <p className="text-sm opacity-60">Counts down to {endsAt.replace(/[{}]/g, "").trim()} (filled in on the live page).</p>;
-  const left = timeLeft(endsAt, now ?? Date.parse(endsAt) - 1);
+  const left = timeLeft(end, now ?? Date.parse(end) - 1);
   if (!left) {
     return editing ? <p className="text-sm opacity-60">Set the end date and time in section settings.</p> : null;
   }

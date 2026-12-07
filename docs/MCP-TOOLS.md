@@ -190,6 +190,14 @@ Admin-only. Funnels come from `create_funnel_from_template` (see docs/FUNNELS.md
 | `update_funnel` | `funnel_id`, `settings` (only what's passed changes: `eventStart`, `timezone`, `room`, `joinLink`, `whatsappGroupLink`, `hostName`, `offerLink`, `price`, `offerProductId`, `calendarId`, `whatsappChannel` …) and `checklist` (`[{ key, done }]`, keys from `get_funnel`). The webinar, custom values and form redirects follow; a new product or calendar re-points the automations. Tracking is `set_tracking`. |
 | `publish_funnel` | `funnel_id`, `published` (default true): pages published, forms and automations on, webinar open, like Publish in the app. Refused while messages have `[EDIT]` placeholder copy (unless `allow_placeholders`) or a webinar funnel has no future date or room link. `published: false` takes it offline. Returns the live page addresses. |
 
+## Global sections
+
+Needs the Funnels module (docs/FUNNELS.md "Global sections").
+
+| Tool | What it does |
+|---|---|
+| `list_global_sections` | The account's global sections with `id`, `name`, `type`, `pageCount` (pages whose draft uses it) and the `section`. `update_section` with `global_section_id` (and optional `position`) adds one to a page; replacing a section that has a `globalId` changes it on every page using it (drafts now, live pages when published). `update_page` drops the links. A section's `hideOn` (`"mobile"`: computers only, `"desktop"`: phones only) stays with the page, not the global section; its `tone` (background: `soft`, `brand`, `dark`, `light`) goes with the global section. |
+
 ## Funnel stats
 
 Read-only; needs the Funnels module (the same as a funnel's Stats tab, docs/FUNNELS.md "Stats").
@@ -311,3 +319,4 @@ Read-only; needs Reporting, and counts only what the person can see in Conversat
 |---|---|
 | `get_conversation_report` | Messages `received` and `sent`, `conversations`, `waiting` (the contact's messages that waited for a reply), `answered` and `medianReplySeconds` (to the first reply). `days` 7, 30 (default) or 90; `group_by` `channel` (default) or `sender` (team member, AI replies, automations, broadcasts). Returns `rows`, `totals` and `url`. |
 | `get_email_report` | Emails `sent` (bounces included), `delivered`, `opened`, `clicked`, `bounced`, `failed` (never left) and `unsubscribed` (put down to the last email before it). `days` 7, 30 (default) or 90; `group_by` `source` (default: team inbox, AI replies, own mailbox, automations, broadcasts and other), `email` (subject, with the automation in `detail`) or `day`. Returns `rows`, `totals`, `byDay` (sent per day) and `url`. |
+| `get_team_report` | Per team member (docs/REPORTING.md "Team"): `sent`, `firstReplies`, `medianReplySeconds`, `appointments`, `showed`, `noShow`, `showRate`, `dealsWon`, `wonValue` (rupees), `dealsLost`, `tasksDone`, `tasksOverdue` (open and past due now). `days` 7, 30 (default) or 90. People who left are one row, `userId` null. Modules the person can't see count nothing. Returns `rows`, `totals` and `url`. |

@@ -1,7 +1,7 @@
 "use client";
 
 import { buttonEventOf, POPUP_HREF, safeHref, safeImageUrl, type ButtonEvent, type ButtonEvents } from "@asr/core/page-links";
-import { mapLinks, SOCIAL_NETWORKS, type PageContent, type StoredSection } from "@asr/core/page-schema";
+import { mapLinks, SOCIAL_NETWORKS, type PageContent, type SectionTone, type StoredSection } from "@asr/core/page-schema";
 import {
   Award, Calendar, Check, Clock, Heart, ImageIcon, Leaf, MapPin, Menu, Phone, Rocket, Shield, Smile, Sparkles, Star, Trophy, Users, X, Zap,
   type LucideIcon,
@@ -13,7 +13,7 @@ import type { PageLook } from "@asr/core/form-theme";
 import { PublicForm, type PublicFormData } from "../forms/public-form";
 import { cn } from "../ui/cn";
 import { SectionIdContext, T, useEditing } from "./editable";
-import { Countdown, PopupProvider, usePopup, VideoBlock } from "./page-extras";
+import { Countdown, InlineCountdown, PopupProvider, usePopup, VideoBlock } from "./page-extras";
 
 const ICON: Record<string, LucideIcon> = {
   check: Check, star: Star, zap: Zap, shield: Shield, heart: Heart, clock: Clock, phone: Phone, "map-pin": MapPin,
@@ -344,6 +344,38 @@ function SectionBody({ s }: { s: StoredSection }) {
           </figure>
         </section>
       );
+    case "split": {
+      // Without a picture (live page), the text stands alone.
+      const pic = safeImageUrl(s.imageUrl) || editing;
+      return (
+        <section className="py-16" data-split-section>
+          <div className={cn(wrap, "grid items-center gap-10", pic ? "md:grid-cols-2 md:gap-14" : "max-w-3xl")}>
+            {pic ? <Img src={s.imageUrl} alt={s.heading ?? ""} className={cn("aspect-[4/3] w-full", s.imageSide === "right" && "md:order-2")} /> : null}
+            <div>
+              <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-4")} />
+              <T as="div" value={s.body} path={["body"]} multiline className="space-y-4 text-lg leading-relaxed opacity-80" />
+              {s.bullets.length ? (
+                <ul className="mt-6 space-y-3">
+                  {s.bullets.map((b, i) => (
+                    <li key={i} className="flex items-start gap-3">
+                      <span aria-hidden className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--p)] text-[var(--on-p)]">
+                        <Check className="size-3.5" />
+                      </span>
+                      <T as="span" value={b.text} path={["bullets", i, "text"]} className="text-base font-medium" />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {s.ctaLabel !== null ? (
+                <div className="mt-8">
+                  <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </section>
+      );
+    }
     case "gallery":
       return (
         <section className="py-16">
@@ -530,6 +562,54 @@ function SectionBody({ s }: { s: StoredSection }) {
         </header>
       );
     }
+    case "progress": {
+      const pct = Math.min(100, Math.max(0, Math.round(s.percent)));
+      return (
+        <section className="py-6">
+          <div className={cn(wrap, "max-w-3xl")}>
+            <div className="mb-2 flex items-baseline justify-between gap-4 text-sm font-semibold">
+              <T as="p" value={s.label} path={["label"]} />
+              <span className="tabular-nums opacity-70">{pct}%</span>
+            </div>
+            <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={s.label} className="h-3 overflow-hidden rounded-full bg-current/10">
+              <div className="h-full rounded-full bg-[var(--p)] transition-[width]" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        </section>
+      );
+    }
+    case "audio": {
+      const src = safeImageUrl(s.audioUrl);
+      if (!src && !editing) return null;
+      return (
+        <section className="py-12">
+          <div className={cn(wrap, "max-w-3xl")}>
+            <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-6 text-center")} />
+            {src ? (
+              <audio controls preload="metadata" src={src} className="w-full" data-audio-player>
+                <a href={src}>Listen</a>
+              </audio>
+            ) : (
+              <p className="rounded-2xl border-2 border-dashed border-current/20 p-6 text-center text-sm opacity-60">Add the audio file&apos;s https link in section settings.</p>
+            )}
+          </div>
+        </section>
+      );
+    }
+    case "bar":
+      return (
+        <div className="bg-[var(--p)] text-[var(--on-p)]" data-announcement-bar>
+          <div className={cn(wrap, "flex flex-wrap items-center justify-center gap-x-4 gap-y-2 py-2.5 text-center text-sm font-medium")}>
+            <T as="p" value={s.text} path={["text"]} />
+            <InlineCountdown endsAt={s.endsAt} editing={editing} storageKey={s.id} />
+            {s.ctaLabel !== null ? (
+              <div className="[&>*]:bg-[var(--on-p)] [&>*]:px-4 [&>*]:py-1.5 [&>*]:text-sm [&>*]:text-[var(--p)]">
+                <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
+              </div>
+            ) : null}
+          </div>
+        </div>
+      );
     case "footer":
       return (
         <footer className="border-t border-current/10 py-12">
@@ -612,7 +692,7 @@ function SectionBody({ s }: { s: StoredSection }) {
         <section className="py-14">
           <div className={cn(wrap, "max-w-3xl text-center")}>
             <T as="h2" value={s.heading} path={["heading"]} optional className={cn(h2, "mb-8")} />
-            <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} />
+            <Countdown endsAt={s.endsAt} expiredText={s.expiredText} editing={editing} storageKey={s.id} />
             {s.ctaLabel !== null ? (
               <div className="mt-8 flex justify-center">
                 <Button label={s.ctaLabel} href={s.ctaHref} path={[]} labelKey="ctaLabel" />
@@ -641,6 +721,38 @@ function SectionBody({ s }: { s: StoredSection }) {
 }
 
 /** Renders a page. Inside <EditContext> the text becomes editable; `frame` wraps each section (editor toolbars). */
+/**
+ * A section's own background (docs/FUNNELS.md "Section backgrounds"): a light tint of the brand colour, the brand
+ * colour, dark or light. Text, buttons, the header and forms set to "Match page" follow it.
+ */
+function Toned({ tone, p, children }: { tone: SectionTone | undefined; p: string; children: ReactNode }) {
+  const theme = useContext(PageThemeContext);
+  const forms = useContext(FormsContext);
+  if (!tone) return <>{children}</>;
+  const pageBg = theme.dark ? "#0b0b10" : "#ffffff";
+  const on = onColor(p);
+  const t =
+    tone === "soft"
+      ? { bg: `color-mix(in srgb, ${p} 8%, ${pageBg})`, text: theme.dark ? "#ffffff" : "#0b0b10", dark: theme.dark, vars: {} }
+      : tone === "brand"
+        ? { bg: p, text: on, dark: on === "#ffffff", vars: { "--p": on, "--on-p": p, "--p-text": on } }
+        : tone === "dark"
+          ? { bg: "#0b0b10", text: "#ffffff", dark: true, vars: { "--p-text": on === "#ffffff" ? "#ffffff" : p } }
+          : { bg: "#ffffff", text: "#0b0b10", dark: false, vars: { "--p-text": p } };
+  const look = forms.look
+    ? { ...forms.look, dark: t.dark, background: tone === "soft" ? forms.look.background : t.bg, text: t.text, ...(tone === "brand" ? { buttonBg: on, buttonText: p } : {}) }
+    : undefined;
+  return (
+    <PageThemeContext.Provider value={{ ...theme, dark: t.dark }}>
+      <FormsContext.Provider value={{ ...forms, ...(tone === "brand" ? { color: on } : {}), look }}>
+        <div style={{ background: t.bg, color: t.text, ...t.vars } as CSSProperties} data-tone={tone}>
+          {children}
+        </div>
+      </FormsContext.Provider>
+    </PageThemeContext.Provider>
+  );
+}
+
 export function PageRenderer({
   content,
   businessName,
@@ -697,14 +809,22 @@ export function PageRenderer({
           <ButtonEventsContext.Provider value={s.events}>
             {i === content.sections.length - 1 ? <span id="contact" className="block scroll-mt-4" /> : null}
             <div id={firstOfType ? s.type : undefined} className="scroll-mt-4">
-              <SectionBody s={s} />
+              <Toned tone={s.tone} p={p}>
+                <SectionBody s={s} />
+              </Toned>
             </div>
           </ButtonEventsContext.Provider>
           </SectionIdContext.Provider>
         );
-        // A sticky menu bar sticks to the page (not in the editor, where it would cover the toolbars).
-        const sticky = s.type === "header" && s.sticky && !frame;
-        return <div key={s.id} className={sticky ? "sticky top-0 z-40" : undefined}>{frame ? frame(s, i, body) : body}</div>;
+        // A sticky menu bar or announcement bar sticks to the page (not in the editor, where it would cover the toolbars).
+        const sticky = (s.type === "header" || s.type === "bar") && s.sticky && !frame;
+        // Shown on phones or computers only (the editor shows every section, marked in its toolbar).
+        const device = frame ? undefined : s.hideOn === "mobile" ? "max-md:hidden" : s.hideOn === "desktop" ? "md:hidden" : undefined;
+        return (
+          <div key={s.id} className={cn(sticky && "sticky top-0 z-40", device) || undefined} data-hide-on={frame ? undefined : s.hideOn}>
+            {frame ? frame(s, i, body) : body}
+          </div>
+        );
       })}
       {content.sections.some((s) => s.type === "footer") ? null : (
         <footer className="border-t border-current/10 py-10 text-center text-sm opacity-60">

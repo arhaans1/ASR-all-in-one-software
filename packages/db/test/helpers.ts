@@ -1,7 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import postgres from "postgres";
 import { createDatabase, type Database } from "../src/client";
-import { runMigrations } from "../src/migrate";
+import { migrationsFolder, runMigrations } from "../src/migrate";
 
 export type TestDb = {
   /** Superuser connection: bypasses RLS. Use only to arrange test data. */
@@ -11,7 +13,56 @@ export type TestDb = {
   cleanup: () => Promise<void>;
 };
 
-/** Creates a fresh, migrated database for one test file and drops it afterwards. */
+/** Most test agencies aren't about plan limits: no limits unless a test sets a plan. */
+const TEST_TWEAKS = `ALTER TABLE public.agencies ALTER COLUMN plan SET DEFAULT 'unlimited'`;
+
+/** A fingerprint of everything that goes into the migrated template: the Supabase stub, every migration and the tweaks. */
+async function templateName(stub: string): Promise<string> {
+  const hash = createHash("sha256").update(stub).update(TEST_TWEAKS);
+  const files = (await readdir(migrationsFolder, { recursive: true })).filter((f) => f.endsWith(".sql") || f.endsWith(".json")).sort();
+  for (const f of files) hash.update(f).update(await readFile(join(migrationsFolder, f)));
+  return `asr_tpl_${hash.digest("hex").slice(0, 16)}`;
+}
+
+/**
+ * The migrated database every test database is copied from (`CREATE DATABASE … TEMPLATE`), built once per set of
+ * migrations instead of migrating ~400 files for every test file. Test files and packages run at the same time, so
+ * building it is serialised with an advisory lock; a template from older migrations is dropped.
+ */
+async function ensureTemplate(server: postgres.Sql, baseUrl: string): Promise<string> {
+  const stub = await readFile(new URL("./supabase-stub.sql", import.meta.url), "utf8");
+  const name = await templateName(stub);
+  const exists = async () => (await server`select 1 from pg_database where datname = ${name}`).length > 0;
+  if (await exists()) return name;
+  const lock = postgres(baseUrl, { max: 1, onnotice: () => {} });
+  try {
+    await lock`select pg_advisory_lock(hashtext('asr_test_template'))`;
+    if (await exists()) return name;
+    const building = `${name}_building_${process.pid}`;
+    await server.unsafe(`DROP DATABASE IF EXISTS ${building}`);
+    await server.unsafe(`CREATE DATABASE ${building}`);
+    const url = new URL(baseUrl);
+    url.pathname = `/${building}`;
+    const setup = postgres(url.toString(), { max: 1, onnotice: () => {} });
+    await setup.unsafe(stub);
+    await setup.end();
+    await runMigrations(url.toString());
+    const tweak = postgres(url.toString(), { max: 1, onnotice: () => {} });
+    await tweak.unsafe(TEST_TWEAKS);
+    await tweak.end();
+    await server.unsafe(`ALTER DATABASE ${building} RENAME TO ${name}`);
+    // Templates from older migrations (another branch, an earlier run) are no longer needed.
+    for (const { datname } of await server<{ datname: string }[]>`select datname from pg_database where datname like 'asr\_tpl\_%' and datname <> ${name}`) {
+      await server.unsafe(`DROP DATABASE IF EXISTS ${datname} WITH (FORCE)`).catch(() => {});
+    }
+    return name;
+  } finally {
+    await lock`select pg_advisory_unlock(hashtext('asr_test_template'))`.catch(() => {});
+    await lock.end();
+  }
+}
+
+/** Creates a fresh, migrated database for one test file (a copy of the migrated template) and drops it afterwards. */
 export async function createTestDb(): Promise<TestDb> {
   const baseUrl = process.env.TEST_DATABASE_URL;
   if (!baseUrl) {
@@ -19,20 +70,12 @@ export async function createTestDb(): Promise<TestDb> {
   }
   const name = `asr_test_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
   const server = postgres(baseUrl, { max: 1, onnotice: () => {} });
-  await server.unsafe(`CREATE DATABASE ${name}`);
+  const template = await ensureTemplate(server, baseUrl);
+  await server.unsafe(`CREATE DATABASE ${name} TEMPLATE ${template}`);
 
   const url = new URL(baseUrl);
   url.pathname = `/${name}`;
   const dbUrl = url.toString();
-
-  const setup = postgres(dbUrl, { max: 1, onnotice: () => {} });
-  await setup.unsafe(await readFile(new URL("./supabase-stub.sql", import.meta.url), "utf8"));
-  await setup.end();
-  await runMigrations(dbUrl);
-  // Most tests aren't about plan limits: give test agencies no limits unless a test sets a plan.
-  const tweak = postgres(dbUrl, { max: 1, onnotice: () => {} });
-  await tweak.unsafe(`ALTER TABLE public.agencies ALTER COLUMN plan SET DEFAULT 'unlimited'`);
-  await tweak.end();
 
   const admin = createDatabase(dbUrl, { max: 3 });
   const raw = postgres(dbUrl, { max: 1, onnotice: () => {} });
