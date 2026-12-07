@@ -257,6 +257,12 @@ Conversations → Channels → **AI replies** (admins).
   e.g. "help people choose a treatment and get them to book a free consultation: <booking link>") and
   **business details** (services, prices, hours, address, links, FAQs). It uses only these facts and never invents
   prices, offers or promises.
+- **Add from a page** (under Business details): pick one of the account's pages (what's published, else the draft) or
+  paste a public website address, then **Add text**. The page's words (headings, text, prices, FAQ answers; never links,
+  images or settings) are added at the end of the box under "From <page title>:", at most 8,000 characters per page and
+  20,000 in all, for the team to trim before **Save**. Website addresses must be https and public (checked again on
+  every redirect, 2 MB at most); pages that only show text with JavaScript have nothing to read
+  (`packages/core/src/ai-knowledge-import.ts`).
 - **Handing off**: when the person asks for a human, is upset, has a payment or refund problem, needs advice the
   details don't cover, or after the set number of AI replies in one conversation (10 by default), the AI hands the
   conversation to the team: it sends the hand-off message ("Someone from our team will reply shortly") if it has
@@ -276,12 +282,25 @@ Conversations → Channels → **AI replies** (admins).
 - MCP connector: `get_conversation_ai`, `update_conversation_ai` and `set_conversation_ai` (Stop AI / Let AI reply on one conversation).
 - Nothing runs while Conversations is locked or hidden for the account (docs/HIERARCHY.md).
 
+## Suggest a reply
+
+**Suggest a reply** in the composer (next to Snippets) asks the account's AI to draft a reply. This matches GoHighLevel's Conversation AI "suggestive" mode. Nothing is sent: the draft goes into the message box for the person to check, change and send. If the box already has text, the person is asked before it is replaced.
+
+- What it uses: the last 20 messages the person can see (RLS; internal notes are left out), the contact's name, the brand kit (business name, tagline, tone of voice, facts) and the **AI replies** settings (instructions and business details) when they're filled in. It doesn't matter whether AI replies are on.
+- How it writes: on email, an email body with a greeting and a sign-off without a name (the signature is added when sending). On chat, WhatsApp, Facebook and Instagram, one to four short sentences. It replies in the customer's language. It doesn't invent prices, links or promises; where a fact is missing it writes a placeholder in square brackets, e.g. "[add the price]".
+- Not shown for internal notes or for WhatsApp template messages.
+- Cost: it uses the account's own AI key (Pages → AI settings). Each suggestion is one AI request against the plan's monthly AI requests, recorded with feature `suggest_reply`. Code: `packages/core/src/ai-writing.ts` (`loadReplyContext`, `suggestReply`) and `suggestReplyAction`.
+
 ## Broadcasts
 
 One email (or approved WhatsApp template) to many contacts at once, under **Broadcasts** (`/s/<account>/broadcasts`).
 Admins create and send them; they go out in batches every minute, now or at a scheduled time.
 
 ### Who gets it
+- **Picked contacts:** **Send broadcast** on the contacts list (docs/CONTACTS.md "Bulk actions") starts a draft for
+  exactly the ticked contacts (`audience.contactIds`, up to 5,000; contacts deleted since drop out). The editor shows
+  "N contacts picked on the Contacts list", with **Send to tags or a smart list instead** to switch back. One of
+  picked contacts, a smart list or a resend at a time; tags apply on top of any of them.
 - **Smart list (optional):** pick one of the account's saved smart lists (docs/CONTACTS.md "Smart lists"). Its
   members are worked out when the broadcast is sent, as the person sending (the contacts they can see).
 - **Tags:** contacts with any of these tags, except contacts with any of the excluded tags. With a smart list or a

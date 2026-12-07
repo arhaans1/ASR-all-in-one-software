@@ -21,6 +21,8 @@ import { ACTIVITY_TIME, finishedWaits, localizeUntil } from "@/lib/workflow-acti
 import { fromLocalInput, toLocalInput, zoneTime } from "@/lib/zone-time";
 import { cancelEnrollmentAction, deleteWorkflowAction, duplicateWorkflowAction, saveWorkflowAction, setWorkflowStatusAction } from "../actions";
 import { DuplicateButton } from "@/components/duplicate-button";
+import { TestRun } from "./test-run";
+import { VersionHistory } from "./version-history";
 
 type Opt = { id: string; name: string };
 /** A contact custom field an "Update contact field" step can set (read-only ones are left out). */
@@ -174,6 +176,17 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
       if (res.data.warning) toast.warning(`Workflow saved, but it can't be turned on yet. ${res.data.warning}`, { duration: 12_000 });
       else toast.success("Workflow saved.");
     });
+  /** Saves unsaved changes before a test run; false (with an error shown) when the save fails. */
+  const saveFirst = async () => {
+    const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
+    if (!res.ok) {
+      toast.error(res.error);
+      return false;
+    }
+    setDirty(false);
+    setSavedTick((n) => n + 1);
+    return true;
+  };
   const toggle = () =>
     start(async () => {
       if (dirty) {
@@ -317,6 +330,22 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
         {canEdit ? (
           <div className="ml-auto flex gap-2">
             <Button size="sm" variant="ghost" className="text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
+            <VersionHistory
+              subAccountId={subAccountId}
+              workflowId={workflow.id}
+              timeZone={timeZone}
+              dirty={dirty}
+              canEdit={canEdit}
+              onRestored={(wf) => {
+                setName(wf.name);
+                setTrigger(wf.trigger);
+                setSteps(wf.steps);
+                setExitOn(wf.exitOn);
+                setDirty(false);
+                setSavedTick((n) => n + 1);
+              }}
+            />
+            <TestRun subAccountId={subAccountId} workflowId={workflow.id} dirty={dirty} saveFirst={saveFirst} />
             <DuplicateButton action={duplicateWorkflowAction.bind(null, subAccountId, workflow.id)} dirty={dirty} />
             <Button size="sm" variant="secondary" onClick={save} disabled={pending || !dirty}>{pending ? <Loader2 className="animate-spin" /> : <Check />} {dirty ? "Save" : "Saved"}</Button>
             <Button size="sm" onClick={toggle} disabled={pending}><Zap /> {status === "active" ? "Pause" : "Turn on"}</Button>
@@ -1894,7 +1923,7 @@ function EmailDesignDialog({ subAccountId, step, disabled, onChange }: { subAcco
       description={`Subject: ${step.subject}`}
       trigger={<Button type="button" size="sm" variant="secondary" disabled={disabled}>{step.design ? "Edit design" : "Design email…"}</Button>}
     >
-      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} templates={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>), onTemplate: (templateId) => onChange({ templateId } as Partial<SimpleStep>) }} />
+      <EmailDesigner value={draft} onChange={setDraft} subject={step.subject} templates={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>), onTemplate: (templateId) => onChange({ templateId } as Partial<SimpleStep>) }} ai={{ subAccountId, onSubject: (subject) => onChange({ subject } as Partial<SimpleStep>) }} />
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
         <Button

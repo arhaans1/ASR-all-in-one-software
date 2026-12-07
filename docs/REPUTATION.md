@@ -11,6 +11,8 @@ A client account asks its customers for reviews. The **Reputation** module (`rep
    - the **message**, with `{{first_name}}`, `{{business}}` and `{{link}}` (`{{link}}` is required);
    - the **email subject**.
    Only plain `https` links are stored (app check and a database check).
+   Once the link is saved, **QR code** (next to Settings) shows it as a QR code with PNG and SVG downloads, for a
+   poster at the counter or the bill: scanning it opens the review site directly (no rating page or tracking).
 2. **Ask for a review** (contact page → Reviews, needs "Send review requests"): pick Email, WhatsApp (QR) or the
    WhatsApp API. The request goes out through the account's own channel and shows in the contact's conversation
    like any message, so sending is billed to the client's own email or WhatsApp. A contact can be asked once every

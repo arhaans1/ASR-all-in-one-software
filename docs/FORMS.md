@@ -19,6 +19,29 @@ and, unless `wire_automations` is false, adds it to the funnel's "Form submitted
 next to the template's own form, so a custom sales form also creates the deal. See docs/CUSTOM-PAGES.md
 "Building it through MCP".
 
+## Build with AI
+
+Forms → **Build with AI** drafts a whole form from a sentence, for example "A free consultation request for a dental
+clinic: name, WhatsApp number, email, the treatment they want and the best time to call". It runs on the client
+account's own AI key (Pages → AI settings; one AI request from the plan, billed to their Claude, ChatGPT, Grok or
+OpenRouter account).
+
+- The AI is given the field kinds, the account's contact custom fields (key, type and choices, so a matching question
+  fills the existing field instead of a new one) and the business facts (custom values). It returns the same shape as
+  the MCP tool `create_form`: the fields (contact details, custom fields, questions with choices, rating, consent,
+  headings and steps, show-if and jumps) and some settings: button label, thank-you message, tags, layout, and, when
+  the description asks for them, scoring with outcomes and disqualify rules.
+- The look, the pop-up header, redirects and the Meta event are left to the person (anything else the AI sends is
+  dropped, and redirect links are cleared).
+- Its answer goes through the form builder's own checks (`checkNewFormSpec`: an email or phone question, custom field
+  keys that exist, choices, show-if and jumps that point at real fields, scoring points on real questions), at most 25
+  fields. If a check fails, the problem is sent back once for a fixed answer; if that fails too, nothing is saved.
+- The form is saved and opens in the form builder with a short summary; it collects nothing until it's on a page or
+  its link is shared.
+
+Code: `packages/core/src/form-ai.ts` (`buildFormWithAi`, `checkAiForm`), the dialog in
+`apps/web/src/app/s/[subAccountId]/forms/build-with-ai.tsx`.
+
 ## Design (theme)
 
 Every form has a **Theme** (form builder → Theme; `settings.theme`, `packages/core/src/form-theme.ts`). Public forms
@@ -414,3 +437,23 @@ published yet. Those submissions save the contact, but no deal is created and no
 the form is on, the form builder and the funnel page say so (with links to each automation), and the
 connector's `create_form` (with `funnel_id`) and `add_form_to_funnel` replies add a `warning` and
 `inactive_automations` (`idleFormAutomations` in `@asr/core`).
+
+## Analytics
+
+Each form has an **Analytics** page (next to Submissions in the form builder; GHL's form analytics): for the last 7, 30
+or 90 days, how many people **saw** the form, how many **started** it (typed or picked a first answer), how many
+**submissions** it got and the **conversion** (submissions out of people who saw it), a chart per day of people and
+submissions, and for multi-step forms a **Step by step** list: how many people reached each step and how many sent it.
+
+The public form (hosted link, embed, page section and pop-up; never the builder's preview) sends a small beacon to
+`/api/forms/<id>/track` when it's shown, on the first answer, on each Next and after a successful submit. A person is
+the page tracker's first-party visitor id when the page has one, else a random id kept in the browser
+(`asr_form_vid`); no IP address or answers are stored. Rows are one per form, person and day in `form_visits`
+(written only by the server through `app.record_form_event`, `app_service`), readable by people with the Funnels
+module. Paused forms aren't counted, robots are skipped, and each address can send 60 events a minute (a form 1,200).
+Visits older than 100 days are removed by the jobs tick (`app.form_visits_prune`); submissions themselves are kept.
+Submission counts come from the submissions, so they include those made before analytics existed; views start when
+this shipped.
+
+The connector's `get_form_stats` returns the same numbers (with a link to the page).
+
