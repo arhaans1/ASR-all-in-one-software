@@ -158,6 +158,15 @@ The pin on a note keeps it at the top of the contact's notes (a **Pinned** badge
 things everyone should see before calling, such as "Prefers WhatsApp" or "Only after 6 pm". The pin again unpins.
 Column `contact_notes.pinned_at` (migration 0816); same access as editing notes.
 
+## Activity
+
+The **Activity** card on a contact's page lists everything that happened with them, newest first (the latest 50):
+messages sent and received (and internal notes), logged calls, notes, tasks added and done, appointments booked
+(with when they are), deals added and won, payments, form submissions and automations they were added to. Chips
+filter it to one kind (`?activity=call`, …); items link to where they live. Read as the person (`contactActivity`
+in `packages/core/src/contact-activity.ts`): each part follows its own module and RLS, so someone without, say,
+Payments sees no payments there. No new tables. The admins' **History** card (the audit log) stays as it is.
+
 ## Lead score
 
 Each contact has a **lead score**, a whole number (0 for new contacts) that goes up as they show interest, for

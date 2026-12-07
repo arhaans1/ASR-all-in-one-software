@@ -28,6 +28,7 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Filters on deals | Opportunity pipeline, stage, status | Has / has no deal, by pipeline, stage and status (smart lists save it) |
 | Tag manager | Settings › Tags: list, rename, delete | Contacts › Tags: every tag with its contact count and where it's used; rename everywhere (merging into an existing tag) or delete from every contact, without firing tag automations (docs/CONTACTS.md "Manage tags") |
 | Log a call, pinned notes | Contact › Log a call (outcome, duration, notes); pin notes to the top | Contact page **Calls** card: outgoing or incoming, outcome, minutes, when and notes, newest first; pinned notes stay on top (docs/CONTACTS.md "Call log", "Pinned notes") |
+| Contact activity | Contact › Activity: messages, calls, appointments, payments… in one timeline | Contact page **Activity** card: messages, calls, notes, tasks, appointments, deals, payments, forms and automations, newest first, with filter chips; each part follows the person's modules (docs/CONTACTS.md "Activity") |
 
 ## Custom values and merge fields
 

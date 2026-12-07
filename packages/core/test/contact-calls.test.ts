@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../../db/test/helpers";
-import { addNote, callDuration, createAgency, createContact, createSubAccount, deleteCall, listCalls, listNotes, logCall, mergeContacts, pinNote } from "../src";
+import { addNote, callDuration, contactActivity, createTask, setTaskDone, createAgency, createContact, createSubAccount, deleteCall, listCalls, listNotes, logCall, mergeContacts, pinNote } from "../src";
 
 process.env.APP_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
 
@@ -85,5 +85,28 @@ describe("pinned notes", () => {
     await as(owner, (tx) => pinNote(tx, subAccountId, ids.Second!, false));
     expect((await as(owner, (tx) => listNotes(tx, subAccountId, meera))).map((n) => n.body)).toEqual(["First", "Third", "Second"]);
     await expect(as(owner, (tx) => pinNote(tx, subAccountId, "00000000-0000-4000-8000-000000000000", true))).rejects.toThrow("That note no longer exists.");
+  });
+});
+
+describe("activity timeline", () => {
+  it("puts calls, notes and tasks in one list, newest first, filters by kind and follows the data scope", async () => {
+    const asha = await contact("Asha");
+    const at = (iso: string) => new Date(iso);
+    await as(owner, (tx) => logCall(tx, scope(), asha, { outcome: "connected", durationMinutes: 3, calledAt: at("2026-12-01T10:00:00Z") }, at("2026-12-07T10:00:00Z")));
+    await as(owner, (tx) => addNote(tx, scope(), asha, { body: "Wants the evening slot" }));
+    const task = await as(owner, (tx) => createTask(tx, scope(), asha, { title: "Send prices" }));
+    await as(owner, (tx) => setTaskDone(tx, subAccountId, task, true));
+
+    const all = await as(owner, (tx) => contactActivity(tx, subAccountId, asha));
+    expect(all.map((i) => i.kind).sort()).toEqual(["call", "note", "task", "task"]);
+    expect(all.at(-1)).toMatchObject({ kind: "call", title: "Outgoing call: Connected · 3 min", by: "owner" });
+    expect(all.map((i) => i.title)).toEqual(expect.arrayContaining(["Task added: Send prices", "Task done: Send prices"]));
+    expect(all.find((i) => i.kind === "note")).toMatchObject({ title: "Note", detail: "Wants the evening slot" });
+    for (let i = 1; i < all.length; i++) expect(+all[i - 1]!.at).toBeGreaterThanOrEqual(+all[i]!.at);
+
+    expect((await as(owner, (tx) => contactActivity(tx, subAccountId, asha, { kinds: ["call"] }))).map((i) => i.kind)).toEqual(["call"]);
+    expect(await as(owner, (tx) => contactActivity(tx, subAccountId, asha, { limit: 2 }))).toHaveLength(2);
+    // Sam isn't given Asha: nothing.
+    expect(await as(sam, (tx) => contactActivity(tx, subAccountId, asha))).toEqual([]);
   });
 });

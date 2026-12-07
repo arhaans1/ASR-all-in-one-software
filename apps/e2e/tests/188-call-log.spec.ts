@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { db, newWorkspace } from "./helpers";
 
-test("call log and pinned notes: log a call, pin a note to the top, delete the call", async ({ page }) => {
+test("call log, pinned notes and activity: log a call, pin a note to the top, see both in Activity, delete the call", async ({ page }) => {
   const { agencyId, subAccountId } = await newWorkspace(page, "CallLog");
   const [c] = await db<{ id: string }[]>`insert into contacts (agency_id, sub_account_id, first_name, phone) values (${agencyId}, ${subAccountId}, 'Priya', '+919800000188') returning id`;
   await page.goto(`/s/${subAccountId}/contacts/${c!.id}`);
@@ -42,6 +42,15 @@ test("call log and pinned notes: log a call, pin a note to the top, delete the c
   await page.locator('li[data-note="pinned"]').getByRole("button", { name: "Unpin this note" }).click();
   await expect(page.locator('li[data-note="pinned"]')).toHaveCount(0);
   await expect(page.locator("li[data-note]").first()).toContainText("Visited the clinic in May");
+
+  // Activity: everything in one list; the Calls chip shows only calls.
+  const activity = page.locator("[data-activity]");
+  await expect(activity.locator('[data-activity-item="call"]')).toContainText("Incoming call: Left a voicemail · 2 min");
+  await expect(activity.locator('[data-activity-item="note"]')).toHaveCount(2);
+  await activity.getByRole("link", { name: "Calls", exact: true }).click();
+  await expect(activity.getByRole("link", { name: "Calls", exact: true })).toHaveAttribute("aria-current", "true");
+  await expect(activity.locator('[data-activity-item="note"]')).toHaveCount(0);
+  await expect(activity.locator('[data-activity-item="call"]')).toHaveCount(1);
 
   // Delete the call.
   await row.getByRole("button", { name: /Delete the call from/ }).click();

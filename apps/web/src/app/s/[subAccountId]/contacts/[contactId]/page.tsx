@@ -14,6 +14,9 @@ import {
   listCustomFields,
   listNotes,
   listCalls,
+  contactActivity,
+  ACTIVITY_KINDS,
+  type ActivityKind,
   visibleModules,
   listAccountPeople,
   listMetaEventLog,
@@ -52,6 +55,7 @@ import { addNoteAction, deleteContactAction, setContactDndAction, setLeadScoreAc
 import { ContactFields } from "../contact-fields";
 import { BillingCard } from "./billing-card";
 import { CallsCard } from "./calls-card";
+import { ActivityCard } from "./activity-card";
 import { pinNoteAction } from "./call-actions";
 import { DocumentsCard } from "./documents-card";
 import { ReviewsCard } from "./reviews-card";
@@ -72,15 +76,23 @@ export async function generateMetadata({ params }: { params: Promise<{ subAccoun
   return { title: c ? contactDisplayName(c) : "Contact" };
 }
 
-export default async function ContactPage({ params }: { params: Promise<{ subAccountId: string; contactId: string }> }) {
+export default async function ContactPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ subAccountId: string; contactId: string }>;
+  searchParams: Promise<{ activity?: string }>;
+}) {
   const { subAccountId, contactId } = await params;
+  const { activity: activityParam } = await searchParams;
+  const activityKind = activityParam && activityParam in ACTIVITY_KINDS ? (activityParam as ActivityKind) : null;
   const validId = /^[0-9a-f-]{36}$/i.test(contactId);
   // The contact's own records don't depend on the role: start them while the access check runs.
   const core = startLoading(
     !validId ? Promise.resolve(null) : asUser(async (tx) => {
       const contact = await getContact(tx, subAccountId, contactId);
       if (!contact) return null;
-      const [notes, tasks, fields, groups, records, billing, calls] = await oneByOne(
+      const [notes, tasks, fields, groups, records, billing, calls, activity] = await oneByOne(
         () => listNotes(tx, subAccountId, contactId),
         () => listContactTasks(tx, subAccountId, contactId),
         () => listCustomFields(tx, subAccountId),
@@ -88,8 +100,9 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
         () => contactObjectRecords(tx, subAccountId, contactId),
         () => contactBilling(tx, subAccountId, contactId),
         () => listCalls(tx, subAccountId, contactId),
+        () => contactActivity(tx, subAccountId, contactId, { kinds: activityKind ? [activityKind] : undefined, limit: 50 }),
       );
-      return { contact, notes, tasks, fields, groups, records, billing, calls };
+      return { contact, notes, tasks, fields, groups, records, billing, calls, activity };
     }),
   );
   const ctx = await requireModule(subAccountId, "contacts");
@@ -136,7 +149,7 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
     ),
   ]);
   if (!base) notFound();
-  const { contact: c, notes, tasks, fields, groups, records, billing, calls } = base;
+  const { contact: c, notes, tasks, fields, groups, records, billing, calls, activity } = base;
   const [deals, appts, reviews, documents, bookingCalendars, bookingHosts, orders, subscriptions, courseAccess, communityAccess, courseChoices, communityChoices] = cards;
   const [history, people, metaEvents, recordChoices] = admin;
   const name = contactDisplayName(c);
@@ -468,6 +481,8 @@ export default async function ContactPage({ params }: { params: Promise<{ subAcc
               )}
             </CardBody>
           </Card>
+
+          <ActivityCard subAccountId={subAccountId} contactId={contactId} items={activity} kind={activityKind} tz={tz} />
 
           {canManage(ctx.level) ? (
             <Card>
