@@ -333,3 +333,31 @@ export const agencyMenuLinks = pgTable(
     check("agency_menu_links_open_in_check", sql`${t.openIn} in ('new_tab', 'embed')`),
   ],
 );
+
+/**
+ * A client account's brand kit (GHL's "Brand boards", docs/BRAND-KIT.md): its colours (the first is the main one),
+ * page font, tagline and tone of voice. New pages, forms and emails start from it, the page editor offers its colours
+ * and the AI writers and the MCP brand kit use it. The logo stays in Settings (tax_profiles.logo_url). One row per
+ * account, made on first save; without one, the agency's colour is used as before.
+ */
+export const brandKits = pgTable(
+  "brand_kits",
+  {
+    subAccountId: uuid("sub_account_id").primaryKey(),
+    agencyId: uuid("agency_id").notNull(),
+    /** #rrggbb, lower case, up to 8, the main colour first. */
+    colors: text("colors").array().notNull().default(sql`'{}'::text[]`),
+    /** The page font: "sans" or "serif" (as page themes). */
+    font: text("font").notNull().default("sans"),
+    tagline: text("tagline"),
+    /** How the business talks, for the AI writers ("warm, simple English, no jargon"). */
+    voice: text("voice"),
+    ...timestamps,
+  },
+  (t) => [
+    foreignKey({ name: "brand_kits_sub_account_fk", columns: [t.subAccountId, t.agencyId], foreignColumns: [subAccounts.id, subAccounts.agencyId] }).onDelete("cascade"),
+    check("brand_kits_colors_check", sql`cardinality(${t.colors}) <= 8 and array_to_string(${t.colors}, ',') ~ '^(#[0-9a-f]{6}(,#[0-9a-f]{6})*)?$'`),
+    check("brand_kits_font_check", sql`${t.font} in ('sans', 'serif')`),
+    check("brand_kits_lengths_check", sql`(${t.tagline} is null or char_length(${t.tagline}) <= 200) and (${t.voice} is null or char_length(${t.voice}) <= 1000)`),
+  ],
+);

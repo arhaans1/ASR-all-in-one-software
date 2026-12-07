@@ -557,6 +557,16 @@ export async function exportContacts(tx: UserTx, subAccountId: string, filter: C
     .limit(EXPORT_LIMIT);
 }
 
+/** The ticked contacts for "Export" on the contacts list (up to BULK_LIMIT), oldest first like the filtered export. */
+export async function exportContactsByIds(tx: UserTx, subAccountId: string, ids: string[]) {
+  const list = bulkIds.parse(ids);
+  return tx
+    .select()
+    .from(contacts)
+    .where(and(eq(contacts.subAccountId, subAccountId), inArray(contacts.id, list)))
+    .orderBy(contacts.createdAt);
+}
+
 /**
  * Builds CSV text (RFC 4180). Cells that a spreadsheet would treat as a formula
  * (starting with = + - @ or a tab) are prefixed with ' so opening the file is safe.

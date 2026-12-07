@@ -10,6 +10,7 @@ import {
   deleteLesson,
   deleteLessonComment,
   deleteModule,
+  duplicateCourse,
   enrollByEmail,
   moveItem,
   replyToLessonComment,
@@ -41,6 +42,18 @@ export async function createCourseAction(sub: string, _: ActionState, form: Form
   redirect(path(sub, id));
 }
 
+/** "Duplicate" (docs/DUPLICATE.md): a draft copy of the course, opened straight away. */
+export async function duplicateCourseAction(sub: string, courseId: string, _: ActionState): Promise<ActionState> {
+  let id = "";
+  const state = await runAction(async () => {
+    const s = await scope(sub);
+    id = await asUser((tx) => duplicateCourse(tx, s, courseId));
+    revalidatePath(path(sub));
+  });
+  if (state?.error) return state;
+  redirect(path(sub, id));
+}
+
 export async function updateCourseAction(sub: string, courseId: string, _: ActionState, form: FormData): Promise<ActionState> {
   return runAction(async () => {
     await scope(sub);
@@ -54,6 +67,7 @@ export async function updateCourseAction(sub: string, courseId: string, _: Actio
         certificateSigner: formText(form, "certificateSigner"),
         commentsEnabled: form.get("commentsEnabled") === "on",
         lessonsInOrder: form.get("lessonsInOrder") === "on",
+        videoCompletion: (["manual", "auto", "required"] as const).find((v) => v === formText(form, "videoCompletion")) ?? "manual",
         unlockLevel: formText(form, "unlockLevel") ? Number(formText(form, "unlockLevel")) : null,
       }),
     );
