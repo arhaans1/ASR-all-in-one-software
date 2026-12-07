@@ -213,10 +213,14 @@ describe("built-in email", () => {
     // Marketing: footer with the business name and postal address, and one-click unsubscribe headers.
     expect(await run((tx) => deliverMessage(tx, { ...q, marketing: { contactId } }, { ses }))).toBe("sent");
     const mk = sent.at(-1)!;
-    expect(mk.text).toMatch(/See you at 5pm\.\n\n—\nSmile Dental, 12 MG Road, Bengaluru 560001\nDon't want these emails\? Unsubscribe: https:\/\/crm\.example\.test\/u\/\S+$/);
+    expect(mk.text).toMatch(/See you at 5pm\.\n\n—\nSmile Dental\n12 MG Road, Bengaluru 560001\nDon't want these emails\?\nUnsubscribe: https:\/\/crm\.example\.test\/u\/\S+$/);
     expect(mk.headers).toEqual({ "List-Unsubscribe": expect.stringMatching(/^<https:\/\/crm\.example\.test\/api\/unsubscribe\/\S+>$/), "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
     expect(mk.tags?.kind).toBe("marketing");
-    expect(mk.html).toContain("<a href=");
+    expect(mk.html).toContain("Don't want these emails?");
+    expect(mk.html).toMatch(/<a href="https:\/\/crm\.example\.test\/u\/[^"]+"[^>]*>Unsubscribe<\/a>/);
+    expect(mk.html).toContain("font-size:12px");
+    expect(mk.html).not.toMatch(/Unsubscribe: https:/);
+    expect(mk.html).toContain("See you at 5pm.");
     const usage = await as(owner, (tx) => emailUsageByAccount(tx, { agencyId }));
     expect(usage).toEqual([expect.objectContaining({ name: "Smile Dental", sent: 2, delivered: 0 })]);
 
