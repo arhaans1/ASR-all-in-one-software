@@ -15,6 +15,9 @@ export function dashboardTabs(ctx: SubAccountContext): DashboardTabKey[] {
   return ["dashboard", ...(workspace ? (["onboarding", "project"] as const) : []), ...(canUseLibrary(ctx) ? (["library"] as const) : [])];
 }
 
+/** Whether the Library's image picker can open (Docs uses it): the same rule as the Library itself. */
+export const canOpenMedia = (ctx: SubAccountContext) => canUseLibrary(ctx);
+
 /** The client's own people see the client side (no Projects module); the agency team sees the team side. */
 export const isClientView = (ctx: SubAccountContext) => ctx.level === "user" && !ctx.modules.includes("projects");
 
