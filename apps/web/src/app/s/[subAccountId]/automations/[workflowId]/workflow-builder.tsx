@@ -1,6 +1,6 @@
 "use client";
 
-import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, emailEventSource, emailSteps, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
+import { BRANCH_CONDITIONS, BRANCH_FIELDS, CHANGE_FIELDS, CONVERSATION_ACTIONS, type ConversationAction, DATE_FORMATS, EMAIL_SOURCES, FORMATTER_ACTIONS, type FormatterAction, UPDATABLE_FIELDS, describeStep, elseIfTest, emailEventSource, emailSteps, MAX_ELSE_IF, type ElseIfBranch, type EmailSource, EXIT_GOALS, isAppointmentTrigger, isCourseTrigger, isProductTrigger, isSocialTrigger, isWebinarTrigger, newSimpleStep, newStep, programPositions, STEP_TYPES, STOP_CONDITIONS, TRIGGER_TYPES, triggerRefs, withTriggerRefs, type BranchCondition, type ExitGoal, type SimpleStep, type StepType, type TriggerType, type WorkflowStep, type WorkflowTrigger, WAIT_UNTIL } from "@asr/core/workflow-schema";
 import { ArrowDown, ArrowUp, Check, GitBranch, Loader2, Plus, Trash2, Zap } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -29,7 +29,7 @@ type Opt = { id: string; name: string };
 type ContactFieldOpt = Opt & { type: string; options: string[] };
 
 const FIELD_PLACEHOLDERS: Record<string, string> = { number: "e.g. 10", monetary: "e.g. 4999", date: "30/11/2026 or {{right_now.date}}", time: "14:30", datetime: "30/11/2026 14:30", multi_select: "Choice one, choice two", list: "First; second", url: "https://…", email: "name@example.com", phone: "+91 98765 43210" };
-type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pages: Opt[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
+type Options = { subAccountId: string; templates: TemplateChoice[]; links: Opt[]; dateFields: Opt[]; customValues: Opt[]; broadcasts: Opt[]; emailTemplates: Opt[]; workflowEmails: (Opt & { emails: { stepId: string; label: string }[] })[]; forms: Opt[]; calendars: Opt[]; products: Opt[]; courses: Opt[]; communities: Opt[]; webinars: Opt[]; pages: Opt[]; objects: (Opt & { primaryLabel: string; fields: Opt[] })[]; workflows: Opt[]; whatsapp: ("qr" | "api")[]; qrNumbers: Opt[]; pipelines: (Opt & { stages: Opt[] })[]; people: Opt[]; contactFields: ContactFieldOpt[]; datasets: DatasetOpt[]; funnel: FunnelDataset; socialAccounts: (Opt & { platform: "facebook" | "instagram" })[]; socialPosts: { id: string; accountId: string; postedAt: string | null; label: string }[] };
 type Progress = {
   perStep: Record<number, number>;
   totals: Record<string, number>;
@@ -37,19 +37,37 @@ type Progress = {
 };
 const newId = () => Math.random().toString(16).slice(2, 10);
 
-/** Which list a step lives in: the top level, or one branch of an If / else. */
-type ListKey = { parent: null } | { parent: string; branch: "yes" | "no" };
+/** Which list a step lives in: the top level, or one branch of an If / else ("yes", "no" or an "else if" branch's id). */
+type ListKey = { parent: null } | { parent: string; branch: string };
 function editList(steps: WorkflowStep[], key: ListKey, f: (list: WorkflowStep[]) => WorkflowStep[]): WorkflowStep[] {
   if (key.parent === null) return f(steps);
   const { parent, branch } = key;
-  return steps.map((s) => (s.type === "if_else" && s.id === parent ? { ...s, [branch]: f(s[branch]) as SimpleStep[] } : s));
+  return steps.map((s) => {
+    if (s.type !== "if_else" || s.id !== parent) return s;
+    if (branch === "yes" || branch === "no") return { ...s, [branch]: f(s[branch]) as SimpleStep[] };
+    return { ...s, branches: (s.branches ?? []).map((b) => (b.id === branch ? { ...b, steps: f(b.steps) as SimpleStep[] } : b)) };
+  });
 }
 function updateDeep(steps: WorkflowStep[], id: string, patch: Partial<WorkflowStep>): WorkflowStep[] {
   return steps.map((s) => {
     if (s.id === id) return { ...s, ...patch } as WorkflowStep;
-    if (s.type === "if_else") return { ...s, yes: updateDeep(s.yes, id, patch) as SimpleStep[], no: updateDeep(s.no, id, patch) as SimpleStep[] };
+    if (s.type === "if_else")
+      return {
+        ...s,
+        yes: updateDeep(s.yes, id, patch) as SimpleStep[],
+        branches: s.branches?.map((b) => ({ ...b, steps: updateDeep(b.steps, id, patch) as SimpleStep[] })),
+        no: updateDeep(s.no, id, patch) as SimpleStep[],
+      };
     return s;
   });
+}
+/** Changes an "else if" branch itself (its condition), or removes it (patch null). */
+function editBranch(steps: WorkflowStep[], parent: string, branchId: string, patch: Partial<ElseIfBranch> | null): WorkflowStep[] {
+  return steps.map((s) =>
+    s.type === "if_else" && s.id === parent
+      ? { ...s, branches: (s.branches ?? []).flatMap((b) => (b.id !== branchId ? [b] : patch ? [{ ...b, ...patch }] : [])) }
+      : s,
+  );
 }
 const KIND_TONE: Record<string, "success" | "warning" | "danger" | "neutral" | "brand"> = { goal: "success", stopped: "neutral", completed: "success", failed: "danger", send_failed: "warning", skipped: "warning", waiting: "brand", cancelled: "neutral" };
 
@@ -65,11 +83,12 @@ function conditionPatch(s: { condition: BranchCondition; field: string; value: s
   return patch;
 }
 
-export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options, timeZone }: { subAccountId: string; timeZone: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[] }; canEdit: boolean; progress: Progress; options: Options }) {
+export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, options, timeZone }: { subAccountId: string; timeZone: string; workflow: { id: string; name: string; status: string; trigger: WorkflowTrigger; steps: WorkflowStep[]; exitOn: ExitGoal[]; allowReentry?: boolean }; canEdit: boolean; progress: Progress; options: Options }) {
   const [name, setName] = useState(workflow.name);
   const [trigger, setTrigger] = useState<WorkflowTrigger>(workflow.trigger);
   const [steps, setSteps] = useState<WorkflowStep[]>(workflow.steps);
   const [exitOn, setExitOn] = useState<ExitGoal[]>(workflow.exitOn);
+  const [allowReentry, setAllowReentry] = useState(workflow.allowReentry ?? true);
   const [status, setStatus] = useState(workflow.status);
   const [dirty, setDirty] = useState(false);
   const [savedTick, setSavedTick] = useState(0);
@@ -96,6 +115,16 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     setSteps((all) => editList(all, key, (list) => list.filter((x) => x.id !== id)));
     touch();
   };
+  const branchChange = (parent: string, branchId: string, patch: Partial<ElseIfBranch> | null) => {
+    setSteps((all) => editBranch(all, parent, branchId, patch));
+    touch();
+  };
+  const addBranch = (parent: string) => {
+    const b: ElseIfBranch = { id: newId(), condition: "has_tag", tag: "", field: "", value: "", steps: [] };
+    setSteps((all) => all.map((s) => (s.type === "if_else" && s.id === parent ? { ...s, branches: [...(s.branches ?? []), b] } : s)));
+    setOpen(b.id);
+    touch();
+  };
   const add = (key: ListKey, type: StepType) => {
     let st = key.parent === null ? newStep(type, newId()) : newSimpleStep(type as Exclude<StepType, "if_else">, newId());
     if (st.type === "send_whatsapp" && options.whatsapp.includes("api") && !options.whatsapp.includes("qr")) st = { ...st, channel: "api" };
@@ -120,7 +149,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     if (funnelDs) return null;
     return options.funnel ? `Needs a Meta dataset: the funnel “${options.funnel.funnelName}” has none.` : "Needs a Meta dataset: choose one in this step.";
   };
-  const renderList = (key: ListKey, list: WorkflowStep[], prefix: string): React.ReactNode => (
+  const renderList = (key: ListKey, list: WorkflowStep[], prefix: string, addSuffix = ""): React.ReactNode => (
     <>
       {list.map((s, i) => (
         <Card key={s.id} className={cn(open === s.id && "ring-2 ring-brand/40", s.type === "if_else" && "border-brand/30")}>
@@ -142,19 +171,45 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
           {open === s.id ? <StepEditor step={s} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} targets={steps.map((t, k) => ({ id: t.id, label: `${k + 1}. ${describeStep(t)}` }))} emails={emailSteps(steps)} onChange={(p) => update(s.id, p)} /> : null}
           {s.type === "if_else" ? (
             <div className="grid gap-3 border-t border-line p-3 md:grid-cols-2">
-              {(["yes", "no"] as const).map((branch) => (
-                <div key={branch} className="space-y-2 rounded-xl bg-surface-muted/60 p-2">
-                  <p className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{branch === "yes" ? "Yes" : "No"}</p>
-                  {renderList({ parent: s.id, branch }, s[branch], `${branch === "yes" ? "Y" : "N"}`)}
-                  {s[branch].length === 0 ? <p className="px-1 text-xs text-muted">{branch === "yes" ? "Nothing: carry on below." : "Nothing: carry on below."}</p> : null}
+              <div className="space-y-2 rounded-xl bg-surface-muted/60 p-2">
+                <p className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">Yes</p>
+                {renderList({ parent: s.id, branch: "yes" }, s.yes, "Y", " (yes)")}
+                {s.yes.length === 0 ? <p className="px-1 text-xs text-muted">Nothing: carry on below.</p> : null}
+              </div>
+              {(s.branches ?? []).map((b, k) => (
+                <div key={b.id} className="space-y-2 rounded-xl bg-surface-muted/60 p-2" data-else-if={k + 1}>
+                  <div className="flex items-center gap-1 px-1">
+                    <button type="button" onClick={() => setOpen(open === b.id ? null : b.id)} className="min-w-0 flex-1 text-left">
+                      <p className="text-xs font-semibold tracking-wide text-muted uppercase">Else if {k + 1}</p>
+                      <p className="truncate text-sm font-medium text-ink">{describeStep(elseIfTest(s, b))}</p>
+                    </button>
+                    {canEdit ? <IconBtn label={`Remove else if ${k + 1}`} onClick={() => branchChange(s.id, b.id, null)}><Trash2 /></IconBtn> : null}
+                  </div>
+                  {open === b.id ? (
+                    <div className="overflow-hidden rounded-lg border border-line bg-surface">
+                      <StepEditor step={elseIfTest(s, b)} options={options} triggerType={trigger.type} disabled={!canEdit} timeZone={timeZone} targets={[]} emails={emailSteps(steps)} onChange={(p) => branchChange(s.id, b.id, p as Partial<ElseIfBranch>)} />
+                    </div>
+                  ) : null}
+                  {renderList({ parent: s.id, branch: b.id }, b.steps, `E${k + 1}.`, ` (else if ${k + 1})`)}
+                  {b.steps.length === 0 ? <p className="px-1 text-xs text-muted">Nothing: carry on below.</p> : null}
                 </div>
               ))}
+              <div className="space-y-2 rounded-xl bg-surface-muted/60 p-2">
+                <p className="px-1 text-xs font-semibold tracking-wide text-muted uppercase">{s.branches?.length ? "No (none matched)" : "No"}</p>
+                {renderList({ parent: s.id, branch: "no" }, s.no, "N", " (no)")}
+                {s.no.length === 0 ? <p className="px-1 text-xs text-muted">Nothing: carry on below.</p> : null}
+              </div>
+              {canEdit && (s.branches?.length ?? 0) < MAX_ELSE_IF ? (
+                <div className="md:col-span-2">
+                  <Button variant="ghost" size="sm" onClick={() => addBranch(s.id)}><Plus /> Add else if</Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </Card>
       ))}
       {canEdit ? (
-        <DropdownMenu trigger={<Button variant="secondary" size={key.parent === null ? "md" : "sm"} className="w-full"><Plus /> Add step{key.parent === null ? "" : key.branch === "yes" ? " (yes)" : " (no)"}</Button>}>
+        <DropdownMenu trigger={<Button variant="secondary" size={key.parent === null ? "md" : "sm"} className="w-full"><Plus /> Add step{addSuffix}</Button>}>
           {(Object.keys(STEP_TYPES) as StepType[])
             .filter((k) => k !== "send_whatsapp_template") // now part of "Send WhatsApp message" (WhatsApp API → template)
             .filter((k) => key.parent === null || k !== "if_else") // one level of branching
@@ -169,7 +224,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   );
   const save = () =>
     start(async () => {
-      const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
+      const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry });
       if (!res.ok) return void toast.error(res.error);
       setDirty(false);
       setSavedTick((n) => n + 1);
@@ -178,7 +233,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
     });
   /** Saves unsaved changes before a test run; false (with an error shown) when the save fails. */
   const saveFirst = async () => {
-    const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
+    const res = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry });
     if (!res.ok) {
       toast.error(res.error);
       return false;
@@ -190,7 +245,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
   const toggle = () =>
     start(async () => {
       if (dirty) {
-        const saved = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn });
+        const saved = await saveWorkflowAction(subAccountId, workflow.id, { name, trigger, steps, exitOn, allowReentry });
         if (!saved.ok) return void toast.error(saved.error);
         setDirty(false);
         setSavedTick((n) => n + 1);
@@ -246,6 +301,8 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                 ? { type, channel: null, to: "on" }
               : type === "note_added"
                 ? { type, keyword: null }
+              : type === "object_record"
+                ? { type, objectId: options.objects.length === 1 ? options.objects[0]!.id : null, event: "added", field: null }
               : type === "contact_changed"
                 ? { type, field: "source", value: null }
               : type === "trigger_link_clicked"
@@ -661,6 +718,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   <p className="w-full text-xs text-muted">Notes a team member writes on the contact page (or through the AI connector). Notes added by the system or by automations never start this automation.</p>
                 </>
               ) : null}
+              {trigger.type === "object_record" ? <ObjectRecordFields trigger={trigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
               {trigger.type === "contact_changed" ? <ContactChangedFields trigger={trigger} options={options} disabled={!canEdit} onChange={(t) => { setTrigger(t); touch(); }} /> : null}
               {trigger.type === "review_rated" ? (
                 <>
@@ -743,7 +801,7 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
 
           {renderList({ parent: null }, steps, "")}
           <Card>
-            <CardHeader title="Stop early when…" description="End a contact's run as soon as they take action, so they don't get the rest of the sequence." />
+            <CardHeader title="Stop early when…" description="End a contact's run as soon as they take action, so they don't get the rest of the sequence. Below: whether a contact can go through it again." />
             <CardBody className="space-y-2 text-sm">
               {(["appointment_booked", "order_paid", "replied", "form_submitted"] as const).map((g) => (
                 <label key={g} className="flex items-center gap-2 text-ink">
@@ -762,6 +820,13 @@ export function WorkflowBuilder({ subAccountId, workflow, canEdit, progress, opt
                   onBlur={(e) => { const tag = e.target.value.trim(); setExitOn([...exitOn.filter((x) => x.type !== "tag_added"), ...(tag ? [{ type: "tag_added" as const, tag }] : [])]); touch(); }}
                 />
               </div>
+              <label className="flex items-start gap-2 border-t border-line pt-3 text-ink">
+                <input type="checkbox" disabled={!canEdit} checked={allowReentry} onChange={(e) => { setAllowReentry(e.target.checked); touch(); }} className="mt-0.5 size-4 accent-brand" />
+                <span>
+                  Contacts can go through it more than once
+                  <span className="block text-xs text-muted">Off: a contact who already went through it (finished, stopped or still in it) isn&apos;t started again. Test runs don&apos;t count.</span>
+                </span>
+              </label>
             </CardBody>
           </Card>
           <p className="px-1 text-xs text-muted">Use merge tags like {"{{contact.first_name | there}}"}, {"{{location.name}}"} or {"{{custom_values.phone}}"} in messages, {"{{appointment.start_time}}"} and {"{{appointment.meeting_location}}"} for the contact's next booked appointment, and {"{{trigger_link.<name>}}"} for a tracked link (Automations → Trigger links).</p>
@@ -1172,6 +1237,55 @@ function StepEditor({ step: s, options, triggerType, disabled, timeZone, targets
           <p className="text-xs text-muted">The contact can then sign in to the student portal with their email.</p>
         </div>
       );
+    case "save_object_record": {
+      const object = options.objects.find((o) => o.id === s.objectId);
+      const valueOf = (key: string) => s.values.find((v) => v.key === key)?.value ?? "";
+      const setValue = (key: string, value: string) =>
+        onChange({ values: [...s.values.filter((v) => v.key !== key), ...(value ? [{ key, value }] : [])] });
+      return (
+        <div className={cn(box, "space-y-3")}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor={f("obj")}>Custom object</Label>
+              <Select id={f("obj")} value={s.objectId} disabled={disabled} onChange={(e) => onChange({ objectId: e.target.value, values: [] })}>
+                <option value="">Choose…</option>
+                {options.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                {s.objectId && !object ? <option value={s.objectId}>Deleted object</option> : null}
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor={f("objmode")}>Record</Label>
+              <Select id={f("objmode")} value={s.mode} disabled={disabled} onChange={(e) => onChange({ mode: e.target.value === "create" ? "create" : "update" })}>
+                <option value="update">Update their latest record (add one if they have none)</option>
+                <option value="create">Always add a new record</option>
+              </Select>
+            </div>
+          </div>
+          {object ? (
+            <>
+              <div>
+                <Label htmlFor={f("objname")} hint={s.mode === "update" ? "merge fields work; empty keeps the name" : "merge fields work"}>{object.primaryLabel}</Label>
+                <Input id={f("objname")} value={s.name} maxLength={500} disabled={disabled} placeholder="{{webhook.policy_number}}" onChange={(e) => onChange({ name: e.target.value })} />
+              </div>
+              {object.fields.length ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {object.fields.map((fd) => (
+                    <div key={fd.id}>
+                      <Label htmlFor={f(`objf-${fd.id}`)}>{fd.name}</Label>
+                      <Input id={f(`objf-${fd.id}`)} value={valueOf(fd.id)} maxLength={2000} disabled={disabled} placeholder="Leave as it is" onChange={(e) => setValue(fd.id, e.target.value)} />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          <p className="text-xs text-muted">
+            {options.objects.length === 0 ? "Add a custom object first (Contacts → Objects). " : null}
+            The record is linked to the contact. Fields left empty (or that come out empty) stay as they are; a value that doesn&apos;t fit its field (a number, a date as YYYY-MM-DD, one of a dropdown&apos;s choices) skips the step. Later steps can use {"{{record.*}}"}.
+          </p>
+        </div>
+      );
+    }
     case "update_custom_value":
       return (
         <div className={cn(box, "space-y-3")}>
@@ -2212,5 +2326,47 @@ function KeywordList({ id, label = "Keywords", keywords, disabled, hint, placeho
         <Button type="button" size="sm" variant="secondary" disabled={disabled || !value.trim()} onClick={add}>Add</Button>
       </div>
     </div>
+  );
+}
+
+/** "Custom object record" trigger: which object, added or changed, and (for changes) which field. */
+function ObjectRecordFields({ trigger, options, disabled, onChange }: { trigger: Extract<WorkflowTrigger, { type: "object_record" }>; options: Options; disabled: boolean; onChange: (t: WorkflowTrigger) => void }) {
+  const object = options.objects.find((o) => o.id === trigger.objectId);
+  const fields = object ? [{ id: "$name", name: object.primaryLabel }, ...object.fields] : [];
+  return (
+    <>
+      <div>
+        <Label htmlFor="trig-object">Object</Label>
+        <Select id="trig-object" value={trigger.objectId ?? ""} disabled={disabled} onChange={(e) => onChange({ ...trigger, objectId: e.target.value || null, field: null })}>
+          <option value="">Any custom object</option>
+          {options.objects.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          {trigger.objectId && !object ? <option value={trigger.objectId}>Deleted object</option> : null}
+        </Select>
+      </div>
+      <div>
+        <Label htmlFor="trig-object-event">When</Label>
+        <Select id="trig-object-event" value={trigger.event} disabled={disabled} onChange={(e) => onChange({ ...trigger, event: e.target.value === "changed" ? "changed" : "added", field: null })}>
+          <option value="added">A record is added to the contact</option>
+          <option value="changed">A record of the contact changes</option>
+        </Select>
+      </div>
+      {trigger.event === "changed" && object ? (
+        <div>
+          <Label htmlFor="trig-object-field">Field</Label>
+          <Select id="trig-object-field" value={trigger.field ?? ""} disabled={disabled} onChange={(e) => onChange({ ...trigger, field: e.target.value || null })}>
+            <option value="">Any field</option>
+            {fields.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            {trigger.field && !fields.some((f) => f.id === trigger.field) ? <option value={trigger.field}>A removed field</option> : null}
+          </Select>
+        </div>
+      ) : null}
+      <p className="w-full text-xs text-muted sm:col-span-2">
+        {trigger.event === "added"
+          ? "Starts when a record is linked to a contact: added on the contact page or the record's page, or imported with a contact email or phone column."
+          : "Starts for every contact linked to the record when its values change (by the team or the AI connector)."}{" "}
+        {options.objects.length === 0 ? "Add a custom object first (Contacts → Objects). " : null}
+        Steps can use {"{{record.name}}"}, {"{{record.object}}"} and {"{{record.<field key>}}"}.
+      </p>
+    </>
   );
 }
