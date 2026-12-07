@@ -55,7 +55,7 @@ test("Automation builder: an If / else with two Else if branches, saved, reloade
   await page.reload();
   await expect(page.locator("[data-else-if='1']").getByText("If they have the tag “warm”")).toBeVisible();
   await page.getByRole("button", { name: "Remove else if 1" }).click();
-  await expect(page.locator("[data-else-if='1']").getByText("Else if 1")).toBeVisible();
+  await expect(page.locator("[data-else-if='1']").getByText("If they have a phone number")).toBeVisible();
   await expect(page.locator("[data-else-if='2']")).toHaveCount(0);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Workflow saved.")).toBeVisible();
