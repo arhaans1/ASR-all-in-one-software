@@ -34,6 +34,8 @@ in forms/surveys", "Quick add custom fields in forms") and the HighLevel API ref
 | Where used | SMS, email, workflows, funnels, social | Email, WhatsApp, automations, broadcasts, pages and forms |
 | Trigger links | Yes | Yes (automations: "Trigger link clicked") |
 | Lead scoring | Contact score, "Update lead score" action, score trigger | Lead score on every contact, "Change lead score" step, "Lead score reached" trigger, If / else and filters on it (docs/CONTACTS.md "Lead score") |
+| Task and DND triggers | Task added, task due reminder, contact DND changed | Same: "Task added" (by a team member), "Task due" (X minutes before, `{{task.*}}` in the run), "Do not disturb turned on or off" (email / WhatsApp) |
+| Owner and conversation actions | Remove assigned user, edit conversation (read / unread, archive) | "Remove owner"; "Edit conversation": read, unread, star, unstar, close, reopen |
 | Workflow to workflow | "Add to workflow", "Remove from workflow" | "Start another automation", "End another automation" (one or every other) |
 | A/B split in workflows | Split by percentage | If / else "a random split (A/B test)": 1-99% go down Yes |
 | Inbound webhook trigger | Yes (premium action) | Yes, free: own URL per automation, contact matched or created, `{{webhook.*}}` fields (docs/AUTOMATIONS-MCP.md "Inbound webhook") |
