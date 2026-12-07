@@ -45,6 +45,7 @@ export function IntakeForm({
   onConnectGateway,
   onSubmit,
   files,
+  startStep,
 }: {
   initial: { answers: IntakeAnswers; status: string; secretsSaved: { kind: IntakeSecretKind; updatedAt: string }[]; uploads: IntakeUpload[] };
   onSaveSection: (section: string, values: Record<string, unknown>) => Promise<Result<SaveResult>>;
@@ -52,6 +53,8 @@ export function IntakeForm({
   onConnectGateway: (keyId: string, keySecret: string) => Promise<Result<{ status: "connected" | "sent"; ticked: string[] }>>;
   onSubmit: () => Promise<Result<SaveResult>>;
   files: IntakeFileActions;
+  /** A section to open first (the Onboarding checklist links here with ?step=); "files" is the uploads part. */
+  startStep?: string;
 }) {
   const [answers, setAnswers] = useState<IntakeAnswers>(initial.answers);
   const [status, setStatus] = useState(initial.status);
@@ -95,6 +98,11 @@ export function IntakeForm({
     const results = await Promise.all(pending.map((k) => save(k)));
     return results.every(Boolean);
   };
+
+  useEffect(() => {
+    if (!startStep) return;
+    document.getElementById(startStep === "files" ? "uploads" : startStep)?.scrollIntoView({ block: "start" });
+  }, [startStep]);
 
   // Warn before leaving with a save still waiting.
   useEffect(() => {

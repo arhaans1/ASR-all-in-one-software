@@ -80,7 +80,7 @@ export function TeamBoardView({ agencyId, boardUserId, me, canSeeAll, team, clie
             {projectWork.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
                 <span className="text-ink">{p.name}</span>
-                <Link href={`/s/${p.subAccountId}/projects/${p.projectId}`} className="text-xs text-muted hover:text-brand">{p.clientName} · {p.projectName} · {p.phaseName}</Link>
+                <Link href={`/s/${p.subAccountId}/dashboard/project?project=${p.projectId}`} className="text-xs text-muted hover:text-brand">{p.clientName} · {p.projectName} · {p.phaseName}</Link>
               </li>
             ))}
           </ul>
