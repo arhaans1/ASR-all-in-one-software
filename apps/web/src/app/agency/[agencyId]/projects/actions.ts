@@ -1,6 +1,6 @@
 "use server";
 
-import { applyBoardOp, createProject, isFunnelType, listSubAccounts, setProjectStatus, UserFacingError, type BoardOp } from "@asr/core";
+import { applyBoardOp, createProject, listSubAccounts, setProjectStatus, UserFacingError, type BoardOp } from "@asr/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formText, runAction, runDataAction, type ActionState, type DataResult } from "@/lib/actions";
@@ -29,7 +29,7 @@ export async function createAgencyProjectAction(agencyId: string, _: ActionState
     const id = await asUser(async (tx) => {
       if (!(await listSubAccounts(tx, agencyId)).some((s) => s.id === subAccountId)) throw new UserFacingError("That client account isn't in this agency.");
       // RLS: needs the Projects module and projects.edit in that account.
-      return createProject(tx, { agencyId, subAccountId, userId: ctx.userId }, { ...projectDetails(form), funnelType: isFunnelType(template) ? template : null });
+      return createProject(tx, { agencyId, subAccountId, userId: ctx.userId }, { ...projectDetails(form), funnelType: template || null });
     });
     revalidatePath(`/agency/${agencyId}/projects`);
     target = `/s/${subAccountId}/projects/${id}`;
