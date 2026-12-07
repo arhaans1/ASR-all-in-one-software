@@ -31,7 +31,7 @@ test("email signature: saved under Your account, added under inbox emails when t
   await page.getByLabel("Subject").fill("Your visit");
   await page.getByLabel("Message").fill("See you at 5, Meera.");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByText("Clinic manager, Smile Dental")).toBeVisible();
+  await expect(page.locator("p", { hasText: "Clinic manager, Smile Dental" })).toBeVisible();
   await eventually(async () => (await sentTo("ses")).find((r) => JSON.stringify(r.body).includes(email) && JSON.stringify(r.body).includes("Clinic manager")), "the signed SES send");
 
   // Unticked: just the message. WhatsApp and notes never show the tickbox.
@@ -39,7 +39,7 @@ test("email signature: saved under Your account, added under inbox emails when t
   await page.getByLabel("Subject").fill("Quick one");
   await page.getByLabel("Message").fill("Thanks!");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByText("Thanks!")).toBeVisible();
+  await expect(page.locator("p", { hasText: "Thanks!" })).toBeVisible();
   await page.getByLabel("Send as").selectOption("note");
   await expect(page.getByLabel("Add my signature")).toHaveCount(0);
 
